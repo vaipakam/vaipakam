@@ -1,3 +1,5 @@
+import { pricingFor, readTermRates, TERM_AVERAGE, linkedFloor } from './pricing';
+import { formatBps } from '../ui/format';
 /**
  * #3624 — the Auto-lend setup's review: what it stands on, read at one block
  * through the wallet's connection, the protocol's own verdict on the setup
@@ -17,6 +19,8 @@ import { allowanceSteps } from '../tx/approval';
 import { addSplit } from '../vault/spendable';
 import { chainValidUntil } from '../tx/deadline';
 import { askThrough } from '../tx/simulate';
+import { assumedProof, assumeSignedOverride } from '../post/vaultCommit';
+import type { RenewalTerms } from './renewal';
 import { readCalmStatus, type CalmStatus } from './calmCheck';
 import type { Posture } from '../capability/types';
 import {
@@ -26,6 +30,7 @@ import {
   readLtvCap,
   readSetupFacts,
   resolvedMinFill,
+  replacedRecord,
   setAsideAfter,
   setupBlocks,
   setupCall,
@@ -68,6 +73,7 @@ export interface AutoLendReview {
    *  review names a handover as a way to get funds back. */
   handover: boolean;
   facts: SetupFacts;
+  rates: Awaited<ReturnType<typeof readTermRates>>;
   /** For a change, the record it replaces, as read with the facts: the most
    *  at once and smallest loan kept when none is typed, and the fill
    *  restriction kept as it is. null for a new setup. */
@@ -145,9 +151,10 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
             walletPart,
           )
         ).length;
-  const base = draft.change ? facts.record : null;
-  const minFill = resolvedMinFill(draft.parsed, facts.floor, base);
-  const [risk, preset, instantRecord, ltvCap, handover, calm] = await Promise.all([
+  const base = replacedRecord(draft, facts);
+  const minFill = resolvedMinFill(draft.parsed, facts.floor, base, facts.unlent);
+  const pricing = pricingFor(draft.parsed, base);
+  const [risk, preset, instantRecord, ltvCap, handover, calm, rates] = await Promise.all([
     readRiskNeed(own, diamond, draft.lending, draft.collateral),
     own.read((c) => readPresetFacts(c, diamond, account, draft.lending, draft.collateral, draft.slot, rollRunner)).then((x) => x.value),
     draft.change
@@ -170,6 +177,10 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
       .read((c) => readCalmStatus(c, diamond, account, draft.lending, draft.collateral, draft.slot, facts.blockNumber))
       .then((x) => x.value)
       .catch(() => null),
+    pricing.linkKind === TERM_AVERAGE
+      ? own.read(c => readTermRates(c, diamond, draft.lending, draft.parsed.maxDurationDays, facts.blockNumber))
+          .then(r => r.value).catch(() => [])
+      : [],
   ]);
   const capBlock = ltvCapBlock(ltvCap);
   const blocks = capBlock === null ? setupBlocks(draft, facts) : [...setupBlocks(draft, facts), capBlock];
@@ -178,13 +189,14 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
   let effective: EffectivePreset;
   let instantCleared = false;
   if (draft.preset !== null) {
-    effective = effectivePreset({ ...draft.preset, proRata: draft.parsed.acceptsProRata }, preset.relend, preset.instant);
+    effective = effectivePreset({ ...draft.preset, proRata: draft.parsed.acceptsProRata }, preset.relend, preset.instant, base?.requiresKeeperAuth === true);
   } else {
     const c = changeEffective(instantRecord, draft.parsed.acceptsProRata, preset.instant, preset.relend, draft.lendUntil === 0n);
     effective = c.effective;
     instantCleared = c.cleared;
     if (draft.change && instantRecord === null) blocks.push({ kind: 'instantUnread' });
   }
+  if (draft.parsed.pricing?.linkKind === TERM_AVERAGE && !rates.some(r => r.bps !== null)) blocks.push({ kind: 'noReference' });
   const roll = rollAfter(effective);
   let verdict: CreateVerdict;
   if (minFill === null) {
@@ -194,9 +206,19 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
     // alone: their verdict is known before any prompt, and the whole batch
     // is dry-run again with the approval in place before it is sent.
     const covers = approvalSteps === 0;
-    const dry = await askThrough(own, async (c) =>
-      c.simulateContract({ address: diamond, ...setupCall(draft, minFill, await chainValidUntil(c, 'autoLendSetup'), base, !covers, effective), account }),
-    );
+    // #3379 B3 part 2c-3a — the money added carries the owner's
+    // `LendingBalance` commitment, which is signed only at the send: the dry
+    // run assumes it (the wallet's address answers the vault's signature
+    // check in this one simulation), so every other check runs as it will.
+    const dry = await askThrough(own, async (c) => {
+      const validUntil = await chainValidUntil(c, 'autoLendSetup');
+      return c.simulateContract({
+        address: diamond,
+        ...setupCall(draft, minFill, validUntil, base, !covers, effective, assumedProof(validUntil)),
+        account,
+        stateOverride: assumeSignedOverride(account),
+      });
+    });
     const v = judgeDryRun(dry, true);
     verdict = v.kind === 'ok' && !covers ? { kind: 'needs-approval' } : v;
   }
@@ -206,6 +228,7 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
     readAt: Date.now(),
     handover,
     facts,
+    rates,
     base,
     minFill,
     blocks,
@@ -227,6 +250,7 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
  *  any figure the receipt states or the verdict stands on. */
 export function reviewKey(r: AutoLendReview): string {
   return [
+    r.rates.map(v => String(v.term) + '=' + String(v.bps)).join(','),
     r.verdict.kind,
     r.verdict.kind === 'refused' ? r.verdict.code : '',
     r.minFill ?? 'x',
@@ -262,6 +286,8 @@ export function blockText(b: SetupBlock, r: AutoLendReview, meta: TokenMetaMap |
   const { text, format } = copy;
   const amt = (v: bigint) => tokenAmount(v, r.draft.lending, meta, format);
   switch (b.kind) {
+    case 'noReference':
+      return text('autoLend.pickFixed');
     case 'exists':
       return text('autoLend.blockExists');
     case 'missing':
@@ -275,7 +301,7 @@ export function blockText(b: SetupBlock, r: AutoLendReview, meta: TokenMetaMap |
     case 'belowFloor':
       return format('autoLend.blockFloor', { floor: amt(b.floor) });
     case 'minAboveFund':
-      return format(r.draft.change ? 'autoLend.blockMinAboveWaiting' : 'autoLend.blockMinAboveFund', { min: amt(b.minFill), fund: amt(setAsideAfter(r.draft, r.facts)) });
+      return format('autoLend.blockMinAboveWaiting', { min: amt(b.minFill), fund: amt(setAsideAfter(r.draft, r.facts)) });
     case 'balance':
       return format('autoLend.blockBalance', { have: amt(b.balance), need: amt(r.draft.parsed.fund) });
     case 'ltvCap':
@@ -301,6 +327,20 @@ export function reviewBlockers(r: AutoLendReview, meta: TokenMetaMap | null, cop
 }
 
 /** The receipt: every figure the setup records, and what it means. */
+/** #3379 B3 part 2c-3a — the renewal terms the money added is signed under,
+ *  each a binding row: the limit (or none), and when there is one, whether
+ *  interest is put back too and until when. Shared with the management
+ *  panel's addition. */
+export function renewalRows(t: RenewalTerms, asset: Hex, copy: Copy): ReceiptRow[] {
+  const { text } = copy;
+  if (t.ceiling === 0n) return [{ label: text('autoLend.rowRenewCeiling'), value: { kind: 'text', text: text('autoLend.renewNone') }, binding: true }];
+  return [
+    { label: text('autoLend.rowRenewCeiling'), value: { kind: 'amount', asset, amount: t.ceiling }, binding: true },
+    { label: text('autoLend.rowRenewInterest'), value: { kind: 'text', text: text(t.interest ? 'autoLend.renewInterestYes' : 'autoLend.renewInterestNo') }, binding: true },
+    { label: text('autoLend.rowRenewUntil'), value: { kind: 'time', unixSeconds: Number(t.until) }, binding: true },
+  ];
+}
+
 export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, copy: Copy, matcher: Posture): Receipt {
   const { text, format } = copy;
   const d = r.draft;
@@ -309,8 +349,12 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
   const coll = assetName(d.collateral, meta);
   const amount = (v: bigint): ReceiptRow['value'] => ({ kind: 'amount', asset: d.lending, amount: v });
   const base = r.base;
+  const pricing = pricingFor(p, base);
+  const strategy = pricing.linkKind === 0 ? text('autoLend.fixedPricing') :
+    format(pricing.linkKind === TERM_AVERAGE ? 'autoLend.reviewTerm' : 'autoLend.reviewReference',
+      { margin: formatBps(BigInt(pricing.linkMarginBps)) });
   const exposure = exposureOf(p, base);
-  const fundRows: ReceiptRow[] = !d.change
+  const fundRows: ReceiptRow[] = base === null && p.fund > 0n && r.facts.unlent === 0n
     ? [{ label: text('autoLend.rowFund'), value: amount(p.fund), binding: true, movesOut: true }]
     : [
         p.fund > 0n
@@ -323,8 +367,18 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
     ...fundRows,
     { label: text('autoLend.rowExposure'), value: amount(exposure), binding: true },
     {
+      label: text('autoLend.pricing'),
+      value: { kind: 'text', text: strategy },
+      binding: true,
+    },
+    ...r.rates.map(({ term, bps }): ReceiptRow => ({
+      label: format('autoLend.quoteLabel', { days: String(term) }),
+      value: { kind: 'text', text: bps === null ? text('autoLend.noRate') : formatBps(linkedFloor(bps, pricing.linkMarginBps, p.minRateBps)) + '%' },
+      binding: false,
+    })),
+    {
       label: text('autoLend.rowRate'),
-      value: { kind: 'text', text: p.minRateBps === 0n ? text('autoLend.rateAny') : format('autoLend.rateValue', { rate: bpsPercent(Number(p.minRateBps)) }) },
+      value: { kind: 'text', text: p.minRateBps === 0n && pricing.linkKind === 0 ? text('autoLend.rateAny') : format('autoLend.rateValue', { rate: bpsPercent(Number(p.minRateBps)) }) },
       binding: true,
     },
     { label: text('autoLend.rowLtv'), value: { kind: 'text', text: format('autoLend.ltvValue', { ltv: bpsPercent(p.maxInitLtvBps) }) }, binding: true },
@@ -350,6 +404,7 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
     rows.push({ label: text('autoLend.rowFromVault'), value: amount(split.fromVault), binding: false });
     rows.push({ label: text('autoLend.rowFromWallet'), value: amount(split.fromWallet), binding: false });
   }
+  if (p.fund > 0n) rows.push(...renewalRows(p.renewal, d.lending, copy));
   if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(split.fromWallet), binding: true, movesOut: true });
 
   const consequences: ReceiptText[] = [
@@ -366,7 +421,9 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
     ),
     text('autoLend.loseVault'),
   ];
+  if (base === null && p.fund === 0n) consequences.push(text('autoLend.sharedBalanceNote'));
   consequences.push(...presetConsequences(r, copy));
+  if (p.fund > 0n) consequences.push(format('autoLend.loseRenewalTerms', { asset: lend }));
   consequences.push(...calmConsequences(r.calm, copy));
   if (r.ltvCap === null) consequences.push(text('autoLend.loseLtvCapUnread'));
   else if (r.ltvCap.kind === 'cap' && r.ltvCap.fits) consequences.push(text('autoLend.loseLtvCap'));
@@ -391,7 +448,8 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
   const title = base === null ? 'autoLend.receiptTitle' : base.active ? 'autoLend.changeTitle' : 'autoLend.startTitle';
   // #3763: what open-ended means here, for a new Auto-lend and a change alike.
   const sections = openEndedSections(d, r.handover, copy);
-  return { title: text(title), rows, consequences, sections, prompts: r.approvalSteps + 1, readAt: r.readAt };
+  // Money added asks one more prompt: the signature on its commitment.
+  return { title: text(title), rows, consequences, sections, prompts: r.approvalSteps + (p.fund > 0n ? 2 : 1), readAt: r.readAt };
 }
 
 /** #3761 — the receipt rows for the lender's choices: each stated as the
@@ -417,7 +475,7 @@ export function presetRows(r: AutoLendReview, copy: Copy): ReceiptRow[] {
   };
   rows.push(row('autoLend.rowRelend', relend(), e.relendStep));
   if (chosen !== null) {
-    const off = instantOff(e.proRata, r.preset.instant);
+    const off = instantOff(e.proRata, r.preset.instant, r.base?.requiresKeeperAuth === true);
     const instant = (on: boolean, picked: boolean): string => {
       if (on) return text('autoLend.instantOn');
       switch (off) {
@@ -429,6 +487,8 @@ export function presetRows(r: AutoLendReview, copy: Copy): ReceiptRow[] {
           return text('autoLend.instantOffUnknown');
         case 'needs-pro-rata':
           return text('autoLend.instantOffProRata');
+        case 'solver-only':
+          return text('autoLend.instantOffSolverOnly');
         default:
           return text(picked ? 'autoLend.instantOffUnknown' : 'autoLend.instantSwitchedOff');
       }

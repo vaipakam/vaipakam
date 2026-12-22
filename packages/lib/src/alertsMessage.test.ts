@@ -13,6 +13,9 @@ import {
   alertRequestUnused,
   ALERT_PHRASE_MAX,
   alertPhraseFingerprint,
+  ALERT_MARKERS,
+  alertMarkerEmoji,
+  isAlertMarkerId,
   alertPhraseProblem,
   buildAlertPhraseClearMessage,
   buildAlertPhraseMessage,
@@ -261,13 +264,13 @@ describe('alertRequestUnused (#3836)', () => {
 
 describe('the alert phrase (#3346)', () => {
   it('produces the frozen byte sequences, verbatim, naming only a fingerprint', () => {
-    const fp = alertPhraseFingerprint(KEY, 'blue heron');
+    const fp = alertPhraseFingerprint(KEY, 'blue heron', 1);
     expect(buildAlertPhraseMessage(WALLET, 84532, fp.toUpperCase().replace('0X', '0x'), 1747000000, KEY_HASH)).toBe(
       'Vaipakam — Set the alert phrase\n' +
         '\n' +
-        "I request that this wallet's alert phrase be set. The phrase is\n" +
-        'not in this message; the line below is its fingerprint. Signing\n' +
-        'this message proves ownership of the wallet. It is not a\n' +
+        "I request that this wallet's alert phrase and its marker be set.\n" +
+        'Neither is in this message; the line below is their fingerprint.\n' +
+        'Signing this message proves ownership of the wallet. It is not a\n' +
         'transaction and costs no gas.\n' +
         '\n' +
         `Phrase fingerprint: ${fp}\n` +
@@ -281,9 +284,9 @@ describe('the alert phrase (#3346)', () => {
     expect(buildAlertPhraseClearMessage(WALLET, 84532, 1747000000, KEY_HASH)).toBe(
       'Vaipakam — Remove the alert phrase\n' +
         '\n' +
-        "I request that this wallet's alert phrase be removed, so alerts no\n" +
-        'longer lead with it. Signing this message proves ownership of the\n' +
-        'wallet. It is not a transaction and costs no gas.\n' +
+        "I request that this wallet's alert phrase and its marker be removed,\n" +
+        'so alerts no longer lead with them. Signing this message proves\n' +
+        'ownership of the wallet. It is not a transaction and costs no gas.\n' +
         '\n' +
         `Wallet: ${LOWER}\n` +
         'Chain id: 84532\n' +
@@ -292,15 +295,66 @@ describe('the alert phrase (#3346)', () => {
     );
   });
 
-  it('binds the fingerprint to the tag, the request key and the phrase', () => {
+  it('binds the fingerprint to the tag, the request key, the marker and the phrase', () => {
     const other = `0x${'22'.repeat(32)}` as const;
-    expect(alertPhraseFingerprint(KEY, 'blue heron')).not.toBe(alertPhraseFingerprint(other, 'blue heron'));
-    expect(alertPhraseFingerprint(KEY, 'blue heron')).not.toBe(alertPhraseFingerprint(KEY, 'blue herons'));
-    expect(alertPhraseFingerprint(KEY, 'blue heron')).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(alertPhraseFingerprint(KEY, 'blue heron', 0)).not.toBe(alertPhraseFingerprint(other, 'blue heron', 0));
+    expect(alertPhraseFingerprint(KEY, 'blue heron', 0)).not.toBe(alertPhraseFingerprint(KEY, 'blue herons', 0));
+    // #4888 — the marker is covered: a different marker is a different
+    // fingerprint, so neither can change without the other being signed.
+    expect(alertPhraseFingerprint(KEY, 'blue heron', 0)).not.toBe(alertPhraseFingerprint(KEY, 'blue heron', 1));
+    expect(alertPhraseFingerprint(KEY, 'blue heron', 1)).not.toBe(alertPhraseFingerprint(KEY, 'blue heron', 2));
+    expect(alertPhraseFingerprint(KEY, 'blue heron', 0)).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(() => alertPhraseFingerprint(KEY, 'blue heron', 999)).toThrow();
+    expect(() => alertPhraseFingerprint(KEY, 'blue heron', 1.5)).toThrow();
     // Pinned, so the app and the agent can never compute it differently.
-    expect(alertPhraseFingerprint(KEY, 'blue heron')).toBe(
-      keccak256(toHex(new TextEncoder().encode(`Vaipakam alert phrase v1${String.fromCharCode(0x11).repeat(32)}blue heron`))),
-    );
+    const enc = new TextEncoder();
+    const bytes = (marker: number) =>
+      new Uint8Array([
+        ...enc.encode('Vaipakam alert phrase v2'),
+        ...new Uint8Array(32).fill(0x11),
+        marker >> 8,
+        marker & 0xff,
+        ...enc.encode('blue heron'),
+      ]);
+    expect(alertPhraseFingerprint(KEY, 'blue heron', 0)).toBe(keccak256(toHex(bytes(0))));
+    expect(alertPhraseFingerprint(KEY, 'blue heron', 16)).toBe(keccak256(toHex(bytes(16))));
+  });
+
+  it('keeps the marker list fixed: ids stable, emoji unique, no badge-like signs', () => {
+    // Ids are permanent: this pin may only ever grow at the end.
+    expect(ALERT_MARKERS.map((m) => [m.id, m.name, m.emoji.codePointAt(0)!.toString(16)])).toEqual([
+      [1, 'owl', '1f989'],
+      [2, 'fox', '1f98a'],
+      [3, 'turtle', '1f422'],
+      [4, 'octopus', '1f419'],
+      [5, 'butterfly', '1f98b'],
+      [6, 'bee', '1f41d'],
+      [7, 'cactus', '1f335'],
+      [8, 'sunflower', '1f33b'],
+      [9, 'mushroom', '1f344'],
+      [10, 'lemon', '1f34b'],
+      [11, 'watermelon', '1f349'],
+      [12, 'balloon', '1f388'],
+      [13, 'bicycle', '1f6b2'],
+      [14, 'anchor', '2693'],
+      [15, 'crescent moon', '1f319'],
+      [16, 'guitar', '1f3b8'],
+    ]);
+    expect(ALERT_MARKERS.every((m, i) => m.id === i + 1)).toBe(true);
+    expect(new Set(ALERT_MARKERS.map((m) => m.emoji)).size).toBe(ALERT_MARKERS.length);
+    // One code point each, so every chat app draws the same thing.
+    expect(ALERT_MARKERS.every((m) => [...m.emoji].length === 1)).toBe(true);
+    // Nothing that reads as a badge or a status.
+    const badges = ['\u2705', '\u2714', '\u2611', '\u{1F512}', '\u{1F510}', '\u{1F6E1}', '\u26A0', '\u2B50', '\u{1F31F}', '\u{1F3C5}', '\u{1F396}', '\u{1F6A8}', '\u2757'];
+    expect(ALERT_MARKERS.some((m) => badges.includes(m.emoji))).toBe(false);
+    expect(Object.isFrozen(ALERT_MARKERS)).toBe(true);
+    expect(isAlertMarkerId(0)).toBe(true);
+    expect(isAlertMarkerId(16)).toBe(true);
+    expect(isAlertMarkerId(17)).toBe(false);
+    expect(isAlertMarkerId(-1)).toBe(false);
+    expect(isAlertMarkerId('1')).toBe(false);
+    expect(alertMarkerEmoji(0)).toBeNull();
+    expect(alertMarkerEmoji(1)).toBe('\u{1F989}');
   });
 
   it('trims and composes what was typed, and refuses the rest by name', () => {

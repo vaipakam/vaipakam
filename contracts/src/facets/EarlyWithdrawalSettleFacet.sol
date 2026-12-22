@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
@@ -430,18 +431,18 @@ contract EarlyWithdrawalSettleFacet is
             ),
             bytes4(0)
         );
-        if (tempLoan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-            if (tempLoan.collateralAmount > 0) {
-                LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC20, tempLoan.collateralAsset, 0, tempLoan.collateralAmount, tempLoanId, OutflowReason.COLLATERAL_RELEASE);
+        if (LibLoanCollateral.assetType(tempLoan) == LibVaipakam.AssetType.ERC20) {
+            if (LibLoanCollateral.amount(tempLoan) > 0) {
+                LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC20, LibLoanCollateral.asset(tempLoan), 0, LibLoanCollateral.amount(tempLoan), tempLoanId, OutflowReason.COLLATERAL_RELEASE);
             }
         } else if (
-            tempLoan.collateralAssetType == LibVaipakam.AssetType.ERC721
+            LibLoanCollateral.assetType(tempLoan) == LibVaipakam.AssetType.ERC721
         ) {
-            LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC721, tempLoan.collateralAsset, tempLoan.collateralTokenId, 1, tempLoanId, OutflowReason.COLLATERAL_RELEASE);
+            LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC721, LibLoanCollateral.asset(tempLoan), LibLoanCollateral.tokenId(tempLoan), 1, tempLoanId, OutflowReason.COLLATERAL_RELEASE);
         } else if (
-            tempLoan.collateralAssetType == LibVaipakam.AssetType.ERC1155
+            LibLoanCollateral.assetType(tempLoan) == LibVaipakam.AssetType.ERC1155
         ) {
-            LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC1155, tempLoan.collateralAsset, tempLoan.collateralTokenId, tempLoan.collateralQuantity, tempLoanId, OutflowReason.COLLATERAL_RELEASE);
+            LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC1155, LibLoanCollateral.asset(tempLoan), LibLoanCollateral.tokenId(tempLoan), LibLoanCollateral.quantity(tempLoan), tempLoanId, OutflowReason.COLLATERAL_RELEASE);
         }
 
         // Mark temp loan as Repaid with zeroed-out claim records so
@@ -489,7 +490,7 @@ contract EarlyWithdrawalSettleFacet is
             claimed: true
         }));
         s.borrowerClaims[tempLoanId] = LibVaipakam.ClaimInfo({
-            asset: tempLoan.collateralAsset,
+            asset: LibLoanCollateral.asset(tempLoan),
             amount: 0,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,

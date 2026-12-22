@@ -69,6 +69,7 @@ import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import { remarkInlineAnchorToId } from '../lib/remarkInlineAnchorToId';
+import { remarkGuideSummary } from '../lib/remarkGuideSummary';
 import remarkGfm from 'remark-gfm';
 import { markdownComponents } from '../lib/markdownToc';
 import Navbar from '../components/Navbar';
@@ -79,25 +80,18 @@ import { isSupportedLocale, withLocalePrefix } from '../components/LocaleResolve
 import type { SupportedLocale } from '../i18n/glossary';
 import { usePageMeta } from '../lib/usePageMeta';
 import { useArticleJsonLd } from '../lib/useArticleJsonLd';
+import { GUIDE_FILES as USER_GUIDE_FILES } from '@vaipakam/user-guide/files';
 import './UserGuide.css';
 
 /**
- * Per-locale user-guide markdown. Files live in
- * `frontend/src/content/userguide/` named `<Mode>.<locale>.md`
- * (e.g. `Basic.en.md`, `Advanced.en.md`). To add a translation, drop a
- * new file alongside — `Basic.es.md`, `Advanced.ja.md`, etc. — and the
- * UserGuide page will pick it up at build time.
- *
- * Vite's `import.meta.glob` with `eager: true, query: '?raw'` resolves
- * to `Record<absolutePath, rawString>` at build time. Only files
- * matching the glob exist in the bundle; missing locales fall through
- * to the English source with an in-page "translation pending" notice.
+ * Per-locale user-guide markdown, from the shared guide package
+ * (`packages/user-guide/content/userguide/<Mode>.<locale>.md`, #4518),
+ * which the app's info icons and the help desk read too. To add a
+ * translation, add the file there; this page picks it up at build time.
+ * Missing locales fall through to the English source with an in-page
+ * "translation pending" notice.
  */
-const GUIDE_FILES = import.meta.glob('../content/userguide/*.md', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-}) as Record<string, string>;
+const GUIDE_FILES = USER_GUIDE_FILES;
 
 /** Look up the markdown for a (mode, locale) pair. Returns the
  *  resolved text + a flag indicating whether the requested locale was
@@ -238,7 +232,7 @@ function RoleTabs({ block, docLocale }: RoleTabsProps & { docLocale: string }) {
       </div>
       <div className="role-tabs-body">
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkInlineAnchorToId]}
+          remarkPlugins={[remarkGfm, remarkInlineAnchorToId, remarkGuideSummary]}
           components={markdownComponents(docLocale) as never}
         >
           {body}
@@ -516,7 +510,7 @@ function MarkdownChunk({ text, docLocale }: { text: string; docLocale: string })
   // while still passing our custom plugin through. The shape it
   // expects is a callable PluggableList; our plugin returns the right
   // tree-mutator function so behaviour is correct at runtime.
-  const plugins = [remarkGfm, remarkInlineAnchorToId] as never;
+  const plugins = [remarkGfm, remarkInlineAnchorToId, remarkGuideSummary] as never;
   return (
     <ReactMarkdown
       remarkPlugins={plugins}

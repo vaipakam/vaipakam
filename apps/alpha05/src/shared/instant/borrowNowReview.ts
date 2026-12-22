@@ -7,7 +7,7 @@ import { erc20Abi, type PublicClient, type StateOverride } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import { refusalFromError } from '../eligibility/refusal';
 import { readLenderIntents } from '../offers/intents';
-import { readOffer, readPairOfferIds, tokenAcceptsApproval } from '../offers/reads';
+import { readOffer, readPairRankings, tokenAcceptsApproval } from '../offers/reads';
 import { readInstantSlot } from '../autolend/preset';
 import { readRiskNeed } from '../risk/riskNeed';
 import { readLifTerms } from '../offers/initiationFee';
@@ -21,6 +21,8 @@ import {
   instantRequest,
   offerCandidate,
   orderSources,
+  shortlist,
+  forAmount,
   sourceChoice,
   DEFAULT_SPREAD_BPS,
   withOrder,
@@ -39,10 +41,14 @@ import {
   type InstantSource,
 } from './borrowNow';
 
+import { boundFromStamp, readStampBasis, stampBasisKey, type StampBasis } from '../risk/openingStamp';
+import type { StampBound } from '../risk/stampBound';
+
 type Hex = `0x${string}`;
 
 /** How many of the pair's offers are looked at as sources. */
-const OFFER_PAGE = 20;
+const OFFER_PAGE = 200;
+const OFFER_DETAILS = 40;
 
 /** The standing sources for this borrow, cheapest first, and whether the
  *  search saw every one. A source the read cannot place is left out while
@@ -53,8 +59,8 @@ const OFFER_PAGE = 20;
  *  Auto-lend list up to its view cap, the pair's first offers), so
  *  `complete` is false when either list is longer than what was read: the
  *  review then never says no lender can take the borrow. */
-export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex): Promise<{ complete: boolean; found: Candidate[] }> {
-  const [intents, offers] = await Promise.all([readLenderIntents(c, diamond), readPairOfferIds(c, diamond, t.lending, t.collateral, OFFER_PAGE)]);
+export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex, maxFills: number): Promise<{ complete: boolean; found: Candidate[] }> {
+  const [intents, offers] = await Promise.all([readLenderIntents(c, diamond), readPairRankings(c, diamond, t.lending, t.collateral, OFFER_PAGE)]);
   const eligible = eligibleSlots(intents.intents, t.lending, t.collateral, intents.at, borrower, t.termDays, t.maxRateBps);
   let unread = 0;
   const failed = () => {
@@ -71,13 +77,15 @@ export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTer
     intents.balances,
     t.amount,
   );
+  const selection = shortlist(offers.rankings, t, maxFills, OFFER_DETAILS);
   const fromOffers = await Promise.all(
-    offers.ids.map((id) => readOffer(c, diamond, id).then((o) => offerCandidate(id, o, t.lending, t.collateral, borrower, t.maxRateBps, t), failed)),
+    selection.ids.map((id) => readOffer(c, diamond, id).then((o) =>
+      o.expiresAt !== 0n && o.expiresAt <= intents.at ? null : offerCandidate(id, o, t.lending, t.collateral, borrower, t.maxRateBps, t), failed)),
   );
   const found = [...consented, ...fromOffers].filter((x): x is Candidate => x !== null);
   if (found.length === 0 && unread > 0) throw new Error(`${unread} borrow source(s) could not be read`);
-  const complete = BigInt(intents.scanned) >= intents.total && BigInt(offers.ids.length) >= offers.total;
-  return { complete, found };
+  const complete = unread === 0 && !selection.truncated && BigInt(intents.scanned) >= intents.total && BigInt(offers.rankings.length) >= offers.total;
+  return { complete, found: forAmount(found, t, maxFills) };
 }
 
 /** The spread the other order is estimated at: the borrower's own when
@@ -103,9 +111,10 @@ export async function askPlan(
   sources: readonly InstantSource[],
   override: StateOverride | undefined,
   blockNumber?: bigint,
+  bound?: StampBound,
 ): Promise<BorrowNowState> {
   const asked = await askThrough(own, async (c) => {
-    const req = instantRequest(t, 0n, await chainValidUntil(c, 'borrowInstant'));
+    const req = instantRequest(t, 0n, await chainValidUntil(c, 'borrowInstant'), bound);
     return c.simulateContract({ address: diamond, ...borrowNowCall(req, sources), account: own.account, stateOverride: override, blockNumber });
   });
   if (asked.kind === 'answered') {
@@ -123,9 +132,10 @@ export async function askPlan(
 export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<BorrowNowReview> {
   const t = withOrder(given);
   const account = own.account;
-  const [config, found, free, allowance, walletHas, risk, lif] = await Promise.all([
-    own.read((c) => readInstantConfig(c, diamond)).then((x) => x.value),
-    own.read((c) => readSources(c, diamond, t, account)).then((x) => x.value),
+  const configRead = own.read((c) => readInstantConfig(c, diamond)).then((x) => x.value);
+  const [config, found, free, allowance, walletHas, risk, lif, basis] = await Promise.all([
+    configRead,
+    configRead.then(({ maxFills }) => own.read((c) => readSources(c, diamond, t, account, maxFills)).then((x) => x.value)),
     own.read((c) => readFreeCollateral(c, diamond, account, t.collateral)).then((x) => x.value),
     own.read((c) => c.readContract({ address: t.collateral, abi: erc20Abi, functionName: 'allowance', args: [account, diamond] }) as Promise<bigint>).then((x) => x.value),
     own.read((c) => c.readContract({ address: t.collateral, abi: erc20Abi, functionName: 'balanceOf', args: [account] }) as Promise<bigint>).then((x) => x.value),
@@ -134,8 +144,15 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
       (x) => x.value,
       () => null,
     ),
+    // #4475 — both classes and the stamp, by the one read rule every route
+    // shares (the admission probe the loan records; the instant market's
+    // blue-chip rule admits collateral with no market price, which records
+    // no stamp). A failed read fails the review.
+    own.read((c) => readStampBasis(c, diamond, t.lending, t.collateral)).then((x) => x.value as StampBasis),
   ]);
-  const { complete: searchComplete } = found;
+  const { lendingClass, collateralClass, stamp } = basis;
+  const bound = boundFromStamp(stamp);
+  const searchComplete = found.complete && found.found.length <= config.maxSources;
   // The list names no more sources than this network lets one borrow name
   // (#3985), and the estimate stops where the fill bound stops (#4067), so
   // it never shows more covered than one transaction can fill.
@@ -150,7 +167,7 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     ? (await allowanceSteps({ accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, t.collateral, account, diamond, amount)).then((x) => x.value) }, allowance, walletPart))
         .length
     : 0;
-  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, readAt: Date.now() };
+  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, stamp, lendingClass, collateralClass, readAt: Date.now() };
   if (!config.enabled) return { ...base, state: { kind: 'market-off' } };
   if (sources.length === 0) return { ...base, state: { kind: searchComplete ? 'no-source' : 'none-found' } };
   // A wallet short of the whole collateral may still cover a part fill: each
@@ -164,11 +181,11 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     // first, unless the wallet holds none of the collateral at all.
     if (found === null) {
       if (short !== null && walletHas === 0n) return { ...base, state: short };
-      return { ...base, state: { kind: 'needs-approval', preview: await readBorrowPreview(own, diamond, t, sources) } };
+      return { ...base, state: { kind: 'needs-approval', preview: await readBorrowPreview(own, diamond, t, sources, bound) } };
     }
     override = found;
   }
-  const asked = await askPlan(own, diamond, t, sources, override);
+  const asked = await askPlan(own, diamond, t, sources, override, undefined, bound);
   // Nothing filled from what was read is "none known" only when the search
   // saw every source.
   const state: BorrowNowState = asked.kind === 'no-source' && !searchComplete ? { kind: 'none-found' } : asked;
@@ -179,11 +196,17 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
  *  when it cannot be read (the review then says the figure waits for the
  *  approval, as before). A request-level refusal is the borrow's own and is
  *  read again by the simulation after the approval. */
-export async function readBorrowPreview(own: OwnStateClient, diamond: Hex, t: BorrowNowTerms, sources: readonly InstantSource[]): Promise<BorrowPreview | null> {
+export async function readBorrowPreview(
+  own: OwnStateClient,
+  diamond: Hex,
+  t: BorrowNowTerms,
+  sources: readonly InstantSource[],
+  bound?: StampBound,
+): Promise<BorrowPreview | null> {
   try {
     return (
       await own.read(async (c) => {
-        const req = instantRequest(t, 0n, await chainValidUntil(c, 'borrowInstant'));
+        const req = instantRequest(t, 0n, await chainValidUntil(c, 'borrowInstant'), bound);
         const r = await c.readContract({ address: diamond, ...previewBorrowCall(req, sources, own.account) });
         return previewFrom(r, sources);
       })
@@ -200,5 +223,5 @@ export function borrowNowKey(r: BorrowNowReview): string {
     `${p.total}:${p.collateralLocked}:${p.fills.map((f) => `${f.amount}@${f.rateBps}`).join(',')}`;
   const state = s.kind === 'plan' ? `plan:${fills(s.plan)}` : s.kind === 'needs-approval' && s.preview !== null ? `needs-approval:${fills(s.preview.plan)}` : s.kind;
   const lif = r.lif === null ? 'lif?' : `lif:${r.lif.firstPeriodBps}:${r.lif.firstPeriodDays}:${r.lif.yearlyBps}`;
-  return [state, r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif].join('|');
+  return [state, r.terms.dueBy ?? '', r.terms.fullOnly ? 'full' : 'partial', r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, stampBasisKey(r)].join('|');
 }

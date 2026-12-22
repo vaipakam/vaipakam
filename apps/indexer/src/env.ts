@@ -154,7 +154,10 @@ export interface WorkerEnv {
   // agent's list, `@vaipakam/lib/originAllowList`) and the per-IP subscribe
   // budget (`@vaipakam/lib/rateLimit`, fails closed).
   FRONTEND_ORIGIN?: string;
+  WS_EXTRA_ORIGINS?: string;
   WS_SUBSCRIBE_RATELIMIT?: RateLimitBinding;
+  RECEIPT_RATELIMIT?: RateLimitBinding;
+  RECEIPT_REPLAY?: RateLimitBinding;
   // #3774 — per-IP budget on the public data feed (`/public/v1*`), fails
   // closed (`@vaipakam/lib/rateLimit`).
   PUBLIC_FEED_RATELIMIT?: RateLimitBinding;
@@ -166,7 +169,7 @@ export interface WorkerEnv {
   // `/market/lend-book`, `/market/asset-depth`), fails closed.
   LENDER_WAIT_RATELIMIT?: RateLimitBinding;
   // #4157 — per-IP budget on the wallet statement reads
-  // (`/statements/{address}` and `/statements/{address}/lender-share`),
+  // (`/statements/{address}` and `/statements/{address}/lender-share` and `/flash-fees`),
   // fails closed.
   STATEMENT_RATELIMIT?: RateLimitBinding;
   // #4358 — per-IP budget on the wallet holder reads

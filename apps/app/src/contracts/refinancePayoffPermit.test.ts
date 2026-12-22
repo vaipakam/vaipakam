@@ -29,6 +29,8 @@ vi.mock('./erc20', () => erc20);
 vi.mock('./loanLive', async (orig) => ({
   ...(await orig<typeof import('./loanLive')>()),
   loanEndTimeOf: () => 10_000n,
+  // #3525 — no outage window in these fixtures: the grace end is unmoved.
+  graceEndOf: (_live: unknown, grace: bigint) => 10_000n + grace,
 }));
 
 import {
@@ -42,6 +44,10 @@ import {
   type RefinancePayoff,
 } from './refinancePayoffPermit';
 import { PERMIT2_ADDRESS } from './usePermit2Signing';
+import { beginFlow } from '../chainOnly/walletReads';
+
+/** The generation these steps start in (#4431); the hosted build passes it. */
+const flow = beginFlow();
 
 const DIAMOND = '0x000000000000000000000000000000000000d1a0' as const;
 const TOKEN = '0x00000000000000000000000000000000000000a1' as const;
@@ -223,6 +229,7 @@ describe('permitProblem', () => {
 describe('attachRefinancePayoffPermit (#1558)', () => {
   const base = (write: Parameters<typeof attachRefinancePayoffPermit>[0]['write'], receipt: () => unknown) =>
     attachRefinancePayoffPermit({
+      flow,
       publicClient: { getTransactionReceipt: vi.fn(async () => receipt()) } as never,
       walletClient: { signTypedData: vi.fn(async () => '0x01') } as never,
       write,
@@ -243,6 +250,7 @@ describe('attachRefinancePayoffPermit (#1558)', () => {
     const write = vi.fn(async () => ({}) as never);
     await expect(
       attachRefinancePayoffPermit({
+      flow,
         publicClient: {} as never,
         walletClient: { signTypedData } as never,
         write,
@@ -266,7 +274,7 @@ describe('attachRefinancePayoffPermit (#1558)', () => {
   });
 
   it('is unknown, never "missing", when the attach was sent and cannot be settled', async () => {
-    const write = async (_f: string, _a: readonly unknown[], o?: { onSubmitted?: (h: `0x${string}`) => void }) => {
+    const write = async (_g: unknown, _f: string, _a: readonly unknown[], o?: { onSubmitted?: (h: `0x${string}`) => void }) => {
       o?.onSubmitted?.(HASH);
       throw new Error('receipt wait timed out');
     };
@@ -278,7 +286,7 @@ describe('attachRefinancePayoffPermit (#1558)', () => {
   });
 
   it('is attached when the sent attach turns out to have mined', async () => {
-    const write = async (_f: string, _a: readonly unknown[], o?: { onSubmitted?: (h: `0x${string}`) => void }) => {
+    const write = async (_g: unknown, _f: string, _a: readonly unknown[], o?: { onSubmitted?: (h: `0x${string}`) => void }) => {
       o?.onSubmitted?.(HASH);
       throw new Error('receipt wait timed out');
     };
@@ -293,7 +301,7 @@ describe('attachRefinancePayoffPermit (#1558)', () => {
         throw new Error('rejected');
       }, () => null),
     ).rejects.toThrow('rejected');
-    const write = async (_f: string, _a: readonly unknown[], o?: { onSubmitted?: (h: `0x${string}`) => void }) => {
+    const write = async (_g: unknown, _f: string, _a: readonly unknown[], o?: { onSubmitted?: (h: `0x${string}`) => void }) => {
       o?.onSubmitted?.(HASH);
       throw new Error('reverted');
     };
@@ -312,6 +320,7 @@ describe('ensurePermit2Approval (#1558)', () => {
   const HASH = `0x${'cd'.repeat(32)}` as const;
   const run = () =>
     ensurePermit2Approval({
+      flow,
       publicClient: {} as never,
       walletClient: {} as never,
       owner: HOLDER,

@@ -37,6 +37,8 @@ import { pushRailStatus, sendPush } from '@vaipakam/push';
 import { pushRailConfigOf } from './pushRail';
 import { sendMessage } from './telegram';
 import { phraseCopy } from './i18n';
+import type { AlertMark } from './telegramState/store';
+import { appLink, linkOrigin } from '@vaipakam/lib/telegramAlerts/contentRules';
 import {
   periodicIntervalDays,
   periodicInterestEligibility,
@@ -184,7 +186,7 @@ export const BATCH_READS = 2;
  *  `unreadable` when the state object did not answer. */
 /** Per wallet: the linked chat and the alert phrase that chat was last told
  *  (#3346), or `unreadable` when the state object could not be read. */
-type BatchChats = ReadonlyMap<string, { chat: string | null; mark: string | null }> | 'unreadable';
+type BatchChats = ReadonlyMap<string, { chat: string | null; mark: AlertMark | null }> | 'unreadable';
 
 /**
  * How many candidates one batched chain read covers, and how many such reads
@@ -2313,39 +2315,15 @@ async function pushIfSubscribed(
     };
   }
 
-  const cadenceLabel = cadenceI18nLabel(loan.periodic_interest_cadence);
-  // English-only copy for now — the watcher's existing translation
-  // helpers (formatAlert / pushTitle) are HF-specific and don't yet
-  // cover periodic-interest events. A follow-up i18n pass will add
-  // localized strings; for the rollout window the message is plain
-  // English in every locale, matching how the borrower-facing
-  // acknowledgement copy in the AcceptOffer flow shipped.
-  const title =
-    role === 'borrower'
-      ? `Loan #${loan.loan_id} — ${cadenceLabel} interest due in ${daysUntil} day${daysUntil === 1 ? '' : 's'}`
-      : `Your borrower's interest payment due in ${daysUntil} day${daysUntil === 1 ? '' : 's'}`;
-  // A MOVED DEADLINE IS SAID, NEVER IMPLIED (#2808). When the protocol was
-  // paused while this loan was open, the deadline above is later than the
-  // loan's original schedule by exactly that paused time, and the message
-  // says so — a reader comparing it with the schedule they agreed to would
-  // otherwise see a date that matches nothing they were told.
-  const moved =
-    pauseCredit > 0n
-      ? ` This deadline is ${describePauseCredit(pauseCredit)} later than the loan's original schedule, because the protocol was paused for that long while the loan was open.`
-      : '';
-  const body =
-    role === 'borrower'
-      ? `Pay this period's accrued interest before the deadline to avoid an automatic collateral sale during the grace window.${moved}`
-      : `Loan #${loan.loan_id}'s ${cadenceLabel.toLowerCase()} interest checkpoint is approaching. If the borrower misses the deadline, a permissionless settler can sell collateral to cover the shortfall.${moved}`;
-  // FRONTEND_ORIGIN is a CSV allow-list — interpolating it whole
-  // produced a malformed URL the moment it grew past one entry. Deep
-  // links use the FIRST origin (the primary app by convention). Path
-  // shape is /loans/:id — the pro app root-mounts loan details there
-  // (the historical /app/loans/:id nesting was flattened away and no
-  // current app serves it), and the retail app aliases /loans/:id to
-  // its own positions route.
-  const linkBase = env.FRONTEND_ORIGIN.split(',')[0]!.trim();
-  const deepLink = `${linkBase}/loans/${loan.loan_id}`;
+  // #4889: the message, its link and the content rules live in one builder.
+  const { title, body, link: deepLink } = preNotifyMessage({
+    role,
+    loanId: Number(loan.loan_id),
+    cadence: loan.periodic_interest_cadence,
+    daysUntil,
+    pauseCredit,
+    frontendOrigin: env.FRONTEND_ORIGIN,
+  });
 
   // `env.PUSH_CHANNEL_PK` is in the condition, not only in `sendPush`, and
   // that is the r7 rule applied to itself (#2213 r8 `4012811567`): with the
@@ -2398,7 +2376,7 @@ async function pushIfSubscribed(
         subscriber: wallet,
         title,
         body,
-        deepLinkUrl: deepLink,
+        deepLinkUrl: deepLink ?? undefined,
       });
       if (attempt !== 'not-requested') {
         // CHARGED for `failed` as well as `accepted` — a request may have gone
@@ -2435,7 +2413,7 @@ async function pushIfSubscribed(
       const tg = await sendMessage(
         tgRoute.token,
         tgRoute.chat,
-        phraseCopy.mark(tgRoute.locale, [tgRoute.mark], `${title}\n${body}\n${deepLink}`),
+        phraseCopy.mark(tgRoute.locale, [tgRoute.mark], deepLink ? `${title}\n${body}\n${deepLink}` : `${title}\n${body}`),
       );
       if (tg === 'accepted') delivered = true;
       else if (tg === 'refused') refusedRails += 1;
@@ -2491,6 +2469,49 @@ async function pushIfSubscribed(
     pushUnconfigured: Boolean(sub.push_channel) && (!env.PUSH_CHANNEL_PK || pushSignerUnusable),
     tgUnconfigured: Boolean(tgChat) && !env.TG_BOT_TOKEN,
   };
+}
+
+/**
+ * #4889 — the periodic-interest reminder as sent: title, body and its one
+ * view link. The link is built by the shared `appLink` on the deployment's
+ * first configured origin (never from event data), so it follows the alert
+ * content rules every channel shares; a test runs `alertContentProblems`
+ * over both roles. Null link when the origin is not a plain https origin.
+ *
+ * English only for now: the agent's translated copy does not cover this
+ * reminder yet, and the message says nothing a translation would change in
+ * meaning.
+ */
+export function preNotifyMessage(m: {
+  role: 'borrower' | 'lender';
+  loanId: number;
+  cadence: number;
+  daysUntil: number;
+  pauseCredit: bigint;
+  frontendOrigin: string;
+}): { title: string; body: string; link: string | null } {
+  const cadenceLabel = cadenceI18nLabel(m.cadence);
+  const days = `${m.daysUntil} day${m.daysUntil === 1 ? '' : 's'}`;
+  const title =
+    m.role === 'borrower'
+      ? `Loan #${m.loanId} — ${cadenceLabel} interest due in ${days}`
+      : `Your borrower's interest payment due in ${days}`;
+  // A MOVED DEADLINE IS SAID, NEVER IMPLIED (#2808): when the protocol was
+  // paused while this loan was open, the deadline is later than the loan's
+  // original schedule by exactly that paused time, and the message says so.
+  const moved =
+    m.pauseCredit > 0n
+      ? ` This deadline is ${describePauseCredit(m.pauseCredit)} later than the loan's original schedule, because the protocol was paused for that long while the loan was open.`
+      : '';
+  const body =
+    m.role === 'borrower'
+      ? `Pay this period's accrued interest before the deadline to avoid an automatic collateral sale during the grace window.${moved}`
+      : `Loan #${m.loanId}'s ${cadenceLabel.toLowerCase()} interest checkpoint is approaching. If the borrower misses the deadline, a permissionless settler can sell collateral to cover the shortfall.${moved}`;
+  // FRONTEND_ORIGIN is a CSV allow-list; links use the FIRST origin (the
+  // primary app by convention). /loans/:id is served by both apps.
+  const origin = m.frontendOrigin.split(',')[0]!.trim();
+  const link = linkOrigin(origin) === null ? null : appLink(origin, `/loans/${m.loanId}`);
+  return { title, body, link };
 }
 
 function cadenceI18nLabel(cadence: number): string {

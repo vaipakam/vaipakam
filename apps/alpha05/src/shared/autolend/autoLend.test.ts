@@ -3,6 +3,8 @@ import { decodeFunctionData, encodeEventTopics, encodeAbiParameters, type Abi, t
 import { MulticallFacetABI } from '@vaipakam/contracts/abis';
 import {
   autoLendDraft,
+  replacedRecord,
+  setupSteps,
   bpsText,
   DEFAULT_AUTOLEND_INPUT,
   earliestLendUntil,
@@ -13,6 +15,7 @@ import {
   INTENT,
   ltvCapBlock,
   lendUntilSeconds,
+  daysUntil,
   localToday,
   parseAutoLend,
   resolvedMinFill,
@@ -24,7 +27,7 @@ import {
   type IntentRecord,
   type SetupFacts,
 } from './autoLend';
-import { autoLendOption } from './lendChoice';
+import { autoLendOption, stoppedRecord } from './lendChoice';
 import { autoLendState, balanceOnly, shareLentByAsset, sortMyAutoLend, type MyAutoLend } from './myAutoLend';
 
 type Hex = `0x${string}`;
@@ -36,7 +39,10 @@ const E6 = 10n ** 6n;
 const NOW = 1_800_000_000n;
 const DAY = 86_400n;
 
-const input = (over: Partial<AutoLendInput> = {}): AutoLendInput => ({ ...DEFAULT_AUTOLEND_INPUT, amount: '1000', rate: '8', ...over });
+// The renewal limit is always typed by the owner; 0 (no renewal) here.
+const input = (over: Partial<AutoLendInput> = {}): AutoLendInput => ({ ...DEFAULT_AUTOLEND_INPUT, amount: '1000', rate: '8', renewCeiling: '0', ...over });
+/** A signed LendingBalance commitment, as the send carries it. */
+const PROOF = { proof: 1, nonce: 7n, deadline: 99n, sig: '0x12' as Hex };
 const parse = (over: Partial<AutoLendInput> = {}, advanced = false) => parseAutoLend(input(over), 6, 365, advanced, '2027-01-10');
 const parsed = (over: Partial<AutoLendInput> = {}, advanced = false) => {
   const p = parse(over, advanced);
@@ -191,9 +197,23 @@ describe('what stops a setup before any dry run', () => {
 });
 
 describe('the setup call', () => {
+  it('opens another pair using the existing balance without adding funds', () => {
+    const unlent = 500n * E6;
+    const p = parseAutoLend(input({ amount: '1000' }), 6, 365, false, '2027-01-10', false, unlent);
+    if (!p.ok) throw new Error('expected a valid setup');
+    const d = autoLendDraft(USDC, WETH, p.parsed);
+    const f = facts({ unlent, balance: 0n, allowance: 0n });
+    const minimum = resolvedMinFill(p.parsed, f.floor, null, f.unlent);
+    expect(minimum).toBe(50n * E6);
+    expect(setupBlocks(d, f)).toEqual([]);
+    expect(setupSteps(d, minimum!, true, 99n).map((s) => s.functionName)).toEqual(['setLenderIntent']);
+    expect(setupCall(d, minimum!, 99n, null).args[3]).toBe(unlent);
+    expect(setupBlocks(d, { ...f, unlent: 0n })).toContainEqual({ kind: 'minAboveFund', minFill: f.floor });
+  });
+
   it('sends the terms and the funding as one batch, every step required, terms first', () => {
     const d = autoLendDraft(USDC, WETH, parsed({ proRata: true, setPeriod: true, lendUntil: '2027-03-01' }));
-    const call = setupCall(d, 100n * E6, 99n, null);
+    const call = setupCall(d, 100n * E6, 99n, null, false, null, PROOF);
     expect(call.functionName).toBe('multicall');
     const steps = call.args[0] as readonly { callData: Hex; allowFailure: boolean }[];
     expect(steps.map((s) => s.allowFailure)).toEqual([false, false]);
@@ -201,7 +221,8 @@ describe('the setup call', () => {
     expect(set.functionName).toBe('setLenderIntent');
     expect(set.args).toEqual([USDC, WETH, 0, 1000n * E6, 800n, 6000, 30, 100n * E6, false, d.lendUntil, true, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, 99n]);
     const fund = decodeFunctionData({ abi: BALANCE, data: steps[1]!.callData });
-    expect(fund).toEqual({ functionName: 'addLendingBalance', args: [USDC, 1000n * E6] });
+    // #3379 B3 part 2c-3a: the renewal terms (none) and the signed commitment.
+    expect(fund).toEqual({ functionName: 'addLendingBalance', args: [USDC, 1000n * E6, 0n, false, 0n, PROOF] });
     // The batch ABI names the steps' errors, so a step's revert decodes.
     expect((call.abi as Abi).some((i) => i.type === 'error' && i.name === 'LenderIntentInvalidBounds')).toBe(true);
     expect((call.abi as Abi).some((i) => i.type === 'function' && i.name === 'multicall')).toBe(true);
@@ -247,7 +268,7 @@ describe('a change of an Auto-lend', () => {
   });
 
   it('adds money in the same batch when an amount is typed', () => {
-    const call = setupCall(change({ amount: '50' }), 200n * E6, 99n, RECORD);
+    const call = setupCall(change({ amount: '50' }), 200n * E6, 99n, RECORD, false, null, PROOF);
     expect(call.functionName).toBe('multicall');
   });
 
@@ -355,10 +376,43 @@ describe('whether Auto-lend can run here', () => {
 
   it('closes the choice with the reason, and leaves it open when unread', () => {
     expect(autoLendOption(null)).toBe('open');
-    expect(autoLendOption({ posture: 'unknown', has: false })).toBe('open');
-    expect(autoLendOption({ posture: 'on', has: true })).toBe('has');
-    expect(autoLendOption({ posture: 'off', has: false })).toBe('off');
-    expect(autoLendOption({ posture: 'halted', has: false })).toBe('halted');
+    expect(autoLendOption({ posture: 'unknown', has: false, stopped: null })).toBe('open');
+    expect(autoLendOption({ posture: 'on', has: true, stopped: null })).toBe('has');
+    expect(autoLendOption({ posture: 'off', has: false, stopped: null })).toBe('off');
+    expect(autoLendOption({ posture: 'halted', has: false, stopped: null })).toBe('halted');
+  });
+
+  it('#4100: offers a stopped record only, never a running or never-set one', () => {
+    const rec = {
+      active: false,
+      maxExposure: 1000n,
+      minRateBps: 550n,
+      maxInitLtvBps: 6000,
+      maxDurationDays: 30,
+      minFillAmount: 100n,
+      requiresKeeperAuth: false,
+      termsSetAt: 1_700_000_000n,
+      lendUntil: 0n,
+      acceptsProRata: true,
+      linkKind: 0,
+      linkMarginBps: 0,
+    };
+    expect(stoppedRecord(rec)).toBe(rec);
+    expect(stoppedRecord({ ...rec, active: true })).toBeNull();
+    expect(stoppedRecord({ ...rec, termsSetAt: 0n })).toBeNull();
+  });
+
+  it('#4100: a new setup over a stopped record keeps its fill restriction and market link, and counts the money waiting', () => {
+    const stopped = { ...NONE, active: false, maxExposure: 900n * E6, minFillAmount: 50n * E6, requiresKeeperAuth: true, termsSetAt: 1_700_000_000n, linkKind: 1, linkMarginBps: 25 };
+    const d = autoLendDraft(USDC, WETH, parsed());
+    const f = facts({ record: stopped, unlent: 300n * E6 });
+    expect(replacedRecord(d, f)).toBe(stopped);
+    expect(replacedRecord(d, facts())).toBeNull();
+    expect(setAsideAfter(d, f)).toBe(300n * E6 + d.parsed.fund);
+    const [terms] = setupSteps(d, 10n * E6, true, NOW + DAY, replacedRecord(d, f), null, PROOF);
+    const args = terms!.args as readonly unknown[];
+    expect(args[8]).toBe(true);
+    expect(args[12]).toMatchObject({ linkKind: 1, linkMarginBps: 25 });
   });
 });
 
@@ -439,5 +493,66 @@ describe('the Auto-lend cards on Positions', () => {
     ]);
     // With nothing listed (the last setting stopped, money kept set aside).
     expect(balanceOnly([], balances, active).map((b) => b.lendingAsset)).toEqual([USDC, ME, WETH]);
+  });
+});
+
+describe('#3379 B3 part 2c-3a: money added carries the signed commitment', () => {
+  it('refuses to build the funding without the proof, and never asks for one when nothing is added', () => {
+    expect(() => setupCall(autoLendDraft(USDC, WETH, parsed()), 100n * E6, 99n, null)).toThrow(/commitment/);
+    const termsOnly = setupCall(autoLendDraft(USDC, WETH, parsed()), 100n * E6, 99n, null, true);
+    expect(termsOnly.functionName).toBe('setLenderIntent');
+  });
+
+  it('asks the owner for the renewal limit when money is added, and never fills it in', () => {
+    expect(DEFAULT_AUTOLEND_INPUT.renewCeiling).toBe('');
+    expect(inputFromIntent({ ...RECORD }, 6).renewCeiling).toBe('');
+    const p = parse({ renewCeiling: '' });
+    expect(p.ok).toBe(false);
+    if (!p.ok) expect(p.errors.renewCeiling).toBe('empty');
+    // A change adding nothing needs no renewal terms.
+    expect(parseAutoLend(input({ amount: '', renewCeiling: '' }), 6, 365, false, '2027-01-10', true).ok).toBe(true);
+  });
+
+  it('signs a renewal limit with its interest choice and last day', () => {
+    const d = autoLendDraft(USDC, WETH, parsed({ renewCeiling: '1500', renewInterest: true, renewUntil: '2027-06-30' }));
+    const call = setupCall(d, 100n * E6, 99n, null, false, null, PROOF);
+    const steps = call.args[0] as readonly { callData: Hex }[];
+    const fund = decodeFunctionData({ abi: BALANCE, data: steps[1]!.callData });
+    expect(fund.args?.slice(0, 4)).toEqual([USDC, 1000n * E6, 1500n * E6, true]);
+    expect(fund.args?.[4]).toBe(d.parsed.renewal.until);
+  });
+});
+
+it('bounds the longest new loan by the local end date and the network cap', () => {
+  const now = new Date(2027, 0, 1, 12).getTime();
+  expect(daysUntil('2027-01-10', now, 30)).toBe('9');
+  expect(daysUntil('2027-01-10', now, 7)).toBe('7');
+  expect(daysUntil('2027-01-01', now, 7)).toBe('');
+  expect(daysUntil('', now, 7)).toBe('');
+});
+
+describe('Auto-lend pricing', () => {
+  it('encodes a term average and a signed adjustment without changing the absolute floor', () => {
+    const draft = autoLendDraft(USDC, WETH, parsed({ pricingMode: 'market', margin: '-0.75', rate: '4.5' }));
+    const call = setupCall(draft, E6, 99n, null, true);
+    expect(call.args[4]).toBe(450n);
+    expect(call.args[12]).toEqual({ linkKind: 2, linkMarginBps: -75, rateFarFromAverageAcknowledged: false });
+    expect(() => setupCall(draft, E6, 99n, null, false, null, PROOF)).not.toThrow();
+  });
+
+  it('only removes an existing link on an explicit switch to fixed pricing', () => {
+    const base = { ...RECORD, linkKind: 2, linkMarginBps: 125 };
+    const settings = (pricingMode: AutoLendInput['pricingMode']) =>
+      setupCall(autoLendDraft(USDC, WETH, parsed({ pricingMode, margin: '+1.50' }), true), E6, 99n, base, true).args[12];
+    expect(settings('keep')).toMatchObject({ linkKind: 2, linkMarginBps: 125 });
+    expect(settings('fixed')).toMatchObject({ linkKind: 0, linkMarginBps: 0 });
+    expect(settings('market')).toMatchObject({ linkKind: 2, linkMarginBps: 150 });
+  });
+
+  it('refuses invalid margins and ignores the hidden adjustment in fixed mode', () => {
+    for (const margin of ['', '-100.01', '100.01', '0.005', '--2', '1e2']) {
+      expect(parse({ pricingMode: 'market', margin })).toMatchObject({ ok: false, errors: { margin: 'invalid' } });
+      expect(parse({ pricingMode: 'fixed', margin }).ok).toBe(true);
+    }
   });
 });

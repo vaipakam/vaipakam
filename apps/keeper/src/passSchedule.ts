@@ -51,6 +51,7 @@ import { PASS_CADENCE_SEC as DELIVERY_CONFLICT_CADENCE_SEC, runRewardDeliveryCon
 import { PASS_CADENCE_SEC as RETURN_TRANSPORT_CADENCE_SEC, runRewardReturnTransport } from './rewardReturnTransport';
 import { PASS_CADENCE_SEC as PROTOCOL_UPKEEP_CADENCE_SEC, runProtocolUpkeep } from './protocolUpkeep';
 import { PASS_CADENCE_SEC as PREPAY_AUTO_LIST_CADENCE_SEC, runPrepayAutoList } from './prepayAutoList';
+import { PASS_CADENCE_SEC as GRACE_SALE_CADENCE_SEC, runGraceSale } from './graceSale';
 import { PASS_CADENCE_SEC as PROTECTED_ACCOUNT_CADENCE_SEC, runProtectedAccount } from './protectedAccount';
 import { PASS_CADENCE_SEC as STANDIN_REFRESH_CADENCE_SEC, runSanctionsStandInRefresh } from './sanctionsStandInRefresh';
 import { PASS_CADENCE_SEC as POSITION_UPKEEP_CADENCE_SEC, runPositionUpkeep } from './positionUpkeep';
@@ -356,6 +357,12 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     run: runPrepayAutoList,
   },
   {
+    name: 'graceSale',
+    cadenceMinutes: GRACE_SALE_CADENCE_SEC / 60,
+    why: 'posts the grace-period sale of ERC-20 collateral; the order runs to the grace end, the shortest grace in the deploy settings is six hours (#4423), and every minute before it is posted is one no buyer can take it (#3334)',
+    run: runGraceSale,
+  },
+  {
     name: 'protectedAccount',
     cadenceMinutes: PROTECTED_ACCOUNT_CADENCE_SEC / 60,
     why: 'releases protected payouts and transfers and applies matured protected-mode changes; each is due the second its delay ends, and every staggered minute of the hour is already taken (#3088)',
@@ -426,7 +433,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // :29, :36, :44, :51 and :59). With vaultBeaconUpkeep at :26 and
     // assetRankings at :56, :11 modulo 15 is full.
     offsetMinutes: 11,
-    why: "writes each UTC hour's price checkpoint the #3359 forced-sale floor reads; the second run is the hour's retry, and a missed hour only returns sales to the full slippage cap (#3384)",
+    why: "records hourly prices for forced sales, guarded offers and funded Auto-lend rules. The second run retries missing checkpoints",
     run: runPriceCheckpoint,
   },
   {

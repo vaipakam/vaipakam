@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingExpect, termsVersions, validate, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
+import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingReads, termsVersions, validate, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
 import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantableRoles, readback, words } from '../../../contracts/script/readback.mjs';
 
 // The committed file, with the rate model's entry taken out so each test
@@ -73,10 +73,18 @@ function fakeCtx(d, w, over = {}) {
     if (!byDiamond(s, to)) throw new Error(`call to unknown ${to}`);
     // Several rows can read one getter (a switch and a figure of one tuple):
     // the chain answers the whole tuple, the longest expectation of them.
+    // A row's extra reads (#4423) answer the same getter at other arguments.
+    // Only the rows that apply to this chain: one getter can carry a
+    // different figure per chain (the instant market's fill limit).
     const st = d.settings
-      .filter((x) => x.getter === sig && (x.getterArgs ?? []).join(' ') === args.join(' '))
-      .sort((a, b) => settingExpect(b).length - settingExpect(a).length)[0];
-    if (st) return w.settings[s][sig] ?? settingExpect(st).join(' ');
+      .flatMap((x) => (x.getter === sig && settingChains(x, d).includes(s) ? settingReads(x) : []))
+      .filter((r) => r.getterArgs.join(' ') === args.join(' '))
+      .sort((a, b) => b.expect.length - a.expect.length)[0];
+    // A planted answer wins, whether or not a setting row reads this getter on
+    // this chain.
+    const planted = w.settings[s]?.[`${sig}${args.length ? `[${args.join(',')}]` : ''}`] ?? w.settings[s]?.[sig];
+    if (planted !== undefined) return planted;
+    if (st) return st.expect.join(' ');
     switch (sig) {
       case 'paused()(bool)': return w.paused[s];
       case 'getCurrentTos()(uint32,bytes32)': return `${d.terms.version}\n${terms.get(d.terms.version)}`;
@@ -149,6 +157,17 @@ test('a switch off fails its setting row', () => {
   const w = world(d);
   w.settings['arb-sepolia']['getPartialFillEnabled()(bool)'] = 'false';
   assert.deepEqual(bad(readback(d, fakeCtx(d, w))), ['arb-sepolia setting.getPartialFillEnabled']);
+});
+
+test('a chain still on the compiled 1-hour grace fails the 1- and 6-day read-backs (#4423)', () => {
+  const d = desired();
+  const w = world(d);
+  w.settings['bnb-testnet']['getEffectiveGraceSeconds(uint256)(uint256)[1]'] = '3600';
+  w.settings['bnb-testnet']['getEffectiveGraceSeconds(uint256)(uint256)[6]'] = '3600';
+  assert.deepEqual(bad(readback(d, fakeCtx(d, w))).sort(), [
+    'bnb-testnet setting.getEffectiveGraceSeconds[1]',
+    'bnb-testnet setting.getEffectiveGraceSeconds[6]',
+  ]);
 });
 
 test('the Diamond still paused fails the launch row', () => {

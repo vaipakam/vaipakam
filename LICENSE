@@ -7,17 +7,38 @@ License text copyright (c) 2017 MariaDB Corporation Ab, All Rights Reserved.
 
 Parameters
 
-Licensor: Vaipakam
+Licensor: Rajasekar S P (proprietor of Vaipakam)
 
-Licensed Work: Vaipakam protocol codebase, including the software, smart
-contracts, documentation, tests, scripts, frontend code, configuration, and
-other materials contained in this repository, as made available by Vaipakam.
+Licensed Work: The Vaipakam platform source code at the version this file is
+in, except the files LICENSING.md lists under another license.
+Copyright (c) 2026 Rajasekar S P (proprietor of Vaipakam)
 
-Additional Use Grant: Any uses listed and defined at this LICENSE
+Additional Use Grant: In addition to the rights above, you may make
+production use of the Licensed Work, except:
+(a) deploying or operating the Licensed Work's smart contracts, or contracts
+derived from them, as a lending, borrowing or rental platform other than the
+deployments the Licensor runs, or running any other part of the Licensed Work
+for such a platform; and
+(b) offering a product or service that moves, or offers to move, users,
+positions or funds from the deployments the Licensor runs to another lending,
+borrowing or rental platform.
+Production use that interacts with or builds on the deployments the Licensor
+runs is allowed, for example front ends, bots, integrations and analytics that
+read from them or send transactions to them.
+"The deployments the Licensor runs" means the contracts listed as the
+Licensor's in the deployments file published with the Licensed Work, or on
+the Licensor's website.
+You may also make any further use listed at
+https://vaipakam.com/license/grants.
 
-Change Date: 5 years after production deployment
+Change Date: 2030-12-13
 
-Change License: MIT
+Change License: GNU General Public License v3.0 or later
+(GPL-3.0-or-later), with the additional term under section 7(b) of that
+license set out in licensing/gpl-attribution-term.md
+
+For information about alternative licensing arrangements for the Licensed
+Work, please contact the Licensor.
 
 ---
 

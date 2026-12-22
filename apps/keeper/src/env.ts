@@ -2,6 +2,7 @@ import { getDeployment, isClosedNetwork } from '@vaipakam/contracts/deployments'
 import { resolveD1Binding } from '@vaipakam/lib/d1Maintenance';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readSecrets, type SecretBinding } from '@vaipakam/lib/secretsStore';
+import { parseProviderList, type ProviderList } from './providers';
 
 /**
  * This Worker's deployed name, used as the label on a D1 refusal so an
@@ -198,6 +199,26 @@ interface BaseEnv {
    *  intent so they can be lent again. Moves the owner's own held funds into
    *  their own intent; pays the keeper nothing. Ships unset. */
   HELD_RECOMMIT_ENABLED?: string;
+  /** 'true' arms the matcher's basket match step (#4537 part D, in addition
+   *  to KEEPER_ENABLED): a lender's basket offer and a borrower's basket
+   *  offer that fit are previewed with `previewBasketMatch`, simulated, and
+   *  matched with the permissionless `matchBasketOffers`. The loan opens from
+   *  the two parties' own vaults; the keeper is paid the matcher's slice of
+   *  the opening fee. Ships unset. */
+  BASKET_MATCH_ENABLED?: string;
+  /** 'true' arms the matcher's basket slot fill step (#4537 A3d-2, in
+   *  addition to KEEPER_ENABLED): a borrower's basket offer is filled whole
+   *  from a lender's basket Auto-lend slot that names every pledged asset,
+   *  through the permissionless `matchBasketSlot`, after `previewBasketSlot`
+   *  and a simulation from the keeper account. The loan opens from the slot
+   *  owner's and the borrower's own vaults. Ships unset. */
+  BASKET_SLOT_FILL_ENABLED?: string;
+  /** 'true' sends the offer matcher's matches several to a transaction
+   *  (#4540, in addition to KEEPER_ENABLED): each pair is previewed after the
+   *  matches already queued, and the queue goes as one `multicall` of
+   *  `matchOffers` items, each allowed to fail alone. Unset, every match is
+   *  its own transaction as before. Ships unset. */
+  MATCH_BUNDLE_ENABLED?: string;
   /** 'true' arms the open loan-extension pass (#3934 K3, in addition to
    *  KEEPER_ENABLED): for a loan whose borrower turned on automatic
    *  extension, submits the permissionless `extendLoanInPlace(loanId)` at
@@ -221,6 +242,13 @@ interface BaseEnv {
    *  `autoListAtFloorOnGrace` for NFT-collateral loans in their grace window.
    *  Permissionless; it pays only gas and moves no value to the keeper. */
   PREPAY_AUTO_LIST_ENABLED?: string;
+
+  // Grace-period sale pass (#3334). `secret_text` like the flags above.
+  /** 'true' arms the grace-period sale pass (in addition to KEEPER_ENABLED):
+   *  `postGraceSaleByAnyone` for ERC-20 loans on ERC-20 collateral in their
+   *  grace period. The contract sizes the lot and sets the price; the pass
+   *  pays only gas and moves no value to the keeper. */
+  GRACE_SALE_ENABLED?: string;
 
   // Protected account pass (#3088). `secret_text` like the flags above.
   /** 'true' arms the protected account pass (in addition to KEEPER_ENABLED):
@@ -292,6 +320,26 @@ interface BaseEnv {
    *  balance would not pay for the reserve of liquidations below, and a
    *  recovery message once it does again. Read-only; sends no transaction. */
   KEEPER_FEE_BALANCE_ALERT_ENABLED?: string;
+  /** #4795 — 'true' arms the private per-machine operator status (in
+   *  addition to KEEPER_ENABLED): each tick records this machine's row in
+   *  `keeper_machine` (lease holder or declined, build, signing address,
+   *  updater's last run), and the lease holder raises an ops alert for a
+   *  standby that is not ready or silent, or an updater that failed or
+   *  stopped. Read-only on chain; sends no transaction. */
+  OPS_STATUS_ENABLED?: string;
+  /** #4795 — 'true' lets the standby readiness check (`--readiness`, its
+   *  own timer) run: it reads the lease, each network's RPC and this
+   *  machine's key and updater record, records ready or not ready, and never
+   *  claims the lease or signs anything. */
+  STANDBY_READINESS_ENABLED?: string;
+  /** #4783 — 'true' arms the sender pool: the HF liquidation of loan L is
+   *  sent from `KEEPER_SENDER_KEYS` entry L mod N, every other pass stays on
+   *  the primary key. Without `KEEPER_SENDER_KEYS` it is a problem the
+   *  signing-key alert names, and everything sends from the primary key. */
+  SENDER_POOL_ENABLED?: string;
+  /** #4783 — HF liquidations sent per chain per tick (positive whole number,
+   *  default 12). Raise it only with the sender pool armed. */
+  LIQ_MAX_SUBMITS_PER_TICK?: string;
   /** 'true' arms the sanctions freshness alert (#4319, in addition to
    *  KEEPER_ENABLED): an ops alert when a chain's own sanctions list was last
    *  built from an OFAC publication more than 9 days old, or has had one part
@@ -316,8 +364,8 @@ interface BaseEnv {
   // Price checkpoint pass (#3384). `secret_text` like the flags above.
   /** 'true' arms the price checkpoint pass (in addition to KEEPER_ENABLED):
    *  twice an hour, per chain, `checkpointHourlyPrices` for the assets of
-   *  active ERC-20 loans not yet checkpointed this UTC hour, which the #3359
-   *  forced-sale floor's calm test reads. Permissionless; stores only the
+   *  active ERC-20 loans, guarded offers and funded guarded Auto-lend rules
+   *  not yet checkpointed this UTC hour. Permissionless; stores only the
    *  oracle's own reading, moves no value and pays only gas. */
   PRICE_CHECKPOINT_ENABLED?: string;
   /** #3337 — arms the rate reference update pass (with KEEPER_ENABLED): every
@@ -362,6 +410,11 @@ interface BaseEnv {
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
   FALLBACK_FINISH_ENABLED?: string;
+  /** #4425 — arms the pre-grace watcher's automatic-step notices: the
+   *  borrower-position holder is told when the repayment steps open and a
+   *  continuation they set has not run, and at the due date when no
+   *  automatic step has run. Read-only; sends no transaction. */
+  AUTOMATION_NOTICE_ENABLED?: string;
 
   // Asset rankings pass (#3446). `secret_text` like the flags above.
   /** 'true' arms the asset rankings pass (in addition to KEEPER_ENABLED):
@@ -401,6 +454,11 @@ interface BaseEnv {
    *  cap change on chain, or a hold or release that has not landed for longer
    *  than the pass needs. Read-only; ships off. */
   LIQUIDITY_TIER_ALERT_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's ops alert for hours with no
+   *  verdict on a held step (#4450, PRC-554): as many hours in a row as a
+   *  loss needs in which the keeper's readings neither cleared nor failed the
+   *  held step. Read-only; ships off. */
+  CONFIDENCE_NO_VERDICT_ALERT_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -445,6 +503,10 @@ interface BaseEnv {
    *  corrects it. Each also needs PROTOCOL_UPKEEP_ENABLED. */
   PLEDGE_SHORT_ALERT_ENABLED?: string;
   PLEDGE_COUNT_ENABLED?: string;
+  /** #4738 — protocolUpkeep step 9: run a repaid loan's side collection its
+   *  holder allowed anyone to run (`ClaimFacet.runClaim`). Also needs
+   *  PROTOCOL_UPKEEP_ENABLED. */
+  CLAIM_RUN_ENABLED?: string;
   /** 'true' adds the #4142 internal match availability record to the
    *  liquidator as its read-only third phase: per loan in the internal-match
    *  priority window, whether a match was available at each look and how the
@@ -554,12 +616,37 @@ interface BaseEnv {
    *  nothing, like every unreadable route setting. */
   PRIVATE_TX_PUBLIC_AFTER_SECONDS?: string;
 
+  /** #4850 — chain-only mode on the machine (`host/chainOnlyHost.ts`): while
+   *  a database is unreachable, keep sending the chain-only passes under the
+   *  local record and the caps below. Exactly `true` arms it; ships unset. */
+  CHAIN_ONLY_MODE_ENABLED?: string;
+  /** #4850 — the longest stay in chain-only mode, in whole hours, 1 to 72,
+   *  default 24. A malformed value sends nothing in the mode. */
+  CHAIN_ONLY_MAX_HOURS?: string;
+  /** #4850 — the per-network hourly spend cap in chain-only mode, counted in
+   *  that network's `GAS_MAX_TX_FEE_WEI`: 1 to 10000 sends, default 20. */
+  CHAIN_ONLY_SENDS_PER_HOUR?: string;
+  /** #4850 — the per-network spend cap for one stay in chain-only mode, in
+   *  the same unit: 1 to 10000 sends, default 200. */
+  CHAIN_ONLY_SENDS_PER_MODE?: string;
+  /** #4850 — where the machine keeps the mode's record, stay, spend and
+   *  journal. Unset: `/var/lib/vaipakam-keeper`, the unit's state directory. */
+  CHAIN_ONLY_STATE_DIR?: string;
+
   /** #3622 B2 — the share of each matcher pass the fresh lane may spend on
    *  new and re-priced offers (`freshLane.ts`): previews, submissions and
    *  wall time alike. A decimal from 0 (lane off) to 0.5; unset or
    *  unreadable is 0.25, and a value outside the range is clamped into it.
    *  A plain var. */
   MATCHER_FRESH_LANE_SHARE?: string;
+  /** #4540 — the most matches one bundled send carries. A whole number,
+   *  default 5, clamped to 1..30 (the Diamond's multicall bound). A plain
+   *  var; read only while MATCH_BUNDLE_ENABLED is armed. */
+  MATCH_BUNDLE_MAX_ITEMS?: string;
+  /** #4540 — the gas estimate a bundle may not pass before it is sent and
+   *  the next pair starts a new one. A whole number, default 12000000. A
+   *  plain var; read only while MATCH_BUNDLE_ENABLED is armed. */
+  MATCH_BUNDLE_GAS_CAP?: string;
 }
 
 /**
@@ -635,6 +722,10 @@ export interface WorkerEnv extends BaseEnv {
   // from before its first send (`nonceTakeover.ts`), `<chainId>=<https URL>`
   // entries. A secret for the same reason. The machine sets it.
   NONCE_CHECK_RPCS?: SecretBinding;
+  // #4783 — the sender pool's signing keys (wallets funded with gas only), comma-separated
+  // (`senderPool.ts`). Read only when SENDER_POOL_ENABLED is armed; never
+  // logged, only the addresses they control are. The machine sets it.
+  KEEPER_SENDER_KEYS?: SecretBinding;
 }
 
 /**
@@ -669,6 +760,7 @@ export const SECRET_BINDING_KEYS = [
   'KEEPER_PRIVATE_KEY',
   'PRIVATE_TX_RPCS',
   'NONCE_CHECK_RPCS',
+  'KEEPER_SENDER_KEYS',
 ] as const satisfies readonly (keyof WorkerEnv)[];
 
 /**
@@ -703,6 +795,9 @@ export const PLAIN_VAR_KEYS = [
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'BASKET_MATCH_ENABLED',
+  'BASKET_SLOT_FILL_ENABLED',
+  'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_CLOSE_OUT_WINDOW_DAYS',
@@ -714,8 +809,10 @@ export const PLAIN_VAR_KEYS = [
   'SANCTIONS_FLAG_REFRESH_ENABLED',
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
+  'CLAIM_RUN_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
+  'GRACE_SALE_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
   'PROTECTED_LOCK_ENABLED',
   'PROTECTED_ALERTS_ENABLED',
@@ -726,6 +823,10 @@ export const PLAIN_VAR_KEYS = [
   'EXPIRED_TEARDOWN_ENABLED',
   'VAULT_BEACON_UPKEEP_ENABLED',
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
+  'SENDER_POOL_ENABLED',
+  'OPS_STATUS_ENABLED',
+  'STANDBY_READINESS_ENABLED',
+  'LIQ_MAX_SUBMITS_PER_TICK',
   'SANCTIONS_FRESHNESS_ALERT_ENABLED',
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
   'KEEPER_FEE_RESERVE_LIQUIDATION_GAS',
@@ -740,6 +841,7 @@ export const PLAIN_VAR_KEYS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'AUTOMATION_NOTICE_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
   'MARKET_DATA_COINPAPRIKA_ENABLED',
@@ -748,6 +850,7 @@ export const PLAIN_VAR_KEYS = [
   'CONFIDENCE_READING_ENABLED',
   'CONFIDENCE_EXTRA_ASSETS',
   'LIQUIDITY_TIER_ALERT_ENABLED',
+  'CONFIDENCE_NO_VERDICT_ALERT_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -759,6 +862,11 @@ export const PLAIN_VAR_KEYS = [
   'REWARD_RETURN_MIN_PART',
   'GAS_MAX_FEE_PER_GAS_WEI',
   'GAS_MAX_PRIORITY_FEE_PER_GAS_WEI',
+  'CHAIN_ONLY_MODE_ENABLED',
+  'CHAIN_ONLY_MAX_HOURS',
+  'CHAIN_ONLY_SENDS_PER_HOUR',
+  'CHAIN_ONLY_SENDS_PER_MODE',
+  'CHAIN_ONLY_STATE_DIR',
   'GAS_MAX_TX_FEE_WEI',
   'LIQ_CONFIDENCE_JITTER_SECONDS',
   'LIQ_TIER3_MIN_TVL_USD',
@@ -770,6 +878,8 @@ export const PLAIN_VAR_KEYS = [
   'PRIVATE_TX_FALLBACK_CHAIN_IDS',
   'PRIVATE_TX_PUBLIC_AFTER_SECONDS',
   'MATCHER_FRESH_LANE_SHARE',
+  'MATCH_BUNDLE_MAX_ITEMS',
+  'MATCH_BUNDLE_GAS_CAP',
 ] as const satisfies readonly (keyof BaseEnv)[];
 
 /** One plain-string knob's name. A reader that takes one of these, rather
@@ -840,6 +950,9 @@ export interface Env extends BaseEnv {
   /** #4320 — extra nonce-count RPCs for a lease takeover. Unset or unread
    *  leaves only the network's own RPC, and a takeover refuses on one. */
   NONCE_CHECK_RPCS?: string;
+  /** #4783 — the sender pool's keys. Unset or unread leaves the pool off
+   *  (or, when armed, a problem the signing-key alert names). */
+  KEEPER_SENDER_KEYS?: string;
 }
 
 /** A Secrets Store binding that is present but whose read failed. */
@@ -903,6 +1016,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
       DEFILLAMA_API_KEY: raw.DEFILLAMA_API_KEY,
       KEEPER_PRIVATE_KEY: raw.KEEPER_PRIVATE_KEY,
       NONCE_CHECK_RPCS: raw.NONCE_CHECK_RPCS,
+      KEEPER_SENDER_KEYS: raw.KEEPER_SENDER_KEYS,
     }),
     readSecretOrFailure('PRIVATE_TX_RPCS', raw.PRIVATE_TX_RPCS),
   ]);
@@ -940,6 +1054,9 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GRACE_DEFAULT_ENABLED: raw.GRACE_DEFAULT_ENABLED,
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
+    BASKET_MATCH_ENABLED: raw.BASKET_MATCH_ENABLED,
+    BASKET_SLOT_FILL_ENABLED: raw.BASKET_SLOT_FILL_ENABLED,
+    MATCH_BUNDLE_ENABLED: raw.MATCH_BUNDLE_ENABLED,
     AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
     REWARD_CLOSE_OUT_ENABLED: raw.REWARD_CLOSE_OUT_ENABLED,
     REWARD_CLOSE_OUT_WINDOW_DAYS: raw.REWARD_CLOSE_OUT_WINDOW_DAYS,
@@ -951,8 +1068,10 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     SANCTIONS_FLAG_REFRESH_ENABLED: raw.SANCTIONS_FLAG_REFRESH_ENABLED,
     PLEDGE_SHORT_ALERT_ENABLED: raw.PLEDGE_SHORT_ALERT_ENABLED,
     PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
+    CLAIM_RUN_ENABLED: raw.CLAIM_RUN_ENABLED,
     MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
+    GRACE_SALE_ENABLED: raw.GRACE_SALE_ENABLED,
     PROTECTED_ACCOUNT_ENABLED: raw.PROTECTED_ACCOUNT_ENABLED,
     PROTECTED_LOCK_ENABLED: raw.PROTECTED_LOCK_ENABLED,
     PROTECTED_ALERTS_ENABLED: raw.PROTECTED_ALERTS_ENABLED,
@@ -963,6 +1082,10 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     EXPIRED_TEARDOWN_ENABLED: raw.EXPIRED_TEARDOWN_ENABLED,
     VAULT_BEACON_UPKEEP_ENABLED: raw.VAULT_BEACON_UPKEEP_ENABLED,
     KEEPER_FEE_BALANCE_ALERT_ENABLED: raw.KEEPER_FEE_BALANCE_ALERT_ENABLED,
+    SENDER_POOL_ENABLED: raw.SENDER_POOL_ENABLED,
+    OPS_STATUS_ENABLED: raw.OPS_STATUS_ENABLED,
+    STANDBY_READINESS_ENABLED: raw.STANDBY_READINESS_ENABLED,
+    LIQ_MAX_SUBMITS_PER_TICK: raw.LIQ_MAX_SUBMITS_PER_TICK,
     SANCTIONS_FRESHNESS_ALERT_ENABLED: raw.SANCTIONS_FRESHNESS_ALERT_ENABLED,
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,
     KEEPER_FEE_RESERVE_LIQUIDATION_GAS: raw.KEEPER_FEE_RESERVE_LIQUIDATION_GAS,
@@ -977,6 +1100,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
+    AUTOMATION_NOTICE_ENABLED: raw.AUTOMATION_NOTICE_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
     MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,
     MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
@@ -985,6 +1109,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     CONFIDENCE_READING_ENABLED: raw.CONFIDENCE_READING_ENABLED,
     CONFIDENCE_EXTRA_ASSETS: raw.CONFIDENCE_EXTRA_ASSETS,
     LIQUIDITY_TIER_ALERT_ENABLED: raw.LIQUIDITY_TIER_ALERT_ENABLED,
+    CONFIDENCE_NO_VERDICT_ALERT_ENABLED: raw.CONFIDENCE_NO_VERDICT_ALERT_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,
@@ -1007,6 +1132,13 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PRIVATE_TX_FALLBACK_CHAIN_IDS: raw.PRIVATE_TX_FALLBACK_CHAIN_IDS,
     PRIVATE_TX_PUBLIC_AFTER_SECONDS: raw.PRIVATE_TX_PUBLIC_AFTER_SECONDS,
     MATCHER_FRESH_LANE_SHARE: raw.MATCHER_FRESH_LANE_SHARE,
+    MATCH_BUNDLE_MAX_ITEMS: raw.MATCH_BUNDLE_MAX_ITEMS,
+    MATCH_BUNDLE_GAS_CAP: raw.MATCH_BUNDLE_GAS_CAP,
+    CHAIN_ONLY_MODE_ENABLED: raw.CHAIN_ONLY_MODE_ENABLED,
+    CHAIN_ONLY_MAX_HOURS: raw.CHAIN_ONLY_MAX_HOURS,
+    CHAIN_ONLY_SENDS_PER_HOUR: raw.CHAIN_ONLY_SENDS_PER_HOUR,
+    CHAIN_ONLY_SENDS_PER_MODE: raw.CHAIN_ONLY_SENDS_PER_MODE,
+    CHAIN_ONLY_STATE_DIR: raw.CHAIN_ONLY_STATE_DIR,
     // Resolved secrets.
     RPC_BASE: secrets.RPC_BASE,
     RPC_ETH: secrets.RPC_ETH,
@@ -1028,6 +1160,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     KEEPER_PRIVATE_KEY: secrets.KEEPER_PRIVATE_KEY,
     PRIVATE_TX_RPCS: privateTxRpcs,
     NONCE_CHECK_RPCS: secrets.NONCE_CHECK_RPCS,
+    KEEPER_SENDER_KEYS: secrets.KEEPER_SENDER_KEYS,
     // RPC_ZKEVM intentionally unset — Polygon zkEVM is out of scope.
   };
 }
@@ -1035,7 +1168,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
 export interface ChainConfig {
   id: number;
   name: string;
-  rpc: string;
+  /** #4921 — the network's ordered providers; only `providers.ts` reads them. */
+  providers: ProviderList;
   diamond: string;
 }
 
@@ -1066,11 +1200,16 @@ type ChainRpcSettings = Pick<
  */
 export function mainnetRpcChainNames(env: ChainRpcSettings): string[] {
   return chainMeta(env)
-    .filter((m) => typeof m.rpc === 'string' && m.rpc.trim() !== '' && m.testnet !== true)
+    .filter((m) => parseProviderList(m.id, m.rpc) !== null && m.testnet !== true)
     .map((m) => m.name);
 }
 
-/** The chains the keeper knows, with the RPC each would use. */
+/**
+ * The chains the keeper knows, with the RPC setting each reads. #4921 — a
+ * setting may name an ordered list of providers (separated by spaces or
+ * commas); `providers.ts` is the only reader of the URLs, and until stage 3 of
+ * #4921 it serves the first entry only.
+ */
 function chainMeta(
   env: ChainRpcSettings,
 ): { id: number; name: string; rpc: string | undefined; testnet?: true }[] {
@@ -1114,14 +1253,15 @@ export function getChainConfigs(env: Env): ChainConfig[] {
   const meta = chainMeta(env);
   const out: ChainConfig[] = [];
   for (const m of meta) {
-    if (!m.rpc) continue;
+    const providers = parseProviderList(m.id, m.rpc);
+    if (!providers) continue;
     const dep = getDeployment(m.id);
     if (!dep) continue;
     if (isClosedNetwork(dep)) continue;
     out.push({
       id: m.id,
       name: m.name,
-      rpc: m.rpc,
+      providers,
       diamond: dep.diamond,
     });
   }
@@ -1135,6 +1275,6 @@ export function getChainConfigs(env: Env): ChainConfig[] {
  */
 export function closedChainNames(env: Env): string[] {
   return chainMeta(env)
-    .filter((m) => m.rpc && isClosedNetwork(getDeployment(m.id)))
+    .filter((m) => parseProviderList(m.id, m.rpc) !== null && isClosedNetwork(getDeployment(m.id)))
     .map((m) => `${m.name} (${m.id})`);
 }

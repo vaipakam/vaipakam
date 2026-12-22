@@ -1,15 +1,30 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { useModal } from 'connectkit';
+import { AddressActions } from '../shared/address/AddressActions';
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useAccount, useDisconnect, useSwitchChain } from 'wagmi';
 import { DEFAULT_CHAIN, SUPPORTED_CHAINS, getSupportedChain, supportedChainNames } from '../chain/chains';
 import { useCopy } from '../shared/copy/useCopy';
 import { refusalFromError } from '../shared/eligibility/refusal';
+import { useHelp } from '../shared/help/HelpContext';
 import { WhyLink } from '../shared/help/WhyLink';
 import { shortAddress } from '../shared/ui/format';
 import { Notice } from '../shared/ui/Notice';
-import { ConnectTerms } from '../shared/terms/ConnectTerms';
-import { PasskeyDialog } from '../shared/passkey/PasskeyDialog';
 import { DelegationNotice } from '../shared/tx/DelegationNotice';
+
+/** Load the picker only when the visitor asks to connect. */
+const loadPicker = () => import('./WalletPicker');
+/** A list that could not be fetched (a network drop, or a deploy that
+ *  replaced its file) says so, instead of a button that silently does
+ *  nothing. */
+const WalletPicker = lazy(() => loadPicker().catch(() => ({ default: PickerUnavailable })));
+
+function PickerUnavailable() {
+  const { text } = useCopy();
+  return (
+    <Notice tone="danger" tier="A">
+      {text('wallet.pickerFailed')}
+    </Notice>
+  );
+}
 
 /**
  * The wallet control in the shell (matrix ACC-01, ACC-03): connect, the
@@ -18,8 +33,7 @@ import { DelegationNotice } from '../shared/tx/DelegationNotice';
  * switch to a served network). The control itself never hides which identity
  * the page's figures belong to.
  *
- * Connect opens the Terms in force first (#3734, `ConnectTerms`); the
- * wallet list opens only once they are ticked. ConnectKit's modal is used to
+ * TermsAtConnect checks the connected wallet on its network. ConnectKit’s modal is used to
  * CONNECT only (its wallet list). Once a wallet
  * is connected, the account surface is this app's own panel (#3476):
  * ConnectKit's connected surfaces (its button renderer, profile page and
@@ -28,20 +42,13 @@ import { DelegationNotice } from '../shared/tx/DelegationNotice';
  * never names, which refuses the page's origin. The app reads nothing on
  * mainnet, so the panel shows the address itself.
  */
-export function WalletControl() {
+export function WalletControl({ noticeHost }: { noticeHost: HTMLDivElement | null }) {
   const { text, format } = useCopy();
   const { address, chainId, status } = useAccount();
+  const chip = useRef<HTMLButtonElement>(null);
   const { switchChainAsync, isPending } = useSwitchChain();
-  const { setOpen: openConnect } = useModal();
+  const [pickerRequest, setPickerRequest] = useState(0);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  // #3734: Connect opens the Terms first; the wallet list follows the tick.
-  const [terms, setTerms] = useState(false);
-  // #4203: a passkey account instead of a wallet, after the same Terms.
-  const [passkey, setPasskey] = useState(false);
-  const chooseWallet = useCallback(() => {
-    setTerms(false);
-    openConnect(true);
-  }, [openConnect]);
   const chain = getSupportedChain(chainId);
 
   const unsupported = status === 'connected' && chain === null;
@@ -62,27 +69,31 @@ export function WalletControl() {
   // never disabled: whatever the wallet libraries are doing, pressing it
   // reopens the picker (#3671).
   const connecting = status === 'reconnecting';
+  const accountPanel = (delegationDetails: ReactNode) => address
+    ? <AccountPanel address={address} chainId={chainId} onSwitch={switchTo} switching={isPending} delegationDetails={delegationDetails} chip={chip} />
+    : null;
   return (
     <div className="wallet">
       {status === 'connected' && address ? (
-        <AccountPanel address={address} chainId={chainId} onSwitch={switchTo} switching={isPending} />
+        chain ? (
+          <DelegationNotice key={`${chain.chainId}:${address}`} account={address} chain={chain} noticeHost={noticeHost} onConfirm={() => chip.current?.focus()}>
+            {accountPanel}
+          </DelegationNotice>
+        ) : accountPanel(null)
       ) : (
-        <button type="button" className="btn btn-primary" onClick={() => setTerms(true)}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => setPickerRequest((n) => n + 1)}
+        >
           {connecting ? text('wallet.connecting') : text('wallet.connect')}
         </button>
       )}
-      {terms && (
-        <ConnectTerms
-          onChoose={chooseWallet}
-          onPasskey={() => {
-            setTerms(false);
-            setPasskey(true);
-          }}
-          onClose={() => setTerms(false)}
-        />
+      {pickerRequest > 0 && (
+        <Suspense fallback={null}>
+          <WalletPicker request={pickerRequest} />
+        </Suspense>
       )}
-      {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
-      {status === 'connected' && address && chain !== null && <DelegationNotice key={`${chain.chainId}:${address}`} account={address} chain={chain} />}
       {unsupported && (
         <Notice tone="danger" tier="A">
           {format('wallet.unsupported', { chains: supportedChainNames() })}{' '}
@@ -108,25 +119,28 @@ function AccountPanel({
   chainId,
   onSwitch,
   switching,
+  delegationDetails,
+  chip,
 }: {
   address: `0x${string}`;
   chainId: number | undefined;
   onSwitch: (chainId: number) => Promise<void>;
   switching: boolean;
+  delegationDetails: ReactNode;
+  chip: RefObject<HTMLButtonElement | null>;
 }) {
   const { text, format } = useCopy();
+  const { request: helpOpen } = useHelp();
   const { disconnect } = useDisconnect();
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const chip = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const chain = getSupportedChain(chainId);
   const chainName = chain?.name ?? `chain ${chainId ?? '?'}`;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || helpOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setOpen(false);
@@ -141,7 +155,7 @@ function AccountPanel({
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onPointer);
     };
-  }, [open]);
+  }, [open, helpOpen, chip]);
 
   // The panel hangs below the chip, right-aligned to it, but the chip is not
   // always at the window's right edge (an unsupported-network notice wraps
@@ -166,25 +180,13 @@ function AccountPanel({
     return () => window.removeEventListener('resize', place);
   }, [open]);
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied('copied');
-    } catch {
-      setCopied('failed');
-    }
-  };
-
   return (
     <div className="wallet-account" ref={root}>
       <button
         type="button"
         ref={chip}
         className="btn wallet-chip"
-        onClick={() => {
-          setCopied(null);
-          setOpen((o) => !o);
-        }}
+        onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={format('wallet.account', { address, chain: chainName })}
@@ -202,16 +204,9 @@ function AccountPanel({
           aria-label={text('wallet.panel')}
           data-testid="wallet-panel"
         >
-          <p className="wallet-full">{address}</p>
-          <button type="button" className="btn" onClick={() => void copy()}>
-            {text('wallet.copy')}
-          </button>
-          {copied && (
-            <span className="tier-b" role="status">
-              {text(copied === 'copied' ? 'wallet.copied' : 'wallet.copyFailed')}
-            </span>
-          )}
-          <p className="tier-b">{format('wallet.network', { chain: chainName })}</p>
+          <p className="wallet-full"><AddressActions address={address} explorer={chain?.blockExplorer} full /></p>
+          {delegationDetails}
+          <p className="tier-b wallet-panel-network">{format('wallet.network', { chain: chainName })}</p>
           {SUPPORTED_CHAINS.filter((c) => c.chainId !== chainId).map((c) => (
             <button key={c.chainId} type="button" className="btn" disabled={switching} onClick={() => void onSwitch(c.chainId).then(() => setOpen(false))}>
               {format('wallet.switchTo', { chain: c.name })}
@@ -219,7 +214,7 @@ function AccountPanel({
           ))}
           <button
             type="button"
-            className="btn"
+            className="btn wallet-disconnect"
             onClick={() => {
               setOpen(false);
               disconnect();

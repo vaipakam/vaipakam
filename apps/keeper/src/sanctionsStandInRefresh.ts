@@ -37,7 +37,7 @@
 // Gated by KEEPER_ENABLED + STANDIN_REFRESH_ENABLED. Ships disarmed. On a
 // chain with no clearance attestor recorded the pass does nothing.
 
-import { createPublicClient, http, type Abi, type Address, type PublicClient } from 'viem';
+import { type Abi, type Address, type PublicClient } from 'viem';
 import {
   SanctionsClearanceAttestorABI,
   SanctionsDelistingTimelockABI,
@@ -53,6 +53,7 @@ import { deadlineClient, PastRunDeadline } from './batchRead';
 import { shortErr } from './callErrors';
 import { resolveOpsAlerts, sendOpsAlert } from './opsAlert';
 import { StepSender } from './stepSender';
+import { readClient } from './providers';
 
 export const ABI = [
   ...(TestnetSanctionsOracleStandInABI as Abi),
@@ -120,7 +121,7 @@ export async function runSanctionsStandInRefresh(env: Env, tick: PassTick): Prom
   const keeper = resolved && 'account' in resolved ? resolved.account.address : null;
   const chains = getChainConfigs(env);
   const clientOf = new Map<number, PublicClient>(
-    chains.map((c) => [c.id, deadlineClient(createPublicClient({ transport: http(c.rpc) }) as PublicClient, sendDeadline)]),
+    chains.map((c) => [c.id, deadlineClient(readClient(c.providers), sendDeadline)]),
   );
   const timelocks: TimelockSource[] = [];
   for (const c of chains) {

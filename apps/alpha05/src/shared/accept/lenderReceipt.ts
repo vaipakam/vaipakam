@@ -17,6 +17,7 @@ import { cadenceText, needsApproval, promptCount, valueRows, ZERO, ZERO_HASH, ty
 import { sourceLabel } from './acceptSource';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 import { whatIfSection } from '../whatIf/whatIf';
+import { refinanceCoverRows } from '../offers/refinanceCover';
 
 type Hex = `0x${string}`;
 
@@ -42,6 +43,11 @@ export function lenderReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: 
       binding: true,
     },
     { label: text('lendAccept.rowFee'), value: amount(lending, f.fee), binding: true },
+    // A refinance fill goes through only while the borrower's payoff
+    // permission covers the rest of the old loan's payoff (#4436). The fee
+    // above is at most what is charged (a borrower's discount or Full tariff
+    // lowers it), so the net principal lies between the two figures.
+    ...(payoff === null ? [] : refinanceCoverRows(r.refinanceCover ?? { kind: 'unread' }, payoff, lending, { least: f.principal - f.fee, most: f.principal }, r.readAt / 1000, copy)),
     // The borrower's own Full tariff is confirmed only as the loan opens,
     // and it lowers the fee, never raises it.
     ...(o.creatorFull ? [textRow('lendAccept.rowFeeTariff', text('lendAccept.feeTariff'), false)] : []),

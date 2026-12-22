@@ -75,7 +75,7 @@ export interface ReadNote {
   block?: string;
 }
 
-interface Sighting {
+export interface Sighting {
   chainId: number;
   diamond: string;
   step: string;
@@ -87,7 +87,7 @@ interface Sighting {
   at: number;
 }
 
-interface SendNote {
+export interface SendNote {
   chainId: number;
   diamond: string;
   step: string;
@@ -102,8 +102,10 @@ interface SendNote {
 interface RunScope {
   pass: string;
   startedAt: number;
-  switchState: 'on' | 'off' | 'none';
-  heldBy: string | null;
+  /** Each runner's own switch as it was judged in this run, by runner name.
+   *  A scheduled pass usually is one runner; `positionUpkeep`'s slot runs two
+   *  (`fallbackEnd` too), each with its own flag. */
+  switches: Map<string, { on: boolean; heldBy: string | null }>;
   reads: ReadNote[];
   readsDropped: number;
   sightings: Sighting[];
@@ -152,6 +154,46 @@ const lastOffRow = new Map<string, number>();
 let lastPruneAt = 0;
 let switchState: Map<string, boolean> | null = null;
 
+/**
+ * A pass run as chain-only mode journals it (#4850): what `writeRun` would
+ * have written, kept on the machine while the keeper database is down and
+ * uploaded when it answers again (`chainOnly/journalUpload.ts`).
+ */
+export interface JournaledRun {
+  pass: string;
+  chains: string;
+  build: string;
+  startedAt: number;
+  endedAt: number;
+  ended: 'done' | 'failed' | 'switched-off';
+  failure: string | null;
+  sends: SendNote[];
+  decisions: Sighting[];
+}
+
+/**
+ * Where chain-only mode (case B) keeps the record in place of the keeper
+ * database: each send the moment it is noted, so a send survives a crash or
+ * a reboot before its pass ends, and each finished run with its decisions.
+ * Each must make its entry durable before it returns; a throw is said and
+ * costs the pass nothing.
+ */
+export interface JournalSink {
+  send(pass: string, send: SendNote): void;
+  run(run: JournaledRun): void;
+}
+
+/** The journal in place of the keeper database, or null. */
+let runSink: JournalSink | null = null;
+
+/**
+ * Send every send and every finished run to `sink` instead of the keeper
+ * database (chain-only mode, case B), or back to the database with null.
+ */
+export function setRunSink(sink: JournalSink | null): void {
+  runSink = sink;
+}
+
 /** Name the build this process runs (the machine host reads it once). */
 export function setKeeperBuild(name: string): void {
   const v = name.trim();
@@ -190,6 +232,7 @@ export function resetDecisionRecordForTest(): void {
   lastOffRow.clear();
   lastPruneAt = 0;
   switchState = null;
+  runSink = null;
 }
 
 /** Every address the deployment record names for `chainId`, lowercase. */
@@ -238,14 +281,17 @@ function clean(text: string, chainId: number | null): string {
  * decisions when it ends. `fn`'s outcome is returned or rethrown unchanged;
  * a failure to record is logged and never reaches the pass.
  */
-export async function recordedRun(pass: string, fn: () => Promise<void>): Promise<void> {
+export async function recordedRun(
+  pass: string,
+  fn: () => Promise<void>,
+  onSwitch?: (runner: string, on: boolean) => Promise<void>,
+): Promise<void> {
   const rec = armed;
   if (rec === null) return fn();
   const scope: RunScope = {
     pass,
     startedAt: rec.now(),
-    switchState: 'none',
-    heldBy: null,
+    switches: new Map(),
     reads: [],
     readsDropped: 0,
     sightings: [],
@@ -260,10 +306,37 @@ export async function recordedRun(pass: string, fn: () => Promise<void>): Promis
     failure = err;
   }
   try {
-    await writeRun(rec, scope, failed ? describeError(failure) : null);
+    const sink = runSink;
+    if (sink !== null) {
+      const failureText = failed ? clean(describeError(failure), null) : null;
+      sink.run({
+        pass,
+        chains: rec.chainsLine,
+        build,
+        startedAt: scope.startedAt,
+        endedAt: rec.now(),
+        ended: failed ? 'failed' : runSwitch(scope).state === 'off' ? 'switched-off' : 'done',
+        failure: failureText,
+        sends: scope.sends,
+        decisions: scope.sightings,
+      });
+    } else {
+      await writeRun(rec, scope, failed ? describeError(failure) : null);
+    }
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(`[keeper] ${pass} decision record not written: ${clean(describeError(err), null)}`);
+  }
+  // #4584 — each switch the run judged, handed on under its own runner's name
+  // for the shared posture report. A run that judged none hands on nothing.
+  // The callee never throws into the pass; the catch is belt and braces.
+  for (const [runner, s] of onSwitch === undefined ? [] : scope.switches) {
+    try {
+      await onSwitch!(runner, s.on);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(`[keeper] ${runner} posture not reported: ${clean(describeError(err), null)}`);
+    }
   }
   if (failed) throw failure;
 }
@@ -276,13 +349,27 @@ function describeError(err: unknown): string {
   return redactedError(err, { stack: false });
 }
 
-/** The pass's own switch, as `passIsArmed` judged it. `heldBy` names what
+/** `runner`'s own switch, as `passIsArmed` judged it. `heldBy` names what
  *  kept it off (flag names and the form of their values, never a value). */
-export function noteSwitch(on: boolean, heldBy?: string): void {
+export function noteSwitch(runner: string, on: boolean, heldBy?: string): void {
   const s = runStore.getStore();
   if (!s) return;
-  s.switchState = on ? 'on' : 'off';
-  s.heldBy = on ? null : (heldBy ?? null);
+  s.switches.set(runner, { on, heldBy: on ? null : (heldBy ?? null) });
+}
+
+/** The run row's switch: on when any runner in the slot was on, off when every
+ *  one was held, none when nothing judged a switch. `heldBy` says what held
+ *  the runners that were off, each named when the slot has more than one. */
+function runSwitch(s: RunScope): { state: 'on' | 'off' | 'none'; heldBy: string | null } {
+  const all = [...s.switches];
+  const held = all
+    .filter(([, w]) => !w.on)
+    .map(([runner, w]) => (all.length === 1 ? w.heldBy : `${runner}: ${w.heldBy ?? 'off'}`))
+    .filter((x) => x !== null);
+  return {
+    state: all.length === 0 ? 'none' : all.some(([, w]) => w.on) ? 'on' : 'off',
+    heldBy: held.length === 0 ? null : held.join(' | '),
+  };
 }
 
 /** The network the tick serves whose Diamond is `diamond`, or null. */
@@ -363,7 +450,7 @@ export function noteSend(chainId: number, tx: string, selector: string, answered
   if (!s || rec === null) return;
   const subj = subjectStore.getStore();
   const named = subj !== undefined && subj.chainId === chainId;
-  s.sends.push({
+  const note: SendNote = {
     chainId,
     diamond: rec.diamonds.get(chainId) ?? '',
     step: named ? subj.step : '',
@@ -373,7 +460,19 @@ export function noteSend(chainId: number, tx: string, selector: string, answered
     tx,
     answered,
     at: rec.now(),
-  });
+  };
+  s.sends.push(note);
+  // #4850 — in chain-only mode the send is journaled now, not when its pass
+  // ends, so a crash mid-pass loses no send.
+  const sink = runSink;
+  if (sink !== null) {
+    try {
+      sink.send(s.pass, note);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(`[keeper] ${s.pass} send not journaled: ${clean(describeError(err), null)}`);
+    }
+  }
 }
 
 function keyOf(chainId: number, diamond: string, pass: string, step: string, subject: string): string {
@@ -382,7 +481,8 @@ function keyOf(chainId: number, diamond: string, pass: string, step: string, sub
 
 async function writeRun(rec: ArmedRecord, s: RunScope, failure: string | null): Promise<void> {
   const endedAt = rec.now();
-  const ended = failure !== null ? 'failed' : s.switchState === 'off' ? 'switched-off' : 'done';
+  const sw = runSwitch(s);
+  const ended = failure !== null ? 'failed' : sw.state === 'off' ? 'switched-off' : 'done';
   let writeRow = true;
   if (ended === 'switched-off') {
     let last = lastOffRow.get(s.pass);
@@ -407,8 +507,8 @@ async function writeRun(rec: ArmedRecord, s: RunScope, failure: string | null): 
       .bind(
         s.pass,
         rec.chainsLine,
-        s.switchState,
-        s.heldBy === null ? null : clean(s.heldBy, null),
+        sw.state,
+        sw.heldBy === null ? null : clean(sw.heldBy, null),
         s.startedAt,
         endedAt,
         ended,

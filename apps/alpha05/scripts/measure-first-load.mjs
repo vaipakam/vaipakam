@@ -8,8 +8,12 @@
  * everything else arrives with the page that needs it. This prints each of
  * those files and their total, raw, gzip and brotli, and the contract ABI
  * chunks the build holds (the shared error and event list, the Diamond's
- * whole ABI, and any other chunk with "abi" in its name), whether the first
- * screen loads them or not.
+ * whole ABI, and any other chunk whose name has "abi" as a word of its own,
+ * see `isAbiChunk`), whether the first
+ * screen loads them or not. A facet's own ABI travels inside the chunk of the
+ * code that reads it, so the ABI literals inside each other first-screen file
+ * are measured too (`inlineAbi`): what the first screen pays for ABIs is the
+ * named first-screen chunks plus those.
  *
  *   node scripts/measure-first-load.mjs [distDir] [--json]
  *
@@ -51,6 +55,26 @@ export function firstLoadAssets(html) {
   return [...new Set(out)];
 }
 
+/** Every ABI array literal the bundler wrote into a chunk: each facet module
+ *  compiles to `JSON.parse(`[{"type":"function",...}]`)`. */
+const ABI_LITERAL = /JSON\.parse\(`(\[\{"type":"(?:function|error|event|constructor|fallback|receive)"[^`]*\])`\)/g;
+
+/** Whether a built file is a named ABI chunk (`abi-shared-<hash>.js`,
+ * `abi-diamond-<hash>.js`): "abi" as a word of the file name, never as
+ * letters inside another word. A bare substring test also took
+ * `CapabilityContext-<hash>.js` ("Cap-abi-lity"), and so counted the whole
+ * capability service as ABI bytes (#4595). */
+export function isAbiChunk(file) {
+  const base = file.split('/').pop();
+  return /(^|[-_.])abi([-_.]|$)/i.test(base);
+}
+
+/** The ABI literals of one chunk, joined, or null when it has none. */
+export function inlineAbiText(code) {
+  const found = [...code.matchAll(ABI_LITERAL)].map((m) => m[1]);
+  return found.length === 0 ? null : found.join('');
+}
+
 function add(a, b) {
   return { raw: a.raw + b.raw, gzip: a.gzip + b.gzip, brotli: a.brotli + b.brotli };
 }
@@ -63,15 +87,21 @@ function main() {
   });
   const firstSet = new Set(first.map((f) => f.file));
   const abi = readdirSync(join(dist, 'assets'))
-    .filter((f) => f.endsWith('.js') && /abi/i.test(f))
+    .filter((f) => f.endsWith('.js') && isAbiChunk(f))
     .sort()
     .map((f) => {
       const file = `assets/${f}`;
       return { file, firstLoad: firstSet.has(file), ...sizes(readFileSync(join(dist, file))) };
     });
+  const inline = first
+    .filter((f) => f.file.endsWith('.js') && !isAbiChunk(f.file))
+    .flatMap((f) => {
+      const text = inlineAbiText(readFileSync(join(dist, f.file), 'utf8'));
+      return text === null ? [] : [{ file: f.file, ...sizes(Buffer.from(text)) }];
+    });
   const total = first.reduce(add, { raw: 0, gzip: 0, brotli: 0 });
   if (json) {
-    console.log(JSON.stringify({ firstLoad: { files: first, total }, abiChunks: abi }, null, 2));
+    console.log(JSON.stringify({ firstLoad: { files: first, total }, abiChunks: abi, inlineAbi: inline }, null, 2));
     return;
   }
   const kb = (n) => (n / 1024).toFixed(1).padStart(9);
@@ -81,6 +111,8 @@ function main() {
   console.log(row('TOTAL', total));
   console.log('\ncontract ABI chunks (kB)');
   for (const f of abi) console.log(row(`${f.file}${f.firstLoad ? ' (first load)' : ''}`, f));
+  console.log('\nABI literals inside other first-load files (kB)');
+  for (const f of inline) console.log(row(f.file, f));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

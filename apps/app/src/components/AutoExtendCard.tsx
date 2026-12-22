@@ -25,6 +25,10 @@ import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamon
 import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
+import { creatorVaultAddress } from '../contracts/offerPostProof';
+import { readTxValidUntil } from '../contracts/txDeadline';
+import { signReserveProof } from '../contracts/vaultFundingProof';
+import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
@@ -58,6 +62,7 @@ import {
   type ExtendScope,
   type ConsentBand,
 } from '../data/autoExtend';
+import { beginFlow } from '../chainOnly/walletReads';
 
 type Meta = { decimals: number; symbol: string } | undefined;
 
@@ -155,6 +160,7 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
   const amount = meta ? exactAmountText(reserved, meta) : null;
 
   async function run() {
+    const flow = beginFlow();
     if (!address || !walletChain || !client) return;
     setConfirming(false);
     setBusy(true);
@@ -167,7 +173,7 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
         account: address as Address,
         borrowingId,
         kind,
-        write: (fn, args) => write(fn, args),
+        write: (fn, args) => write(flow, fn, args),
         screen: () => assertWalletNotSanctionedLive(client as PublicClient, diamond, address as Address),
       });
       if (logs === null) {
@@ -286,6 +292,7 @@ function ReservePanel({
   const amount = typeof parsed === 'bigint' && parsed > 0n ? parsed : null;
 
   async function fund() {
+    const flow = beginFlow();
     if (!address || !walletChain || !publicClient || !walletClient || amount === null) return;
     const owner = address as Address;
     const diamond = walletChain.diamondAddress as Address;
@@ -333,7 +340,7 @@ function ReservePanel({
       // pause: it only adds what pays the loans down or backs them.
       await assertErc20BalanceLive({ publicClient, token: funding.asset, owner, amount, symbol: meta?.symbol });
       approving = true;
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token: funding.asset,
@@ -345,7 +352,18 @@ function ReservePanel({
       // #3808 — the extension draws the payment reserve (kind 0) of the
       // loan's borrowing. Naming the loan (borrowing 0) funds the borrowing
       // it counts in, or opens one for it in the same call.
-      await write('fundBorrowingReserve', [0n, BigInt(loanId), PAYMENT_RESERVE, amount]);
+      // #3379 B3 part 2c-3a — the reserve is set aside only under the
+      // holder's own `Reserve` commitment, signed in its vault's domain with
+      // the transaction's deadline: it names the asset, the amount, the loan
+      // (borrowing 0) and the reserve kind exactly as the call sends them.
+      const fundArgs = { asset: funding.asset, amount, borrowingId: 0n, loanId: BigInt(loanId), kind: PAYMENT_RESERVE };
+      const validUntil = await readTxValidUntil(publicClient);
+      const vault = await creatorVaultAddress(publicClient, diamond, owner);
+      const proof = await signReserveProof(
+        { flow, walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil },
+        fundArgs,
+      );
+      await write(flow, 'fundBorrowingReserve', [...reserveArgs(fundArgs), proof]);
       approving = false;
       setInput('');
       // A deposit makes an earlier withdrawal's outcome stale.
@@ -356,7 +374,7 @@ function ReservePanel({
       // An approval this attempt granted for a deposit that did not happen
       // is put back rather than left standing.
       if (approving) {
-        const ok = await approval.unwind({ publicClient, walletClient, owner, spender: diamond });
+        const ok = await approval.unwind({ flow, publicClient, walletClient, owner, spender: diamond });
         if (!ok) message = `${message} ${copy.errors.approvalCleanupFailed}`;
       }
       setError(message);
@@ -553,6 +571,7 @@ function LimitsEditor({
   const feeReady = side === 'lender' || extensionFee !== undefined;
 
   async function save(enabled: boolean) {
+    const flow = beginFlow();
     if (!address || !walletChain || !publicClient) return;
     setConfirming(false);
     setConfirmingOff(false);
@@ -567,7 +586,7 @@ function LimitsEditor({
         { enabled, rateBps: rateBps ?? 0, latestEnd: endAt ?? 0, maxExtensionFee: extensionFee ?? 0n },
         MAX_INTEREST_BPS,
       );
-      const { receipt } = await write(side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
+      const { receipt } = await write(flow, side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
       const n = wide?.loans.length ?? 0;
       const id = wide?.borrowingId.toString() ?? '';
       // On a protected account a raise waits the delay instead of applying:

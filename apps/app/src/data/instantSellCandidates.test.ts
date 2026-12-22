@@ -36,6 +36,7 @@ const live = {
   collateralAmount: 2_000n * 10n ** 18n,
   prepayAsset: PREPAY,
   pauseLog: [] as LoanLive['pauseLog'],
+  outageWindow: { downAt: 0n, windowEnd: 0n },
 } as unknown as LoanLive;
 
 let nextId = 1;

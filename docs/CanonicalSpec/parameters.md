@@ -107,6 +107,23 @@ The ids are permanent.
 | PRM-114 | The cross-check silence wait | 1 | hours | 30 minutes to 6 hours | The guard's owner | The guard's delay | PRC-113, PRC-115 |
 | PRM-115 | The share of the deepest pool's depth at which a pool priced apart refuses a reading | 50 | percent of the depth of the asset's deepest pool | Fixed in the platform's code | Nobody. A new figure needs a code change | None | PRC-552 |
 | PRM-116 | The confirmation gap: the least time between the two readings by the keeper that fail or clear a step in one hour | 5 | minutes | Fixed in the platform's code | Nobody. A new figure needs a code change | None | PRC-545 |
+| PRM-117 | The ceiling of the share of interest the platform takes | 15 | percent of the interest | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-118 | The ceiling of the opening fee's rate for its first period | 0.3 | percent of the principal | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-119 | The ceiling of the opening fee's yearly rate after its first period | 1.2 | percent of the principal a year | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-120 | The ceiling of the handling fee on a forced sale | 3 | percent of the debt | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-121 | The ceiling of the caller's reward on a forced sale | 4 | percent of the debt | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-122 | The ceiling of the lender's extra share of the collateral at a close-out in kind | 5 | percent of the principal | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-123 | The ceiling of the treasury's share of the collateral at a close-out in kind | 3 | percent of the principal | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-124 | The ceiling of the fee a lender may set on a loan that completes in one transaction | 0.3 | percent of the amount lent | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-125 | The ceiling of the fee for a paid notification | 5 | VPFI a notification | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-126 | The ceiling of the matcher's fee on each leg of an internal match | 3 | percent a leg | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-127 | The most a late fee reaches | 5 | percent of the principal it is based on | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-031 |
+| PRM-128 | The reset periods a floating loan may choose | 7, 30 or 90 | days | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-127 |
+| PRM-129 | The widest margin a floating loan may add to or take from the rate reference | 10 | percent a year, above or below the reference | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | PLT-127 |
+| PRM-130 | How long a due reset may stay not run before the keeper raises an operator alert | 1 | hour | A setting of the keeper. Range to be stated | The keeper's operator | None | PLT-127 |
+| PRM-131 | The refill window: the rolling time over which the owner's most for refills of one asset is counted | 24 | hours | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | VLT-167, VLT-168 |
+| PRM-132 | The refill spacing: the least time between two refills of one group's reserve | 1 | hour | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | VLT-047, VLT-167 |
+| PRM-133 | The lowest tier allowed in a basket | The deepest on a production network, the thinnest on a test network | a tier | The thinnest to the deepest of the three tiers | Governance. The pauser may also narrow it | A narrowing applies when made. A widening waits the delay of the setting | VLT-179 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.

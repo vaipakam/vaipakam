@@ -2,6 +2,7 @@
   "name": "@vaipakam/lib",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "Framework-agnostic shared utilities consumed by every app in the monorepo (apps/app, apps/www, apps/agent, apps/indexer, apps/keeper). Stage 2a scope: multicall (viem helpers), decodeContractError (error normaliser), chainPlatforms (chainId → CoinGecko platform slug), canonicalAssets (per-chain ERC-20 lists), crossDomainPref (parent-domain cookie helper for preference sync across the two surfaces; LANGUAGE-only in practice today — the connected app does not read the theme cookie, see the note in packages/lib/README.md). format + journeyLog are deferred until their Vite-coupled deps (i18n, contracts/config) are extracted.",
   "exports": {
@@ -18,9 +19,29 @@
       "types": "./src/hashSignature.ts",
       "default": "./src/hashSignature.ts"
     },
+    "./loanOrphanRelated": {
+      "types": "./src/loanOrphanRelated.d.mts",
+      "default": "./src/loanOrphanRelated.mjs"
+    },
     "./address": {
       "types": "./src/address.ts",
       "default": "./src/address.ts"
+    },
+    "./copyright": {
+      "types": "./src/copyright.ts",
+      "default": "./src/copyright.ts"
+    },
+    "./basketValue": {
+      "types": "./src/basketValue.ts",
+      "default": "./src/basketValue.ts"
+    },
+    "./basketTopUp": {
+      "types": "./src/basketTopUp.ts",
+      "default": "./src/basketTopUp.ts"
+    },
+    "./basketTopUpRead": {
+      "types": "./src/basketTopUpRead.ts",
+      "default": "./src/basketTopUpRead.ts"
     },
     "./contacts": {
       "types": "./src/contacts.d.mts",
@@ -46,9 +67,49 @@
       "types": "./src/gasLimit.ts",
       "default": "./src/gasLimit.ts"
     },
+    "./bestEffortGas": {
+      "types": "./src/bestEffortGas.ts",
+      "default": "./src/bestEffortGas.ts"
+    },
+    "./flashFeesAnswer": {
+      "types": "./src/flashFeesAnswer.ts",
+      "default": "./src/flashFeesAnswer.ts"
+    },
     "./txDeadline": {
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"
+    },
+    "./cadenceTerm": {
+      "types": "./src/cadenceTerm.d.mts",
+      "default": "./src/cadenceTerm.mjs"
+    },
+    "./dueBy": {
+      "types": "./src/dueBy.ts",
+      "default": "./src/dueBy.ts"
+    },
+    "./signedOfferEnd": {
+      "types": "./src/signedOfferEnd.ts",
+      "default": "./src/signedOfferEnd.ts"
+    },
+    "./offerTermSql": {
+      "types": "./src/offerTermSql.ts",
+      "default": "./src/offerTermSql.ts"
+    },
+    "./acceptCommitment": {
+      "types": "./src/acceptCommitment.ts",
+      "default": "./src/acceptCommitment.ts"
+    },
+    "./basketAcceptCommitment": {
+      "types": "./src/basketAcceptCommitment.ts",
+      "default": "./src/basketAcceptCommitment.ts"
+    },
+    "./vaultFundingCommitment": {
+      "types": "./src/vaultFundingCommitment.ts",
+      "default": "./src/vaultFundingCommitment.ts"
+    },
+    "./offerPostCommitment": {
+      "types": "./src/offerPostCommitment.ts",
+      "default": "./src/offerPostCommitment.ts"
     },
     "./periodicEligibility": {
       "types": "./src/periodicEligibility.ts",
@@ -65,6 +126,10 @@
     "./signedOfferSet": {
       "types": "./src/signedOfferSet.ts",
       "default": "./src/signedOfferSet.ts"
+    },
+    "./signedOfferPublication": {
+      "types": "./src/signedOfferPublication.ts",
+      "default": "./src/signedOfferPublication.ts"
     },
     "./loanClockSnapshot": {
       "types": "./src/loanClockSnapshot.ts",
@@ -154,6 +219,10 @@
       "types": "./src/rewardOwnerNotifications.d.mts",
       "default": "./src/rewardOwnerNotifications.mjs"
     },
+    "./protectionSteps": {
+      "types": "./src/protectionSteps.d.mts",
+      "default": "./src/protectionSteps.mjs"
+    },
     "./termsAlertNotifications": {
       "types": "./src/termsAlertNotifications.d.mts",
       "default": "./src/termsAlertNotifications.mjs"
@@ -193,6 +262,10 @@
     "./tokenLabel": {
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"
+    },
+    "./graceSaleOrder": {
+      "types": "./src/graceSaleOrder.ts",
+      "default": "./src/graceSaleOrder.ts"
     },
     "./saleHold": {
       "types": "./src/saleHold.ts",
@@ -237,6 +310,10 @@
     "./activityActor": {
       "types": "./src/activityActor.ts",
       "default": "./src/activityActor.ts"
+    },
+    "./basketSettlementKind": {
+      "types": "./src/basketSettlementKind.ts",
+      "default": "./src/basketSettlementKind.ts"
     },
     "./activityParticipants": {
       "types": "./src/activityParticipants.ts",
@@ -317,6 +394,10 @@
     "./requestCode": {
       "types": "./src/requestCode.ts",
       "default": "./src/requestCode.ts"
+    },
+    "./telegramAlerts/contentRules": {
+      "types": "./src/telegramAlerts/contentRules.ts",
+      "default": "./src/telegramAlerts/contentRules.ts"
     },
     "./telegramAlerts/hfCopy": {
       "types": "./src/telegramAlerts/hfCopy.ts",

@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, onPhone, openMenu, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 const MINT_ABI = [{ type: 'function', name: 'mint', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [] }] as const;
 const E18 = 10n ** 18n;
@@ -30,10 +31,12 @@ async function openForm(page: Page, collateral: Hex): Promise<void> {
   await page.getByTestId('pick-collateral').locator('select').selectOption(collateral);
   await page.getByTestId('request-open').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 }
 
-const schedule = (page: Page, name: RegExp) => page.getByTestId('request-cadence').getByRole('radio', { name });
+const schedule = async (page: Page, name: RegExp) => (await formField(page, 'request-cadence')).getByRole('radio', { name });
 
 test('while periodic interest is switched off, only interest at repayment is offered, and the form says why', async ({ launchWallet }) => {
   const sc = scenario();
@@ -41,13 +44,13 @@ test('while periodic interest is switched off, only interest at repayment is off
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const { page, flags } = await launchWallet('borrower', { advanced: true });
   await openForm(page, tliq);
-  const cadence = page.getByTestId('request-cadence');
+  const cadence = await formField(page, 'request-cadence');
   await expect(cadence.getByText('Enter the amount and choose a term to see which schedules are open.')).toBeVisible();
-  await page.getByTestId('request-amount').fill('0.25');
-  await expect(cadence).toContainText('Switched off on this network now; only interest at repayment is open.', { timeout: 60_000 });
-  await expect(schedule(page, /All at repayment/)).toBeChecked();
-  await expect(schedule(page, /Every month/)).toBeDisabled();
-  await expect(schedule(page, /Every year/)).toBeDisabled();
+  await (await formField(page, 'request-amount')).fill('0.25');
+  await expect(await formField(page, 'request-cadence')).toContainText('Switched off on this network now; only interest at repayment is open.', { timeout: 60_000 });
+  await expect(await schedule(page, /All at repayment/)).toBeChecked();
+  await expect(await schedule(page, /Every month/)).toBeDisabled();
+  await expect(await schedule(page, /Every year/)).toBeDisabled();
   await fitsWidth(page);
   expect(flags.sentTransactions).toBe(0);
 });
@@ -67,31 +70,31 @@ test('a monthly request is offered only on terms the protocol admits, applies in
 
   const { page, flags } = await launchWallet('borrower', { advanced: true });
   await openForm(page, tliq);
-  await page.getByTestId('request-collateral').fill('2000');
-  await page.getByTestId('request-rate').fill('6');
+  await (await formField(page, 'request-collateral')).fill('2000');
+  await (await formField(page, 'request-rate')).fill('6');
   // Below the threshold, a finer schedule names both figures.
-  await page.getByTestId('request-amount').fill('0.01');
-  const cadence = page.getByTestId('request-cadence');
+  await (await formField(page, 'request-amount')).fill('0.01');
+  const cadence = await formField(page, 'request-cadence');
   await expect(cadence).toContainText(/Needs a loan worth at least 1,000\.00 [^;]+; this one is worth [\d,.]+ [^.]+\./, { timeout: 60_000 });
-  await expect(schedule(page, /Every month/)).toBeDisabled();
+  await expect(await schedule(page, /Every month/)).toBeDisabled();
 
   // At or above it, the period rule is what is left: on a 60-day loan a
   // month is open and a quarter is not.
-  await page.getByTestId('request-amount').fill(String(wholeWeth));
-  await page.getByTestId('request-duration').getByRole('radio', { name: '60 days' }).check();
-  await expect(schedule(page, /Every month/)).toBeEnabled({ timeout: 60_000 });
-  await expect(cadence).toContainText('The period (90 days) must be shorter than the loan (60 days).');
-  await expect(schedule(page, /Every quarter/)).toBeDisabled();
-  await schedule(page, /Every month/).check();
+  await (await formField(page, 'request-amount')).fill(String(wholeWeth));
+  await (await formField(page, 'request-duration')).getByRole('radio', { name: '60 days' }).check();
+  await expect(await schedule(page, /Every month/)).toBeEnabled({ timeout: 60_000 });
+  await expect(await formField(page, 'request-cadence')).toContainText('The period (90 days) must be shorter than the loan (60 days).');
+  await expect(await schedule(page, /Every quarter/)).toBeDisabled();
+  await (await schedule(page, /Every month/)).check();
   await fitsWidth(page);
 
   // Basic keeps it and says so.
   await openMenu(page);
   await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Basic' }).click();
   if (onPhone(testInfo.project.name)) await page.keyboard.press('Escape');
-  await expect(page.getByTestId('request-advanced')).toHaveCount(0);
-  await expect(page.getByTestId('request-advanced-set')).toContainText('an interest schedule');
-  await page.getByTestId('request-review').click();
+  await expect(await formField(page, 'request-advanced')).toHaveCount(0);
+  await expect(await formField(page, 'request-advanced-set')).toContainText('an interest schedule');
+  await (await formField(page, 'request-review')).click();
 
   const receipt = page.locator('.post-request .receipt');
   await expect(receipt).toContainText('Due every month', { timeout: 60_000 });

@@ -84,6 +84,32 @@ export async function batchedRead(
   }
 }
 
+/** Reads per `aggregate3` in {@link chunkedRead}: the watcher's and the
+ *  liquidator's bound. */
+export const READ_CHUNK = 100;
+
+/**
+ * One `aggregate3` per {@link READ_CHUNK} over a list of items, flattened back
+ * into results positionally aligned with `items`. Per-entry failure isolation
+ * as in {@link batchedRead}. (Moved here from the pre-grace watcher, #4425, so
+ * its automatic-step notices share it.)
+ */
+export async function chunkedRead<T>(
+  client: ReadClient,
+  items: readonly T[],
+  build: (item: T) => unknown,
+  label: string,
+): Promise<BatchResult[]> {
+  const out: BatchResult[] = [];
+  for (let i = 0; i < items.length; i += READ_CHUNK) {
+    const chunk = items.slice(i, i + READ_CHUNK);
+    // eslint-disable-next-line no-await-in-loop
+    const part = await batchedRead(client, chunk.map(build), `${label} ${i}/${items.length}`);
+    out.push(...part);
+  }
+  return out;
+}
+
 /**
  * Did the `aggregate3` call ITSELF fail, rather than the reads inside it?
  *
@@ -173,7 +199,7 @@ export async function boundedRead(
   blockNumber?: bigint,
 ): Promise<BatchResult[]> {
   if (Date.now() >= deadline) {
-    const error = new Error(`${label}: past the run deadline — read next run`);
+    const error = new UnreadThisRun(`${label}: past the run deadline — read next run`);
     return contracts.map(() => ({ status: 'failure' as const, error }));
   }
   return batchedRead(client, contracts, label, blockNumber, 'unread');
@@ -197,7 +223,7 @@ export async function settledRead(
   blockNumber?: bigint,
 ): Promise<BatchResult[]> {
   return settleBy(boundedRead(client, contracts, label, deadline, blockNumber), deadline, () => {
-    const error = new Error(`${label}: still in flight at the read deadline — read next run`);
+    const error = new UnreadThisRun(`${label}: still in flight at the read deadline — read next run`);
     return contracts.map(() => ({ status: 'failure' as const, error }));
   });
 }
@@ -299,6 +325,26 @@ export async function settleBy<T>(work: Promise<T>, deadline: number, onCut: () 
     return await Promise.race([work, cut]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * A read the keeper itself left unread this run, with the reason in words: an
+ * entry {@link boundedRead} or {@link settledRead} did not read because the
+ * read deadline came first (not issued past it, or still in flight when it
+ * fell), or a read that returned no result. It says so in its `shortMessage`, which is what
+ * `summarizeFailure` and `shortErr` print, so a log line reads "past the run
+ * deadline" or "still in flight at the read deadline" rather than a bare
+ * "Error" that looks like an RPC failure.
+ *
+ * Deliberately NOT a {@link PastRunDeadline}: that class is THROWN by a guarded
+ * client, and several passes rethrow it to end their run. These entries are
+ * returned as failures, which every caller already treats as unread for this
+ * run, so giving them that class would change what those passes do.
+ */
+export class UnreadThisRun extends Error {
+  get shortMessage(): string {
+    return this.message;
   }
 }
 

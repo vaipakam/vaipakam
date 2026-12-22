@@ -27,6 +27,7 @@ import {
   newRequestKey,
   requestKeyHash,
 } from '@vaipakam/lib/alertsMessage';
+import { copy } from '../content/copy';
 import { isUserRejection } from '../lib/errors';
 
 /** The signed alert requests. */
@@ -49,6 +50,37 @@ export interface PendingAlertRequest {
   requestKey: `0x${string}`;
   /** What the card needs to finish its side (the settings a save was for). */
   context?: unknown;
+  /** The version of this kind's signed text the request was made under
+   *  ({@link ALERT_REQUEST_TEXT_VERSIONS}); absent on a request kept before
+   *  versions were recorded, which reads as version 1. */
+  textVersion?: number;
+}
+
+/**
+ * #4888 — the version of each kind's signed text and of what the service
+ * checks with it. The alert service rebuilds the text a request names and
+ * accepts only the current one, so a kept request made under an older version
+ * can never be finished: it is shown as such, with only a discard, and is
+ * never signed or sent again. Raise a kind's number in the same change that
+ * changes its signed text (or the body fields the signature covers).
+ *
+ * The phrase kinds are at 2: the set text names one fingerprint of the phrase
+ * and its marker, and the removal text names both (#4888).
+ */
+export const ALERT_REQUEST_TEXT_VERSIONS: Readonly<Record<AlertRequestKind, number>> = Object.freeze({
+  link: 1,
+  unlink: 1,
+  'test-alert': 1,
+  'save-settings': 1,
+  'set-phrase': 2,
+  'clear-phrase': 2,
+  'link-status': 1,
+});
+
+/** Whether a kept request was made under an older signed text than this
+ *  build sends, so the service would refuse it. */
+export function pendingRequestObsolete(req: Pick<PendingAlertRequest, 'kind' | 'textVersion'>): boolean {
+  return (req.textVersion ?? 1) !== ALERT_REQUEST_TEXT_VERSIONS[req.kind];
 }
 
 /** The longest a request can wait: what the alert service accepts for a
@@ -75,7 +107,8 @@ function shapeOk(v: unknown): v is PendingAlertRequest {
     typeof r.message === 'string' &&
     typeof r.issuedAt === 'number' &&
     typeof r.requestKey === 'string' &&
-    /^0x[0-9a-f]{64}$/.test(r.requestKey)
+    /^0x[0-9a-f]{64}$/.test(r.requestKey) &&
+    (r.textVersion === undefined || (typeof r.textVersion === 'number' && Number.isInteger(r.textVersion)))
   );
 }
 
@@ -165,6 +198,7 @@ export function newAlertRequest(
     issuedAt: nowSeconds,
     requestKey,
     ...(context === undefined ? {} : { context }),
+    textVersion: ALERT_REQUEST_TEXT_VERSIONS[kind],
   };
 }
 
@@ -197,6 +231,10 @@ export async function signAndSendAlertRequest<A extends AlertServiceAnswer>(
   how: 'start' | 'resume' = 'start',
   unkept: Record<string, unknown> = {},
 ): Promise<A> {
+  // A request made under an older signed text is never signed or sent: the
+  // service would refuse it, and the owner's wallet would be asked for an
+  // approval that can do nothing. The card offers only to discard it.
+  if (pendingRequestObsolete(req)) throw new Error(copy.alerts.pendingObsolete);
   // Only a new request is written. Finishing one sends what is already
   // kept and writes nothing: a stale card finishing an older request must
   // not overwrite a newer one another tab started for the same wallet.

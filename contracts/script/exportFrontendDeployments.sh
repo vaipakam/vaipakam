@@ -217,6 +217,29 @@ warnings: list[str] = []
 launch_list = json.loads((deployments_dir.parent / "script" / "launch" / "launch-list.json").read_text())
 launch_ids = {row["id"] for row in launch_list["rows"]}
 
+# #4855 — each network's gas coin and fee model, from the one reviewed file
+# (network-gas.json, beside the chain folders; a --fresh redeploy archives
+# only a chain folder's deploy-written files, so this survives it). Every
+# entry is checked here, used or not, so a bad row cannot wait for its network.
+import re
+network_gas_raw = json.loads((deployments_dir / "network-gas.json").read_text())
+network_gas: dict[str, dict] = {}
+for gid, row in (network_gas_raw.get("networks") or {}).items():
+    ok = (
+        re.fullmatch(r"[1-9][0-9]*", gid) is not None
+        and isinstance(row, dict)
+        and set(row) == {"name", "nativeSymbol", "wrappedNativeToken", "feeModel"}
+        and isinstance(row["name"], str) and row["name"]
+        and isinstance(row["nativeSymbol"], str) and re.fullmatch(r"[A-Z]{2,8}", row["nativeSymbol"]) is not None
+        and isinstance(row["wrappedNativeToken"], str)
+        and re.fullmatch(r"0x[0-9a-fA-F]{40}", row["wrappedNativeToken"]) is not None
+        and int(row["wrappedNativeToken"], 16) != 0
+        and row["feeModel"] in ("gasOnly", "opStack")
+    )
+    if not ok:
+        sys.exit(f"  ✗ network-gas.json: entry {gid!r} is malformed {row!r}; refusing to export")
+    network_gas[gid] = row
+
 for chain_dir in sorted(deployments_dir.iterdir()):
     if not chain_dir.is_dir():
         continue
@@ -280,6 +303,38 @@ for chain_dir in sorted(deployments_dir.iterdir()):
         )
     if "vpfiToken" not in data and "vpfiMirror" in data:
         data["vpfiToken"] = data["vpfiMirror"]
+    # #4855 — the gas data comes from the reviewed network-gas.json only.
+    if "gas" in data:
+        sys.exit(
+            f"  ✗ {chain_dir.name}/addresses.json: carries 'gas'; a network's gas data lives only in "
+            f"network-gas.json; refusing to export"
+        )
+    gas_row = network_gas.get(key)
+    if gas_row is None:
+        warnings.append(
+            f"  ⚠ {chain_dir.name}: no network-gas.json entry; its transaction fees stay unpriced "
+            f"(GAS_TOKEN_UNCONFIGURED)"
+        )
+    else:
+        token = gas_row["wrappedNativeToken"].lower()
+        mocks = {
+            v.lower() for v in (data.get("testnetMocks") or {}).values()
+            if isinstance(v, str) and v.startswith("0x")
+        }
+        weth = (data.get("weth") or "").lower()
+        if token in mocks:
+            sys.exit(f"  ✗ network-gas.json {key}: wrappedNativeToken is one of the network's test mocks; refusing to export")
+        if gas_row["nativeSymbol"] != "ETH" and token == weth:
+            sys.exit(
+                f"  ✗ network-gas.json {key}: wrappedNativeToken is the deployment's weth, but the gas coin "
+                f"is {gas_row['nativeSymbol']}; refusing to export"
+            )
+        if gas_row["nativeSymbol"] == "ETH" and weth and token != weth:
+            sys.exit(
+                f"  ✗ network-gas.json {key}: wrappedNativeToken differs from the deployment's weth on an "
+                f"ETH-gas network; refusing to export"
+            )
+        data["gas"] = {"wrappedNativeToken": gas_row["wrappedNativeToken"], "feeModel": gas_row["feeModel"]}
     merged[key] = data
     print(f"  ✓ {data.get('chainSlug', chain_dir.name)} (chainId={chain_id})")
 

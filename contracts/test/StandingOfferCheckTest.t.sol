@@ -8,10 +8,12 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title StandingOfferCheckTest — #3720 (IntegratorFeeShareDesign section 7)
 /// @notice The check of one standing lender offer a borrow preview points to:
@@ -66,7 +68,10 @@ contract StandingOfferCheckTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -75,7 +80,7 @@ contract StandingOfferCheckTest is SetupTest {
     function _standing() internal returns (uint256 id) {
         ERC20Mock(mockERC20).mint(lender, LENT);
         vm.prank(lender);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, LENT / 10, LENT, RATE, RATE), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), id);
@@ -83,7 +88,7 @@ contract StandingOfferCheckTest is SetupTest {
 
     function _request(uint256 amount, uint256 rateMax) internal returns (uint256 id) {
         vm.prank(borrower);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, amount, amount, RATE, rateMax), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), id);
@@ -196,7 +201,7 @@ contract StandingOfferCheckTest is SetupTest {
         uint256 id = _standing();
         // A request for anything from half the offer up to twice it.
         vm.prank(borrower);
-        uint256 req = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 req = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, LENT / 2, LENT * 2, RATE, 600), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), req);
@@ -209,7 +214,7 @@ contract StandingOfferCheckTest is SetupTest {
     function test_match_refusal_isTheMatchPreviewsOwn() public {
         ERC20Mock(mockERC20).mint(lender, LENT);
         vm.prank(lender);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, LENT, LENT, 900, 900), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), id);
@@ -217,7 +222,7 @@ contract StandingOfferCheckTest is SetupTest {
         StandingOfferCheckFacet.Check memory c = check.checkAgainstRequest(id, req, 950);
         _assertVerdict(c, StandingOfferCheckFacet.Verdict.Refused);
         assertEq(uint8(c.refusedBy), uint8(StandingOfferCheckFacet.RefusedBy.Match));
-        LibOfferMatch.MatchResult memory r = OfferMatchFacet(address(diamond)).previewMatch(id, req, borrower, borrower);
+        LibOfferMatch.MatchResult memory r = MatchPreviewFacet(address(diamond)).previewMatch(id, req, borrower, borrower);
         assertEq(c.code, uint8(r.errorCode), "the same refusal the match preview names");
         assertTrue(c.code != 0);
     }

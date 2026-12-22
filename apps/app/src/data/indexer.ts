@@ -16,6 +16,8 @@ import { probeIndexerRead, type IndexerReadOutcome } from '../lib/readProbe';
 import { referenceOf, serviceFetch } from '../lib/serviceRequest';
 import { readRequestReference } from '@vaipakam/lib/requestReference';
 import type { IndexerFailureSink } from '../lib/failedRead';
+import type { CollateralLegsJson } from './basketLegs';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 const TIMEOUT_MS = 4_000;
 
@@ -97,7 +99,7 @@ async function fetchIndexerJson<T>(path: string): Promise<IndexerReadOutcome<T>>
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
   let res: Response;
   try {
-    res = await fetch(root + path, {
+    res = await offChainFetch(root + path, {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: ac.signal,
@@ -156,6 +158,10 @@ export interface IndexedOffer {
    *  as the floor". */
   collateralAmountMax?: string | null;
   collateralAmountFilled?: string | null;
+  /** #4537 — a basket offer's collateral legs. `null` = single collateral
+   *  (the columns above state it); absent = an older indexer build or a
+   *  chain-read row. See `data/basketLegs.ts`. */
+  collateralLegs?: CollateralLegsJson;
   durationDays: number;
   positionTokenId: string;
   prepayAsset: string;
@@ -186,6 +192,12 @@ export interface IndexedOffer {
    *  refinance; 0 = not a refinance request. `null` / absent = UNKNOWN (a row
    *  the indexer has not read, or an older worker), never "not a refinance". */
   refinanceTargetLoanId?: number | null;
+  /** #4734 (migration 0163) — the date (unix seconds) a borrower request
+   *  must be repaid by, or 0 when it names a term. On a dated request
+   *  `durationDays` is the term as of creation or the latest fill; read the
+   *  term now with `offerTermNow`. `null` / absent = UNKNOWN (not read yet,
+   *  or an older worker). */
+  dueBy?: number | null;
   /** #3205 (migration 0085) — for an offer bound to a loan position (a
    *  lender-sale listing, an offset offer, a refinance request): which flow
    *  it is, the side it binds and whether that side's position NFT moved
@@ -213,6 +225,26 @@ export interface IndexedLoanFlows {
   swapToRepayIntent?: { positionMovedSinceOpened?: boolean | null };
   /** The open offers bound to the loan's positions. */
   positionFlows?: (IndexedPositionFlow & { offerId: number; status: string })[];
+  /** #3334 — the loan's live grace-period sale order and the agent's record
+   *  of handing it to the order relay. Absent on an older worker, null when
+   *  the indexer holds no live order; `relay` null when nothing was sent.
+   *  Both read as UNKNOWN, never as "shown to buyers". */
+  graceSale?: IndexedGraceSale | null;
+}
+
+/** #3334 — see {@link IndexedLoanFlows.graceSale}. */
+export interface IndexedGraceSale {
+  orderHash: string;
+  poster: string;
+  byAnyone: boolean;
+  endTime: number;
+  relay: {
+    status: string;
+    attempts: number;
+    lastAttemptAt: number | null;
+    acknowledgedAt: number | null;
+    lastError: string | null;
+  } | null;
 }
 
 export function fetchLoanFlows(chainId: number, loanId: number): Promise<IndexedLoanFlows | null> {
@@ -441,6 +473,10 @@ export type IndexedLoanDeadlines =
       pauseCredit: number;
       maturity: number;
       graceEnd: number;
+      /** #3525 — the grace end was computed without the network's sequencer
+       *  outage window (not read), so a recent outage may still move it
+       *  later. Absent from an older Worker: read as unknown, i.e. true. */
+      graceEndMayMove?: boolean;
       /** A pause was in force at `asOf`: every deadline is still moving. */
       pauseInForce: boolean;
       asOf: number;
@@ -1247,7 +1283,14 @@ export interface ProtocolKnobValues {
   serviceCapacityEnabled?: boolean;
   keeperRewardEnabled?: boolean;
   prepayListingEnabled?: boolean;
+  /** #4537 — whether basket offers (2-3 collateral legs) may be posted. */
+  basketsEnabled?: boolean;
+  /** #4829 — the lowest liquidity tier an asset may have to be named in a
+   *  basket, `'1'` (thinnest) to `'3'` (deepest); unset reads `'3'`. */
+  basketLowestTier?: string;
   prepayListingBufferBps?: string;
+  /** #4736 — whether a side's collection may be run by another. */
+  claimRunEnabled?: boolean;
   /** Rewards and recycling: the platform margin in bps, the claim horizon
    *  in days (`'0'`: off, the deploy default) and the current lapse
    *  schedule version (`'0'`: none set). */

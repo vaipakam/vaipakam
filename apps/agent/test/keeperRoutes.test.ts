@@ -201,17 +201,19 @@ describe('alerts route', () => {
     link(B, '77');
     store.recordChatType('42', true, 0);
     store.recordChatType('77', true, 0);
-    store.setPhrase(W, null, 'blue heron', 1, 1);
-    store.setPhrase(B, null, 'red kite', 1, 1);
+    store.setPhrase(W, null, { phrase: 'blue heron', marker: 0 }, 1, 1);
+    store.setPhrase(B, null, { phrase: 'red kite', marker: 1 }, 1, 1);
     for (const [wallet, chat] of [[W, '42'], [B, '77']] as const) {
       const [n] = store.duePhraseNotices(NOW, 10).filter((x) => x.chatId === chat);
       store.phraseNoticeSent(wallet, chat, n!.chainId, n!.id, true, 2);
     }
     await call('/keeper/alerts', { ...base, alerts: [alert(W), alert(W, { to: B })] });
     expect(sent[0]!.text.startsWith('Your alert phrase: «blue heron»')).toBe(true);
-    // A manager's chat shows the manager's phrase.
+    // A manager's chat shows the manager's phrase, with the marker picked
+    // beside it (#4888) from the same mark step.
     expect(sent[1]!.chat).toBe('77');
-    expect(sent[1]!.text.startsWith('Your alert phrase: «red kite»')).toBe(true);
+    expect(sent[1]!.text.startsWith('Your alert phrase: \u{1F989} «red kite»')).toBe(true);
+    expect(sent[0]!.text).not.toContain('\u{1F989}');
   });
 
   it('maps a send that was not accepted to the keeper outcome', async () => {
@@ -232,5 +234,37 @@ describe('alerts route', () => {
     expect((await call('/keeper/alerts', { ...base, alerts: [] })).status).toBe(400);
     expect((await call('/keeper/alerts', { ...base, alerts: Array.from({ length: 26 }, () => alert(W)) })).status).toBe(400);
     expect((await call('/keeper/alerts', { ...base, alerts: 'x' })).status).toBe(400);
+  });
+});
+
+describe('the keeper fast path for a grace-period sale order (#3334)', () => {
+  const HASH = `0x${'ab'.repeat(32)}`;
+  const TX = `0x${'cd'.repeat(32)}`;
+  const body = { ...base, kind: 'grace_sale', loanId: '12', orderHash: HASH, txHash: TX };
+
+  it('names the order only, and answers the recorded relay status', async () => {
+    const asked: unknown[] = [];
+    const { call } = harness({
+      graceRelay: async (r) => (asked.push(r), { status: 'acknowledged', lastError: null }),
+    });
+    const res = await call('/keeper/intent/posted', body);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ orderHash: HASH, status: 'acknowledged', lastError: null });
+    expect(asked).toEqual([{ chainId: CHAIN, loanId: 12n, orderHash: HASH }]);
+  });
+
+  it('refuses another kind, a bad loan or hash, and a foreign Diamond', async () => {
+    const { call } = harness({ graceRelay: async () => ({ status: 'sent', lastError: null }) });
+    expect((await call('/keeper/intent/posted', { ...body, kind: 'swap_to_repay' })).status).toBe(400);
+    expect((await call('/keeper/intent/posted', { ...body, loanId: 12 })).status).toBe(400);
+    expect((await call('/keeper/intent/posted', { ...body, orderHash: '0x12' })).status).toBe(400);
+    expect((await call('/keeper/intent/posted', { ...body, txHash: 'x' })).status).toBe(400);
+    expect((await call('/keeper/intent/posted', { ...body, diamond: B })).status).toBe(409);
+    expect((await call('/keeper/intent/posted', body, null)).status).toBe(401);
+  });
+
+  it('answers 503 when this agent has no relay', async () => {
+    const { call } = harness();
+    expect((await call('/keeper/intent/posted', body)).status).toBe(503);
   });
 });

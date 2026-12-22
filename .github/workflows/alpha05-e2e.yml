@@ -15,11 +15,15 @@ name: alpha05 e2e
 
 on:
   pull_request:
+    # Into main only: a part-PR into a wave or basket branch runs no CI
+    # (owner decision 2026-12-15); run it by hand with workflow_dispatch.
+    branches: [main]
     paths:
       - 'apps/alpha05/**'
       - 'packages/contracts/**'
       - 'packages/lib/**'
       - 'packages/i18n/**'
+      - 'packages/wallet-lists/**'
       - 'packages/anvil-harness/**'
       - 'packages/e2e-wallet/**'
       - 'contracts/src/**'
@@ -37,6 +41,7 @@ on:
       - 'packages/contracts/**'
       - 'packages/lib/**'
       - 'packages/i18n/**'
+      - 'packages/wallet-lists/**'
       - 'packages/anvil-harness/**'
       - 'packages/e2e-wallet/**'
       - 'contracts/src/**'

@@ -20,8 +20,10 @@
  *     standalone rewards button).
  *   - The card renders only once the rewards + vault-VPFI reads have
  *     SETTLED, so a still-loading read never silently drops a leg; if
- *     either read failed, the card says so instead of pretending the
- *     batch is complete.
+ *     either read failed, that leg is unknown (never zero, never an
+ *     earlier answer the query still holds): it stays out of the batch
+ *     and the card says so instead of pretending the batch is complete
+ *     (#4643).
  */
 import { useState } from 'react';
 import { CheckCircle2, LoaderCircle } from 'lucide-react';
@@ -32,12 +34,15 @@ import type { ClaimableLoan } from '../data/claimables';
 import { useInteractionRewards } from '../data/rewards';
 import { useClaimPayoutText } from '../data/useClaimPayout';
 import { useVpfi } from '../data/vpfi';
-import { assertRewardRecipientNotBarredLive, useRewardBarCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import {
   buildClaimAllItems,
+  claimAllView,
   defaultSelectedKeys,
   encodeClaimAllCalls,
+  legAmountForBatch,
   MAX_CLAIM_ALL,
+  readClaimLeg,
 } from '../data/claimAll';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
@@ -60,6 +65,7 @@ import {
   ShowMoreButton,
   LIST_WINDOW_PAGE,
 } from '../lib/visibleWindow';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   const { address, walletChain, onSupportedChain, readChain } = useActiveChain();
@@ -73,7 +79,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   // or marked while the oracle is unreachable; Codex #2489 r8), since the
   // batch's reward leg refuses exactly that; the live re-read below answers
   // the same way at submit time.
-  const sanctions = useRewardBarCheck();
+  const sanctions = useRecipientBarCheck();
   const sanctionsClear = sanctions.ready && !sanctions.barred;
 
   // Protected account mode: where what this batch pays lands, and whether
@@ -137,18 +143,60 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   ) : null;
   if (rewards.isPending || vpfi.isPending) return outcomeOnly;
 
+  // #4643: a leg whose read failed is unknown, never zero. It stays out of
+  // the batch and the card says so below; an earlier answer the query still
+  // holds after a failed refetch is not used. A leg the network does not
+  // have (rewards answered null) leaves without a line.
+  const rewardsLeg = readClaimLeg(rewards, (r) => r.pending);
+  const vpfiLeg = readClaimLeg(vpfi, (v) => v.freeBalance);
   const items = buildClaimAllItems({
     loans,
-    rewardsPending: rewards.data?.pending ?? 0n,
-    vpfiFree: vpfi.data?.freeBalance ?? 0n,
+    rewardsPending: legAmountForBatch(rewardsLeg),
+    vpfiFree: legAmountForBatch(vpfiLeg),
     labels: copy.claimAll,
   });
+
+  // #4643 / Codex #4774 r1: a leg that could not be read is stated wherever
+  // the card stands, including when the batch itself is not on offer. The
+  // unread leg is exactly what can shrink the list below two items, so
+  // gating its notice on the batch would hide the unknown at the moment it
+  // matters. One element, rendered by both returns below.
+  const unreadNotices =
+    rewardsLeg.kind === 'unread' || vpfiLeg.kind === 'unread' ? (
+      <>
+        {rewardsLeg.kind === 'unread' ? (
+          <p className="muted" data-testid="claim-all-unread-rewards" style={{ marginTop: 0, fontSize: 13 }}>
+            {copy.claims.allRewardsUnavailable}
+          </p>
+        ) : null}
+        {vpfiLeg.kind === 'unread' ? (
+          <p className="muted" data-testid="claim-all-unread-vpfi" style={{ marginTop: 0, fontSize: 13 }}>
+            {copy.claims.allVpfiUnavailable}
+          </p>
+        ) : null}
+      </>
+    ) : null;
 
   // The batch only makes sense for two or more payouts — a single claim
   // already has its own button/row. (Claims.tsx suppresses the "no
   // claims yet" empty state when there ARE non-loan payouts, so a pure
   // rewards+vault batch no longer contradicts it — Codex #1291 r1.)
-  if (items.length < 2) return outcomeOnly;
+  const view = claimAllView(items.length, [rewardsLeg, vpfiLeg]);
+  if (view === 'none') return outcomeOnly;
+  if (view === 'unreadOnly') {
+    return (
+      <>
+        {outcomeOnly}
+        <section className="card" style={{ marginBottom: 16 }} data-testid="claim-all-unread">
+          <div className="card-title">
+            <CheckCircle2 aria-hidden />
+            <h2 style={{ margin: 0 }}>{copy.claims.allTitle}</h2>
+          </div>
+          {unreadNotices}
+        </section>
+      </>
+    );
+  }
 
   // Pre-check defaults only up to the FIRST window page: seeding up to
   // MAX_CLAIM_ALL (30) while the checklist initially renders one page
@@ -215,6 +263,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   }
 
   async function submit() {
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     setOutcomeNote(null);
@@ -229,11 +278,11 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       // an unmarked wallet here while the contract would pay it, and a marked
       // wallet is refused here as it would be there. The re-read only spares a
       // doomed signature.
-      await assertRewardRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
+      await assertRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
       const chosen = items.filter((i) => isSelected(i.key));
       if (chosen.length === 0) return;
       const calls = encodeClaimAllCalls(chosen);
-      const { receipt } = await write('multicall', [calls]);
+      const { receipt } = await write(flow, 'multicall', [calls]);
       // Where each payment landed, read from the receipt, never assumed: a
       // leg may have been queued, or kept in the vault once a queue filled.
       // Every leg's outcomes, gathered across the whole receipt and each
@@ -246,6 +295,10 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       // Post-receipt re-derivation surfaces per-item outcome: claimed
       // items disappear from these lists; skipped items remain.
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
+      // #4537 C4 — a borrower claim also releases a basket's held rest.
+      void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
+      // A lender claim or its retry also moves basket slices (Codex #4824 r7).
+      void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
       void queryClient.invalidateQueries({ queryKey: ['interactionRewards'] });
       void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
     } catch (err) {
@@ -277,16 +330,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
           {copy.claims.allVpfiNote}
         </p>
       ) : null}
-      {rewards.isError ? (
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          {copy.claims.allRewardsUnavailable}
-        </p>
-      ) : null}
-      {vpfi.isError ? (
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          {copy.claims.allVpfiUnavailable}
-        </p>
-      ) : null}
+      {unreadNotices}
       <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
         {copy.claims.allResidualNote}
       </p>

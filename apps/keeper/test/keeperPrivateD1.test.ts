@@ -38,6 +38,12 @@ import {
 /** The keeper-private tables — the one place the set is written down. */
 const EXPECTED_PRIVATE = [
   'hf_band_state',
+  // The auto-pause watcher's state (#4190).
+  'keeper_auto_pause_mark',
+  'keeper_auto_pause_send',
+  'keeper_auto_pause_signal',
+  // The chain-only mode's journal, uploaded after a stay (#4850).
+  'keeper_chain_only_journal',
   'keeper_commitment_day',
   'keeper_commitment_scan',
   'keeper_cutover',
@@ -45,9 +51,12 @@ const EXPECTED_PRIVATE = [
   'keeper_decision',
   'keeper_decision_history',
   'keeper_deployment',
+  'keeper_due_notice',
   'keeper_fallback_alert',
   'keeper_horizon_cursor',
   'keeper_horizon_entry',
+  // Each keeper machine's private status row (#4795).
+  'keeper_machine',
   'keeper_market_source_answer',
   'keeper_nonce_takeover',
   'keeper_ops_alert',

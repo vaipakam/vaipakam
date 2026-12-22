@@ -28,25 +28,32 @@
 //     on EVERY tick. It round-robins one chain per invocation (the
 //     50-subrequest budget forbids all-chains-inline), so rollback
 //     freshness stays `N × 1min`.
-//   - DO ingest path: acts only when the scheduled minute is divisible
-//     by 5 (:00, :05, …) — behaviourally identical to an every-5-minutes
-//     schedule. A skipped minute-tick returns before any work: one
-//     Worker request (a separate, ~60x larger free budget), zero DO
-//     writes, zero RPC.
-//
-// Fail-open: an unparseable/absent scheduled time runs the tick in both
-// modes — a doubled tick is idempotent and merely wasteful; a
-// never-running tick is an outage. EXPECTED_SCAN_CADENCE_SEC
-// (chainIngestDO.ts) MUST match the DO path's effective 5-minute
-// cadence — clients size rail-health windows from the reported value.
+//   - DO ingest path: every fifth minute runs all configured chains and
+//     maintenance. Intermediate ticks only scan the configured chains in
+//     MINUTE_SCAN_CHAINS.
+//     An unknown scheduled time runs the full tick.
 
 import { isTickDue } from '@vaipakam/lib/cronCadence';
 
-/** Effective DO-path cadence in minutes — the modulo the router applies
- *  and the source of EXPECTED_SCAN_CADENCE_SEC's 300s. */
 export const DO_PATH_CADENCE_MINUTES = 5;
 
-/** Should this cron invocation do the tick's work?
+// The testnets the apps trade on get a one-minute backstop. Webhooks can
+// arrive before the block becomes safe, so a missed hint must not wait five
+// minutes for the next scan. Mainnets keep the five-minute backstop until
+// their cadence is decided at launch; a chain joins this set by name here,
+// never by a default, so a new mainnet cannot pick up the faster cadence
+// (and its RPC and Durable Object cost) without a reviewed change.
+export const MINUTE_SCAN_CHAINS: ReadonlySet<number> = new Set([
+  84532, // Base Sepolia
+  421614, // Arbitrum Sepolia
+  97, // BNB Chain testnet
+]);
+
+export function scanCadenceSec(chainId: number): number {
+  return MINUTE_SCAN_CHAINS.has(chainId) ? 60 : DO_PATH_CADENCE_MINUTES * 60;
+}
+
+/** Is this a full tick, including maintenance and all configured chains?
  *  `scheduledTimeMs` is `controller.scheduledTime` — the tick's
  *  SCHEDULED epoch (not the actual run time), so the modulo is exact
  *  even when the runtime fires a few seconds late. */

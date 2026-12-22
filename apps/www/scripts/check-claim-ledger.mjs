@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkClaims } from './claimLedger.mjs';
+import { GUIDE_CONTENT_ROOT } from '@vaipakam/user-guide/paths';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LEDGER = join(ROOT, 'src', 'content', 'claims.json');
@@ -21,7 +22,8 @@ function walk(dir, out) {
   return out;
 }
 
-const files = walk(join(ROOT, 'src'), []).map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') }));
+// The user guides live in the shared guide package (#4518) and are pages too.
+const files = [...walk(join(ROOT, 'src'), []), ...walk(GUIDE_CONTENT_ROOT, [])].map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') }));
 const { problems, unused } = checkClaims(JSON.parse(readFileSync(LEDGER, 'utf8')), files);
 if (problems.length) {
   console.error('[check-claim-ledger] claims the site cannot make (src/content/claims.json):');

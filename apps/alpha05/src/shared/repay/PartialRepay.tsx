@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Abi, Log } from 'viem';
+import { formatUnits, type Abi, type Log } from 'viem';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
 import { RepayFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
@@ -86,7 +86,7 @@ function PartialForm({ loanId, chain, own, meta, asset, principal, onClose, onCh
   const m = meta?.[asset.toLowerCase()];
   const decimals = m?.decimals ?? null;
   const symbol = m?.symbol ?? shortAddress(asset);
-  const amountText = (v: bigint) => tokenAmount(v, asset, meta, format);
+  const amountText = (v: bigint) => exactTokenAmount(v, asset, meta, format);
 
   useEffect(() => {
     let live = true;
@@ -127,7 +127,9 @@ function PartialForm({ loanId, chain, own, meta, asset, principal, onClose, onCh
   const hint =
     floor === undefined || floor === null
       ? format('partial.amountHintNoFloor', { principal: amountText(principal) })
-      : format('partial.amountHint', { min: amountText(floor), principal: amountText(principal) });
+      : floor === 1n
+        ? format('partial.amountHintUnit', { principal: amountText(principal) })
+        : format('partial.amountHint', { min: amountText(floor), principal: amountText(principal) });
 
   return (
     <form className="partial-form" onSubmit={submit} noValidate data-testid="partial-form">
@@ -151,7 +153,30 @@ function PartialForm({ loanId, chain, own, meta, asset, principal, onClose, onCh
           />
         )}
       </FormField>
+      {decimals !== null && floor != null && (
+        <div className="partial-fractions" role="group" aria-label={text('partial.fractionLabel')}>
+          {[25, 50, 75].map(percent => {
+            const amount = (principal * BigInt(percent)) / 100n;
+            return (
+              <button key={percent} type="button" className="btn"
+                disabled={!checkPartialAmount(amount, principal, floor).ok || amount * 100n !== principal * BigInt(percent)}
+                aria-pressed={parsed?.ok === true && parsed.value * 100n === principal * BigInt(percent)}
+                onClick={() => setInput(formatUnits(amount, decimals))}>
+                {format('partial.fraction', { percent: String(percent) })}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <p className="tier-b">{text('partial.interestHint')}</p>
+      <div aria-live="polite">
+        {ready && parsed?.ok && (
+          <div className="partial-remaining">
+            <span>{text('partial.remainingPreview')}</span>
+            <strong>{amountText(principal - parsed.value)}</strong>
+          </div>
+        )}
+      </div>
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={decimals === null || floor === undefined} data-testid="partial-review">
           {text('partial.review')}

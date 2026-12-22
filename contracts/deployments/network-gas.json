@@ -1,0 +1,28 @@
+{
+  "$comment": [
+    "How each network charges for a transaction, and the token its gas coin is valued through (#4855).",
+    "",
+    "Reviewed by hand and committed; no deploy script writes it, and a --fresh redeploy does not archive it,",
+    "so a network keeps its entry across fresh deploys. contracts/script/exportFrontendDeployments.sh",
+    "copies each entry into its network's stanza of packages/contracts/src/deployments.json as `gas`,",
+    "and refuses an entry it cannot vouch for (see that script). A network with no entry is left unpriced:",
+    "every keeper step that weighs its own fee declines there, with the named reason GAS_TOKEN_UNCONFIGURED.",
+    "",
+    "wrappedNativeToken: the canonical wrapped form of the network's gas coin (18 decimals). The keeper",
+    "values one wei of fee as one base unit of it, through the Diamond's own getNumeraireValue. It is never a",
+    "test mock: a network whose gas coin is not ETH must not name its deployment's `weth`.",
+    "feeModel: gasOnly (the fee is gas used x gas price) or opStack (plus the L1 data fee and operator fee).",
+    "nativeSymbol: the gas coin, for the reader and for the export's checks."
+  ],
+  "networks": {
+    "1": { "name": "Ethereum", "nativeSymbol": "ETH", "wrappedNativeToken": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", "feeModel": "gasOnly" },
+    "10": { "name": "Optimism", "nativeSymbol": "ETH", "wrappedNativeToken": "0x4200000000000000000000000000000000000006", "feeModel": "opStack" },
+    "56": { "name": "BNB Chain", "nativeSymbol": "BNB", "wrappedNativeToken": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "feeModel": "gasOnly" },
+    "97": { "name": "BNB Chain Testnet", "nativeSymbol": "BNB", "wrappedNativeToken": "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd", "feeModel": "gasOnly" },
+    "137": { "name": "Polygon PoS", "nativeSymbol": "POL", "wrappedNativeToken": "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270", "feeModel": "gasOnly" },
+    "8453": { "name": "Base", "nativeSymbol": "ETH", "wrappedNativeToken": "0x4200000000000000000000000000000000000006", "feeModel": "opStack" },
+    "42161": { "name": "Arbitrum One", "nativeSymbol": "ETH", "wrappedNativeToken": "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", "feeModel": "gasOnly" },
+    "84532": { "name": "Base Sepolia", "nativeSymbol": "ETH", "wrappedNativeToken": "0x4200000000000000000000000000000000000006", "feeModel": "opStack" },
+    "421614": { "name": "Arbitrum Sepolia", "nativeSymbol": "ETH", "wrappedNativeToken": "0x980B62Da83eFf3D4576C647993b0c1D7faf17c73", "feeModel": "gasOnly" }
+  }
+}

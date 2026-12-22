@@ -282,7 +282,7 @@ Above the binary Liquid/Illiquid gate, the oracle/risk surface exposes an **on-c
 
 Every probe size is governance-configurable within bounded ranges (no probe below `1,000` PAD). Tier resolution searches the governance-configured quote assets — WETH and deep stablecoins for the active chain — across configured low-fee v3-style and V2-fork pools, and both anti-manipulation guards from section 4.1 (oracle-agreement and price-history agreement) gate tier resolution exactly as they gate the baseline classification.
 
-**Effective tier.** The tier a loan actually uses is `min(onChainTier, keeperConfidenceTier)`. New assets default to keeper confidence tier `1`. A keeper can lower an asset's confidence tier immediately, but can promote it only up to the on-chain-measured tier, and only after off-chain aggregator checks have remained healthy — the keeper role can never raise an asset above what the on-chain route and manipulation guards validate. There is deliberately **no governance per-asset allowlist** that upgrades collateral into a higher tier: governance retains only remove-only safety levers (asset pause, blacklist, master-switch disable); tier authority comes from measurement.
+**Effective tier.** A loan uses the lowest of three figures: the tier measured on chain at that moment, the asset's confidence tier, and any hold the keeper has placed. The confidence tier starts at none for every asset and is earned only from depth readings recorded on chain. A step is held once ended hours whose readings clear its size add up to its time at depth: by default 24 hours for the first two steps and 7 days for the top step. A held step that no hour has cleared within 6 hours lapses until clearing hours restore it, and a step is lost after three failing hours; from the first of them, new loans read one step lower. The keeper can hold an asset below its confidence tier at once, with a published reason, when the sale routes clear less or an outside source it has switched on answers against the asset. A hold lapses by itself and never raises anything. No list of assets, no keeper, no outside source and no figure a caller sends raises a tier; governance can only lower one, with its grounds published. On Ethereum the keeper records these readings at least every 3 hours once an asset has earned its steps (at most 4 hours apart while gas is very high) and every hour while it is earning them; on other networks, every hour. Between readings it checks the sale routes every minute.
 
 **What tiers gate:**
 
@@ -292,7 +292,7 @@ Every probe size is governance-configurable within bounded ranges (no probe belo
 - **Risk-premium pricing input.** When the optional rate model is registered, its collateral-risk premium is keyed on the collateral's liquidity tier — thinner liquidity prices higher.
 - **Progressive risk access.** Where the (default-off) progressive risk-access gate is enabled, an asset's band is derived entirely from the protocol's own on-chain liquidity-depth assessment — an asset counts as blue-chip when it is part of the numeraire basket or independently reaches the deepest tier, a merely-Liquid asset is mid-band, and an unpriced or Illiquid asset is the riskiest band — never from an administrator-curated list of permitted assets.
 
-Tier measurements also feed monitoring: the tier a loan's liquidation gate uses is snapshotted at initiation, so live tier reads inform new admissions and keeper confidence while open loans keep the terms they were admitted under.
+Tier measurements also feed monitoring: the tier a loan's liquidation gate uses is snapshotted at initiation, so live tier reads inform new admissions and the confidence readings while open loans keep the terms they were admitted under.
 
 ### 4.3 Illiquid Treatment
 
@@ -428,6 +428,8 @@ Every loan receives a grace period after maturity, assigned from a fixed **six-s
 | under 365 days | 2 weeks |
 | 365 days or more (catch-all) | 30 days |
 
+These are the compiled defaults, used only where no schedule has been set. At launch the platform sets the schedule with **6 hours** of grace for loans under 1 week; every other row is as above.
+
 A loan of exactly 365 days — the full standard tenor — therefore receives the 30-day grace window, not the 2-week one. This is deliberate and borrower-friendly: the longest-tenor loans keep the longest grace period, and the catch-all row also covers any longer tenors a raised live maximum may later permit.
 
 Governance may retune each row's duration boundary and grace length within per-slot safety bounds, subject to a global floor of **1 hour** and ceiling of **90 days**, but the schedule's shape is fixed at six rows — rows can be edited, never added or removed. Clearing the configured schedule reverts to the compile-time defaults. The grace slot is derived from the loan's committed duration at initiation and, per the fixed-maturity rule, is never re-derived mid-life.
@@ -554,7 +556,7 @@ Depth-tiered LTV is an optional admission regime controlled by a **master switch
 
 When enabled, new ERC-20 loans are instead capped at the smaller of the existing per-asset ceiling and the current max-init-LTV of the collateral's **effective liquidity tier**, and the initiation HF floor relaxes to 1.0 — the tier ceiling becomes the binding buffer below liquidation. Tier 0 (illiquid or untierable) collateral cannot support a new borrow in this mode.
 
-**Tier measurement.** Tiers 1 through 3 represent progressively deeper markets, measured by simulated sells of $5k, $50k, $500k, and $5M (PAD-denominated, each size governance-configurable within bounds) through the configured on-chain routes (§9.3). The effective tier is `min(onChainTier, keeperConfidenceTier)`: a new asset defaults to keeper tier 1; the keeper role can lower an asset's tier immediately but can promote it only up to the on-chain-measured tier, and can never raise an asset above what the on-chain route and manipulation guards validate. There is deliberately **no governance per-asset allowlist** that upgrades an asset into a higher tier — governance retains only remove-only safety levers.
+**Tier measurement.** Tiers 1 through 3 represent progressively deeper markets, measured by simulated sells of $5k, $50k, $500k, and $5M (PAD-denominated, each size governance-configurable within bounds) through the configured on-chain routes (§9.3). The effective tier is the lowest of the tier measured on chain, the asset's confidence tier and any hold the keeper has placed, as set out under **Effective tier** in §4.2: the confidence tier is earned only from depth readings recorded on chain, and the keeper can hold an asset lower but never raise it. There is deliberately **no governance per-asset allowlist** that upgrades an asset into a higher tier — governance retains only remove-only safety levers.
 
 **Peer-derived tier caps.** The tier-to-max-init-LTV mapping is data-derived rather than manually set. `OracleFacet.refreshTierLtvCache()` is permissionless and refreshes per-tier cached values from peer lending-protocol configurations (Aave V3 and Compound V3 reads normalized into basis points; not-listed or reverted reads return clean failure flags):
 
@@ -575,7 +577,7 @@ Peer coverage at launch is Aave V3 and Compound V3; Morpho Blue is a planned fol
 - ceilings that do not decrease from Tier 1 to Tier 3;
 - all-or-nothing application (a single invalid tier rejects the whole update).
 
-Post-handover this setter is timelock-controlled. More broadly, every governance knob of the regime — baseline floor size, slippage budget, tier test sizes, tier ceilings, haircuts, price-history window and agreement band, quote-asset list, keeper confidence tier, peer-protocol addresses, reference-asset lists, cache TTL, and the master switch — is bounded and auditable through the shared typed range-error pattern.
+Post-handover this setter is timelock-controlled. More broadly, every governance knob of the regime — baseline floor size, slippage budget, tier test sizes, tier ceilings, haircuts, price-history window and agreement band, quote-asset list, the confidence tier's times (time at depth, confidence age, proving time, and the hours a loss needs; none can be set below its floor), peer-protocol addresses, reference-asset lists, cache TTL, and the master switch — is bounded and auditable through the shared typed range-error pattern.
 
 **Emergency levers** are remove-only or global: `pauseAsset`, `setDepthTieredLtvEnabled(false)`, and `autoPause`. The peer-protocol reads themselves are independently pausable; while paused, the platform falls back to its own governance-set per-tier defaults. None of these levers can be used to *raise* an asset's tier or loosen a cap — the escalation direction is structurally unavailable to administrators.
 
@@ -633,7 +635,7 @@ Three permissionless variants extend the base path:
 - **Split-route liquidation** (`RiskSplitLiquidationFacet.triggerLiquidationSplit`): the caller supplies `(route, amount)` legs summing exactly to the collateral, for sizes no single venue can absorb at acceptable slippage (§8.2).
 - **Discounted liquidation** (`triggerLiquidationDiscounted`): behind an independent master switch that defaults off, a liquidator may pay the full debt in the principal asset and receive oracle-priced collateral at the collateral tier's configured discount (defaults 7.7% / 6.0% / 5.0% for tiers 1–3, each bounded by per-tier safety boxes with the monotonic invariant T1 ≥ T2 ≥ T3). The path enforces the ordinary borrower-protection gates — active loan, HF below 1.0, healthy sequencer, fresh oracle quorum for both assets — plus discount-specific gates (non-zero recipient; tier-classified collateral, since the discount schedule is per tier). Any borrower surplus stays in the borrower's vault, encumbered and claimable only by the current holder of the borrower-side position NFT. A standalone flash-loan receiver contract may fund discounted liquidations atomically (borrow, pay the debt through the Diamond before collateral leaves the borrower's vault, swap the seized collateral, repay the flash loan) — the whole transaction reverts unless proceeds cover debt plus fees, and the Diamond entry point itself remains permissionless.
 
-**(b) Time-based default — `DefaultedFacet`.** Independent of collateral health, a loan whose borrower has not repaid (or, for NFT rentals, not closed the rental) by the end of its grace period may be defaulted by any address via `DefaultedFacet.triggerDefault`. Grace windows come from the six-slot duration schedule (1 hour for sub-week loans up to 30 days for full-year and longer tenors, governance-editable per row within per-slot safety bounds and a global floor of 1 hour / ceiling of 90 days). The maturity and grace deadline are fixed by the loan's original start time and committed duration — no partial repayment, partial liquidation, or swap-to-repay ever moves them, so the lender's recovery deadline can neither be accelerated against the borrower nor rolled forward by repeated small payments. A read-only `isLoanDefaultable` view lets any caller confirm eligibility before submitting. Settlement branches on the collateral's live classification:
+**(b) Time-based default — `DefaultedFacet`.** Independent of collateral health, a loan whose borrower has not repaid (or, for NFT rentals, not closed the rental) by the end of its grace period may be defaulted by any address via `DefaultedFacet.triggerDefault`. Grace windows come from the six-slot duration schedule (6 hours for sub-week loans as set at launch, up to 30 days for full-year and longer tenors, governance-editable per row within per-slot safety bounds and a global floor of 1 hour / ceiling of 90 days). The maturity and grace deadline are fixed by the loan's original start time and committed duration — no partial repayment, partial liquidation, or swap-to-repay ever moves them, so the lender's recovery deadline can neither be accelerated against the borrower nor rolled forward by repeated small payments. A read-only `isLoanDefaultable` view lets any caller confirm eligibility before submitting. Settlement branches on the collateral's live classification:
 
 - **Liquid collateral, not collapsed:** the collateral is sold through the same swap-failover machinery as path (a) — no HF check is required, because non-repayment after grace is an independent default trigger. Proceeds settle principal, accrued interest, and late fees, with the same treasury charges; the lender bears any shortfall and the borrower receives any surplus as a recorded claim.
 - **Illiquid collateral (with the recorded both-party consent), or liquid-but-collapsed collateral (§7.5):** the entire collateral is transferred in kind to the lender's side — no auction, no swap.
@@ -1691,13 +1693,18 @@ offer of rewards.
 
 ## License
 
-The Vaipakam repository — the protocol codebase including the smart contracts, documentation, tests,
-scripts, frontend code, and configuration — is licensed under the **Business Source License 1.1**
-with Vaipakam as Licensor. The license grants the right to copy, modify, create derivative works,
-redistribute, and make non-production use of the licensed work; production use beyond any Additional
-Use Grant recorded in the `LICENSE` file requires a commercial license from the Licensor. On the
-Change Date — five years after production deployment, or the fourth anniversary of the first
-publicly available distribution of a given version, whichever comes first — the licensed work
-converts to the **MIT** license. This whitepaper is part of the repository's documentation and ships
-under the same terms; the `LICENSE` file at the repository root is authoritative.
+Copyright (c) 2026 Rajasekar S P (proprietor of Vaipakam). Most of the Vaipakam repository (the smart
+contracts, the apps, the services, documentation, tests and scripts) is licensed under the **Business
+Source License 1.1**, with Rajasekar S P (proprietor of Vaipakam) as Licensor. The license grants the
+right to copy, modify, create derivative works, redistribute and make non-production use of the
+licensed work. Its Additional Use Grant, written out in the `LICENSE` file, also allows production use,
+except running a competing lending, borrowing or rental deployment or helping move users or funds from
+Vaipakam to another platform; further uses the Licensor grants are listed at
+https://vaipakam.com/license/grants. Each released version changes to the **GPL-3.0-or-later** license
+four years after its release, on the Change Date stated in that version's `LICENSE`, with an additional
+term that keeps the original author's credit visible. The integration surface (the ABIs and typed
+loaders, the platform's Solidity interfaces and the embedded lending kit) is licensed under
+**Apache-2.0**. This whitepaper is part of the repository's documentation and ships under the same
+terms; `LICENSING.md` at the repository root says which license covers each path, and the `LICENSE`
+files are authoritative.
 

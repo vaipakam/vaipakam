@@ -13,6 +13,12 @@ import {IPositionNFTSource} from "./interfaces/IPositionNFTSource.sol";
 import {LibVaipakam} from "./libraries/LibVaipakam.sol";
 import {LibHolderClaim, IHolderClaimDiamond} from "./libraries/LibHolderClaim.sol";
 import {LibSwap} from "./libraries/LibSwap.sol";
+import {LibVaultCommitmentTypes as T} from "./vault/LibVaultCommitmentTypes.sol";
+
+/// @dev The adapter's own vault: it authorizes its commitments there.
+interface IAdapterVaultCommit {
+    function authorize(bytes32 commitment) external;
+}
 
 /**
  * @title  IVaipakamIntentSurface
@@ -42,7 +48,18 @@ interface IVaipakamIntentSurface {
     function cancelLenderIntent(address lendingAsset, address collateralAsset, uint8 slot)
         external;
 
-    function addLendingBalance(address lendingAsset, uint256 amount) external;
+    function addLendingBalance(
+        address lendingAsset,
+        uint256 amount,
+        uint256 renewCeiling,
+        bool renewInterest,
+        uint64 renewUntil,
+        T.VaultProof calldata proof
+    ) external;
+
+    function getUserVault(address user) external returns (address);
+
+    function getUserVaultAddress(address user) external view returns (address);
 
     function withdrawLendingBalance(address account, address lendingAsset, uint256 amount) external;
 
@@ -546,14 +563,42 @@ contract AggregatorAdapterImplementation is
         IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
         uint256 before = IERC20(lend).balanceOf(address(this));
         IERC20(lend).forceApprove(diamond, amount);
-        d.addLendingBalance(lend, amount);
+        _addCommitted(d, lend, amount, false);
         uint256 pulled = before - IERC20(lend).balanceOf(address(this));
         if (pulled < amount) {
             uint256 left = amount - pulled;
             IERC20(lend).forceApprove(diamond, left);
-            d.addLendingBalance(lend, left);
+            _addCommitted(d, lend, left, false);
         }
         IERC20(lend).forceApprove(diamond, 0);
+    }
+
+    /// @dev #3379 B3 part 2c-3a — add `amount` of `lend` to the adapter's
+    ///      lending balance under the adapter's own `LendingBalance`
+    ///      commitment: the adapter owns its vault, so it authorizes the
+    ///      commitment there and sends the add with the call proof, in this
+    ///      transaction. No renewal: the adapter re-adds what its loans return
+    ///      itself. `tolerant`: a refused add (or no vault yet) leaves the
+    ///      tokens here, sweepable, instead of reverting; an authorization
+    ///      left unused names only this one-off commitment and ends with the
+    ///      transaction.
+    function _addCommitted(IVaipakamIntentSurface d, address lend, uint256 amount, bool tolerant) private {
+        address v = tolerant ? d.getUserVaultAddress(address(this)) : d.getUserVault(address(this));
+        if (v == address(0)) return;
+        uint256 nonce = uint256(keccak256(abi.encode(block.number, lend, amount, gasleft())));
+        IAdapterVaultCommit(v).authorize(
+            T.structHash(
+                T.KIND_LENDING_BALANCE,
+                abi.encode(nonce, block.timestamp, lend, uint256(0), amount, uint256(0), false, uint64(0))
+            )
+        );
+        T.VaultProof memory proof =
+            T.VaultProof({proof: T.PROOF_CALL, nonce: nonce, deadline: block.timestamp, sig: ""});
+        if (!tolerant) {
+            d.addLendingBalance(lend, amount, 0, false, 0, proof);
+            return;
+        }
+        try d.addLendingBalance(lend, amount, 0, false, 0, proof) {} catch {}
     }
 
     /// @dev Pull the un-lent capital back from the intent (Diamond -> this),
@@ -834,7 +879,7 @@ contract AggregatorAdapterImplementation is
             // sweepable.
             if (gatesOpen && _fundingOpen()) {
                 IERC20(lend).forceApprove(diamond, recovered);
-                try IVaipakamIntentSurface(diamond).addLendingBalance(lend, recovered) {} catch {}
+                _addCommitted(IVaipakamIntentSurface(diamond), lend, recovered, true);
                 IERC20(lend).forceApprove(diamond, 0); // clear approval
             }
         }

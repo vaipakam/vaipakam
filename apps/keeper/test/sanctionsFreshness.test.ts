@@ -30,9 +30,10 @@ import {
 import type { Env } from '../src/env';
 import type { OpsAlertOutcome } from '../src/opsAlert';
 import { createSqliteD1 } from './helpers/sqliteD1';
+import { parseProviderList } from '../src/providers';
 
 const DDL = readFileSync(new URL('../migrations/0019_keeper_sanctions_freshness.sql', import.meta.url), 'utf8');
-const CHAIN = { id: 1, name: 'Ethereum', rpc: 'https://rpc.invalid', diamond: '0x00000000000000000000000000000000000000d1' };
+const CHAIN = { id: 1, name: 'Ethereum', providers: parseProviderList(1, 'https://rpc.invalid')!, diamond: '0x00000000000000000000000000000000000000d1' };
 const LIST = '0x00000000000000000000000000000000000000a1' as Address;
 const DAY = 24 * 3600 * 1000;
 // 2026-12-07 00:00 UTC.

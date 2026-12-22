@@ -72,6 +72,35 @@ export interface DeploymentFacets {
    *  behaviour across a cross-facet call, so they refresh together. */
   offerAcceptFeeFacet?: HexAddress;
   offerAcceptTermsFacet?: HexAddress;
+  /** #3851 — the loan's opening record, split off `loanFacet` for
+   *  EIP-170 headroom; refreshed together with it. */
+  loanOpenRecordFacet?: HexAddress;
+  /** #4475 — the cadence rule's hosts, split off `offerPreviewFacet` for
+   *  EIP-170 headroom. */
+  cadenceAdmissionFacet?: HexAddress;
+  /** #4537 — basket loans: the switch and the collateral reads. */
+  basketFacet?: HexAddress;
+  basketOfferFacet?: HexAddress;
+  /** #4537 A3b — opening a basket loan's collateral, and the basket accept. */
+  basketLoanFacet?: HexAddress;
+  basketAcceptFacet?: HexAddress;
+  /** #4537 A3c — accepting a lender's signed basket offer. */
+  basketSignedOfferFacet?: HexAddress;
+  /** #4537 A3d — a lender's basket Auto-lend slot. */
+  basketSlotFacet?: HexAddress;
+  basketSaleFacet?: HexAddress;
+  basketLiquidationFacet?: HexAddress;
+  basketReduceFacet?: HexAddress;
+  basketOpenSaleFacet?: HexAddress;
+  basketOpenStepFacet?: HexAddress;
+  basketHolderStepFacet?: HexAddress;
+  basketExitFacet?: HexAddress;
+  basketExitPlanFacet?: HexAddress;
+  basketInKindFacet?: HexAddress;
+  signedCollectionOfferFacet?: HexAddress;
+  matchPreviewFacet?: HexAddress;
+  basketMatchFacet?: HexAddress;
+  basketSlotMatchFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the
@@ -181,6 +210,14 @@ export interface DeploymentFacets {
   /** #3410 — split out of `autoLifecycleFacet`. */
   autoLifecycleSettingsFacet?: HexAddress;
   autoExtendChargeFacet?: HexAddress;
+  /** #4132 — the rate auction: borrower and bidder entries. */
+  rateAuctionFacet?: HexAddress;
+  /** #4132 — the rate auction: close, settle and release. */
+  rateAuctionSettleFacet?: HexAddress;
+  /** #3334 — the grace-period sale on the limit-order route. */
+  graceSaleFacet?: HexAddress;
+  /** #3334 — the grace-period sale's reads (order amounts, price, route). */
+  graceSaleQuoteFacet?: HexAddress;
   /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;
@@ -289,6 +326,8 @@ export interface DeploymentFacets {
   collateralSwapCheckFacet?: HexAddress;
   treasuryParkFacet?: HexAddress;
   confidenceTierFacet?: HexAddress;
+  // #4083 — one pool's part in a reading, split off ConfidenceTierFacet.
+  confidenceReadingFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
@@ -330,6 +369,9 @@ export const LAUNCH_LIST_ROW_IDS = [
   'rate-reference',
   'flash-lending',
   'internal-match',
+  'vault-signed-collateral',
+  'vault-signed-renewals',
+  'basket-loans-complete',
 ] as const;
 
 /** One launch list row id. */
@@ -345,6 +387,21 @@ export const PLATFORM_TOKEN_AND_TRANSPORT: LaunchListRowId = 'platform-token-and
  * boolean discriminators (`isCanonicalVPFI`, `isCanonicalReward`)
  * before consuming the scoped fields, OR check truthiness directly.
  */
+/** How a network charges for a transaction (#4855).
+ *
+ *  - `gasOnly`: gas used times the gas price (Ethereum, Arbitrum, whose L1
+ *    data is in its gas, Polygon PoS, BNB Chain).
+ *  - `opStack`: that plus the L1 data fee and the operator fee. */
+export type TxFeeModel = 'gasOnly' | 'opStack';
+
+/** A network's gas data, from `contracts/deployments/network-gas.json`. */
+export interface NetworkGas {
+  /** The canonical wrapped form of the gas coin (18 decimals). One wei of
+   *  fee is valued as one base unit of it. */
+  wrappedNativeToken: HexAddress;
+  feeModel: TxFeeModel;
+}
+
 export interface Deployment {
   // ── Universal (every chain) ─────────────────────────────────────
   chainId: number;
@@ -391,6 +448,10 @@ export interface Deployment {
    *  sequencer outage time (split from the reader for room). Fixed in the
    *  reader's code: a new clock means a new reader and guard. */
   sequencerOutageClock?: HexAddress;
+  /** #4455 — the platform's own SequencerOutageRecord the clock reads
+   *  outage history from. Anyone may call its `record()`; the keeper's
+   *  sequencer record pass does. Fixed in the clock's code. */
+  sequencerOutageRecord?: HexAddress;
   /** #3893: the aggregator adapter feature's shared implementation, deployed once per Diamond at configure. */
   aggregatorAdapterTemplate?: HexAddress;
   /** #3337 part 1 — the RateReference: the rate reference per series, read
@@ -509,6 +570,14 @@ export interface Deployment {
 
   // ── Universal cross-chain plumbing ──────────────────────────────
   weth?: HexAddress;
+
+  /** How this network charges for a transaction, and the token its gas coin
+   *  is valued through (#4855). Copied by the export from the reviewed
+   *  `contracts/deployments/network-gas.json`, never written by a deploy;
+   *  absent where that file has no entry, and then nothing on this network
+   *  can value its own transaction fee. On a network whose gas coin is not
+   *  ETH it is never the `weth` above, which there may be a test mock. */
+  gas?: NetworkGas;
 
   /** Optional per-chain override for the token-icon URL template.
    *

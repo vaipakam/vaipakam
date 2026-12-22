@@ -67,12 +67,49 @@ const instant = (block: number, fills: boolean, logIndex = 0) =>
 const balance = (block: number, bal: bigint, room: bigint) =>
   log('LendingBalanceSet', { owner: OWNER, lendingAsset: USDC, balance: bal, openRoom: room }, block);
 
+const ZERO = '0x0000000000000000000000000000000000000000';
+const DAI = '0x' + 'Dd'.repeat(20);
+const basketSet = (
+  block: number,
+  o: { slot?: number; minRateBps?: number; assets?: string[]; caps?: number[]; log?: number } = {},
+) =>
+  log(
+    'BasketSlotSet',
+    {
+      owner: OWNER,
+      lendingAsset: USDC,
+      slot: BigInt(o.slot ?? 0),
+      terms: {
+        maxExposure: 9_000n,
+        minRateBps: BigInt(o.minRateBps ?? 700),
+        maxDurationDays: 60n,
+        minFillAmount: 50n,
+        requiresKeeperAuth: false,
+        lendUntil: 0n,
+        acceptsProRata: true,
+      },
+      linkKind: 1,
+      linkMarginBps: -25,
+      warnings: 0,
+      assets: o.assets ?? [WETH, DAI],
+      lenderCapsBps: o.caps ?? [6_000, 4_000],
+    },
+    block,
+    o.log,
+  );
+const basketCancelled = (block: number, slot = 0) =>
+  log('BasketSlotCancelled', { owner: OWNER, lendingAsset: USDC, slot: BigInt(slot) }, block);
+
 function db() {
   const h = createSqliteD1(MIGRATIONS);
   const slots = () =>
     h.db.prepare('SELECT * FROM auto_lend_slot ORDER BY slot').all() as Array<Record<string, number | string | null>>;
   const balances = () => h.db.prepare('SELECT * FROM lending_balance').all() as Array<Record<string, number | string | null>>;
-  return { h, slots, balances, d1: h.d1 as unknown as BookDb };
+  const basketAssets = () =>
+    h.db
+      .prepare('SELECT slot, leg_index, asset, lender_cap_bps, terms_block FROM basket_slot_assets ORDER BY slot, leg_index')
+      .all() as Array<Record<string, number | string>>;
+  return { h, slots, balances, basketAssets, d1: h.d1 as unknown as BookDb };
 }
 
 describe('bookRows', () => {
@@ -210,6 +247,74 @@ describe('recordAutoLendBook', () => {
   });
 });
 
+describe('basket slots (#4537)', () => {
+  it('keys a basket slot under the zero address, with its link and accepted assets from the one event', async () => {
+    const t = db();
+    expect(await recordAutoLendBook(t.d1, CHAIN, [basketSet(5)], NOW)).toBe(1);
+    expect(t.slots()).toMatchObject([
+      {
+        collateral_asset: ZERO,
+        active: 1,
+        max_exposure: '9000',
+        min_rate_bps: 700,
+        max_duration_days: 60,
+        min_fill: '50',
+        link_kind: 1,
+        link_margin_bps: -25,
+        terms_block: 5,
+      },
+    ]);
+    expect(t.basketAssets()).toEqual([
+      { slot: 0, leg_index: 0, asset: WETH.toLowerCase(), lender_cap_bps: 6_000, terms_block: 5 },
+      { slot: 0, leg_index: 1, asset: DAI.toLowerCase(), lender_cap_bps: 4_000, terms_block: 5 },
+    ]);
+  });
+
+  it('replaces the accepted assets whole on a later set, and never takes back an older one', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [basketSet(5, { assets: [WETH, DAI, USDC], caps: [5_000, 3_000, 2_000] })], NOW);
+    await recordAutoLendBook(t.d1, CHAIN, [basketSet(8, { assets: [DAI, WETH], caps: [7_000, 1_000] })], NOW);
+    expect(t.basketAssets().map((r) => [r.asset, r.lender_cap_bps, r.terms_block])).toEqual([
+      [DAI.toLowerCase(), 7_000, 8],
+      [WETH.toLowerCase(), 1_000, 8],
+    ]);
+    // An older set replayed late (a re-scan) changes neither the terms nor the list.
+    await recordAutoLendBook(t.d1, CHAIN, [basketSet(6, { minRateBps: 100, assets: [USDC, WETH, DAI], caps: [1, 1, 1] })], NOW);
+    expect(t.slots()[0]).toMatchObject({ min_rate_bps: 700, terms_block: 8 });
+    expect(t.basketAssets()).toHaveLength(2);
+    expect(t.basketAssets().every((r) => r.terms_block === 8)).toBe(true);
+  });
+
+  it('a cancel ends the slot and removes its accepted assets; a set and cancel in one scan leave none', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [basketSet(5)], NOW);
+    await recordAutoLendBook(t.d1, CHAIN, [basketCancelled(7)], NOW);
+    expect(t.slots()[0]).toMatchObject({ active: 0, collateral_asset: ZERO, max_exposure: null });
+    expect(t.basketAssets()).toHaveLength(0);
+    await recordAutoLendBook(t.d1, CHAIN, [basketSet(9, { slot: 1 }), basketCancelled(10, 1)], NOW);
+    expect(t.basketAssets()).toHaveLength(0);
+    // A set after the cancel opens the slot again with its new list.
+    await recordAutoLendBook(t.d1, CHAIN, [basketSet(11, { slot: 1, assets: [WETH, USDC], caps: [10_000, 500] })], NOW);
+    expect(t.basketAssets().map((r) => [r.slot, r.asset])).toEqual([
+      [1, WETH.toLowerCase()],
+      [1, USDC.toLowerCase()],
+    ]);
+  });
+
+  it('keeps a basket slot apart from a pair slot of the same number on the same lending asset', async () => {
+    const t = db();
+    await recordAutoLendBook(t.d1, CHAIN, [terms(5), basketSet(5, { log: 1 })], NOW);
+    const rows = t.slots().map((s) => [s.collateral_asset, s.min_rate_bps]);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        [WETH.toLowerCase(), 800],
+        [ZERO, 700],
+      ]),
+    );
+    expect(rows).toHaveLength(2);
+  });
+});
+
 describe('seedAutoLendBook', () => {
   const record = (t: ReturnType<typeof db>, rows: Array<[block: number, logIndex: number, kind: string, args: object]>) => {
     const act = t.h.db.prepare(
@@ -220,8 +325,9 @@ describe('seedAutoLendBook', () => {
       act.run(CHAIN, block, logIndex, `0x${block.toString(16)}${logIndex}`, kind, JSON.stringify(args), NOW);
     }
   };
+  // As activity_events stores args: every bigint, nested ones included, as a string.
   const asJson = (a: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(a).map(([k, v]) => [k, typeof v === 'bigint' ? v.toString() : v]));
+    JSON.parse(JSON.stringify(a, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v))) as object;
   const seedDb = (t: ReturnType<typeof db>) => t.h.d1 as unknown as Parameters<typeof seedAutoLendBook>[0];
   const mark = (t: ReturnType<typeof db>, kind: string) =>
     (t.h.db.prepare('SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?').get(CHAIN, kind) as
@@ -282,14 +388,15 @@ describe('seedAutoLendBook', () => {
 
   it('stays inside its stated cost when a page carries every kind of book event', async () => {
     const t = db();
-    // Block 5 alone fills more than a page with all five groups (the whole-block read path);
-    // block 6 carries all five again and ends the seed (the mark and the progress delete).
+    // Block 5 alone fills more than a page with every group, a basket set included (the
+    // whole-block read path); block 6 carries all again and ends the seed (the mark and the
+    // progress delete).
     const mixed = (b: number, from: number) =>
-      [terms(b), link(b, 1, 50), live(b, 7n), instant(b, true), balance(b, 9n, 9n)].map(
+      [terms(b), link(b, 1, 50), live(b, 7n), instant(b, true), balance(b, 9n, 9n), basketSet(b)].map(
         (l, i) => [b, from + i, l.eventName, asJson(l.args)] as [number, number, string, object],
       );
     const rows: Array<[number, number, string, object]> = [];
-    for (let k = 0; k < 101; k++) rows.push(...mixed(5, k * 5));
+    for (let k = 0; k < 101; k++) rows.push(...mixed(5, k * 6));
     rows.push(...mixed(6, 0));
     record(t, rows);
     let prepared = 0;
@@ -305,10 +412,10 @@ describe('seedAutoLendBook', () => {
         return typeof v === 'function' ? v.bind(target) : v;
       },
     }) as unknown as Parameters<typeof seedAutoLendBook>[0];
-    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'progress', replayed: 505, through: 5 });
+    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'progress', replayed: 606, through: 5 });
     expect(prepared).toBe(BOOK_SEED_PASS_COST.d1Queries);
     prepared = 0;
-    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 5 });
+    expect(await seedAutoLendBook(d1, CHAIN, 1_000, NOW)).toEqual({ state: 'done', replayed: 6 });
     expect(prepared).toBe(BOOK_SEED_PASS_COST.d1Queries);
     expect(mark(t, BOOK_SEED_CURSOR_KIND)).toBe(1_000);
   });
@@ -358,6 +465,23 @@ describe('GET /market/lend-book', () => {
       },
       block,
     );
+
+  it('reallocates shared funds at an exact term within one range', async () => {
+    const t = setup();
+    await recordAutoLendBook(t.d1, CHAIN, [
+      slotTerms(5, { slot: 0, minRateBps: 300, maxDurationDays: 10 }),
+      slotTerms(6, { slot: 1, minRateBps: 400, maxDurationDays: 21 }),
+      balance(7, 800n, 800n),
+    ], NOW);
+    const read = (days: string) => handleLendBook(new Request(url() + '&termDays=' + days), t.env);
+    for (const days of ['0', '8.5', '366', '1&termDays=2']) expect((await read(days)).status).toBe(400);
+    for (const [days, rateBps] of [['10', 300], ['11', 400], ['21', 400]] as const) {
+      const result = await (await read(days)).json();
+      expect(result).toMatchObject({ termDays: Number(days), total: '800', lenders: 1, levels: [{ rateBps, amount: '800' }] });
+      expect(JSON.stringify(result)).not.toContain(OWNER);
+    }
+    expect(await (await read('22')).json()).toMatchObject({ total: '0', lenders: 0, levels: [] });
+  });
 
   it('answers 503 until the book is seeded', async () => {
     const t = setup(false);
@@ -468,8 +592,8 @@ describe('GET /market/lend-book', () => {
       `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
          lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
          interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
-         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount)
-       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, ?, 0, 0, ?, 0, ?, ?, '1', '0', 0, 0, ?, '0', ?, ?, ?, ?)`,
+         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount, min_term_days)
+       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, ?, 0, 0, ?, 0, ?, ?, '1', '0', 0, 0, ?, '0', ?, ?, ?, ?, 1)`,
     );
     signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, lc(USDC), lc(WETH), 400, 700, '300', '0', 0, 'active', now, now, '100');
     signed.run(CHAIN, '0x' + '02'.repeat(32), OWNER, lc(USDC), lc(WETH), 3, 700, '10', '90', 0, 'active', now, now, '0');
@@ -502,8 +626,8 @@ describe('GET /market/lend-book', () => {
       `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
          lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
          interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
-         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount)
-       VALUES (?, ?, ?, ?, '0x', 0, ?, ?, 5, 0, 0, 600, 0, ?, '0', '1', '0', 0, 0, 0, '0', 'active', ?, ?, '0')`,
+         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount, min_term_days)
+       VALUES (?, ?, ?, ?, '0x', 0, ?, ?, 5, 0, 0, 600, 0, ?, '0', '1', '0', 0, 0, 0, '0', 'active', ?, ?, '0', 1)`,
     );
     signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, '{"linkKind":"0"}', lc(USDC), lc(WETH), '30', now, now);
     signed.run(CHAIN, '0x' + '02'.repeat(32), OWNER, '{"linkKind":"1"}', lc(USDC), lc(WETH), '20', now, now);
@@ -530,8 +654,8 @@ describe('GET /market/lend-book', () => {
          lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
          interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
          collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount,
-         replay_pending_through)
-       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '0', '1', '0', 0, ?, 0, '0', 'active', ?, ?, '0', ?)`,
+         replay_pending_through, min_term_days)
+       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '0', '1', '0', 0, ?, 0, '0', 'active', ?, ?, '0', ?, 1)`,
     );
     signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, lc(USDC), lc(WETH), 0, now, now, null);
     // Kept by a reorg rebuild, its fills and cancellations not re-read yet.
@@ -560,8 +684,8 @@ describe('GET /market/lend-book', () => {
            lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
            interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
            collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount,
-           last_event_block)
-         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '100', '1', '2', 0, 0, 0, '0', 'active', ?, ?, '30', 1100)`,
+           last_event_block, min_term_days)
+         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '100', '1', '2', 0, 0, 0, '0', 'active', ?, ?, '30', 1100, 1)`,
       )
       .run(CHAIN, '0x' + '04'.repeat(32), OWNER, lc(USDC), lc(WETH), now, now);
     const held = await handleLendBook(new Request(url()), t.env);
@@ -575,6 +699,10 @@ describe('GET /market/lend-book', () => {
   it('refuses a malformed pair and a spent caller budget', async () => {
     const t = setup();
     expect((await handleLendBook(new Request(url('0x12')), t.env)).status).toBe(400);
+    // The zero address keys basket slots, never a pair (#4537).
+    const basket = await handleLendBook(new Request(url(USDC, ZERO)), t.env);
+    expect(basket.status).toBe(400);
+    expect(await basket.json()).toMatchObject({ error: 'basket-slots-not-a-pair' });
     const spent = { ...t.env, LENDER_WAIT_RATELIMIT: { limit: async () => ({ success: false }) } } as unknown as Env;
     expect((await handleLendBook(new Request(url()), spent)).status).toBe(429);
   });

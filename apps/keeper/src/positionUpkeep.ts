@@ -42,7 +42,7 @@
 //
 // Gated by KEEPER_ENABLED + POSITION_UPKEEP_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { decodeEventLog, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM, LoanFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
@@ -56,6 +56,7 @@ import { pickBatch } from './rotate';
 import { runIndex } from './runWindow';
 import { d1ScanCursors, type ScanCursors } from './scanCursors';
 import { StepSender } from './stepSender';
+import { readClient } from './providers';
 
 const pick = (abi: unknown, names: readonly string[]): Abi =>
   (abi as Abi).filter((x) => (x.type === 'function' || x.type === 'event') && names.includes(x.name)) as Abi;
@@ -147,7 +148,7 @@ export async function runPositionUpkeep(env: Env, tick: PassTick): Promise<void>
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await positionUpkeepOnce(chain.id, chain.diamond as Address, {
           client,

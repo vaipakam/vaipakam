@@ -15,11 +15,6 @@
  * VPFI is 18-decimals on every deploy (OFT-mesh requirement).
  */
 import { useQuery } from '@tanstack/react-query';
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
-} from 'viem';
 import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
@@ -28,7 +23,7 @@ import { signalAware } from '../chain/railHealth';
 import { fetchFreshConfigValues } from './indexer';
 import { readConfigBundleLive } from './protocol';
 import { copy } from '../content/copy';
-import { isMissingSelectorError } from '../contracts/preflights';
+import { generationScoped, walletReadGeneration } from '../chainOnly/walletReads';
 
 export const VPFI_DECIMALS = 18;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -211,10 +206,19 @@ export async function readVpfiTokenLive(
  *    ~10× fewer reads than the old per-cycle shape. */
 const VPFI_TOKEN_TTL_MS = 5 * 60_000;
 
-const vpfiTokenCache = new Map<number, { token: `0x${string}`; at: number }>();
+/** #4431 (Codex #4636 r7): in the chain-only copy a read-again moves every
+ *  figure to the wallet, so an address memoized from an earlier source (a
+ *  public endpoint) is never reused after one. The hosted app never reads
+ *  again, so there it is one map for the tab.
+ *
+ *  So it is one map per read-again generation (Security's root rule B on
+ *  #4636): a read begun before a read-again never writes into the new map. */
+const vpfiTokenCache = generationScoped(
+  () => new Map<number, { token: `0x${string}`; at: number }>(),
+);
 
 export function clearVpfiTokenCache(chainId: number): void {
-  vpfiTokenCache.delete(chainId);
+  vpfiTokenCache.write(walletReadGeneration(), (m) => m.delete(chainId));
 }
 
 export function useVpfi() {
@@ -242,7 +246,10 @@ export function useVpfi() {
       // 30s cycle, including for disconnected visitors, where it was
       // the ONLY on-chain call of the whole cycle). Failures are not
       // cached, so a transient RPC blip can't stick.
-      const cached = vpfiTokenCache.get(readChain.chainId);
+      // The generation is taken before the read, so an answer that lands
+      // after a read-again is dropped rather than stored in the new map.
+      const gen = walletReadGeneration();
+      const cached = vpfiTokenCache.get().get(readChain.chainId);
       let token =
         cached && Date.now() - cached.at < VPFI_TOKEN_TTL_MS
           ? cached.token
@@ -250,7 +257,7 @@ export function useVpfi() {
       if (token === undefined) {
         token = await read<`0x${string}`>('getVPFIToken');
         if (token.toLowerCase() !== ZERO_ADDRESS) {
-          vpfiTokenCache.set(readChain.chainId, { token, at: Date.now() });
+          vpfiTokenCache.write(gen, (m) => m.set(readChain.chainId, { token: token!, at: Date.now() }));
         }
       }
       const registered = token.toLowerCase() !== ZERO_ADDRESS;
@@ -276,29 +283,15 @@ export function useVpfi() {
             address,
           ]),
           read<boolean>('getVPFIDiscountConsent', [address]),
-          // VPFI pledged as loan collateral can't be withdrawn. Only a
-          // REVERT/zero-data (selector absent on an older deploy) may
-          // mean "no encumbrance tracking → 0"; a transport failure is
-          // NOT knowledge — treating it as 0 would offer the full
-          // balance as withdrawable and burn gas on
-          // VPFIEncumberedByActiveLoan. Rethrow → snapshot unavailable.
-          read<bigint>('getEncumbered', [address, token, 0n]).catch((err) => {
-            const isRevert =
-              err instanceof BaseError &&
-              (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-                err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-            if (isRevert) return 0n;
-            throw err;
-          }),
-          // What protected account mode holds back for the owner's queued
-          // payouts: not withdrawable either. A Diamond without protected
-          // account mode (a confirmed missing selector) holds nothing back;
-          // a transport failure is not knowledge, so it rethrows like the
-          // lien read above.
-          read<bigint>('getPayoutEarmark', [address, token, 0n]).catch((err) => {
-            if (isMissingSelectorError(err)) return 0n;
-            throw err;
-          }),
+          // VPFI pledged as loan collateral, and what protected account
+          // mode holds back for queued payouts, can't be withdrawn. Both feed
+          // the withdrawable figure and Max, so neither reads as zero on any
+          // failure, a missing route included (#4641, Security): every
+          // Diamond this build reaches routes both, and a zero here would
+          // offer more than the vault can release. Any failure leaves the
+          // snapshot unavailable, shown as unknown.
+          read<bigint>('getEncumbered', [address, token, 0n]),
+          read<bigint>('getPayoutEarmark', [address, token, 0n]),
         ]);
       const [effTier, effBps] = effective;
       const [trackedTier, trackedBal] = tracked;

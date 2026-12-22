@@ -17,6 +17,7 @@ import { WETH } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 const WETH_ABI = [{ type: 'function', name: 'deposit', stateMutability: 'payable', inputs: [], outputs: [] }] as const;
 const E18 = 10n ** 18n;
@@ -62,32 +63,35 @@ test('a lender posts an offer in parts with a monthly schedule and the Full tari
   // #3761: the Lend form opens on Auto-lend; this flow posts a one-time offer.
   await page.getByTestId('lend-choice-once').check();
   await page.getByTestId('lend-offer-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
   // A monthly schedule needs a loan longer than a month.
-  await page.getByTestId('request-duration').getByRole('radio', { name: '60 days' }).check();
-  await page.getByTestId('request-amount').fill(String(whole));
-  await page.getByTestId('request-collateral').fill('1500');
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-range').check();
+  await (await formField(page, 'request-duration')).getByRole('radio', { name: '60 days' }).check();
+  await (await formField(page, 'request-amount')).fill(String(whole));
+  await (await formField(page, 'request-collateral')).fill('1500');
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-range')).check();
 
   // Admitted at the smallest part: below the threshold the finer
   // schedules close, though the whole amount clears it.
-  const cadence = page.getByTestId('request-cadence');
-  const monthly = cadence.getByRole('radio', { name: /Every month/ });
-  await page.getByTestId('lend-offer-part').fill('0.01');
-  await expect(cadence).toContainText(/Needs a loan worth at least 1,000\.00 [^;]+; this one is worth [\d,.]+ [^.]+\./, { timeout: 60_000 });
-  await expect(monthly).toBeDisabled();
-  await page.getByTestId('lend-offer-part').fill(String(part));
-  await expect(monthly).toBeEnabled({ timeout: 60_000 });
-  await monthly.check();
+  // The schedule is on the options step and the part on the amount step, so
+  // each check opens the schedule's step again (#4520).
+  const monthly = async () => (await formField(page, 'request-cadence')).getByRole('radio', { name: /Every month/ });
+  await (await formField(page, 'lend-offer-part')).fill('0.01');
+  await expect(await formField(page, 'request-cadence')).toContainText(/Needs a loan worth at least 1,000\.00 [^;]+; this one is worth [\d,.]+ [^.]+\./, { timeout: 60_000 });
+  await expect(await monthly()).toBeDisabled();
+  await (await formField(page, 'lend-offer-part')).fill(String(part));
+  await expect(await monthly()).toBeEnabled({ timeout: 60_000 });
+  await (await monthly()).check();
 
   // The tariff is quoted at the whole amount, the largest loan (a direct take).
-  await page.getByTestId('request-tariff-opt').check({ timeout: 60_000 });
-  await expect(page.getByTestId('request-tariff').getByText("Pay the Full fee tariff in VPFI from your vault for a larger discount on the protocol's share")).toBeVisible();
-  await expect(page.getByTestId('request-tariff-quote')).toContainText(`Today's tariff for a loan of ${whole} WETH:`, { timeout: 60_000 });
+  await (await formField(page, 'request-tariff-opt')).check({ timeout: 60_000 });
+  await expect((await formField(page, 'request-tariff')).getByText("Pay the Full fee tariff in VPFI from your vault for a larger discount on the protocol's share")).toBeVisible();
+  await expect(await formField(page, 'request-tariff-quote')).toContainText(`Today's tariff for a loan of ${whole} WETH:`, { timeout: 60_000 });
   await expect(page.getByTestId('request-summary')).toContainText('all interest plus principal owed to you totals');
   await fitsWidth(page);
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
 
   const receipt = page.locator('.post-request .receipt').first();
   await expect(receipt).toContainText('Post your lending offer', { timeout: 60_000 });
@@ -120,7 +124,7 @@ test('a lender posts an offer in parts with a monthly schedule and the Full tari
   expect(flags.sentTransactions).toBe(sent + 2);
   const id = BigInt((await finish.textContent())!.match(/Offer #(\d+)/)![1]!);
 
-  const arm = page.getByTestId('request-tariff-arm');
+  const arm = await formField(page, 'request-tariff-arm');
   await expect(arm).toContainText('Your offer is posted. This second transaction sets the tariff on it.');
   await expect(arm.locator('.receipt')).toContainText(`Offer #${id}`);
   await expect(arm.locator('.receipt')).toContainText('once the offer is taken in full or closed, the protocol refuses this transaction');
@@ -135,7 +139,7 @@ test('a lender posts an offer in parts with a monthly schedule and the Full tari
   await expect(armFinish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   expect(flags.sentTransactions).toBe(sent + 3);
   await armFinish.getByRole('button', { name: 'Close' }).click();
-  const ended = page.getByTestId('request-tariff-ended');
+  const ended = await formField(page, 'request-tariff-ended');
   await expect(ended).toHaveAttribute('data-ending', 'armed');
   await expect(ended).toContainText(`The Full fee tariff is set on offer #${id}`);
   await ended.getByRole('button', { name: 'Close' }).click();

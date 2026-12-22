@@ -25,7 +25,7 @@ async function fitsWidth(page: Page): Promise<void> {
 
 test('no standing approval: the page says none was found among what it checked, and refuses an address that is not a contract', async ({ launchWallet }) => {
   const { page } = await launchWallet('freshBorrower');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-approvals');
   await connectWallet(page);
   const section = page.getByTestId('settings-approvals');
   await expect(section.getByTestId('settings-approvals-none')).toContainText('No standing approval to the protocol was found among the', { timeout: 60_000 });
@@ -50,7 +50,7 @@ test('standing approvals are listed with what each lets the protocol move, and e
   await sc.write('borrower', mocks.multiToken!, OPERATOR_ABI, 'setApprovalForAll', [sc.diamond, true]);
 
   const { page, flags } = await launchWallet('freshBorrower');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-approvals');
   await connectWallet(page);
   const section = page.getByTestId('settings-approvals');
   const rows = section.getByTestId('settings-approval-row');

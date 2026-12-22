@@ -494,13 +494,65 @@ code {
   background: var(--brand-fill);
   color: var(--text-on-brand);
 }
-.select select {
-  font: inherit;
-  padding: 6px 8px;
-  border-radius: 8px;
+select:not([multiple], [size]) {
+  min-height: var(--taptarget);
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
   border: 1px solid var(--border-strong);
   background: var(--surface-raised);
   color: var(--text-body);
+  font: inherit;
+  cursor: pointer;
+}
+
+select:not([multiple], [size]):disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Keep the native control's keyboard and mobile behavior, with a themed
+   option list where the browser exposes the native picker to CSS. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  @media (forced-colors: none) {
+    select:not([multiple], [size]),
+    select:not([multiple], [size])::picker(select) {
+      appearance: base-select;
+    }
+
+    select:not([multiple], [size])::picker(select) {
+      max-block-size: min(22rem, 55dvh);
+      padding: 4px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--surface-raised);
+      color: var(--text-body);
+      box-shadow: var(--shadow-pop);
+    }
+
+    select:not([multiple], [size])::picker-icon {
+      margin-inline-start: auto;
+      padding-inline-start: 8px;
+      color: var(--text-muted);
+    }
+
+    select:not([multiple], [size]) option {
+      min-block-size: var(--taptarget);
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      overflow-wrap: anywhere;
+    }
+
+    select:not([multiple], [size]) option:not(:disabled):is(:hover, :focus-visible) {
+      background: var(--surface-hover);
+    }
+
+    select:not([multiple], [size]) option:checked {
+      background: var(--brand-soft);
+      color: var(--brand-soft-text);
+    }
+  }
 }
 
 .notice {
@@ -511,11 +563,6 @@ code {
   border: 1px solid var(--warn);
   color: var(--text-strong);
 }
-.posture {
-  margin: 8px 16px 0;
-  color: var(--text-muted);
-}
-
 .page {
   max-width: 760px;
   width: 100%;
@@ -683,7 +730,44 @@ h1 {
 .wallet-panel p {
   margin: 0;
 }
+.wallet-panel .btn {
+  min-block-size: var(--taptarget);
+  padding-inline: 10px;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+}
+.wallet-panel .btn:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+.wallet-panel .wallet-panel-network {
+  padding: 8px 10px 0;
+  border-block-start: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.wallet-panel .wallet-disconnect {
+  color: var(--danger);
+}
+.wallet-delegation {
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+  font-size: 0.875rem;
+}
+.wallet-delegation .why {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--taptarget);
+}
+.delegation-warning {
+  overflow-wrap: anywhere;
+}
 .wallet-full {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
   font-family: var(--font-mono);
   font-size: 0.85rem;
   overflow-wrap: anywhere;
@@ -757,6 +841,7 @@ h1 {
   margin-top: 0.15em;
 }
 .notice-with-icon > span {
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 .with-icon {
@@ -833,6 +918,7 @@ dd.value-unknown > .icon {
   width: 100%;
   max-height: 80dvh;
   overflow: auto;
+  overflow-wrap: anywhere;
   padding: 16px;
 }
 @media (min-width: 720px) {
@@ -869,6 +955,10 @@ dd.value-unknown > .icon {
 .help-guide {
   display: inline-block;
   margin-top: 8px;
+}
+
+.analytics-address {
+  overflow-wrap: anywhere;
 }
 
 /* ── Receipt, finish card, actions, forms, steps ───────────────────── */
@@ -950,7 +1040,6 @@ dd.value-unknown > .icon {
   margin: 12px 0;
 }
 .field input,
-.field select,
 .field textarea {
   font: inherit;
   padding: 10px 12px;
@@ -1033,6 +1122,65 @@ dd.value-unknown > .icon {
 }
 .steps li[data-state='done'] {
   color: var(--ok);
+}
+/* #4520 (RB-WIZARD): a flow's own steps. The list names every step and
+   opens any of them; the step on screen is one quiet section below it. */
+.wizard-nav {
+  margin: 12px 0;
+}
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.wizard-goto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.wizard-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.wizard-steps li[data-state='current'] .wizard-goto {
+  color: var(--text-strong);
+  border-color: var(--text-strong);
+  font-weight: 600;
+}
+.wizard-steps li[data-state='done'] .wizard-goto {
+  color: var(--ok);
+}
+.wizard-one-page {
+  margin-top: 8px;
+}
+.wizard-step {
+  margin: 8px 0 4px;
+  min-width: 0;
+}
+.wizard-step > h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  color: var(--text-strong);
+}
+.wizard-step > h3:focus {
+  outline: none;
 }
 .btn:disabled {
   cursor: not-allowed;
@@ -1329,14 +1477,7 @@ a.btn {
   color: var(--text-strong);
 }
 .asset-choice > select {
-  font: inherit;
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-raised);
-  color: var(--text-body);
-  min-height: var(--taptarget);
 }
 .asset-choice .field input {
   width: 100%;
@@ -1368,32 +1509,38 @@ a.btn {
   gap: 6px;
 }
 .token-hit {
-  font: inherit;
-  width: 100%;
-  min-height: var(--taptarget);
   display: grid;
   gap: 2px;
-  padding: 8px 12px;
-  text-align: start;
-  color: var(--text-body);
+  padding: 4px 12px;
   background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: 10px;
+  min-inline-size: 0;
+}
+.token-hit:focus-within {
+  border-color: var(--border-strong);
+}
+.token-hit-select {
+  font: inherit;
+  text-align: start;
+  color: var(--text-body);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-block-size: var(--taptarget);
   cursor: pointer;
 }
-.token-hit:hover,
-.token-hit:focus-visible {
-  border-color: var(--border-strong);
+.token-hit-select:hover {
+  color: var(--brand);
 }
 .token-hit-name {
   font-weight: 600;
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
-.token-hit-address {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  word-break: break-all;
+.token-hit .address-actions {
+  justify-self: start;
+  font-size: 0.85rem;
 }
 .offer-row h3 {
   overflow-wrap: anywhere;
@@ -1428,10 +1575,6 @@ a.btn {
 .risk-step {
   animation: risk-in 220ms var(--ease-standard);
 }
-/* Settings › Risk access and Approvals: one card per level or approval;
-   the level that counts is marked by its brand edge, so the order (least
-   to most risk) reads at a glance on a phone as well as a desktop. */
-.risk-levels,
 .approval-rows {
   display: grid;
   gap: 10px;
@@ -1439,7 +1582,6 @@ a.btn {
   padding: 0;
   list-style: none;
 }
-.risk-levels li,
 .approval-rows li {
   display: grid;
   gap: 4px;
@@ -1448,15 +1590,9 @@ a.btn {
   border-radius: var(--radius-md);
   background: var(--surface-raised);
 }
-.risk-levels li[data-choice='current'],
-.risk-levels li[data-choice='waiting'] {
-  border-inline-start: 3px solid var(--brand-fill);
-}
-.risk-levels p,
 .approval-rows p {
   margin: 0;
 }
-.risk-levels .actions .btn,
 .approval-rows .actions .btn {
   min-height: var(--taptarget);
 }
@@ -1480,9 +1616,14 @@ a.btn {
   color: var(--text-body);
   font: inherit;
 }
-/* Settings › Keepers: one row per action, the checkbox at a tap target. */
+/* Keeper addresses and permission labels can be wider than a phone. */
+.keeper-settings {
+  overflow-wrap: anywhere;
+}
 .keeper-actions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
   gap: 6px;
   margin: 8px 0 0;
   padding: 0;
@@ -1495,6 +1636,9 @@ a.btn {
   min-height: var(--taptarget);
   padding: 6px 0;
   cursor: pointer;
+}
+.keeper-action > span {
+  min-inline-size: 0;
 }
 .keeper-action input {
   flex: none;
@@ -1649,6 +1793,11 @@ a.btn {
 }
 
 /* ── Borrow: the borrower's own request ──────────────────────────────── */
+.borrow-market-link {
+  display: inline-flex;
+  min-block-size: var(--taptarget);
+  align-items: center;
+}
 .request-open {
   display: grid;
   gap: 8px;
@@ -1698,7 +1847,8 @@ a.btn {
   min-width: 0;
   animation: advanced-in 250ms var(--ease-standard);
 }
-.advanced-options h3 {
+.advanced-options h3,
+.advanced-options h4 {
   margin: 0;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -1911,6 +2061,43 @@ a.btn {
 .row-badges:empty {
   display: none;
 }
+.offers-heading, .offers-heading-label, .offers-actions, .offer-book-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.offers-heading {
+  justify-content: space-between;
+}
+
+.offers-heading h1, .offers-heading-label h2 {
+  margin: 0;
+}
+
+.offers-heading-label {
+  gap: 0;
+}
+
+.offers > .home-section {
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border);
+}
+
+#offers-mine, .offer-review-start {
+  scroll-margin-block-start: 84px;
+}
+
+.offer-book-controls .offers-filters {
+  margin: 0;
+}
+
+.offer-book-controls .choice {
+  margin: 0;
+  min-height: var(--taptarget);
+}
+
 /* Offer state filters: pills that wrap on a phone rather than scroll. */
 .offers-filters {
   display: flex;
@@ -2080,8 +2267,33 @@ a.btn {
   }
 }
 
+.section-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.section-jumps a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--taptarget);
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.section-jumps a:hover {
+  text-decoration: underline;
+}
+
 /* Vault (ACC-20, ACC-21): full addresses stay whole and copyable, wrapped
    inside the column instead of running off a phone screen. */
+.vault-guardian-address {
+  overflow-wrap: anywhere;
+}
 .vault-address code {
   display: block;
   padding: 10px 12px;
@@ -2092,6 +2304,18 @@ a.btn {
   word-break: break-all;
   user-select: all;
 }
+.recover-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.recover-title-line h1 {
+  margin: 0;
+}
+.recover-vault-link {
+  gap: 0.5rem;
+}
+
 .vault-asset-address {
   margin: 2px 0 10px;
 }
@@ -2205,7 +2429,6 @@ a.btn {
 }
 .address-entry input,
 .address-book input[type='text'],
-.address-book select,
 .address-book textarea {
   width: 100%;
   min-width: 0;
@@ -2216,6 +2439,9 @@ a.btn {
   background: var(--surface-raised);
   color: var(--text-body);
   font: inherit;
+}
+.address-book select {
+  width: 100%;
 }
 .address-entry input[aria-invalid='true'] {
   border-color: var(--danger, var(--border-strong));
@@ -2454,20 +2680,6 @@ a.btn {
 .autolend-share-list p {
   margin: 0;
 }
-.connect-terms-fingerprint {
-  overflow-wrap: anywhere;
-}
-.connect-terms-tick {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  margin: 12px 0 4px;
-}
-.connect-terms-tick input {
-  margin-top: 4px;
-  min-width: 20px;
-  min-height: 20px;
-}
 /* #3751: observed rates. The two halves stack on a phone and sit side by
    side from 720px; every figure wears the text tokens. */
 .rates-pickers {
@@ -2567,4 +2779,49 @@ a.btn {
 .page.private p,
 .page.private dd {
   overflow-wrap: anywhere;
+}
+
+/* #4521 — Home's money glance: four figure cards, two per row on a phone,
+   four across on a wide screen. Each label is the link to its page. */
+.glance-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0 8px;
+}
+@media (min-width: 900px) {
+  .glance-figures {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.glance-figure {
+  padding: 12px 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 0;
+}
+.glance-figure dt a {
+  color: var(--text-muted);
+}
+.glance-figure dd {
+  margin: 6px 0 0;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.glance-value {
+  display: block;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.glance-not-counted {
+  display: block;
+  margin-top: 6px;
+}
+.glance-unpriced summary,
+.glance-assets {
+  margin-top: 6px;
+}
+.glance-assets {
+  padding-inline-start: 16px;
 }

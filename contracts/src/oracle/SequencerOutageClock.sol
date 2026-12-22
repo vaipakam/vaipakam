@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {AggregatorV3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
 import {PriceGuardState} from "./PriceGuardState.sol";
 import {LibSafeRead} from "./LibSafeRead.sol";
+import {SequencerOutageRecord} from "./SequencerOutageRecord.sol";
 
 /**
  * @title  SequencerOutageClock
@@ -22,6 +23,22 @@ import {LibSafeRead} from "./LibSafeRead.sol";
  *         ever do. Its timings are the guard's own constants, held equal by a test.
  */
 contract SequencerOutageClock {
+    /// @notice The platform's own outage record this clock reads history
+    ///         from (#4455), pinned at deploy; zero where none was deployed,
+    ///         and then the clock reads the feed's rounds alone.
+    SequencerOutageRecord public immutable RECORD;
+
+    /// @notice The clock was built on a record address with no code.
+    error OutageRecordMissing(address record);
+
+    /// @param record The outage record (see {RECORD}); zero for none.
+    constructor(SequencerOutageRecord record) {
+        if (address(record) != address(0) && address(record).code.length == 0) {
+            revert OutageRecordMissing(address(record));
+        }
+        RECORD = record;
+    }
+
     /// @notice The guard's {PriceGuardState.SEQUENCER_GRACE_PERIOD}; a test
     ///         holds the two equal (`PriceGuardReaderOpcodeTest`).
     uint256 public constant SEQUENCER_GRACE_PERIOD = 1 hours;
@@ -142,6 +159,14 @@ contract SequencerOutageClock {
     ///      unreadable episode keeps its own cap (PLT-090). A latest round
     ///      with a missing or future start is a broken feed, down from now:
     ///      nothing of it is behind now yet.
+    ///
+    ///      With a {RECORD} that began no later than `since`, the time up to
+    ///      the record's {SequencerOutageRecord.observedTo} is read from the
+    ///      record (its windows and capped unread spans, joined with the
+    ///      unreadable episode's window) and only the time after it from the
+    ///      feed's rounds, so history the feed no longer holds (an earlier
+    ///      phase, a replaced feed, more outages than the walk reads) still
+    ///      counts as it happened (#4455, PLT-091).
     function outageBetween(
         address feed,
         PriceGuardState.SequencerEpisode calldata e,
@@ -152,6 +177,36 @@ contract SequencerOutageClock {
         if (feed == address(0)) return 0;
         if (until > block.timestamp) until = block.timestamp;
         if (until <= since) return 0;
+        SequencerOutageRecord rec = RECORD;
+        if (address(rec) != address(0) && since >= rec.START()) {
+            uint256 obs = rec.observedTo();
+            if (obs > since) {
+                uint256 to = obs < until ? obs : until;
+                total = rec.outageIn(since, to);
+                // The unreadable episode is not in the record: add the part
+                // of its window the record does not already count.
+                (bool ok,) = _round(feed);
+                (uint256 eDown, uint256 eEnd) = _episodeWindow(feed, ok, e, unknownCap);
+                if (eEnd != 0) {
+                    uint256 lo = eDown > since ? eDown : since;
+                    uint256 hi = eEnd < to ? eEnd : to;
+                    if (hi > lo) total += (hi - lo) - rec.outageIn(lo, hi);
+                }
+                if (to == until) return total;
+                since = obs;
+            }
+        }
+        return total + _walkBetween(feed, e, unknownCap, since, until);
+    }
+
+    /// @dev {outageBetween} from the feed's own rounds and the episode alone.
+    function _walkBetween(
+        address feed,
+        PriceGuardState.SequencerEpisode calldata e,
+        uint256 unknownCap,
+        uint256 since,
+        uint256 until
+    ) private view returns (uint256 total) {
         (bool ok, LibSafeRead.Round memory r) = _round(feed);
         (uint256 eDown, uint256 eEnd) = _episodeWindow(feed, ok, e, unknownCap);
         // [a, b]: the block of windows being merged, newest first; the

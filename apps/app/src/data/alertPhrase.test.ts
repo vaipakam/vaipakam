@@ -29,7 +29,7 @@ describe('setAlertPhrase (#3346)', () => {
     localStorage.clear();
   });
 
-  it('signs the fingerprint, sends the phrase, and keeps the request without it', async () => {
+  it('signs one fingerprint of phrase and marker, sends both, and keeps the request without either (#4888)', async () => {
     vi.stubEnv('VITE_AGENT_ORIGIN', 'https://agent.test');
     const bodies: Record<string, unknown>[] = [];
     let kept: unknown = null;
@@ -42,15 +42,32 @@ describe('setAlertPhrase (#3346)', () => {
       }),
     );
     const { signed, signMessage } = recordingSigner();
-    expect(await setAlertPhrase(WALLET, 84532, 'blue heron', signMessage)).toEqual({ kind: 'set', groupLinked: true, scope: 'network' });
+    expect(await setAlertPhrase(WALLET, 84532, 'blue heron', 2, signMessage)).toEqual({ kind: 'set', groupLinked: true, scope: 'network' });
     expect(signed[0]).not.toContain('blue heron');
+    expect(signed[0]).not.toContain('\u{1F98A}');
     const key = bodies[0]!.requestKey as `0x${string}`;
-    expect(signed[0]).toContain(`Phrase fingerprint: ${alertPhraseFingerprint(key, 'blue heron')}`);
+    expect(signed[0]).toContain(`Phrase fingerprint: ${alertPhraseFingerprint(key, 'blue heron', 2)}`);
     expect(bodies[0]!.phrase).toBe('blue heron');
-    // The copy kept while the wallet was asked never holds the phrase.
+    expect(bodies[0]!.marker).toBe(2);
+    // The copy kept while the wallet was asked holds neither the phrase nor
+    // the marker: both must be given again, as a pair, to finish it.
     expect(JSON.stringify(kept)).not.toContain('blue heron');
-    expect(pendingPhraseMatches(kept as never, 'blue heron')).toBe(true);
-    expect(pendingPhraseMatches(kept as never, 'red kite')).toBe(false);
+    expect(JSON.stringify(kept)).not.toMatch(/"marker"/);
+    expect(pendingPhraseMatches(kept as never, 'blue heron', 2)).toBe(true);
+    expect(pendingPhraseMatches(kept as never, 'blue heron', 0)).toBe(false);
+    expect(pendingPhraseMatches(kept as never, 'blue heron', 1)).toBe(false);
+    expect(pendingPhraseMatches(kept as never, 'blue heron', 99)).toBe(false);
+    expect(pendingPhraseMatches(kept as never, 'red kite', 2)).toBe(false);
+  });
+
+  it('refuses a marker off the list before anything is signed (#4888)', async () => {
+    vi.stubEnv('VITE_AGENT_ORIGIN', 'https://agent.test');
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const { signed, signMessage } = recordingSigner();
+    await expect(setAlertPhrase(WALLET, 84532, 'blue heron', 17, signMessage)).rejects.toThrow();
+    expect(signed).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('says a private chat must be linked first, and refuses a phrase by its rule', async () => {
@@ -58,8 +75,8 @@ describe('setAlertPhrase (#3346)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'no-private-chat' }), { status: 409, headers: { 'x-request-ref': 'ABCDE12345' } })));
     const { signMessage } = recordingSigner();
     // #3922 — the refusal carries the reference the agent returned.
-    expect(await setAlertPhrase(WALLET, 84532, 'blue heron', signMessage)).toEqual({ kind: 'no-private-chat', reference: 'ABCDE12345' });
-    await expect(setAlertPhrase(WALLET, 84532, ' blue heron', signMessage)).rejects.toThrow();
+    expect(await setAlertPhrase(WALLET, 84532, 'blue heron', 0, signMessage)).toEqual({ kind: 'no-private-chat', reference: 'ABCDE12345' });
+    await expect(setAlertPhrase(WALLET, 84532, ' blue heron', 0, signMessage)).rejects.toThrow();
   });
 });
 

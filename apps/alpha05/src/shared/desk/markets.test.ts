@@ -1,3 +1,4 @@
+import { fitsWindow, dateForDays, daysInWindow } from '../markets/window';
 import { getAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { IndexerClient } from '../reads/world/indexerClient';
@@ -219,6 +220,25 @@ describe('the ladder', () => {
     expect(l.asks.flatMap((s) => s.offers.map((o) => o.id))).toEqual([7n]);
   });
 
+  it('places a dated request on the market of the term a fill now binds (#4734)', () => {
+    const now = 1_000;
+    const dated = row({ offerId: 8, offerType: 1, durationDays: 0, dueBy: now + 30 * 86_400 + 5 });
+    const l = deskLadder([dated], MARKET, now);
+    expect(l.bids.flatMap((s) => s.offers.map((o) => o.id))).toEqual([8n]);
+    // A day on it binds 29 days and leaves the 30-day market.
+    expect(deskLadder([dated], MARKET, now + 86_400).leftOut.notThisMarket).toBe(1);
+  });
+
+  it('takes the screen’s fractional clock without throwing (Codex #4884 r4)', () => {
+    // DeskPage's clock is milliseconds / 1000; the term rule floors it once.
+    const now = 1_800_000_000.123;
+    const plain = row({ offerId: 9 });
+    const dated = row({ offerId: 8, offerType: 1, durationDays: 0, dueBy: 1_800_000_000 + 30 * 86_400 });
+    const l = deskLadder([plain, dated], MARKET, now);
+    expect(l.asks.flatMap((s) => s.offers.map((o) => o.id))).toEqual([9n]);
+    expect(l.bids.flatMap((s) => s.offers.map((o) => o.id))).toEqual([8n]);
+  });
+
   it('leaves out an offer the chain records as bound to a loan or reserved for a takeover', () => {
     const rows = [row({ offerId: 1 }), row({ offerId: 2 }), row({ offerId: 3, offerType: 1, interestRateBps: 400, interestRateBpsMax: 400 }), row({ offerId: 4 })];
     const links = new Map<string, BookLink>([
@@ -231,5 +251,34 @@ describe('the ladder', () => {
     expect(l.leftOut).toMatchObject({ vehicle: 1, takeover: 1 });
     expect(l.asks.flatMap((s) => s.offers.map((o) => o.id))).toEqual([2n, 4n]);
     expect(l.bids).toEqual([]);
+  });
+});
+
+describe('end-date discovery', () => {
+  it('includes both boundaries and keeps the full-term direct take separate', () => {
+    const base = { useFullTermInterest: false, refinanceTargetLoanId: 0 };
+    const loans = [7, 30, 90].map((durationDays) => row({ ...base, durationDays }));
+    const requests = [7, 30, 90].map((durationDays) => row({ ...base, durationDays, offerType: 1 }));
+    expect([...loans, ...requests].every((r) => fitsWindow(r, null, true))).toBe(true);
+    expect(loans.map((r) => fitsWindow(r, 30, true))).toEqual([false, true, true]);
+    expect(requests.map((r) => fitsWindow(r, 30, false))).toEqual([true, true, false]);
+    expect(fitsWindow(loans[1]!, 30, true, LENDER)).toBe(false);
+    expect(fitsWindow(requests[0]!, 30, true)).toBe(false);
+    expect(fitsWindow(row({ ...base, useFullTermInterest: true }), 10, true)).toBe(false);
+    expect(fitsWindow(row({ ...base, useFullTermInterest: undefined }), 10, true)).toBe(false);
+  });
+  it('requests the pair across terms and excludes expired offers before totaling depth', async () => {
+    const ix = indexer([{ offers: [json({ durationDays: 90, useFullTermInterest: false, expiresAt: 99 }),
+      json({ offerId: 19, durationDays: 60, useFullTermInterest: false })], nextBefore: null }]);
+    const book = await readMarketBook(ix, 84532, { lending: WETH, collateral: TLIQ });
+    expect(ix.paths[0]).not.toContain('durationDays');
+    expect(deskLadder(book.rows, MARKET, 100, null, (r) => fitsWindow(r, 30, true)).asks[0]?.offers.map((r) => r.id)).toEqual([19n]);
+  });
+  it('accepts exact local dates across month boundaries', () => {
+    const now = new Date(2027, 0, 31, 12).getTime();
+    expect(daysInWindow('2027-02-17', now)).toBe(17);
+    expect(daysInWindow('2027-02-29', now)).toBeNull();
+    for (const n of [1, 7, 15, 30, 365]) expect(daysInWindow(dateForDays(now, n), now)).toBe(n);
+    for (const n of [0, 366]) expect(daysInWindow(dateForDays(now, n), now)).toBeNull();
   });
 });

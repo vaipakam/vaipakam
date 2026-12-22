@@ -12,6 +12,7 @@ import { roleTerms, type StoredOffer } from './acceptTerms';
 import { allInRow } from './allInRow';
 import { lifFeeOf, readLifTerms } from './initiationFee';
 import { interestAtDue } from './model';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -27,9 +28,9 @@ export function AllInFact({ offer: o, diamond, meta }: { offer: StoredOffer; dia
   const row = allInRow(
     {
       amount,
-      interest: interestAtDue(amount, rateBps, o.durationDays),
-      fee: terms === null ? null : lifFeeOf(amount, terms, o.durationDays),
-      termDays: o.durationDays,
+      interest: interestAtDue(amount, rateBps, BigInt(offerTermNow(o))),
+      fee: terms === null ? null : lifFeeOf(amount, terms, BigInt(offerTermNow(o))),
+      termDays: BigInt(offerTermNow(o)),
       rateBps,
       feeBasis: 'list',
       proRata: !o.useFullTermInterest,

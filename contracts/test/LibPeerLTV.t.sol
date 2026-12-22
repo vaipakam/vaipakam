@@ -131,6 +131,40 @@ contract LibPeerLTVTest is Test {
         assertFalse(ok, "inactive reserve must be rejected");
     }
 
+    /// @notice venue-read rule: a flag word that is not 0 or 1 reads as not-ok; the
+    ///         read never reverts the refresh.
+    function testAave_NonBooleanFlagReadsNotOk() public {
+        bytes memory data = _encodeAaveConfig(7_300, 7_800, true, false);
+        assembly ("memory-safe") {
+            mstore(add(data, add(0x20, mul(8, 0x20))), 2)
+        }
+        vm.mockCall(
+            aaveProvider,
+            abi.encodeWithSelector(IAavePoolDataProvider.getReserveConfigurationData.selector, asset),
+            data
+        );
+        (bool ok,,) = harness.readAaveLtv(aaveProvider, asset);
+        assertFalse(ok);
+    }
+
+    /// @notice venue-read rule: Comet words out of their type's range read as not-ok.
+    function testCompound_OutOfRangeWordsReadNotOk() public {
+        bytes memory data = _encodeCometAssetInfo(asset, uint64(0.75e18), uint64(0.80e18));
+        assembly ("memory-safe") {
+            mstore(add(data, add(0x20, mul(4, 0x20))), shl(70, 1))
+        }
+        vm.mockCall(comet, abi.encodeWithSelector(IComet.getAssetInfoByAddress.selector, asset), data);
+        (bool ok,,) = harness.readCometLtv(comet, asset);
+        assertFalse(ok, "factor above uint64");
+        data = _encodeCometAssetInfo(asset, uint64(0.75e18), uint64(0.80e18));
+        assembly ("memory-safe") {
+            mstore(add(data, 0x40), or(shl(160, 1), mload(add(data, 0x40))))
+        }
+        vm.mockCall(comet, abi.encodeWithSelector(IComet.getAssetInfoByAddress.selector, asset), data);
+        (ok,,) = harness.readCometLtv(comet, asset);
+        assertFalse(ok, "asset word above an address");
+    }
+
     function testAave_FrozenReserveRejected() public {
         vm.mockCall(
             aaveProvider,

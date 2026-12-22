@@ -13,6 +13,8 @@
  *                                        offerId / kind.
  */
 
+import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
+import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { type Env } from './env';
 import {
   graceSecondsFromBuckets,
@@ -32,7 +34,7 @@ import {
   summariseLiquidators,
   type LiquidatorRow,
 } from './liquidatorStats';
-import { EXPECTED_SCAN_CADENCE_SEC } from './chainIngestDO';
+import { scanCadenceSec } from './cronRouting';
 import {
   logPosition,
   movedSinceOpened,
@@ -99,6 +101,9 @@ function jsonResponse(
 }
 
 interface LoanRow {
+  /** #3921 B2 — the block of the event that last changed the row; #4537
+   *  reads it to tell a current legs read from an older one. */
+  last_event_block?: number | null;
   chain_id: number;
   loan_id: number;
   offer_id: number;
@@ -181,21 +186,28 @@ async function loanClockView(env: Env, chainId: number): Promise<LoanClockView> 
  * pause log is not known to this indexer: a date that might be early is not
  * served as current. `pauseInForce` says the protocol is paused at `asOf`;
  * while it is, the credit grows with the clock, so the dates keep moving and
- * the time LEFT to them is what stays fixed. Omitted for a loan that is not
- * Active: its deadlines no longer govern anything.
+ * the time LEFT to them is what stays fixed. `graceEndMayMove` (#3525) says
+ * the grace end was computed without the chain's sequencer outage window
+ * (this indexer has not read it), so a recent outage may still move it later.
+ * Omitted for a loan that is not Active: its deadlines no longer govern
+ * anything.
  */
 function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unknown> | undefined {
   if (row.status !== 'active') return undefined;
   if (!clock.read.known) return { available: false, reason: clock.read.reason };
   // An unhealed stub has no real clock yet (start_time 0).
   if (row.start_time <= 0) return { available: false, reason: 'loan-not-indexed' };
-  const { graceBuckets, pauseLog } = clock.read.snapshot;
+  const { graceBuckets, pauseLog, outage } = clock.read.snapshot;
   const durationDays = BigInt(row.duration_days);
   const d = loanDeadlines(
     { startTime: BigInt(row.start_time), durationDays },
     graceSecondsFromBuckets(graceBuckets, durationDays),
     pauseLog,
     clock.nowSec,
+    // #3525 — the chain's latest sequencer outage window, read once per
+    // pass; null when this indexer does not know it, and then the grace end
+    // is the unmoved one and is served as able to move.
+    outage,
   );
   return {
     available: true,
@@ -203,12 +215,41 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
     pauseCredit: Number(d.pauseCredit),
     maturity: Number(d.maturity),
     graceEnd: Number(d.graceEnd),
+    graceEndMayMove: d.graceEndMayMove,
     pauseInForce: pauseInForceAt(pauseLog, clock.nowSec),
     asOf: Number(clock.nowSec),
   };
 }
 
-function loanToJson(row: LoanRow, clock: LoanClockView): Record<string, unknown> {
+/** What every loan in a response is rendered with: the loan clock (#2808)
+ *  and, for a basket loan, its collateral legs (#4537), each read once per
+ *  response. */
+interface LoanJsonContext {
+  clock: LoanClockView;
+  legs: Map<number, CollateralLegsJson>;
+}
+
+async function loanJsonContext(env: Env, chainId: number, rows: readonly LoanRow[]): Promise<LoanJsonContext> {
+  const [clock, legs] = await Promise.all([
+    loanClockView(env, chainId),
+    collateralLegsJson(
+      env.DB,
+      chainId,
+      'loan',
+      rows.map((r) => ({
+        id: r.loan_id,
+        collateralAsset: r.collateral_asset,
+        assetType: r.asset_type,
+        collateralAssetType: r.collateral_asset_type,
+        lastEventBlock: r.last_event_block ?? null,
+      })),
+    ),
+  ]);
+  return { clock, legs };
+}
+
+function loanToJson(row: LoanRow, ctx: LoanJsonContext): Record<string, unknown> {
+  const { clock } = ctx;
   const deadlines = deadlinesJson(row, clock);
   return {
     chainId: row.chain_id,
@@ -246,6 +287,12 @@ function loanToJson(row: LoanRow, clock: LoanClockView): Record<string, unknown>
     collateralAssetType: row.collateral_asset_type,
     lendingAsset: row.lending_asset,
     collateralAsset: row.collateral_asset,
+    // #4537 — a basket loan's collateral legs (2-3 ERC-20s). `null` = single
+    // collateral, stated by the columns around it. For a basket those columns
+    // are empty (zero address, zero amount) and this is the whole collateral:
+    // `state: 'not-read'` = the legs are UNKNOWN until the indexer reads them,
+    // never "no collateral". See collateralLegs.ts.
+    collateralLegs: ctx.legs.get(row.loan_id) ?? null,
     durationDays: row.duration_days,
     tokenId: row.token_id,
     collateralTokenId: row.collateral_token_id,
@@ -346,8 +393,8 @@ export async function handleLoansActive(req: Request, env: Env): Promise<Respons
            ORDER BY loan_id DESC LIMIT ?`,
         ).bind(chainId, limit);
     const rows = await stmt.all<LoanRow>();
-    const clock = await loanClockView(env, chainId);
-    const loans = (rows.results ?? []).map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows.results ?? []);
+    const loans = (rows.results ?? []).map((r) => loanToJson(r, ctx));
     const next =
       loans.length === limit && loans.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -357,6 +404,90 @@ export async function handleLoansActive(req: Request, env: Env): Promise<Respons
     console.error('[loanRoutes] active failed', redactedError(err));
     return jsonResponse({ error: 'active-failed' }, 500);
   }
+}
+
+interface GraceSaleRow {
+  order_hash: string;
+  poster: string;
+  lot: string;
+  start_price: string;
+  min_price: string;
+  start_time: number;
+  end_time: number;
+  named_taker: string | null;
+  by_anyone: number;
+  route: number;
+  sizing: number;
+  posted_tx_hash: string;
+  relay_status: string | null;
+  relay_attempts: number | null;
+  relay_last_attempt_at: number | null;
+  relay_acknowledged_at: number | null;
+  relay_last_error: string | null;
+}
+
+/**
+ * #3334 — the grace-period sale order open on a loan, if any, with what the
+ * agent recorded about handing it to the order relay. The order's live price
+ * is the chain's (`getGraceSale`), never this row's: the row holds the
+ * posting's figures. `relay` is null when nothing is recorded, which the app
+ * shows as unknown, never as shown to buyers.
+ *
+ * Undefined before migration 0155: a loan read must not fail for a table only
+ * this part of the answer needs (#4944 r6), and it must not say "no order"
+ * where it could not look.
+ */
+async function readGraceSaleOf(db: D1Database, chainId: number, loanId: number) {
+  const now = Math.floor(Date.now() / 1000);
+  let grace: GraceSaleRow | null;
+  try {
+    grace = await db.prepare(
+      `SELECT g.order_hash, g.poster, g.lot, g.start_price, g.min_price,
+              g.start_time, g.end_time, g.named_taker, g.by_anyone, g.route,
+              g.sizing, g.posted_tx_hash,
+              r.status AS relay_status, r.attempts AS relay_attempts,
+              r.last_attempt_at AS relay_last_attempt_at,
+              r.acknowledged_at AS relay_acknowledged_at,
+              r.last_error AS relay_last_error
+         FROM grace_sale_orders g
+         LEFT JOIN grace_sale_relay r
+           ON r.chain_id = g.chain_id AND r.order_hash = g.order_hash
+        WHERE g.chain_id = ? AND g.loan_id = ? AND g.ended_at IS NULL
+          AND g.end_time >= ?
+        ORDER BY g.posted_block DESC, g.posted_log_index DESC
+        LIMIT 1`,
+    )
+      .bind(chainId, loanId, now)
+      .first<GraceSaleRow>();
+  } catch (err) {
+    if (err instanceof Error && /no such table: (main\.)?grace_sale_/.test(err.message)) return undefined;
+    throw err;
+  }
+  return grace
+    ? {
+        orderHash: grace.order_hash,
+        poster: grace.poster,
+        lot: grace.lot,
+        startPrice: grace.start_price,
+        minPrice: grace.min_price,
+        startTime: grace.start_time,
+        endTime: grace.end_time,
+        namedTaker: grace.named_taker,
+        byAnyone: grace.by_anyone === 1,
+        route: grace.route,
+        sizing: grace.sizing,
+        postedTxHash: grace.posted_tx_hash,
+        relay: grace.relay_status
+          ? {
+              status: grace.relay_status,
+              attempts: grace.relay_attempts ?? 0,
+              lastAttemptAt: grace.relay_last_attempt_at,
+              acknowledgedAt: grace.relay_acknowledged_at,
+              lastError: grace.relay_last_error,
+            }
+          : null,
+      }
+    : null;
 }
 
 /** GET /loans/:id?chainId=8453 — returns the loan row plus, if a
@@ -411,7 +542,7 @@ export async function handleLoanById(
         block_number: number;
         log_index: number;
       }>();
-    const payload: Record<string, unknown> = loanToJson(row, await loanClockView(env, chainId));
+    const payload: Record<string, unknown> = loanToJson(row, await loanJsonContext(env, chainId, [row]));
     // #3205 — each side's last position-NFT move, for the listing's and the
     // intent's moved verdicts below (one rule: `movedSinceOpened`).
     const moves = await readLastMoves(env, chainId, [loanId]);
@@ -498,6 +629,10 @@ export async function handleLoanById(
         ),
       };
     }
+    // #3334 — left out while the grace-sale tables are not there yet: absent
+    // is "not known", null is "no order".
+    const graceSale = await readGraceSaleOf(env.DB, chainId, loanId);
+    if (graceSale !== undefined) payload.graceSale = graceSale;
     // #3205 — the open offers bound to this loan's positions (its lender-sale
     // listing, offset offer and refinance requests), each with whether its
     // side's position NFT moved since it opened. Served so a page that does
@@ -586,8 +721,8 @@ export async function handleLoansByParticipant(
            LIMIT ?`,
         ).bind(chainId, addr, limit);
     const rows = (await stmt.all<LoanRow>()).results ?? [];
-    const clock = await loanClockView(env, chainId);
-    const loans = rows.map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows);
+    const loans = rows.map((r) => loanToJson(r, ctx));
     const next =
       rows.length === limit && rows.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -649,8 +784,8 @@ export async function handleLoansByCurrentHolder(
            LIMIT ?`,
         ).bind(chainId, addr, addr, limit);
     const rows = (await stmt.all<LoanRow>()).results ?? [];
-    const clock = await loanClockView(env, chainId);
-    const loans = rows.map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows);
+    const loans = rows.map((r) => loanToJson(r, ctx));
     const next =
       rows.length === limit && rows.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -1111,12 +1246,12 @@ export async function handleClaimables(
         asBorrower.push(row);
       }
     }
-    const clock = await loanClockView(env, chainId);
+    const ctx = await loanJsonContext(env, chainId, [...asLender, ...asBorrower]);
     return jsonResponse({
       chainId,
       address: addr,
-      asLender: asLender.map((r) => loanToJson(r, clock)),
-      asBorrower: asBorrower.map((r) => loanToJson(r, clock)),
+      asLender: asLender.map((r) => loanToJson(r, ctx)),
+      asBorrower: asBorrower.map((r) => loanToJson(r, ctx)),
       truncated,
     });
   } catch (err) {
@@ -1524,7 +1659,7 @@ export async function handleLoansStats(req: Request, env: Env): Promise<Response
             // RPC read-diet PR 0 — mirrors /offers/stats: the ingest mode's
             // expected per-chain scan cadence (null = legacy/unknown →
             // clients keep the polling posture).
-            scanCadenceSec: env.doIngestEnabled ? EXPECTED_SCAN_CADENCE_SEC : null,
+            scanCadenceSec: env.doIngestEnabled ? scanCadenceSec(chainId) : null,
           }
         : null,
     });
@@ -1623,8 +1758,8 @@ export async function handleLoansRecent(req: Request, env: Env): Promise<Respons
     } else {
       rows = await stmt.all<LoanRow>();
     }
-    const clock = await loanClockView(env, chainId);
-    const loans = (rows.results ?? []).map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows.results ?? []);
+    const loans = (rows.results ?? []).map((r) => loanToJson(r, ctx));
     const next =
       loans.length === limit && loans.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -1875,6 +2010,12 @@ export async function handleLoansRateCandles(
     market.durationDays === null
   ) {
     return jsonResponse({ error: 'market-filter-required' }, 400);
+  }
+  // #4537 — an ERC-20 loan whose single collateral is the zero address is a
+  // basket (collateral legs). Baskets are no pair, so the zero address names
+  // no market here and is refused rather than charted as one.
+  if (market.collateralAsset === '0x0000000000000000000000000000000000000000') {
+    return jsonResponse({ error: 'basket-not-a-market' }, 400);
   }
   // Own-property lookups only: a raw query key like `interval=toString`
   // must read as undefined (→ 400), never an inherited Object.prototype
@@ -2174,9 +2315,9 @@ export async function handleLoansByHistoricalParticipant(
       .bind(...binds, limit)
       .all<LoanRow & { participant_roles: string; participated_at: number }>();
     const results = rows.results ?? [];
-    const clock = await loanClockView(env, chainId);
+    const ctx = await loanJsonContext(env, chainId, results);
     const loans = results.map((row) => ({
-      ...loanToJson(row, clock),
+      ...loanToJson(row, ctx),
       // When the wallet's newest participation on the loan was observed
       // (unix seconds) — the value the ordering + cursor run on.
       participatedAt: row.participated_at,
@@ -2233,12 +2374,12 @@ function parseMarketFilter(url: URL): MarketFilter | 'bad' {
   if (rawDays !== null) {
     const n = Number(rawDays);
     // Upper bound is the contracts' hard governance ceiling:
-    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL = 4385` (LibVaipakam.sol:417)
+    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL` (contractBounds)
     // — `ConfigFacet.setMaxOfferDurationDays` range-bounds every value to it,
     // so no offer/loan can ever carry a longer tenor. Anything above is
     // clearly malformed input, never a tenor the contracts could allow
     // (Codex #1134 round-5 P2 — the earlier 3650 under-shot the ceiling).
-    if (!Number.isInteger(n) || n < 1 || n > 4385) return 'bad';
+    if (!Number.isInteger(n) || n < 1 || n > MAX_OFFER_DURATION_DAYS_CEIL) return 'bad';
     out.durationDays = n;
   }
   return out;

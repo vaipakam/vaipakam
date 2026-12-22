@@ -62,7 +62,7 @@
 //
 // Gated by KEEPER_ENABLED + PROTECTED_ACCOUNT_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { decodeEventLog, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import {
   BorrowingFacetABI,
   ProtectedAccountFacetABI,
@@ -74,6 +74,7 @@ import {
   VaultProtectionABI,
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
+import { reportScan } from './stepStatus';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
 import { AlertDelivery, type Alert, type DeliveryOutcome } from './alertDelivery';
@@ -91,6 +92,7 @@ import { leadStageCutoffMs, runIndex } from './runWindow';
 import { protectionCall, VAULT_PROTECTION_VIEWS_ABI } from '@vaipakam/lib/protectedAccountView';
 import type { DiamondProtection, VaultProtectionPending, VaultProtectionState, VaultReplacementTally } from '@vaipakam/lib/protectedAccountView';
 import { accountFrom, noVault, protectionRead, vaultReads, type ProtectedAccount } from './protectedVault';
+import { readClient } from './providers';
 
 /** Only the functions and events this pass names, plus every Diamond error. */
 const PICK: ReadonlySet<string> = new Set([
@@ -123,6 +125,9 @@ const PICK: ReadonlySet<string> = new Set([
   'PrimaryReplaced',
   // The owner of a borrowing a gather is queued into (the alert's vault).
   'getBorrowing',
+  // VLT-602: a recovered account's recovery address in force, told of its
+  // recovery steps with the signers.
+  'protectionRecovery',
 ]);
 const pick = (abi: unknown) => (abi as Abi).filter((x) => x.type === 'error' || ('name' in x && PICK.has(x.name)));
 export const ABI = dedupe([
@@ -311,10 +316,10 @@ export interface ProtectedDeps {
   telegram?: {
     lock: boolean;
     alerts: boolean;
+    onAlertScan?: () => void;
     /** This chain's store: its Diamond is in every request to the agent. */
     store: ProtectedStore;
     notify: (alert: Alert) => Promise<DeliveryOutcome>;
-    appOrigin: string;
     nowSec?: () => number;
   };
 }
@@ -345,7 +350,12 @@ export interface ProtectedReport {
 }
 
 export async function runProtectedAccount(env: Env, tick: PassTick): Promise<void> {
-  if (!passIsArmed(env, 'protectedAccount', 'PROTECTED_ACCOUNT_ENABLED')) return;
+  const observedAt = Math.floor(Date.now() / 1000);
+  const chains = getChainConfigs(env).filter((c) => c.diamond);
+  if (!passIsArmed(env, 'protectedAccount', 'PROTECTED_ACCOUNT_ENABLED')) {
+    await Promise.all(chains.map(c => reportScan(env.DB, c.id, c.diamond!, 'owner alerts', observedAt, false)));
+    return;
+  }
   const alertsOn = subStepArmed(env, 'protectedAccount', 'owner alerts', 'PROTECTED_ALERTS_ENABLED');
   const agent = agentClientOf(env);
   const unconfigured = agentUnconfiguredReason(env);
@@ -358,16 +368,15 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
     lock = false;
   }
   const delivery = new AlertDelivery(env, agent);
-  const appOrigin = env.FRONTEND_ORIGIN ?? '';
   const sendDeadline = tick.deadlineMs;
   const visit = runIndex(tick, PASS_CADENCE_SEC * 1000);
   const ledger = d1EventLedger(env.DB);
-  const chains = getChainConfigs(env).filter((c) => c.diamond);
   // Chains side by side (runWindow.ts, rule 1): each has its own nonce lane.
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
+      let scanned = false;
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await protectedOnce(chain.id, chain.diamond as Address, {
           client,
@@ -380,14 +389,17 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
           telegram: {
             lock,
             alerts: alertsOn,
+            onAlertScan: () => { scanned = true; },
             store: protectedStoreOf(agent, env.DB, chain.diamond as Address, unconfigured ?? undefined),
             notify: (a) => delivery.deliver(a),
-            appOrigin,
           },
         });
         console.log(describeReport(report));
       } catch (err) {
         console.error(`[keeper] protectedAccount chain=${chain.id} failed: ${shortErr(err)}`);
+      } finally {
+        // Keep failed ledger reads unknown. Release and lock scans alone do not count.
+        if (scanned || !alertsOn) await reportScan(env.DB, chain.id, chain.diamond!, 'owner alerts', observedAt, scanned);
       }
     }),
   );
@@ -408,7 +420,7 @@ export function describeReport(r: ProtectedReport): string {
     ...(r.alerts === null
       ? []
       : [
-          `owner-alerts=sent ${r.alerts.sent}, retrying ${r.alerts.retrying}, undelivered ${r.alerts.undelivered}, stale ${r.alerts.stale}, unsubscribed ${r.alerts.unsubscribed}`,
+          `owner-alerts=sent ${r.alerts.sent}, retrying ${r.alerts.retrying}, undelivered ${r.alerts.undelivered}, stale ${r.alerts.stale}, unsubscribed ${r.alerts.unsubscribed}, copies ${r.alerts.copies}, copies missed ${r.alerts.copiesMissed}`,
         ]),
     ...(r.waiting.size > 0 ? [`waiting=${[...r.waiting].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.refused.size > 0 ? [`refused=${[...r.refused].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
@@ -453,7 +465,7 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
     finalized: [],
     waiting: new Map(),
     locks: deps.telegram?.lock === true ? [] : null,
-    alerts: deps.telegram?.alerts === true ? { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0 } : null,
+    alerts: deps.telegram?.alerts === true ? { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 } : null,
     refused: sender.refused,
     unread: sender.unread,
     budgetReached: sender.budgetReached,
@@ -496,9 +508,9 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
           chainId,
           diamond,
           notify: tg.notify,
+          onAlertScan: tg.onAlertScan,
           canSign: () => deps.context() !== null,
           lockOn: tg.lock === true,
-          appOrigin: tg.appOrigin,
           nowSec: tg.nowSec ?? (() => Math.floor(Date.now() / 1000)),
           markLocked: (w: Address) => step.markLocked(w),
           sendDeadline: deps.sendDeadline,

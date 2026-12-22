@@ -20,8 +20,24 @@
  * origin, never a value from the request.
  */
 import { formatAlert, pushTitle } from './hfCopy';
-import { protectedCopy, shortAddress } from './protectedCopy';
+import { durationWords, protectedCopy, shortAddress } from './protectedCopy';
+import { appLink, plainField } from './contentRules';
 import { DOMAIN_DOT, PLAIN } from './plainText';
+import { protectionStepCopy, stepSentence, type StepCopy } from './protectionStepCopy';
+import {
+  PROTECTION_PHASES,
+  PROTECTION_STEP_KINDS,
+  protectionExitTerms,
+  protectionStepAddresses,
+  protectionStepFigure,
+  protectionStepUntil,
+  type ProtectionExitSettings,
+  type ProtectionUntil,
+  type ProtectionPhase,
+  type ProtectionStepKind,
+} from '../protectionSteps.mjs';
+
+export { plainField };
 
 /** The LOCK outcomes the keeper reports (`protectedTelegram.ts`). */
 export const LOCK_OUTCOMES = ['locked', 'locked-again', 'already-locked', 'not-protected', 'not-allowed', 'expired', 'refused'] as const;
@@ -34,6 +50,54 @@ export type FallbackRole = (typeof FALLBACK_ROLES)[number];
  *  keeper first sees the date, a week before it and a day before it. */
 export const FALLBACK_STAGES = ['entered', 'week', 'day'] as const;
 export type FallbackStage = (typeof FALLBACK_STAGES)[number];
+
+/** #4425 — the two moments the borrower-position holder hears that an
+ *  automatic step on a loan has not run: when the repayment steps open and a
+ *  continuation the borrower set is still waiting (`repaymentOpen`), and at
+ *  the due date when no automatic step has run (`due`). The times are the
+ *  contract's due window (`LoanClockFacet.getDueWindow`, #4424). */
+export const DUE_NOTICE_STAGES = ['repaymentOpen', 'due'] as const;
+export type DueNoticeStage = (typeof DUE_NOTICE_STAGES)[number];
+/** The automatic steps a borrower can set on a loan: the in-place extension
+ *  (auto-extension caps), auto-refinance (refinance caps) and the repayment
+ *  at the due date from the borrowing's payment reserve. */
+export const AUTO_STEPS = ['extend', 'refinance', 'repay'] as const;
+export type AutoStep = (typeof AUTO_STEPS)[number];
+/** Why an automatic step has not run, as the contract states it now (the
+ *  same reads the keeper's passes act on). `waiting` means nothing the
+ *  contract reports holds it back and the service that runs it is running;
+ *  `notRunning` means the platform's automation service is not running that
+ *  step on this network now; `unread` means the reason could not be read. */
+export const AUTO_STEP_REASONS = [
+  'waiting',
+  'unread',
+  'notRunning',
+  'switchOff',
+  'lenderOff',
+  'unfunded',
+  'terms',
+  'refused',
+  'noMatch',
+  'tokenMoved',
+  'reserveEmpty',
+  'reserveShort',
+  'busy',
+  'priceUnread',
+  'paused',
+  'locked',
+  'collateralNotMoved',
+  'attemptRefused',
+  'sanctioned',
+  'notCalm',
+  'checkpointMissing',
+  'collateralShort',
+] as const;
+export type AutoStepReason = (typeof AUTO_STEP_REASONS)[number];
+/** One step that has not run, and why. */
+export interface PendingAutoStep {
+  step: AutoStep;
+  reason: AutoStepReason;
+}
 
 /**
  * #3797 / #4028 — every delayed change to a protected account that the owner
@@ -160,6 +224,20 @@ export interface OutflowItem {
   className: string;
   ref: number;
 }
+/** One part of a borrowing in a pre-grace reminder: the loan and the whole
+ *  hours left to its due date. */
+export interface PreGracePart {
+  loanId: number;
+  hoursToEnd: number;
+}
+/** Most parts one borrowing reminder lists (a borrowing holds at most 16
+ *  loans, `BORROWING_MAX_LOANS_MAX`). */
+export const PRE_GRACE_PARTS_MAX = 16;
+/** Longest wait a listed part may state, in hours: the longest loan term the
+ *  contracts admit (`LibOfferCreate`, 4,385 days) with room to spare, so a
+ *  later part never makes the reminder for a due-soon part refuse (Codex
+ *  #4744 r1). */
+export const PRE_GRACE_PART_HOURS_MAX = 24 * 4_400;
 /** Most movements one outflow alert lists; the rest are counted. */
 export const OUTFLOW_ITEMS_MAX = 10;
 
@@ -170,7 +248,18 @@ export const OUTFLOW_ITEMS_MAX = 10;
 export type TelegramAlert =
   | { kind: 'hf'; band: 'warn' | 'alert' | 'critical'; loanId: number; hf: number }
   | { kind: 'preGrace'; loanId: number; hoursToEnd: number }
+  /** One pre-grace reminder for a borrowing's parts (Raaj 2026-12-20): sent
+   *  when its earliest part nears its due date, listing every part the keeper
+   *  read (`parts`, earliest first), and counting apart the parts already
+   *  past their due date (`pastDue`) and the others it did not list (`more`:
+   *  not set to auto-refinance, or not read). */
+  | { kind: 'preGraceBorrowing'; borrowingId: number; parts: PreGracePart[]; pastDue: number; more: number }
   | { kind: 'fallbackEnd'; loanId: number; role: FallbackRole; stage: FallbackStage; endAt: number }
+  /** #4425 — an automatic step the borrower set on the loan has not run.
+   *  `dueAt` and `graceEndAt` are the loan's effective due date and grace
+   *  end (unix s) as the contract reported them; `steps` lists each step
+   *  still waiting with its reason, at most one per step. */
+  | { kind: 'automationNotRun'; loanId: number; stage: DueNoticeStage; dueAt: number; graceEndAt: number; steps: PendingAutoStep[] }
   | { kind: 'lock'; outcome: LockOutcomeKind; reason?: string }
   | { kind: 'locked'; by: string | null }
   | { kind: 'replacement'; nominee: string; by: string }
@@ -191,6 +280,52 @@ export type TelegramAlert =
       by: string | null;
       effectiveAt: number;
       lockHint: boolean;
+    }
+  /** #4890 — one step of a change to a protected account, as the one
+   *  classifier (`protectionSteps.mjs`) names it, in any phase: asked,
+   *  asked again, cancelled, dropped by another step, or in force. A
+   *  requested step carries the time it applies no earlier than (null when it
+   *  waits on something other than time); every other phase carries none.
+   *  `subject` is the address the step names, `by` the key that took it. */
+  | {
+      kind: 'protectionStep';
+      step: ProtectionStepKind;
+      phase: ProtectionPhase;
+      subject: string | null;
+      /** #4890 — the step's second address, as the classifier records it (a
+       *  pair consent's collateral asset, a role's previous holder); null
+       *  where it names none. Read with `subject` by `protectionStepAddresses`. */
+      other: string | null;
+      /** #4890 — the step's reference, as the classifier records it (the loan
+       *  a gather adds); null where it carries none. */
+      ref: string | null;
+      by: string | null;
+      effectiveAt: number | null;
+      lockHint: boolean;
+      /** #4890 — on a payout or part payout only: what it moves, each figure
+       *  formatted by the sender (amount and token) and null where the event
+       *  does not carry it. Null on every other step, and on a cancel. */
+      payout: StepPayoutFigures | null;
+      /** #4890 — the step's own figure as the classifier records it (a
+       *  decimal string), read by the one rule `protectionStepFigure`: a
+       *  span, a Ready top-up amount, a borrowing or a payout id. Null where
+       *  the step carries none. */
+      value: string | null;
+      /** On a Ready top-up only: its amount formatted by the sender (amount
+       *  and token). Null when the sender could not format it; the alert then
+       *  says so and names the token. */
+      amount: string | null;
+      /** #4890 — on an exit loosening only (asked, asked again, dropped or
+       *  in force): the instruction's settings as the classifier records
+       *  them, read by the one rule `protectionExitTerms`. Null on every other
+       *  step, on a cancel, and where the record carries none (the alert then
+       *  says the settings are not stated). */
+      exit: ProtectionExitSettings | null;
+      /** #4890 — a later time the step names, with what it is (a recovery
+       *  claim's lapse, the earliest new claim, the end of a new owner's
+       *  cool-down), read by the one rule `protectionStepUntil`. Null where
+       *  the step names none. */
+      until: ProtectionUntil | null;
     }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
@@ -264,16 +399,6 @@ export interface AddressedAlert {
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
 
-/** `s` reduced to what a free field of a message accepts (`PLAIN`): every
- *  other character dropped, spaces collapsed, at most 96 characters. Null when
- *  nothing is left. The keeper fills a payout's asset description from a
- *  token's own symbol, which any deployer chooses, so it reduces it here
- *  rather than have the agent refuse the whole alert. */
-export function plainField(s: string): string | null {
-  const kept = [...s.replace(/\s+/g, ' ')].filter((ch) => PLAIN.test(ch)).join('').trim();
-  const cut = [...kept].slice(0, 96).join('').trim();
-  return cut.length > 0 && PLAIN.test(cut) ? cut : null;
-}
 const CODE = /^[A-Z0-9-]{1,24}$/;
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
@@ -303,11 +428,30 @@ function parseAlert(raw: unknown): TelegramAlert | null {
     case 'preGrace':
       if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.hoursToEnd, 0, 24 * 365)) return null;
       return { kind: 'preGrace', loanId: a.loanId, hoursToEnd: a.hoursToEnd };
+    case 'preGraceBorrowing': {
+      if (!isInt(a.borrowingId, 1, Number.MAX_SAFE_INTEGER)) return null;
+      if (!isInt(a.pastDue, 0, PRE_GRACE_PARTS_MAX) || !isInt(a.more, 0, PRE_GRACE_PARTS_MAX)) return null;
+      if (!Array.isArray(a.parts) || a.parts.length === 0 || a.parts.length > PRE_GRACE_PARTS_MAX) return null;
+      const parts: PreGracePart[] = [];
+      const seen = new Set<number>();
+      for (const raw of a.parts as unknown[]) {
+        if (typeof raw !== 'object' || raw === null) return null;
+        const p = raw as Record<string, unknown>;
+        if (!isInt(p.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(p.hoursToEnd, 0, PRE_GRACE_PART_HOURS_MAX)) return null;
+        if (seen.has(p.loanId)) return null;
+        seen.add(p.loanId);
+        parts.push({ loanId: p.loanId, hoursToEnd: p.hoursToEnd });
+      }
+      if (parts.length + a.pastDue + a.more > PRE_GRACE_PARTS_MAX) return null;
+      return { kind: 'preGraceBorrowing', borrowingId: a.borrowingId, parts, pastDue: a.pastDue, more: a.more };
+    }
     case 'fallbackEnd':
       if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER) || !isInt(a.endAt, 1, 2 ** 40)) return null;
       if (!(FALLBACK_ROLES as readonly unknown[]).includes(a.role)) return null;
       if (!(FALLBACK_STAGES as readonly unknown[]).includes(a.stage)) return null;
       return { kind: 'fallbackEnd', loanId: a.loanId, role: a.role as FallbackRole, stage: a.stage as FallbackStage, endAt: a.endAt };
+    case 'automationNotRun':
+      return parseAutomationNotRun(a);
     case 'lock':
       if (!(LOCK_OUTCOMES as readonly unknown[]).includes(a.outcome)) return null;
       if (a.outcome === 'refused') {
@@ -336,6 +480,8 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       return { kind: 'payout', what: a.what.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase(), releaseAt: a.releaseAt, code: a.code, lockHint: a.lockHint };
     case 'change':
       return parseChange(a);
+    case 'protectionStep':
+      return parseProtectionStep(a);
     case 'termsAnnounced':
       if (!isInt(a.version, 1, 2 ** 32 - 1) || !isInt(a.effectiveAt, 1, 2 ** 40)) return null;
       if (typeof a.offers !== 'boolean' || typeof a.autoLend !== 'boolean' || typeof a.instructions !== 'boolean' || typeof a.plans !== 'boolean') return null;
@@ -407,6 +553,108 @@ function parseOutflow(a: Record<string, unknown>): TelegramAlert | null {
   return { kind: 'outflow', txHash: a.txHash.toLowerCase(), items, more: a.more };
 }
 
+/** What a payout moves, as the chat states it (#4890). */
+export interface StepPayoutFigures {
+  /** The amount the event records: the whole row queued, or the part paid now. */
+  amount: string | null;
+  /** What the recipient measurably received. */
+  received: string | null;
+  /** What stays queued after a part release. */
+  remaining: string | null;
+}
+
+const PAYOUT_STEPS: readonly ProtectionStepKind[] = ['payout', 'payoutPart'];
+
+/** An exit loosening's settings: absent (null) on every other step and on a
+ *  cancel; each figure well formed or null; undefined when malformed. */
+function parseStepExit(step: ProtectionStepKind, phase: ProtectionPhase, v: unknown): ProtectionExitSettings | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (step !== 'exitLoosen' || phase === 'cancelled' || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const int = (x: unknown, max: number): number | null | undefined =>
+    x === null || x === undefined ? null : isInt(x, 0, max) ? (x as number) : undefined;
+  const dec = (x: unknown): string | null | undefined =>
+    x === null || x === undefined ? null : typeof x === 'string' && /^(0|[1-9][0-9]{0,77})$/.test(x) ? x : undefined;
+  const form = int(o.form, 255);
+  const toleranceBps = int(o.toleranceBps, 65535);
+  const levelHf = dec(o.levelHf);
+  const targetHf = dec(o.targetHf);
+  const fast = o.actInFastMarket;
+  const actInFastMarket = fast === null || fast === undefined ? null : typeof fast === 'boolean' ? fast : undefined;
+  if (form === undefined || toleranceBps === undefined || levelHf === undefined || targetHf === undefined || actInFastMarket === undefined) {
+    return undefined;
+  }
+  return { form, levelHf, targetHf, toleranceBps, actInFastMarket };
+}
+
+/** A step's payout figures: absent (null) on every step but a payout, and
+ *  each figure a plain field or null; undefined when malformed. */
+function parseStepPayout(step: ProtectionStepKind, v: unknown): StepPayoutFigures | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!PAYOUT_STEPS.includes(step) || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const fig = (x: unknown): string | null | undefined =>
+    x === null || x === undefined ? null : typeof x === 'string' && PLAIN.test(x) ? x.replace(DOMAIN_DOT, '\u2024') : undefined;
+  const amount = fig(o.amount);
+  const received = fig(o.received);
+  const remaining = fig(o.remaining);
+  if (amount === undefined || received === undefined || remaining === undefined) return undefined;
+  return { amount, received, remaining };
+}
+
+/** A protection step: a known kind and phase, addresses that are addresses,
+ *  and a time only on a requested step. */
+function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
+  if (!(PROTECTION_STEP_KINDS as readonly unknown[]).includes(a.step)) return null;
+  if (!(PROTECTION_PHASES as readonly unknown[]).includes(a.phase)) return null;
+  if (typeof a.lockHint !== 'boolean') return null;
+  const addr = (v: unknown): string | null | undefined =>
+    v === null ? null : typeof v === 'string' && ADDRESS.test(v) ? v.toLowerCase() : undefined;
+  const subject = addr(a.subject);
+  const by = addr(a.by);
+  // Absent reads as none, as `payout` does.
+  const other = addr(a.other ?? null);
+  if (subject === undefined || by === undefined || other === undefined) return null;
+  const rawRef = a.ref ?? null;
+  if (rawRef !== null && (typeof rawRef !== 'string' || !/^(0|[1-9][0-9]{0,77})$/.test(rawRef))) return null;
+  const ref = rawRef as string | null;
+  const phase = a.phase as ProtectionPhase;
+  if (a.effectiveAt !== null && !(phase === 'requested' && isInt(a.effectiveAt, 1, 2 ** 40))) return null;
+  const payout = parseStepPayout(a.step as ProtectionStepKind, a.payout);
+  if (payout === undefined) return null;
+  const exit = parseStepExit(a.step as ProtectionStepKind, phase, a.exit);
+  if (exit === undefined) return null;
+  // A later time: absent reads as none; present, it must be one the rule reads.
+  const until = a.until === null || a.until === undefined ? null : protectionStepUntil(a.until);
+  if (until === null && a.until !== null && a.until !== undefined) return null;
+  // The figure: a decimal the one rule can read for this kind, or none.
+  const rawValue = a.value ?? null;
+  const rawAmount = a.amount ?? null;
+  if (rawValue !== null && (typeof rawValue !== 'string' || rawValue.length > 78)) return null;
+  const value = rawValue as string | null;
+  const figure = value === null ? null : protectionStepFigure({ kind: a.step as string, value, subject, ref });
+  if (value !== null && figure === null) return null;
+  // A formatted amount only beside a Ready top-up's amount figure.
+  if (rawAmount !== null && (figure?.kind !== 'amount' || typeof rawAmount !== 'string' || !PLAIN.test(rawAmount))) return null;
+  const amount = rawAmount === null ? null : (rawAmount as string).replace(DOMAIN_DOT, '\u2024');
+  return {
+    kind: 'protectionStep',
+    payout,
+    exit,
+    until,
+    value,
+    amount,
+    other,
+    ref,
+    step: a.step as ProtectionStepKind,
+    phase,
+    subject,
+    by,
+    effectiveAt: a.effectiveAt as number | null,
+    lockHint: a.lockHint,
+  };
+}
+
 /** A delayed change: each field present exactly where its change carries it. */
 function parseChange(a: Record<string, unknown>): TelegramAlert | null {
   if (!(CHANGE_KINDS as readonly unknown[]).includes(a.change)) return null;
@@ -442,6 +690,23 @@ function parseChange(a: Record<string, unknown>): TelegramAlert | null {
   };
 }
 
+function parseAutomationNotRun(a: Record<string, unknown>): TelegramAlert | null {
+  if (!isInt(a.loanId, 0, Number.MAX_SAFE_INTEGER)) return null;
+  if (!(DUE_NOTICE_STAGES as readonly unknown[]).includes(a.stage)) return null;
+  if (!isInt(a.dueAt, 1, 2 ** 40) || !isInt(a.graceEndAt, 1, 2 ** 40) || a.graceEndAt < a.dueAt) return null;
+  if (!Array.isArray(a.steps) || a.steps.length === 0 || a.steps.length > AUTO_STEPS.length) return null;
+  const steps: PendingAutoStep[] = [];
+  for (const raw of a.steps as unknown[]) {
+    if (typeof raw !== 'object' || raw === null) return null;
+    const k = raw as Record<string, unknown>;
+    if (!(AUTO_STEPS as readonly unknown[]).includes(k.step)) return null;
+    if (!(AUTO_STEP_REASONS as readonly unknown[]).includes(k.reason)) return null;
+    if (steps.some((x) => x.step === k.step)) return null;
+    steps.push({ step: k.step as AutoStep, reason: k.reason as AutoStepReason });
+  }
+  return { kind: 'automationNotRun', loanId: a.loanId, stage: a.stage as DueNoticeStage, dueAt: a.dueAt, graceEndAt: a.graceEndAt as number, steps };
+}
+
 /** What the agent fills in that the keeper does not choose. */
 export interface RenderContext {
   locale: string | null | undefined;
@@ -451,8 +716,84 @@ export interface RenderContext {
   appOrigin: string;
 }
 
-/** The text and the Push title of a message. */
-export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { text: string; title: string } {
+/** A rendered message: its text (the chat message and the Push body), its
+ *  Push title, and its one view link (#4889), which the text carries where it
+ *  links at all and which a Push notification opens. */
+export interface RenderedAlert {
+  text: string;
+  title: string;
+  link: string;
+}
+
+/** The one page each alert kind links (#4889 rule 2): a page path the
+ *  renderer chose, never event text. */
+export function alertLinkPath(m: AddressedAlert): string {
+  const a = m.alert;
+  switch (a.kind) {
+    case 'hf':
+    case 'preGrace':
+    case 'fallbackEnd':
+    case 'automationNotRun':
+      return `/loans/${a.loanId}`;
+    case 'preGraceBorrowing':
+      return `/loans/${earliestPart(a.parts).loanId}`;
+    case 'termsAnnounced':
+      return '/';
+    case 'outflow':
+      return '/vault';
+    case 'vaultCode':
+      return '/vault#vault-code';
+    case 'delegation':
+    case 'lock':
+    case 'locked':
+    case 'replacement':
+    case 'gather':
+    case 'payout':
+    case 'change':
+    case 'protectionStep':
+      return '/vault/protection';
+  }
+}
+
+/** The text, the Push title and the one view link of a message. */
+export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): RenderedAlert {
+  return { ...renderBody(m, ctx), link: appLink(ctx.appOrigin, alertLinkPath(m)) };
+}
+
+/** A Push notification: its title, its body and its one link. */
+export interface RenderedPush {
+  title: string;
+  body: string;
+  /** The view link on the app origin, or null when the configured origin
+   *  cannot be linked ({@link appLink} then gives a bare path, which a Push
+   *  button cannot open). */
+  link: string | null;
+}
+
+/**
+ * #4889 — the one way a Push notification is written, so every rail sends
+ * the same rules as the chat. The body is the chat text, except for the
+ * owner's vault alerts (outflow, vault code, delegation), whose full text
+ * lists every movement or version: their Push body is a short pointer to the
+ * page the link opens, written here once rather than by each sender.
+ */
+export function renderPushAlert(m: AddressedAlert, ctx: RenderContext): RenderedPush {
+  const r = renderTelegramAlert(m, ctx);
+  const link = /^https?:\/\//.test(r.link) ? r.link : null;
+  const network = ctx.chainName;
+  switch (m.alert.kind) {
+    case 'outflow':
+      return { title: r.title, body: `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`, link };
+    case 'vaultCode':
+      return { title: r.title, body: `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`, link };
+    case 'delegation':
+      return { title: r.title, body: `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`, link };
+    default:
+      return { title: r.title, body: r.text, link };
+  }
+}
+
+function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; title: string } {
   const a = m.alert;
   const copy = protectedCopy(ctx.locale);
   const w = shortAddress(m.wallet);
@@ -465,6 +806,13 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       };
     case 'preGrace':
       return { text: formatPreGraceWarning(ctx.chainName, a.loanId, a.hoursToEnd, ctx.appOrigin), title: 'Auto-refinance: no match found yet' };
+    case 'automationNotRun':
+      return { text: formatAutomationNotRun(ctx.chainName, a, ctx.appOrigin), title: automationNotRunTitle(a.stage) };
+    case 'preGraceBorrowing':
+      return {
+        text: formatPreGraceBorrowingWarning(ctx.chainName, a.borrowingId, a.parts, a.pastDue, a.more, ctx.appOrigin),
+        title: PRE_GRACE_BORROWING_TITLE,
+      };
     case 'fallbackEnd':
       return {
         text: formatFallbackEndNotice(ctx.chainName, a.loanId, a.role, a.stage, a.endAt, ctx.appOrigin),
@@ -507,6 +855,22 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       const what = copy.change(a.change, { subject: a.subject, value: a.value, what: a.what });
       return { text: copy.alertChange(w, c, what, a.by, when, a.lockHint), title: copy.pushTitle };
     }
+    case 'protectionStep': {
+      const sc = protectionStepCopy(ctx.locale);
+      const text =
+        stepSentence(sc, w, c, a.step, a.phase, a.effectiveAt) +
+        // The addresses the step names, each by what it is (one rule).
+        protectionStepAddresses({ kind: a.step, subject: a.subject, other: a.other })
+          .map(({ role, address }) => sc[role](address))
+          .join('') +
+        figureText(sc, ctx.locale, a) +
+        exitText(sc, a) +
+        (a.until === null ? '' : sc.until[a.until.label](new Date(a.until.at * 1000).toISOString().slice(0, 16).replace('T', ' '))) +
+        payoutText(sc, a.step, a.phase, a.payout) +
+        (a.by === null ? '' : sc.by(a.by)) +
+        (a.lockHint ? sc.notYouLock : sc.notYou);
+      return { text, title: copy.pushTitle };
+    }
     case 'termsAnnounced':
       return { text: formatTermsAnnounced(ctx.chainName, a, ctx.appOrigin), title: 'New Terms of use announced' };
     case 'outflow':
@@ -516,6 +880,84 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
     case 'vaultCode':
       return { text: formatVaultCode(ctx.chainName, m.wallet, a, ctx.appOrigin), title: vaultCodeTitle(a) };
   }
+}
+
+/**
+ * The step's own figure (#4890), read by the classifier's one rule, so the
+ * chat states it as the bell does: a duration in words with what it is, the
+ * meaning of a 0 that is not a span (no expiry; the payout delay applies), a
+ * Ready top-up's amount, or the borrowing or payout the step names.
+ */
+function figureText(
+  sc: StepCopy,
+  locale: string | null | undefined,
+  a: Extract<TelegramAlert, { kind: 'protectionStep' }>,
+): string {
+  const f = a.value === null ? null : protectionStepFigure({ kind: a.step, value: a.value, subject: a.subject, ref: a.ref });
+  if (f === null) return '';
+  switch (f.kind) {
+    case 'span': {
+      const d = durationWords(locale, f.seconds);
+      return f.label === 'idle' ? sc.idlePeriod(d) : f.label === 'claimWait' ? sc.claimWait(d) : sc.delay(d);
+    }
+    case 'noExpiry':
+      return sc.idleNoExpiry;
+    case 'payoutDelayApplies':
+      return sc.payoutDelayApplies;
+    case 'amount':
+      return a.amount === null ? sc.amountNotStated(f.asset) : sc.amount(a.amount);
+    case 'borrowing':
+      return sc.borrowing(f.id);
+    case 'payout':
+      return sc.payoutRef(f.id);
+    case 'gather':
+      return sc.borrowing(f.borrowing) + (f.loan === null ? '' : sc.loan(f.loan));
+    case 'riskLevel':
+      return sc.riskLevel(String(f.level));
+    case 'role':
+      return f.role === null ? sc.roleUnknown(String(f.code)) : sc.roleName[f.role];
+  }
+}
+
+/**
+ * An exit loosening's settings (#4890), read by the classifier's one rule, as
+ * the bell states them: the form (and the level a reduce restores), the level
+ * it runs at, the price tolerance and the fast-market choice. A cancel names
+ * none; a loosening without them says the record does not state them.
+ */
+function exitText(sc: StepCopy, a: Extract<TelegramAlert, { kind: 'protectionStep' }>): string {
+  if (a.step !== 'exitLoosen' || a.phase === 'cancelled') return '';
+  const e = protectionExitTerms(a.exit);
+  if (e === null) return sc.exitNotStated;
+  const parts =
+    (e.form === 'close'
+      ? sc.exitClose
+      : e.form === 'reduce'
+        ? e.targetHf === null
+          ? sc.exitReduceNoTarget
+          : sc.exitReduce(e.targetHf)
+        : e.formCode === null
+          ? ''
+          : sc.exitFormUnknown(String(e.formCode))) +
+    (e.levelHf === null ? '' : sc.exitLevel(e.levelHf)) +
+    (e.tolerancePercent === null ? '' : sc.exitTolerance(e.tolerancePercent)) +
+    (e.fastMarket === null ? '' : e.fastMarket ? sc.exitFastOn : sc.exitFastOff);
+  return parts === '' ? sc.exitNotStated : parts;
+}
+
+/**
+ * What a payout step says it moves (#4890). A cancel names no amount, and its
+ * asset stays in the vault; a payout without a figure says the record does
+ * not state one, rather than leaving the reader to assume it.
+ */
+function payoutText(sc: StepCopy, step: ProtectionStepKind, phase: ProtectionPhase, p: StepPayoutFigures | null): string {
+  if (!PAYOUT_STEPS.includes(step)) return '';
+  if (p === null) return phase === 'cancelled' ? sc.payoutCancelled : sc.payoutNotStated;
+  const parts =
+    (p.amount === null ? '' : sc.payoutAmount(p.amount)) +
+    (p.received === null ? '' : sc.payoutReceived(p.received)) +
+    (p.remaining === null ? '' : sc.payoutRemaining(p.remaining));
+  return parts === '' ? sc.payoutNotStated : parts;
 }
 
 /** The Push title of a vault code alert. */
@@ -575,7 +1017,7 @@ const ver = (id: number) => `version ${id}`;
  * like the other owner alerts.
  */
 export function formatVaultCode(chainName: string, wallet: string, a: VaultCodeAlert, frontendOrigin: string): string {
-  const page = `${frontendOrigin}/vault#vault-code`;
+  const page = appLink(frontendOrigin, '/vault#vault-code');
   const runsNow = a.runs > 0 ? `Your vault runs ${ver(a.runs)} now.` : `The version your vault runs now could not be read.`;
   const keep = keepStep(a, page);
   const lines: string[] = [];
@@ -687,6 +1129,7 @@ export function formatVaultOutflow(
   a: { txHash: string; items: readonly OutflowItem[]; more: number },
   frontendOrigin: string,
 ): string {
+  const link = appLink(frontendOrigin, '/vault');
   const lines = [`\u{1F4E4} Money left your vault on ${chainName}`, ``, `Vault of ${wallet}`];
   for (const i of a.items) {
     const ref = i.ref > 0 ? `, for #${i.ref}` : '';
@@ -701,7 +1144,8 @@ export function formatVaultOutflow(
     ``,
     `Transaction ${a.txHash}`,
     ``,
-    `Your vault and its activity: ${frontendOrigin}/vault. If you did not expect this, the Vault protection page has the emergency lock: ${frontendOrigin}/vault/protection.`,
+    `Your vault and its activity: ${link}`,
+    `If you did not expect this, the emergency lock is on the Vault protection page, reached from your vault page.`,
   );
   return lines.join('\n');
 }
@@ -719,6 +1163,7 @@ export function formatDelegationChange(
   a: { delegate: string | null; previous: string | null },
   frontendOrigin: string,
 ): string {
+  const link = appLink(frontendOrigin, '/vault/protection');
   const head =
     a.delegate === null
       ? `Your wallet ${wallet} on ${chainName} no longer has an EIP-7702 delegation. It was delegated to ${a.previous}.`
@@ -732,7 +1177,7 @@ export function formatDelegationChange(
       `While it is delegated, that contract's code runs for your wallet: it can take any step your wallet can, including every step on your vault. Vaipakam never asks you to sign a delegation.`,
     );
   }
-  lines.push(``, `If you did not sign this, the Vault protection page has the emergency lock: ${frontendOrigin}/vault/protection.`);
+  lines.push(``, `If you did not sign this, the Vault protection page has the emergency lock: ${link}`);
   return lines.join('\n');
 }
 
@@ -750,6 +1195,7 @@ export function formatTermsAnnounced(
   a: { version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean; plans: boolean },
   frontendOrigin: string,
 ): string {
+  const link = appLink(frontendOrigin, '/');
   const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
   const stops: string[] = [];
   if (a.offers) stops.push('• your open offers stop filling');
@@ -758,7 +1204,7 @@ export function formatTermsAnnounced(
     `📜 New Terms of use on ${chainName}`,
     ``,
     `Version ${a.version} comes into force on ${when} UTC.`,
-    `To keep your commitments working after that, open ${frontendOrigin} and accept it. Accepting is one small transaction from your wallet; the platform charges nothing for it.`,
+    `To keep your commitments working after that, open ${link} and accept it. Accepting is one small transaction from your wallet; the platform charges nothing for it.`,
   ];
   lines.push(``, `Until you accept, from that date:`, ...stops);
   if (a.plans) lines.push(`• a loan of yours set to extend or roll does not start a new term; it runs to its agreed end`);
@@ -772,6 +1218,7 @@ export function formatTermsAnnounced(
 /** The pre-grace warning (moved from the keeper's pre-grace watcher). English
  *  only for now, as it was. */
 export function formatPreGraceWarning(chainName: string, loanId: number, hoursToEnd: number, frontendOrigin: string): string {
+  const link = appLink(frontendOrigin, `/loans/${loanId}`);
   return [
     `⚠️ Auto-refinance pre-grace warning`,
     ``,
@@ -779,10 +1226,141 @@ export function formatPreGraceWarning(chainName: string, loanId: number, hoursTo
     `Auto-refinance is best-effort — if no compatible lender offer is matched before grace expires, your loan will default.`,
     ``,
     `What to do now:`,
-    `• Open ${frontendOrigin}/loans/${loanId} to review terms`,
+    `• Open ${link} to review terms`,
     `• Tighten your refinance caps if the market has moved`,
     `• Or repay manually before grace ends to avoid liquidation`,
   ].join('\n');
+}
+
+/** #4425 — the Push title of an automatic-step notice. */
+export function automationNotRunTitle(stage: DueNoticeStage): string {
+  return stage === 'repaymentOpen' ? 'An automatic step has not run yet' : 'Loan due: no automatic step has run';
+}
+
+const AUTO_STEP_WORDS: Readonly<Record<AutoStep, string>> = {
+  extend: 'Automatic extension',
+  refinance: 'Automatic refinance',
+  repay: 'Repayment from your payment reserve',
+};
+
+const AUTO_REASON_WORDS: Readonly<Record<AutoStepReason, string>> = {
+  waiting: 'nothing the platform reports is holding it back; it is tried again every minute',
+  unread: 'the reason could not be read just now',
+  notRunning: "the platform's automation service is not running this step on this network now, so it is not being tried; you can still act yourself from the loan page",
+  switchOff: 'automatic extensions are switched off on this network',
+  lenderOff: 'the lender has not agreed to automatic extensions',
+  unfunded: 'your payment reserve and other free balance do not cover what an extension charges now',
+  terms: 'a party has not accepted the current Terms of use',
+  refused: 'the platform refuses the extension now; the loan page says why',
+  noMatch: 'no lender offer has filled your refinance request yet',
+  tokenMoved: "the loan's borrower position moved",
+  reserveEmpty: 'the payment reserve is empty',
+  reserveShort: 'the payment reserve is short of the whole repayment',
+  busy: 'a sale, offset, refinance or intent is live on the loan',
+  priceUnread: 'a price the step needs could not be read',
+  paused: 'the platform is paused',
+  locked: 'your account is locked or was replaced',
+  collateralNotMoved: "the collateral has not yet moved to the holder's vault",
+  attemptRefused: 'the last attempt was refused, so nothing moved',
+  sanctioned: 'the owner is flagged by the sanctions screen',
+  notCalm: 'the market is not calm',
+  checkpointMissing: 'a price checkpoint the step needs is missing',
+  collateralShort: 'even the whole collateral cannot cover it',
+};
+
+/** The words of an automatic-step notice (#4425): which steps have not run
+ *  and why, what still can happen, and what the borrower can do by hand. No
+ *  amount is named; the dates are the contract's and may still move. */
+export function formatAutomationNotRun(
+  chainName: string,
+  a: { loanId: number; stage: DueNoticeStage; dueAt: number; graceEndAt: number; steps: readonly PendingAutoStep[] },
+  frontendOrigin: string,
+): string {
+  const at = (t: number) => `${new Date(t * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const lead =
+    a.stage === 'repaymentOpen'
+      ? `Loan #${a.loanId} on ${chainName} is due at ${at(a.dueAt)}, and an automatic step you set has not run yet.`
+      : `Loan #${a.loanId} on ${chainName} reached its due date at ${at(a.dueAt)} and no automatic step has run, so it is in its grace period.`;
+  // Every listed step off on this network: say none of them will run by itself,
+  // never that it "may still run" (Codex #4449 r1), and claim nothing about
+  // steps not listed: the standing repayment can still run in its window.
+  const noneTried = a.steps.every((x) => x.reason === 'notRunning');
+  const after = noneTried
+    ? a.stage === 'repaymentOpen'
+      ? `None of these steps is being tried on this network now, so none of them will run by itself. You can act yourself before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
+      : `None of these steps is being tried on this network now, so none of them will run by itself. You can act yourself, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`
+    : a.stage === 'repaymentOpen'
+      ? `It may still run before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
+      : `A step may still run, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`;
+  return [
+    `\u23F0 ${automationNotRunTitle(a.stage)}`,
+    ``,
+    lead,
+    ``,
+    ...a.steps.map((x) => `\u2022 ${AUTO_STEP_WORDS[x.step]}: ${AUTO_REASON_WORDS[x.reason]}.`),
+    ``,
+    after,
+    `Paused time does not count, and a sequencer outage can move these dates later.`,
+    `You can repay or act by hand at any time. View the loan: ${appLink(frontendOrigin, `/loans/${a.loanId}`)}`,
+  ].join('\n');
+}
+
+/** A borrowing's parts, earliest first (the order the reminder lists them). */
+function sortParts(parts: readonly PreGracePart[]): PreGracePart[] {
+  return [...parts].sort((x, y) => x.hoursToEnd - y.hoursToEnd || x.loanId - y.loanId);
+}
+
+/** The part whose page a borrowing's reminder links: the earliest. */
+function earliestPart(parts: readonly PreGracePart[]): PreGracePart {
+  return sortParts(parts)[0];
+}
+
+/** The title of a borrowing's pre-grace reminder, also the Push title. */
+export const PRE_GRACE_BORROWING_TITLE = 'Auto-refinance: no match found yet for your borrowing';
+
+/** The pre-grace reminder for a borrowing (Raaj 2026-12-20): one message for
+ *  the parts of one borrowing, sent when the earliest nears its due date. Each
+ *  part keeps its own due date and its own grace period; the message says so
+ *  and lists them earliest first. `pastDue` counts parts already past their
+ *  due date, stated first as the more urgent; `more` counts the other parts it
+ *  does not list. English only, as the single-loan warning is. */
+export function formatPreGraceBorrowingWarning(
+  chainName: string,
+  borrowingId: number,
+  parts: readonly PreGracePart[],
+  pastDue: number,
+  more: number,
+  frontendOrigin: string,
+): string {
+  const sorted = sortParts(parts);
+  // One view link (#4889 rule 2): the earliest part's page; the others are
+  // listed by number.
+  const link = appLink(frontendOrigin, sorted.length > 0 ? `/loans/${sorted[0].loanId}` : '/');
+  const lines = [
+    `⚠️ Auto-refinance pre-grace warning`,
+    ``,
+    `Borrowing #${borrowingId} on ${chainName}: ${sorted.length === 1 ? 'a part' : `${sorted.length} parts`} set to auto-refinance ${sorted.length === 1 ? 'has' : 'have'} no match yet.`,
+    `Each part has its own due date and its own grace period:`,
+    ...sorted.map((p) => `• Loan #${p.loanId}: enters its grace period in ~${p.hoursToEnd}h `),
+  ];
+  if (pastDue > 0) {
+    lines.push(
+      `${pastDue === 1 ? '1 other part of this borrowing is' : `${pastDue} other parts of this borrowing are`} already past ${pastDue === 1 ? 'its' : 'their'} due date: open your borrowings in the app to see ${pastDue === 1 ? 'it' : 'them'} and repay before the grace period ends.`,
+    );
+  }
+  if (more > 0) {
+    lines.push(`This borrowing has ${more} other ${more === 1 ? 'part' : 'parts'} not listed here (not set to auto-refinance, or not read this time).`);
+  }
+  lines.push(
+    ``,
+    `Auto-refinance is best-effort: a part with no compatible lender offer matched before its grace period ends will default.`,
+    ``,
+    `What to do now:`,
+    `• Review each part's terms; the earliest: ${link}`,
+    `• Tighten your refinance caps if the market has moved`,
+    `• Or repay the parts by hand before their grace periods end`,
+  );
+  return lines.join('\n');
 }
 
 /** The title of a fallback-end notice (#3865), also the Push title. */
@@ -812,6 +1390,7 @@ export function formatFallbackEndNotice(
   endAt: number,
   frontendOrigin: string,
 ): string {
+  const link = appLink(frontendOrigin, `/loans/${loanId}`);
   const when = `${new Date(endAt * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   const lead =
     stage === 'entered'
@@ -834,6 +1413,6 @@ export function formatFallbackEndNotice(
     before,
     after,
     ``,
-    `Open ${frontendOrigin}/loans/${loanId} to review the loan.`,
+    `Open ${link} to review the loan.`,
   ].join('\n');
 }

@@ -35,8 +35,12 @@ import { CONFIG, RISK_PREVIEW } from '../offers/reads';
 import { readIntentGates, type IntentGate } from '../offers/intents';
 import { batchCall, type BatchStep } from '../tx/batch';
 import type { SetLenderIntentArgs } from '../abi/contractStructs';
+import { parseMargin, pricingFor, TERM_AVERAGE, type Pricing } from './pricing';
 import { parseAmount, parseDays, parseRateBps, type ParseError } from '../post/postModel';
 import { presetSteps, type EffectivePreset, type LendPreset } from './preset';
+import { lendingBalanceArgs } from '@vaipakam/lib/vaultFundingCommitment';
+import type { VaultProof } from '../post/vaultCommit';
+import { DEFAULT_RENEWAL_INPUT, NO_RENEWAL, parseRenewal, type RenewalField, type RenewalInput, type RenewalTerms } from './renewal';
 
 type Hex = `0x${string}`;
 
@@ -64,12 +68,15 @@ export const DEFAULT_SPLIT = 10n;
  *  minimum). `lendUntil` is a calendar date (`YYYY-MM-DD`), read only while
  *  `setPeriod` is on: a slot has no end date unless the lender states one
  *  (#3763, `DefaultPathsDesign.md` §3.6). */
-export interface AutoLendInput {
+export interface AutoLendInput extends RenewalInput {
   amount: string;
   rate: string;
+  pricingMode?: 'fixed' | 'market' | 'keep';
+  margin?: string;
   ltv: string;
   days: string;
   setPeriod: boolean;
+  byDateOnly?: boolean;
   lendUntil: string;
   proRata: boolean;
   exposure: string;
@@ -88,6 +95,8 @@ export const DEFAULT_AUTOLEND_INPUT: AutoLendInput = {
   proRata: true,
   exposure: '',
   minFill: '',
+  // #3379 B3 part 2c-3a — the renewal limit is never pre-filled.
+  ...DEFAULT_RENEWAL_INPUT,
 };
 
 /** The typed figures, exactly. */
@@ -96,6 +105,7 @@ export interface ParsedAutoLend {
   fund: bigint;
   /** The most the instruction may have lent out at once; null = `fund`. */
   maxExposure: bigint | null;
+  pricing?: Pricing;
   minRateBps: bigint;
   maxInitLtvBps: number;
   maxDurationDays: number;
@@ -104,9 +114,12 @@ export interface ParsedAutoLend {
   /** The end date as typed (`YYYY-MM-DD`), or null for none. */
   lendUntilDate: string | null;
   acceptsProRata: boolean;
+  /** #3379 B3 part 2c-3a — the renewal terms the money added is signed
+   *  under; no renewal when nothing is added. */
+  renewal: RenewalTerms;
 }
 
-export type AutoLendField = 'amount' | 'rate' | 'ltv' | 'days' | 'lendUntil' | 'exposure' | 'minFill';
+export type AutoLendField = 'amount' | 'margin' | 'rate' | 'ltv' | 'days' | 'lendUntil' | 'exposure' | 'minFill' | RenewalField;
 export type AutoLendError = ParseError | 'high' | 'date' | 'past' | 'aboveExposure';
 
 /** Parses every field; `errors` names each field that does not parse.
@@ -119,17 +132,21 @@ export function parseAutoLend(
   advanced: boolean,
   today: string,
   change = false,
+  existingBalance: bigint | null = null,
 ): { ok: true; parsed: ParsedAutoLend } | { ok: false; errors: Partial<Record<AutoLendField, AutoLendError>> } {
   const errors: Partial<Record<AutoLendField, AutoLendError>> = {};
   // A change of limits may add nothing: an empty or zero amount adds none.
   const typed = parseAmount(input.amount, decimals);
-  const amount: typeof typed = change && !typed.ok && (typed.error === 'empty' || typed.error === 'zero') ? { ok: true, value: 0n } : typed;
+  const reuse = !change && existingBalance !== null && existingBalance > 0n;
+  const amount: typeof typed = reuse || (change && !typed.ok && (typed.error === 'empty' || typed.error === 'zero')) ? { ok: true, value: 0n } : typed;
   if (!amount.ok) errors.amount = amount.error;
   // The protocol takes a 0% lowest rate (any rate the borrower offers), so
   // zero is a valid floor here, unlike the amount and the ceiling.
   const typedRate = parseRateBps(input.rate);
   const rate: typeof typedRate = !typedRate.ok && typedRate.error === 'zero' ? { ok: true, value: 0n } : typedRate;
   if (!rate.ok) errors.rate = rate.error;
+  const margin = input.pricingMode === 'market' ? parseMargin(input.margin ?? '0') : 0;
+  if (margin === null) errors.margin = 'invalid';
   const ltv = parseRateBps(input.ltv);
   if (!ltv.ok) errors.ltv = ltv.error;
   const days = parseDays(input.days, maxDays);
@@ -142,7 +159,7 @@ export function parseAutoLend(
     else if (d <= today) errors.lendUntil = 'past';
     else lendUntilDate = d;
   }
-  let maxExposure: bigint | null = null;
+  let maxExposure: bigint | null = reuse ? existingBalance : null;
   let minFill: bigint | null = null;
   if (advanced) {
     if (input.exposure.trim() !== '') {
@@ -156,6 +173,14 @@ export function parseAutoLend(
       else minFill = m.value;
     }
   }
+  // The renewal terms are signed with the money added, so they are typed
+  // only when money is added (a change that adds nothing signs nothing).
+  let renewal: RenewalTerms = NO_RENEWAL;
+  if (amount.ok && amount.value > 0n) {
+    const r = parseRenewal(input, decimals, today);
+    if (r.ok) renewal = r.terms;
+    else Object.assign(errors, r.errors);
+  }
   if (Object.keys(errors).length > 0 || !amount.ok || !rate.ok || !ltv.ok || !days.ok) return { ok: false, errors };
   // A change that keeps the recorded most at once compares it in the review.
   const cap = maxExposure ?? (change ? null : amount.value);
@@ -165,12 +190,16 @@ export function parseAutoLend(
     parsed: {
       fund: amount.value,
       maxExposure,
+      ...(input.pricingMode === 'market' || input.pricingMode === 'fixed' ? {
+        pricing: { linkKind: input.pricingMode === 'market' ? TERM_AVERAGE : 0, linkMarginBps: margin ?? 0 },
+      } : {}),
       minRateBps: rate.value,
       maxInitLtvBps: Number(ltv.value),
       maxDurationDays: days.value,
       minFill,
       lendUntilDate,
       acceptsProRata: input.proRata,
+      renewal,
     },
   };
 }
@@ -188,6 +217,14 @@ export function lendUntilSeconds(date: string): bigint {
   return BigInt(Math.floor(new Date(y, m - 1, d, 23, 59, 59).getTime() / 1000));
 }
 
+/** A new date-only slot can run for any whole term that fits. The on-chain
+ * end date also constrains later matches as the window shrinks. */
+export function daysUntil(date: string, now: number, maxDays: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
+  const remaining = Math.floor((Number(lendUntilSeconds(date)) * 1000 - now) / 86400000);
+  return remaining > 0 ? String(Math.min(maxDays, remaining)) : '';
+}
+
 /** The confirmed setup the review opens on. */
 export interface AutoLendDraft {
   lending: Hex;
@@ -198,8 +235,8 @@ export interface AutoLendDraft {
   /** Which of the wallet's Auto-lends on the pair (#3626: up to eight, slots
    *  0 to 7). A new setup takes the first slot; a change keeps its own. */
   slot: number;
-  /** A change of the Auto-lend already on the pair (new limits, or starting
-   *  a stopped or ended one again) rather than a new setup: the protocol
+  /** A change of a listed Auto-lend on the pair (new limits, on a running
+   *  one or one whose end date has passed) rather than a new setup: the protocol
    *  replaces the recorded terms in place, and money may be added or not. */
   change: boolean;
   /** #3761 — the choices the lender made on the form (a new setup); null for
@@ -239,24 +276,29 @@ export function exposureOf(p: ParsedAutoLend, base: IntentRecord | null = null):
  * default is asked for and the network minimum could not be read: the review
  * then names that instead of guessing a figure.
  */
-export function resolvedMinFill(p: ParsedAutoLend, floor: bigint | null, base: IntentRecord | null = null): bigint | null {
+export function resolvedMinFill(p: ParsedAutoLend, floor: bigint | null, base: IntentRecord | null = null, unlent = 0n): bigint | null {
   if (p.minFill !== null) return p.minFill;
   // A change keeps the recorded smallest loan unless one is typed.
   if (base !== null) return base.minFillAmount;
   if (floor === null) return null;
   const exposure = exposureOf(p);
-  const cap = exposure < p.fund ? exposure : p.fund;
+  const available = p.fund === 0n ? unlent : p.fund;
+  const cap = exposure < available ? exposure : available;
+  if (cap === 0n) return floor > 0n ? floor : 1n;
   const tenth = (cap + DEFAULT_SPLIT - 1n) / DEFAULT_SPLIT;
   const pick = tenth > floor ? tenth : floor;
   return pick > cap ? cap : pick;
 }
 
 /** The setup's steps, as sent: set the terms, then fund them (a change that
- *  adds nothing sends the terms alone), then the steps the lender's choices
+ *  adds nothing sends the terms alone) under the owner's `LendingBalance`
+ *  commitment (`proof`, #3379 B3 part 2c-3a; required when money is added),
+ *  then the steps the lender's choices
  *  add (#3761: the instant-market consents, the keeper's roll permission),
  *  all in the one batch, every step required. The terms carry the lender's consent
  *  (the review's checkbox, the same gate every offer posting carries) and the
- *  transaction deadline. A change keeps the recorded fill restriction
+ *  transaction deadline. A change, or a start again over a stopped record
+ *  (`replacedRecord`), keeps the recorded fill restriction
  *  (`requiresKeeperAuth`, which this app never sets) as it is. */
 export function setupSteps(
   draft: AutoLendDraft,
@@ -265,6 +307,8 @@ export function setupSteps(
   validUntil: bigint,
   base: IntentRecord | null = null,
   effective: EffectivePreset | null = null,
+  proof: VaultProof | null = null,
+  withFunding = true,
 ): BatchStep[] {
   const p = draft.parsed;
   const steps: BatchStep[] = [
@@ -284,18 +328,16 @@ export function setupSteps(
         draft.lendUntil,
         p.acceptsProRata,
         consent,
-        // #3635 A / #3713 — this app sets no NEW market link, but a change
-        // keeps the one recorded (set by an integrator or on-chain): sending
-        // zeros would silently drop the slot's market-relative floor while its
-        // money set aside stays. It does not ask for the far-from-average
-        // confirmation yet: a floor outside the band is refused by name, a
-        // re-set of the same floor needs none.
-        { linkKind: base?.linkKind ?? 0, linkMarginBps: base?.linkMarginBps ?? 0, rateFarFromAverageAcknowledged: false },
+        { ...pricingFor(p, base), rateFarFromAverageAcknowledged: false },
         validUntil,
       ] satisfies SetLenderIntentArgs,
     },
   ];
-  if (p.fund > 0n) steps.push({ abi: BALANCE, functionName: 'addLendingBalance', args: [draft.lending, p.fund] });
+  if (withFunding && p.fund > 0n) {
+    if (proof === null) throw new Error('adding to the lending balance needs the owner’s commitment');
+    if (p.renewal === undefined) throw new Error('adding to the lending balance needs its renewal terms typed');
+    steps.push({ abi: BALANCE, functionName: 'addLendingBalance', args: [...lendingBalanceArgs({ lendingAsset: draft.lending, amount: p.fund, renewal: p.renewal }), proof] });
+  }
   if (effective !== null) steps.push(...presetSteps(effective, draft.lending, draft.collateral, draft.slot, validUntil));
   return steps;
 }
@@ -304,10 +346,19 @@ export function setupSteps(
  *  money added, which the review dry-runs while the wallet's approval does not
  *  yet cover the funding: the verdict on the terms and the choices is known
  *  before any prompt, and the whole batch is dry-run again once the approval
- *  is in place. */
-export function setupCall(draft: AutoLendDraft, minFill: bigint, validUntil: bigint, base: IntentRecord | null, termsOnly = false, effective: EffectivePreset | null = null) {
-  const all = setupSteps(draft, minFill, true, validUntil, base, effective);
-  const steps = termsOnly ? all.filter((s) => s.functionName !== 'addLendingBalance') : all;
+ *  is in place. `proof` is the owner's commitment to the money added (the
+ *  review's dry run passes an assumed one); unused when nothing is added or
+ *  the terms go alone. */
+export function setupCall(
+  draft: AutoLendDraft,
+  minFill: bigint,
+  validUntil: bigint,
+  base: IntentRecord | null,
+  termsOnly = false,
+  effective: EffectivePreset | null = null,
+  proof: VaultProof | null = null,
+) {
+  const steps = setupSteps(draft, minFill, true, validUntil, base, effective, proof, !termsOnly);
   if (steps.length === 1) return { abi: steps[0]!.abi, functionName: steps[0]!.functionName, args: steps[0]!.args };
   return batchCall(steps);
 }
@@ -432,6 +483,7 @@ export function earliestLendUntil(chainNow: bigint, minTermsAgeSec: bigint): big
 /** Why the setup cannot be sent as it stands, before any dry run: each a
  *  fact the reader can act on. Ordered as the protocol checks them. */
 export type SetupBlock =
+  | { kind: 'noReference' }
   | { kind: 'exists' }
   /** A change, but the pair carries no Auto-lend to change. */
   | { kind: 'missing' }
@@ -454,20 +506,35 @@ export type SetupBlock =
    *  read, so they could not be sent again with the new terms. */
   | { kind: 'instantUnread' };
 
-/** The money set aside and not lent once the step lands: what waits now
- *  (for a change) plus what it adds. */
+/** #4100 — a record that was set once (`termsSetAt` is written by every set
+ *  and kept by a stop) and is not running now; null otherwise. */
+export function stoppedRecord(r: IntentRecord): IntentRecord | null {
+  return !r.active && r.termsSetAt > 0n ? r : null;
+}
+
+/** The record a setup replaces in place: the listed Auto-lend a change
+ *  edits, or (#4100) the stopped one a new setup on its slot starts again.
+ *  Either way the protocol overwrites that record, so what the lender does
+ *  not set here (the fill restriction, the market link, the most at once
+ *  and the smallest loan left blank) carries over from it, and the money
+ *  already waiting counts. Null for a slot never set. */
+export function replacedRecord(draft: AutoLendDraft, f: Pick<SetupFacts, 'record'>): IntentRecord | null {
+  return draft.change ? f.record : stoppedRecord(f.record);
+}
+
+/** The shared balance a slot may draw from after this setup. */
 export function setAsideAfter(draft: AutoLendDraft, f: SetupFacts): bigint {
-  return (draft.change ? f.unlent : 0n) + draft.parsed.fund;
+  return f.unlent + draft.parsed.fund;
 }
 
 export function setupBlocks(draft: AutoLendDraft, f: SetupFacts): SetupBlock[] {
   const out: SetupBlock[] = [];
-  const base = draft.change ? f.record : null;
+  const base = replacedRecord(draft, f);
   if (!draft.change && f.existing !== null) out.push({ kind: 'exists' });
   if (draft.change && f.record.maxExposure === 0n) out.push({ kind: 'missing' });
   if (draft.lendUntil !== 0n && draft.lendUntil < earliestLendUntil(f.chainNow, f.minTermsAgeSec))
     out.push({ kind: 'lendUntil', earliest: earliestLendUntil(f.chainNow, f.minTermsAgeSec) });
-  const minFill = resolvedMinFill(draft.parsed, f.floor, base);
+  const minFill = resolvedMinFill(draft.parsed, f.floor, base, f.unlent);
   if (minFill === null) out.push({ kind: 'floorUnread' });
   else if (f.floor !== null && minFill < f.floor) out.push({ kind: 'belowFloor', floor: f.floor });
   // Every fill must be at least the smallest loan and at most the money set
@@ -612,5 +679,7 @@ export function inputFromIntent(
     proRata: i.acceptsProRata,
     exposure: formatUnits(i.maxExposure, decimals),
     minFill: formatUnits(i.minFillAmount, decimals),
+    // The renewal terms are never pre-filled, not even from the last ones.
+    ...DEFAULT_RENEWAL_INPUT,
   };
 }

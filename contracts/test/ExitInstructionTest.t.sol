@@ -31,9 +31,11 @@ import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /// @title ExitInstructionTest
 /// @notice #3752 — sell and repay before liquidation, the fourth standing
@@ -1268,7 +1270,7 @@ contract ExitInstructionTest is SetupTest {
         _protect();
         address owner = BorrowingFacet(address(diamond)).getBorrowing(_b()).owner;
         // Fill the owner's waiting list (its array length) to the cap.
-        bytes32 slot = keccak256(abi.encode(owner, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 777));
+        bytes32 slot = LibTestStorageSlots.pendingExitChangesLength(owner);
         vm.store(address(diamond), slot, bytes32(LibBorrowing.MAX_PENDING_PER_OWNER));
         vm.prank(borrowerEoa);
         vm.expectRevert(
@@ -1365,6 +1367,70 @@ contract ExitInstructionTest is SetupTest {
         _x().runReduce(LOAN, _routes(1), type(uint64).max);
         assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Active), "stays open");
         assertGt(_hf(), hfBefore, "the reduction ran");
+    }
+
+    // ─── 12b — a flagged sender (PLT-065, PLT-066) ───────────────────
+
+    /// @dev Set, below the level and under a list, with a route that pays.
+    function _dueUnderList(uint8 form) private returns (MockSanctionsList list) {
+        _scaffold(form == REDUCE);
+        _set(form, LEVEL, form == REDUCE ? 1.25e18 : 0, 0, false);
+        list = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+        _fall();
+        adapter1.setOutputMultiplierBps(6800);
+    }
+
+    function _runAs(address who, uint8 form, bool refused) private {
+        uint256 pledged = _loan().collateralAmount;
+        vm.prank(who);
+        if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who));
+        if (form == REDUCE) _x().runReduce(LOAN, _routes(1), type(uint64).max);
+        else _x().runExit(LOAN, _routes(1), type(uint64).max);
+        if (refused) {
+            assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Active), "still open");
+            assertEq(_loan().collateralAmount, pledged, "nothing sold");
+        }
+    }
+
+    function _flaggedSenders(uint8 form) private {
+        MockSanctionsList list = _dueUnderList(form);
+        address outsider = makeAddr("flaggedOutsider");
+        list.setFlagged(outsider, true);
+        _runAs(outsider, form, true);
+        list.setFlagged(borrowerEoa, true);
+        _runAs(borrowerEoa, form, true);
+        _runAs(runner, form, false);
+    }
+
+    function _unreadableList(uint8 form) private {
+        MockSanctionsList list = _dueUnderList(form);
+        address confirmed = makeAddr("confirmedFlagged");
+        list.setFlagged(confirmed, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(confirmed);
+        list.setRevertOnRead(true);
+        _runAs(confirmed, form, true);
+        _runAs(runner, form, false);
+    }
+
+    function test_12b_exit_flaggedSenderRefused_cleanCallerRuns() public {
+        _flaggedSenders(CLOSE);
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "closed by a clean caller");
+    }
+
+    function test_12b_reduce_flaggedSenderRefused_cleanCallerRuns() public {
+        _flaggedSenders(REDUCE);
+        assertLt(_loan().collateralAmount, COLLATERAL, "reduced by a clean caller");
+    }
+
+    function test_12b_exit_listUnreadable_onlyConfirmedRefused() public {
+        _unreadableList(CLOSE);
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "open to everyone else");
+    }
+
+    function test_12b_reduce_listUnreadable_onlyConfirmedRefused() public {
+        _unreadableList(REDUCE);
+        assertLt(_loan().collateralAmount, COLLATERAL, "open to everyone else");
     }
 
     // ─── 15 — a busy loan ────────────────────────────────────────────

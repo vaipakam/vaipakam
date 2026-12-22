@@ -2347,6 +2347,31 @@ a.item-row:hover {
   margin: 0;
 }
 
+/* #4431 — the chain-only copy's own Terms page. */
+.terms-page {
+  max-width: 760px;
+  gap: 16px;
+}
+
+.terms-hash {
+  word-break: break-all;
+}
+
+.terms-text {
+  margin-top: 16px;
+  line-height: 1.6;
+}
+
+.terms-text h2,
+.terms-text h3 {
+  margin: 20px 0 8px;
+}
+
+.terms-text p,
+.terms-text ul {
+  margin: 0 0 12px;
+}
+
 .legal-gate-links {
   display: flex;
   flex-wrap: wrap;
@@ -2946,4 +2971,49 @@ a.item-row:hover {
 }
 .nft-card-risk {
   color: var(--warn);
+}
+
+/* #4431 — the chain-only copy's wallet picker (chain/walletModal.tsx). */
+.wallet-picker {
+  width: min(24rem, calc(100vw - 2rem));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.25rem;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text-body);
+}
+.wallet-picker::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.wallet-picker-title {
+  font-size: 1.1rem;
+  margin: 0 0 1rem;
+}
+.wallet-picker-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.wallet-picker-list .btn {
+  gap: 0.5rem;
+}
+.wallet-picker-icon {
+  border-radius: 4px;
+}
+.wallet-picker-body {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.wallet-picker-error {
+  color: var(--danger);
+  margin: 0 0 0.75rem;
+}
+
+/* The chain's record on the copy's Terms page: the fingerprint on its own line. */
+.terms-page dd .terms-hash {
+  display: block;
 }

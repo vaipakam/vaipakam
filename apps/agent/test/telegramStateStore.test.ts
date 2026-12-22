@@ -5,6 +5,7 @@ import {
   LOCK_RETENTION_SECONDS,
   ORDER_RETENTION_SECONDS,
   TelegramStateStore,
+  type AlertMark,
 } from '../src/telegramState/store';
 import { sqliteDo } from './helpers/sqliteDo';
 
@@ -26,7 +27,7 @@ describe('telegram state store (#1722)', () => {
     new TelegramStateStore(h.sql, h.tx);
     new TelegramStateStore(h.sql, h.tx);
     const v = h.db.prepare('SELECT version FROM schema_version').all();
-    expect(v).toEqual([{ version: 3 }]);
+    expect(v).toEqual([{ version: 5 }]);
   });
 
   it('a handshake code is good once and not after it expires', () => {
@@ -244,6 +245,8 @@ describe('telegram state store (#1722)', () => {
   });
 
   describe('the alert phrase (#3346)', () => {
+    /** A mark: the phrase and its marker (#4888; 0 for none). */
+    const m = (phrase: string, marker = 0): AlertMark => ({ phrase, marker });
     const link = (store: TelegramStateStore, chainId: number, chatId: string, at = 1) =>
       store.commit(W, chainId, store.linkedRows(W, chainId), [{ op: 'link', chainId, chatId }], at);
 
@@ -271,12 +274,12 @@ describe('telegram state store (#1722)', () => {
       const { store } = fresh();
       link(store, 1, '7');
       // A chat never seen at a handshake counts as a group.
-      expect(store.setPhrase(W, null, 'blue heron', 10, 10)).toEqual({ kind: 'no-private-chat' });
+      expect(store.setPhrase(W, null, m('blue heron'), 10, 10)).toEqual({ kind: 'no-private-chat' });
       store.recordChatType('7', true, 5);
       link(store, 2, '-99');
       store.recordChatType('-99', false, 5);
-      expect(store.setPhrase(W, null, 'blue heron', 10, 10)).toEqual({ kind: 'set', groupLinked: true, scope: 'all' });
-      expect(store.phraseStatus(W, 1)).toEqual({ set: true, setAt: 10, scope: 'all' });
+      expect(store.setPhrase(W, null, m('blue heron'), 10, 10)).toEqual({ kind: 'set', groupLinked: true, scope: 'all' });
+      expect(store.phraseStatus(W, 1)).toEqual({ set: true, setAt: 10, scope: 'all', markerSet: false });
       // Only the private chat gets a notice; the group is never told.
       expect(store.duePhraseNotices(100, 10).map((n) => n.chatId)).toEqual(['7']);
     });
@@ -285,7 +288,7 @@ describe('telegram state store (#1722)', () => {
       const { store } = fresh();
       store.recordChatType('7', true, 1);
       link(store, 1, '7');
-      expect(store.setPhrase(W, null, 'blue heron', 20, 20).kind).toBe('set');
+      expect(store.setPhrase(W, null, m('blue heron'), 20, 20).kind).toBe('set');
       expect(store.setPhrase(W, null, null, 19, 21)).toEqual({ kind: 'superseded' });
       expect(store.setPhrase(W, null, null, 20, 22).kind).toBe('set');
       expect(store.phraseStatus(W, 1).set).toBe(false);
@@ -295,21 +298,21 @@ describe('telegram state store (#1722)', () => {
       const { store } = fresh();
       store.recordChatType('7', true, 1);
       link(store, 1, '7');
-      store.setPhrase(W, null, 'blue heron', 10, 10);
+      store.setPhrase(W, null, m('blue heron'), 10, 10);
       expect(mark(store, '7', 1)).toBeNull();
       const [n] = store.duePhraseNotices(100, 10);
-      expect(n).toMatchObject({ chatId: '7', chainId: 0, told: [null], target: 'blue heron', chainIds: [1] });
+      expect(n).toMatchObject({ chatId: '7', chainId: 0, told: [null], target: m('blue heron'), chainIds: [1] });
       store.phraseNoticeSent(W, '7', 0, n!.id, false, 11);
       expect(mark(store, '7', 1)).toBeNull();
       // Retried only after the retry window.
       expect(store.duePhraseNotices(11, 10)).toEqual([]);
       store.phraseNoticeSent(W, '7', 0, n!.id, true, 12);
-      expect(mark(store, '7', 1)).toBe('blue heron');
+      expect(mark(store, '7', 1)).toEqual(m('blue heron'));
       expect(store.duePhraseNotices(1000, 10)).toEqual([]);
       // A change states the phrase the chat was told and the new one.
-      store.setPhrase(W, null, 'red kite', 30, 30);
-      expect(store.duePhraseNotices(1000, 10)[0]).toMatchObject({ told: ['blue heron'], target: 'red kite' });
-      expect(mark(store, '7', 1)).toBe('blue heron');
+      store.setPhrase(W, null, m('red kite'), 30, 30);
+      expect(store.duePhraseNotices(1000, 10)[0]).toMatchObject({ told: [m('blue heron')], target: m('red kite') });
+      expect(mark(store, '7', 1)).toEqual(m('blue heron'));
     });
 
     it('a newly linked chat shows none, the same chat on another network shows it at once', () => {
@@ -317,10 +320,10 @@ describe('telegram state store (#1722)', () => {
       store.recordChatType('7', true, 1);
       store.recordChatType('8', true, 1);
       link(store, 1, '7');
-      store.setPhrase(W, null, 'blue heron', 10, 10);
+      store.setPhrase(W, null, m('blue heron'), 10, 10);
       accept(store, 11);
       link(store, 2, '7', 12);
-      expect(store.chatMarksOf([{ wallet: W, chainId: 2 }])).toEqual([{ chatId: '7', mark: 'blue heron' }]);
+      expect(store.chatMarksOf([{ wallet: W, chainId: 2 }])).toEqual([{ chatId: '7', mark: m('blue heron') }]);
       link(store, 2, '8', 13);
       expect(mark(store, '8', 2)).toBeNull();
       // A chat unlinked everywhere forgets what it was told.
@@ -335,11 +338,11 @@ describe('telegram state store (#1722)', () => {
       link(store, 1, '7');
       // The wallet-wide notice is still unsent when network 1 sets its own
       // phrase: the wallet-wide one no longer covers any network of chat 7.
-      store.setPhrase(W, null, 'blue heron', 10, 10);
-      store.setPhrase(W, 1, 'red kite', 20, 20);
+      store.setPhrase(W, null, m('blue heron'), 10, 10);
+      store.setPhrase(W, 1, m('red kite'), 20, 20);
       // A batch of one still reaches the network's notice.
       expect(store.duePhraseNotices(100, 1)).toEqual([
-        expect.objectContaining({ chatId: '7', chainId: 1, chainIds: [1], target: 'red kite' }),
+        expect.objectContaining({ chatId: '7', chainId: 1, chainIds: [1], target: m('red kite') }),
       ]);
       expect(db.prepare('SELECT chain_id FROM phrase_notices').all()).toEqual([{ chain_id: 1 }]);
     });
@@ -350,23 +353,23 @@ describe('telegram state store (#1722)', () => {
       store.recordChatType('8', true, 1);
       link(store, 1, '7'); // network A
       link(store, 2, '8'); // network B only
-      store.setPhrase(W, null, 'blue heron', 10, 10);
+      store.setPhrase(W, null, m('blue heron'), 10, 10);
       accept(store, 11);
       // A contract wallet's approval on A sets A's own phrase.
-      expect(store.setPhrase(W, 1, 'red kite', 20, 20)).toEqual({ kind: 'set', groupLinked: false, scope: 'network' });
+      expect(store.setPhrase(W, 1, m('red kite'), 20, 20)).toEqual({ kind: 'set', groupLinked: false, scope: 'network' });
       // Only the chat linked on A is told, and the notice names A alone.
       const due = store.duePhraseNotices(100, 10);
-      expect(due).toEqual([expect.objectContaining({ chatId: '7', chainId: 1, chainIds: [1], told: ['blue heron'], target: 'red kite' })]);
+      expect(due).toEqual([expect.objectContaining({ chatId: '7', chainId: 1, chainIds: [1], told: [m('blue heron')], target: m('red kite') })]);
       accept(store, 21);
-      expect(mark(store, '7', 1)).toBe('red kite');
-      expect(mark(store, '8', 2)).toBe('blue heron');
-      expect(store.phraseStatus(W, 1)).toEqual({ set: true, setAt: 20, scope: 'network' });
-      expect(store.phraseStatus(W, 2)).toEqual({ set: true, setAt: 10, scope: 'all' });
+      expect(mark(store, '7', 1)).toEqual(m('red kite'));
+      expect(mark(store, '8', 2)).toEqual(m('blue heron'));
+      expect(store.phraseStatus(W, 1)).toEqual({ set: true, setAt: 20, scope: 'network', markerSet: false });
+      expect(store.phraseStatus(W, 2)).toEqual({ set: true, setAt: 10, scope: 'all', markerSet: false });
       // Removing A's phrase on A leaves B's.
       store.setPhrase(W, 1, null, 30, 30);
       accept(store, 31);
       expect(mark(store, '7', 1)).toBeNull();
-      expect(mark(store, '8', 2)).toBe('blue heron');
+      expect(mark(store, '8', 2)).toEqual(m('blue heron'));
       expect(store.phraseStatus(W, 1).set).toBe(false);
       expect(store.phraseStatus(W, 2).set).toBe(true);
     });
@@ -375,11 +378,11 @@ describe('telegram state store (#1722)', () => {
       const { store } = fresh();
       store.recordChatType('8', true, 1);
       link(store, 2, '8');
-      expect(store.setPhrase(W, 1, 'red kite', 10, 10)).toEqual({ kind: 'no-private-chat' });
-      expect(store.setPhrase(W, null, 'blue heron', 20, 20).kind).toBe('set');
+      expect(store.setPhrase(W, 1, m('red kite'), 10, 10)).toEqual({ kind: 'no-private-chat' });
+      expect(store.setPhrase(W, null, m('blue heron'), 20, 20).kind).toBe('set');
       // Older than the wallet-wide request that covers this network.
-      expect(store.setPhrase(W, 2, 'red kite', 19, 21)).toEqual({ kind: 'superseded' });
-      expect(store.setPhrase(W, 2, 'red kite', 25, 25).kind).toBe('set');
+      expect(store.setPhrase(W, 2, m('red kite'), 19, 21)).toEqual({ kind: 'superseded' });
+      expect(store.setPhrase(W, 2, m('red kite'), 25, 25).kind).toBe('set');
       // A wallet-wide request older than B's is refused too.
       expect(store.setPhrase(W, null, null, 24, 26)).toEqual({ kind: 'superseded' });
     });
@@ -390,18 +393,18 @@ describe('telegram state store (#1722)', () => {
       store.recordChatType('8', true, 1);
       link(store, 1, '7');
       link(store, 2, '8');
-      store.setPhrase(W, 1, 'red kite', 10, 10);
-      store.setPhrase(W, 2, 'grey owl', 11, 11);
+      store.setPhrase(W, 1, m('red kite'), 10, 10);
+      store.setPhrase(W, 2, m('grey owl'), 11, 11);
       accept(store, 12);
-      expect(mark(store, '7', 1)).toBe('red kite');
-      store.setPhrase(W, null, 'blue heron', 20, 20);
-      expect(store.phraseStatus(W, 1)).toEqual({ set: true, setAt: 20, scope: 'all' });
-      expect(store.phraseStatus(W, 2)).toEqual({ set: true, setAt: 20, scope: 'all' });
+      expect(mark(store, '7', 1)).toEqual(m('red kite'));
+      store.setPhrase(W, null, m('blue heron'), 20, 20);
+      expect(store.phraseStatus(W, 1)).toEqual({ set: true, setAt: 20, scope: 'all', markerSet: false });
+      expect(store.phraseStatus(W, 2)).toEqual({ set: true, setAt: 20, scope: 'all', markerSet: false });
       // Each chat keeps what it was told until it accepts the notice.
-      expect(mark(store, '8', 2)).toBe('grey owl');
+      expect(mark(store, '8', 2)).toEqual(m('grey owl'));
       accept(store, 21);
-      expect(mark(store, '7', 1)).toBe('blue heron');
-      expect(mark(store, '8', 2)).toBe('blue heron');
+      expect(mark(store, '7', 1)).toEqual(m('blue heron'));
+      expect(mark(store, '8', 2)).toEqual(m('blue heron'));
     });
 
     it('a wallet-wide notice leaves a network with its own phrase on what it was last told', () => {
@@ -409,24 +412,104 @@ describe('telegram state store (#1722)', () => {
       store.recordChatType('7', true, 1);
       link(store, 1, '7');
       link(store, 2, '7');
-      store.setPhrase(W, null, 'blue heron', 10, 10);
+      store.setPhrase(W, null, m('blue heron'), 10, 10);
       accept(store, 11);
       // A new wallet-wide phrase is queued, then network 1 sets its own:
       // the wallet-wide notice now covers network 2 alone.
-      store.setPhrase(W, null, 'green owl', 20, 20);
-      store.setPhrase(W, 1, 'red kite', 30, 30);
+      store.setPhrase(W, null, m('green owl'), 20, 20);
+      store.setPhrase(W, 1, m('red kite'), 30, 30);
       const due = store.duePhraseNotices(100, 10);
       const wide = due.find((n) => n.chainId === 0)!;
-      expect(wide).toMatchObject({ chainIds: [2], target: 'green owl' });
+      expect(wide).toMatchObject({ chainIds: [2], target: m('green owl') });
       store.phraseNoticeSent(W, '7', 0, wide.id, true, 31);
       // Network 1 was never told 'green owl'; it keeps 'blue heron' until its
       // own notice is accepted.
-      expect(mark(store, '7', 2)).toBe('green owl');
-      expect(mark(store, '7', 1)).toBe('blue heron');
+      expect(mark(store, '7', 2)).toEqual(m('green owl'));
+      expect(mark(store, '7', 1)).toEqual(m('blue heron'));
       const own = store.duePhraseNotices(100, 10).find((n) => n.chainId === 1)!;
-      expect(own).toMatchObject({ told: ['blue heron'], target: 'red kite' });
+      expect(own).toMatchObject({ told: [m('blue heron')], target: m('red kite') });
       store.phraseNoticeSent(W, '7', 1, own.id, true, 32);
-      expect(mark(store, '7', 1)).toBe('red kite');
+      expect(mark(store, '7', 1)).toEqual(m('red kite'));
+    });
+
+    describe('the recognition marker beside the phrase (#4888)', () => {
+      it('is set and cleared with the phrase, and the status says only whether one is set', () => {
+        const { store } = fresh();
+        store.recordChatType('7', true, 1);
+        link(store, 1, '7');
+        expect(store.setPhrase(W, null, m('blue heron', 3), 10, 10).kind).toBe('set');
+        const status = store.phraseStatus(W, 1);
+        expect(status).toEqual({ set: true, setAt: 10, scope: 'all', markerSet: true });
+        // Never the id, under any name.
+        expect(JSON.stringify(status)).not.toContain('3,');
+        expect(Object.values(status)).not.toContain(3);
+        accept(store, 11);
+        expect(mark(store, '7', 1)).toEqual(m('blue heron', 3));
+        // Clearing the phrase clears the marker: it never stands alone.
+        store.setPhrase(W, null, null, 20, 20);
+        expect(store.phraseStatus(W, 1)).toEqual({ set: false, setAt: 20, scope: 'all', markerSet: false });
+        expect(store.duePhraseNotices(100, 10)[0]).toMatchObject({ told: [m('blue heron', 3)], target: null });
+        accept(store, 21);
+        expect(mark(store, '7', 1)).toBeNull();
+      });
+
+      it('is told first: a marker change alone is a notice, and alerts keep the old one until it is accepted', () => {
+        const { store } = fresh();
+        store.recordChatType('7', true, 1);
+        link(store, 1, '7');
+        store.setPhrase(W, null, m('blue heron', 1), 10, 10);
+        accept(store, 11);
+        expect(mark(store, '7', 1)).toEqual(m('blue heron', 1));
+        // Same phrase, another marker: the chat is told before alerts carry it.
+        store.setPhrase(W, null, m('blue heron', 2), 20, 20);
+        const [n] = store.duePhraseNotices(100, 10);
+        expect(n).toMatchObject({ told: [m('blue heron', 1)], target: m('blue heron', 2) });
+        store.phraseNoticeSent(W, '7', 0, n!.id, false, 21);
+        expect(mark(store, '7', 1)).toEqual(m('blue heron', 1));
+        store.phraseNoticeSent(W, '7', 0, n!.id, true, 22);
+        expect(mark(store, '7', 1)).toEqual(m('blue heron', 2));
+      });
+
+      it('a group chat is never shown the phrase or the marker', () => {
+        const { store } = fresh();
+        store.recordChatType('7', true, 1);
+        store.recordChatType('-99', false, 1);
+        link(store, 1, '7');
+        link(store, 2, '-99');
+        store.setPhrase(W, null, m('blue heron', 5), 10, 10);
+        expect(store.duePhraseNotices(100, 10).map((n) => n.chatId)).toEqual(['7']);
+        accept(store, 11);
+        expect(mark(store, '-99', 2)).toBeNull();
+        expect(store.chatMarksOf([{ wallet: W, chainId: 2 }])).toEqual([{ chatId: '-99', mark: null }]);
+      });
+
+      it('a contract wallet sets the marker on its network only, and a key-signed request replaces it everywhere', () => {
+        const { store } = fresh();
+        store.recordChatType('7', true, 1);
+        store.recordChatType('8', true, 1);
+        link(store, 1, '7');
+        link(store, 2, '8');
+        store.setPhrase(W, null, m('blue heron', 1), 10, 10);
+        accept(store, 11);
+        // A network's own phrase and marker (a contract wallet's approval).
+        expect(store.setPhrase(W, 1, m('red kite', 7), 20, 20)).toMatchObject({ kind: 'set', scope: 'network' });
+        accept(store, 21);
+        expect(mark(store, '7', 1)).toEqual(m('red kite', 7));
+        expect(mark(store, '8', 2)).toEqual(m('blue heron', 1));
+        expect(store.phraseStatus(W, 1)).toMatchObject({ scope: 'network', markerSet: true });
+        // The wallet's key replaces every network's record, marker and all.
+        store.setPhrase(W, null, m('grey owl'), 30, 30);
+        accept(store, 31);
+        expect(mark(store, '7', 1)).toEqual(m('grey owl'));
+        expect(mark(store, '8', 2)).toEqual(m('grey owl'));
+        expect(store.phraseStatus(W, 1)).toEqual({ set: true, setAt: 30, scope: 'all', markerSet: false });
+      });
+
+      it('a chat notice keeps the mark it captured, marker included', () => {
+        const { store } = fresh();
+        store.queueChatNotice('7', W, 1, 'unlink', m('blue heron', 4), 100);
+        expect(store.dueChatNotices(200, 200, 10)[0]).toMatchObject({ mark: m('blue heron', 4) });
+      });
     });
 
     it('a chat notice is kept only until sent, or for an hour', () => {

@@ -21,6 +21,7 @@ import {
   amountFormatter,
   laneAmount,
   lenderPayoutWhat,
+  basketSlicesWhat,
   nftClaimLabel,
   receiptPayout,
   rentalPayoutWhat,
@@ -250,6 +251,21 @@ describe('borrowerPayoutWhat', () => {
     expect(what.charAt(0)).toBe(what.charAt(0).toUpperCase());
   });
 
+  it('states each basket leg held for the borrower as its own lane (#4537 C4)', () => {
+    const what = borrowerPayoutWhat({
+      ...base,
+      base: known('5 USDC'),
+      heldRest: [known('0.5 WETH'), unreadable],
+    });
+    expect(what).toBe(
+      [
+        '5 USDC',
+        labels.basketRestHeld('0.5 WETH'),
+        labels.basketRestHeld(labels.amountUnreadableInline),
+      ].join(' + '),
+    );
+  });
+
   it('falls back to a plain description only when no lane names anything', () => {
     expect(borrowerPayoutWhat(base)).toBe(labels.surplusAfterLiquidation);
     expect(borrowerPayoutWhat({ ...base, status: 'internal_matched' })).toBe(labels.residualAfterMatch);
@@ -338,6 +354,48 @@ describe('lenderPayoutWhat', () => {
     expect(lenderPayoutWhat({ ...base, kind: 'fallback', recordedZero: true, held: known('3 USDC') })).toBe(
       labels.provisionalAmount(labels.heldFor('3 USDC')),
     );
+  });
+});
+
+describe('lenderPayoutWhat — basket slices (#4537 C4, Codex #4824 r6)', () => {
+  const base = {
+    base: null,
+    nftClaim: null,
+    held: null,
+    principalPlusInterest: null,
+    collateral: '1 WETH',
+    labels,
+  };
+
+  it('states each slice as the payout of a zero claim row, never nothing recovered', () => {
+    const what = lenderPayoutWhat({
+      ...base,
+      kind: 'default',
+      recordedZero: true,
+      slices: [known('6 WETH'), known('2 WBTC')],
+    });
+    expect(what).not.toBe(labels.nothingRecovered);
+    expect(what).toContain(labels.basketSlice('6 WETH'));
+    expect(what).toContain(labels.basketSlice('2 WBTC'));
+  });
+
+  it('adds slices beside a recovered amount', () => {
+    const what = lenderPayoutWhat({ ...base, kind: 'default', base: known('5 USDC'), slices: [known('6 WETH')] });
+    expect(what).toBe(labels.recoveredFromDefault('5 USDC', ` + ${labels.basketSlice('6 WETH')}`));
+  });
+
+  it('says the amounts could not be read when the record holds slices it cannot size', () => {
+    const what = lenderPayoutWhat({ ...base, kind: 'default', recordedZero: true, slicesUnread: true });
+    expect(what.toLowerCase()).toContain(labels.basketSlicesUnread.toLowerCase());
+  });
+});
+
+describe('basketSlicesWhat (#4537 C4, Codex #4824 r7)', () => {
+  it('lists each refused slice still recorded', () => {
+    expect(basketSlicesWhat([known('6 WETH')], false, labels)).toContain(labels.basketSlice('6 WETH'));
+  });
+  it('states unread amounts instead of an empty line', () => {
+    expect(basketSlicesWhat([], true, labels).toLowerCase()).toBe(labels.basketSlicesUnread.toLowerCase());
   });
 });
 

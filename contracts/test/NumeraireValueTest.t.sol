@@ -13,6 +13,7 @@ import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @dev External wrapper so `vm.expectRevert` can catch the library's
 ///      internal reverts.
@@ -192,7 +193,7 @@ contract NumeraireValueRiskTest is SetupTest {
         mockOraclePrice(mockCollateralERC20, 1e8, 8);
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -224,7 +225,10 @@ contract NumeraireValueRiskTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -329,7 +333,7 @@ contract NumeraireValueRiskTest is SetupTest {
     ///      written on the earlier whole-unit scale (the setter refuses one),
     ///      so it reads as no floor, in the getter and the reader alike.
     function test_oldScaleDustFloorReadsAsNoFloor() public {
-        bytes32 slot = bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 275);
+        bytes32 slot = bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 268);
         AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 5_000e18);
         // Self-check: the slot written below IS the dust floor.
         assertEq(uint256(vm.load(address(diamond), slot)), 5_000e18, "dust floor slot");

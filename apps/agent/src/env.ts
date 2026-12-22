@@ -186,6 +186,11 @@ interface BaseEnv {
   /** #3422 — the vault code change alerts (`vaultCodeAlerts.ts`). Ships
    *  unset; armed only by `"true"`. */
   VAULT_CODE_ALERTS_ENABLED?: string;
+  /** #3334 — the grace-period sale relay pass (`graceSaleRelay.ts`): hands
+   *  every open grace order to 1inch's order book until acknowledged or
+   *  ended. Ships unset; armed only by `"true"`. The keeper's fast path
+   *  (`POST /keeper/intent/posted`) does not read it. */
+  GRACE_SALE_RELAY_ENABLED?: string;
 
   // Cloudflare built-in rate-limit bindings, configured in
   // wrangler.jsonc. Optional in the type because a deployment can lack
@@ -299,6 +304,12 @@ interface BaseEnv {
   // (`/thresholds`, `/link/telegram`, `/diag/record`). Set in
   // wrangler.jsonc:vars.
   FRONTEND_ORIGIN: string;
+
+  /** #4891 — CSV of another team's app origins, allowed only the
+   *  `alert-preferences` route class (`originGate.ts`). Honoured only while
+   *  every chain this build serves is a test network: a build carrying any
+   *  other chain ignores it. Never set on a mainnet agent. */
+  PARTNER_ORIGINS?: string;
 
   // T-086 Round-5 Block A (#313) — recipient-validating-token
   // allow-list (JSON-encoded). See the `Env` interface comment

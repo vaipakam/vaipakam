@@ -49,7 +49,7 @@
   "records": {
     "keeperAddress": "keeper"
   },
-  "_settingsSource": "Owner decision 2026-11-22 (Raaj, via the coordinator): the next testnet deploys must exercise every feature, so every switch is on, with the figures the 2026-11-04 deploy used (read from its archived Diamonds). A mainnet desired file may hold no row carried from a replaced deployment.",
+  "_settingsSource": "Owner decision 2026-11-22 (Raaj, via the coordinator): the next testnet deploys must exercise every feature, so every switch is on (except where a row below says why it is off), with the figures the 2026-11-04 deploy used (read from its archived Diamonds). A mainnet desired file may hold no row carried from a replaced deployment.",
   "serviceCapacityEscrow": "all",
   "settings": [
     {
@@ -212,17 +212,102 @@
       "source": "owner decision 2026-11-22 (Raaj): the next testnet deploys switch every feature on; the figures are the 2026-11-04 deploy's; the instant market is a feature, so it is on"
     },
     {
-      "chains": "all",
+      "chains": [
+        "base-sepolia",
+        "bnb-testnet"
+      ],
       "setter": "setInstantMaxFills(uint8)",
       "getter": "getInstantMarketConfig()(bool,uint8)",
       "args": [
-        "2"
+        "0"
       ],
       "expect": [
         "true",
-        "2"
+        "1"
       ],
-      "source": "design ruling 2026-11-22, instant borrow source cap (designs/notes/2026-11-22-instant-borrow-source-cap.md): 2 on every network until the gas suite shows room; Ethereum's per-transaction cap is the tightest"
+      "source": "owner decision 2026-12-15 (Raaj, card): testnets take the network limit, 0 restores the default, which is the fill limit the network's per-transaction gas cap allows: 1 on Base Sepolia and BNB testnet, 3 on Arb Sepolia (getInstantFillLimit() on the 2026-12-15 Diamond; the card's figure of 2 for Arb was the earlier stored cap). Replaces the 2026-11-22 ruling of 2 everywhere"
+    },
+    {
+      "chains": [
+        "arb-sepolia"
+      ],
+      "setter": "setInstantMaxFills(uint8)",
+      "getter": "getInstantMarketConfig()(bool,uint8)",
+      "args": [
+        "0"
+      ],
+      "expect": [
+        "true",
+        "3"
+      ],
+      "source": "owner decision 2026-12-15 (Raaj, card): testnets take the network limit, 0 restores the default, which is the fill limit the network's per-transaction gas cap allows: 1 on Base Sepolia and BNB testnet, 3 on Arb Sepolia (getInstantFillLimit() on the 2026-12-15 Diamond; the card's figure of 2 for Arb was the earlier stored cap). Replaces the 2026-11-22 ruling of 2 everywhere"
+    },
+    {
+      "chains": "all",
+      "setter": "setBasketsEnabled(bool)",
+      "getter": "basketsEnabled()(bool)",
+      "value": "false",
+      "source": "The exception to the every-switch-on ruling: basket loans stay off until every step on an open one works. A borrower could open one today and then not repay it in the lending asset, add or withdraw collateral by hand or preclose, and its lender could not sell it (#4537, BasketCollateralDesign.md section 3.9). The launch list row basket-loans-complete reads the same fact; turn this on with the change that turns that row on.",
+      "_what": "New basket offers, slots and loans, refused while off"
+    },
+    {
+      "chains": "all",
+      "setter": "setGraceBuckets((uint256,uint256)[])",
+      "args": [
+        [
+          [
+            "7",
+            "21600"
+          ],
+          [
+            "30",
+            "86400"
+          ],
+          [
+            "90",
+            "259200"
+          ],
+          [
+            "180",
+            "604800"
+          ],
+          [
+            "365",
+            "1209600"
+          ],
+          [
+            "0",
+            "2592000"
+          ]
+        ]
+      ],
+      "getter": "getEffectiveGraceSeconds(uint256)(uint256)",
+      "getterArgs": [
+        "1"
+      ],
+      "expect": [
+        "21600"
+      ],
+      "reads": [
+        {
+          "getterArgs": [
+            "6"
+          ],
+          "expect": [
+            "21600"
+          ]
+        },
+        {
+          "getterArgs": [
+            "7"
+          ],
+          "expect": [
+            "86400"
+          ]
+        }
+      ],
+      "source": "owner decision 2026-12-13 (Raaj, #4423): a loan shorter than 7 days gets 6 hours of grace in place of 1 hour; the longer bands are unchanged",
+      "_what": "The grace schedule, six rows of (loans up to N days, grace seconds), the last the catch-all: under 7 days 6 hours, under 30 days 1 day, under 90 days 3 days, under 180 days 1 week, under 365 days 2 weeks, longer 30 days. Read back at 1, 6 and 7 days. The same schedule is the launch check's expected value (script/launch/launch-settings.json, grace-schedule)."
     }
   ],
   "sanctionsClearance": {

@@ -64,6 +64,8 @@ import { WindowedRowList } from '../lib/visibleWindow';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import type { TokenMeta } from '../contracts/erc20';
 import { FailedReadNote } from './ServiceReference';
+import { offerTermNow } from '../lib/dueBy';
+import { beginFlow } from '../chainOnly/walletReads';
 
 /** Mirror of the contract's candidate admission — exported for the
  *  submit-time re-check (same predicate, live values). */
@@ -98,7 +100,7 @@ function offerEligible(
     return false;
   }
   if (BigInt(o.collateralAmount) < live.collateralAmount) return false;
-  if (chainNow + BigInt(o.durationDays) * 86_400n > loanEndTimeOf(live, chainNow))
+  if (chainNow + BigInt(offerTermNow(o)) * 86_400n > loanEndTimeOf(live, chainNow))
     return false;
   if (o.creator.toLowerCase() === myAddress.toLowerCase()) return false;
   if (o.expiresAt && BigInt(o.expiresAt) !== 0n && BigInt(o.expiresAt) <= chainNow)
@@ -169,7 +171,7 @@ export function ObligationTransferFlow({
         cost: transferEconomicsOf(
           live,
           BigInt(o.interestRateBps),
-          BigInt(o.durationDays),
+          BigInt(offerTermNow(o)),
           chainNow,
         ),
       }))
@@ -185,7 +187,7 @@ export function ObligationTransferFlow({
     ? transferEconomicsOf(
         live,
         BigInt(picked.interestRateBps),
-        BigInt(picked.durationDays),
+        BigInt(offerTermNow(picked)),
         chainNow,
       )
     : null;
@@ -259,6 +261,7 @@ export function ObligationTransferFlow({
   const collateralQuotable = collateralIsNft || collateralMeta !== undefined;
 
   async function submit() {
+    const flow = beginFlow();
     // Page-supplied settlement gate (Codex #1511 r5 P1) — a LIVE
     // accepted-sale re-check immediately before any write that would
     // settle or rewrite the loan under a funded acceptance.
@@ -423,7 +426,7 @@ export function ObligationTransferFlow({
       // paying more than was reviewed (Codex #1500 r1 P1).
       if (
         liveOffer.interestRateBps !== BigInt(picked.interestRateBps) ||
-        liveOffer.durationDays !== BigInt(picked.durationDays) ||
+        liveOffer.durationDays !== BigInt(offerTermNow(picked)) ||
         liveOffer.collateralAmount !== BigInt(picked.collateralAmount)
       ) {
         setError(copy.match.termsChanged);
@@ -515,7 +518,7 @@ export function ObligationTransferFlow({
       // on the allowlist now, so a preflight here would refuse a write
       // `useDiamondWrite` goes on to permit — a gate contradicting
       // itself, and in the direction that strands a held borrower.
-        await ensureAllowance({
+        await ensureAllowance({ flow,
           publicClient,
           walletClient,
           token: liveLoan.principalAsset,
@@ -547,7 +550,7 @@ export function ObligationTransferFlow({
       // a handover that waits in a queue past it is refused, never made
       // late against a replacement offer the user no longer reviewed.
       const validUntil = await readTxValidUntil(publicClient);
-      await write('transferObligationViaOffer', [
+      await write(flow, 'transferObligationViaOffer', [
         BigInt(row.loanId),
         BigInt(picked.offerId),
         validUntil,
@@ -587,7 +590,7 @@ export function ObligationTransferFlow({
       wroteAllowance = null;
       wroteAllowanceTx = null;
       try {
-        await restoreAllowance({
+        await restoreAllowance({ flow,
           publicClient,
           walletClient,
           token: approvalToken,
@@ -647,7 +650,7 @@ export function ObligationTransferFlow({
               const cost = transferEconomicsOf(
                 live,
                 BigInt(o.interestRateBps),
-                BigInt(o.durationDays),
+                BigInt(offerTermNow(o)),
                 chainNow,
               );
               return (
@@ -657,7 +660,7 @@ export function ObligationTransferFlow({
                       {copy.transferOb.candidateLine(
                         String(o.offerId),
                         formatBpsAsPercent(o.interestRateBps),
-                        formatDurationDays(o.durationDays),
+                        formatDurationDays(offerTermNow(o)),
                         collateralStrOf(o),
                       )}
                     </div>
@@ -691,7 +694,7 @@ export function ObligationTransferFlow({
             {copy.transferOb.candidateLine(
               String(picked.offerId),
               formatBpsAsPercent(picked.interestRateBps),
-              formatDurationDays(picked.durationDays),
+              formatDurationDays(offerTermNow(picked)),
               collateralStrOf(picked, true),
             )}
             {' — '}

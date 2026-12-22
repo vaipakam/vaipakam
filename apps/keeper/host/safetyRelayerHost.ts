@@ -40,6 +40,7 @@ export const RELAYER_LEASE = 'safety-relayer';
 /** Why this environment may not run the relayer, or null. */
 export function relayerEnvRefusal(vars: Record<string, string | undefined>): string | null {
   if (vars.KEEPER_PRIVATE_KEY) return 'KEEPER_PRIVATE_KEY is set; the relayer never holds the keeper key';
+  if (vars.AUTO_PAUSE_PRIVATE_KEY) return 'AUTO_PAUSE_PRIVATE_KEY is set; the relayer never holds the auto-pause watcher key';
   const key = vars[RELAYER_KEY];
   if (!key) return `${RELAYER_KEY} is not set`;
   if (!/^0x[0-9a-fA-F]{64}$/.test(key)) return `${RELAYER_KEY} is not a 32-byte hex key`;
@@ -127,7 +128,7 @@ export function createRelayerTick(deps: {
     // settled on the Diamond this run was started for (epochFence.ts).
     armEpochFence(db, configs);
     const chains = configs.map((c) =>
-      safetyRelayerChain({ chainId: c.id, rpc: c.rpc, diamond: c.diamond as Address, privateKey: key }),
+      safetyRelayerChain({ chainId: c.id, providers: c.providers, diamond: c.diamond as Address, privateKey: key }),
     );
     await runSafetyRelayer({
       db,

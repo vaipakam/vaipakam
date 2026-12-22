@@ -32,7 +32,9 @@
  * caller's perspective).
  *
  * Defenses:
- *   - CORS-locked to FRONTEND_ORIGIN (env var).
+ *   - Behind the agent's one origin rule (`originGate.ts`, #4891): the
+ *     router refuses another origin's preflight and request before this
+ *     handler runs.
  *   - Per-IP rate limit via DIAG_RECORD_RATELIMIT binding, fail closed
  *     (`rateLimit.ts`, #2755).
  *   - Random sampling via DIAG_SAMPLE_RATE env var.
@@ -61,10 +63,8 @@
  * non-erasable row.
  */
 
-import { REQUEST_REF_HEADER } from '@vaipakam/lib/requestReference';
 import type { Env } from './env';
 import { slotRefusalStatus, takeCallerSlot } from './rateLimit';
-import { isListedOrigin } from '@vaipakam/lib/originAllowList';
 import { isHexAddress, walletHash } from './diagHash';
 import { DIAG_RECORD_NOT_HELD } from './diagRetention';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
@@ -252,14 +252,14 @@ async function exceedsConsecutiveCap(
   return recent.every((r) => r.fingerprint === fingerprint);
 }
 
-function corsHeaders(env: Env, origin: string | null): HeadersInit {
-  const matched = isListedOrigin(origin, env.FRONTEND_ORIGIN);
+/**
+ * The record's response headers. The origin decision is not made here: the
+ * router answers the preflight and refuses an origin outside the one rule in
+ * `originGate.ts` before this handler runs, and passes the origin to echo.
+ */
+function corsHeaders(corsOrigin: string): HeadersInit {
   return {
-    'access-control-allow-origin': matched ? origin! : 'null',
-    'access-control-allow-methods': 'POST, OPTIONS',
-    // #3922 — the app's writes carry its request reference.
-    'access-control-allow-headers': `content-type, ${REQUEST_REF_HEADER}`,
-    'access-control-max-age': '86400',
+    'access-control-allow-origin': corsOrigin,
     vary: 'origin',
   };
 }
@@ -277,13 +277,10 @@ function clampSampleRate(raw: string | undefined): number {
 export async function handleDiagRecord(
   req: Request,
   env: Env,
+  corsOrigin: string,
 ): Promise<Response> {
-  const origin = req.headers.get('origin');
-  const headers = corsHeaders(env, origin);
+  const headers = corsHeaders(corsOrigin);
 
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers });
-  }
   if (req.method !== 'POST') {
     return new Response('method not allowed', { status: 405, headers });
   }

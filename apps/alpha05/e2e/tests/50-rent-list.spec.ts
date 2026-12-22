@@ -44,6 +44,7 @@ test('an owner lists an NFT for rent: a token not held is refused in the review,
   const open = page.getByTestId('rent-list-open');
   await expect(open).toBeEnabled({ timeout: 60_000 });
   await open.click();
+  await expect(page.getByRole('heading', { name: 'List your NFT for rent', level: 2 })).toBeFocused();
 
   // The form: no collateral or rate fields, one daily fee.
   const form = page.getByTestId('rent-list-form');
@@ -89,7 +90,7 @@ test('an owner lists an NFT for rent: a token not held is refused in the review,
   await expect(receipt).toContainText('the buffer goes to the protocol');
   await expect(receipt).toContainText('None: a rental has no collateral and no health factor');
   await expect(receipt).toContainText('You cannot withdraw it until the listing or the rental ends');
-  await expect(receipt).toContainText('Wallet prompts: 2.');
+  await expect(receipt).toContainText('Wallet prompts: 3.');
   await fitsWidth(page);
 
   await flow.getByTestId('rent-list-consent').check();

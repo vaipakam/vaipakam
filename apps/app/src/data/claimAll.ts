@@ -13,6 +13,8 @@
  *
  * Scope (this slice): the four data-ready payout types —
  *   - `claimAsLender(loanId)`   — lender loan/rental proceeds
+ *   - `claimBasketSlices(loanId)` — basket collateral a token refused at
+ *     the lender's claim (#4537 C4)
  *   - `claimAsBorrower(loanId)` — borrower collateral/buffer + swap surplus
  *   - `claimInteractionRewards()` — pending interaction-reward VPFI
  *   - `withdrawVPFIFromVault(amount)` — free (unencumbered) vault VPFI
@@ -42,7 +44,12 @@ export interface ClaimAllItem {
   key: string;
   kind: ClaimAllKind;
   /** Diamond function this item calls in its delegatecall frame. */
-  functionName: 'claimAsLender' | 'claimAsBorrower' | 'claimInteractionRewards' | 'withdrawVPFIFromVault';
+  functionName:
+    | 'claimAsLender'
+    | 'claimBasketSlices'
+    | 'claimAsBorrower'
+    | 'claimInteractionRewards'
+    | 'withdrawVPFIFromVault';
   args: readonly unknown[];
   /** Short, self-contained preview label (no async token metadata). */
   label: string;
@@ -66,12 +73,59 @@ export interface ClaimAllLabels {
   itemLabel: (noun: string, id: number, what: string) => string;
   lenderProceeds: string;
   lenderRentalFeesNft: string;
+  /** #4537 C4 (Codex #4824 r7) — basket collateral a token refused at the
+   *  lender's claim, collected by the retry. */
+  lenderBasketSlices: string;
   borrowerBufferBack: string;
   borrowerSurplus: string;
   borrowerResidual: string;
   borrowerCollateralBack: string;
   rewardsLabel: (amount: string) => string;
   vaultVpfiLabel: (amount: string) => string;
+}
+
+/**
+ * What one non-loan leg's read says (#4643): an amount, a feature this
+ * network does not have (the hook answered null on a confirmed missing
+ * route), or a read that failed. A failed read is `unread` even when the
+ * query still holds an earlier answer: a stale amount must not join a
+ * batch the card says it could not check, and it is never read as zero.
+ */
+export type ClaimLegReading =
+  | { kind: 'amount'; amount: bigint }
+  | { kind: 'absent' }
+  | { kind: 'unread' };
+
+/** Reads one leg from its query's state. `pick` takes the amount from a
+ *  settled snapshot; a `null` snapshot is a feature absent here. */
+export function readClaimLeg<T>(
+  query: { isError: boolean; data: T | null | undefined },
+  pick: (snapshot: T) => bigint,
+): ClaimLegReading {
+  if (query.isError) return { kind: 'unread' };
+  if (query.data === null) return { kind: 'absent' };
+  if (query.data === undefined) return { kind: 'unread' };
+  return { kind: 'amount', amount: pick(query.data) };
+}
+
+/** The amount a leg brings into the batch: only a read amount does. An
+ *  absent or unread leg brings none, and the card states an unread one. */
+export function legAmountForBatch(leg: ClaimLegReading): bigint {
+  return leg.kind === 'amount' ? leg.amount : 0n;
+}
+
+/** What the Claim-All card shows (#4643, Codex #4774 r1). The batch needs
+ *  two or more items; below that the card offers no batch, but a leg whose
+ *  read failed is still stated, because that unread leg is exactly what can
+ *  drop the list below two. Never hidden while a leg is unknown. */
+export type ClaimAllView = 'batch' | 'unreadOnly' | 'none';
+
+export function claimAllView(
+  itemCount: number,
+  legs: readonly ClaimLegReading[],
+): ClaimAllView {
+  if (itemCount >= 2) return 'batch';
+  return legs.some((l) => l.kind === 'unread') ? 'unreadOnly' : 'none';
 }
 
 export interface BuildClaimAllInput {
@@ -104,7 +158,20 @@ export function buildClaimAllItems({
   for (const loan of loans) {
     const isRental = loan.assetType !== AssetType.ERC20;
     const noun = isRental ? labels.rentalNoun : labels.loanNoun;
-    if (loan.role === 'lender') {
+    if (loan.role === 'lender' && loan.claim.slicesOnly) {
+      // #4537 C4 (Codex #4824 r7) — the lender claim already ran; what is
+      // still recorded is basket collateral a token refused, and only the
+      // retry collects it (`claimAsLender` is refused once claimed).
+      items.push({
+        key: `loan-lender-slices-${loan.loanId}`,
+        kind: 'loan-lender',
+        functionName: 'claimBasketSlices',
+        args: [BigInt(loan.loanId)],
+        label: labels.itemLabel(noun, loan.loanId, labels.lenderBasketSlices),
+        loan,
+        defaultSelected: true,
+      });
+    } else if (loan.role === 'lender') {
       items.push({
         key: `loan-lender-${loan.loanId}`,
         kind: 'loan-lender',

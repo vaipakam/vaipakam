@@ -4,7 +4,7 @@
  * rows of the REAL migrated schema, served through the shared reader.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContractFunctionRevertedError, type PublicClient } from 'viem';
 import { parseRateCurveAnswer, parseRateCurveHistoryAnswer } from '@vaipakam/lib/rateCurveAnswer';
 import {
@@ -29,6 +29,14 @@ import { createSqliteD1 } from './helpers/sqliteD1';
 const DAY = 86_400;
 const E14 = 10n ** 14n;
 const bps = (n: number) => BigInt(n) * E14;
+
+/** Now, or an hour into today when the day is younger than that: a test
+ *  that records a reading an hour earlier must keep it on the same day, or
+ *  it fails between 00:00 and 01:00 UTC. */
+function nowAtLeastAnHourIntoTheDay(): number {
+  const now = Math.floor(Date.now() / 1000);
+  return Math.max(now, Math.floor(now / DAY) * DAY + 3600);
+}
 
 describe('reference reading: decoding', () => {
   it('rounds a 1e18 rate down to whole basis points', () => {
@@ -308,6 +316,20 @@ function readingAt(now: number): Extract<ReferenceReading, { kind: 'read' }> {
 }
 
 describe('reference reading: stored on the day', () => {
+  // These tests read the day row for `floor(now / DAY)` after recording
+  // readings an hour or a day either side of `now`. Pin the clock to midday
+  // UTC of the current day so those offsets stay on the day each test means,
+  // whatever hour the suite runs (#4742: it failed every day from 00:00 to
+  // 01:00 UTC). Only Date is faked; timers and fetch run as before.
+  beforeEach(() => {
+    const day = Math.floor(Date.now() / 1000 / DAY);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime((day * DAY + DAY / 2) * 1000);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function seeded() {
     const h = createSqliteD1(migrations());
     return h;
@@ -396,7 +418,7 @@ describe('reference reading: stored on the day', () => {
   });
 
   it('advances the answer time when a later reading lands on a reference-only row', async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = nowAtLeastAnHourIntoTheDay();
     const h = seeded();
     await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now - 3600), now - 3600);
     await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now), now);
@@ -423,7 +445,7 @@ describe('reference reading: stored on the day', () => {
   });
 
   it('keeps an earlier reading of the day when a later one is unread, and marks a day with none', async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = nowAtLeastAnHourIntoTheDay();
     const h = seeded();
     const day = Math.floor(now / DAY);
     await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now - 3600), now - 3600);

@@ -119,15 +119,17 @@ extract_kit() {
   fi
   echo "$dir"
 }
-# The kit's systemd units. A kit from before vaipakam.slice or the fee
-# relayer's unit (#4201) existed has none, and installing that kit (a
-# rollback) removes it; every other unit must be in every kit.
-KIT_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-keeper-update.service vaipakam-keeper-update.timer"
-OPTIONAL_UNITS="vaipakam.slice vaipakam-safety-relayer.service"
-# The units a running bundle runs under: a change to any restarts both
-# processes (each restart waits for the run in flight; a stopped or never
-# enabled relayer stays stopped).
-KEEPER_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service"
+# The kit's systemd units. A kit from before vaipakam.slice, the fee
+# relayer's unit (#4201), the auto-pause watcher's unit (#4190) or the standby
+# readiness check's units (#4795) existed has none, and installing that kit (a
+# rollback) removes it; every other unit must be in every kit. The readiness
+# units are not keeper units: a change to them restarts nothing.
+KIT_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service vaipakam-keeper-update.service vaipakam-keeper-update.timer vaipakam-keeper-readiness.service vaipakam-keeper-readiness.timer"
+OPTIONAL_UNITS="vaipakam.slice vaipakam-safety-relayer.service vaipakam-auto-pause.service vaipakam-keeper-readiness.service vaipakam-keeper-readiness.timer"
+# The units a running bundle runs under: a change to any restarts every
+# process (each restart waits for the run in flight; a stopped or never
+# enabled relayer or watcher stays stopped).
+KEEPER_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service"
 has_word() { [[ " $1 " == *" $2 "* ]]; }
 
 # Install the units and update.sh of an extracted kit, then reload systemd.
@@ -192,9 +194,10 @@ running_commit() {
 # and stopping with the old bundle still running.
 PENDING="$ROOT/restart-pending"
 queue_restart() {
-  # try-restart touches only a running unit, so the fee relayer, which ships
-  # disabled, is restarted only where the operator has started it.
-  systemctl try-restart --no-block vaipakam-keeper.service vaipakam-safety-relayer.service
+  # try-restart touches only a running unit, so the fee relayer and the
+  # auto-pause watcher, which ship disabled, are restarted only where the
+  # operator has started them.
+  systemctl try-restart --no-block vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-auto-pause.service
   rm -f "$PENDING"
 }
 

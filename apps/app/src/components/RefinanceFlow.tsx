@@ -54,13 +54,18 @@ import { parseEventLogs } from 'viem';
 import { copy } from '../content/copy';
 import { isPositiveDecimal, captureTxError } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
+import { idleAware } from '../lib/idle';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
+import { creatorVaultAddress, signOfferPostProof } from '../contracts/offerPostProof';
 import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
 import { TxNotSettledError } from '../contracts/ownReceipt';
-import { assertErc20BalanceLive } from '../contracts/preflights';
+import { assertErc20BalanceLive, isAssetIlliquidLive } from '../contracts/preflights';
+import { makerBindsStamp } from '../contracts/openingStamp';
+import { useOpeningStampReview } from '../contracts/useOpeningStampReview';
+import { OpeningStampList } from './OpeningStampList';
 import { readTxValidUntil } from '../contracts/txDeadline';
-import { loanEndTimeOf, type LoanLive } from '../contracts/loanLive';
+import { graceEndOf, loanEndTimeOf, type LoanLive } from '../contracts/loanLive';
 import type { PermitAttachProgress } from '../data/refinancePending';
 import {
   attachRefinancePayoffPermit,
@@ -74,6 +79,7 @@ import {
   REQUEST_WINDOW_DAYS,
   checkRefinanceRequest,
   reviewedBoundMoved,
+  refinanceRequestStake,
   refinanceStatements,
 } from '../data/refinancePlan';
 import { useAutoRefinancePosture } from '../data/protocol';
@@ -88,6 +94,7 @@ import { ConfirmReceipt } from './ConfirmReceipt';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { ConsentWithdrawnNote } from './ConsentWithdrawnNote';
 import type { TokenMeta } from '../contracts/erc20';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function RefinanceFlow({
   preSubmitBlock,
@@ -137,7 +144,7 @@ export function RefinanceFlow({
   const { address, walletChain, onSupportedChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
   const queryClient = useQueryClient();
   const fees = useProtocolFees();
@@ -225,6 +232,40 @@ export function RefinanceFlow({
   });
   const quote = quoteQuery.data;
   const quoteReady = quote !== undefined;
+  // #4475 — the request is a borrower's offer, so it carries the bound on
+  // the new loan's opening stamp: the figures shown here, re-read at send
+  // (checkRefinanceRequest). Collateral that reads illiquid stamps nothing;
+  // until its liquidity is known the review shows nothing and cannot post.
+  const stampBinds = makerBindsStamp({
+    offerType: 1,
+    collateralAssetType: live.collateralAssetType,
+    collateralAsset: live.collateralAsset,
+  });
+  const stampLiquidity = useQuery({
+    queryKey: [
+      'refinanceStampLiquidity',
+      walletChain?.chainId,
+      live.collateralAsset.toLowerCase(),
+    ],
+    enabled: Boolean(publicClient && walletChain) && stampBinds,
+    staleTime: 30_000,
+    // Polled like the stamp itself, so a collateral that turns liquid while
+    // the form is open shows the figures its request must carry.
+    refetchInterval: idleAware(60_000),
+    queryFn: () =>
+      isAssetIlliquidLive({
+        publicClient: publicClient!,
+        diamondAddress: walletChain!.diamondAddress,
+        asset: live.collateralAsset,
+        failClosed: true,
+      }),
+  });
+  const stampLiquidityKnown = !stampBinds || (stampLiquidity.data !== undefined && !stampLiquidity.isError);
+  const openingStamp = useOpeningStampReview(
+    stampLiquidityKnown ? { binds: stampBinds, collateralAsset: live.collateralAsset } : null,
+    stampLiquidity.data === true,
+  );
+  const stampReady = stampLiquidityKnown && openingStamp.known;
   // #1189/#1236 — the payoff is time-aware: past maturity it carries
   // the grace-window late fee the accept-time pull now includes.
   const payoff = quote?.payoff ?? 0n;
@@ -243,7 +284,7 @@ export function RefinanceFlow({
   // the grace boundary (graceEnd + 1) — when that clamp binds, the
   // honest reviewed lifetime is the grace end, not "30 days after this
   // review" (Codex #1256 r3; the window counts from the review, #3311).
-  const graceEndTs = loanEndTimeOf(live, chainNow) + graceSec;
+  const graceEndTs = graceEndOf(live, graceSec, chainNow);
   // The expiry of the request the figures on screen describe (#3311).
   const reviewedExpiry = quote?.requestExpiry ?? chainNow + REQUEST_WINDOW_DAYS * 86_400n;
   const expiryGraceClamped = graceReady && graceEndTs + 1n < reviewedExpiry;
@@ -282,6 +323,8 @@ export function RefinanceFlow({
     walletTopUp,
     payoffHeadroom,
     lifPct,
+    openingStamp.stamp?.liquidationLtvBps,
+    openingStamp.stamp?.liqDiscountBps,
     fees.treasuryFeeBps,
     graceReady,
     expiryGraceClamped,
@@ -299,7 +342,7 @@ export function RefinanceFlow({
   // degrade to the pre-grace boundary (conservative — the form
   // appears once the bucket lands; submit re-reads it live).
   const pastDue = chainNow > loanEndTimeOf(live, chainNow);
-  const pastGrace = chainNow > loanEndTimeOf(live, chainNow) + graceSec;
+  const pastGrace = chainNow > graceEndOf(live, graceSec, chainNow);
   // The loan-dependent statements, from the one source the batch review
   // reads too.
   const statements = refinanceStatements({
@@ -310,6 +353,7 @@ export function RefinanceFlow({
   });
 
   async function submit() {
+    const flow = beginFlow();
     // Page-supplied settlement gate (Codex #1511 r5 P1) — a LIVE
     // accepted-sale re-check immediately before any write that would
     // settle or rewrite the loan under a funded acceptance.
@@ -387,13 +431,13 @@ export function RefinanceFlow({
       // receipt's figures were quoted at, so the bound below is compared
       // at the same deadline, and the request posts with that expiry. A
       // review too old in chain time is refused there (re-review).
-      if (!quote || !fees.lifTerms) throw new Error(copy.match.termsChanged);
+      if (!quote || !fees.lifTerms || !stampReady) throw new Error(copy.match.termsChanged);
       const plan = await checkRefinanceRequest(
         { publicClient, diamond: walletChain.diamondAddress, holder: address },
         row,
         { rateBps, durationDays },
         { ...fees, lifTerms: fees.lifTerms },
-        { requestExpiry: quote.requestExpiry },
+        { requestExpiry: quote.requestExpiry, openingStamp: openingStamp.stamp ?? null },
       );
       if (plan.kind === 'refused') {
         if (plan.feesMoved) {
@@ -406,6 +450,10 @@ export function RefinanceFlow({
         // above all, #3311) quotes the current block.
         void queryClient.invalidateQueries({ queryKey: ['loanLive'] });
         void queryClient.invalidateQueries({ queryKey: ['refinancePayoffQuote'] });
+        // #4475 — a stamp refusal (the liquidity or the figures moved) is
+        // shown again with the current answer (Codex #4486 r3).
+        void queryClient.invalidateQueries({ queryKey: ['refinanceStampLiquidity'] });
+        void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
         setError(plan.reason);
         return;
       }
@@ -425,10 +473,13 @@ export function RefinanceFlow({
         void queryClient.invalidateQueries({ queryKey: ['refinancePayoffQuote'] });
         throw new Error(copy.match.termsChanged);
       }
+      // #4431 rule C — the opening rule before the first prompt of the
+      // step (the guardrail write, the approval), not only at the send.
+      await checkOpening('createOffer', [plan.payload, 0n]);
       // Guardrails at the reviewed rate ceiling and end-date window,
       // written only when the existing caps don't already cover them.
       if (plan.caps) {
-        await write('setAutoRefinanceCaps', [
+        await write(flow, 'setAutoRefinanceCaps', [
           BigInt(row.loanId),
           true,
           plan.caps.rateBps,
@@ -480,7 +531,7 @@ export function RefinanceFlow({
         // #1558 — the wallet's approval of Permit2 covers the bound. It
         // moves nothing without the permit signed below, so nothing here
         // is unwound if the sequence stops.
-        await ensurePermit2Approval({
+        await ensurePermit2Approval({ flow,
           publicClient,
           walletClient,
           owner: address,
@@ -490,7 +541,7 @@ export function RefinanceFlow({
       } else {
         // BRIDGE (#3074): a Diamond deployed before #1558 pulls the payoff
         // on a standing approval of the Diamond.
-        await ensureAllowance({
+        await ensureAllowance({ flow,
           publicClient,
           walletClient,
           token: liveLoan.principalAsset,
@@ -530,7 +581,23 @@ export function RefinanceFlow({
       // Distinct from the request's own expiry above: this bounds when the
       // POSTING may land, that bounds how long the request stays fillable.
       const validUntil = await readTxValidUntil(publicClient);
-      const { receipt } = await write('createOffer', [payload, validUntil], {
+      // The holder's commitment to exactly this request, signed in its
+      // own vault's domain with the transaction's deadline (#3379 B3 part
+      // 2c). A refinance request sets nothing new aside: it carries the
+      // loan's collateral over (`refinanceRequestStake`). A holder without
+      // a vault signs against the address the post creates it at.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
+      const proof = await signOfferPostProof({
+        flow,
+        walletClient,
+        owner: address,
+        chainId: walletChain.chainId,
+        vault,
+        params: payload,
+        stake: refinanceRequestStake(plan),
+        deadline: validUntil,
+      });
+      const { receipt } = await write(flow, 'createOffer', [payload, validUntil, proof], {
         onSubmitted: (hash) => {
           createOfferTx = hash;
         },
@@ -562,7 +629,7 @@ export function RefinanceFlow({
         const id = offerId.toString();
         onPermitAttach({ offerId: id, phase: 'signing' });
         try {
-          const attached = await attachRefinancePayoffPermit({
+          const attached = await attachRefinancePayoffPermit({ flow,
             publicClient,
             walletClient,
             write,
@@ -665,7 +732,7 @@ export function RefinanceFlow({
       wroteAllowance = null;
       wroteAllowanceTx = null;
       try {
-        await restoreAllowance({
+        await restoreAllowance({ flow,
           publicClient,
           walletClient,
           token: approvalToken,
@@ -795,6 +862,26 @@ export function RefinanceFlow({
               <span>{copy.refinance.consentLabel}</span>
             </label>
             <ConsentWithdrawnNote consent={consent} />
+            {stampBinds && !stampLiquidityKnown ? (
+              stampLiquidity.isError ? (
+                <div className="banner banner-warn" role="alert" style={{ margin: '8px 0' }}>
+                  <span className="banner-body">{copy.acceptTerms.stampCheckFailed}</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void stampLiquidity.refetch()}
+                  >
+                    {copy.offerFlow.retry}
+                  </button>
+                </div>
+              ) : (
+                <p className="muted" style={{ margin: '8px 0' }}>
+                  {copy.acceptTerms.stampChecking}
+                </p>
+              )
+            ) : (
+              <OpeningStampList review={openingStamp} />
+            )}
             <ConfirmReceipt
               busy={busy}
               confirmLabel={copy.refinance.confirm}
@@ -807,6 +894,7 @@ export function RefinanceFlow({
                 !consent.given ||
                 !graceReady ||
                 !quoteReady ||
+                !stampReady ||
                 flowDisabled('post-offer')
               }
               data={{

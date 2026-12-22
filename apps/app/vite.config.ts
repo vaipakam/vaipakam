@@ -11,7 +11,15 @@ import { buildCommitLabel, buildSourceTime } from '@vaipakam/lib/buildTime';
 import { buildFilePlugin } from '@vaipakam/lib/buildFile';
 import { e2eDeploymentsBundlePlugin } from '@vaipakam/lib/e2eDeploymentsBundle';
 import { REPORT_ONLY_HEADER, cspConnectSourcesPlugin } from '@vaipakam/lib/cspConnectSources';
-import { connectSources, rpcConfigProblems } from './src/lib/endpoints.ts';
+import {
+  chainOnlyConnectSources,
+  connectSources,
+  isChainOnlyBuild,
+  rpcConfigProblems,
+} from './src/lib/endpoints.ts';
+import { chainOnlyPolicy, inlineStyles, styleHash, withPolicyMeta } from './src/chainOnly/csp.ts';
+import { chainOnlyHtml } from './src/chainOnly/html.ts';
+import { chainOnlyTermsPlugin } from './src/chainOnly/termsBundle.ts';
 
 // Stamp the commit + build time into the bundle (shown on the Help page)
 // so a tester can always tell which build they're looking at.
@@ -29,7 +37,7 @@ process.env.VITE_BUILD_TIME = buildTime.iso;
 // every build, never left to an env file (a value already in the process
 // environment outranks `.env*`): the e2e build stubs requests with
 // Playwright, which a worker would sit in front of.
-process.env.VITE_SERVICE_WORKER = process.env.APP_E2E ? 'off' : 'on';
+process.env.VITE_SERVICE_WORKER = process.env.APP_E2E ? 'off' : 'on'; // the chain-only build skips registration itself (#4431)
 
 // The Cloudflare plugin boots a workerd sandbox with the dev server —
 // unnecessary for the fork-tier e2e (plain SPA serving is enough) and
@@ -174,13 +182,100 @@ function serviceWorker(): Plugin {
   };
 }
 
+// #4431 — the chain-only build: the copy published on IPFS with each
+// release, reading only the chain. It is a plain static bundle with
+// relative asset paths (a gateway serves it under /ipfs/<cid>/), no Worker,
+// no service worker, and no `_headers` policy plugins (a gateway ignores
+// `_headers`). Its endpoint rules are `chainOnlyConfigProblems`, applied
+// through `checkRpcConfig`.
+function chainOnly(mode: string): boolean {
+  return isChainOnlyBuild(loadEnv(mode, process.cwd(), 'VITE_'));
+}
+
+/**
+ * #4431 part 6 — files that mean something only to the Cloudflare host:
+ * `_headers` (and its template `_headers.base`) and `_redirects`. Vite copies
+ * them from `public/`; a gateway serves them as plain files, so the copy
+ * would publish routing and header rules nothing reads. Removed from the
+ * copy's output; the copy's policy is the `<meta>` in its page.
+ */
+export const CHAIN_ONLY_DROPPED_FILES = ['_headers', '_headers.base', '_redirects'] as const;
+
+function chainOnlyDropHostFiles(): Plugin {
+  let outDir = '';
+  return {
+    name: 'vaipakam-chain-only-drop-host-files',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      for (const name of CHAIN_ONLY_DROPPED_FILES) fs.rmSync(path.join(outDir, name), { force: true });
+    },
+  };
+}
+
+// #4431 — the chain-only page: no inline script, and `boot.ts` as the entry
+// (see src/chainOnly/html.ts). Runs before Vite reads the entry.
+/**
+ * #4431 ruling C — `virtual:chain-only-terms`: every registered Terms
+ * version with its frozen text, read from the marketing site's files and
+ * refused at build if any text does not hash to its registered value.
+ */
+function chainOnlyTerms(carry: boolean): Plugin {
+  return chainOnlyTermsPlugin(fileURLToPath(new URL('../www/src/pages/terms', import.meta.url)), carry);
+}
+
+function chainOnlyPage(): Plugin {
+  return {
+    name: 'vaipakam-chain-only-page',
+    transformIndexHtml: { order: 'pre', handler: (html: string) => chainOnlyHtml(html) },
+  };
+}
+
+// #4431 — the chain-only copy's policy as the first element of <head>
+// (src/chainOnly/csp.ts), written after Vite has placed its own tags so
+// the hashes cover every inline <style> the built page carries.
+function chainOnlyPolicyMeta(mode: string): Plugin {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  return {
+    name: 'vaipakam-chain-only-csp',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html: string) =>
+        withPolicyMeta(
+          html,
+          chainOnlyPolicy({
+            connect: chainOnlyConnectSources(env, deployedChainIds()),
+            styleHashes: inlineStyles(html).map(styleHash),
+          }),
+        ),
+    },
+  };
+}
+
 export default defineConfig(({ mode, command }) => {
-  checkIndexerOrigin(mode, command);
+  const isChainOnly = !process.env.APP_E2E && chainOnly(mode);
+  if (!isChainOnly) checkIndexerOrigin(mode, command);
   checkRpcConfig(mode, command);
   return {
+  base: isChainOnly ? './' : '/',
+  // #4431 — a compile-time constant, so the hosted-only code the copy
+  // must not carry (the Coinbase and WalletConnect SDKs, the chart
+  // library) folds away rather than riding in the bundle unused.
+  define: { __CHAIN_ONLY__: JSON.stringify(isChainOnly) },
+  // #4431 — the chain-only copy never reaches ConnectKit (its modal injects
+  // styles the copy's policy refuses); the stub keeps it, and the
+  // styled-components it brings, out of the bundle.
+  resolve: isChainOnly
+    ? { alias: { connectkit: fileURLToPath(new URL('./src/chainOnly/connectkitStub.ts', import.meta.url)) } }
+    : undefined,
   plugins: process.env.APP_E2E
-    ? [e2eDeploymentsBundle(), react(), cspScriptHashes()]
-    : [react(), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
+    ? [e2eDeploymentsBundle(), react(), chainOnlyTerms(false), cspScriptHashes()]
+    : isChainOnly
+      ? [chainOnlyPage(), chainOnlyTerms(true), react(), chainOnlyPolicyMeta(mode), buildFilePlugin() as Plugin, chainOnlyDropHostFiles()]
+      : [react(), chainOnlyTerms(false), cloudflare(), cspScriptHashes(), cspConnectSources(mode), serviceWorker(), buildFilePlugin() as Plugin],
   build: {
     rollupOptions: {
       output: {

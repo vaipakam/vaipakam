@@ -117,6 +117,7 @@
  */
 import { createReadStream, createWriteStream, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
+import { getDefaultAutoSelectFamilyAttemptTimeout, setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -601,7 +602,32 @@ export function parseSdnAdvancedFile(path) {
  * `path + '.part'` and renamed only once complete, so a cut transfer never
  * leaves something at `path` that looks like a publication.
  */
+/**
+ * The least time, in milliseconds, each address of OFAC's download server is
+ * given to accept a connection. Node's own default is 250 ms per address
+ * (`net.getDefaultAutoSelectFamilyAttemptTimeout`), and OFAC's files are
+ * served from a single cloud region: from a host far from it the first
+ * address takes longer than that, every address is abandoned in turn and the
+ * download fails with a bare "fetch failed" though the server is up (seen
+ * from a Mumbai host, where curl fetched the same file in 10 s).
+ */
+export const DOWNLOAD_CONNECT_ATTEMPT_MS = 2000;
+
+/**
+ * Raise the process's per-address connection attempt time to at least
+ * {@link DOWNLOAD_CONNECT_ATTEMPT_MS}, never lowering a longer one. Node's
+ * fetch reads only the process-wide default, so this is the one place it can
+ * be set; every OFAC download goes through {@link downloadToFile}, which
+ * calls it, so the adder, the delister and the offline diff tool all get it.
+ */
+export function ensureDownloadConnectTime() {
+  if (getDefaultAutoSelectFamilyAttemptTimeout() < DOWNLOAD_CONNECT_ATTEMPT_MS) {
+    setDefaultAutoSelectFamilyAttemptTimeout(DOWNLOAD_CONNECT_ATTEMPT_MS);
+  }
+}
+
 export async function downloadToFile(url, path, { maxBytes = DEFAULT_MAX_SOURCE_BYTES, fetchImpl = fetch } = {}) {
+  ensureDownloadConnectTime();
   const res = await fetchImpl(url);
   if (!res.ok) throw new Error(`download of ${url} failed: HTTP ${res.status}`);
   if (!res.body) throw new Error(`download of ${url} returned no body`);

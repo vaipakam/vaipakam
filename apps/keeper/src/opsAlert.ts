@@ -308,14 +308,27 @@ export async function resolveOpsAlerts(env: Env, keys: readonly string[], deadli
 
 /** The condition behind `key` has cleared: the next occurrence alerts at once. */
 export async function resolveOpsAlert(env: Env, key: string): Promise<void> {
+  await resolveOpsAlertConfirmed(env, key);
+}
+
+/**
+ * `resolveOpsAlert` for a caller that remembers the clear: never throws, and
+ * resolves `true` only when the record was removed, so a refused clear can be
+ * tried again.
+ */
+export async function resolveOpsAlertConfirmed(env: Env, key: string): Promise<boolean> {
   try {
     await clearOpsAlert(env.KEEPER_DB, key);
+    return true;
   } catch (err) {
     console.error(`[keeper] ops alert ${key} clear failed: ${redactedError(err, { stack: false })}`);
+    return false;
   }
 }
 
-async function postToTelegram(token: string, chatId: string, text: string): Promise<boolean> {
+/** Post one line to the ops chat, with no database: the dedup rows above are
+ *  the callers' job. Chain-only mode (#4850) posts its own alerts through it. */
+export async function postToTelegram(token: string, chatId: string, text: string): Promise<boolean> {
   const body = text.length > TELEGRAM_MAX_CHARS ? `${text.slice(0, TELEGRAM_MAX_CHARS - 1)}…` : text;
   const res = await fetch(`${TELEGRAM_API}/bot${token}/sendMessage`, {
     method: 'POST',

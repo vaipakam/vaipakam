@@ -38,8 +38,10 @@ import { CADENCE_ERRORS, cadenceRefusalText, classifyCadenceError, periodGraceLo
 import { needFromRefusal, type RiskNeed } from '../risk/riskAccess';
 import { readPostTariff, tariffBlockers, tariffKey, type PostTariff } from './tariffReview';
 import { postCall, readGuardPriced } from './guardPost';
+import { assumedProof, assumeSignedOverride } from './vaultCommit';
 import { probeTransfer, type TransferProbe } from '../nft/transferProbe';
 import { diamondMayMove, holds, readErc1155, readErc721, type Erc1155State, type Erc721State } from '../nft/nft';
+import { boundFromStamp, readStampBasis, sameStampBasis, type StampBasis } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -59,6 +61,9 @@ export interface PostDraft {
   parsed: ParsedPost;
   pair: PostPair;
   expiresAt: bigint;
+  /** #4734 bridge: the latest moment any part is due, for a request posted by
+   *  date; its term and `expiresAt` were set from it at review. */
+  dueBy?: bigint;
   /** #3773 — the integrator a kit link named and the reader kept. */
   integrator?: Hex;
 }
@@ -123,6 +128,12 @@ export interface PostReview {
    *  for this term. Outside it, the post needs the creator's second
    *  confirmation, which sets the acknowledgement the protocol asks for. */
   rateBand: PostRateBand;
+  /** #4475 — for an ERC-20 request, what the stamp rows and the posted
+   *  bound rest on: both classes as loan creation reads them and the line
+   *  and discount a loan would fix at opening now (null within it for
+   *  collateral with no market price). null for a lending offer or an NFT.
+   *  Read by the one rule every route shares (`readStampBasis`). */
+  stampBasis: StampBasis | null;
   readAt: number;
 }
 
@@ -345,7 +356,6 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   const account = own.account;
   const r = <T>(fn: Parameters<OwnStateClient['read']>[0]) => own.read(fn).then((x) => x.value as T);
   const { pair, parsed } = draft;
-  const params = createParams(parsed, pair, draft.expiresAt, draft.side, draft.integrator);
   const leg = pair.leg;
   const stake = stakeOf(draft.side, parsed, pair);
   const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lif, vault, held, protocolShareBps] = await Promise.all([
@@ -363,6 +373,11 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     // Today's share: stated as such, so a failed read is said, not guessed.
     draft.side === 'lender' ? r<bigint>((c) => readTreasuryFeeBps(c, diamond)).catch(() => null) : Promise.resolve(null),
   ]);
+  // #4475 — a request binds its borrower's stamp: the bound posted is the
+  // stamp this review shows, so a loan never opens on worse figures.
+  const stampBasis =
+    draft.side === 'borrower' && leg.kind === 'erc20' ? await r<StampBasis>((c) => readStampBasis(c, diamond, pair.lending, pair.collateral)) : null;
+  const params = createParams(parsed, pair, draft.expiresAt, draft.side, draft.integrator, boundFromStamp(stampBasis?.stamp ?? null));
   let holding: Holding;
   if (leg.kind === 'erc721') {
     holding = { kind: 'erc721', tokenId: leg.tokenId, state: held as Erc721State };
@@ -388,10 +403,15 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   let band: BandVerdict | { kind: 'unread'; reason: string } = await r<BandVerdict>((c) => readBandVerdict(c, diamond, pair.lending, params.durationDays, checkedRate)).catch(
     (e: unknown) => ({ kind: 'unread' as const, reason: refusalFromError(e).reason }),
   );
+  // #3379: the creator's vault commitment is asked with the signature
+  // assumed (vaultCommit): the review prompts for nothing, and the
+  // send-time dry run carries the real signature.
   const dryRun = (ack: boolean) =>
-    askThrough(own, async (c) =>
-      c.simulateContract({ address: diamond, ...postCall(CREATE_ABI, { ...params, rateFarFromAverageAcknowledged: ack }, parsed.guardBps, await chainValidUntil(c, 'postOffer')), account }),
-    );
+    askThrough(own, async (c) => {
+      const validUntil = await chainValidUntil(c, 'postOffer');
+      const sent = { ...params, rateFarFromAverageAcknowledged: ack };
+      return c.simulateContract({ address: diamond, ...postCall(CREATE_ABI, sent, parsed.guardBps, validUntil, assumedProof(validUntil)), account, stateOverride: assumeSignedOverride(account) });
+    });
   let dry = await dryRun(band.kind === 'outside');
   // The band moved between the read and the dry run, or could not be read:
   // the protocol's refusal names the gap, and the dry run is asked again
@@ -429,18 +449,21 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     // The create dry run applies the limit at the largest point only; the
     // direct point is asked as a single-value request there.
     priced && ranged
-      ? askThrough(own, async (c) =>
-          c.simulateContract({
+      ? askThrough(own, async (c) => {
+          const validUntil = await chainValidUntil(c, 'postOffer');
+          return c.simulateContract({
             address: diamond,
             abi: CREATE_ABI,
             functionName: 'createOffer',
             args: [
               { ...params, amountMax: parsed.amount, collateralAmountMax: parsed.collateralFloor, fillMode: 0, rateFarFromAverageAcknowledged: farAck },
-              await chainValidUntil(c, 'postOffer'),
+              validUntil,
+              assumedProof(validUntil),
             ],
             account,
-          }),
-        )
+            stateOverride: assumeSignedOverride(account),
+          });
+        })
       : Promise.resolve(null),
     priced ? r<StartGate>((c) => readStartGate(c, diamond)).catch((): StartGate => ({ kind: 'unread' })) : Promise.resolve<StartGate>({ kind: 'none' }),
     r<boolean>((c) => c.readContract({ address: diamond, abi: CONFIG, functionName: 'getPartialFillEnabled' }) as Promise<boolean>).catch(() => null),
@@ -467,6 +490,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     verdict,
     lendingClass,
     collateralClass,
+    stampBasis,
     risk,
     maxDurationDays,
     graceSeconds,
@@ -526,9 +550,10 @@ export function approvalPrompts(r: Standing): number {
 }
 
 /** The wallet prompts posting asks for: the approval steps when needed,
- *  the request itself, and the tariff's own transaction when chosen. */
+ *  the signature of the vault commitment (#3379, moves nothing), the
+ *  request itself, and the tariff's own transaction when chosen. */
 export function promptCount(r: Standing): number {
-  return 1 + approvalPrompts(r) + (r.draft.parsed.tariff !== null ? 1 : 0);
+  return 2 + approvalPrompts(r) + (r.draft.parsed.tariff !== null ? 1 : 0);
 }
 
 /** What the wallet lacks of what posting locks: an ERC-20 shortfall in
@@ -647,6 +672,9 @@ export function changedBetween(a: PostReview, b: PostReview, copy: Pick<CopyAcce
     return copy.text(a.holding.kind === 'erc20' ? 'accept.changedFunds' : 'request.changedToken');
   if (a.vault.toLowerCase() !== b.vault.toLowerCase()) return copy.text('accept.changedVault');
   if (bandKey(a.rateBand) !== bandKey(b.rateBand)) return copy.text('termAverage.changedBand');
+  // #4475 — the bound the request posts is the stamp the receipt shows,
+  // and the rows' wording rests on both classes read with it.
+  if (!sameStampBasis(a.stampBasis, b.stampBasis)) return copy.text('openingStamp.changed');
   return null;
 }
 

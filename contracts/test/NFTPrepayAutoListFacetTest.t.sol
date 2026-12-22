@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 
@@ -814,7 +815,7 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
 
     /// @notice §18.10 — caller-sanctioned must revert before any
     ///         loan-shape work runs. Uses the diamond's
-    ///         `LibVaipakam._assertNotSanctioned(msg.sender)` gate at
+    ///         `LibVaipakam.assertRecipientNotBarred(msg.sender)` gate at
     ///         the top of `autoListAtFloorOnGrace`. SetupTest leaves
     ///         no sanctions oracle wired by default; we attach one,
     ///         flag the caller, and assert revert.
@@ -911,5 +912,25 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
             )
         );
         NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The auto-list refuses a sender confirmed listed while the list
+    ///         cannot be read, and lists for any other sender.
+    /// @custom:spec PLT-065 functional
+    function test_autoList_senderConfirmedFlagRemembered() public {
+        _scaffoldActiveLoan();
+        _warpIntoGrace();
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            bool barred = LibTestListCase.put(address(diamond), keeperCaller, LibTestListCase.Case(c));
+            if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, keeperCaller));
+            vm.prank(keeperCaller);
+            NFTPrepayAutoListFacet(address(diamond)).autoListAtFloorOnGrace(LOAN_ID);
+            bytes32 posted = NFTPrepayListingFacet(address(diamond)).getPrepayListingOrderHash(LOAN_ID);
+            assertEq(posted != bytes32(0), !barred, "listed only when not barred");
+            vm.revertToState(snap);
+        }
     }
 }

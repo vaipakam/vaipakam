@@ -15,6 +15,7 @@ import { exactTokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatSpan } from '../ui/format';
 import { needsApproval, promptCount, reviewCost, type RentReview } from './rentReview';
 import { rentalRiskKey } from '../risk/keyRisks';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -33,7 +34,7 @@ export function rentReceipt(r: RentReview, meta: TokenMetaMap | null, copy: Pick
     { label: text('rent.rowPay'), value: amount(cost.total), binding: true, movesOut: true },
     textRow('rent.rowUse', format('rent.use', { nft }), true),
     { label: text('rent.rowDailyFee'), value: amount(cost.dailyFee), binding: true },
-    textRow('rent.rowTerm', format('rent.term', { days: o.durationDays.toString() }), true),
+    textRow('rent.rowTerm', format('rent.term', { days: BigInt(offerTermNow(o)).toString() }), true),
     { label: text('rent.rowRent'), value: amount(cost.rent), binding: true },
     textRow(
       'rent.rowBuffer',

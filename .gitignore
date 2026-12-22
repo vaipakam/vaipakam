@@ -8,11 +8,15 @@ states/
 
 node_modules
 dist/
+dist-copy/
 
 # This is a pnpm workspace (packageManager: pnpm@10.4.1). A stray npm/yarn
 # lockfile makes VS Code's package-manager detector report "multiple lockfiles"
 # and can desync installs — keep pnpm-lock.yaml the only lockfile in the tree.
 package-lock.json
+# #4431: the two IPFS tools pin their own trees apart from the pnpm lockfile.
+!tools/ipfs-car/package-lock.json
+!tools/car-verify/package-lock.json
 yarn.lock
 
 # ...EXCEPT under ops/. Those are standalone npm packages deliberately

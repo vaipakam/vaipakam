@@ -62,7 +62,7 @@ without reading or writing anything.
 **Everything the Worker reads,** under the same names:
 
 - Arming flags: `KEEPER_ENABLED`, `GRACE_DEFAULT_ENABLED`,
-  `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `AUTO_EXTEND_ENABLED`, `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED`, `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`. Each needs its own owner
+  `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `BASKET_MATCH_ENABLED`, `BASKET_SLOT_FILL_ENABLED`, `MATCH_BUNDLE_ENABLED`, `AUTO_EXTEND_ENABLED`, `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED`, `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`. Each needs its own owner
   decision before it is set to `true`, exactly as on the Worker.
 - Secrets: `KEEPER_PRIVATE_KEY`, `RPC_BASE_SEPOLIA`, `RPC_ARB_SEPOLIA` and
   any other `RPC_*`, `ZEROEX_API_KEY`, `ONEINCH_API_KEY`, `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`,
@@ -88,6 +88,30 @@ its own key, `SAFETY_RELAYER_PRIVATE_KEY`. It refuses to start while
 build carries the safety-step facet's binding (none does yet). `--check`
 works as for the keeper. The runbook section is
 [`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4b.
+
+## The auto-pause watcher mode (#4190)
+
+`keeper-host.mjs --auto-pause` runs the auto-pause watcher instead of the
+keeper: its own minute clock, its own lease (`auto-pause`), its own env file
+(`deploy/auto-pause.env.example`) and its own key, `AUTO_PAUSE_PRIVATE_KEY`,
+which holds the Diamond's `WATCHER_ROLE` and nothing else. It refuses to
+start while `KEEPER_PRIVATE_KEY` or `SAFETY_RELAYER_PRIVATE_KEY` is set, and
+the keeper and relayer modes refuse `AUTO_PAUSE_PRIVATE_KEY`. It sends
+nothing unless `AUTO_PAUSE_ENABLED=true`. `--check` works as for the keeper.
+The runbook section is
+[`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4c.
+
+## The readiness and status modes (#4795)
+
+`keeper-host.mjs --readiness` runs the standby readiness check once and exits
+(`readinessHost.ts`), with the keeper's own env file, from
+`deploy/vaipakam-keeper-readiness.timer`. It reads the lease but never claims
+it and signs nothing; it records ready or not ready in the keeper's private
+`keeper_machine` table and alerts when no machine holds the lease. It does
+nothing unless `STANDBY_READINESS_ENABLED=true`. `--status` prints every
+machine's row and each network's last scan, last accepted send and last skip.
+The runbook section is
+[`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4d.
 
 ## Installing it on a machine
 
@@ -138,3 +162,36 @@ the place of `wrangler tail`.
   binding was an internal call. That costs latency, not correctness. A
   request whose answer is lost is reported as having no answer and is not
   retried, because only the pass knows whether repeating a write is safe.
+
+## Check Base Sepolia loan automation
+
+The existing minute timer runs all three actions in one process. Keep the
+systemd credential file at /etc/vaipakam/keeper.env. The global keeper
+switch and signer must be available. Each action accepts true or 1.
+
+| Flag | Pass | Step |
+| --- | --- | --- |
+| STANDING_TOPUP_ENABLED | standingInstructions | topUp |
+| STANDING_PAYMENTS_ENABLED | standingInstructions | payments |
+| AUTO_EXTEND_ENABLED | autoLifecycle | extend |
+
+The updater checks main every five minutes. To request an update and
+check status without displaying environment variables, run
+
+```sh
+sudo systemctl start vaipakam-keeper-update.service
+systemctl is-active vaipakam-keeper.service vaipakam-keeper-update.timer
+sudo cat /opt/vaipakam-keeper/current/SOURCE_COMMIT
+curl -fsS 'https://indexer.vaipakam.com/keeper/steps?chainId=84532'
+```
+
+Allow two minute ticks after installation. A running row means the keeper
+recently scanned that step on the current deployment. Empty scans count.
+Rows age out after 15 minutes. A missing row means coverage is unconfirmed.
+A false row can indicate a disabled step, a pause or failed reads. Check
+the local journal for the pass name. Keep raw logs private.
+
+A scan does not guarantee execution. Top-ups need eligible collateral,
+a breached health trigger and reserve funds. Full payment requires the
+whole amount and the repayment window. Extension requires both consents,
+the protocol switch, the renewal window and sufficient funding.

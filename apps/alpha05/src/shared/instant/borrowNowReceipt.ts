@@ -9,8 +9,9 @@ import type { CopyAccess } from '../copy/useCopy';
 import { figured, textValue, type Receipt, type ReceiptRow, type ReceiptText } from '../receipt/types';
 import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { loanRiskKey } from '../risk/keyRisks';
-import { formatBps } from '../ui/format';
+import { formatBps, formatUtc } from '../ui/format';
 import { lifFeeOf, lifRateText } from '../offers/initiationFee';
+import { stampRows } from '../risk/openingStamp';
 import { interestAtDue } from '../offers/model';
 import { allInRow } from '../offers/allInRow';
 import { coverage, planOf, restOf, walletDrawCeiling, type BorrowNowReview } from './borrowNow';
@@ -23,7 +24,7 @@ export function borrowNowBlocker(r: BorrowNowReview, meta: TokenMetaMap | null, 
   const s = r.state;
   switch (s.kind) {
     case 'plan':
-      return null;
+      return r.terms.fullOnly && s.plan.total < r.terms.amount ? text('borrowNow.shortFill') : null;
     case 'market-off':
       return text('borrowNow.stateMarketOff');
     case 'no-source':
@@ -115,7 +116,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     // the call can then lock up to all the collateral offered.
     rows.push({ label: text('borrowNow.rowLocked'), value: { kind: 'amount', asset: t.collateral, amount: plan.collateralLocked }, binding: false });
     rows.push({ label: text('borrowNow.rowLockedMost'), value: { kind: 'amount', asset: t.collateral, amount: t.collateralOffered }, binding: true });
-    if (coverage(plan, t.amount) === 'part') {
+    if (!t.fullOnly && t.dueBy === undefined && coverage(plan, t.amount) === 'part') {
       const rest = restOf(t, plan);
       rows.push({
         label: text('borrowNow.rowRest'),
@@ -143,7 +144,14 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     { label: text('borrowNow.rowTerm'), value: { kind: 'text', text: format('borrowNow.termValue', { days: String(t.termDays) }) }, binding: true },
     { label: text('borrowNow.rowInterest'), value: { kind: 'text', text: text('borrowNow.interestValue') }, binding: true },
     { label: text('borrowNow.rowPartial'), value: { kind: 'text', text: text(t.allowsPartialRepay ? 'borrowNow.partialYes' : 'borrowNow.partialNo') }, binding: true },
+    // #4475 — each loan the borrow opens records the stamp read for its
+    // collateral; the rows say whether it is ever liquidated on, which
+    // depends on the lent asset being priced too.
+    ...stampRows(r, copy),
   );
+
+  if (t.dueBy !== undefined) rows.push({ label: text('borrowNow.byDate'), value: { kind: 'text', text: formatUtc(t.dueBy) }, binding: true });
+  if (t.fullOnly) rows.push({ label: text('borrowNow.fullOnly'), value: { kind: 'amount', asset: t.lending, amount: t.amount }, binding: true });
 
   const consequences: ReceiptText[] = [
     text('borrowNow.loseBlock'),
@@ -159,7 +167,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     consequences,
     ifWrong: text(loanRiskKey('borrower', 'unknown')),
     sections,
-    prompts: r.approvalSteps + 1,
+    prompts: r.state.kind === 'needs-approval' ? r.approvalSteps : borrowNowBlocker(r, meta, copy) === null ? r.approvalSteps + 1 : 0,
     readAt: r.readAt,
   };
 }

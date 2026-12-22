@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { assertTokenScreenLive, screenTargets } from './acceptTokenScreen';
+import { assertTokenScreenLive, basketScreenTargets, screenTargets } from './acceptTokenScreen';
 import { copy } from '../content/copy';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -93,6 +93,16 @@ describe('#2726 screenTargets', () => {
   });
 });
 
+describe('#4537 basketScreenTargets', () => {
+  it('screens the loan asset and every basket leg, each under its own key', () => {
+    expect(basketScreenTargets(TOKEN_A, [TOKEN_B, NFT])).toEqual([
+      { key: 'loanAsset', address: TOKEN_A },
+      { key: 'basketLeg1', address: TOKEN_B },
+      { key: 'basketLeg2', address: NFT },
+    ]);
+  });
+});
+
 describe('#2726 assertTokenScreenLive', () => {
   const targets = [{ key: 'loanAsset' as const, address: TOKEN_A }];
 
@@ -169,5 +179,40 @@ describe('#2726 assertTokenScreenLive', () => {
       }),
     ).resolves.toBeUndefined();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('in the chain-only copy (#4431)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const targets = [{ key: 'loanAsset' as const, address: TOKEN_A }];
+
+  it('never calls the check and holds an opening step back with the copy wording', async () => {
+    vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(
+      assertTokenScreenLive({
+        chainId: MAINNET,
+        targets,
+        reviewed: { loanAsset: 'clean' },
+        queryClient: new QueryClient(),
+      }),
+    ).rejects.toThrow(copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegLoanAsset));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('holds an opening step back on a network the hosted screen does not cover, too', async () => {
+    vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(
+      assertTokenScreenLive({
+        chainId: TESTNET,
+        targets,
+        reviewed: {},
+        queryClient: new QueryClient(),
+      }),
+    ).rejects.toThrow(copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegLoanAsset));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 });

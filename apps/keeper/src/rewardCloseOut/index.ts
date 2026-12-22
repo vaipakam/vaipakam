@@ -78,7 +78,7 @@
 //
 // Gated by KEEPER_ENABLED + REWARD_CLOSE_OUT_ENABLED. Ships disarmed.
 
-import { createPublicClient, http, zeroAddress, type Abi, type Address, type PublicClient } from 'viem';
+import { zeroAddress, type Abi, type Address, type PublicClient } from 'viem';
 import {
   AdminFacetABI,
   InteractionRewardsLensFacetABI,
@@ -131,6 +131,7 @@ import {
   type EraRecord,
   type Side,
 } from './plan';
+import { readClient } from '../providers';
 
 export * from './plan';
 
@@ -294,7 +295,7 @@ export async function runRewardCloseOut(env: Env, tick: PassTick): Promise<void>
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await closeOutOnce(chain.id, chain.diamond as Address, {
           client,

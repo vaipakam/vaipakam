@@ -1,0 +1,364 @@
+# Alpha06 regression guide
+
+Run from apps/alpha06 with the workspace dependencies installed and Node 22.18+ or 24. Keep fast checks independent of the network. For changes that move funds, also rehearse the real contract calls on a disposable fork. Use Base Sepolia for final verification of the current deployment and keeper.
+
+## Before a release
+
+Run `npm run test:release` on the exact candidate commit. It stops at the first failure in offline tests, the production build (including fork test type checking), or the combined Playwright and Anvil run. Record the commit, fork block and final “Fork restored” result. Missing Chromium, Anvil or archive access means the run is incomplete. Allow up to ten minutes for cold archive reads to surface the reserve action and claim badge. Keep the remaining device and live service checks below as a separate sign-off.
+
+GitHub CI runs offline tests and builds on applicable PRs. Keep the heavier fork rehearsal local or on a trusted release runner with read-only archive access. Never supply an archive credential to untrusted PR code.
+
+For each feature, update the relevant row below in the same PR. Cover an expected outcome and a refusal or boundary. Put calculations and state transitions in offline tests, and add a fork scenario for changes to signatures, balances, permissions or contract calls. Verify the resulting positions or balances. Exercise the production UI in scripts/browser.mjs at a matching fork checkpoint. For external services, record the manual checks that remain.
+
+## Fast checks
+
+| Command | Journeys and expected behaviour | Release reference |
+|---|---|---|
+| `npm run test:markets` | Pair identity, rate filters, term boundaries, charts, APR depth, partial-fill minimums, compatible routes, fee arithmetic, atomic gas limits, instant eligibility and quote validation, stale order refresh | [Launch](https://github.com/vaipakam/vaipakam/blob/main/docs/ReleaseNotes/ReleaseNotes-2026-12-18.md), [order book](https://github.com/vaipakam/vaipakam/blob/main/docs/ReleaseNotes/unreleased/alpha06-order-book.md), [routing](https://github.com/vaipakam/vaipakam/blob/main/docs/ReleaseNotes/unreleased/alpha06-routing.md), [atomic execution](https://github.com/vaipakam/vaipakam/pull/4714) |
+| `npm run test:portfolio` | Loan actions, alerts, receipt ownership, partial and full payment paths, refinancing, vault balances, claims, withdrawal and collateral destinations | [Claim release](https://github.com/vaipakam/vaipakam/blob/main/docs/ReleaseNotes/ReleaseNotes-2026-12-19.md), [activity](https://github.com/vaipakam/vaipakam/pull/4703) |
+| `npm run test:access` | Terms, wallet delegation, delays, automation rules, keeper freshness and market worker failures | [Timing](https://github.com/vaipakam/vaipakam/pull/4707), [confirmations](https://github.com/vaipakam/vaipakam/pull/4704) |
+| `npm test && npm run build` | Every test file, TypeScript and the production bundle. Run before merge even if a focused command passes. | All releases |
+
+For every regression, add the smallest failing example under tests, then fix it. Add the file to a focused suite in package.json. The full command discovers new test files automatically.
+
+## Reusing fork reads
+
+| Command | State | Scope |
+|---|---|---|
+| `npm run test:cache` | Simulated clock and archive | Offline cache policy, invalidation and isolation |
+| `npm run test:recent` | Base Sepolia finalized block, refreshed on the first run at or after six hours | Read-only local smoke check of protocol and token code and token decimals |
+| `npm run test:anvil` | Base Sepolia block 73702120 | Pinned transaction scenarios |
+| `npm run test:release` | Same pinned block | Full release workflow including Playwright |
+
+The recent check is on demand. No background polling runs. The six hours start when the runner selects a finalized block. A changed block hash or a backwards clock causes a new selection. If the endpoint cannot provide a recent finalized block, investigate the provider instead of substituting latest state. Historical browser scenarios depend on specific positions and balances and stay pinned. When deliberately changing that fixture, review the height and hash together with the rehearsal assertions and release workflow.
+
+Each invocation starts a clean local chain with a temporary home and fresh test accounts. The relay stores only successful, exact-height code, balance, nonce and storage reads after rechecking the chain and block. Cache keys include the network, height, hash, method and parameters. Replies reuse the caller's current request ID. Credentials, signatures, mutable tags, local writes, snapshots and transaction receipts are never saved. The two counters report individual requests and hits, not billable units. A working archive is still required for identity checks and uncached data.
+
+By default the private cache is under `~/.cache/vaipakam/alpha06`. On restricted machines set `ALPHA06_FORK_CACHE_DIR` to a persistent writable directory outside the checkout, for example `/workspace/scratch/alpha06-fork-cache` in Cloud. Use only a trusted private directory. Never commit, publish or restore this database from an untrusted build. Fresh hosted runners do not share it. To force a cold run, select a new empty directory. Discard an unreadable database only after all runners have exited. A new recent selection drops older recent entries but retains the pinned block.
+
+## Deterministic contract rehearsal
+
+Install Foundry Anvil on PATH (tested with 1.7.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 73702120. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.
+
+The runner starts a loopback-only Anvil. Allow up to ten minutes per local RPC call on a cold fork. Individual upstream reads retain their 30-second deadline. Three temporary accounts sign the direct trading and recovery flows. The instant scenario uses two historical wallets and a mock feed owner impersonated locally. The archive relay only forwards chain reads. The application runs without its live indexer. Never send the impersonation calls to a shared node.
+
+| Fork journey | What must happen |
+|---|---|
+| Atomic borrowing | Two different lenders offer 100 mUSDC each at 5% and 5.5%. Check both signed legs in a single receipt, each order ID, principal, collateral and APR in Portfolio. |
+| Refinancing | Enable a rate cap, post a five-day request, sign the single-use payoff and fund it from the other lender. Check that the original closes and the replacement keeps principal and collateral at 4.5%. |
+| Protected withdrawal | Sign and register a recovery proof. Enable the minimum delay and queue 10 mUSDC. The wallet stays unchanged until release. Early and repeated releases must fail. |
+| Instant borrowing | Restore the initial block. Reject mock mWETH and incompatible quotes. Create a 45% LTV rule against canonical WETH, opt in and borrow 100 mUSDC for three days at 5.5%. Check lender exposure and revoke instant access. |
+| Collateral top-up | Reserve one wei of WETH, set a 1.4 trigger and 1.6 target and fund the calculated shortfall from the wallet. Confirm zero gap and check no action when healthy. Drop the local ETH price by 30%, run the instruction and reconcile the reserve debit against added collateral. Restore the branch before repayment. |
+| Reinvestment and repayment | Enable reinvestment. Repay 20 mUSDC and then the remainder. Call the keeper's roll function from a non-owner account. Verify returned principal in the lending balance, claim WETH to the borrower wallet and restore the fork. |
+
+Keep the pinned block when reproducing a regression. Add a separate fixture when a new deployment changes contracts. A fork cannot establish live indexing, cross-device notifications or ongoing keeper health.
+
+## Playwright on Anvil
+
+From this directory install Chromium once with `pnpm exec playwright install chromium`. The runner also accepts CHROMIUM_PATH or a system installation at /usr/bin/chromium. Use the same Anvil and archive setup as above. Run `npm run test:browser` for the production build and combined rehearsal, or `npm run test:release` to include offline regressions.
+
+Each browser journey starts in a fresh Chromium profile on a snapshot of the same fork. Playwright serves an isolated copy of dist at a test origin, fixes the UI clock to fork time and injects a wallet for one account. The wallet sends signatures, simulations and writes to Anvil. Only the runner can advance blocks. The market endpoint uses local fixtures including offers read from the fork. External requests are blocked. This lets us test missing index data and pending updates without a live service. The runner checks successful receipts, reads the resulting configuration, loan or balance back from the browser branch in scripts/verify.ts, checks for uncaught page errors and restores the snapshot even on failure.
+
+| Browser journey | Checks |
+|---|---|
+| welcome | Retry a failed feed, search, watch a market, switch theme, open mobile help, defer and accept terms, select Browser Wallet through ConnectKit, clear the account menu when the wallet disconnects, reconnect, then verify a silent refresh of the selected account with the same wallet authorization, wrong-network recovery and a disconnected reload. |
+| post, request | Reject an approval and retry a one-time offer. Check wallet refresh. Wait for market access. Fail the funding-window read and verify that confirmation stays unavailable and no transaction is sent. Recheck against the fork, verify the exact next UTC midnight in review, post a Due on request and verify the exclusive UTC cutoff and term on chain and cancel after the delay. |
+| atomic | Filter orders, open market tabs, refresh wallet orders, compare separate review with a 5.25% combined route and verify both loan IDs. |
+| createRule, rules, instant, returns | Reject 366 days, create a continuous rule, enable instant lending, reject a low APR cap on mobile, borrow at 5.5% and enable reinvestment. |
+| positions, lender | Check approvals, recovery setup screen, invalid reserve lookup, conversion and refinance screens, collateral protection, lender renewal, alerts and local confirmations with the indexer offline. |
+| reserves, limits | Reject excess deposits, fund and release a payment reserve, require an end date and confirm a refinance limit. |
+| backup, recovery | Reject the same account and an invalid proof. Sign as a backup, then register a valid proof from the fork setup as the owner. |
+| refinance | Reject an unknown request and fund the real replacement loan. |
+| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the wallet. |
+| vault, release | Reject excess funds, queue a protected payout and confirm delivery after the delay. |
+
+To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
+
+## Live alert checks
+
+Compare the bell to Needs attention on both sides. Grant browser permission in an isolated profile, verify one generic notification for outstanding actions and none for an empty inbox. Compare My activity receipt blocks to the wallet RPC, including a terms-only wallet. Check /health/ingest and /keeper/steps on the indexer. Only a recent owner alert ledger scan indicates coverage. Browser notifications, subscription and actual remote delivery are separate checks.
+
+## Additional device and deployment checks
+
+Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.
+
+| Journey | Checks on desktop and mobile, light and dark |
+|---|---|
+| Access and protection | Connect each role, defer or accept terms, reconnect, switch wallets, verify delegation and exact unlock times. Exercise recovery and permanent locks only in a disposable setup. |
+| Markets | Compare Active and All pairs. Search WETH and mWETH separately. Change end date, select a rate, verify shared capacity is counted once and check history and empty states. |
+| Direct orders | Create each side, partially match and verify remainders. Compare separate review with all-or-nothing. Reject the second signature. Verify no debt opens and explain any remaining approval. |
+| Auto-lend | Check a funded rule with and without instant permission. Check expiry, a revoked or drained rule, paused network, stale prices and an ineligible pair. No automatic switch to a posted request. |
+| Borrowing | Compare the quoted vault and wallet split with the mined receipt. Check both portfolios, partial payment, payoff, reminders, claims and a queued withdrawal. Confirm action counts clear on resolution. |
+| Advanced | Preview conversion, refinancing payoff, reserves, payment instructions, top-ups and renewal from both roles. Confirm fees and permission boundaries. Verify recent keeper runs independently. |
+| Network failures | Disconnect during review, change chain, reject approval, delay the indexer and replace a transaction. Require a verified receipt before displaying success. |
+
+Record the branch, block, transaction links, observed amounts, remaining allowances and open positions. Never put credentials or authenticated RPC URLs in fixtures or logs.
+
+### Wallet picker regression checks
+
+- Build without a WalletConnect project ID. In a clean browser, open Connect wallet from the header and from an order review. Check the missing pairing notice, wallet setup help and dismissal without losing form inputs.
+- Build with an allowed project ID. Check WalletConnect on desktop and a mobile device. Pair on Base Sepolia and dismiss the picker without signing. Verify the active address and disconnect through the account menu.
+- With two extensions, select the one that does not own the default injected provider. Check Portfolio reads and review prompts on that provider. Change theme and reload. Verify the selected account returns without a prompt. Test late wallet discovery, a stalled provider and a late response after choosing another wallet. Lock or revoke access and reload. No other wallet should connect.
+- Switch accounts or leave Base Sepolia during review. The old review must disappear. Reject the network switch and verify retry and disconnect remain available. Return to Base Sepolia and verify a fresh read. Disconnect and reload to check that no previous account is displayed.
+- Start with two authorized extensions. Before choosing one, emit connect and account events from either extension. Stay disconnected. After choosing one, ignore the other extension's events but follow changes from the chosen wallet. Repeat after disconnect, including an extension announced after page load.
+- Add the Alpha06 origin as a custom Safe app. Verify the manifest and icon load and the official frame connects its Base Sepolia account without a phone prompt. Select the address and disconnect from the Safe wallet dialog. Verify the portfolio closes and a later event or reload cannot silently reconnect. Outside a Safe session the regular ConnectKit menu remains available.
+- In a Safe frame with storage blocked, verify the browser storage guidance appears before wallet initialization. With storage available, Connect wallet must request the host Safe account directly without showing a phone QR code. An unrelated parent must never supply a Safe account.
+
+### Safe receipts
+
+- An opening receipt encoded with the exported event, including where the loan came from (`sourceKind`, `sourceRef`), must decode to the right coin, days and rate (`tests/openings.test.ts`).
+- The access suite checks indexed and legacy Safe execution events, wrong Safe or proposal, failed execution, reverted outer calls, direct injected receipts and activity reconciliation by chain hash.
+- The fork suite runs a disposable single-owner Safe 1.4.1 approval through the app sender. It checks the executed token allowance and receipt participants, then restores the snapshot. The provider emulates Safe Apps hash mapping. Live multisig coordination still needs an actual Safe.
+
+## Release approval
+
+The existing workspace CI runs the offline suite and production build. Alpha06 checks also compares the PR head to its merge base. UI or service changes must include TESTING.md and a changed or new regression case. Reviewers must check that the test actually exercises the changed journey. A file check cannot determine relevance.
+
+For a release, run **Actions → Alpha06 checks → Run workflow** on main. Configure the alpha06-release environment for protected main only and provide its read-only BASE_SEPOLIA_RPC_URL secret. Record the green commit from the workflow summary. Promote only that commit. Run again after any change. PR jobs never need archive secrets. Cloudflare automatic builds run independently, so use manual promotion for production to enforce this process.
+
+Date discovery checks grouped direct amounts, expiry and self exclusion in planning.test.ts. Check the UTC countdown, an expired borrower draft, funding shortfall and keyboard focus return in review.
+
+Claims tests cover payout totals, unavailable estimates, collected positions and account-local destination preferences. Verify a protected queue and a separate review for remaining positions beyond eight.
+
+Reserve scenarios exercise empty, partial, full and disabled protection in rules.test.ts. Check the automation action clears after funding in actions.test.ts. Review deposits separately from free vault collateral.
+
+### Release candidate checks
+
+- Verify grouping by UTC maturity and saved calendar events with different times on the same day. Compare each entry against its loan. Calendar files are snapshots.
+- Test the reserve history filter with a multi-event receipt and load another page. Verify that a settled lender sees the estimated amount before reviewing a claim.
+- The browser rehearsal checks the cutoff and the individual claim estimate, including the destination control. The release workflow publishes a verification record only after a successful main-branch rehearsal. Confirm its commit against the proposed deployment. A test-site build alone does not qualify for promotion.
+
+On a disposable fork advance past the funding cutoff and open Renew remaining request. Verify only the unfilled amount carries over and the new order is disabled. Verify the shared reserve shortfall prefill moves no tokens. A 10% price illustration must omit unavailable or sentinel health readings.
+Change the batch selection after remembering Withdraw. Verify that the destination and checkbox match a freshly opened batch. Without storage, changing positions resets to the vault and clears collateral inputs.
+
+### Order recovery and settlement
+
+- Check both sides against the live opening bounds before approval. Reject insufficient collateral without submitting a transaction. For an unavailable amount, suggest only a smaller offer within all other limits. Review the exact offer separately or retain the original request.
+- Verify numbered wallet prompts, single-step vault payments and held lender payouts after partial repayment. Reject mismatched tokens or already collected payments. Clear all claim selections and verify the count and checked rows reset.
+- Close an unfinished wallet picker. If the connector is still waiting, cancel and reload. Verify no connection or signature is restored for a canceled attempt. For a completed connection, resume a selected order only on the original page after terms verification and recheck it before signing.
+
+### Header branding
+
+The welcome journey checks that the Vaipakam markets link loads the correct wordmark in both themes and switches to the matching shield when the wallet controls leave less than 120 pixels, including at a fixed viewport width. A broken image or the wrong theme fails the check. The wallet manifest keeps its existing public icon path.
+
+Check the bell, help and theme icon centers on desktop and mobile, including a wallet with an active claim badge. The count must not displace the bell.
+
+### Mobile market and portfolio controls
+
+Check the calendar in each theme, including the month boundary, disabled past dates, and the selected UTC day. Cancel APR grouping without changing the interval, then select a new interval. On mobile, confirm both lookup headings retain rounded top corners when opened and the keeper status rows fit with inset spacing. Check all six loan history fields at phone widths without horizontal scrolling.
+
+The browser suite checks populated market history at 320 and 390 pixels in opposite themes. It verifies that each row shows six fields, older loans retain unknown opening terms, and neither the cells nor their container overflow.
+
+### Borrowing repayments
+
+On the fork, gather two direct loans under one borrowing. Check that cancel submits nothing, only one reminder appears and both loan statuses change after one approval and one strict repayment. Keep different borrowings separate. Incomplete membership must preserve individual loan controls. Wait for the last active card to disappear and verify that the repayment confirmation stays open until dismissed. Verify that missing payoff data is never shown as zero.
+
+### Direct routing
+
+Check all single and two-order matches even beyond 512 offers. For triples compare the 512 lowest estimated costs per unit. Exercise term-dependent fees, duplicate amounts, tight collateral and ties. Confirm the total is exact or show a refusal, never a silent partial amount.
+
+### Protocol integration gates
+
+Keep new permissions off until a reviewed deployment and fork coverage exist. In addition to the routing and group checks above, require these scenarios before enabling each integration.
+
+| Journey | Expected success | Boundary or refusal |
+| --- | --- | --- |
+| Due by | Fund on two UTC days and recompute each whole-day term | Refuse a fill with less than one eligible day or after funding closes |
+| Flexible lender | Fill a shorter term at the signed minimum rate | Refuse a lower rate, an excessive term or missing consent |
+| Claim to vault | Opt in independently for each side, settle to the current eligible holder's vault after full repayment | Reject partial payoff, ownership change, revocation, duplicate or arbitrary destination |
+| Reserve refill | Apply the smallest permitted transfer from free funds and verify reserve increase | Enforce cooldown, rolling budget, owner floor, expiry, recovery lock and competing vault commitments |
+
+### Grouped alert details
+
+In Alerts, verify that one borrowing reminder lists both loan numbers and their combined principal. Review opens only the earliest part. Follow the Portfolio link to manage the entire borrowing. Check 11 units at 4.90% plus 13 at 5.10% shows 5.01% weighted APR as in the route preview. An ungrouped loan must keep its own reminder.
+
+### Assisted funding regression
+
+- Compare complete costs before breaking ties by Auto-lend. Reject missing collateral, a guarded, immature, below-minimum or exhausted posted offer, a stale mixed order with a valid alternative, a repeated source, skipped fills and an APR above the cap. Check that a shorter pro-rata order competes with a slot on the fork. Pair one signed direct acceptance with one instant slot. Verify both loans from the same receipt, plus the order refresh. On the mixed receipt, group both loans in a separate transaction, check shared portfolio membership and My activity history and reject a second grouping. Two independent instant calls exceeded the Base Sepolia transaction ceiling on the historical fork. Revert the isolated branch before continuing the single-slot journey.
+- On Portfolio check one estimate per verified borrowing. A zero wallet cannot prefill funds. A smaller wallet can only prepare a partial deposit with the residual shown. Verify the exact target deposit on the fork, then test the price drop independently of the manual funding step.
+- Keep the individual repayment controls, the earliest reminder listing every part and the separate grouped repayment regression. An atomic purchase alone does not prove that loans share a borrowing.
+
+- Reconcile recent openings against the public feed. Check both mixed parts before indexing and one row per ID afterwards. Refresh hints must fail closed on old, unverified or rate-limited receipts.
+- Compare a cheaper split against a slightly more expensive single loan under each routing preference. Never exceed the APR cap. Verify the signed execution estimate separates rollup data charges and refuses routes over the gas limit.
+- Check the optional grouping guide on the mixed receipt. Closing without grouping must leave both loans individually manageable. Check grouped collateral, shortfall and independent payment controls.
+- Check automatic protection with missing keeper telemetry and a simulated price drop on Anvil. Verify collateral and reserve deltas. A network scan alone never proves a top-up.
+- When an instant slot is refused for missing hourly prices, direct users to compatible alternatives. Other refusals must not advertise a checkpoint issue.
+
+## Live market updates
+
+Run `npm run test:markets` and `npm run test:access`. Verify a Base Sepolia change requests a fresh snapshot and an unrelated or malformed frame does nothing. In a browser check refresh after hiding and reopening the tab and continued polling without push.
+
+## Operator verification
+
+On the primary run `node scripts/keeper-report.mjs primary` from apps/alpha06. On the stopped standby use `node scripts/keeper-report.mjs standby`. The standalone file can also run from the deployment directory. Compare source and built-from hashes between machines, update service result and time, timer status and expected service state. A reused build may predate its source. The role is the operator's expectation. Verify lease ownership separately before a coordinated failover. Never start a second sender to test readiness.
+
+The report covers the last 2,000 service messages within 24 hours. Missing journal access or missing observations mean unknown. An execution report can include a no-op. Verify the transaction receipt and actual movement separately. Activity → Alerts → Test browser alert requires a notification click to confirm local delivery. External keeper delivery needs an opted-in test recipient and independent acknowledgement. A successful provider request alone cannot prove delivery.
+
+For provisional activity verify that duplicate logs appear once, rolled-back logs disappear on the next snapshot and stale windows do not create offers. Confirm that shared changes never supply approval or settlement data. The claim journey checks manual recovery while automatic claims are unavailable. Test disabled, unknown and missing permission separately.
+
+## Two wallets with no page reload
+
+Open Orders sorted by newest in a borrower tab and Markets and Portfolio in independent lender tabs. Record the transaction receipt time, WebSocket invalidation and first visible order, opening, reduced principal and repayment. Compare the provisional update to the eventual indexed row. An unchanged refresh must preserve a verified order. A new fill must hide it until verified. Check recipient-only portfolio refresh, duplicate logs, a lagging wallet, and polling when push fails. Use isolated test wallets and verify settlement and allowances afterwards.
+
+While the index still shows an active loan after repayment, replace the pending window. The affected history row shows Updating… during verification and Unverified on a failed or missing wallet result. Other rows retain their status.
+
+## Private offers and contacts
+
+Run `npm run test:markets` for contacts and signed list boundaries, then `npm run test:release` for the private loan. On the isolated fork verify the vault shortfall deposit, mobile contact entry, invalid address, zero-transaction signature, wrong wallet, cancellation, acceptance, replay refusal and both positions. Check the public offer book receives no signed link payload.
+
+On Base Sepolia, use dedicated test wallets. From Lend choose a private offer. Compare loan size, collateral, fee limits, recipient and acceptance expiry with the signature. Copy the link to the intended wallet and verify a different wallet cannot proceed. Check the settled balance and approvals after repayment. Check cancellation on a separate disposable offer only. Export a signed file, preview it in the other wallet and confirm its origin. Reject tampering, a duplicate version, duplicate addresses and more than 256 entries. Never include live signatures or links in test output.
+
+Contract-wallet coverage uses a controlled ERC-1271 response. Require the correct magic value on Base Sepolia, reject a negative answer and surface wrong-network or unavailable verification separately. Never send wallet list contents to a verification service.
+
+With two tabs on the same wallet, edit a contact while an offer signature is pending. Both the edit and the signed link must survive. A conflicting rename must prompt a recheck.
+
+Refuse a protected Ready limit below principal for either side before approvals. Interrupt the wallet immediately after signing, retain the payload, then verify and cancel it after reconnection.
+
+## Deployment and publication readiness
+
+- Run the market suite for directory identity, domain isolation, renames, older versions, canonical address hashing, deployment changes and irreversible withdrawal rules. V1 backups retain the original signature until the owner signs an update.
+- The private offer browser scenario signs and renames a list, cancels a private offer before signing its replacement and verifies both records. On the isolated fork, cancellation must leave no new position. Compare Ready funds and remaining amounts at the same block. If Ready cannot be read, never display zero as a substitute.
+- With two test wallets verify signed file export, import, owner identity and reuse of an existing link. On a deployment change only earlier offer links should be removed. Unknown records and newer links in an older tab must survive. A wallet outage must never cause deletion.
+- Scheduled listing and wider access remain unavailable. Before enabling, exercise the approved publication and withdrawal messages, a replay, a cancellation race and release-time checks. Never record status hashes, signatures, links or contact files in logs.
+
+## Discovery, networks and NFT positions
+
+- Run test:markets and test:access for deployment selection, watch and order identity, filter boundaries, wrong-network holder data, counters, cache separation and language fallback.
+- The welcome browser journey visits Home, changes direction and checks the rental and NFT collateral entry points. Confirm a negative token ID blocks review. Check translations and header sizing on a phone in both themes.
+- On the isolated archive fork scripts/items.ts uses disposable signers for risk delays, ownership refusal, changed terms, posting, funding, returning a rental, paying an NFT-backed loan and claiming both sides. Confirm terminal state, withdrawal from the vault, wallet ownership and fork restoration. For a protected wallet, review the queued token number, wait for release, then verify ownership. Check that an expired listing remains cancellable and that any unusual APR needs separate confirmation.
+- Live smoke checks use both test roles on Base Sepolia. Separately check the other testnet feeds, a rejected network switch, missing network data and isolated storage. A fork run cannot establish live keeper or notification delivery. Never use live prices to force test cases.
+- Transfer an open NFT position and verify the new holder can still cancel after expiry. Compare recorded closing payments, held proceeds and surplus with the claim view. A failed read must block confirmation. Include a 78-digit token ID and reject overflow.
+- Check the language cookie across subdomains, the delayed transition between holder roles, and the original rental buffer after a configuration change.
+- Compare the estimated rental refund with the subsequent borrower claim on the fork, including the minimum charge for an immediate return.
+
+## Market access
+
+- Run test:access for tier transitions, stale terms, Strict mode expiry and variable cooldowns.
+- The isolated fork raises and lowers a tier, refuses stale and duplicate changes, checks Strict mode through its delayed disable, and revokes NFT consent. The mobile browser opens Portfolio → Account protection → Market access, backs out without a transaction, then enables Strict mode and checks the receipt state before rollback.
+- With a connected wallet verify network, account, enforcement and saved permissions. Failed reads must not present default choices. Refresh after a waiting period. Keep live permissions unchanged during smoke checks.
+
+## Order discovery and both sides of NFT orders
+
+- Offline tests check bounded network reads, the compact directory response, supported collection identity and refusal of unsupported listings.
+- Browser checks open settings, change appearance, use the network filter and start a rate order. Exercise all four NFT entry points and check the approval gate.
+- Fork scenarios post and take NFT collateral and rental orders with each side as maker. Verify repayment or return, claims and final ownership after withdrawal.
+- On desktop and narrow mobile, check both wallet roles in both themes. Search networks, exclude the connected chain and verify order entry stays on a selected network even when that feed is unavailable. Compare an empty pair with a missing snapshot. Confirm collection and token id before signing. Use read-only live checks separately from disposable fork transactions.
+
+## Independent token checks
+
+Run npm run test:access for fee and impersonation flags, wrong network, wallet read failure, changed bytecode, provider outage, cached refusals and exact contract listing matches. The browser rehearsal injects a selling restriction during market discovery. The remaining fork journeys exercise configured tokens without external coverage. In both themes on phone and desktop, expand Token risks, verify both contract links, status and fallback, then check the access tier remains separate. A simulated report tests the UI and does not establish live provider coverage.
+
+A null counterfeit match must allow a completed report to clear a previous refusal. Missing critical sell checks remain unknown. During Auto-lend review, change an advisory inside the browsing cache window. Assert no transaction is sent and require a new review with the updated warning before proceeding.
+
+### Shared wallet lists
+
+Run `npm run test:markets` for the file marker, raw deflate links, 1, 3 and 256 entries, signed names, invalid input, stale and concurrent versions, local nicknames and independent reissue.
+
+The private offer journey in `npm run test:release` imports a file, opens a newer link and checks the review on desktop and mobile in light and dark themes. It saves the revision, rejects replay, checks that a local nickname survives and signs two versions on the fork. These tests use disposable accounts and locally generated examples.
+
+The market tests use an independent copy of the official version 1 wallet-list fixtures (#4833) at `tests/fixtures/sharedList.v1.json`. They verify each signed file and link against its digest and wallet hash, exercise each refusal through both readers and check the three revision decisions. Keep this version fixed. Add future versions separately using protocol-team test vectors.
+
+### Testnet readiness
+
+Run `npm run test:readiness` with BASE_SEPOLIA_RPC_URL, ARB_SEPOLIA_RPC_URL and BNB_TESTNET_RPC_URL in the process environment. Missing endpoints use the chain's public RPC. Optional LENDER_ADDRESS and BORROWER_ADDRESS enable balance, terms and effective risk checks. This read-only check verifies the RPC chain, pause state, token identities, decimals, liquidity status and matching switches. A matching code hash does not establish token safety. Never put RPC credentials or test signing keys in Vite variables.
+
+### Additional test markets
+
+`scripts/testMarkets.mjs` describes the reproducible mock order matrix for networks 97 and 421614. The market tests check counts, distinct item IDs, sides and non-crossing rates. This is input data only. Running the tests never submits an order or uses a signing key. Live orders can expire, be taken, or change independently of this matrix.
+
+The atomic browser journey opens the comparison on the pair page and checks both network-specific destinations. Comparison reads the public directory on demand. Opening a destination starts a separate draft.
+
+### Recent multi-network browser checks
+
+Build once with `npm run build`. Set the public test addresses in `LENDER_ADDRESS` and `BORROWER_ADDRESS`, and supply the selected network's archive endpoint as for readiness. No wallet keys are needed.
+
+```sh
+npm run test:recent -- --chain=421614 --visuals
+npm run test:recent -- --chain=97 --visuals
+```
+
+Omit `--visuals` for a quick deployment and decimals check. The default remains Base Sepolia. The pinned transaction suite is Base Sepolia only. An unsupported network, wrong endpoint or mismatched block must fail. Each network caches read-only state separately. Recent tests reuse the selected finalized block for six hours and recheck its identity. Finality can lag the latest transaction. To deliberately refresh after finalization, use a fresh temporary directory for `ALPHA06_FORK_CACHE_DIR`. These settings never affect live wallet reads.
+
+The browser wallet forwards only reads to local Anvil. If the selected block predates terms acceptance the test chooses Browse for now. It exercises both accounts at 375 and 1280 pixels in light and dark, including network comparison, market tabs, token orders, NFT collateral and rental forms, personal activity, alerts, Portfolio, Auto-lend, the Base-only private entry and Settings. It checks for page errors and horizontal overflow. The default directory uses deterministic orders for both networks, including an own-order exclusion. Set `ALPHA06_MARKET_FILE` to a saved public market response for the selected chain to inspect real order rows. This file and the fork are independent snapshots. Third-party requests and WebSockets are blocked. These checks do not verify a keeper send or an indexer refresh.
+
+Optionally set `ALPHA06_SCREENSHOTS` to a private output directory outside the repository. Screenshots can contain balances and wallet addresses. Review navigation overlap and wrapping before release. Check live reinvestment coverage separately with `/keeper/steps`. A recent roll scan applies only to that network and deployment. Off and unverified must remain distinct, and a scan never guarantees a particular loan will reinvest.
+
+On small screens the selected market network badge must remain visible above Compare. Both network destinations must retain their own name and arrow even with long APR text.
+
+Check an immediate direct take in the block where terms were set. A refusal for fresh terms must identify the affected order even later in a route. Show the unlock time if the chain supplies it. A new preview is still required. The additional network samples use the observed 100 mUSDC Auto-lend minimum. Check the live minimum before submitting.
+
+At the Auto-lend date limit, try a fifth distinct end date across pairs sharing one lending token. Review stays unavailable until choosing a compatible existing UTC date or explicitly selecting No end date. At the total slot limit neither option adds a rule. Missing limit reads leave contract simulation authoritative.
+
+The pinned rehearsal now creates 16 rules through Auto-lend on a disposable snapshot. It checks the fifth closing date refusal across pairs, reuses one date successfully, checks the asset slot refusal with a third pair, rereads state after each refusal and restores the snapshot.
+
+### Auto-lend price records
+
+The rules journey rechecks the lending balance before editing a rule. Offline cases cover missing records on one or both assets, midnight UTC, unusable data and failed reads. On a live network, compare a waiting rule with the previous two complete UTC hours, then recheck after the hour changes. Only a passing protocol check clears the wait. Verify an actual keeper fill separately.
+
+### Guide, language and reviews
+
+Run `npm run test:portfolio` for link coverage, terminology, owner-specific returns and refusal freshness. Browser branches verify a draft survives guide use without a transaction, disabled consent and transfer destinations. The multi-network visual suite opens brief help, expands the guide, checks Escape and focus restoration, searches with and without results and visits Insights in both themes at phone and desktop widths. Check actual headings for clipping and ensure fees and warnings remain outside help.
+
+For the live lifecycle use a dedicated testnet rule, record initial available funds and confirm an independent match. Verify partial repayment, held return, full repayment and roll from receipts. Without adding lender funds, request more than the available balance before the roll. Verify a second match. Compare My activity with the receipts and check the missing-token fallback when the opening event is outside the loaded pages. A fork cannot verify the live service.
+
+Combined borrowing reviews identify every lender, amount, fixed APR and term. The atomic and mixed browser cases check those fields separately on both confirmed loans. Compare opening event signatures with the exported ABI. A missing companion event must leave the affected terms unavailable. Check the individual positions again after reload.
+
+### Network navigation and funding window
+
+Verify network labels at desktop and phone widths in both themes. Check Only, multi-selection, zero selections, persistence across Markets and Orders and network-specific destinations in Portfolio and Activity. Changing discovery scope must never request a wallet switch or reuse another deployment's order number.
+
+The request journey injects an unavailable funding-window read. Each Recheck must advance the review, display a result or refusal, and fetch the actual fork value before confirmation. A bounded read retry must never repeat a signature or transaction.
+
+### Two-sided order book
+
+Run the order book tests with `npm run test:markets`. Direct totals start at the lowest lend APR and highest borrow APR. The first twelve levels from the centre stay visible when more levels are added. Check missing, equal and overlapping direct rates. Grouping, linked estimates and the user's orders must not change the exact direct gap.
+
+The recent visual suite tests both side filters, gap help, excluded wallet orders, row expansion, APR selection and grouped ranges. With live data, verify each side separately. Selecting a single APR populates a new order. A range expands for exact selection. Neither action should request a wallet signature.
+
+### Portfolio navigation and recent loans
+
+Run `npm run test:release` for the wallet mismatch, order renewal, refinance lookup, reserve lookup, claims and vault journeys. With a wallet on a different chain, browsing must leave its network unchanged. The header opens network options and disconnect remains available. Signing still requires verification on the selected chain.
+
+Run the recent fork visuals on 97 and 421614 in both themes. Check Positions, Orders, Vault, Auto-lend, History and Networks at 375 and 1280 pixels. Verify direct links, back navigation and preservation of the section when opening another network. Check Markets with one and several networks selected. Recent loans are ordered by opening time, each row links to its own network, and identical loan numbers on different networks stay distinct. Missing opening values show as unknown.
+
+### Wallet network permissions
+
+Run `npm run test:access` and `npm run build && npm run test:wallet-modes`. For both single-network and multichain providers, browsing and connecting must leave the active chain unchanged. From another network, a market must show an explicit switch action. Declining leaves the current chain unchanged. Retry must verify the selected network and account. Do not request another signing session or submit through an inactive network. The release suite also exercises atomic borrowing on the selected network using Anvil. Verify physical wallet prompts and mobile handoff separately.
+
+### Account pages
+
+Check Positions, Orders, Vault, Auto-lend, History, Networks and all three Activity tabs at 375 and 1280 pixels, in both themes with each role. Filter positions and orders down to zero, clear, and verify that actions still refer to the right loan or order. Unknown balances remain visible when zero balances are hidden. Check the selected asset before reviewing Auto-lend changes.
+
+In Market activity check descending opening times and network-specific links. In My activity check independent pagination, receipt destinations, reserve-only searches, network mismatch rejection and refresh failures. The selected wallet network must stay unchanged throughout filtering. Check current actions separately from indexed deadlines. The visual suite exercises the network picker independently of the Markets preference. Run the release suite for fork-backed transactions and wallet switching.
+
+### Vault activity and contextual help
+
+For each test network, check Portfolio → Vault and My activity at 375 and 1280 pixels. A confirmed addition updates the available balance and shows one “Vault funded” receipt in this tab. Filter out the network and restore it. Once indexed, the same hash must appear once, including after reload. Only Base Sepolia accepts an explicit index refresh hint. Record the receipt and index timestamps separately. Use the local fork for repeat runs.
+
+In Settings check all three appearance choices and change language in both directions. Open the Explore markets info icon. The brief keeps the page readable, “How it works” opens the matching guide article, and Escape returns focus.
+
+### Context help, vault totals and account notices
+
+At desktop and mobile widths in both themes, open info buttons on a page, in a card and inside a withdrawal draft. Check the definition, How it works, topic link, Escape, restored focus and unchanged inputs. Help must never sign. Vault total equals the requested-withdrawal amount available plus unavailable funds, excluding wallet holdings. Keep the estimated claims separate even if the amounts match. Verify missing amounts stay unavailable.
+
+Test the signed-in network with a recovery-address change, a stale or wrong-network response and an empty sample. The history and 24-hour dot are independent from the open action count. Open Coverage and privacy in Settings and the bell. Check the local guide and the unavailable state. No other application, signature or message is required. Read-only fixtures exercise presentation. Check live indexing separately.
+
+### Notification preferences and position reviews
+
+- Run `npm run test:channels` for an isolated enabled build at desktop and phone widths. A disposable signer and intercepted service routes cover access refusal, browser permission, link, check, test, phrase with its marker and removal. No live subscriptions or messages are created. Use the standard visual suite for the disabled build on both themes.
+- Leave VITE_ALERT_PREFERENCES unset until #4891 is deployed. Verify browser preflight and service responses from the Alpha06 testnet origin for each preference path. Only then build with VITE_ALERT_PREFERENCES=true and VITE_AGENT_ORIGIN=https://agent.vaipakam.com. Verify a private test chat separately. Browser settings are device-local. Turning off the build flag does not revoke service subscriptions.
+- Run `npm run test:markets` for target rounding and missing bounds and `npm run test:portfolio` for effective grace boundaries and notification scope. In Set rate check both sides, change either amount and verify the previous block quote disappears. Check Manage on each side against the effective clock and held payments. See [Position management](docs/PositionManagement.md).
+
+### Manage a position
+
+Run `npm run test:portfolio` for holder input, listing windows and exact deadline boundaries. On a pinned Base Sepolia fork the browser suite opens two direct loans, checks lender access, requires explicit listing consent, verifies the resulting listing on chain, and checks a separate sale transfers the position to the buyer while the loan stays active. Separate snapshots visit grace and the first second after grace, submit default settlement and check the loan state. Advance only the local fork. Set ALPHA06_SCREENSHOTS to an existing private directory to capture both roles at 375 and 1280 pixels. Keep early sale, advance and fallback outcomes separate from an eligibility read.
+
+Within isolated Anvil snapshots the suite also exercises listing cancellation after a block change, extension consent from both sides, post-grace collateral, and the fallback wait, retry, claim and in-kind outcomes. It checks restored balances and ownership, rejected actions and final loan states. The fallback fixture replaces only the local mock adapter with a reverting stub. The advance fixture uses the fork administrator to turn on advances and set a smaller slot minimum for a 100 mUSDC position, checks the advance, partial repayment and capped payoff against the seller’s vault, then restores the snapshot. These fixtures do not establish live availability.
+
+### Buyers, standing sales and NFT positions
+
+Run `npm run test:portfolio` for source count, duplicate sources, timing limits and expiry boundaries. Run `npm run test:release` for these isolated Base Sepolia fork journeys.
+
+- Fund two buy offers from distinct wallets. Discover and select both, verify the first buyer holds the whole loan and the other order remains. Cancel the first before submission in a separate snapshot and check the second buyer receives the position without weakening the minimum.
+- Verify permission starts off, requires consent and rejects a borrower. Check immediate permission, scheduled replacement, expiry and clearing. On a funded buying slot, verify refusal before consent, execution for exactly 98.5% after consent, transfer of the position, and that the new holder has no active instruction. No service is assumed to execute a permission.
+- Check both roles in NFT collateral and rental dialogs at desktop and mobile widths in both themes. Verify early return, approval, payoff, both claims and withdrawal. Advance only the isolated clock to check daily rent, repeated deduction refusal, post-grace repayment refusal and both types of default. Screenshots use ALPHA06_SCREENSHOTS.

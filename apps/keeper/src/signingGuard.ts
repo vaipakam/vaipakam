@@ -241,6 +241,12 @@ export function armSigningGuard(vars: GasCeilingVars, events: SigningGuardEvents
 }
 
 /** Back to the unarmed state (tests). */
+/** The gas ceiling the guard holds `chainId`'s sends to now (chain-only mode's
+ *  spend cap is counted in its max fee per send, #4850). */
+export function armedGasCeiling(chainId: number): ResolvedGasCeiling {
+  return resolveGasCeiling(armedVars, chainId);
+}
+
 export function resetSigningGuard(): void {
   armedVars = {};
   armedEvents = null;
@@ -285,7 +291,7 @@ export function guardBeforeSigning<R extends object>(chainId: number, request: R
  * context, never in process state: on the machine a new tick can start while
  * an older tick's passes still run, and each must answer for its own claim.
  */
-type LeaseVerdict = { held: true } | { held: false; reason: string };
+export type LeaseVerdict = { held: true } | { held: false; reason: string };
 
 /** The two questions a pass's lease answers: renew before a signature, and
  *  a read-only check that enough lease remains before a broadcast. */
@@ -295,6 +301,10 @@ export interface LeaseFence {
   /** Why nothing may be signed on `chainId` under this lease yet (a nonce
    *  takeover still pending there, `nonceTakeover.ts`), or null. */
   refusal?(chainId: number): string | null;
+  /** Charge a request that passed the ceilings against a local spend cap
+   *  (chain-only mode, #4850), returning why it is refused, or null when it
+   *  was charged. Called once per signature, after the ceilings. */
+  charge?(chainId: number, request: PreparedFees): string | null;
 }
 
 const leaseFenceStore = new AsyncLocalStorage<LeaseFence>();
@@ -372,6 +382,11 @@ export async function requireLeaseForBroadcast(chainId: number): Promise<void> {
 export async function signGuarded(chainId: number, account: unknown, request: object): Promise<Hex> {
   await requireLeaseFence(chainId);
   const guarded = guardBeforeSigning(chainId, request);
+  const charged = leaseFenceStore.getStore()?.charge?.(chainId, guarded as PreparedFees) ?? null;
+  if (charged !== null) {
+    console.warn(`[signing-guard] chain=${chainId} ${charged}. Nothing was signed.`);
+    throw new SigningRefused(chainId, `${charged}. Nothing was signed.`);
+  }
   const signer = account as { type?: unknown; signTransaction?: unknown } | null | undefined;
   if (typeof signer !== 'object' || signer === null || signer.type !== 'local' || typeof signer.signTransaction !== 'function') {
     throw new SigningRefused(chainId, 'the signer is not a local key');

@@ -25,9 +25,11 @@ const ClaimsPage = page(() => import('../pages/claims/ClaimsPage'), 'ClaimsPage'
 const DeskPage = page(() => import('../pages/desk/DeskPage'), 'DeskPage');
 const KitPage = page(() => import('../pages/kit/KitPage'), 'KitPage');
 const LendPage = page(() => import('../pages/lend/LendPage'), 'LendPage');
+const LendNowPage = page(() => import('../pages/lend/LendNowPage'), 'LendNowPage');
 const OfferPage = page(() => import('../pages/offers/OfferPage'), 'OfferPage');
 const OffersPage = page(() => import('../pages/offers/OffersPage'), 'OffersPage');
 const PrivatePage = page(() => import('../pages/private/PrivatePage'), 'PrivatePage');
+const ListPage = page(() => import('../pages/list/ListPage'), 'ListPage');
 const PositionPage = page(() => import('../pages/position/PositionPage'), 'PositionPage');
 const PositionsPage = page(() => import('../pages/positions/PositionsPage'), 'PositionsPage');
 const ProtectionPage = page(() => import('../pages/protection/ProtectionPage'), 'ProtectionPage');
@@ -49,8 +51,11 @@ const RatesPage = page(() => import('../pages/rates/RatesPage'), 'RatesPage');
  *  page map's `built` flags to one another. */
 export const BUILT_PAGES: Readonly<Record<string, ComponentType>> = {
   '/': HomePage,
+  '/markets': page(() => import('../pages/markets/MarketsPage'), 'MarketsPage'),
+  '/orders': page(() => import('../pages/markets/OrdersPage'), 'OrdersPage'),
   '/borrow': BorrowPage,
   '/lend': LendPage,
+  '/lend/now': LendNowPage,
   '/positions': PositionsPage,
   '/governance': GovernancePage,
   '/positions/:id': PositionPage,
@@ -73,5 +78,6 @@ export const BUILT_PAGES: Readonly<Record<string, ComponentType>> = {
   '/rates': RatesPage,
   '/kit': KitPage,
   '/private': PrivatePage,
+  '/list': ListPage,
   '/checkup': CheckupPage,
 };

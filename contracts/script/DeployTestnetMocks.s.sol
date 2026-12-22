@@ -19,6 +19,7 @@ import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {TestnetFeedRegistration} from "./lib/TestnetFeedRegistration.sol";
 import {MockUniswapV3Factory} from "./mocks/MockUniswapV3.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {TestnetMockNames} from "./lib/TestnetMockNames.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {MockPoolPricing} from "./lib/MockPoolPricing.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
@@ -353,14 +354,14 @@ contract DeployTestnetMocks is Script {
         // WETH inline so the rest of the wiring matches the testnet
         // flow (mirrors DeployTestnetLiquidityMocks).
         if (cid == 31337 && weth == address(0)) {
-            weth = address(new ERC20Mock("Wrapped ETH", "WETH", 18));
+            weth = address(new ERC20Mock(TestnetMockNames.named("Wrapped ETH", cid), "WETH", 18));
             console.log("Deployed mock WETH for anvil:", weth);
         }
 
         // Faucet trio: reuse via env if already deployed, else fresh.
         address liquidToken = vm.envOr("FAUCET_LIQUID_TOKEN", address(0));
         if (liquidToken == address(0)) {
-            liquidToken = address(new ERC20Mock("Vaipakam Test Liquid", "tLIQ", 18));
+            liquidToken = address(new ERC20Mock(TestnetMockNames.named("Vaipakam Test Liquid", cid), "tLIQ", 18));
             console.log("Deployed tLIQ:  ", liquidToken);
         } else {
             console.log("Reusing tLIQ:   ", liquidToken);
@@ -377,7 +378,7 @@ contract DeployTestnetMocks is Script {
         // satisfied by the symbol + the $1 feed price, not by the decimals.
         address liquidToken2 = vm.envOr("FAUCET_LIQUID_TOKEN_2", address(0));
         if (liquidToken2 == address(0)) {
-            liquidToken2 = address(new ERC20Mock("Mock USD Coin", "mUSDC", 18));
+            liquidToken2 = address(new ERC20Mock(TestnetMockNames.named("Mock USD Coin", cid), "mUSDC", 18));
             console.log("Deployed mUSDC: ", liquidToken2);
         } else {
             console.log("Reusing mUSDC:  ", liquidToken2);
@@ -385,7 +386,7 @@ contract DeployTestnetMocks is Script {
 
         address illiquidToken = vm.envOr("FAUCET_ILLIQUID_TOKEN", address(0));
         if (illiquidToken == address(0)) {
-            illiquidToken = address(new ERC20Mock("Vaipakam Test Illiquid", "tILQ", 18));
+            illiquidToken = address(new ERC20Mock(TestnetMockNames.named("Vaipakam Test Illiquid", cid), "tILQ", 18));
             console.log("Deployed tILQ:  ", illiquidToken);
         } else {
             console.log("Reusing tILQ:   ", illiquidToken);
@@ -397,7 +398,7 @@ contract DeployTestnetMocks is Script {
         // what classifies it illiquid.
         address illiquidToken2 = vm.envOr("FAUCET_ILLIQUID_TOKEN_2", address(0));
         if (illiquidToken2 == address(0)) {
-            illiquidToken2 = address(new ERC20Mock("Vaipakam Test Illiquid 2", "tILQ2", 18));
+            illiquidToken2 = address(new ERC20Mock(TestnetMockNames.named("Vaipakam Test Illiquid 2", cid), "tILQ2", 18));
             console.log("Deployed tILQ2: ", illiquidToken2);
         } else {
             console.log("Reusing tILQ2:  ", illiquidToken2);
@@ -411,7 +412,7 @@ contract DeployTestnetMocks is Script {
         // the mWETH/WETH pool stays 1:1.
         address mWeth = vm.envOr("FAUCET_MWETH", address(0));
         if (mWeth == address(0)) {
-            mWeth = address(new ERC20Mock("Mock Wrapped ETH", "mWETH", 18));
+            mWeth = address(new ERC20Mock(TestnetMockNames.named("Mock Wrapped ETH", cid), "mWETH", 18));
             console.log("Deployed mWETH: ", mWeth);
         } else {
             console.log("Reusing mWETH:  ", mWeth);
@@ -419,7 +420,7 @@ contract DeployTestnetMocks is Script {
 
         address rentalNft = vm.envOr("FAUCET_RENTAL_NFT", address(0));
         if (rentalNft == address(0)) {
-            rentalNft = address(new ERC4907Mock("Vaipakam Test Rental NFT", "vRENT"));
+            rentalNft = address(new ERC4907Mock(TestnetMockNames.named("Vaipakam Test Rental NFT", cid), "vRENT"));
             console.log("Deployed vRENT: ", rentalNft);
         } else {
             console.log("Reusing vRENT:  ", rentalNft);
@@ -429,7 +430,7 @@ contract DeployTestnetMocks is Script {
         // (and multiple listings per wallet) don't share one contract.
         address rentalNft2 = vm.envOr("FAUCET_RENTAL_NFT_2", address(0));
         if (rentalNft2 == address(0)) {
-            rentalNft2 = address(new ERC4907Mock("Vaipakam Test Art NFT", "vART"));
+            rentalNft2 = address(new ERC4907Mock(TestnetMockNames.named("Vaipakam Test Art NFT", cid), "vART"));
             console.log("Deployed vART:  ", rentalNft2);
         } else {
             console.log("Reusing vART:   ", rentalNft2);
@@ -439,7 +440,7 @@ contract DeployTestnetMocks is Script {
         // quantity of one token (the app's ERC-1155 collateral flow).
         address multiToken = vm.envOr("FAUCET_MULTI_TOKEN", address(0));
         if (multiToken == address(0)) {
-            multiToken = address(new TestnetMultiToken("Vaipakam Test Multi Token", "vMULTI"));
+            multiToken = address(new TestnetMultiToken(TestnetMockNames.named("Vaipakam Test Multi Token", cid), "vMULTI"));
             console.log("Deployed vMULTI:", multiToken);
         } else {
             console.log("Reusing vMULTI: ", multiToken);

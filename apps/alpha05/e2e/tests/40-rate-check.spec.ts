@@ -16,6 +16,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { setIndexPosture, setUnplacedLoans } from '../lib/stub';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 async function openForm(page: Page, side: 'lend' | 'borrow', collateral: Hex): Promise<void> {
   await page.goto(`/${side}`);
@@ -25,12 +26,14 @@ async function openForm(page: Page, side: 'lend' | 'borrow', collateral: Hex): P
   // #3761: the Lend form opens on Auto-lend; this flow posts a one-time offer.
   if (side === 'lend') await page.getByTestId('lend-choice-once').check();
   await page.getByTestId(side === 'lend' ? 'lend-offer-open' : 'request-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 }
 
 async function term(page: Page, days: number): Promise<void> {
-  await page.getByTestId('request-duration').getByRole('radio', { name: 'Other' }).check();
-  await page.getByTestId('request-term-days').fill(String(days));
+  await (await formField(page, 'request-duration')).getByRole('radio', { name: 'Other' }).check();
+  await (await formField(page, 'request-term-days')).fill(String(days));
 }
 
 async function fitsWidth(page: Page): Promise<void> {
@@ -46,60 +49,69 @@ test('the rate warning compares an offer with recent loans on its pair and term,
   const { page } = await launchWallet('lender');
   await openForm(page, 'lend', tliq);
   await term(page, 45);
-  const check = page.getByTestId('rate-check');
+  // #4520: the term sits on its own step, so the rate step is reopened
+  // (through formField) after every term change.
+  let check = await formField(page, 'rate-check');
 
   // Before a rate is typed, the recent middle rate is shown as a note.
   await expect(check).toContainText('a middle rate of 8% a year, 2 loans, 30 days', { timeout: 30_000 });
 
   // Within five points: a note, no warning.
-  await page.getByTestId('request-rate').fill('8.5');
+  await (await formField(page, 'request-rate')).fill('8.5');
   await expect(check).toContainText('a middle rate of 8% a year');
   await expect(check).not.toHaveAttribute('data-verdict', 'far');
 
   // Far above, from a lender: the offer may sit untaken.
-  await page.getByTestId('request-rate').fill('14');
+  await (await formField(page, 'request-rate')).fill('14');
   await expect(check).toHaveAttribute('data-verdict', 'far');
   await expect(check).toContainText('At 14% your rate is more than five points above the middle rate');
   await expect(check).toContainText('borrowers may pass it by');
 
   // Far below, from a lender: the offer is the one taken first.
-  await page.getByTestId('request-rate').fill('2');
+  await (await formField(page, 'request-rate')).fill('2');
   await expect(check).toContainText('A lender’s offer this far under the market is the one taken first');
   await fitsWidth(page);
 
   // It warns; the review still opens.
-  await expect(page.getByTestId('request-review')).toBeEnabled();
+  await expect(await formField(page, 'request-review')).toBeEnabled();
 
   // An offer that never lapses is told it keeps its rate as the market moves.
-  await page.getByTestId('request-expiry').selectOption('never');
-  await expect(page.getByTestId('request-expiry-never')).toContainText('keeps its rate as the market moves');
-  await page.getByTestId('request-expiry').selectOption('7d');
-  await expect(page.getByTestId('request-expiry-never')).toHaveCount(0);
+  await (await formField(page, 'request-expiry')).selectOption('never');
+  await expect(await formField(page, 'request-expiry-never')).toContainText('keeps its rate as the market moves');
+  await (await formField(page, 'request-expiry')).selectOption('7d');
+  await expect(await formField(page, 'request-expiry-never')).toHaveCount(0);
 
   // Another term with no loans: nothing to compare, said so.
   await term(page, 46);
+  check = await formField(page, 'rate-check');
   await expect(check).toContainText('No confirmed loans on this pair and term in the last 30 days', { timeout: 30_000 });
 
   // Loans on the pair whose terms the index has not confirmed are stated,
   // so "no confirmed loans" never hides loans whose term is unknown.
   await setUnplacedLoans(3, false);
   await term(page, 48);
+  check = await formField(page, 'rate-check');
   await expect(check).toContainText('3 loans on this pair have terms the index has not confirmed; they are not compared.', { timeout: 30_000 });
   await setUnplacedLoans(0, false);
 
   // The index down: not compared, and the reason given.
   await setIndexPosture('down');
   await term(page, 47);
+  check = await formField(page, 'rate-check');
   await expect(check).toContainText('Recent rates could not be read', { timeout: 30_000 });
-  await expect(check).toContainText('so this rate is not compared');
+  const detail = check.getByRole('button', { name: 'Why?' });
+  await detail.click();
+  await expect(page.getByRole('dialog', { name: 'Recent rates could not be read.' })).toContainText('The rate comparison is unavailable');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeFocused();
   await setIndexPosture('live');
 
   // The borrower's side: a request far over the market is taken quickly.
   const borrower = await launchWallet('borrower');
   await openForm(borrower.page, 'borrow', tliq);
   await term(borrower.page, 45);
-  await borrower.page.getByTestId('request-rate').fill('14');
-  const bcheck = borrower.page.getByTestId('rate-check');
+  await (await formField(borrower.page, 'request-rate')).fill('14');
+  const bcheck = await formField(borrower.page, 'rate-check');
   await expect(bcheck).toHaveAttribute('data-verdict', 'far', { timeout: 30_000 });
   await expect(bcheck).toContainText('A request this far over the market is taken quickly');
   await fitsWidth(borrower.page);

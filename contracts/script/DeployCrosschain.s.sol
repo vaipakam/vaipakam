@@ -30,6 +30,7 @@ import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {AddressPlan} from "./lib/AddressPlan.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
+import {CcipGas} from "./lib/CcipGas.sol";
 
 /// @dev The slice of OZ/Chainlink `Ownable2Step` this script drives — the
 ///      CCIP `TokenPool` is `Ownable2Step`, so a fresh pool is owned by
@@ -76,7 +77,9 @@ interface IOwnable2Step {
  *         Mirror chains also need:
  *           - BASE_CHAIN_ID         : EVM chain id of canonical Base
  *         Optional:
- *           - CCIP_DEST_GAS_LIMIT     : cross-chain callback gas (default 400000)
+ *           - CCIP_DEST_GAS_LIMIT     : cross-chain callback gas (default
+ *                                       `CcipGas.DEST_GAS_LIMIT`, sized by the
+ *                                       heaviest receive; see that library)
  *
  *         The Diamond + canonical `VPFIToken` are read from the per-chain
  *         deployments artifact written by `DeployDiamond.s.sol`.
@@ -93,7 +96,7 @@ contract DeployCrosschain is Script {
         address admin = vm.envAddress("ADMIN_ADDRESS");
         address router = vm.envAddress("CCIP_ROUTER");
         address rmnProxy = vm.envAddress("CCIP_RMN_PROXY");
-        uint256 destGasLimit = vm.envOr("CCIP_DEST_GAS_LIMIT", uint256(400_000));
+        uint256 destGasLimit = vm.envOr("CCIP_DEST_GAS_LIMIT", CcipGas.DEST_GAS_LIMIT);
         address diamond = Deployments.readDiamond();
         // #2092 — the proxies this run deploys join the code the chain's
         // storage-layout record governs, so the record must already hold

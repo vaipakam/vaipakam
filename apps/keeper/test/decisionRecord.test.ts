@@ -20,6 +20,7 @@ import {
   recordSwitches,
   resetDecisionRecordForTest,
   setKeeperBuild,
+  setRunSink,
   SWITCHED_OFF_ROW_INTERVAL_MS,
   withholdAddresses,
   withSubject,
@@ -103,11 +104,30 @@ describe('decisions by change', () => {
   });
 });
 
+describe('the chain-only journal sink (#4850)', () => {
+  it('journals each send the moment it is noted, before its pass ends, and the run when it ends', async () => {
+    const events: string[] = [];
+    setRunSink({
+      send: (pass, send) => events.push(`send ${pass} ${send.tx}`),
+      run: (run) => events.push(`run ${run.pass} ${run.sends.length}`),
+    });
+    await expect(
+      recordedRun('graceDefault', async () => {
+        noteSend(CHAIN, '0x' + 'ab'.repeat(32), '0x12345678', true);
+        events.push('still running');
+        throw new Error('crash after the send');
+      }),
+    ).rejects.toThrow('crash after the send');
+    expect(events).toEqual([`send graceDefault 0x${'ab'.repeat(32)}`, 'still running', 'run graceDefault 1']);
+    expect(rows('SELECT pass FROM keeper_pass_run')).toEqual([]);
+  });
+});
+
 describe('pass runs', () => {
   it('a switched-off pass leaves a run row that says so, at most once an hour', async () => {
     const offRun = () =>
       recordedRun('graceDefault', async () => {
-        noteSwitch(false, 'GRACE_DEFAULT_ENABLED unset');
+        noteSwitch('graceDefault', false, 'GRACE_DEFAULT_ENABLED unset');
       });
     await offRun();
     clock += 60_000;
@@ -124,7 +144,7 @@ describe('pass runs', () => {
 
   it('the run row says what the pass read, and a failed run says why, with its outcome unchanged', async () => {
     await recordedRun('periodicSettle', async () => {
-      noteSwitch(true);
+      noteSwitch('periodicSettle', true);
       noteRead({ chainId: CHAIN, feed: 'active-loan window', count: 400, from: 400, to: 800, of: 1000, block: '123' });
     });
     await expect(

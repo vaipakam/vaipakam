@@ -28,6 +28,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
 import {
   fetchTokenSecurity,
+  gateUnknownText,
   needsSecurityCheck,
   useTokenSecurity,
   verdictFingerprint,
@@ -39,7 +40,17 @@ const ASSET_TYPE_ERC20 = 0; // LibVaipakam.AssetType.ERC20
 
 /** The ERC-20 legs an accept can move, by stable id (never by the localized
  *  label, which differs per locale). */
-export type ScreenLegKey = 'loanAsset' | 'collateral' | 'prepay';
+export type ScreenLegKey =
+  | 'loanAsset'
+  | 'collateral'
+  | 'prepay'
+  // #4537 — a basket's collateral legs, in leg order (two or three).
+  | 'basketLeg1'
+  | 'basketLeg2'
+  | 'basketLeg3';
+
+/** The basket leg slots, in leg order. */
+export const BASKET_LEG_KEYS = ['basketLeg1', 'basketLeg2', 'basketLeg3'] as const;
 
 export interface ScreenTarget {
   key: ScreenLegKey;
@@ -59,6 +70,12 @@ export function screenLegLabel(key: ScreenLegKey): string {
       return copy.offerFlow.securityLegCollateral;
     case 'prepay':
       return copy.rent.prepaymentTokenLabel;
+    case 'basketLeg1':
+      return copy.offerFlow.securityLegBasket(1);
+    case 'basketLeg2':
+      return copy.offerFlow.securityLegBasket(2);
+    case 'basketLeg3':
+      return copy.offerFlow.securityLegBasket(3);
   }
 }
 
@@ -84,6 +101,25 @@ export function screenTargets(t: {
   if (Number(t.assetType) !== ASSET_TYPE_ERC20 && set(t.prepayAsset)) {
     out.push({ key: 'prepay', address: t.prepayAsset });
   }
+  return out;
+}
+
+/**
+ * #4537 — the legs of a basket acceptance: the loan asset, then each
+ * collateral leg in leg order. A basket's single-collateral fields are
+ * empty, so `screenTargets` alone would screen no collateral at all.
+ */
+export function basketScreenTargets(
+  lendingAsset: string,
+  legAssets: readonly string[],
+): ScreenTarget[] {
+  const out: ScreenTarget[] = [];
+  if (lendingAsset && lendingAsset.toLowerCase() !== ZERO_ADDRESS) {
+    out.push({ key: 'loanAsset', address: lendingAsset });
+  }
+  legAssets.slice(0, BASKET_LEG_KEYS.length).forEach((a, i) => {
+    out.push({ key: BASKET_LEG_KEYS[i]!, address: a });
+  });
   return out;
 }
 
@@ -115,7 +151,12 @@ export interface TokenScreen {
   retry: () => void;
 }
 
-const SLOTS: readonly ScreenLegKey[] = ['loanAsset', 'collateral', 'prepay'];
+const SLOTS: readonly ScreenLegKey[] = [
+  'loanAsset',
+  'collateral',
+  'prepay',
+  ...BASKET_LEG_KEYS,
+];
 
 /** The review half: live verdicts for the given legs on `chainId`. */
 export function useTokenScreen(
@@ -129,6 +170,9 @@ export function useTokenScreen(
     loanAsset: useTokenSecurity(chainId, addr('loanAsset')),
     collateral: useTokenSecurity(chainId, addr('collateral')),
     prepay: useTokenSecurity(chainId, addr('prepay')),
+    basketLeg1: useTokenSecurity(chainId, addr('basketLeg1')),
+    basketLeg2: useTokenSecurity(chainId, addr('basketLeg2')),
+    basketLeg3: useTokenSecurity(chainId, addr('basketLeg3')),
   };
   // 'needed' derives from the check's INPUTS (shape + curated), never from
   // query lifecycle state: fetchStatus returns to idle once a query settles,
@@ -194,7 +238,7 @@ export async function assertTokenScreenLive(opts: {
       // invalidate would keep the stale pass readable while the refetch is
       // in flight.
       void opts.queryClient.resetQueries({ queryKey: cacheKey });
-      throw new Error(copy.tokenSecurity.gateUnknown(leg));
+      throw new Error(gateUnknownText(leg));
     }
     if (v.kind === 'warn' && verdictFingerprint(v) !== opts.reviewed[key]) {
       opts.queryClient.setQueryData(cacheKey, v);

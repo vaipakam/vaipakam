@@ -89,6 +89,9 @@ const EXIT_PREFIXES = [
   // exporting or erasing their own data. A right that can be withheld
   // pending acceptance of new terms is not one.
   '/data-rights',
+  // #4431 — the chain-only copy's own Terms page (no such route in the
+  // hosted app). Reading the Terms must never wait on accepting them.
+  '/terms',
   // #1959 review round 2 P2 — the two public transparency surfaces.
   // Same rule as `/help` and `/nft` above: neither writes anything,
   // Diamond or otherwise, so neither lets a user take on new exposure.

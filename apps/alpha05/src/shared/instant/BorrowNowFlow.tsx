@@ -28,6 +28,7 @@ import { borrowNowCall, borrowNowLogs, coverage, instantRequest, planFrom, planO
 import { borrowNowBlocker, borrowNowReceipt } from './borrowNowReceipt';
 import { borrowNowKey, readBorrowNowReview } from './borrowNowReview';
 import { BORROW_NOW_KEY } from './BorrowNowForm';
+import { boundFromStamp } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -142,7 +143,8 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       let dry: Awaited<ReturnType<typeof askAfter>>;
       try {
         const deadline = await readValidUntil(own, 'borrowInstant');
-        call = borrowNowCall(instantRequest(t, plan.total, deadline), r.sources);
+        // #4475 — the stamp the receipt showed, signed as the bound.
+        call = borrowNowCall(instantRequest(t, plan.total, deadline, boundFromStamp(r.stamp)), r.sources);
         dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
       } catch (e) {
         return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
@@ -397,7 +399,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
                 {cover === 'all'
                   ? text('borrowNow.coverAll')
                   : format('borrowNow.coverPart', { part: tokenAmount(plan.total, terms.lending, meta, format), amount: tokenAmount(terms.amount, terms.lending, meta, format) })}
-                {cover === 'part' && ` ${text('borrowNow.restLater')}`}
+                {cover === 'part' && !terms.fullOnly && terms.dueBy === undefined && ` ${text('borrowNow.restLater')}`}
               </p>
             )}
             {review.risk !== null && (
@@ -424,7 +426,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
             {blocker === null && !consented && <p className="tier-b">{text('accept.consentNeeded')}</p>}
             {onReviewPhase && (
               <p className="actions">
-                {(cover !== 'all' || review.state.kind === 'market-off' || review.state.kind === 'no-source' || review.state.kind === 'none-found') && review.state.kind !== 'needs-approval' && (
+                {terms.dueBy === undefined && !terms.fullOnly && (cover !== 'all' || review.state.kind === 'market-off' || review.state.kind === 'no-source' || review.state.kind === 'none-found') && review.state.kind !== 'needs-approval' && (
                   <button type="button" className="btn" onClick={requestAll} data-testid="borrownow-request-all">
                     {text(plan === null ? 'borrowNow.chooseRequest' : 'borrowNow.chooseAll')}
                   </button>
@@ -469,6 +471,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           identity={identity}
           reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}
@@ -488,7 +491,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
           onClose={close}
         />
       )}
-      {rest !== null && rest.amount > 0n && tx.phase.kind === 'measured' && (
+      {rest !== null && rest.terms.dueBy === undefined && !rest.terms.fullOnly && rest.amount > 0n && tx.phase.kind === 'measured' && (
         <section className="borrownow-rest" aria-labelledby="borrownow-rest-title" data-testid="borrownow-rest">
           <h3 id="borrownow-rest-title">{text('borrowNow.restTitle')}</h3>
           <p className="tier-a">{format('borrowNow.restLead', { amount: exactTokenAmount(rest.amount, rest.terms.lending, meta, format) })}</p>

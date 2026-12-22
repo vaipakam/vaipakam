@@ -16,10 +16,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck } from 'lucide-react';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../../chain/walletModal';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
-import { encodeFunctionData } from 'viem';
+import { encodeFunctionData, isAddress } from 'viem';
 import { copy } from '../../content/copy';
 import { useActiveChain } from '../../chain/useActiveChain';
 import {
@@ -32,6 +32,15 @@ import {
   usePermit2Signing,
 } from '../../contracts/usePermit2Signing';
 import { useTxSimulation, type TxSimInput } from '../../contracts/useTxSimulation';
+import {
+  PREVIEW_PROOF,
+  creatorVaultAddress,
+  offerStake,
+  permitCanCarry,
+  signOfferPostPermitProof,
+  signOfferPostProof,
+  type VaultProof,
+} from '../../contracts/offerPostProof';
 import { PREVIEW_VALID_UNTIL, readTxValidUntil } from '../../contracts/txDeadline';
 import { SimulationPreview } from '../SimulationPreview';
 import { AmountPrecisionHint } from '../AmountPrecisionHint';
@@ -86,7 +95,23 @@ import {
   wireFromCreatePayload,
 } from '../../lib/signedOffer';
 import { ServiceReference } from '../ServiceReference';
+import { OpeningStampList } from '../OpeningStampList';
+import { useOpeningStampReview } from '../../contracts/useOpeningStampReview';
+import {
+  makerBindsStamp,
+  readOpeningStamp,
+  stampBoundToSign,
+} from '../../contracts/openingStamp';
+import { NO_STAMP_BOUND, type StampBound } from '../../lib/offerSchema';
 import { noteReference, referenceOf } from '../../lib/serviceRequest';
+import { beginFlow } from '../../chainOnly/walletReads';
+
+/** #4475 — the stamp bound every PREVIEW of an order carries (the fee
+ *  summary, the dry runs, the tariff quote). `createOffer` only stores the
+ *  bound, so no preview depends on it; what is posted or signed carries the
+ *  reviewed bound. */
+const PREVIEW_STAMP_BOUND = NO_STAMP_BOUND;
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
 /** LibVaipakam.FillMode (#125): Partial default, Aon, Ioc. */
 const FILL_PARTIAL = 0;
@@ -132,7 +157,7 @@ const EXPIRY_SUBMIT_MARGIN_SECONDS = 60n;
  *  BEFORE any Permit2 signature / classic approval is requested
  *  (Codex #1134 round-5: approval gas must never be spent on an
  *  already-lapsed deadline) and again immediately before the
- *  createOffer / createOfferWithPermit write. The payload is built
+ *  createOffer write. The payload is built
  *  (and validated against the DEVICE clock) at the top of submit —
  *  but sanction/fee/pause reads, wallet prompts, and a possible
  *  classic approval transaction all run between that and the write.
@@ -186,9 +211,9 @@ export function OrderTicket({
   const { address, walletChain, readChain, onSupportedChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const permit2 = usePermit2Signing();
   const queryClient = useQueryClient();
   const fees = useProtocolFees();
@@ -384,6 +409,38 @@ export function OrderTicket({
   // EFFECTIVE mode, so it judges the order that would actually be posted.
   const iocNeedsExpiry = effectiveFillMode === FILL_IOC && expiry === 'gtc';
 
+  // ---- opening stamp (#4475) ------------------------------------------
+  // A borrower order carries the liquidation line and discount the loan
+  // would record now as the borrower's bound, shown below before consent.
+  // A lender order carries none (the borrower who takes it signs theirs).
+  const stampBinds = makerBindsStamp({
+    offerType: side === 'lender' ? 0 : 1,
+    collateralAssetType: 0,
+    collateralAsset: isAddress(collateralAsset) ? collateralAsset : ZERO_ADDR,
+  });
+  const openingStamp = useOpeningStampReview(
+    isAddress(collateralAsset) ? { binds: stampBinds, collateralAsset } : null,
+    false,
+  );
+  /** The bound to post or sign: the figures shown, refused if they moved
+   *  against the borrower since. The desk names liquid markets only, so a
+   *  collateral that turned illiquid is left to the contract, which ignores
+   *  the bound for it. */
+  const liveStampBound = (
+    client: NonNullable<typeof publicClient>,
+    diamond: `0x${string}`,
+  ): Promise<StampBound> =>
+    stampBoundToSign({
+      binds: stampBinds,
+      reviewed: openingStamp.stamp ?? null,
+      collateralIlliquidNow: false,
+      readLive: () => readOpeningStamp(client, diamond, collateralAsset as `0x${string}`),
+    }).catch((err: unknown) => {
+      // Shown again with the current figures.
+      void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
+      throw err;
+    });
+
   // ---- consent ---------------------------------------------------------
   // The risk-and-terms consent, keyed on every term the order carries and
   // the summary shows (#1696, the one rule every signing review follows):
@@ -412,6 +469,9 @@ export function OrderTicket({
     fees.lifTerms,
     address,
     walletChain?.chainId,
+    // #4475 — new figures withdraw a consent given against the old ones.
+    openingStamp.stamp?.liquidationLtvBps,
+    openingStamp.stamp?.liqDiscountBps,
   ]);
 
   // ---- form + payload -------------------------------------------------
@@ -454,6 +514,9 @@ export function OrderTicket({
   const buildPayload = (
     consentGiven: boolean,
     now: number,
+    /** #4475 — {@link PREVIEW_STAMP_BOUND} for a preview, the reviewed
+     *  bound (`liveStampBound`) for what is posted or signed. */
+    stampBound: StampBound,
   ): CreateOfferPayload | null => {
     if (!fieldsComplete) return null;
     const expiresAt = resolveExpiresAt(now);
@@ -466,6 +529,7 @@ export function OrderTicket({
           collateral: collateralMeta.data?.decimals,
         },
         bookFloor,
+        stampBound,
       );
       return {
         ...base,
@@ -495,7 +559,7 @@ export function OrderTicket({
   const simTx = useMemo((): TxSimInput | null => {
     if (postMode !== 'onchain') return null;
     if (!walletChain || !consent.given || !decimalsReady) return null;
-    const payload = buildPayload(true, nowSec);
+    const payload = buildPayload(true, nowSec, PREVIEW_STAMP_BOUND);
     if (!payload) return null;
     try {
       return {
@@ -504,11 +568,15 @@ export function OrderTicket({
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [payload, PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the creator's
+          // real vault proof, signed at submit (#3379 B3 part 2c).
+          args: [payload, PREVIEW_VALID_UNTIL, PREVIEW_PROOF],
         }),
         value: 0n,
         allowAllowanceRevert: true,
+        // A stand-in signer at the creator's address answers the
+        // placeholder proof, so the dry run reaches every later check.
+        standInCreatorSignature: true,
       };
     } catch {
       return null;
@@ -529,7 +597,7 @@ export function OrderTicket({
     if (side !== 'borrower' || !walletChain || !decimalsReady || !fieldsComplete) {
       return null;
     }
-    const payload = buildPayload(true, nowSec);
+    const payload = buildPayload(true, nowSec, PREVIEW_STAMP_BOUND);
     if (!payload) return null;
     try {
       return {
@@ -538,11 +606,15 @@ export function OrderTicket({
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [payload, PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the creator's
+          // real vault proof, signed at submit (#3379 B3 part 2c).
+          args: [payload, PREVIEW_VALID_UNTIL, PREVIEW_PROOF],
         }),
         value: 0n,
         allowAllowanceRevert: true,
+        // A stand-in signer at the creator's address answers the
+        // placeholder proof, so the dry run reaches every later check.
+        standInCreatorSignature: true,
       };
     } catch {
       return null;
@@ -607,10 +679,13 @@ export function OrderTicket({
     !killed &&
     !busy &&
     !makerFullInvalid &&
+    // #4475 — the stamp a borrower order binds is read and shown.
+    openingStamp.known &&
     (postMode === 'onchain' || gaslessReady);
 
   // ---- submit — same sequence as OfferFlow.submitPost -----------------
   async function submit() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -658,7 +733,10 @@ export function OrderTicket({
       // phase. Reading a ticking value here would be the regression --
       // it would post a deadline up to one tick stale.
       // eslint-disable-next-line react-hooks/purity
-      const payload = buildPayload(consent.given, Math.floor(Date.now() / 1000));
+      const nowSec = Math.floor(Date.now() / 1000);
+      // #4475 — the reviewed stamp bound, re-read live.
+      const stampBound = await liveStampBound(publicClient, walletChain.diamondAddress);
+      const payload = buildPayload(consent.given, nowSec, stampBound);
       if (!payload) {
         throw new Error(
           customExpiryTooFar()
@@ -666,6 +744,9 @@ export function OrderTicket({
             : copy.desk.ticket.expiryInvalid,
         );
       }
+      // #4431 rule C — the opening rule before any prompt: the copy never
+      // asks for an approval or a permit for an offer it would refuse.
+      await checkOpening('createOffer', [payload, 0n]);
       // Re-screen the wallet live before any approval can mine.
       await assertWalletNotSanctionedLive(
         publicClient,
@@ -685,11 +766,12 @@ export function OrderTicket({
         void queryClient.invalidateQueries({ queryKey: ['protocolFees'] });
         throw new Error(copy.desk.ticket.overDurationCap(liveFees.maxOfferDurationDays));
       }
-      const token = (side === 'lender'
-        ? payload.lendingAsset
-        : payload.collateralAsset) as `0x${string}`;
-      const lockedAmount =
-        side === 'lender' ? payload.amountMax : payload.collateralAmount;
+      // What the post sets aside in the creator's vault: the asset and
+      // amount its commitment names, which the approval or the Permit2
+      // signature must cover (#3379 B3 part 2c).
+      const stake = offerStake(payload, { carryOver: false });
+      const token = stake.asset;
+      const lockedAmount = stake.amount;
       // Paused legs make createOffer revert, and balances are cached
       // reads — re-check all three live before the approval can mine.
       await Promise.all([
@@ -723,13 +805,19 @@ export function OrderTicket({
       // further down stay: the deadline can also lapse while the
       // approval itself sits in the wallet/mempool.
       await assertExpiryStillValidLive(publicClient, payload.expiresAt);
-      // Permit2 first (#1038): one gasless signature replaces the
-      // approval transaction — only when a fresh approval would be
-      // needed anyway AND the wallet holds a standing token→Permit2
-      // approval covering the amount. Signature failure falls to
-      // classic; a failed *WithPermit TRANSACTION surfaces (and trips
-      // the session breaker so the manual retry routes classic).
-      if (permit2.canSign) {
+      // The post's commitment is signed in the creator's vault domain
+      // (#3379 B3 part 2c). A wallet without a vault signs against the
+      // address the post itself creates it at, in the same transaction.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
+      // Permit2 first (#1038): one gasless signature — a witness transfer
+      // with the VAULT as spender and the post's commitment as witness —
+      // both proves the commitment and replaces the approval transaction.
+      // Only when a fresh approval would be needed anyway AND the wallet
+      // holds a standing token→Permit2 approval covering the amount.
+      // Signature failure falls to classic; a failed post TRANSACTION
+      // surfaces (and trips the session breaker so the manual retry
+      // routes classic).
+      if (permit2.canSign && permitCanCarry(stake)) {
         const [cur, permit2Cur] = await Promise.all([
           readAllowance({
             publicClient,
@@ -748,32 +836,32 @@ export function OrderTicket({
         const permit2Funded =
           permit2Cur !== undefined && permit2Cur >= lockedAmount;
         if (freshApprovalNeeded && permit2Funded) {
-          let signed: Awaited<ReturnType<typeof permit2.sign>> | null = null;
+          // The transaction deadline (#3412), read from chain time before
+          // the signature: it is also the commitment's deadline. Outside
+          // the catch: a failed read is not a Permit2 failure.
+          const validUntil = await readTxValidUntil(publicClient);
+          let proof: VaultProof | null = null;
           try {
-            signed = await permit2.sign({
-              token,
-              amount: lockedAmount,
-              spender: walletChain.diamondAddress,
+            proof = await signOfferPostPermitProof({
+              flow,
+              walletClient,
+              owner: address,
+              chainId: walletChain.chainId,
+              vault,
+              params: payload,
+              stake,
+              deadline: validUntil,
             });
           } catch {
-            signed = null; // wallet declined EIP-712 — classic path
+            proof = null; // wallet declined EIP-712 — classic path
           }
-          if (signed) {
+          if (proof) {
             // Last look BEFORE the write (and OUTSIDE the catch below
             // — a lapsed deadline is not a Permit2 failure and must
             // not trip the session breaker).
             await assertExpiryStillValidLive(publicClient, payload.expiresAt);
-            // The transaction deadline (#3412), read from chain time at
-            // the send — outside the catch too: a failed read is not a
-            // Permit2 failure.
-            const validUntil = await readTxValidUntil(publicClient);
             try {
-              const { hash } = await write('createOfferWithPermit', [
-                payload,
-                signed.permit,
-                signed.signature,
-                validUntil,
-              ]);
+              const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
               afterPost(hash);
               return;
             } catch (permitErr) {
@@ -783,7 +871,7 @@ export function OrderTicket({
           }
         }
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token,
@@ -794,9 +882,21 @@ export function OrderTicket({
       // Last look AFTER the (possible) approval mined: the deadline
       // may have lapsed while the approval sat in the wallet/mempool.
       await assertExpiryStillValidLive(publicClient, payload.expiresAt);
-      // The transaction deadline (#3412), read from chain time at the send.
+      // The transaction deadline (#3412), read from chain time at the send;
+      // also the deadline of the creator's commitment, signed now in its
+      // vault's domain (#3379 B3 part 2c).
       const validUntil = await readTxValidUntil(publicClient);
-      const { hash } = await write('createOffer', [payload, validUntil]);
+      const proof = await signOfferPostProof({
+        flow,
+        walletClient,
+        owner: address,
+        chainId: walletChain.chainId,
+        vault,
+        params: payload,
+        stake,
+        deadline: validUntil,
+      });
+      const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
       afterPost(hash);
     } catch (err) {
       setError(captureTxError(err));
@@ -822,6 +922,7 @@ export function OrderTicket({
   // free balance at fill time (`createSignedOfferVault`), which is why
   // the balance preflight below WARNS instead of blocking.
   async function submitGasless() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -880,7 +981,13 @@ export function OrderTicket({
       // collateral is single-value by invariant. Collapse here —
       // structurally, not just via the fill-mode chip state — so the
       // signed wire order can never publish unmatchable partial depth.
-      const built = buildPayload(consent.given, Math.floor(Date.now() / 1000));
+      // #4475 — the reviewed stamp bound, re-read live first.
+      const stampBound = await liveStampBound(publicClient, walletChain.diamondAddress);
+      const built = buildPayload(
+        consent.given,
+        Math.floor(Date.now() / 1000),
+        stampBound,
+      );
       const payload = built === null ? null : collapseForSignedPost(built);
       if (!payload) {
         throw new Error(
@@ -1039,7 +1146,7 @@ export function OrderTicket({
         },
         makerFullIntent,
       );
-      const signature = await signedOffer.sign(order);
+      const signature = await signedOffer.sign(flow, order);
       const res = await postSignedOffer(
         walletChain.chainId,
         order,
@@ -1120,7 +1227,7 @@ export function OrderTicket({
   // partial fill — the basis the on-chain creator's arming form uses too.
   const makerFullPrincipal = useMemo((): bigint | undefined => {
     if (postMode !== 'gasless' || !fieldsComplete || !decimalsReady) return undefined;
-    const payload = buildPayload(false, nowSec);
+    const payload = buildPayload(false, nowSec, PREVIEW_STAMP_BOUND);
     if (!payload) return undefined;
     return payload.amountMax > payload.amount ? payload.amountMax : payload.amount;
     // Not keyed on `nowSec`: the size does not move with the clock, and the
@@ -1130,7 +1237,7 @@ export function OrderTicket({
 
   const feePreview = useMemo((): { commit: string; fee: string; capNote: string | null } | null => {
     if (!fieldsComplete || !decimalsReady || !fees.ready || !fees.lifTerms) return null;
-    const payload = buildPayload(false, nowSec);
+    const payload = buildPayload(false, nowSec, PREVIEW_STAMP_BOUND);
     if (!payload) return null;
     const lendDec = lendingMeta.data?.decimals ?? 18;
     const collDec = collateralMeta.data?.decimals ?? 18;
@@ -1526,6 +1633,8 @@ export function OrderTicket({
           {feePreview.capNote ? <p>{feePreview.capNote}</p> : null}
         </div>
       ) : null}
+
+      <OpeningStampList review={openingStamp} />
 
       {/* #1949 — the maker's Full tariff opt-in, signed into a gasless order. */}
       {postMode === 'gasless' && pair && fieldsComplete ? (

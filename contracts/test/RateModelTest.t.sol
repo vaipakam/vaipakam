@@ -10,6 +10,7 @@ import {RateModelFacet} from "../src/facets/RateModelFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {RateModelMock} from "./mocks/RateModelMock.sol";
 import {RiskPremiumRateModel} from "../src/models/RiskPremiumRateModel.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title RateModelTest
 /// @notice #400 — pluggable quote-time rate model. Asserts the resolver view +
@@ -183,9 +184,9 @@ contract RateModelTest is SetupTest {
     ///      it. The floor's 1-point default must not widen the band past the
     ///      cap: the effective floor is bounded by the cap.
     function test_legacyCapBelowDefaultFloor_floorBoundedByCap() public {
-        // Write the stored cap directly (slot 276, offset 20, uint16), the way
+        // Write the stored cap directly (slot 269, offset 20, uint16), the way
         // a pre-#2748 Diamond holds it; the new setter would refuse this pair.
-        bytes32 slot = bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 276);
+        bytes32 slot = bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 269);
         uint256 word = uint256(vm.load(address(diamond), slot));
         word = (word & ~(uint256(0xffff) << 160)) | (uint256(50) << 160);
         vm.store(address(diamond), slot, bytes32(word));
@@ -215,7 +216,7 @@ contract RateModelTest is SetupTest {
         // wallet + standing diamond approval.
         address ln = _provisionFundedActorWithVault("rmLender", mockERC20, 2_000 ether);
         vm.prank(ln);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -247,7 +248,10 @@ contract RateModelTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

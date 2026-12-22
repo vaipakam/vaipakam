@@ -5,6 +5,7 @@ import { balanceKey, type IntentSummary } from '../offers/intents';
 import { allowanceKey, candidateSlots } from '../tx/allowanceOverride';
 import {
   borrowNowCall,
+  shortlist, dateTerm, lastStart, forAmount,
   borrowNowLogs,
   NEW_BORROWING,
   previewBorrowCall,
@@ -340,6 +341,10 @@ describe('the plan', () => {
   it('carries the shown figure as the least the transaction borrows', () => {
     expect(instantRequest(terms, 700n, 99n)).toMatchObject({ minTotal: 700n, validUntil: 99n, amountWanted: 1000n, kind: 0 });
   });
+  it('#4475 — carries the stamp the review read as its bound, and none when given none', () => {
+    expect(instantRequest(terms, 700n, 99n, { minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 })).toMatchObject({ minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 });
+    expect(instantRequest(terms, 700n, 99n)).toMatchObject({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
+  });
   it('encodes against the compiled ABI, for the borrow and its preview, with a new borrowing (#4096)', () => {
     // Encoding is the check tsc alone missed: a field the contract adds that
     // the request leaves out throws here, as it did on every borrow.
@@ -433,5 +438,43 @@ describe('previewFrom (#3786)', () => {
   it('refuses a preview naming a source the borrow did not send', () => {
     expect(() => previewFrom([[{ sourceIndex: 2n, amount: 1n, rateBps: 1n, collateral: 1n }], [], 1n, 0n, 0n], [a, b])).toThrow(/did not send/);
     expect(() => previewFrom([[], [{ sourceIndex: 5n, reason: '0x' }], 0n, 0n, 0n], [a])).toThrow(/did not send/);
+  });
+});
+
+describe('pair-wide matching', () => {
+  it('looks through 200 ranked summaries, keeping larger flexible offers', () => {
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      id: BigInt(i), amount: 2000n, amountMax: 0n, interestRateBps: BigInt(600 - i),
+      offerType: 0, durationDays: 60n,
+    }));
+    rows[199]!.durationDays = 29n;
+    rows[198]!.offerType = 1;
+    const result = shortlist(rows, terms, 1, 40);
+    expect(result.ids[0]).toBe(197n);
+    expect(result.ids).toHaveLength(40);
+    expect(result.truncated).toBe(true);
+  });
+
+  it('filters whole and undersized sources according to the network fill limit', () => {
+    const small = offerCandidate(1n, offer(), USDC, WETH, ME, 800n, WANT)!;
+    const large: Candidate = { ...small, room: 2000n, whole: true };
+    const strict = { ...terms, fullOnly: true };
+    expect(forAmount([small, large], terms, 1)).toEqual([small]);
+    expect(forAmount([small, large], strict, 1)).toEqual([]);
+    expect(forAmount([small, large], strict, 2)).toEqual([small]);
+    expect(instantRequest(strict, 0n, 20n).minTotal).toBe(0n);
+    expect(instantRequest(strict, 300n, 20n).minTotal).toBe(terms.amount);
+  });
+
+  it('enforces the earlier of the wallet deadline and the last safe start', () => {
+    const now = new Date(2027, 0, 1, 12).getTime();
+    expect(dateTerm('2027-01-01', now)).toBeNull();
+    const due = dateTerm('2027-01-31', now)!;
+    expect(due.days).toBe('30');
+    const capped = { ...terms, dueBy: due.dueBy };
+    const cutoff = lastStart(capped)!;
+    expect(cutoff + 30n * 86400n).toBe(due.dueBy);
+    expect(instantRequest(capped, 100n, cutoff + 1n).validUntil).toBe(cutoff);
+    expect(instantRequest(capped, 100n, cutoff - 1n).validUntil).toBe(cutoff - 1n);
   });
 });

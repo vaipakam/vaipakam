@@ -34,7 +34,10 @@ export const PAGES: readonly PageEntry[] = [
   { path: '/', name: 'Home', tier: 'basic', rows: 'positions with next action, deadlines, first-run cards', order: 1, built: true, nav: true, currentApp: '/' },
   { path: '/borrow', name: 'Borrow', tier: 'basic', rows: 'OFF (borrow side), LN origination', order: 2, built: true, nav: true, currentApp: '/borrow' },
   { path: '/lend', name: 'Lend', tier: 'basic', rows: 'OFF (lend side), auto-lend intents', order: 3, built: true, nav: true, currentApp: '/lend' },
+  { path: '/lend/now', name: 'Lend now', tier: 'basic', rows: 'OFF (waiting borrow requests), LN origination by hand', order: 28, built: true, nav: false, currentApp: null },
   { path: '/positions', name: 'Positions', tier: 'basic', rows: 'LN list, quick actions', order: 4, built: true, nav: true, currentApp: '/positions' },
+  { path: '/markets', name: 'Markets', tier: 'basic', rows: 'OFF pair markets and rate history', order: 29, built: true, nav: true, currentApp: null },
+  { path: '/orders', name: 'Orders', tier: 'basic', rows: 'OFF individual loan orders and Auto-lend instructions', order: 30, built: true, nav: true, currentApp: null },
   { path: '/positions/:id', name: 'Position', tier: 'basic', rows: 'LN, EX (113 rows, action-first)', order: 5, built: true, nav: false, currentApp: '/positions/:id' },
   { path: '/claims', name: 'Claims', tier: 'basic', rows: 'RW claims, EX settlements, extension reserve', order: 6, built: true, nav: true, currentApp: '/claims' },
   { path: '/vault', name: 'Vault', tier: 'basic', rows: 'ACC depository, holdings, untracked assets', order: 7, built: true, nav: true, currentApp: '/vault' },
@@ -59,6 +62,7 @@ export const PAGES: readonly PageEntry[] = [
   { path: '/kit', name: 'Continue from another app', tier: 'basic', rows: 'embedded lending kit hand-off (#3773)', order: 25, built: true, nav: false, currentApp: null },
   { path: '/checkup', name: 'Security checkup', tier: 'basic', rows: 'protection level and security checkup (#3345)', order: 27, built: true, nav: false, currentApp: null },
   { path: '/private', name: 'Private offer', tier: 'basic', rows: 'private loan by link (#4204)', order: 26, built: true, nav: false, currentApp: null },
+  { path: '/list', name: 'Shared list', tier: 'basic', rows: 'shared list of wallets by link (#4811)', order: 31, built: true, nav: false, currentApp: null },
 ];
 
 /** The current app's address for the same job, with this route's params

@@ -231,6 +231,12 @@ stops the action, the approval is put back to what it was (best effort, and
 only if nothing else changed it), and a failure to put it back is said
 beside the reason, never left silent; approval resets are named honestly.
 
+In a flow built as a step wizard (RB-WIZARD), the decisions this rule counts
+are the wizard's steps; the review and the signature are confirmations, not
+decisions. "Prefilled" there means the asset pair only: an amount, a rate, a
+term or a collateral is never filled in for the user, and a switch that
+starts at a stated setting is listed at the review (#4520).
+
 The numeraire equivalent (#3225) is one shared line under a typed amount,
 and the same words in a review's rows. It is the protocol's own valuation
 now, by the rule it uses for loan-to-value (a principal rounded up, a
@@ -265,6 +271,40 @@ that switches the interface to Advanced in place, always the user's own
 choice, never a side effect. The ways out of a lender position are not an
 advanced topic: that each exit exists, what it costs and whether it is open
 is Basic in every view; only the tool behind an exit may be Advanced.
+Advanced is the same steps with more fields per step: a flow built as a step
+wizard has the same steps in both modes, and Advanced shows its extra
+choices inside them (RB-WIZARD).
+
+### RB-WIZARD — one decision per step, in both modes
+
+Every flow with more than one decision is a step wizard, in Basic and in
+Advanced alike (#4520, owner decision 2026-12-14). Each step asks one
+decision and carries its own info icon. The flow's page shows four stages:
+what you want, amount and terms, review, sign. Rules:
+
+- One form state, one set of checks and one review. The steps are a way of
+  showing the form, not separate forms, so Back never loses a value, and the
+  review can open any step and return to the review.
+- Next shows the errors of the step being left and moves on only when it is
+  complete. The review opens on a complete form only; otherwise the wizard
+  returns to the first step that is not.
+- Nothing is filled in for the user: amount, rate, term and collateral start
+  empty. Switches that start at a stated setting (the expiry, how interest is
+  charged) are listed at the review. Only the asset pair may come from the
+  user's last use.
+- The review lists every money fact and how many signatures follow; signing
+  happens only after it.
+- A change of network, wallet or deployment while a flow is open clears it,
+  and the app says so; nothing is sent.
+- Advanced offers "Show on one page", the user's own choice, off until
+  turned on and remembered on their device. It is a layout of the same
+  state, with the same checks and the same review.
+- In Basic, a choice only Advanced shows that is still set is named by the
+  notice that can clear it, on the last step, and its checks run there.
+
+The request and offer form is the first flow built this way. The instant
+borrow, Auto-lend set-up, the rental flows and the position actions follow
+in later changes.
 
 ### RB-CLAIM — one claim flow, many entry points
 
@@ -392,7 +432,7 @@ a meaning on its own. Every icon sits beside the words that say the same
 thing, and is hidden from screen readers, so the text is the whole message
 and a reader who cannot see the icon loses nothing. The one icon that stands
 without a word is the info button below, because the sentence it follows is
-its label. Two families only:
+its label. The icon families are:
 
 - **Meanings** (a closed list; one shape each, never reused for anything
   else): something to act on (the warn tone), something blocked (the danger
@@ -414,6 +454,11 @@ its label. Two families only:
   whether the panel is expanded, and the browser shows that name as a hover
   tip. The tip only names the control, never explains anything, so RB-HELP's
   rule against tooltips for explanations is not touched.
+
+- **Settings topics**: a labelled Settings card or field can show a topic
+  icon beside its heading, such as a bell for Alerts or a monitor for
+  Display. Topic icons are hidden from assistive technology. The label
+  still identifies the topic on its own.
 
 A plain information notice carries no icon, so an icon always means the
 reader should look. A new meaning is a change to this rule, not a local
@@ -2913,19 +2958,21 @@ above. Each resolves here, so a route reviewer needs no private file:
   resumes: a connect the picker started (a phone connection prepares its
   link as the picker opens) can stay pending after the picker closes, and
   must never leave the visitor with a button that cannot be pressed.
-- **RB-TERMS-CONNECT** — The Terms come before the wallet, and the wallet
-  records its own acceptance (#3734, owner decisions 2026-11-18). Connect
-  opens the Terms in force on the network the screen describes: the
-  version, the whole fingerprint, the link pinned to that version, the
-  privacy notice, the key risks and a box to tick, with a plain statement
-  that connecting a wallet means agreeing and that the agreement is
-  recorded on-chain by a transaction the wallet pays for. The wallet list
-  opens only from "Agree and connect" once the box is ticked; "Not now"
-  connects nothing; no Terms in force opens the list at once; a failed read
-  connects nothing. As soon as a wallet is connected on a served network
-  whose Terms it has not accepted (first connection, another network, a new
-  version), the Terms review opens by itself for its own `acceptTerms`
-  transaction. No free signature and no submission by anyone else: the
+- **RB-TERMS-CONNECT** — Connect opens the wallet picker directly.
+  Owner decision recorded for PR #4681 (2026-12-17), superseding the
+  pre-Connect display in ProjectDetailsREADME.md lines 401–403 for Alpha05:
+  “show the risks and terms only after connecting to the wallet if not agreed
+  already, not every time while clicking the connect button.”
+  Opening the site or the picker does not imply agreement. Once connected,
+  the app checks the wallet’s acceptance on its current network. A current
+  wallet or a network without Terms in force needs no review. When the
+  wallet needs to accept and has an unconfirmed delegation, show the
+  wallet check first in the same dialog. Confirming the delegate saves a
+  browser preference for that wallet and network. It never signs or
+  accepts Terms. Allow cancellation at either step. In the Terms step,
+  show the version, fingerprint, pinned link,
+  privacy notice, key risks and network fee together in the review for
+  the wallet’s own `acceptTerms` transaction. The
   platform and its keeper never record an acceptance for a wallet. Until the
   acceptance is read back from the chain, every page but the public ones
   shows a hold in place of its body: checking, unreadable with a retry (never
@@ -2940,7 +2987,7 @@ above. Each resolves here, so a route reviewer needs no private file:
   still counts, and the protocol's own verdict decides whether a wallet is
   current; the app never recomputes it. After a small update a current
   wallet sees a quiet line and may accept the new text; it is never asked.
-  During the notice of a material change, Connect shows the date, and a
+  During the notice of a material change, the review shows the date, and a
   current wallet sees what stops on that date unless it accepts, with a
   "Remind me later" that changes nothing before it; a wallet accepting in
   that window accepts both versions in one transaction. The other networks
@@ -3011,7 +3058,7 @@ switches.
 
 | Page | Basic capabilities | Advanced capabilities |
 | --- | --- | --- |
-| Home | positions with next action, deadlines, first-run cards | — |
+| Home | what needs you now, your money at a glance (four totals), a short positions list with See all, first-run cards | per-asset totals behind each figure (RB-GLANCE) |
 | Borrow, Lend, Rent | guided flows, review, finish | ranges, fill modes, cadence, keeper flags, tariff |
 | Positions, Position | list with quick actions; one loan, action-first; add or take back collateral; consequences of holds and races; every exit named with its cost, whether it is open and why not (the protocol's verdict), a lender's leave-it-alone statement first, an unavailable exit explained rather than hidden | the exit and settlement tools themselves (sale, listing, preclose, refinance, offset, handover, swap-to-repay), automation, liquidation routes, accounting detail |
 | Claims | the canonical claim list, Claim everything, seller claims (settled funds owed to the wallet, collected one by one), an extension reserve once nothing can draw it | reserve funding and detail, payout queue detail |
@@ -3020,6 +3067,37 @@ switches.
 | Rewards | VPFI deposit and withdraw, discount consent, expiry warnings, held-reward recovery, claim | tier mechanics, day cycle, recycling detail |
 | Alerts, Settings, Help, Verifier, Activity | all | — |
 | Protection, Desk, Console, Recover, Analytics (public, Advanced navigation) | — | all |
+
+### RB-GLANCE — Home is the dashboard (#4521)
+
+Home is the user's dashboard, in this order: "What needs you now" first,
+then "Your money at a glance", then a short list of positions (five loans,
+counted as loans, not offer groups, with a link to see all on Positions), then the rest as before. The glance
+holds four figures, each one total in the numeraire: Free in your vault (what may be withdrawn now, per asset, VLT-011
+and VLT-013), Lent out (principal outstanding on the lender positions the
+wallet holds), Borrowed (owed now: principal plus interest to date, the
+protocol's own repayment amount) and Ready to claim (the RB-CLAIM-WITHDRAW
+total). Assets are valued by the protocol's own rule, debt rounded up and
+assets rounded down. The prices and the borrowed amounts are read at one
+stated block and time; the balances come from each page's own latest read,
+and the as-of line says they can be a few blocks apart. An NFT collection
+whose tokens the vault's record does not list is named in Free in your
+vault as held with no price and not counted, never left out. An asset with
+no price is never counted as zero: the figure reads "plus N assets with no price" and lists
+them; a figure whose every asset is unpriced reads "no price"; a figure
+any part of which could not be read reads "not read", never zero, and so
+does a figure whose last refresh failed (a cached answer is never shown
+beside fresher prices as if current). A payout whose amount is not known
+yet (a lender claim on a loan in fallback, whose claim runs a match first)
+is not counted, and Ready to claim says how many there are. Each
+figure links to where it is acted on: Vault, Positions filtered to lending
+or borrowing, or Claims. Vault, Claims and Home read through the same shared
+hooks, so the three cannot disagree.
+
+Advanced adds the per-asset amounts behind each figure. The amount out per
+lending setting and the export link (#4103) are planned and not yet built.
+Charts, percentages, rankings and nudges stay off Home: it states facts and
+the user decides.
 
 Two presentation departures from the current-app specification, each with its
 reason (RB-PRECEDENCE): Activity is Basic, where the current app lists

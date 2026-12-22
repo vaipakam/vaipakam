@@ -18,7 +18,7 @@ import { erc20Abi } from 'viem';
 import { usePublicClient } from 'wagmi';
 import { getCanonicalAssetsForChain } from '@vaipakam/lib';
 import { getDeployment } from '@vaipakam/contracts/deployments';
-import { useTokenSecurity } from '../data/tokenSecurity';
+import { pickerUnknownText, useTokenSecurity } from '../data/tokenSecurity';
 import { RANK_SOURCES, tierStatement, useLiquidityTiers, useRankLines } from '../data/assetTrust';
 import { formatDate } from '../lib/format';
 import { copy } from '../content/copy';
@@ -217,7 +217,7 @@ export function AssetPicker({
           <span className="field-hint">{copy.tokenSecurity.pickerUnsupported}</span>
         ) : null
       ) : showCustom && isAddressLike(value) && security.isError ? (
-        <span className="field-hint">{copy.tokenSecurity.pickerUnknown}</span>
+        <span className="field-hint">{pickerUnknownText()}</span>
       ) : null}
       {/* The error first: a failed refetch keeps the last tier in `data`,
           and showing it would present an old reading as the current one. */}
@@ -244,7 +244,7 @@ function TierHint({ statement }: { statement: ReturnType<typeof tierStatement> }
   if (statement.kind === 'tierZero') {
     return (
       <span className="field-hint" data-testid="asset-tier">
-        {copy.tokenSecurity.tierIlliquid}
+        {copy.tokenSecurity.tierIlliquid} {copy.tokenSecurity.tierConfidenceHelp}
       </span>
     );
   }
@@ -254,6 +254,7 @@ function TierHint({ statement }: { statement: ReturnType<typeof tierStatement> }
       {statement.heldBy
         ? ` ${copy.tokenSecurity.tierHeld(String(statement.heldBy.measured), String(statement.heldBy.confirmed))}`
         : null}
+      {` ${copy.tokenSecurity.tierConfidenceHelp}`}
     </span>
   );
 }

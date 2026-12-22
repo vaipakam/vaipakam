@@ -43,6 +43,7 @@
  * does, until a recorded setting turns it on). A lending balance is liened
  * for slots only, so it never backs an offer: nothing is counted twice.
  */
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import {
   LENDER_OWN_SHARE_NOTICE,
   LENDER_OWN_SHARE_RULE,
@@ -520,9 +521,7 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
     for (const so of input.signedOffers) {
       if (so.createdAt > t) continue;
       if (so.endedAt !== null && t >= so.endedAt) continue;
-      // The offer's expiry ends it at its second; the signature's deadline is
-      // still valid during its second (LibTiming.deadlinePassed: now > deadline).
-      if ((so.expiresAt !== 0 && t >= so.expiresAt) || (so.deadline !== 0 && t > so.deadline)) continue;
+      if (!signedOfferUnexpired(so.expiresAt, so.deadline, t)) continue;
       const asset = so.lendingAsset.toLowerCase();
       if (!so.endKnown) {
         assetOut.set(asset, 'offer-amount-unknown');

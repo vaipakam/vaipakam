@@ -12,6 +12,7 @@ import {
   exitBlockers,
   exitCall,
   exitChanged,
+  exitInstructionSet,
   exitOffer,
   exitReceipt,
   measureExit,
@@ -20,7 +21,10 @@ import {
   type ExitOffer,
   type ExitReview,
 } from '../../shared/runYourself/exit';
+import type { FrozenState } from '../../shared/sanctions/posture';
+import { senderBar, senderBarText, type SenderBar } from '../../shared/runYourself/sender';
 import { skipText } from '../../shared/runYourself/standing';
+import { RunnerPostureLine } from './RunnerPostureLine';
 import { sendWrite } from '../../shared/tx/send';
 import { askThrough } from '../../shared/tx/simulate';
 import { useStoredValue, useTxNote } from '../../shared/tx/txStore';
@@ -50,6 +54,8 @@ interface ExitRunCardProps {
   meta: TokenMetaMap | null;
   /** The borrower position's holder, when read. */
   borrowerHolder: Hex | null;
+  /** The reader's own standing with the sanctions screen, when read. */
+  frozen: FrozenState | undefined;
 }
 
 /**
@@ -58,15 +64,18 @@ interface ExitRunCardProps {
  * card shows nothing while there is nothing to say, and keeps a run through
  * its outcome.
  */
-export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder }: ExitRunCardProps) {
+export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder, frozen }: ExitRunCardProps) {
   const diamond = chain.diamondAddress as Hex;
   const read = useOwnRead(['position', 'exit', diamond, loanId.toString()], (c) => readExit(c, diamond, loanId), { perBlock: true });
   const [open, setOpen] = useStoredValue<number>(`${exitKey(loanId)}:open`);
   const offer = read.data ? exitOffer(read.data, { account: own.account, borrowerHolder }) : null;
-  if (open === null && read.state !== 'failed' && offer === null) return null;
+  const set = read.data ? exitInstructionSet(read.data) : false;
+  // A live instruction shows the runner's posture even before the run is
+  // due, so the borrower can judge it before relying on it (#4582).
+  if (open === null && read.state !== 'failed' && offer === null && !set) return null;
   return (
     <ExitSection>
-      <ReadState read={read}>{() => (offer ? <Offer offer={offer} canOpen={open === null} onOpen={(f) => setOpen(f)} /> : null)}</ReadState>
+      <ReadState read={read}>{() => (offer ? <Offer offer={offer} bar={senderBar(frozen)} canOpen={open === null} onOpen={(f) => setOpen(f)} /> : null)}</ReadState>
       {open !== null && <ExitFlow loanId={loanId} form={open} chain={chain} own={own} meta={meta} onClose={() => setOpen(null)} />}
     </ExitSection>
   );
@@ -77,12 +86,13 @@ function ExitSection({ children }: { children: React.ReactNode }) {
   return (
     <section className="home-section position-facts" aria-labelledby="position-exit-run" data-testid="position-exit-run">
       <h2 id="position-exit-run">{text('runYourself.sectionTitle')}</h2>
+      <RunnerPostureLine pass="exitRunner" />
       {children}
     </section>
   );
 }
 
-function Offer({ offer, canOpen, onOpen }: { offer: ExitOffer; canOpen: boolean; onOpen: (form: number) => void }) {
+function Offer({ offer, bar, canOpen, onOpen }: { offer: ExitOffer; bar: SenderBar; canOpen: boolean; onOpen: (form: number) => void }) {
   const copy = useCopy();
   const { text, format } = copy;
   if (offer.step === 'exitSkipped')
@@ -102,6 +112,15 @@ function Offer({ offer, canOpen, onOpen }: { offer: ExitOffer; canOpen: boolean;
       <p className="tier-a" data-testid="exit-not-swappable">
         {text('runYourself.exitNotSwappable')}
       </p>
+    );
+  if (bar !== null)
+    return (
+      <div data-testid="exit-barred" data-bar={bar}>
+        <p className="tier-a">{text('runYourself.exitNow')}</p>
+        <Notice tone="warn" tier="A">
+          {senderBarText(bar, copy)}
+        </Notice>
+      </div>
     );
   return (
     <div data-testid="exit-offer">

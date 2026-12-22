@@ -126,7 +126,7 @@ export function approvalFlow(d: ApprovalFlowDeps): ApprovalFlow {
         : set.pending !== null
           ? format('approval.restorePending', { hash: set.pending.hash })
           : set.why === 'refused'
-            ? (set.reason ?? text('approval.restoreNotLanded'))
+            ? text('approval.restoreRefused')
             : text('approval.restoreNotLanded');
     // An allowance that could not be read is said to be unknown, never
     // filled in with the amount approved: the reset may have landed.

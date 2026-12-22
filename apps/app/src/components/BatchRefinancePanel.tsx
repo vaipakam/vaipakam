@@ -47,6 +47,7 @@ import {
 } from '../contracts/refinancePayoffPermit';
 import { assertErc20BalanceLive } from '../contracts/preflights';
 import { readTxValidUntil } from '../contracts/txDeadline';
+import { creatorVaultAddress, signOfferPostProof, type VaultProof } from '../contracts/offerPostProof';
 import { captureTxError, isPositiveDecimal } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
 import { formatBpsAsPercent, formatTokenAmountExact } from '../lib/format';
@@ -64,6 +65,7 @@ import {
 import { MAX_MULTICALL_CALLS, chunkForMulticall, encodeBestEffort } from '../data/multicall';
 import {
   planRefinanceForBatch,
+  refinanceRequestStake,
   type RefinanceBatchPlan,
   type RefinanceCtx,
   type RefinanceTerms,
@@ -83,6 +85,7 @@ import { useReviewConsent } from '../hooks/useReviewConsent';
 import { AutoMatchPostureBanner } from './AutoMatchPostureBanner';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { ConsentWithdrawnNote } from './ConsentWithdrawnNote';
+import { beginFlow } from '../chainOnly/walletReads';
 
 type ReadyPlan = Extract<RefinanceBatchPlan, { kind: 'ready' }>;
 
@@ -90,7 +93,10 @@ type Stage =
   | { kind: 'idle' }
   | { kind: 'planning' }
   | { kind: 'review'; terms: RefinanceTerms; fees: ReviewedFees; plans: RefinanceBatchPlan[] }
-  | { kind: 'sending'; step: 'approving' | 'checking' | 'submitting' | 'signing' | 'attaching' }
+  | {
+      kind: 'sending';
+      step: 'approving' | 'checking' | 'committing' | 'submitting' | 'signing' | 'attaching';
+    }
   | { kind: 'done'; outcomes: RefinanceBatchOutcome[]; note: string | null };
 
 /** What the consent covers: the terms, the fee config and every figure and
@@ -126,7 +132,7 @@ export function BatchRefinancePanel({
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const queryClient = useQueryClient();
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
   // #4240 — the Terms check can wait for a read that has not landed yet;
   // the review and send buttons stay off meanwhile, so a second click
@@ -232,6 +238,7 @@ export function BatchRefinancePanel({
   };
 
   async function confirm(terms: RefinanceTerms, reviewedFees: ReviewedFees, plans: RefinanceBatchPlan[]) {
+    const flow = beginFlow();
     if (!ctx || !walletClient || !walletChain || !address || !consent.given) return;
     const epoch = reviewEpoch.current;
     const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
@@ -247,6 +254,14 @@ export function BatchRefinancePanel({
     const reviewed = new Map(
       plans.filter((p): p is ReadyPlan => p.kind === 'ready').map((p) => [p.loanId, p]),
     );
+    // #4431 rule C — the opening rule for every request before the first
+    // prompt of the batch (the approvals, the permits), not only at the send.
+    try {
+      for (const p of reviewed.values()) await checkOpening('createOffer', [p.payload, 0n]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
     // The late re-check refuses a loan whose bound or spare amount grew,
     // so every loan sent needs at most what these totals checked and
     // approved.
@@ -268,7 +283,7 @@ export function BatchRefinancePanel({
       spender: walletChain.diamondAddress,
     };
     const unwindAll = async (): Promise<boolean> =>
-      (await Promise.all(approvals.map((a) => a.tracker.unwind(unwindClients)))).every(Boolean);
+      (await Promise.all(approvals.map((a) => a.tracker.unwind({ ...unwindClients, flow })))).every(Boolean);
     const outcomes: RefinanceBatchOutcome[] = [];
     let sent = false;
 
@@ -307,7 +322,7 @@ export function BatchRefinancePanel({
         try {
           signed.push({
             offerId: BigInt(o.offerId),
-            permit: await signRefinancePayoffPermit({
+            permit: await signRefinancePayoffPermit({ flow,
               walletClient,
               chainId: walletChain.chainId,
               diamond: walletChain.diamondAddress,
@@ -331,7 +346,7 @@ export function BatchRefinancePanel({
         let mined: Mined;
         try {
           const { receipt } = await write(
-            'multicall',
+            flow, 'multicall',
             [encodeBestEffort(chunk.map((c) => setPayoffPermitCall(c.offerId, c.permit)))],
             { onSubmitted: (hash) => (submitted = hash) },
           );
@@ -369,7 +384,7 @@ export function BatchRefinancePanel({
           symbol: meta.data?.symbol,
         });
         if (permitRoute) {
-          await ensurePermit2Approval({
+          await ensurePermit2Approval({ flow,
             publicClient: ctx.publicClient,
             walletClient,
             owner: address,
@@ -377,7 +392,7 @@ export function BatchRefinancePanel({
             maxAmount: t.bound,
           });
         } else {
-          await ensureAllowance({
+          await ensureAllowance({ flow,
             publicClient: ctx.publicClient,
             walletClient,
             token: t.token,
@@ -416,16 +431,55 @@ export function BatchRefinancePanel({
         }
         const go = late.filter((p): p is ReadyPlan => p.kind === 'ready');
         if (go.length === 0) continue;
-        for (const p of go) sentPlans.set(p.loanId, p);
-        setStage({ kind: 'sending', step: 'submitting' });
         // The deadline every request in this send carries (#3412), read
         // from chain time immediately before the send is built.
         const validUntil = await readTxValidUntil(ctx.publicClient);
+        // Each request is posted under the holder's own commitment to it,
+        // signed in the holder's vault domain with the send's deadline
+        // (#3379 B3 part 2c): one free signature per request, since each
+        // names its own loan and terms.
+        setStage({ kind: 'sending', step: 'committing' });
+        const proofs = new Map<number, VaultProof>();
+        try {
+          const vault = await creatorVaultAddress(ctx.publicClient, walletChain.diamondAddress, address);
+          for (const p of go) {
+            proofs.set(
+              p.loanId,
+              await signOfferPostProof({
+                flow,
+                walletClient,
+                owner: address,
+                chainId: walletChain.chainId,
+                vault,
+                params: p.payload,
+                stake: refinanceRequestStake(p),
+                deadline: validUntil,
+              }),
+            );
+          }
+        } catch (err) {
+          // Before the first send nothing was posted: the outer catch sets
+          // the approval back and returns to the review.
+          if (!sent) throw err;
+          // After an earlier send, those requests stand: this send and
+          // every later one are left out with the reason, and the loop
+          // ends so the earlier requests still get their payoff permits
+          // below and the results say what was and was not posted.
+          const reason = captureTxError(err);
+          for (const id of chunks.slice(index).flat()) {
+            if (!late.some((p) => p.loanId === id && p.kind === 'refused')) {
+              leftOut.push({ loanId: id, kind: 'left-out', reason });
+            }
+          }
+          break;
+        }
+        for (const p of go) sentPlans.set(p.loanId, p);
+        setStage({ kind: 'sending', step: 'submitting' });
         let submitted: `0x${string}` | null = null;
         let mined: Mined;
         sent = true;
         try {
-          const { receipt } = await write('multicall', [encodeBestEffort(refinanceSendCalls(go, validUntil))], {
+          const { receipt } = await write(flow, 'multicall', [encodeBestEffort(refinanceSendCalls(go, validUntil, proofs))], {
             onSubmitted: (hash) => (submitted = hash),
           });
           mined = { block: receipt.blockNumber, logs: receipt.logs };
@@ -434,7 +488,7 @@ export function BatchRefinancePanel({
         }
         sendPending = 'pending' in mined;
         if ('block' in mined && mined.block > lastBatchBlock) lastBatchBlock = mined.block;
-        const read = await readBackRequests(ctx, go, mined, validUntil);
+        const read = await readBackRequests(ctx, go, mined, validUntil, proofs);
         for (const o of read) {
           // The loan page names its request from this before discovery's
           // next poll.

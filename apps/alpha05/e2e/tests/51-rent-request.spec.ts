@@ -46,6 +46,7 @@ test('a renter posts a request to rent: a shortfall is stated first, then the re
   const open = page.getByTestId('rent-request-open');
   await expect(open).toBeEnabled({ timeout: 60_000 });
   await open.click();
+  await expect(page.getByRole('heading', { name: 'Ask to rent an NFT', level: 2 })).toBeFocused();
 
   // The form: no collateral or rate fields, one daily fee; the book steps
   // aside and the listing button is disabled while the request is open.
@@ -93,7 +94,7 @@ test('a renter posts a request to rent: a shortfall is stated first, then the re
   await expect(receipt).toContainText('None: a rental has no collateral and no health factor');
   await expect(receipt).toContainText('starts the rental at once, with no further step from you');
   await expect(receipt).toContainText('You cannot withdraw them until you cancel it or it ends');
-  await expect(receipt).toContainText('Wallet prompts: 2.');
+  await expect(receipt).toContainText('Wallet prompts: 3.');
   await fitsWidth(page);
 
   await flow.getByTestId('rent-request-consent').check();

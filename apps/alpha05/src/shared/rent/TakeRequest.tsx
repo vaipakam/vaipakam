@@ -12,7 +12,8 @@ import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { quantityMoved, tokenMoved } from '../nft/nft';
-import { ACCEPT_TERMS_DOMAIN_NAME, ACCEPT_TERMS_DOMAIN_VERSION, ACCEPT_TERMS_TYPES, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { acceptSigningRequest, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { readCommitVault } from '../post/vaultCommit';
 import { openedLoan } from '../offers/acceptOutcome';
 import { offerAmount } from '../offers/offerLine';
 import { readVault } from '../offers/reads';
@@ -148,13 +149,13 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
         illiquidLending: r.nftClass === 'illiquid',
         illiquidCollateral: false,
       });
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's own
+      // vault: the one the factory records, or the one the accept creates.
+      const vault = (await own.read((c) => readCommitVault(c, diamond, account))).value;
       say(text('accept.stepSign'));
       const signature = await signTypedDataFor(config, chain.chainId, {
         account,
-        domain: { name: ACCEPT_TERMS_DOMAIN_NAME, version: ACCEPT_TERMS_DOMAIN_VERSION, chainId: chain.chainId, verifyingContract: diamond },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message,
+        ...acceptSigningRequest(message, chain.chainId, vault),
       });
 
       // 2. The approval: the one ERC-721 token, or for an ERC-1155 token the
@@ -429,6 +430,7 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           publicQueue
           identity={identity}
