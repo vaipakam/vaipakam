@@ -7,8 +7,10 @@
 // database, so the app could only say "not known" for whether a runner is on.
 // This module copies the one fact the app needs, the switch decision, into
 // the SHARED table `keeper_pass_posture` (indexer migration 0154): one row per
-// pass per network the tick serves, replaced each time the pass judges its
-// switch. The indexer serves it on `/health/keeper`, where a row older than
+// runner per network the tick serves, replaced each time the runner judges its
+// own switch. Rows go by the runner's name, not the schedule slot's: two
+// runners share one slot (`positionUpkeep` and `fallbackEnd`), each with its
+// own flag. The indexer serves it on `/health/keeper`, where a row older than
 // max(15 minutes, 3 × its interval) reads as unknown.
 //
 // What is written: the pass name, on or off, how often the pass runs, when,

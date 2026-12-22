@@ -107,7 +107,7 @@ describe('pass runs', () => {
   it('a switched-off pass leaves a run row that says so, at most once an hour', async () => {
     const offRun = () =>
       recordedRun('graceDefault', async () => {
-        noteSwitch(false, 'GRACE_DEFAULT_ENABLED unset');
+        noteSwitch('graceDefault', false, 'GRACE_DEFAULT_ENABLED unset');
       });
     await offRun();
     clock += 60_000;
@@ -124,7 +124,7 @@ describe('pass runs', () => {
 
   it('the run row says what the pass read, and a failed run says why, with its outcome unchanged', async () => {
     await recordedRun('periodicSettle', async () => {
-      noteSwitch(true);
+      noteSwitch('periodicSettle', true);
       noteRead({ chainId: CHAIN, feed: 'active-loan window', count: 400, from: 400, to: 800, of: 1000, block: '123' });
     });
     await expect(

@@ -102,8 +102,10 @@ interface SendNote {
 interface RunScope {
   pass: string;
   startedAt: number;
-  switchState: 'on' | 'off' | 'none';
-  heldBy: string | null;
+  /** Each runner's own switch as it was judged in this run, by runner name.
+   *  A scheduled pass usually is one runner; `positionUpkeep`'s slot runs two
+   *  (`fallbackEnd` too), each with its own flag. */
+  switches: Map<string, { on: boolean; heldBy: string | null }>;
   reads: ReadNote[];
   readsDropped: number;
   sightings: Sighting[];
@@ -241,15 +243,14 @@ function clean(text: string, chainId: number | null): string {
 export async function recordedRun(
   pass: string,
   fn: () => Promise<void>,
-  onSwitch?: (on: boolean) => Promise<void>,
+  onSwitch?: (runner: string, on: boolean) => Promise<void>,
 ): Promise<void> {
   const rec = armed;
   if (rec === null) return fn();
   const scope: RunScope = {
     pass,
     startedAt: rec.now(),
-    switchState: 'none',
-    heldBy: null,
+    switches: new Map(),
     reads: [],
     readsDropped: 0,
     sightings: [],
@@ -269,15 +270,15 @@ export async function recordedRun(
     // eslint-disable-next-line no-console
     console.warn(`[keeper] ${pass} decision record not written: ${clean(describeError(err), null)}`);
   }
-  // #4584 — the run's switch decision, handed on for the shared posture
-  // report. A run that judged no switch hands on nothing. The callee never
-  // throws into the pass; the catch is belt and braces.
-  if (onSwitch !== undefined && scope.switchState !== 'none') {
+  // #4584 — each switch the run judged, handed on under its own runner's name
+  // for the shared posture report. A run that judged none hands on nothing.
+  // The callee never throws into the pass; the catch is belt and braces.
+  for (const [runner, s] of onSwitch === undefined ? [] : scope.switches) {
     try {
-      await onSwitch(scope.switchState === 'on');
+      await onSwitch!(runner, s.on);
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.warn(`[keeper] ${pass} posture not reported: ${clean(describeError(err), null)}`);
+      console.warn(`[keeper] ${runner} posture not reported: ${clean(describeError(err), null)}`);
     }
   }
   if (failed) throw failure;
@@ -291,13 +292,27 @@ function describeError(err: unknown): string {
   return redactedError(err, { stack: false });
 }
 
-/** The pass's own switch, as `passIsArmed` judged it. `heldBy` names what
+/** `runner`'s own switch, as `passIsArmed` judged it. `heldBy` names what
  *  kept it off (flag names and the form of their values, never a value). */
-export function noteSwitch(on: boolean, heldBy?: string): void {
+export function noteSwitch(runner: string, on: boolean, heldBy?: string): void {
   const s = runStore.getStore();
   if (!s) return;
-  s.switchState = on ? 'on' : 'off';
-  s.heldBy = on ? null : (heldBy ?? null);
+  s.switches.set(runner, { on, heldBy: on ? null : (heldBy ?? null) });
+}
+
+/** The run row's switch: on when any runner in the slot was on, off when every
+ *  one was held, none when nothing judged a switch. `heldBy` says what held
+ *  the runners that were off, each named when the slot has more than one. */
+function runSwitch(s: RunScope): { state: 'on' | 'off' | 'none'; heldBy: string | null } {
+  const all = [...s.switches];
+  const held = all
+    .filter(([, w]) => !w.on)
+    .map(([runner, w]) => (all.length === 1 ? w.heldBy : `${runner}: ${w.heldBy ?? 'off'}`))
+    .filter((x) => x !== null);
+  return {
+    state: all.length === 0 ? 'none' : all.some(([, w]) => w.on) ? 'on' : 'off',
+    heldBy: held.length === 0 ? null : held.join(' | '),
+  };
 }
 
 /** The network the tick serves whose Diamond is `diamond`, or null. */
@@ -397,7 +412,8 @@ function keyOf(chainId: number, diamond: string, pass: string, step: string, sub
 
 async function writeRun(rec: ArmedRecord, s: RunScope, failure: string | null): Promise<void> {
   const endedAt = rec.now();
-  const ended = failure !== null ? 'failed' : s.switchState === 'off' ? 'switched-off' : 'done';
+  const sw = runSwitch(s);
+  const ended = failure !== null ? 'failed' : sw.state === 'off' ? 'switched-off' : 'done';
   let writeRow = true;
   if (ended === 'switched-off') {
     let last = lastOffRow.get(s.pass);
@@ -422,8 +438,8 @@ async function writeRun(rec: ArmedRecord, s: RunScope, failure: string | null): 
       .bind(
         s.pass,
         rec.chainsLine,
-        s.switchState,
-        s.heldBy === null ? null : clean(s.heldBy, null),
+        sw.state,
+        sw.heldBy === null ? null : clean(sw.heldBy, null),
         s.startedAt,
         endedAt,
         ended,

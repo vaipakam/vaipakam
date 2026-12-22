@@ -66,9 +66,10 @@ async function timedPass(name: string, run: () => Promise<void>, cadenceMinutes 
   try {
     // #3920 — every launched pass is one recorded run: its run row, its
     // decisions and its sends are written when it ends (decisionRecord.ts).
-    // #4584 — and its switch decision is reported to the shared posture
-    // table the app reads (passPosture.ts), with how often the pass runs.
-    await recordedRun(name, run, (on) => reportPassPosture(name, on, cadenceMinutes * 60));
+    // #4584 — and each switch judged in it is reported to the shared posture
+    // table the app reads (passPosture.ts) under its own runner's name, with
+    // how often the slot runs.
+    await recordedRun(name, run, (runner, on) => reportPassPosture(runner, on, cadenceMinutes * 60));
     // eslint-disable-next-line no-console
     console.log(`[keeper] ${name} done in ${Date.now() - startedAt}ms`);
   } catch (err) {

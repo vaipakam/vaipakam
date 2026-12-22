@@ -12,6 +12,7 @@ import { passIsArmed, subStepArmed } from '../src/keeper';
 import { armDecisionRecord, noteSwitch, recordedRun, resetDecisionRecordForTest } from '../src/decisionRecord';
 import { disarmEpochFence } from '../src/epochFence';
 import { armPassPosture, reportPassPosture, resetPassPostureForTest } from '../src/passPosture';
+import { KEEPER_PASSES } from '../src/passSchedule';
 import { createKeeperD1, createSharedD1 } from './helpers/schemas';
 import { settleIndexer } from './helpers/epochFence';
 
@@ -92,12 +93,12 @@ describe('recordedRun hands the switch decision to the posture report', () => {
     settleIndexer(shared, CHAIN, DIAMOND);
     armPassPosture(shared.d1 as unknown as D1Database, [CHAIN], () => 'b', () => NOW);
   }
-  const report = (name: string) => (on: boolean) => reportPassPosture(name, on, 120);
+  const report = (runner: string, on: boolean) => reportPassPosture(runner, on, 120);
 
   it('reports on and off as the pass judged them', async () => {
     armBoth();
-    await recordedRun('exitRunner', async () => noteSwitch(true), report('exitRunner'));
-    await recordedRun('standingInstructions', async () => noteSwitch(false, 'STANDING_TOPUP_ENABLED unset'), report('standingInstructions'));
+    await recordedRun('exitRunner', async () => noteSwitch('exitRunner', true), report);
+    await recordedRun('standingInstructions', async () => noteSwitch('standingInstructions', false, 'STANDING_TOPUP_ENABLED unset'), report);
     expect(rows().map((r) => [r.pass, r.armed, r.interval_sec])).toEqual([
       ['exitRunner', 1, 120],
       ['standingInstructions', 0, 120],
@@ -106,7 +107,7 @@ describe('recordedRun hands the switch decision to the posture report', () => {
 
   it('reports nothing for a run that judged no switch, so the row ages out to unknown', async () => {
     armBoth();
-    await recordedRun('exitRunner', async () => {}, report('exitRunner'));
+    await recordedRun('exitRunner', async () => {}, report);
     expect(rows()).toEqual([]);
   });
 
@@ -114,9 +115,9 @@ describe('recordedRun hands the switch decision to the posture report', () => {
     armBoth();
     await expect(
       recordedRun('exitRunner', async () => {
-        noteSwitch(true);
+        noteSwitch('exitRunner', true);
         throw new Error('pass failed');
-      }, report('exitRunner')),
+      }, report),
     ).rejects.toThrow('pass failed');
     expect(rows().map((r) => r.armed)).toEqual([1]);
   });
@@ -128,15 +129,47 @@ describe('recordedRun hands the switch decision to the posture report', () => {
     await recordedRun('matcher', async () => {
       if (!passIsArmed(env, 'matcher')) return;
       subStepArmed(env, 'matcher', 'held-payment re-commit', 'HELD_RECOMMIT_ENABLED');
-    }, report('matcher'));
+    }, report);
     expect(rows().map((r) => [r.pass, r.armed])).toEqual([['matcher', 1]]);
   });
 });
 
+describe('a schedule slot with two runners', () => {
+  // The real slot and the real gates; the runners find no network to serve.
+  const slot = KEEPER_PASSES.find((p) => p.name === 'positionUpkeep')!;
+  const base = { KEEPER_ENABLED: 'true', KEEPER_PRIVATE_KEY: `0x${'a'.repeat(64)}` };
+  it.each([
+    [{ POSITION_UPKEEP_ENABLED: 'true' }, 1, 0],
+    [{ FALLBACK_END_ENABLED: 'true' }, 0, 1],
+    [{ POSITION_UPKEEP_ENABLED: 'true', FALLBACK_END_ENABLED: 'true' }, 1, 1],
+    [{}, 0, 0],
+  ])('reports each runner by its own switch: %o', async (flags, position, fallback) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const keeper = createKeeperD1();
+    armDecisionRecord(keeper.d1 as never, [{ id: CHAIN, diamond: DIAMOND }], () => NOW * 1000);
+    settleIndexer(shared, CHAIN, DIAMOND);
+    armPassPosture(shared.d1 as unknown as D1Database, [CHAIN], () => 'b', () => NOW);
+    const env = { ...base, ...flags, DB: shared.d1, KEEPER_DB: keeper.d1 } as unknown as Env;
+    await recordedRun(
+      slot.name,
+      () => slot.run(env, { scheduledTimeMs: NOW * 1000, deadlineMs: Date.now() + 5_000 }),
+      (runner, on) => reportPassPosture(runner, on, slot.cadenceMinutes * 60),
+    );
+    expect(rows().map((r) => [r.pass, r.armed])).toEqual([
+      ['fallbackEnd', fallback],
+      ['positionUpkeep', position],
+    ]);
+    const run = keeper.db.prepare('SELECT switch, held_by, ended FROM keeper_pass_run').get() as { switch: string; held_by: string | null; ended: string };
+    expect(run.switch).toBe(position + fallback > 0 ? 'on' : 'off');
+    expect(run.ended).toBe(position + fallback > 0 ? 'done' : 'switched-off');
+    if (position === 1 && fallback === 0) expect(run.held_by).toMatch(/^fallbackEnd: FALLBACK_END_ENABLED/);
+  });
+});
+
 describe('one switch judgement per pass', () => {
-  // `passIsArmed` records the run's switch, and the last call wins, so a
-  // second call inside a pass (for a step of it) would record the whole pass
-  // as off whenever the step is. A step's flag goes through `subStepArmed`.
+  // `passIsArmed` records a runner's switch under its name, so a second call
+  // inside a runner (for a step of it) would report a runner that does not
+  // exist. A step's flag goes through `subStepArmed`.
   function sources(dir: string): string[] {
     return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : [],
