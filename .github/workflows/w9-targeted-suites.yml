@@ -1,0 +1,56 @@
+# Scratch branch only, never merged: runs the suites of one regression chunk
+# one by one on one exact commit, so a suite that does not compile is named
+# and does not hide the others. Default profile, as the regression.
+name: Wave 9 targeted suites
+on:
+  push:
+    branches: ['claude/w9-targeted-suites-*']
+permissions:
+  contents: read
+jobs:
+  suite:
+    name: ${{ matrix.suites }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        suites:
+          - 'RateAuctionTest,RateAuctionHoldTest,ProtocolBroadcastFacetTest,ProtocolRegistryTest,RemitWireTest'
+          - 'RefinanceRequestGuardTest,RefinanceFacetTest,ReferralShareTest,RehearsalOffRampTest,RecycleTransparencyMetricsTest'
+          - 'ReadingWholeChangeDifferentialTest,RateReferenceFixedReadsDifferentialTest,RateReferenceTest,RateModelTest,RateLinkTest'
+          - 'RatePricedLendingAssetTest,RecoveryClawbackTest,RecoveryClaimTest,RecoveredReplacedAccountTest,ReadyBalanceTest'
+          - 'RecycleBucketTest,RecycleGovernorKnobsTest,RecyclePreLaunchAbsorptionTest,RecycleRegisterTest,RecycleSurplusFlagTest'
+    env:
+      FOUNDRY_PROFILE: default
+      SUITES: ${{ matrix.suites }}
+      TESTED: 10da432b1f87c82abc49c2391f144c8bad7f5088
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: 10da432b1f87c82abc49c2391f144c8bad7f5088
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6
+      - name: Run the suites one by one on the exact commit
+        run: |
+          set -uo pipefail
+          [ "$(git rev-parse HEAD)" = "$TESTED" ] || exit 1
+          IFS=, read -ra names <<< "$SUITES"
+          bad=0
+          for n in "${names[@]}"; do
+            echo "===== $n"
+            if forge test --match-path "test/$n.t.sol" > "$n.log" 2>&1 && grep -q '^Ran [0-9]* tests\? for ' "$n.log"; then
+              echo "SUITE OK $n: $(grep -c '^\[PASS\]' "$n.log") passed"
+            else
+              echo "SUITE FAILED $n"; bad=1
+              grep -nE '^Error|too deep|memoryguard|^\[FAIL|-->' "$n.log" | head -60
+              tail -30 "$n.log"
+            fi
+          done
+          exit $bad
