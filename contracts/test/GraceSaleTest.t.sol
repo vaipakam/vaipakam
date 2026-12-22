@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
@@ -802,6 +803,74 @@ contract GraceSaleTest is CustodyInvariantBase {
         assertTrue(_sawEvent(StandingInstructionFacet.StandingInstructionSkipped.selector), "skipped");
         assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "nothing paid");
         assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).live, "the holder's order stands");
+    }
+
+    /// @notice The holder's own order skips the interest payment and the
+    ///         top-up too, and stands.
+    function test_holdersOwnOrder_standingInterestAndTopUpSkip() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(1.3e18, true, false);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 0, usdc, 10_000e18);
+        _fundReserve(holder, b, 1, weth, 100e18);
+        uint256 floor = _floor(loanId);
+        _postHolder(loanId, _collateral(loanId), floor * 2, floor * 2, address(0));
+        uint256 before = _collateral(loanId);
+        _mockHealth(loanId);
+        vm.recordLogs();
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+        assertFalse(_sawEvent(StandingInstructionFacet.InterestPaidFromReserve.selector), "no interest paid");
+        StandingInstructionFacet(address(diamond)).runCollateralTopUp(b);
+        assertEq(_collateral(loanId), before, "nothing added");
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).live, "the holder's order stands");
+    }
+
+    /// @notice A payment that fails part way leaves the order anyone posted
+    ///         standing, with the reserve and the lot where they were.
+    function test_byAnyone_failedStandingPayment_keepsTheOrder() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(0, true, false);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 0, usdc, 10_000e18);
+        _postByAnyone(loanId);
+        uint256 lot = IERC20(weth).balanceOf(_vaultOf(loanId));
+        uint256 money = IERC20(usdc).balanceOf(_vaultOf(loanId));
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(RepayPeriodicFacet.bookInterestPayment.selector), bytes("refused")
+        );
+        vm.recordLogs();
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+        assertTrue(_sawEvent(StandingInstructionFacet.StandingInstructionAttemptFailed.selector), "it failed, by name");
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).byAnyone, "the order stands");
+        assertEq(IERC20(weth).balanceOf(_vaultOf(loanId)), lot, "the lot is where it was");
+        assertEq(IERC20(usdc).balanceOf(_vaultOf(loanId)), money, "so is the reserve");
+    }
+
+    /// @notice A top-up skipped because the loan cannot be moved into the
+    ///         owner's vault leaves the order standing too.
+    function test_byAnyone_topUpNotConsolidated_keepsTheOrder() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(1.3e18, false, false);
+        _fundReserve(_borrower(loanId), b, 1, weth, 100e18);
+        _postByAnyone(loanId);
+        uint256 before = _collateral(loanId);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.borrower = makeAddr("earlier borrower");
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(ConsolidationFacet.eagerConsolidateBothSides.selector, loanId),
+            abi.encode(false, false)
+        );
+        _mockHealth(loanId);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit StandingInstructionFacet.StandingInstructionSkipped(loanId, 1, 8, 0, address(this));
+        StandingInstructionFacet(address(diamond)).runCollateralTopUp(b);
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).byAnyone, "the order stands");
+        assertEq(_collateral(loanId), before, "nothing added");
+    }
+
+    function _mockHealth(uint256 loanId) internal {
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId), abi.encode(1.2e18)
+        );
     }
 
     function _assertNoOrder(uint256 loanId) internal {

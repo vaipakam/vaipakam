@@ -311,6 +311,12 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
 
     // ─── Errors ──────────────────────────────────────────────────────
 
+    /// @notice A top-up's loan is recorded in another vault than the
+    ///         borrowing owner's and could not be moved now, so nothing was
+    ///         added. Raised inside the walk's own attempt: the walk reports
+    ///         {SKIP_NOT_CONSOLIDATED} and goes on.
+    error TopUpNotConsolidated(uint256 loanId);
+
     error LoanReserveZeroAmount();
     error LoanReserveNotOffered(uint256 borrowingId, uint8 kind);
     /// @notice A setting a loan of the borrowing cannot carry, named.
@@ -591,11 +597,11 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             (bool ok, bytes memory ret) = _attempt(
                 abi.encodeCall(this.topUpLoan, (borrowingId, items[i].loanId, items[i].amount, items[i].healthFactor))
             );
-            if (!ok) {
-                _failed(items[i].loanId, INSTRUCTION_TOP_UP, ret);
+            if (ok) continue;
+            if (bytes4(ret) == TopUpNotConsolidated.selector) {
+                _skip(items[i].loanId, INSTRUCTION_TOP_UP, SKIP_NOT_CONSOLIDATED, 0);
             } else {
-                uint8 why = abi.decode(ret, (uint8));
-                if (why != 0) _skip(items[i].loanId, INSTRUCTION_TOP_UP, why, 0);
+                _failed(items[i].loanId, INSTRUCTION_TOP_UP, ret);
             }
         }
         LibBorrowing.exitWalk();
@@ -604,11 +610,12 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     /// @notice One loan's top-up. Self-only, run by {runCollateralTopUp} as
     ///         one attempt under the Diamond guard. A moved position is
     ///         consolidated into the owner's vault first; one that cannot be
-    ///         returns {SKIP_NOT_CONSOLIDATED} with nothing moved.
+    ///         reverts {TopUpNotConsolidated}. Every outcome but a top-up
+    ///         reverts, so a loan the walk skips is left exactly as it was,
+    ///         an order anyone posted included.
     function topUpLoan(uint256 borrowingId, uint256 loanId, uint256 amount, uint256 hfBefore)
         external
         nonReentrant
-        returns (uint8)
     {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -621,10 +628,13 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             LibFacet.crossFacetCall(
                 abi.encodeCall(ConsolidationFacet.eagerConsolidateBothSides, (loanId)), bytes4(0)
             );
-            if (loan.borrower != holder) return SKIP_NOT_CONSOLIDATED;
+            if (loan.borrower != holder) revert TopUpNotConsolidated(loanId);
         }
         s.loanRunState[loanId].lastTopUpAt = uint64(block.timestamp);
-        if (LibLoanCollateral.isBasket(loan)) return _topUpBasketLeg(borrowingId, loanId, holder, amount, hfBefore);
+        if (LibLoanCollateral.isBasket(loan)) {
+            _topUpBasketLeg(borrowingId, loanId, holder, amount, hfBefore);
+            return;
+        }
         // The reserve leaves the encumbrance and joins the loan's collateral
         // lien, in the same vault: no tokens move.
         uint256 left = LibEncumbrance.unlienBorrowingReserve(
@@ -636,7 +646,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         emit CollateralTopUpRun(
             loanId, borrowingId, holder, amount, LibLoanCollateral.amount(loan), hfBefore, hfAfter, left, msg.sender
         );
-        return 0;
     }
 
 
@@ -646,7 +655,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///      vault: no tokens move.
     function _topUpBasketLeg(uint256 borrowingId, uint256 loanId, address holder, uint256 amount, uint256 hfBefore)
         private
-        returns (uint8)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
@@ -672,7 +680,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             left,
             msg.sender
         );
-        return 0;
     }
 
     /// @notice Instructions 2 and 3 over a borrowing, as ONE walk (the design's
