@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         glob:
           - 'test/{VaultRenewalTest,VaultLienRowsTest,LenderAdvanceTest,LenderSlotSaleTest,LenderIntentLendUntilTest,InstantTakeoverTest}.t.sol'
@@ -23,7 +24,7 @@ jobs:
           - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest}.t.sol'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with: {persist-credentials: false, submodules: recursive, ref: "a86a35f81550b21c5b23cd5a063ba76814742aeb"}
+        with: {persist-credentials: false, submodules: recursive, ref: "3d2657b8343b9abb26d4e7a86faadc7d3f6c07a4"}
       - uses: ./.github/actions/setup-foundry
         with: {version: v1.8.6}
       - run: cd contracts && FOUNDRY_PROFILE=default forge test --match-path "$GLOB" -vv
