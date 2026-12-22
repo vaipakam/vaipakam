@@ -566,9 +566,11 @@ ON CONFLICT (chain_id, diamond) DO UPDATE SET \
 
 **Turning it on** (each step needs the owner's OK):
 
-1. Create a fresh account for the relayer and fund it only with what it may
-   spend on fees.
-2. Write `/etc/vaipakam/safety-relayer.env` from the template (root, mode
+1. Create a fresh account for the relayer on the machine that will run it
+   (`sudo node bot-key.mjs create safety-relayer`, from
+   `apps/keeper/host/deploy/`; it shows only the address), and fund it only
+   with what it may spend on fees.
+2. Complete `/etc/vaipakam/safety-relayer.env` from the template (root, mode
    600), with the database settings and the RPCs of the networks to serve.
 3. Set the limits row for each network.
 4. `systemctl enable --now vaipakam-safety-relayer`, and confirm in
@@ -700,10 +702,14 @@ transaction in `keeper_auto_pause_send`.
 
 **Turning it on** (each step needs the owner's OK):
 
-1. Create a fresh account for the watcher, grant it `WATCHER_ROLE` on each
+1. Create a fresh account for the watcher on the machine that will run it
+   (`sudo node bot-key.mjs create auto-pause`, from
+   `apps/keeper/host/deploy/`): it writes the key into the env file and shows
+   only the address, and `address auto-pause` shows it again at any time.
+   Then grant that address `WATCHER_ROLE` on each
    network's Diamond (through the Timelock where it owns the roles), and fund
    it with what one pause send costs.
-2. Write `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
+2. Complete `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
    with the database settings, the RPCs and, where there is one, a second
    endpoint per network.
 3. `systemctl enable --now vaipakam-auto-pause`, and confirm in
