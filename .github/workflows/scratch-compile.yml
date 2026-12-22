@@ -15,9 +15,10 @@ jobs:
       matrix:
         glob:
           - 'test/deploy/LaunchListTest.t.sol'
+          - 'test/{BasketMatchTest,BasketSignedOfferTest}.t.sol'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with: {persist-credentials: false, submodules: recursive, ref: "f7679a117d666322547efaf23e56e82410404e43"}
+        with: {persist-credentials: false, submodules: recursive, ref: "b7e7eb927df0bf17cf2ac5df35b7f191d0799fb7"}
       - uses: ./.github/actions/setup-foundry
         with: {version: v1.8.6}
       - run: cd contracts && FOUNDRY_PROFILE=default forge test --match-path "$GLOB" -vv
