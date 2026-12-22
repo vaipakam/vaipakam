@@ -878,6 +878,18 @@ contract SignedOfferBookTest is SetupTest {
         assertEq(p.stakeRequired, PRINCIPAL, "names the stake");
     }
 
+    /// @dev A vault-backed order spends only what is the signer's own: money
+    ///      resting in their vault for somebody else neither funds the fill
+    ///      nor counts in the preview.
+    function test_vaultBackedOrderSpendsOnlyTheSignersOwn() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1590, 0);
+        bytes memory sig = _sign(o);
+        _restInVault(signer, mockERC20, PRINCIPAL);
+        OfferPreviewFacet.SignedAcceptPreview memory p = _previewSigned(o, sig, borrower);
+        _assertCode(p, OfferAcceptFacet.AcceptError.SignedOfferMakerShort, "not the signer's own");
+        assertEq(p.makerFreeHolding, 0);
+    }
+
     /// @dev Codex #3564 r2 — the fill screens the signer and the pauses in
     ///      `_createOfferSetup`, before it reads the stake, so an unfunded
     ///      order from a flagged signer is refused as a flagged signer.

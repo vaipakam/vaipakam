@@ -662,25 +662,10 @@ contract LenderIntentFacet is
         // claim row; the normal claim splits it with them first. The roll
         // would compound their interest into the owner's intent, so refuse.
         if (s.sellerInterestClaims[loanId].length != 0) revert LenderIntentLoanNotRollable();
-        // #2860 — a VPFI loan's repayment proceeds are RESERVED by RepayFacet
-        // (`lenderProceedsEncumbered`) until the position holder claims them;
-        // this roll can't release that reservation, and consuming the claim
-        // would block the normal claim from releasing it either → vault stuck
-        // over-encumbered. Refuse — a VPFI loan settles via the normal claim.
+        // #2860 — a VPFI loan settles via the normal claim: a VPFI payout also
+        // settles the holder's tier record there, which this roll does not.
         if (io.lendingAsset == s.vpfiToken) {
             revert LenderIntentVpfiRollUnsupported();
-        }
-        // #623 Codex round-3 P1 — reject directly on the PER-LOAN lender-proceeds
-        // reservation, not just the aggregate free balance. If the asset was VPFI
-        // at repay (even if `vpfiToken` has since rotated away, so the live-token
-        // check above misses it) AND the owner happens to hold ≥ rolledAmount of
-        // OTHER free balance in the same token, the free-balance assert below
-        // would pass while THIS loan's reservation stays live — and consuming the
-        // claim + burning the NFT here would leave the normal claim unable to
-        // ever call `releaseLenderProceeds`, stranding the reservation. Reject to
-        // the normal claim path, which releases it.
-        if (s.lenderProceedsEncumbered[loanId] != 0) {
-            revert LenderIntentLoanNotRollable();
         }
         // #623 Codex round-3 P2 — honour a CANCELLED intent. If the lender wound
         // the intent down (`cancelLenderIntent`) while this loan was outstanding,
@@ -746,34 +731,28 @@ contract LenderIntentFacet is
         (uint256 heldAmount, ) = LibLenderSide.takeHeld(s, loanId, loan);
         uint256 rolledAmount = claim.amount + heldAmount;
 
-        // #623 Codex round-2 P2 — assert the proceeds are STILL FREE in the
-        // owner's vault before consuming the claim. They normally sit free (the
-        // repay deposit), but could be encumbered by a VPFI lender-proceeds
-        // RESERVATION (recorded per-loan at repay time if the asset was VPFI
-        // then — even if `vpfiToken` has since rotated away, so the live-token
-        // check above wouldn't catch it) OR already spent / encumbered via
-        // another vault-backed path (e.g. a vault-backed signed offer) before an
-        // authorized keeper rolls. If they're not free, reject to the normal
-        // claim path rather than mint an UNBACKED lending balance (which could never
-        // be matched or withdrawn) and strand the real proceeds.
-        uint256 rawBal =
-            LibVaipakam.trackedHolding(io.owner, io.lendingAsset, 0);
+        // Consume the claim BEFORE re-liening, so the proceeds can never be both
+        // claimable (NFT) and re-liened (capital) — the two-bucket invariant.
+        // It releases the claim's own reservation, as the claim itself does.
+        LibLenderSide.markFinalClaimed(s, loanId);
+
+        // The proceeds are under their own reservation from the repayment to
+        // the line above, and the held part to `takeHeld`, so both are free
+        // now. Checked all the same: a lending balance is never raised above
+        // what the vault has free, and a roll that would is refused, which
+        // leaves the loan to the ordinary claim.
         if (
-            LibEncumbrance.freeBalance(io.owner, io.lendingAsset, 0, rawBal)
-                < rolledAmount
+            LibEncumbrance.freeBalance(
+                io.owner, io.lendingAsset, 0, LibVaipakam.trackedHolding(io.owner, io.lendingAsset, 0)
+            ) < rolledAmount
         ) {
             revert LenderIntentLoanNotRollable();
         }
 
-        // Consume the claim BEFORE re-liening, so the proceeds can never be both
-        // claimable (NFT) and re-liened (capital) — the two-bucket invariant.
-        LibLenderSide.markFinalClaimed(s, loanId);
-
         // Re-lien the proceeds into the owner's lending balance (#3811). They
-        // already sit FREE in the owner's vault (the repay deposit; non-VPFI ⇒
-        // unencumbered), so the lien just encumbers them and grows the balance
-        // every slot of the owner on the asset lends from, with no wallet
-        // round-trip.
+        // sit in the owner's vault already, so the lien just encumbers them
+        // and grows the balance every slot of the owner on the asset lends
+        // from, with no wallet round-trip.
         LibEncumbrance.lienLendingBalance(io.owner, io.lendingAsset, rolledAmount, true);
 
         // The loan leaves its slot (the same release `releaseIntentExposure`

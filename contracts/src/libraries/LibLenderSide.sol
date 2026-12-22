@@ -12,6 +12,11 @@ import {LibAdvance} from "./LibAdvance.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ILenderSideHost} from "../interfaces/ILenderSideHost.sol";
 
+/// @dev The final claim's reservation host, for the self-call encoding.
+interface IFinalClaimReservationHost {
+    function reserveFinalClaim(uint256 loanId, uint256 kept, bool settled) external;
+}
+
 /**
  * @title  LibLenderSide
  * @author Vaipakam Developer Team
@@ -38,6 +43,13 @@ import {ILenderSideHost} from "../interfaces/ILenderSideHost.sol";
  *         inside a borrower's route: a flagged or replaced slot owner, or an
  *         arrival smaller than what is owed, is booked for what it is.
  *
+ *         Everything in either store is reserved here, by the writer, in the
+ *         stored lender's vault: it belongs to the lender position's holder,
+ *         so whoever owns that vault cannot spend, pledge, lend or withdraw
+ *         it, in any ERC-20. No caller reserves; what leaves a store releases
+ *         the same amount ({takeHeld}, {markFinalClaimed}, and
+ *         `SellerClaimFacet` for a seller's part).
+ *
  *         So a store holds only the HOLDER's part: what the advance took is
  *         set aside in the same vault under the advance's own lien
  *         (`LibEncumbrance.lienAdvanceSetAside`), and a taker of either store
@@ -55,9 +67,11 @@ library LibLenderSide {
      *         `loanId`'s lender position while the loan is open. Books the
      *         advance's part (if one is open) and adds the rest to the held
      *         store.
+     *         The held store is then under the held reservation in full,
+     *         in the stored lender's vault: it is the position holder's, so
+     *         the vault's owner cannot spend it, in any asset.
      * @return kept What the held store received: the holder's part. The
-     *         caller reserves exactly this under the active-held reservation;
-     *         the advance's part is reserved by the host under its own lien.
+     *         advance's part is reserved by the host under its own lien.
      */
     function addHeld(LibVaipakam.Storage storage s, uint256 loanId, address asset, uint256 amount)
         internal
@@ -68,7 +82,38 @@ library LibLenderSide {
         if (s.advances[loanId].open) {
             kept = amount - _call(abi.encodeCall(ILenderSideHost.bookArrival, (loanId, asset, amount)));
         }
-        if (kept != 0) s.heldForLender[loanId] += kept;
+        if (kept != 0) {
+            s.heldForLender[loanId] += kept;
+            reserveHeld(s, loanId, s.loans[loanId].lender);
+        }
+    }
+
+    /**
+     * @notice `amount` reached the INCOMING lender's vault for `loanId`'s
+     *         lender position while a sale is still moving it: added to the
+     *         held store, and reserved when the position moves
+     *         (`LibLoan.migrateLenderPosition`, which every sale passes),
+     *         because until then the held reservation is the outgoing
+     *         lender's. A sale never runs while an advance is open.
+     */
+    function addHeldAtSale(LibVaipakam.Storage storage s, uint256 loanId, uint256 amount) internal {
+        s.heldForLender[loanId] += amount;
+    }
+
+    /// @notice Bring the held reservation, in `lender`'s vault, up to
+    ///         everything held for `loanId`'s lender position. The held store
+    ///         is in the loan's payment asset. No-op when it already is.
+    function reserveHeld(LibVaipakam.Storage storage s, uint256 loanId, address lender) internal {
+        uint256 held = s.heldForLender[loanId];
+        uint256 reserved = s.heldForLenderEncumbered[loanId];
+        if (held <= reserved) return;
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        LibEncumbrance.encumberActiveHeld(
+            loanId,
+            lender,
+            loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principalAsset : loan.prepayAsset,
+            held - reserved
+        );
     }
 
     /**
@@ -80,10 +125,7 @@ library LibLenderSide {
      *         settles the records, so every taker settles them the same way.
      *         No-op (0) when nothing is held.
      * @dev    In order: a recorded fail-closed claimant must read clean and its
-     *         marker is cleared; the active-held reservation and, on an open
-     *         loan, the lender-proceeds reservation (which there carries only
-     *         the VPFI part of a held balance a sale credited, #597) are
-     *         released; the interest ledger's parked interest is reported to
+     *         marker is cleared; the held reservation is released; the interest ledger's parked interest is reported to
      *         the holder as paid and cleared, so a later sale cannot turn
      *         interest the holder already took into a seller claim; the held
      *         ledger is zeroed; the loan's positions are marked (value out).
@@ -107,15 +149,11 @@ library LibLenderSide {
             LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
         }
         LibEncumbrance.releaseActiveHeld(loanId, loan.lender);
-        if (loan.status == LibVaipakam.LoanStatus.Active) {
-            LibEncumbrance.releaseLenderProceeds(loanId, loan.lender);
-        }
         LibVaipakam.InterestLedger storage l = s.interestLedger[loanId];
         if (l.parkedInterestGross != 0 || l.parkedInterestNet != 0) {
             LibInterestLedger.holderPaid(s, loan, l.parkedInterestGross);
             l.parkedInterestGross = 0;
             l.parkedInterestNet = 0;
-            l.parkedInterestReservedNet = 0;
         }
         s.heldForLender[loanId] = 0;
         // #3413 / #3710 — what was held for the lender position left it (a
@@ -144,8 +182,9 @@ library LibLenderSide {
      *         of what the lender side receives at the loan's end; while an
      *         advance is open the host books its part and the row keeps the
      *         holder's.
-     * @return kept The holder's part the row now names: the amount a caller
-     *         that reserves the proceeds reserves.
+     *         What the row names is then reserved in the stored lender's
+     *         vault ({applyFinalReservation}), whatever the ERC-20.
+     * @return kept The holder's part the row now names.
      */
     function setFinal(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.ClaimInfo memory row)
         internal
@@ -154,6 +193,7 @@ library LibLenderSide {
         s.lenderClaims[loanId] = row;
         kept = row.amount;
         if (_hosted(s, loanId)) kept = _call(abi.encodeCall(ILenderSideHost.bookFinal, (loanId, kept, false)));
+        _reserveFinal(s, loanId, kept, false);
     }
 
     /**
@@ -166,9 +206,7 @@ library LibLenderSide {
         internal
         returns (uint256 kept)
     {
-        if (_hosted(s, loanId)) return _call(abi.encodeCall(ILenderSideHost.bookFinal, (loanId, amount, false)));
-        s.lenderClaims[loanId].amount = amount;
-        return amount;
+        return _rewriteFinal(s, loanId, amount, false);
     }
 
     /**
@@ -183,9 +221,7 @@ library LibLenderSide {
         internal
         returns (uint256 kept)
     {
-        if (_hosted(s, loanId)) return _call(abi.encodeCall(ILenderSideHost.bookFinal, (loanId, amount, true)));
-        s.lenderClaims[loanId].amount = amount;
-        return amount;
+        return _rewriteFinal(s, loanId, amount, true);
     }
 
     /// @notice The final claim is consumed (paid, rolled, or bought out):
@@ -196,7 +232,8 @@ library LibLenderSide {
     ///         is not yet released: that record is part of what the lender
     ///         side is owed, and once the claim is final nothing could pay it.
     ///         Every terminal of the lender side passes here, so none can
-    ///         skip the wait.
+    ///         skip the wait, and the claim's reservation is released here:
+    ///         the caller moves the money next, in the same step.
     function markFinalClaimed(LibVaipakam.Storage storage s, uint256 loanId) internal {
         uint256 heldOpen = s.parkedHeldCount[loanId];
         if (heldOpen != 0) revert IVaipakamErrors.HeldLenderLegsParked(loanId, heldOpen);
@@ -204,6 +241,7 @@ library LibLenderSide {
             _call(abi.encodeCall(ILenderSideHost.settleAtTake, (loanId, true)));
         }
         s.lenderClaims[loanId].claimed = true;
+        LibEncumbrance.releaseLenderProceeds(loanId, s.loans[loanId].lender);
     }
 
     /// @notice `amount` of the final claim left for a prior seller of the
@@ -219,7 +257,47 @@ library LibLenderSide {
         delete s.lenderClaims[loanId];
     }
 
+    /// @notice The final claim's reservation, applied by its one host
+    ///         (`CollateralLienFacet.reserveFinalClaim`): `kept` when the row
+    ///         names an ERC-20 that is in the stored lender's vault, else
+    ///         nothing. Two rows name money that is not there yet: a lender
+    ///         leg parked in the payer's vault (under its own lien, reserved
+    ///         here when it is released), and a fallback's in-kind row while
+    ///         its collateral still waits, under the loan's collateral lien,
+    ///         for the retry (`settled` false; true once that row is settled).
+    function applyFinalReservation(LibVaipakam.Storage storage s, uint256 loanId, uint256 kept, bool settled)
+        internal
+    {
+        LibVaipakam.ClaimInfo storage row = s.lenderClaims[loanId];
+        address asset = row.asset;
+        if (
+            row.assetType != LibVaipakam.AssetType.ERC20 || s.parkedLenderLeg[loanId].payer != address(0)
+                || (!settled && s.fallbackSnapshot[loanId].active && asset != s.loans[loanId].principalAsset)
+        ) kept = 0;
+        LibEncumbrance.setLenderProceeds(loanId, s.loans[loanId].lender, asset, kept);
+    }
+
     // ─── Internals ───────────────────────────────────────────────────────
+
+    /// @dev Rewrite the final row's amount, through the host while an advance
+    ///      can still take a part, and its reservation with it.
+    function _rewriteFinal(LibVaipakam.Storage storage s, uint256 loanId, uint256 amount, bool inKind)
+        private
+        returns (uint256 kept)
+    {
+        kept = amount;
+        if (_hosted(s, loanId)) kept = _call(abi.encodeCall(ILenderSideHost.bookFinal, (loanId, amount, inKind)));
+        else s.lenderClaims[loanId].amount = amount;
+        _reserveFinal(s, loanId, kept, inKind);
+    }
+
+    /// @dev Hosted, so the facets that write a final claim carry one
+    ///      self-call and not the rule. Skipped when there is nothing to
+    ///      reserve and nothing reserved.
+    function _reserveFinal(LibVaipakam.Storage storage s, uint256 loanId, uint256 kept, bool settled) private {
+        if (kept == 0 && s.lenderProceedsEncumbered[loanId] == 0) return;
+        _call(abi.encodeCall(IFinalClaimReservationHost.reserveFinalClaim, (loanId, kept, settled)));
+    }
 
     /// @dev The host is reached while an advance is open, or while a final
     ///      row it booked can still change.

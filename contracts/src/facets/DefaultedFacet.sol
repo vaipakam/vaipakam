@@ -420,7 +420,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 }
 
                 // Record collateral claim for the lender
-                uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+                LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
                     asset: LibLoanCollateral.asset(loan),
                     amount: LibLoanCollateral.amount(loan),
                     assetType: LibLoanCollateral.assetType(loan),
@@ -428,22 +428,6 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                     quantity: LibLoanCollateral.quantity(loan),
                     claimed: false
                 }));
-                // #592 (ReservationV2 §4.1) — in-kind/illiquid default: the
-                // lender claim asset is the COLLATERAL, not the principal. VPFI
-                // is collateral-eligible, so when the (ERC-20) collateral that
-                // just landed in the stored lender's vault IS VPFI, reserve it
-                // against the unstake path — keyed on the collateral asset, the
-                // same asset ClaimFacet releases on (`claim.asset`). NFT
-                // collateral can't be VPFI and has no fungible unstake door.
-                if (
-                    !parked &&
-                    LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20 &&
-                    LibLoanCollateral.asset(loan) == s.vpfiToken
-                ) {
-                    LibEncumbrance.encumberLenderProceeds(
-                        loanId, loan.lender, LibLoanCollateral.asset(loan), lenderKept
-                    );
-                }
 
                 // Any heldForLender from prior preclose top-ups are handled by
                 // ClaimFacet.claimAsLender, which withdraws them in the correct
@@ -456,9 +440,8 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
 
         // NFT-specific handling (if lendingAsset is NFT)
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
-            // An NFT rental carries no collateral lien (D-1); the release is
-            // the idempotent no-op it always was here, kept so every whole-
-            // collateral route releases before it moves anything.
+            // A rental's lien is on its prepaid rent and buffer; it ends
+            // here, before either is paid out.
             _releaseLienAtDefault(loanId);
             // Reset renter
             LibFacet.crossFacetCall(
@@ -485,12 +468,24 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             // was sent unaccrued before, which on a Diamond-as-treasury
             // deployment left it outside `treasuryBalances`).
             // #3669 — a refused share waits, liened, in the borrower's vault.
-            LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, loan.bufferAmount);
+            // The rental's lien was released above, so what it held is free
+            // here. A token that lost balance on its own can leave less: the
+            // default then acts on what is there, the rent before the buffer,
+            // and never stops for it.
+            uint256 rent = loan.prepayAmount;
+            {
+                uint256 there = LibEncumbrance.vaultFree(loan.borrower, true, loan.prepayAsset, 0);
+                if (rent > there) rent = there;
+                there -= rent;
+                LibFacet.treasuryShareOrPark(
+                    1, loan.borrower, loan.prepayAsset, loan.bufferAmount < there ? loan.bufferAmount : there
+                );
+            }
 
             // Lender's prepay share: rental fees minus treasury fee (buffer already sent to treasury)
             (uint256 treasuryFee, uint256 prepayToLender) = LibEntitlement.splitTreasury(
                 loan,
-                loan.prepayAmount
+                rent
             );
             // #1383 — the rental prepay leg of the SAME entry point. A rental
             // can never carry the paid Full stamp (the tariff rides an ERC-20
@@ -505,7 +500,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                     LibLenderYieldFeeHost.resolve(
                         loanId,
                         LibPositionNFT.ownerOf(loan.lenderTokenId),
-                        loan.prepayAmount,
+                        rent,
                         treasuryFee
                     );
                 prepayToLender += rentLenderExtra;
@@ -517,7 +512,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             // treasury fee first and the lender's share only after (lender
             // first), and is never made up from the Diamond's other balance.
             {
-                uint256 shortfall = loan.prepayAmount - LibVaultOutflow.toDiamondERC20(loan.borrower, loan.prepayAsset, loan.prepayAmount, loanId, OutflowReason.RENTAL);
+                uint256 shortfall = rent - LibVaultOutflow.toDiamondERC20(loan.borrower, loan.prepayAsset, rent, loanId, OutflowReason.RENTAL);
                 if (shortfall > treasuryFee) {
                     prepayToLender -= shortfall - treasuryFee;
                     treasuryFee = 0;

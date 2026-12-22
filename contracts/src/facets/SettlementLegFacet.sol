@@ -295,13 +295,13 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
                 LibDelivery.requireFull(asset, lenderDue, abi.decode(ret, (uint256)));
             } else {
                 LibDelivery.requireFull(asset, lenderDue, _parkFromDiamond(s, loan.borrower, loanId, asset, lenderDue, ret));
-                _parkTerminal(s, t, loan.borrower, lenderDue, true);
+                _parkTerminal(s, t, loan.borrower, lenderDue);
                 parked = true;
             }
             _paid(t, loan.borrower, lenderDue, parked);
         }
         LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-        uint256 kept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
             asset: asset,
             amount: lenderDue,
             assetType: LibVaipakam.AssetType.ERC20,
@@ -309,7 +309,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             quantity: 0,
             claimed: false
         }));
-        if (!parked) LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, asset, kept);
     }
 
     /**
@@ -351,7 +350,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         uint256 total = t.amount;
         LibDelivery.requireFull(asset, total, LibSanctionedLock.depositLocked(s, borrower, oldLoanId, asset, total));
         LibEncumbrance.encumberParkedLeg(borrower, asset, total);
-        _parkTerminal(s, t, borrower, total, false);
+        _parkTerminal(s, t, borrower, total);
         return true;
     }
 
@@ -474,7 +473,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         );
         LibEncumbrance.encumberParkedLeg(payer, asset, amount);
         if (held) _parkHeld(s, t, payer, amount, gross, net);
-        else _parkTerminal(s, t, payer, amount, false);
+        else _parkTerminal(s, t, payer, amount);
         return true;
     }
 
@@ -506,7 +505,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         // as it always did.
         LibLegAttempt.requireTokenRefusedInVault(owner, asset, amount, ret, VaultDepositFailed.selector);
         LibEncumbrance.encumberParkedLeg(owner, asset, amount);
-        _parkTerminal(s, t, owner, amount, false);
+        _parkTerminal(s, t, owner, amount);
         return true;
     }
 
@@ -652,7 +651,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             credited = abi.decode(ret, (uint256));
         } else {
             credited = _parkFromDiamond(s, parkIn, t.loanId, t.asset, t.amount, ret);
-            _parkTerminal(s, t, parkIn, credited, false);
+            _parkTerminal(s, t, parkIn, credited);
             parked = true;
         }
         _paid(t, parkIn, credited, parked);
@@ -693,7 +692,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         }
         // The attempt reverted whole, so the collateral lien is still in place:
         // it is the lien the lender side's release lifts.
-        _park(s, loanId, loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.assetType(loan), LibLoanCollateral.tokenId(loan), amount, true, false, true);
+        _park(s, loanId, loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.assetType(loan), LibLoanCollateral.tokenId(loan), amount, true, true);
         return (true, LibLoanCollateral.amount(loan));
     }
 
@@ -753,7 +752,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         // not the token's refusal of the move, and it surfaces as it always did.
         LibLegAttempt.requireTokenRefusedInVault(borrower, c, amount, ret, VaultDepositFailed.selector);
         LibEncumbrance.encumberParkedLeg(borrower, c, amount);
-        _park(s, loanId, borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, false, false, true);
+        _park(s, loanId, borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, false, true);
         return (amount, true);
     }
 
@@ -772,7 +771,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         arrived = _moveToStoredLender(
             s, loan, loanId, loan.borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, OutflowReason.DEFAULT_TRANSFER
         );
-        if (c == s.vpfiToken) LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, c, arrived);
     }
 
     // ─── Release ───────────────────────────────────────────────────────
@@ -815,14 +813,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             // #3760 — the money reached the lender side's vault now, so an
             // open advance on the position takes its part here; the row and
             // the reservation carry the holder's.
-            uint256 kept = LibLenderSide.setFinalAmount(s, loanId, arrived);
-            // VPFI has a user-facing exit from the vault: reserve the proceeds
-            // until the holder claims, as a delivered leg is (#592). A
-            // close-out that reserves all its proceeds (#3396) reserves the
-            // released leg in every ERC-20, as its delivery would have.
-            if (p.reserveAll || p.asset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, p.asset, kept);
-            }
+            LibLenderSide.setFinalAmount(s, loanId, arrived);
         }
         emit SettlementLegReleased(loanId, p.payer, arrived);
     }
@@ -942,7 +933,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         uint256 tokenId,
         uint256 amount,
         bool collateralLien,
-        bool reserveAll,
         bool inKind
     ) private {
         if (s.parkedLenderLeg[loanId].payer != address(0)) revert SettlementLegAlreadyParked(loanId);
@@ -953,7 +943,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             collateralLien: collateralLien,
             tokenId: tokenId,
             amount: amount,
-            reserveAll: reserveAll,
             interestGross: 0,
             interestNet: 0,
             purpose: LibVaipakam.LegPurpose.None,
@@ -1003,10 +992,9 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Storage storage s,
         LibVaipakam.LegTerms calldata t,
         address payer,
-        uint256 amount,
-        bool reserveAll
+        uint256 amount
     ) private {
-        _park(s, t.loanId, payer, t.asset, LibVaipakam.AssetType.ERC20, 0, amount, false, reserveAll, false);
+        _park(s, t.loanId, payer, t.asset, LibVaipakam.AssetType.ERC20, 0, amount, false, false);
         LibVaipakam.ParkedLeg storage p = s.parkedLenderLeg[t.loanId];
         p.purpose = t.purpose;
         p.principalPart = _principalIn(t, amount);
@@ -1101,7 +1089,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibLegAttempt.requireTokenRefusedInVault(fromUser, asset, amount, ret, VaultDepositFailed.selector);
         LibEncumbrance.encumberParkedLeg(fromUser, asset, amount);
         if (held) _parkHeld(s, t, fromUser, amount, 0, 0);
-        else _parkTerminal(s, t, fromUser, amount, false);
+        else _parkTerminal(s, t, fromUser, amount);
         return true;
     }
 

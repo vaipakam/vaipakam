@@ -18,6 +18,7 @@ import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibRentLien} from "../libraries/LibRentLien.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
@@ -343,10 +344,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // that collateral (via `withdrawVPFIFromVault`) before a
         // transferee claimant claims it. The release is now done
         // atomically inside `claimAsBorrower`, immediately before the
-        // claim withdrawal. The NFT-rental branch below never had a lien
-        // to release (D-1: rentals are not liened — its `prepayAsset`
-        // withdrawals see `encumbered == 0` at the guard), so dropping
-        // the pre-branch release is a no-op for rentals.
+        // claim withdrawal. The NFT-rental branch below releases the
+        // rent lien itself, before it pays anything out of the prepay.
 
         if (loan.assetType == LibVaipakam.AssetType.ERC20) {
             // ERC20 loan: Interest + late fee. Build the immutable settlement
@@ -432,7 +431,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // recorded centrally at the `Repaid` transition (terminalizeFromAny).
 
             // Record lender's claimable (principal + interest). heldForLender handled by ClaimFacet.
-            uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+            LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
                 asset: loan.principalAsset,
                 amount: plan.lenderDue,
                 assetType: LibVaipakam.AssetType.ERC20,
@@ -440,18 +439,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 quantity: 0,
                 claimed: false
             }));
-            // #592 — the lender proceeds were just deposited into the
-            // (possibly transferred-away) stored lender's vault and are owed to
-            // the CURRENT lender-position holder via the claim above. VPFI is
-            // the one principal asset with a user-facing tracked-balance exit
-            // (`withdrawVPFIFromVault`), so reserve the proceeds against that
-            // unstake path until the holder claims (released path-agnostically
-            // in `ClaimFacet._claimAsLenderImpl`). No-op for non-VPFI principal.
-            if (!parked && loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(
-                    loanId, loan.lender, loan.principalAsset, lenderKept
-                );
-            }
 
             // Record borrower's claimable (collateral stays in borrower's vault)
             s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
@@ -544,6 +531,10 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 loan,
                 totalDue
             );
+
+            // The rental's lien keeps only the refund, for the borrower
+            // position's claim.
+            LibRentLien.set(loanId, loan.prepayAmount + loan.bufferAmount - totalDue);
 
             // The rental's two legs leave the prepay through the settlement
             // host (SettlementLegFacet.payRentalLegs), sourced from the STORED
@@ -946,9 +937,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 }
             }
 
-            // #569 D-1 (2026-06-13) — NFT rentals carry no collateral
-            // lien (the prepay pool is drained by this very mechanism,
-            // not protected by a lien), so no decrement here.
+            // The rent paid now leaves the rental's lien before the vault.
+            LibRentLien.set(loan.id, loan.prepayAmount + loan.bufferAmount - accrued);
 
             // #3629 — the lender's prepay share moves from the STORED
             // `loan.borrower`'s vault (where the rental prepay lives; after a

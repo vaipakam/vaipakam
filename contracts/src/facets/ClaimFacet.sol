@@ -589,21 +589,6 @@ contract ClaimFacet is
             );
         }
 
-        // #585/#592 — release any VPFI lender-proceeds reservation BEFORE the
-        // withdraw, so the vault-withdraw guard sees the proceeds as free
-        // (the reservation exists precisely to block the stored lender's
-        // unstake front-run until this gated claim runs). No-op for every
-        // loan that never reserved (non-VPFI, or paths not yet wired) —
-        // keyed off `s.lenderProceedsEncumbered[loanId]`.
-        //
-        // #592 (LenderProceedsReservationV2 §4.1) — the reservation records the
-        // asset it was ticked under (the asset actually deposited into the
-        // lender vault: `principalAsset` for cash closes, `collateralAsset` for
-        // an in-kind/illiquid default — VPFI is collateral-eligible).
-        // `releaseLenderProceeds` releases under that RECORDED asset, so the
-        // caller passes no asset: the decrement always hits the same aggregate
-        // the reserve ticked, even when the claim record's asset differs.
-        LibEncumbrance.releaseLenderProceeds(loanId, loan.lender);
         // #998 S10 Class B — release any active-loan held reservation (dedicated
         // ledger) before the held withdraw folds `heldForLender` into this claim,
         // so the vault-withdraw guard sees the parked funds as free. Idempotent

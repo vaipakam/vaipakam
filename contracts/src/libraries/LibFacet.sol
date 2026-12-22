@@ -277,7 +277,7 @@ library LibFacet {
         LibVaultArrival.heldExact(newLender, vault, asset, amount);
         // #3760 — through the one lender-side writer. A sale never runs while
         // an advance is open (the lock), so the store takes all of it.
-        LibLenderSide.addHeld(LibVaipakam.storageSlot(), loanId, asset, amount);
+        LibLenderSide.addHeldAtSale(LibVaipakam.storageSlot(), loanId, amount);
     }
 
     /// @dev T-037 — `safeTransferFrom`-based variant of
@@ -391,7 +391,7 @@ library LibFacet {
             ),
             IVaipakamErrors.VaultDepositFailed.selector
         );
-        LibLenderSide.addHeld(LibVaipakam.storageSlot(), loanId, asset, amount);
+        LibLenderSide.addHeldAtSale(LibVaipakam.storageSlot(), loanId, amount);
     }
 
     /// @dev #3669 — a forced or terminal settlement's treasury share, through

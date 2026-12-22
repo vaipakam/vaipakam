@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultLedger} from "../../src/libraries/LibVaultLedger.sol";
+import {LibDepositoryLedger} from "../../src/libraries/LibDepositoryLedger.sol";
 import {LibVaultLienTypes} from "../../src/vault/LibVaultLienTypes.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
@@ -658,16 +659,23 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().isCanonicalVpfiChain = canonical;
     }
 
-    /// #594 test — set a loan's per-loan lender-proceeds reservation (amount +
-    /// asset) directly, to exercise the partially-reserved VPFI-held exclusion.
-    function setLenderProceedsEncumberedRaw(
+    /// @notice Record `amount` of an ERC-20 already tracked in `user`'s vault
+    ///         as the user's own, as a deposit would.
+    function creditDepositoryHoldingRaw(address user, address asset, uint256 amount) external {
+        LibDepositoryLedger.credit(user, asset, 0, amount);
+    }
+
+    /// @notice Set a loan's record of what is reserved of its held lender
+    ///         payments (amount + asset) directly, beside
+    ///         `setHeldForLenderRaw` and `setEncumberedRaw`.
+    function setHeldForLenderEncumberedRaw(
         uint256 loanId,
         address asset,
         uint256 amount
     ) external {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.lenderProceedsEncumbered[loanId] = amount;
-        s.lenderProceedsEncumberedAsset[loanId] = asset;
+        s.heldForLenderEncumbered[loanId] = amount;
+        s.heldForLenderEncumberedAsset[loanId] = asset;
     }
 
     /// @notice Overwrite `s.lenderClaims[loanId].amount` directly.
@@ -1974,14 +1982,14 @@ contract TestMutatorFacet {
     /// @notice Set the terminal `lenderProceedsEncumberedAsset` directly — used to
     ///         prove a Class B active park (dedicated ledger) and a later in-kind
     ///         terminal reservation (this ledger) coexist on one loan under
-    ///         DIFFERENT assets without tripping the single-asset assert (F1).
-    function callEncumberLenderProceeds(
+    ///         DIFFERENT assets.
+    function callSetLenderProceeds(
         uint256 loanId,
         address lender,
         address asset,
         uint256 amount
     ) external {
-        LibEncumbrance.encumberLenderProceeds(loanId, lender, asset, amount);
+        LibEncumbrance.setLenderProceeds(loanId, lender, asset, amount);
     }
 
     /// @notice Drive `LibEncumbrance.migrateActiveHeld` (the consolidation/sale

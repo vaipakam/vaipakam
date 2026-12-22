@@ -944,7 +944,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         uint256 usable = LibReadyBalance.spendableViaHost(owner, asset);
         if (usable > free) usable = free;
         fromVault = usable >= amount ? amount : usable;
-        LibDepositoryLedger.spend(owner, asset, 0, fromVault);
+        LibDepositoryLedger.debit(owner, asset, 0, fromVault);
         LibReadyBalance.spendViaHost(owner, asset, fromVault);
         fromWallet = amount - fromVault;
         if (fromWallet == 0) return (fromVault, 0);

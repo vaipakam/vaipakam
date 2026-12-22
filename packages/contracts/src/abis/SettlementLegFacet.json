@@ -272,11 +272,6 @@
             "internalType": "uint256"
           },
           {
-            "name": "reserveAll",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
             "name": "interestGross",
             "type": "uint256",
             "internalType": "uint256"
@@ -356,11 +351,6 @@
             "name": "amount",
             "type": "uint256",
             "internalType": "uint256"
-          },
-          {
-            "name": "reserveAll",
-            "type": "bool",
-            "internalType": "bool"
           },
           {
             "name": "interestGross",

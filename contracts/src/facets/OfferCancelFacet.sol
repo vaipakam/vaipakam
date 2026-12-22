@@ -621,6 +621,15 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 uint256 buffer = (prepayAmount * LibVaipakam.effectiveRentalBufferBps(offer)) /
                     LibVaipakam.BASIS_POINTS;
                 uint256 totalPrepay = prepayAmount + buffer;
+                // The offer's lien holds exactly this prepayment: released
+                // before the refund moves it, as for the ERC-20 stakes above.
+                LibFacet.crossFacetCall(
+                    abi.encodeWithSelector(
+                        EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
+                        offerId
+                    ),
+                    bytes4(0)
+                );
                 LibOfferRefund.refund(offerId, LibVaultOutflow.ERC20, offer.prepayAsset, 0, totalPrepay, byHolder);
             }
         }
