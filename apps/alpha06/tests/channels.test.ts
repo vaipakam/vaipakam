@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { configured, agent, answer, events, markerChoice } from '../src/channels.ts'
+import { validFields, configured, agent, answer, events, markerChoice } from '../src/channels.ts'
 import { draftAmount } from '../src/ltv.ts'
 
 test('alert controls require explicit opt-in, trusted endpoint and supported testnet', () => {
@@ -43,4 +43,9 @@ test('a marker choice is an id on the shared list or none, never another value (
   assert.equal(markerChoice('2', ids), 2)
   assert.equal(markerChoice('16', ids), 16)
   for (const v of ['0', '', '17', '-1', '2.0', '02', ' 2', '1e1', 'fox']) assert.equal(markerChoice(v, ids), 0, v)
+})
+
+test('service readiness rejects malformed field lists before showing controls', () => {
+  assert.ok(validFields({fields:['vault-outflow']}))
+  for (const value of [null, {}, {fields:[null]}, {fields:'unknown'}]) assert.equal(validFields(value), false)
 })

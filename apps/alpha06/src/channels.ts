@@ -113,3 +113,8 @@ export function events(input: unknown[]) {
     })
     .sort((a, b) => b.at - a.at)
 }
+
+export function validFields(data: unknown) {
+  if (!data || typeof data !== 'object' || !('fields' in data)) return false
+  return Array.isArray(data.fields) && data.fields.every(f => typeof f === 'string')
+}

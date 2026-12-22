@@ -25,7 +25,7 @@ try {
     },
     build: { outDir: dir, emptyOutDir: true },
   })
-  for (const width of [375, 1280]) {
+  for (const light of [true, false]) for (const width of [375, 1280]) {
     const page = await browser.newPage({
       serviceWorkers: 'block',
       viewport: { width, height: 850 },
@@ -93,7 +93,7 @@ try {
     await page.addInitScript((light) => {
       localStorage.theme = light ? 'light' : 'dark'
       window.ethereum = { on() {}, removeListener() {}, request: (p) => window.rpc(p) }
-    }, width === 375)
+    }, light)
     await page.goto(origin + '/?network=84532#/home')
     const button = (name) => page.getByRole('button', { name, exact: true }).first()
     await button('Connect wallet').click()
@@ -107,10 +107,12 @@ try {
     await card.getByText(/Setup unavailable/).waitFor()
     assert.equal(await card.locator('fieldset').count(), 0)
     assert.equal(message, '')
-    await page.keyboard.press('Escape')
     ready = true
-    await button('Settings').click()
+    await button('Retry service check').click()
     const toggles = card.getByRole('checkbox')
+    await toggles.first().waitFor()
+    assert.equal(message, '')
+    assert.equal(await toggles.first().isChecked(), false)
     await toggles.first().check()
     await toggles.last().click()
     await card.locator('input[type=checkbox]:checked').nth(1).waitFor()
