@@ -4233,6 +4233,7 @@ export const copy = {
       GraceSaleOrderEnded: B('A grace-period sale order for a loan’s collateral ended without a sale; nothing moved.'),
       LoanInitiated: B('A loan started.'),
       LoanInitiatedDetails: B('A new loan’s terms were recorded.'),
+      LoanTermFromDueBy: B('A new loan’s term was worked out from its offer’s due-by date.'),
       LoanKeeperEnabled: B('A keeper’s permission on a loan changed.'),
       LoanObligationTransferred: B('The borrower’s obligation passed to a new borrower.'),
       LoanPartiallyLiquidated: B('Part of a loan was liquidated.'),
