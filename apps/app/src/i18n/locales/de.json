@@ -5342,6 +5342,7 @@
       "pausedTitle": "Order eingestellt, derzeit nicht ausführbar",
       "pausedRouteSale": "Ein Ausfall würde die Sicherheit jetzt verkaufen, daher kann diese Order über das ganze Los nicht ausgeführt werden, solange das gilt.",
       "pausedOutage": "Das Netzwerk ist in seiner Erholungszeit nach einem Sequencer-Ausfall, daher kann diese Order erst nach Ablauf dieser Zeit ausgeführt werden.",
+      "pausedLocked": "Der Inhaber der Kreditnehmerposition hat eine Positionssperre aktiviert, oder sein Konto wurde ersetzt oder wiederhergestellt, daher kann diese Order nicht ausgeführt werden, solange das gilt.",
       "fillUnknown": "Einige Prüfungen, die eine Ausführung bestehen muss, konnten nicht gelesen werden; ob Käufer diese Order jetzt ausführen können, ist daher unbekannt."
     },
     "basketAccept": {

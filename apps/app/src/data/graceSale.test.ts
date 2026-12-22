@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor } from './graceSale';
-import { checkOwnOrder, localDateTimeToSeconds } from '../components/GraceSaleCard';
+import { createElement } from 'react';
+import { getDeployment } from '@vaipakam/contracts/deployments';
+import { copy } from '../content/copy';
+import { renderMarkup } from '../components/analytics/staticMarkup';
+import { graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceSaleOrder } from './graceSale';
+import { LiveOrder, checkOwnOrder, localDateTimeToSeconds } from '../components/GraceSaleCard';
 
 const HASH = '0x' + 'ab'.repeat(32);
 
@@ -86,27 +90,37 @@ describe('readGraceSale fill verdict (#3334 Codex r2, r5)', () => {
     minPrice: 0n, floorNow: 0n, priceNow: 0n, guardedBound: 0n, route: 2, sizing: 2,
     namedTaker: '0x0000000000000000000000000000000000000000', namedTakerRefused: false,
   };
+  const HOLDER = '0x' + '22'.repeat(20);
   function ans<T>(x: T | 'fail' | undefined, d: T): T {
     if (x === 'fail') throw new Error('node');
     return x ?? d;
   }
-  type Answers = { dead?: boolean | 'fail'; route?: readonly [boolean, number] | 'fail'; outageEnd?: bigint | 'fail'; sizing?: number };
+  type Answers = { dead?: boolean | 'fail'; route?: readonly [boolean, number] | 'fail'; outageEnd?: bigint | 'fail'; sizing?: number; own?: boolean; exit?: number | 'fail' };
   const client = (a: Answers) =>
     ({
-      readContract: async ({ functionName }: { functionName: string }) => {
+      readContract: async ({ address, functionName, args }: { address: string; functionName: string; args?: readonly unknown[] }) => {
         switch (functionName) {
           case 'graceSaleEnabled': return true;
           case 'graceSaleWindow': return [1n, 2n, 1n, true, false, 0n];
-          case 'getGraceSale': return { ...view, sizing: a.sizing ?? view.sizing };
+          case 'getGraceSale': return { ...view, sizing: a.sizing ?? view.sizing, byAnyone: !a.own };
           case 'getLoanDetails': return { borrowerTokenId: 9n };
           case 'isPositionRouteDead': return ans(a.dead, false);
+          case 'ownerOf':
+            if (address === diamond) throw new Error('the Diamond serves no ownerOf');
+            return HOLDER;
+          case 'isPositionRetired': return false;
+          case 'positionExitOf': {
+            if (args?.[0] !== HOLDER) throw new Error('not the holder');
+            return ans(a.exit, 0);
+          }
           case 'graceSaleRouteNow': return ans(a.route, [true, 2] as const);
           case 'getSequencerOutageWindow': return [0n, ans(a.outageEnd, 0n)];
           default: throw new Error(functionName);
         }
       },
     }) as never;
-  const diamond = '0x0000000000000000000000000000000000000001';
+  // A recorded Diamond: the holder is read from the PositionNFT its record names.
+  const diamond = getDeployment(84532)!.diamond as `0x${string}`;
   const fill = async (a: Answers) => (await readGraceSale(client(a), diamond, 1n)).order?.fill;
 
   it('is open when every check reads clear', async () => {
@@ -119,10 +133,47 @@ describe('readGraceSale fill verdict (#3334 Codex r2, r5)', () => {
     expect((await fill({ route: [true, 0], sizing: 1 }))?.blocks).toEqual([]);
     expect((await fill({ outageEnd: 99_999_999_999n }))?.blocks).toEqual(['outage']);
   });
+  it('stops the holder’s own order while their positions are locked, and never an order by anyone', async () => {
+    expect(await fill({ own: true, exit: 2 })).toEqual({ blocks: ['locked'], unknownChecks: [] });
+    // Under the payout delay the fill still goes through.
+    expect(await fill({ own: true, exit: 1 })).toEqual({ blocks: [], unknownChecks: [] });
+    expect(await fill({ own: true, exit: 'fail' })).toEqual({ blocks: [], unknownChecks: ['locked'] });
+    expect(await fill({ exit: 2 })).toEqual({ blocks: [], unknownChecks: [] });
+  });
   it('keeps a failed read unknown, never clear', async () => {
     expect(await fill({ dead: 'fail', route: 'fail', outageEnd: 'fail' })).toEqual({
       blocks: [],
       unknownChecks: expect.arrayContaining(['moved', 'routeSale', 'outage']),
     });
+  });
+});
+
+describe('LiveOrder: what the card says about a locked holder’s order', () => {
+  const order = (blocks: GraceFillBlock[]): GraceSaleOrder => ({
+    byAnyone: false, orderHash: `0x${'ab'.repeat(32)}`, lot: 1n, startTime: 1, endTime: 100, startPrice: 5n, minPrice: 4n,
+    floorNow: 4n, priceNow: 5n, guardedBound: 0n, route: 255, sizing: 0, namedTaker: null, namedTakerRefused: false,
+    fill: { blocks, unknownChecks: [] },
+  });
+  const meta = { decimals: 0, symbol: 'T' } as never;
+  const card = (blocks: GraceFillBlock[]) =>
+    renderMarkup(
+      createElement(LiveOrder, {
+        order: order(blocks), mine: true, poster: null, viewer: null, relayShown: { shown: 'yes', lastError: null },
+        relayBlock: null, now: 10, principalMeta: meta, collateralMeta: meta,
+      }),
+    );
+
+  it('does not call it open or offer it to any buyer, and says why', () => {
+    const r = card(['locked']);
+    expect(r.text).toContain(copy.graceSale.pausedTitle);
+    expect(r.textOf('grace-sale-paused')).toBe(copy.graceSale.pausedLocked);
+    expect(r.text).not.toContain(copy.graceSale.liveTitle);
+    expect(r.text).not.toContain(copy.graceSale.anyBuyerLine);
+  });
+
+  it('still reads as open to any buyer with no block', () => {
+    const r = card([]);
+    expect(r.text).toContain(copy.graceSale.liveTitle);
+    expect(r.text).toContain(copy.graceSale.anyBuyerLine);
   });
 });

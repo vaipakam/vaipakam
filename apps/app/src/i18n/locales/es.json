@@ -5342,6 +5342,7 @@
       "pausedTitle": "Orden publicada, no ejecutable ahora",
       "pausedRouteSale": "Un incumplimiento ahora vendería la garantía, así que esta orden de lote completo no puede completarse mientras eso se mantenga.",
       "pausedOutage": "La red está en su tiempo de recuperación tras una caída del secuenciador, así que esta orden no puede completarse hasta que termine ese tiempo.",
+      "pausedLocked": "El titular de la posición de prestatario tiene activado un bloqueo de posiciones, o su cuenta fue reemplazada o recuperada, así que esta orden no puede completarse mientras eso se mantenga.",
       "fillUnknown": "No se pudieron leer algunas de las comprobaciones que debe superar una ejecución, así que se desconoce si los compradores pueden completar esta orden ahora."
     },
     "basketAccept": {
