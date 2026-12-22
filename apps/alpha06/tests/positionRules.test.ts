@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buyer,
+  installment,
+  releaseBalance,
   orderedSources,
   instructionTimes,
   phase,
@@ -66,4 +68,18 @@ test('sale permission uses whole hours within maturity and 90 days', () => {
   ])
     assert.throws(() => instructionTimes(delay, hours, 1n, 10000000n))
   assert.throws(() => instructionTimes('0', '1', 10n, 3609n))
+})
+
+test('partial quote counts the late fee once and refuses inconsistent or refused quotes', () => {
+  const q={interestCharged:7n,lateFee:2n,remainingAfter:60n,payerTotal:47n,refusal:'0x'}
+  assert.equal(installment(100n,40n,q),q)
+  for(const changed of [{interestCharged:1n},{payerTotal:49n},{remainingAfter:59n},{refusal:'0x1234'}])
+    assert.equal(installment(100n,40n,{...q,...changed}),undefined)
+  assert.equal(installment(100n,100n,{...q,remainingAfter:0n,payerTotal:107n}),undefined)
+})
+test('collateral release needs a positive verified limit and collateral left on the loan',()=>{
+ assert.equal(releaseBalance(100n,25n,25n),75n)
+ for(const n of [0n,-1n,26n,100n])assert.equal(releaseBalance(100n,25n,n),undefined)
+ assert.equal(releaseBalance(100n,undefined,1n),undefined)
+ assert.equal(releaseBalance(100n,100n,100n),undefined)
 })

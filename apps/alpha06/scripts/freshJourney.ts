@@ -91,6 +91,22 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   console.log('Post, accept and both positions verified')
   await sender(borrower, bp, console.log)('mint', [borrower, amount], assets.mUSDC, parseAbi(['function mint(address,uint256)']))
   await visit('freshPosition',{account:borrower,provider:bp,pair},{id:loan.id})
+  const borrowerSession={account:borrower,provider:bp,pair}
+  const lenderSession={account:lender,provider:lp,pair}
+  await visit('freshLenderManage',lenderSession,{id:loan.id})
+  await visit('freshRelease',borrowerSession,{id:loan.id})
+  assert.ok(loan.due)
+  const deadlines=await c.readContract({address:diamond,abi:parseAbi(['function getLoanDeadlines(uint256) view returns(uint256,uint256,uint256,uint256)']),functionName:'getLoanDeadlines',args:[BigInt(loan.id)]})
+  for(const timestamp of [deadlines[2]+1n,deadlines[3]+1n]){
+    const restore=await call('evm_snapshot')
+    try{
+      await call('evm_setNextBlockTimestamp',[Number(timestamp)])
+      await call('evm_mine')
+      await refresh()
+      await visit('freshDeadlines',borrowerSession,{id:loan.id})
+      await visit('freshDeadlines',lenderSession,{id:loan.id,other:borrower})
+    }finally{assert.ok(await call('evm_revert',[restore]))}
+  }
   const state = await snapshot(loan)
   await submit(
     state,

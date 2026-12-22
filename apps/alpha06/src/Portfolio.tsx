@@ -1,3 +1,4 @@
+import {DraftFields} from "./managementDraft.ts"
 import { PartialCost, Release } from "./LoanPreview.tsx"
 import {PositionTarget} from "./PositionTarget.tsx"
 import {healthTextAtOpen} from "./ltv.ts"
@@ -452,6 +453,7 @@ function Manage({
     [msg, status] = useState(''),
     [hash, tx] = useState<Hex>(),
     [done, finish] = useState(false)
+  const [drafts]=useState(()=>new Map<string,string>())
   const [purpose, pick] = useState<Purpose>('Full repayment')
   const [source, from] = useState<Source>('Wallet')
   const token = purpose === 'Add collateral' ? target.pair.pledge : target.pair.coin
@@ -648,7 +650,7 @@ function Manage({
           </section> : !r ? (
             <>
               {position.status!==1 && (state ? <fieldset className="managementFrame" disabled={busy}>
-                <Management s={state} review={operation}/>
+                <DraftFields.Provider value={drafts}><Management s={state} review={operation}/></DraftFields.Provider>
                 <button onClick={()=>refresh(n=>n+1)}>Refresh deadlines and options</button>
               </fieldset> : state===null ? <p role="status">Position check unavailable. <button onClick={()=>refresh(n=>n+1)}>Retry</button></p> : <small>Checking deadlines and position…</small>)}
               {position.borrower && [0,4].includes(position.status) && state && (
@@ -772,7 +774,7 @@ function Manage({
                   ? 'Review ' + purpose.toLowerCase()
                   : 'Check current position'}
               </button>}
-              {position.borrower && position.status===0 && state && state.stage!=='Grace ended' && <fieldset className="managementFrame" disabled={busy}><Release s={state} review={operation}/></fieldset>}
+              {position.borrower && position.status===0 && state && state.stage!=='Grace ended' && <fieldset className="managementFrame" disabled={busy}><DraftFields.Provider value={drafts}><Release s={state} review={operation}/></DraftFields.Provider></fieldset>}
               {position.status===0 && state && state.stage!=='Grace ended' && <fieldset disabled={busy} className="managementFrame">
                 <details className="releaseLoan">
                   <summary>{position.borrower?'Loan terms and automation':'Renewal settings'}</summary>
