@@ -204,6 +204,11 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SharedTopUpCleared', ['owner', 'by']],
   // A move is filed under its owner (the actor); the submitter is a party.
   ['SharedTopUpMoved', ['caller']],
+  // #4534 step 3b — the refill rule on a borrowing's collateral reserve: the
+  // owner whose vault it draws on, and whoever sent the walk that ran it.
+  ['ReserveRefillRuleSet', ['owner']],
+  ['ReserveRefillRun', ['owner', 'caller']],
+  ['ReserveRefillSkipped', ['owner', 'caller']],
   // #4132 — a rate auction: the borrower who opens it, each lender who bids,
   // the lender of each loan its settle opens, and the owner whose own vault
   // money is held for it or released (a borrower's collateral, a bid's
@@ -670,6 +675,8 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'SanctionsOracleSet',
       // #4534 — the protocol switch for the shared top-up.
       'SharedTopUpEnabledSet',
+      // #4534 step 3b — the protocol switch for the reserve refill.
+      'ReserveRefillEnabledSet',
       'ServiceCapacityEscrowBound',
       'SushiswapV3FactorySet',
       'TierReferenceAssetsSet',
