@@ -15,6 +15,8 @@
  *   lent;
  * - the last day a renewal may run.
  *
+ * The terms are recorded; no renewal is checked against them yet (#4900).
+ *
  * Pure; the form and the management panel use it, and the review states the
  * terms on the receipt.
  */

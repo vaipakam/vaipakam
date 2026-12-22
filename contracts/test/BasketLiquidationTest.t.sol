@@ -7,6 +7,7 @@ import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibLoanClock} from "../src/libraries/LibLoanClock.sol";
+import {LibFallbackGate} from "../src/libraries/LibFallbackGate.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -93,10 +94,11 @@ contract BasketLiquidationTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](3);
+        bytes4[] memory sel = new bytes4[](4);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.restampLegs.selector;
         sel[2] = BasketSaleTestHost.unstampLegs.selector;
+        sel[3] = BasketSaleTestHost.stubBasketLien.selector;
         // #4537 part B — the lien host routes the seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
@@ -542,6 +544,41 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed in the same call");
         (uint256 a1, uint256 b1) = _legsTotal();
         assertEq(a1 + b1, 0, "what was left went back in kind");
+    }
+
+    /// @dev Between the closing line and 1 the liquidation follows the same
+    ///      fallback gate (#3538): a first sale with no route leaves the loan
+    ///      open and whole, and only one after the span closes it in kind.
+    function test_reduce_noRoute_followsTheFallbackGate() public {
+        // The in-kind close marks the lien split and releases it.
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
+        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
+        _realHealth(0.95e18);
+        vm.mockCallRevert(address(adapter), abi.encodeWithSelector(MockSwapAdapter.execute.selector), "no route");
+        (uint256 a0, uint256 b0) = _legsTotal();
+        uint256 opens = vm.getBlockTimestamp() + LibFallbackGate.MIN_SPAN;
+
+        BasketSaleFacet.LegQuotes memory rq =
+            _reduceQuotes(BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN).reduce);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ForcedSaleFacet.ForcedSaleFallbackDeferred(
+            LOAN, uint8(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation), 1, opens, keeper
+        );
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+        (uint256 a1, uint256 b1) = _legsTotal();
+        assertEq(a1, a0, "leg A whole");
+        assertEq(b1, b0, "leg B whole");
+
+        vm.warp(opens);
+        _prices();
+        _realHealth(0.95e18);
+        rq = _reduceQuotes(BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN).reduce);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed in kind");
     }
 
     /// @dev An escalation with no close quotes reverts by name; nothing moved.

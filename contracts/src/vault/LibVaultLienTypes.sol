@@ -100,9 +100,10 @@ library LibVaultLienTypes {
     /// @notice What a balance the owner keeps stands under, apart from its
     ///         row (which is deleted when drawn to zero while its loans are
     ///         out): the latest owner commitment that widened it and, for a
-    ///         lending balance, the renewal terms that commitment signed. A
-    ///         renewal (a keeper re-setting-aside what a loan this balance
-    ///         funded returned) is bounded by them: `renewCeiling` caps the
+    ///         lending balance, the renewal terms that commitment signed. The
+    ///         terms are recorded here; no renewal (a keeper re-setting-aside
+    ///         what a loan this balance funded returned) is checked against
+    ///         them yet (#4900). What they state: `renewCeiling` caps the
     ///         set-aside amount plus what its loans still owe (0 = no
     ///         renewal), `renewInterest` lets returned interest be renewed as
     ///         well as principal, and none runs after `renewUntil`.
