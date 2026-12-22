@@ -610,11 +610,10 @@ jobs:
     # analyze-jstypescript) — both run in parallel before contracts-fast
     # — in exchange for ~10 min of forge compute saved on workspaces-
     # fail PRs.
-    needs: [detect-changes, workspaces, analyze-jstypescript]
+    needs: [detect-changes]
     if: |
       !cancelled()
       && needs.detect-changes.outputs.contracts == 'true'
-      && needs.workspaces.result != 'failure'
     runs-on: ubuntu-latest
     # Timeout reduced 45 → 15 min after #290 narrowed `contracts-fast`'s
     # scope. Under the `cifast` foundry profile this job now compiles
