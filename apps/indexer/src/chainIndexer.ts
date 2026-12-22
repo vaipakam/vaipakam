@@ -92,6 +92,7 @@ import {
   type RpcIdentityVerdict,
 } from '@vaipakam/lib/rpcIdentity';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
+import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
 import { activityValue, collectBatch, type ActivityValueContext } from './activityValue';
 import { PENDING_MAX_BLOCKS, PENDING_MAX_ROWS, writePendingLane, type PendingEventRow } from './pendingLane';
 import {
@@ -959,7 +960,7 @@ export async function sweepUnpublishedListings(
  * `now` stamp and the sweep's read) and advances ONLY after a
  * successful sweep, so a failed window is re-covered next scan.
  */
-async function sweepMarketSummaries(
+export async function sweepMarketSummaries(
   env: Env,
   chainId: number,
   nowSec: number,
@@ -983,15 +984,13 @@ async function sweepMarketSummaries(
     // CORRECTNESS backstop: a `since = 0` window's touched-set covers
     // EVERY market with any row regardless of age, so no matter how
     // the watermark came to be absent — chain empty at migration, or a
-    // best-effort seed that failed open — the first sweep provably
+    // release that changed the counting rules (the kind names their
+    // revision) — the first sweep provably
     // reflects reality and then persists the watermark. It is bounded
     // because the sweep is ONE atomic set-based batch (2 statements,
     // constant D1 cost) whatever the touched-set size (Codex #1288 r1);
     // the SQL compute is the same one-time recompute the 0037 backfill
-    // already does. The migration seed (existing chains) and the
-    // signed-POST seed (fresh signed-only chains) are OPTIMIZATIONS
-    // that skip this one-time full recompute in the common case — a
-    // failed seed is harmless because this fallback still corrects it.
+    // already does.
     const since = sweepMark === null ? 0 : Math.max(0, sweepMark - 60);
     // #4810 — the chain-time half: a held signed order joins its market when
     // the chain's indexed time reaches its open time. Missing watermark →
@@ -3910,6 +3909,8 @@ export async function processOfferLogs(
         refinanceTargetLoanId?: bigint;
         // #4734 — a borrower request's due date (0 = names a term).
         dueBy?: bigint;
+        // The interest schedule: sets the shortest term the offer is takeable at.
+        periodicInterestCadence?: number;
       };
       const result = await env.DB.prepare(
         `INSERT OR IGNORE INTO offers
@@ -3928,11 +3929,11 @@ export async function processOfferLogs(
            creator_current_owner,
            is_stub, collateral_range_stale,
            created_at, expires_at, fill_mode,
-           refinance_target_loan_id, due_by, link_kind,
+           refinance_target_loan_id, due_by, min_term_days, link_kind,
            first_seen_block, created_log_index, first_seen_at, updated_at,
            last_event_block, last_event_tx_index, last_event_log_index)
          VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           chainId,
@@ -3986,6 +3987,7 @@ export async function processOfferLogs(
           Number(od.fillMode ?? 0),
           refinanceTargetFromDetail(od.refinanceTargetLoanId),
           dueByFromDetail(od.dueBy),
+          minTermFromDetail(od.periodicInterestCadence),
           // #4147 — from the companion event, not the unpinned read; null when
           // the batch did not carry it (read as "at least", never as fixed).
           createdLink.get(o.offerId) ?? null,
@@ -4985,6 +4987,8 @@ async function refreshOfferDetails(
     refinanceTargetLoanId?: bigint;
     // #4734 — a borrower request's due date (0 = names a term).
     dueBy?: bigint;
+    // The interest schedule: sets the shortest term the offer is takeable at.
+    periodicInterestCadence?: number;
   };
   // #749 (Codex #768) — re-derive the offer's CURRENT position-NFT holder
   // authoritatively. A stub offer was inserted with `position_token_id = '0'`
@@ -5029,6 +5033,7 @@ async function refreshOfferDetails(
        created_at = ?, expires_at = ?, fill_mode = ?,
        refinance_target_loan_id = COALESCE(?, refinance_target_loan_id),
        due_by = COALESCE(?, due_by),
+       min_term_days = COALESCE(?, min_term_days),
        creator_current_owner = COALESCE(?, NULLIF(creator_current_owner, ''), ?),
        is_stub = 0,
        collateral_range_stale = 0,
@@ -5070,6 +5075,7 @@ async function refreshOfferDetails(
       Number(o.fillMode ?? 0),
       refinanceTargetFromDetail(o.refinanceTargetLoanId),
       dueByFromDetail(o.dueBy),
+      minTermFromDetail(o.periodicInterestCadence),
       observedOwner,
       o.creator.toLowerCase(),
       now,
@@ -9136,6 +9142,16 @@ export function dueByFromDetail(v: bigint | undefined): number | null {
   if (v === undefined) return null;
   const n = Number(v);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * `offers.min_term_days` from a detail read: the shortest term the offer's
+ * interest schedule admits. A schedule the read did not decode, or one this
+ * build does not know, writes NULL, which the column defines as UNKNOWN. The
+ * schedule is fixed at creation.
+ */
+export function minTermFromDetail(cadence: number | undefined): number | null {
+  return cadence === undefined ? null : cadenceMinTermDays(cadence);
 }
 
 /**

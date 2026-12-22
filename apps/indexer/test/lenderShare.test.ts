@@ -501,7 +501,7 @@ describe('lender own share: the route', () => {
         asset_type: 0, collateral_asset_type: 0, interest_rate_bps: 500, interest_rate_bps_max: 500,
         amount, amount_max: '0', collateral_amount: '1', collateral_amount_max: '1',
         fill_mode: 0, expires_at: 0, deadline: 0, nonce: '1', status: 'active', filled_amount: '0',
-        created_at: T0 - DAY, updated_at: T0 - DAY, public_from: publicFrom,
+        created_at: T0 - DAY, updated_at: T0 - DAY, public_from: publicFrom, min_term_days: 1,
       });
     order('0x' + '31'.repeat(32), '500', 0);
     order('0x' + '32'.repeat(32), '700', T0 + 3 * DAY);

@@ -27,6 +27,7 @@
  */
 
 import { wholeSeconds } from './clock.mjs';
+import { cadenceMinTermDays } from './cadenceTerm.mjs';
 
 /** The 55 fields, in struct order, with their EIP-712 types. Field order is
  *  load-bearing: it fixes the typehash and so every signature and order hash.
@@ -263,6 +264,8 @@ export function signedOfferColumns(order) {
     deadline: Number(order.deadline),
     nonce: order.nonce,
     public_from: signedOfferPublicFrom(order),
+    // Null only for a schedule the route refuses.
+    min_term_days: cadenceMinTermDays(order.periodicInterestCadence),
   };
 }
 
