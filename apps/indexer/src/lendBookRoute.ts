@@ -231,7 +231,8 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                   COALESCE((SELECT MAX(x.last_event_block) FROM offers x
                              WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1),
                   COALESCE((SELECT MAX(x.last_event_block) FROM signed_offers x
-                             WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1)
+                             WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6
+                               AND ${signedOfferPublicSql('x')}), -1)
                 ) AS written_through,
                 (SELECT COUNT(*) FROM offers u
                   WHERE u.chain_id = c.chain_id AND u.lending_asset = ?5 AND u.collateral_asset = ?6

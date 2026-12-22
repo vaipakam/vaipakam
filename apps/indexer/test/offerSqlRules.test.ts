@@ -29,6 +29,17 @@ db.prepare(\`SELECT status FROM signed_offers WHERE order_hash = ?\`);`),
     expect(scan("db.prepare(`DELETE FROM signed_offers WHERE order_hash = ?`);")).toEqual([]);
   });
 
+  it('judges each query of a statement on its own', () => {
+    const read = (latest: string) =>
+      `// takeable-term: lender orders only.
+db.prepare(\`SELECT (SELECT MAX(x.last_event_block) FROM signed_offers x WHERE x.chain_id = ?1 ${latest}) AS latest,
+  (SELECT COUNT(*) FROM signed_offers r WHERE r.chain_id = ?1 AND \${signedOfferPublicSql('r')}) AS n\`);`;
+    expect(scan(read(''))).toHaveLength(1);
+    // The rule named with another query's alias filters nothing here.
+    expect(scan(read("AND ${signedOfferPublicSql('r')}"))).toHaveLength(1);
+    expect(scan(read("AND ${signedOfferPublicSql('x')}"))).toEqual([]);
+  });
+
   it('refuses an offer read of duration_days outside the term rule', () => {
     const bad = scan("db.prepare(`SELECT offer_id FROM offers ORDER BY ABS(duration_days - ?)`);");
     expect(bad).toHaveLength(1);

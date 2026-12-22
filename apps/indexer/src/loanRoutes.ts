@@ -1057,7 +1057,7 @@ async function handleWalletActivity(
  * until the last one has moved. A borrower's held remainder is another record
  * (`BasketRestHeld`) and is not read here.
  */
-function lenderSliceOpenSql(chainId: string, loanId: string): string {
+export function lenderSliceOpenSql(chainId: string, loanId: string): string {
   return `EXISTS (
              SELECT 1 FROM activity_events kept
               WHERE kept.chain_id = ${chainId} AND kept.loan_id = ${loanId}

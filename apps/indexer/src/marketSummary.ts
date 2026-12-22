@@ -206,7 +206,7 @@ function recomputeWhere(inScope: string): string {
                  AND ${signedUnexpiredSql('s.', '?3')}
                  AND ${signedOfferPublicSql('s')}
                  AND ${signedTakeableSql('s.', '?3')}
-                 AND s.collateral_asset <> '${ZERO_COLLATERAL}')
+                 AND ${pairCollateralSql('s.collateral_asset')})
        WHERE term >= 1
          AND ${inScope}
        GROUP BY lending_asset, collateral_asset, term
