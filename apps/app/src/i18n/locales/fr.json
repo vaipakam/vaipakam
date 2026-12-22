@@ -5609,6 +5609,7 @@
     "PartialRepayNotAllowed": "Ce prêt n'autorise pas le remboursement partiel — remboursez plutôt le montant complet.",
     "RiskAndTermsConsentRequired": "Veuillez accepter les informations de risque et les conditions avant de continuer.",
     "PeriodicInterestDisabled": "Les paiements d'intérêts périodiques sont actuellement désactivés sur ce déploiement.",
+    "TopUpNotConsolidated": "Ce prêt est enregistré dans un autre Vault que celui qui contient la réserve et ne peut pas y être déplacé pour le moment ; la recharge a donc été ignorée. Rien n'a été modifié.",
     "UnsupportedLoanShape": "Cette combinaison d'actifs ou de conditions n'est pas prise en charge pour cette action.",
     "IlliquidAssetNotAcknowledged": "L'un des actifs est illiquide. Cochez l'accusé de réception des actifs illiquides pour continuer.",
     "IlliquidPairNotConsented": "Les deux parties doivent consentir aux conditions d'actif illiquide avant de continuer.",

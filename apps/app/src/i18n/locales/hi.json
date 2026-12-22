@@ -5609,6 +5609,7 @@
     "PartialRepayNotAllowed": "यह loan partial repayment allow नहीं करता — पूरा amount repay करें।",
     "RiskAndTermsConsentRequired": "जारी रखने से पहले risk disclosures और terms accept करें।",
     "PeriodicInterestDisabled": "इस deployment पर periodic interest payments अभी disabled हैं।",
+    "TopUpNotConsolidated": "यह ऋण रिज़र्व वाले Vault के बजाय किसी दूसरे Vault में दर्ज है और अभी वहाँ ले जाया नहीं जा सकता, इसलिए टॉप-अप छोड़ दिया गया। कुछ भी नहीं बदला गया।",
     "UnsupportedLoanShape": "Assets या terms का यह combination इस action के लिए supported नहीं है।",
     "IlliquidAssetNotAcknowledged": "Assets में से एक illiquid है। जारी रखने के लिए illiquid-asset acknowledgement tick करें।",
     "IlliquidPairNotConsented": "आगे बढ़ने से पहले दोनों पक्षों को illiquid-asset terms पर consent देना होगा।",

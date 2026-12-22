@@ -5609,6 +5609,7 @@
     "PartialRepayNotAllowed": "هذا loan لا يسمح بالسداد الجزئي — سدد المبلغ الكامل بدلا من ذلك.",
     "RiskAndTermsConsentRequired": "اقبل إفصاحات المخاطر والشروط قبل المتابعة.",
     "PeriodicInterestDisabled": "مدفوعات الفائدة الدورية معطلة حاليا في هذا deployment.",
+    "TopUpNotConsolidated": "هذا القرض مسجَّل في Vault آخر غير الذي يوجد فيه الاحتياطي، ولا يمكن نقله إليه الآن، لذلك جرى تخطي الإضافة. لم يتغير شيء.",
     "UnsupportedLoanShape": "هذا الجمع من الأصول أو الشروط غير مدعوم لهذا الإجراء.",
     "IlliquidAssetNotAcknowledged": "أحد الأصول illiquid. فعل إقرار illiquid-asset للمتابعة.",
     "IlliquidPairNotConsented": "يجب أن يوافق الطرفان على شروط illiquid-asset قبل المتابعة.",

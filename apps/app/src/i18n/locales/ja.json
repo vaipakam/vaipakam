@@ -5609,6 +5609,7 @@
     "PartialRepayNotAllowed": "このローンは部分返済を許可していません — 全額を返済してください。",
     "RiskAndTermsConsentRequired": "続行する前にリスク開示と条件に同意してください。",
     "PeriodicInterestDisabled": "このデプロイでは定期利払いが現在無効です。",
+    "TopUpNotConsolidated": "このローンは、リザーブがある Vault とは別の Vault に記録されており、今はそこへ移せないため、担保の追加は見送られました。何も変更されていません。",
     "UnsupportedLoanShape": "この資産または条件の組み合わせは、この操作ではサポートされていません。",
     "IlliquidAssetNotAcknowledged": "いずれかの資産が非流動的です。続行するには非流動資産の確認にチェックしてください。",
     "IlliquidPairNotConsented": "続行するには、双方が非流動資産の条件に同意する必要があります。",

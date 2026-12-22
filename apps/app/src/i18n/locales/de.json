@@ -5609,6 +5609,7 @@
     "PartialRepayNotAllowed": "Dieser Kredit erlaubt keine Teilrückzahlung — zahlen Sie stattdessen den vollen Betrag zurück.",
     "RiskAndTermsConsentRequired": "Bitte akzeptieren Sie die Risikohinweise und Bedingungen, bevor Sie fortfahren.",
     "PeriodicInterestDisabled": "Periodische Zinszahlungen sind auf dieser Bereitstellung derzeit deaktiviert.",
+    "TopUpNotConsolidated": "Dieser Kredit ist in einem anderen Vault verzeichnet als dem, in dem die Reserve liegt, und kann derzeit nicht dorthin verschoben werden. Das Nachschießen wurde daher übersprungen. Es wurde nichts geändert.",
     "UnsupportedLoanShape": "Diese Kombination aus Vermögenswerten oder Bedingungen wird für diese Aktion nicht unterstützt.",
     "IlliquidAssetNotAcknowledged": "Einer der Vermögenswerte ist illiquide. Aktivieren Sie die Bestätigung für illiquide Vermögenswerte, um fortzufahren.",
     "IlliquidPairNotConsented": "Beide Seiten müssen den Bedingungen für illiquide Vermögenswerte zustimmen, bevor fortgefahren werden kann.",

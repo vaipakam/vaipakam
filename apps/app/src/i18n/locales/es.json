@@ -5609,6 +5609,7 @@
     "PartialRepayNotAllowed": "Este préstamo no permite amortización parcial — reembolsa el importe completo.",
     "RiskAndTermsConsentRequired": "Acepta las divulgaciones de riesgo y los términos antes de continuar.",
     "PeriodicInterestDisabled": "Los pagos periódicos de intereses están desactivados actualmente en este despliegue.",
+    "TopUpNotConsolidated": "Este préstamo está registrado en otro Vault que el que guarda la reserva y no se puede trasladar ahí ahora, así que se omitió la recarga. No se cambió nada.",
     "UnsupportedLoanShape": "Esta combinación de activos o términos no está admitida para esta acción.",
     "IlliquidAssetNotAcknowledged": "Uno de los activos es ilíquido. Marca el reconocimiento de activo ilíquido para continuar.",
     "IlliquidPairNotConsented": "Ambas partes deben aceptar los términos de activo ilíquido antes de continuar.",

@@ -5609,6 +5609,7 @@
     "PartialRepayNotAllowed": "此贷款不允许部分还款 — 请偿还全额。",
     "RiskAndTermsConsentRequired": "继续前请接受风险披露和条款。",
     "PeriodicInterestDisabled": "此部署当前禁用定期付息。",
+    "TopUpNotConsolidated": "这笔贷款记录在另一个 Vault 中，而不是存有储备的 Vault，且目前无法移到那里，因此已跳过本次补充。未做任何更改。",
     "UnsupportedLoanShape": "此资产或条款组合不支持此操作。",
     "IlliquidAssetNotAcknowledged": "其中一个资产流动性不足。请勾选非流动资产确认后继续。",
     "IlliquidPairNotConsented": "继续之前，双方都必须同意非流动资产条款。",
