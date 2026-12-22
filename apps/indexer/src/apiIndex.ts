@@ -95,7 +95,7 @@ const API_INDEX = {
       method: 'GET',
       path: '/health/keeper',
       description:
-        "Whether each automatic keeper pass is on for one network (?chainId= REQUIRED), as the keeper last reported it. `rows` lists one entry per reported pass: `pass` (its name in the permissionless-steps ledger), `armed` (`present` = on, `absent` = the keeper reported it off, `unknown`), `reportedAt` (unix seconds) and `build` (the keeper build, or null). A row not refreshed within max(15 minutes, 3 x the pass's own interval) reads `unknown`, never `present`. A pass with no row is not listed and is unknown, not off. `reportedAt` at the top is the newest row's, or null. Posture only: no keys, addresses or figures. Cached one minute; a 503 means the posture cannot be read.",
+        "Whether each automatic keeper pass is on for one network (?chainId= REQUIRED), as the keeper last reported it. `rows` lists one entry per reported pass: `pass` (its name in the permissionless-steps ledger), `armed` (`present` = on, `absent` = the keeper reported it off, `unknown`), `reportedAt` (unix seconds) and `build` (the keeper build, or null). A row not refreshed within max(15 minutes, 3 x the pass's own interval) reads `unknown`, never `present`; so does `standingInstructions` while one of its steps reports that it did not run (`/keeper/steps`). A pass with no row is not listed and is unknown, not off. `reportedAt` at the top is the newest row's, or null. Posture only: no keys, addresses or figures. Cached one minute; a 503 means the posture cannot be read.",
     },
     {
       method: 'GET',

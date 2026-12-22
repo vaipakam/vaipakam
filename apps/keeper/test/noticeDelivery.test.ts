@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Alert, DeliveryOutcome } from '../src/alertDelivery';
-import type { UserThresholds } from '../src/db';
+import { listThresholdsForChain, type UserThresholds } from '../src/db';
 import type { ChainConfig, Env } from '../src/env';
 import { notify } from '../src/preGraceWatcher';
 import { alertOnBand } from '../src/watcher';
@@ -73,5 +73,27 @@ describe('the pre-grace warning', () => {
     expect(c.sent).toHaveLength(2);
     await look();
     expect(c.sent).toHaveLength(2);
+  });
+});
+
+describe('the wallets to notify', () => {
+  it('carry each wallet\'s own due-date choice', async () => {
+    const db = sharedDb();
+    await db.prepare('UPDATE user_thresholds SET notify_maturity_approaching = 0').run();
+    expect((await listThresholdsForChain(db, CHAIN.id)).map((s) => s.notify_maturity_approaching)).toEqual([0]);
+  });
+
+  it('are not known when the choice cannot be read: one read, no guess', async () => {
+    const db = sharedDb();
+    let reads = 0;
+    const failing = {
+      prepare: (sql: string) => {
+        reads += 1;
+        if (sql.includes('notify_maturity_approaching')) throw new Error('D1_ERROR: timed out');
+        return db.prepare(sql);
+      },
+    } as unknown as D1Database;
+    await expect(listThresholdsForChain(failing, CHAIN.id)).rejects.toThrow('timed out');
+    expect(reads).toBe(1);
   });
 });
