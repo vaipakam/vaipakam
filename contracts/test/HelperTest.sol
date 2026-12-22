@@ -65,6 +65,7 @@ import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
+import {StandingInstructionStepFacet} from "../src/facets/StandingInstructionStepFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
@@ -1667,21 +1668,27 @@ contract HelperTest {
 
     /// @dev #3681 — the loan reserve and the standing instructions.
     function getStandingInstructionFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](14);
+        selectors = new bytes4[](11);
         selectors[0] = StandingInstructionFacet.fundBorrowingReserve.selector;
         selectors[1] = StandingInstructionFacet.withdrawBorrowingReserve.selector;
         selectors[2] = StandingInstructionFacet.setStandingInstructions.selector;
         selectors[3] = StandingInstructionFacet.clearStandingInstructions.selector;
         selectors[4] = StandingInstructionFacet.requireInstructionsCarriable.selector;
         selectors[5] = StandingInstructionFacet.runCollateralTopUp.selector;
-        selectors[6] = StandingInstructionFacet.topUpLoan.selector;
-        selectors[7] = StandingInstructionFacet.runPayments.selector;
-        selectors[8] = StandingInstructionFacet.payInterestFromReserve.selector;
-        selectors[9] = StandingInstructionFacet.payRepaymentFromReserve.selector;
-        selectors[10] = StandingInstructionFacet.getStandingInstructionConfig.selector;
-        selectors[11] = StandingInstructionFacet.setStandingInstructionConfig.selector;
-        selectors[12] = StandingInstructionFacet.fundCollateralReserveFromVault.selector; // #4534
-        selectors[13] = StandingInstructionFacet.setReserveLeg.selector; // #4537 A4
+        selectors[6] = StandingInstructionFacet.runPayments.selector;
+        selectors[7] = StandingInstructionFacet.getStandingInstructionConfig.selector;
+        selectors[8] = StandingInstructionFacet.setStandingInstructionConfig.selector;
+        selectors[9] = StandingInstructionFacet.fundCollateralReserveFromVault.selector; // #4534
+        selectors[10] = StandingInstructionFacet.setReserveLeg.selector; // #4537 A4
+    }
+
+    /// @dev Selectors for `StandingInstructionStepFacet` — the per-loan steps, split off
+    ///      `StandingInstructionFacet` (EIP-170). Diamond-only self-calls.
+    function getStandingInstructionStepFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](3);
+        selectors[0] = StandingInstructionStepFacet.topUpLoan.selector;
+        selectors[1] = StandingInstructionStepFacet.payInterestFromReserve.selector;
+        selectors[2] = StandingInstructionStepFacet.payRepaymentFromReserve.selector;
     }
 
     /// @dev #3685 — the collateral-lien entries, split off

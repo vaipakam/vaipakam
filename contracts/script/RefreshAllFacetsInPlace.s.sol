@@ -96,6 +96,7 @@ import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
+import {StandingInstructionStepFacet} from "../src/facets/StandingInstructionStepFacet.sol";
 import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {MirrorTierReceiverFacet} from "../src/facets/MirrorTierReceiverFacet.sol";
@@ -535,7 +536,9 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 187 -> 188: SharedTopUpFacet (#4534), the shared top-up. All its
     // selectors are new (Adds); refreshed together with
     // StandingInstructionFacet, which self-calls it.
-    uint256 public constant EXPECTED_FACETS = 188;
+    // 188 -> 189: StandingInstructionStepFacet, the per-loan steps split off
+    // StandingInstructionFacet (EIP-170). Refreshed together with it.
+    uint256 public constant EXPECTED_FACETS = 189;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1974,6 +1977,9 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         );
         items[187] = Item(
             "sharedTopUpFacet", ArtifactDeploy.deploy(type(SharedTopUpFacet).name), _getSharedTopUpSelectors()
+        );
+        items[188] = Item(
+            "standingInstructionStepFacet", ArtifactDeploy.deploy(type(StandingInstructionStepFacet).name), _getStandingInstructionStepSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
