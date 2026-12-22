@@ -91,6 +91,7 @@ contract BasketMatchTest is SetupTest {
         _priced(legC);
         vm.prank(owner);
         BasketFacet(address(diamond)).setBasketsEnabled(true);
+        admitBasketTiers();
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
 
         BasketMatchTestHost host = new BasketMatchTestHost();

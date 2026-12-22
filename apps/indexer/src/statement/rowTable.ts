@@ -2523,6 +2523,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   RepaymentLegsFromReserve: 'Its split is stated by LoanSettlementBreakdown in the same transaction.',
   DueRepaymentRun: 'Runs a repayment whose events state the amounts.',
   CollateralTopUpRun: 'Collateral pledged from the holder’s own vault.',
+  BasketLegTopUpRun: 'Collateral moved inside the holder’s own vault, from its reserve into one leg of a basket loan.',
+  ReserveLegSet: 'A setting; moves nothing.',
   StandingInstructionAttemptFailed: 'A step that did not run; nothing moved.',
   InterestPaidFromWallet: 'Names who paid the interest that InterestPaymentBooked in the same transaction states, and is read for that row’s payer.',
   PartialRepayLateFee: 'A part of the interest already shown: the late fee is inside the gross the payment’s LoanInterestPaid states.',

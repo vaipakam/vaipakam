@@ -4,7 +4,8 @@ pragma solidity ^0.8.29;
 /**
  * @title  IBasketLienHost
  * @author Vaipakam Developer Team
- * @notice #4537 — the seam between the basket close-out (part C) and the
+ * @notice #4537 — the seam between the basket steps that change a leg
+ *         (the close-out, part C; the standing top-up, part A4) and the
  *         basket's collateral lien (part B). Every entry is
  *         `address(this)`-gated self-calls on the Diamond, hosted by part B
  *         beside the single-asset lien entries (`CollateralLienFacet`),
@@ -17,11 +18,15 @@ interface IBasketLienHost {
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
     /// @notice Raise the lien on leg `legIndex` of basket loan `loanId` by
-    ///         `amount`, already in the stored borrower's vault and free there:
-    ///         the leg it was taken from, never a new asset. The add-to-leg row
-    ///         of the basket lien (VLT-164): part of the leg a liquidation or a
-    ///         default could not sell (every route failed, #4537 C4) goes back
-    ///         under it. Reverts beyond what that vault holds free.
+    ///         `amount`, which is already in the stored borrower's vault. Two
+    ///         steps add to a leg this way, and neither adds an asset (the
+    ///         add-to-leg row of the basket lien, VLT-164):
+    ///         - #4537 A4, the standing top-up, which has just released that
+    ///           much of the leg's asset from the borrowing's collateral
+    ///           reserve and added it to the leg's record;
+    ///         - #4537 C4, a liquidation or a default that could not sell the
+    ///           amount (every route failed), which returns it to the leg it
+    ///           was taken from.
     function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
     /// @notice Consolidate a basket loan's borrower side to `to`, the borrower

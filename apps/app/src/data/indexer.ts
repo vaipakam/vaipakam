@@ -1285,6 +1285,9 @@ export interface ProtocolKnobValues {
   prepayListingEnabled?: boolean;
   /** #4537 — whether basket offers (2-3 collateral legs) may be posted. */
   basketsEnabled?: boolean;
+  /** #4829 — the lowest liquidity tier an asset may have to be named in a
+   *  basket, `'1'` (thinnest) to `'3'` (deepest); unset reads `'3'`. */
+  basketLowestTier?: string;
   prepayListingBufferBps?: string;
   /** #4736 — whether a side's collection may be run by another. */
   claimRunEnabled?: boolean;

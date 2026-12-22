@@ -591,7 +591,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             if (calm == LibPairCalm.Calm.Moving) p.skip = LibStandingInstructions.SKIP_NOT_CALM;
             else if (calm == LibPairCalm.Calm.NoCheckpoint) p.skip = LibStandingInstructions.SKIP_NO_CHECKPOINT;
         }
-        if (p.skip == 0 && _topUpActsFirst(b, loanId, loan, p.hf, st.levelHf)) {
+        if (p.skip == 0 && _topUpActsFirst(b, loanId, st.levelHf)) {
             p.skip = LibStandingInstructions.SKIP_TOP_UP_FIRST;
         }
         if (p.skip != 0) return p;
@@ -947,20 +947,10 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///      loan up now and lift its health factor to `level` or above, so
     ///      it acts first (ruling 1: the walk's own sizing read, never a
     ///      per-loan copy of it).
-    function _topUpActsFirst(uint256 b, uint256 loanId, LibVaipakam.Loan storage loan, uint256 hf, uint64 level)
-        private
-        view
-        returns (bool)
-    {
-        uint256 collateral = LibLoanCollateral.amount(loan);
-        if (hf == 0 || collateral == 0) return false;
+    function _topUpActsFirst(uint256 b, uint256 loanId, uint64 level) private view returns (bool) {
         (bool ok, bytes memory ret) =
-            LibPriceRead.trySelfRead(abi.encodeCall(StandingInstructionPlanFacet.topUpNowFor, (b, loanId)));
-        if (!ok || ret.length < 32) return false;
-        uint256 amount = abi.decode(ret, (uint256));
-        if (amount == 0) return false;
-        // The health factor is proportional to the collateral.
-        return Math.mulDiv(hf, collateral + amount, collateral) >= level;
+            LibPriceRead.trySelfRead(abi.encodeCall(StandingInstructionPlanFacet.topUpLiftsTo, (b, loanId, level)));
+        return ok && ret.length >= 32 && abi.decode(ret, (bool));
     }
 
 

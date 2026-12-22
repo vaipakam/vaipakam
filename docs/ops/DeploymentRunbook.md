@@ -1141,6 +1141,13 @@ The deploy follows the list in three places:
   line carries the fee bounds and the probe counts; set
   `LAUNCH_CHECK_DETAIL=true` on an operator's own run for each probe's
   result.
+- **`basket-lowest-tier`** (`contracts/script/launch/launch-settings.json`,
+  #4829) is the lowest liquidity tier an asset may have to enter a basket.
+  `DeployDiamond` step 5i reads the row: a production chain leaves the
+  setting unset, which reads 3 (the deepest); a test network gets 1 (the
+  thinnest), written while the deployer still holds `ADMIN_ROLE`. The daily
+  launch check compares `getBasketLowestTier()` with the row
+  (`LAUNCH_CHECK_BASKET_TIER`).
 - **A feature switched on beside flash lending needs a flash-reach review
   first.** A flash loan reaches every other feature in the same transaction,
   so on a main network every other row that is `on` must name its review in
