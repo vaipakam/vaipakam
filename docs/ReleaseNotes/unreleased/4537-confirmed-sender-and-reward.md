@@ -6,6 +6,8 @@ This covers every liquidation (whole, partial, split, discounted, internal match
 
 The same rule now decides who is paid. A keeper, a matcher, an integrator or its payout account, or an inviter confirmed as listed is paid nothing while the list can't be read. The step still completes and the loan still opens: the unpaid share stays where it already goes for a listed wallet.
 
+The lending balance withdrawal uses the same screen as every other withdrawal.
+
 Nobody else is affected. A wallet never confirmed as listed can still run every one of these steps while the list is down, so an outage never leaves a loan stuck. A listed lender or borrower never holds back somebody else's call. With no list set, an old confirmation refuses nobody.
 
 A pre-deploy check now tells the two rules apart, so a step anyone may send, or a reward, can't be built on the rule that forgets.

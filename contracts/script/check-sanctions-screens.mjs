@@ -85,10 +85,6 @@ export const LENIENT_SENDERS = [
     reason: "Pays the holder's own vault, never the sender, and the sender picks nothing. #4980 gives it the one sender check.",
   },
   {
-    step: 'LendingBalanceFacet.withdrawLendingBalance',
-    reason: "A wallet's own withdrawal. #4980 gives it the one sender check.",
-  },
-  {
     step: 'ProtocolBroadcastFacet.deliverTierPush',
     reason: 'Sends a committed tier record at the cost of its sender; no value leaves a vault. #4980 gives it the one sender check.',
   },
@@ -282,11 +278,6 @@ export const LENIENT_SITES = [
     site: "src/facets/LenderIntentFacet.sol:LenderIntentFacet.setLenderIntentPriority",
     uses: 1,
     reason: "Ordering only, no new commitment.",
-  },
-  {
-    site: "src/facets/LendingBalanceFacet.sol:LendingBalanceFacet.withdrawLendingBalance",
-    uses: 1,
-    reason: "A wallet's own withdrawal.",
   },
   {
     site: "src/facets/NFTPrepayAutoListFacet.sol:NFTPrepayAutoListFacet.autoListAtFloorOnGrace",
