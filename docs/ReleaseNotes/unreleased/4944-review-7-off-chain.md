@@ -1,4 +1,4 @@
-## Thread — Order times, the nightly backup and the interest card (PR #<n>)
+## Thread — Order times, the nightly backup and the interest card (PR #5001)
 
 How long lenders wait for a borrower is now worked out from the network's own times throughout. When an offer was cancelled, the service used to record the moment it read the cancellation. If it was running behind, an order kept for one person and cancelled before it opened to everyone could be counted as one that had been on the market. The service now records the time of the block that ended the order. If that time is ever missing, no figure is written, because a guess could go either way.
 
