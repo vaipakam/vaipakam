@@ -145,6 +145,7 @@ export const NOT_OFFERED_PASSES: Readonly<Record<string, NotOfferedReason>> = {
 /** Single steps not offered, inside passes that have offered ones. */
 export const NOT_OFFERED_STEPS: Readonly<Record<string, NotOfferedReason>> = {
   'OfferMatchFacet.matchOffers': 'matching',
+  'BasketMatchFacet.matchBasketOffers': 'matching',
   'OfferMatchIntentFacet.matchIntent': 'matching',
   'LenderIntentFacet.recommitHeldToIntent': 'ownStepElsewhere',
   'LenderIntentFacet.rollIntentLoan': 'claimInstead',
