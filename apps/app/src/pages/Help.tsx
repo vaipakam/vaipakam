@@ -13,6 +13,7 @@ import { formatDate } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
 import { SUPPORTED_CHAINS } from '../chain/chains';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { copyrightLine, LICENSING_URL } from '@vaipakam/lib/copyright';
 
 // UX2-008 — the live fee read (`useProtocolFees` → the Diamond ABI) is
 // Help's only ABI dependency; isolating it in a lazy chunk keeps a
@@ -208,6 +209,8 @@ export function Help() {
       <p className="muted" style={{ marginTop: 24 }}>
         {copy.help.buildLabel} {buildHash ?? copy.help.buildDevFallback}
         {buildDateText ? ` · ${buildDateText}` : ''}
+        {' · '}
+        <a href={LICENSING_URL} target="_blank" rel="noreferrer">{copyrightLine()}</a>
       </p>
     </div>
   );

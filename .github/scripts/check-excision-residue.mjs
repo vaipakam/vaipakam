@@ -405,7 +405,7 @@ const PINNED = new Map([
   ["docs/FunctionalSpecs/ProjectDetailsREADME.md", [1, "RETRACTION — the \"No Cross-Chain Buy Channel\" rule (triaged #1728)", "1de2e1df9b47"]],
   ["docs/FunctionalSpecs/README.md", [1, "RETRACTION — the domain list notes the buy adapter/receiver was removed (#1728)", "d44bae6edf27"]],
   ["docs/FunctionalSpecs/TokenomicsTechSpec.md", [1, "RETRACTION — the §8 supersede banner; the implementation checklist prohibition moved to the internal reference in #2958", "0d8c99f99fb3"]],
-  ["docs/GLOSSARY.md", [5, "RETRACTION + HISTORICAL — the \"Buy adapter / receiver — REMOVED\" entry and the LayerZero-era contract list (#1728)", "13f885e282f0"]],
+  ["docs/GLOSSARY.md", [5, "RETRACTION + HISTORICAL — the \"Buy adapter / receiver — REMOVED\" entry and the LayerZero-era contract list (#1728)", "e9aedc8c475f"]],
   ["docs/TestScopes/AdvancedUserGuideTestMatrix.md", [2, "RETRACTION — two rows marked retired by #687-A (#1728)", "2afacc140900"]],
   ["docs/ToDo.md", [31, "HISTORICAL — closed ToDo items and a past Safe-transaction record. The file is the owner's list and is not rewritten (triaged #1728)", "d5e9ebd21157"]],
   ["docs/ops/AnalyticsLabelRegistration.md", [3, "HISTORICAL — label registry rows", "2b6cfcd8c015"]],
