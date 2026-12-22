@@ -166,6 +166,24 @@ describe('a whole chain', () => {
   });
 });
 
+describe('a loan the chain does not hold', () => {
+  it("reports an index loan a reorg removed as not on the chain", async () => {
+    const m = agreeingModel();
+    m.index.active.push(indexLoan(chainLoan(42)));
+    const s = await run(m);
+    expect(s.findings.map((f) => [f.key, f.text])).toEqual([[`loan:${C}:42:not-on-chain`, 'loan 42 is active in the index but the chain has no such loan']]);
+  });
+
+  it("reports an id on the chain's active list with no loan behind it, and still compares the others", async () => {
+    const m = agreeingModel();
+    m.activeLoanIds.push(42);
+    m.index.active[0]!.principal = '999';
+    const s = await run(m);
+    expect(s.findings.map((f) => f.key)).toEqual([`loan:${C}:1:principal`, `loan:${C}:42:no-record`]);
+    expect(s.line).not.toMatch(/matches/);
+  });
+});
+
 describe('a part the chain cannot answer', () => {
   it('records that part as not checked and still compares the others', async () => {
     const m = agreeingModel();

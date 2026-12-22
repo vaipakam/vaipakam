@@ -47,8 +47,10 @@ export interface LoanInputs {
    *  active (null: the index has no such loan). */
   indexById: ReadonlyMap<number, IndexLoan | null>;
   /** The chain's record of each loan the index lists as active that is not
-   *  on the chain's active list. */
-  chainById: ReadonlyMap<number, ChainLoan>;
+   *  on the chain's active list (null: the chain has no such loan). */
+  chainById: ReadonlyMap<number, ChainLoan | null>;
+  /** Ids on the chain's own active list for which it holds no loan record. */
+  chainListedNoRecord: readonly number[];
 }
 
 /** Loans: the open id sets, then each open loan's status, principal, tokens and holders. */
@@ -91,10 +93,16 @@ export function compareLoans(i: LoanInputs): Finding[] {
     }
   }
 
+  // The chain disagreeing with itself. An index row for such an id is reported
+  // below as well: the chain has no loan behind it.
+  for (const id of i.chainListedNoRecord) {
+    out.push({ key: `loan:${c}:${id}:no-record`, kind: 'loan-status', text: `loan ${id} is on the chain's own active list but the chain has no such loan` });
+  }
+
   for (const [id] of indexActive) {
     if (chainOpenIds.has(id)) continue;
-    const l = i.chainById.get(id);
-    if (!l || l.id === 0n) {
+    const l = i.chainById.get(id) ?? null;
+    if (l === null) {
       out.push({ key: `loan:${c}:${id}:not-on-chain`, kind: 'loan-status', text: `loan ${id} is active in the index but the chain has no such loan` });
     } else if (l.status === 0) {
       out.push({ key: `loan:${c}:${id}:not-listed`, kind: 'loan-status', text: `loan ${id} is Active on the chain but missing from the chain's own active list` });

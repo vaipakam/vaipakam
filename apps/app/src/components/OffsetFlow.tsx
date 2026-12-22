@@ -42,7 +42,7 @@ import {
   readLoanLive,
   type LoanLive,
 } from '../contracts/loanLive';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertMayOpenLive } from '../data/sanctions';
 import { readLiveProtocolFees, useProtocolFees } from '../data/fees';
 import { LOCK_PRECLOSE_OFFSET } from '../data/offsetPending';
 import { LOCK_EARLY_WITHDRAWAL_SALE } from '../data/loanSalePending';
@@ -269,7 +269,7 @@ export function OffsetFlow({
       }
       // offsetWithNewOffer is Tier-1 — live re-screen before anything
       // can mine.
-      await assertWalletNotSanctionedLive(
+      await assertMayOpenLive(
         publicClient,
         walletChain.diamondAddress,
         address,

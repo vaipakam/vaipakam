@@ -785,6 +785,7 @@
     },
     "checks": {
       "sanctionsChecking": "कम्प्लायंस स्थिति जांची जा रही है…",
+      "sanctionsUnread": "अभी अनुपालन स्थिति जांची नहीं जा सकी। थोड़ी देर में फिर जांच होगी।",
       "walletConnected": "वॉलेट कनेक्टेड",
       "supportedChain": "Supported network पर",
       "balanceSufficient": "आपके wallet में पर्याप्त {{asset}} है",
@@ -1942,6 +1943,7 @@
           "rentalClosed": "Rental closed. कोई refundable buffer ready है — Claim Center से claim करें।",
           "repaid": "Repayment confirmed. आपका collateral ready है — नीचे या Claim Center से claim करें।",
           "collateralAdded": "Collateral added — loan अब safer है।",
+          "collateralAddedHealthUnknown": "कोलैटरल जोड़ दिया गया। इस लोन का हेल्थ फ़ैक्टर और लोन-टू-वैल्यू अभी ज्ञात नहीं हैं, क्योंकि प्रोटोकॉल के पास इसके एसेट की इस्तेमाल योग्य कीमत नहीं है।",
           "collateralWithdrawn": "कोलैटरल वापस ले लिया गया — अब यह free balance के रूप में आपके vault में है।",
           "partialRepaid": "Partial repayment confirmed — अब आप कम owe करते हैं।"
         },
@@ -1994,7 +1996,8 @@
           "loseFallback": "Added amount risk वाले collateral में जुड़ता है — अगर top-up पूरी तरह cure नहीं करता, lender अभी भी सब claim कर सकता है।",
           "loseNormal": "Added amount existing collateral में जुड़ता है — loan default होने पर वही risk रहता है।",
           "endsImmediately": "Top-up तुरंत apply होता है।",
-          "fallbackWarn": "यह loan failed-liquidation state में है। Collateral add करने से यह Active तभी लौटता है जब top-up required health level restore करे — नहीं तो lender अभी भी claim कर सकता है, और added collateral भी risk में है। Full repay हमेशा cure करता है। अगर unsure हैं, repay करें।"
+          "healthUnknown": "इस लोन का हेल्थ फ़ैक्टर और लोन-टू-वैल्यू अभी ज्ञात नहीं हैं, क्योंकि प्रोटोकॉल के पास इसके एसेट की इस्तेमाल योग्य कीमत नहीं है। कोलैटरल फिर भी जोड़ा जाता है।",
+          "fallbackWarn": "यह loan failed-liquidation state में है। Collateral add करने से यह Active तभी लौटता है जब top-up required health level restore करे — नहीं तो lender अभी भी claim कर सकता है, और added collateral भी risk में है। जब तक प्रोटोकॉल के पास इसके एसेट की इस्तेमाल योग्य कीमत नहीं है, टॉप-अप जुड़ जाता है लेकिन लोन को वापस नहीं ला सकता। Full repay हमेशा cure करता है। अगर unsure हैं, repay करें।"
         },
         "withdrawCollateral": {
           "title": "अतिरिक्त कोलैटरल वापस लें",
@@ -2791,11 +2794,12 @@
       "txRejected": "आपने wallet में cancel किया। कुछ भेजा नहीं गया।",
       "txFailed": "Transaction नहीं हुई। Network gas के अलावा कुछ taken नहीं हुआ। Please try again.",
       "sanctionsBlocked": "यह wallet Vaipakam की sanctions screening द्वारा flagged है, इसलिए new positions और payouts blocked हैं। कुछ भेजा नहीं गया। Existing positions repay और close करना open रहता है।",
+      "openingBlocked": "यह वॉलेट Vaipakam की प्रतिबंध जांच में चिह्नित है, इसलिए नई पोज़िशन रोकी गई हैं। कुछ भेजा नहीं गया। मौजूदा पोज़िशन चुकाना और बंद करना खुला रहता है।",
+      "openingScreenUnavailable": "Vaipakam की प्रतिबंध जांच अभी पढ़ी नहीं जा सकती, और जब तक वह पढ़ी न जा सके, कोई नई पोज़िशन नहीं खोली जा सकती। कुछ भेजा नहीं गया। मौजूदा पोज़िशन चुकाना और बंद करना खुला रहता है। कृपया बाद में फिर कोशिश करें।",
       "sanctionsCheckRetry": "अभी compliance check run नहीं कर सके — कुछ भेजा नहीं गया। थोड़ी देर में try करें।",
       "checkRetry": "अभी on-chain verify नहीं कर सके — कुछ भेजा नहीं गया। थोड़ी देर में try करें।",
       "assetPaused": "इस deal का एक asset protocol द्वारा temporarily paused है, इसलिए यह action अभी नहीं हो सकता। कुछ भेजा नहीं गया — बाद में try करें।",
       "positionMoved": "यह position अब connected wallet के पास नहीं है (transfer या already claimed हो सकती है)। कुछ भेजा नहीं गया — current state देखने के लिए refresh करें।",
-      "collateralNotPriced": "इस loan की collateral currently protocol द्वारा priced नहीं है, इसलिए collateral top-ups available नहीं। कुछ भेजा नहीं गया।",
       "pastGrace": "यह लोन अपनी नियत तारीख और छूट अवधि पार कर चुका है, इसलिए ब्लॉकचेन पर चुकौती बंद है — अब डिफ़ॉल्ट प्रक्रिया लागू होती है। कुछ भी नहीं भेजा गया।",
       "loanAlreadySettled": "यह loan on-chain already settled दिखता है — कुछ भेजा नहीं गया। Final state देखने के लिए थोड़ी देर में refresh करें।",
       "nothingToClaim": "ब्लॉकचेन पर अभी इस पक्ष के लिए क्लेम करने को कुछ नहीं है — भुगतान शून्य हो सकता है या पहले ही ले लिया गया हो। कुछ भी नहीं भेजा गया।",
@@ -3450,6 +3454,7 @@
       "line1": "Connected wallet Vaipakam की sanctions screening द्वारा flag है, जो wallet और tokens recover करते समय इसके declare किए गए किसी भी sender को configured on-chain sanctions oracle के against check करती है।",
       "line2": "नई पोज़िशन (ऑफ़र, लोन, किराये, Vault में जोड़ना) ब्लॉक हैं और आगे नहीं बढ़ेंगी।",
       "line3": "आपके लोन चुकाना खुला रहता है ताकि आपके प्रतिपक्षों को उनका पूरा हक़ मिल सके। यह वॉलेट किसी अतिदेय लोन को बंद नहीं कर सकता और न ही एग्ज़िट निर्देश चला सकता है, हालाँकि कोई भी दूसरा वॉलेट ऐसा कर सकता है, और फ़्लैग रहने तक इस वॉलेट के क्लेम और भुगतान रुके रहते हैं।",
+      "line3OpeningOnly": "इस वॉलेट के लिए बाकी सब खुला रहता है: लोन चुकाना और बंद करना, क्लेम करना और अपने वॉल्ट से निकालना।",
       "recourseTestList": "यह wallet इस test network की अपनी test list पर है, जिसे इसका operator testing के लिए रखता है। अगर आपको इसकी उम्मीद नहीं थी, तो इस test network के operator से contact करें।",
       "recourseBoth": "यह wallet इस test network की अपनी test list और उस sanctions list, दोनों पर है जिसे यह test list extend करती है। Test list से हटाने पर दूसरी list का flag नहीं हटेगा; अगर आपको लगता है वह flag error है, तो उस list के provider से contact करें।",
       "recourseTestListUpstreamUnread": "यह wallet इस test network की अपनी test list पर है। जिस sanctions list को यह extend करती है, वह भी इसे flag करती है या नहीं, यह अभी check नहीं हो सका। अगर आपको इसकी उम्मीद नहीं थी, तो इस test network के operator से contact करें।",
@@ -3502,7 +3507,7 @@
     },
     "risk": {
       "healthTitle": "Health {{ratio}} — 1.00 liquidation line है",
-      "notPriced": "इस loan के assets protocol द्वारा priced नहीं हैं, इसलिए automatic liquidation नहीं — default पर collateral as-is transfer होती है।",
+      "notPriced": "हेल्थ फ़ैक्टर और लोन-टू-वैल्यू ज्ञात नहीं हैं: प्रोटोकॉल के पास अभी इस लोन के एसेट की इस्तेमाल योग्य कीमत नहीं है। जब तक ऐसा है, लोन को उसके हेल्थ के आधार पर लिक्विडेट नहीं किया जा सकता।",
       "healthy": "Healthy",
       "watch": "ध्यान से देखें",
       "danger": "Liquidation के करीब",
@@ -3516,7 +3521,7 @@
       "liquidationPricePassed": "लगभग {{price}} {{unit}} प्रति {{symbol}}। कोलैटरल का मूल्य पहले से इससे नीचे है, इसलिए ऋण का परिसमापन अभी हो सकता है।",
       "liquidationPriceUnitUnknown": "प्रोटोकॉल की संदर्भ मुद्रा में",
       "liquidationPriceNone": "आज की बकाया राशि पर कोई नहीं: कोलैटरल का कोई भी मूल्य इस ऋण को परिसमापन रेखा तक नहीं लाता।",
-      "liquidationPriceNotPriced": "कोई नहीं: प्रोटोकॉल इस ऋण की संपत्तियों का मूल्य नहीं लगाता, इसलिए कोई मूल्य बदलाव परिसमापन शुरू नहीं करता।",
+      "liquidationPriceNotPriced": "ज्ञात नहीं: प्रोटोकॉल के पास अभी इस लोन के एसेट की इस्तेमाल योग्य कीमत नहीं है। जब तक ऐसा है, कीमत के किसी बदलाव से लिक्विडेशन नहीं होता।",
       "liquidationPriceUnknown": "अज्ञात: कोलैटरल का मूल्य अभी पढ़ा नहीं जा सका, इसलिए कोई आंकड़ा नहीं दिखाया गया।",
       "liquidationPriceTokenUnknown": "अज्ञात: कोलैटरल टोकन का विवरण पढ़ा नहीं जा सका, इसलिए कोई आंकड़ा नहीं दिखाया गया।"
     },

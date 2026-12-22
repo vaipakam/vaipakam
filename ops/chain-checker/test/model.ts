@@ -135,7 +135,7 @@ export function fakeChain(m: Model): ChainReader {
       return m.activeLoanIds.map(BigInt);
     },
     activeOfferIds: async () => m.offers.map(BigInt),
-    loan: async (_b, id) => m.loans.get(Number(id)) ?? chainLoan(0, { id: 0n }),
+    loan: async (_b, id) => m.loans.get(Number(id)) ?? null,
     ownerOf: async (_b, t) => m.holders.get(t) ?? null,
     graceEnd: async (_b, id) => m.graceEnd.get(Number(id)) ?? 0n,
     periodicDue: async (_b, id) => (m.periodic.has(Number(id)) ? { graceEndsAt: m.periodic.get(Number(id)) as bigint } : null),

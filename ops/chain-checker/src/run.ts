@@ -162,8 +162,13 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
       notCompared.push(`loan:${i.chainId}:`);
       return;
     }
+    const chainListedNoRecord: number[] = [];
     for (const id of chainLoanIds) {
       const loan = await i.chain.loan(at, id);
+      if (loan === null) {
+        chainListedNoRecord.push(Number(id));
+        continue;
+      }
       chainOpen.push({ loan, lenderHolder: await i.chain.ownerOf(at, loan.lenderTokenId), borrowerHolder: await i.chain.ownerOf(at, loan.borrowerTokenId) });
     }
     const indexActive = await i.index.activeLoans(i.chainId);
@@ -174,9 +179,9 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
       if (!indexActiveIds.has(id)) indexById.set(id, await i.index.loan(i.chainId, id));
     }
     const chainOpenIds = new Set(chainOpen.map((v) => Number(v.loan.id)));
-    const chainById = new Map<number, ChainLoan>();
+    const chainById = new Map<number, ChainLoan | null>();
     for (const id of indexActiveIds) if (!chainOpenIds.has(id)) chainById.set(id, await i.chain.loan(at, BigInt(id)));
-    findings.push(...compareLoans({ chainId: i.chainId, chainOpen, indexActive, indexById, chainById }));
+    findings.push(...compareLoans({ chainId: i.chainId, chainOpen, indexActive, indexById, chainById, chainListedNoRecord }));
     openLoans = chainOpen.length;
     active.push(...chainOpen.filter((v) => v.loan.status === 0));
     loansRead = true;

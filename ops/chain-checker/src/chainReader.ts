@@ -66,8 +66,15 @@ export function chainReader(rpc: Rpc, cfg: ChainReaderConfig): ChainReader {
     activeOfferIds: (block) => paged(block, 'getActiveOffersCount', 'getActiveOffersPaginated'),
     async loan(block, id) {
       const l = (await d(block, 'getLoanDetails', [id])) as Record<string, unknown>;
+      // The view does not revert for a loan that does not exist: it answers an
+      // all-zero record, whose status reads as Active. Only the record's own
+      // id tells the two apart, so it is judged here, never replaced by the
+      // id that was asked for.
+      const own = l.id as bigint;
+      if (own === 0n) return null;
+      if (own !== id) throw new RpcFailure('refused', null, `getLoanDetails: asked for loan ${id}, answered with loan ${own}`);
       return {
-        id,
+        id: own,
         status: Number(l.status),
         principal: l.principal as bigint,
         lenderTokenId: l.lenderTokenId as bigint,

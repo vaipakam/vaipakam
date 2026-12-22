@@ -13,6 +13,10 @@
  * said. Each has a different party to contact. The flag and the reason are
  * one read at one block, so the banner never pairs a flag with a reason from
  * another moment.
+ *
+ * Two screens can flag a wallet. The opening screen blocks new positions
+ * only; the bar also blocks claims, payouts and running others' steps. The
+ * banner states the restriction that applies, never the wider one.
  */
 import { OctagonAlert } from 'lucide-react';
 import { copy } from '../content/copy';
@@ -59,8 +63,8 @@ export function recourseLine(source: SanctionsSource): string {
 export function SanctionsBanner() {
   // The flag and its explanation come from one read at one block, so they
   // arrive, refresh and clear together.
-  const { flagged, reasons } = useSanctionsCheck();
-  if (!flagged) return null;
+  const { barred, opening, reasons } = useSanctionsCheck();
+  if (!barred && opening !== 'flagged') return null;
   return (
     <div className="banner banner-danger" role="alert">
       <OctagonAlert aria-hidden />
@@ -68,7 +72,7 @@ export function SanctionsBanner() {
         <div className="banner-title">{copy.sanctions.title}</div>
         <p style={{ margin: '6px 0 0' }}>{copy.sanctions.line1}</p>
         <p style={{ margin: '6px 0 0' }}>{copy.sanctions.line2}</p>
-        <p style={{ margin: '6px 0 0' }}>{copy.sanctions.line3}</p>
+        <p style={{ margin: '6px 0 0' }}>{barred ? copy.sanctions.line3 : copy.sanctions.line3OpeningOnly}</p>
         {reasons.map((reason) => (
           <p key={reason} style={{ margin: '6px 0 0' }}>
             {recourseLine(reason)}

@@ -35,7 +35,7 @@ import { copy } from '../../content/copy';
 import { useActiveChain } from '../../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../../contracts/diamond';
 import { usePartialFillEnabled } from '../../data/protocol';
-import { assertWalletNotSanctionedLive } from '../../data/sanctions';
+import { assertMayOpenLive } from '../../data/sanctions';
 import { captureTxError } from '../../lib/errors';
 import { flowDisabled } from '../../lib/killSwitch';
 import { formatBpsAsPercent, formatTokenAmount } from '../../lib/format';
@@ -151,12 +151,10 @@ export function MatchBand({
       // asks `openingRefusal`, re-reading both offers from the chain); the
       // band only shows its text in place of the button.
       // 1) Screen the MATCHER live (Codex #1145 round-5 P2):
-      // `matchOffers` runs `LibVaipakam._assertNotSanctioned(msg.sender)`
-      // (OfferMatchFacet.sol:296 — the matcher is the LIF recipient), so
-      // a flagged wallet would pay gas into SanctionedAddress. Standard
-      // guard every write flow uses; fail-open on read errors — the
-      // contract still screens this path.
-      await assertWalletNotSanctionedLive(
+      // `matchOffers` asks the opening screen of its sender (the matcher is
+      // the LIF recipient), so a wallet it refuses would pay gas for a
+      // revert. Standard guard every opening flow uses.
+      await assertMayOpenLive(
         publicClient,
         walletChain.diamondAddress,
         address,
