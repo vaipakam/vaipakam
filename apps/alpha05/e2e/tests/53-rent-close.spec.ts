@@ -83,6 +83,7 @@ test('a renter closes a rental: nothing from the wallet, the rent and claim stat
       rateFarFromAverageAcknowledged: false, // #3713
       minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
       maxLiqDiscountBps: 10_000,
+      dueBy: 0n, // #4734 — a term, never a due date
     }, await txDeadline(sc));
   const offerId = BigInt(sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated')!.args.offerId as bigint);
 
