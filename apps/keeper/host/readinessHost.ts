@@ -58,6 +58,7 @@ import { switchStates } from '../src/tick';
 import { buildHostEnv } from './hostEnv';
 import { checkPrivateDb } from './privateDbGate';
 import { schemaDeclineLine } from './hostTick';
+import { readServing } from './providerWatch';
 
 type Vars = Record<string, string | undefined>;
 
@@ -378,6 +379,8 @@ export async function runStatus(deps: Pick<ReadinessDeps, 'vars' | 'log' | 'fetc
     return 1;
   }
   const resolved = await resolveEnv(env);
+  const own = readServing(env);
+  if (own !== null) deps.log(`[status] this machine's providers (network, answered last/of): ${own.serving}; changed ${ago((deps.now ?? Date.now)() - own.atMs)}`);
   try {
     const machines = await readMachines(env.KEEPER_DB);
     const lease = await readLease(env.KEEPER_DB);

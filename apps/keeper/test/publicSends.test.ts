@@ -92,7 +92,7 @@ function providers() {
   return Object.assign(s, { fetchFn });
 }
 
-const list = (served = 2) => parseProviderList(CHAIN, 'https://one.invalid https://two.invalid', served)!;
+const list = (served = 2) => parseProviderList(CHAIN, served === 1 ? 'https://one.invalid' : 'https://one.invalid https://two.invalid')!;
 const walletOver = (s: ReturnType<typeof providers>, served = 2) =>
   createWalletClient({ account, transport: sendTransport(list(served), { fetchFn: s.fetchFn, retryCount: 0 }) });
 const sign = (nonce: number, value = 0n) => account.signTransaction({ type: 'eip1559', chainId: CHAIN, nonce, to: TO, value, ...FEES });

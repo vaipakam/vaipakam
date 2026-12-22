@@ -367,10 +367,22 @@ a commit. The template documents each line. In short:
 - **Secrets:** `KEEPER_PRIVATE_KEY`, each served chain's `RPC_*`,
   `KEEPER_AGENT_TOKEN`, `PUSH_CHANNEL_PK` and the aggregator keys.
 - **Chain providers (#4921):** an `RPC_*` setting may name several providers in
-  order, separated by commas or spaces. Only the first is used until #4921 is
-  finished; each tick logs which networks have further entries waiting. When a
-  provider refuses the keeper's credentials (HTTP 401 or 403) an ops alert
-  names the network and the provider's position, never its URL.
+  order, separated by commas or spaces. The first is used while it answers.
+  One that faults (no answer, a rate limit, a block that stopped moving) is
+  passed over for a minute, one that refuses the keeper's credentials (HTTP
+  401 or 403) for longer, and the next one serves meanwhile. Use providers
+  from different companies: two addresses at one company fail together, and
+  where two must agree they count as one.
+  Event scans take the newest block and the events up to it from one provider,
+  so a provider that is behind never makes a scan skip events.
+  The ops chat is told of refused credentials at once, and of a provider that
+  has kept failing for 5 minutes when the network has another one (with a
+  single provider the passes already say what they could not read). A standing
+  fault is repeated every 6 hours, and its end is said once. These messages,
+  the machine's status row and `--status` name the network and the provider's
+  position in the list, never its URL. They need no database: what was said,
+  and which provider answered last, is kept in `providers.json` in the
+  chain-only state directory.
   A signed transaction a provider does not answer goes on to the next one as
   the same bytes, never signed again. Before the keeper picks a nonce, a
   provider that lacks one of its earlier sends is handed that send first, so
@@ -639,9 +651,11 @@ writes nothing to the shared database.
    is explained by the template: the Diamond moves the adapter only onto the
    adapter template it names, and that template's publication is judged as
    its own change. A change without such a
-   step pauses once a later block confirms it, and, where
-   `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint reads
-   the same code. When the code matches its record again, the clearance is
+   step pauses once a later block confirms it, and, where the network's
+   `RPC_*` setting names two providers from different companies, once both
+   read the same code at the same block. If either does not answer, nothing is
+   decided and the signal says so. With one provider its word alone counts;
+   the watcher's start lines say which holds for each network. When the code matches its record again, the clearance is
    posted.
    The watcher keeps the last block and fingerprint it verified, and after a
    restart scans for change transactions only from that block. A network with
@@ -719,8 +733,10 @@ transaction in `keeper_auto_pause_send`.
    network's Diamond (through the Timelock where it owns the roles), and fund
    it with what one pause send costs.
 2. Write `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
-   with the database settings, the RPCs and, where there is one, a second
-   endpoint per network.
+   with the database settings and the RPCs, with a second provider in each
+   network's list where there is one. The former `AUTO_PAUSE_SECOND_RPC_*`
+   settings are retired: the watcher refuses to start while one is set, so
+   move that provider into the list and remove the setting.
 3. `systemctl enable --now vaipakam-auto-pause`, and confirm in
    `journalctl -u vaipakam-auto-pause` that it reports itself not armed, the
    settings, and no key refusal on any network.

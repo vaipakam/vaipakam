@@ -4,14 +4,17 @@
  * and how a decision is pinned.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWalletClient } from 'viem';
+import { createWalletClient, type PublicClient } from 'viem';
 import {
   AUTH_REST_MS,
   FAULT_REST_MS,
   HEAD_MEMORY_MS,
   ProviderFault,
-  SERVED_PROVIDER_LIMIT,
+  OUTAGE_QUIET_MS,
+  canConfirm,
+  confirmRead,
   headToleranceBlocks,
+  networkHealth,
   parseProviderList,
   providerChainProblems,
   readClient,
@@ -19,7 +22,6 @@ import {
   recordedHead,
   resetProviderHealth,
   sendTransport,
-  setProviderAlertSink,
   staleHeadSeconds,
 } from '../src/providers';
 import { isDefinitiveRejection } from '../src/submissionQueue';
@@ -53,19 +55,16 @@ function net(answer: (c: Call) => Answer) {
   return { calls, options: { fetchFn, retryCount: 0 } };
 }
 
-const two = () => parseProviderList(CHAIN, `${A} ${B}`, 2)!;
+const two = () => parseProviderList(CHAIN, `${A} ${B}`)!;
 const hex = (n: number) => `0x${n.toString(16)}`;
 const T0 = 1_800_000_000_000;
 let clock = T0;
 const now = () => clock;
-let alerts: string[] = [];
 
 beforeEach(() => {
   resetProviderHealth();
   clock = T0;
   vi.spyOn(Date, 'now').mockImplementation(() => clock);
-  alerts = [];
-  setProviderAlertSink((_c, _p, line) => void alerts.push(line));
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -73,18 +72,12 @@ describe('the provider list', () => {
   it('reads entries split by whitespace or commas, in order, and an empty setting as none', () => {
     expect(parseProviderList(CHAIN, undefined)).toBeNull();
     expect(parseProviderList(CHAIN, ' , \n')).toBeNull();
-    expect(parseProviderList(CHAIN, A)).toMatchObject({ chainId: CHAIN, configured: 1, served: 1 });
-    expect(parseProviderList(CHAIN, `${A},\n ${B}`, 2)).toMatchObject({ configured: 2, served: 2 });
+    expect(parseProviderList(CHAIN, A)).toMatchObject({ chainId: CHAIN, served: 1 });
+    expect(parseProviderList(CHAIN, `${A},\n ${B}`)).toMatchObject({ served: 2 });
   });
 
-  it('serves only the first provider at this stage: a second one is counted and never asked', async () => {
-    expect(SERVED_PROVIDER_LIMIT).toBe(1);
-    const list = parseProviderList(CHAIN, `${A} ${B}`)!;
-    expect(list).toMatchObject({ configured: 2, served: 1 });
-    const n = net(() => ({ status: 503 }));
-    const c = readClient(list, n.options);
-    for (let i = 0; i < 3; i++) await expect(c.getBlockNumber({ cacheTime: 0 })).rejects.toThrow();
-    expect(new Set(n.calls.map((x) => x.at))).toEqual(new Set(['A']));
+  it('counts a URL named twice as one provider', () => {
+    expect(parseProviderList(CHAIN, `${A} ${B} ${A}`)).toMatchObject({ served: 2 });
   });
 
   it('never shows a URL through the list, its JSON or a client', () => {
@@ -150,26 +143,14 @@ describe('a session', () => {
     expect(n.calls.map((x) => x.at)).toEqual(['A', 'B', 'A']);
   });
 
-  it.each([401, 403])('HTTP %i rests the provider longer and alerts once, by position only', async (status) => {
+  it.each([401, 403])('HTTP %i rests the provider longer', async (status) => {
     const n = net((c) => (c.at === 'A' ? { status } : { result: hex(1) }));
     const list = two();
     await Promise.allSettled([1, 2].map(() => readSession(list, n.options, now).client.getBalance({ address: ADDR })));
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toContain('provider 1 refused');
-    expect(alerts[0]).not.toMatch(/SECRETKEY|invalid/);
     clock += AUTH_REST_MS - 1;
     await readSession(list, n.options, now).client.getBalance({ address: ADDR });
     expect(n.calls.at(-1)!.at).toBe('B');
-  });
-
-  it('reports refused credentials again while refusals go on, however often they come', async () => {
-    const list = parseProviderList(CHAIN, A)!;
-    const n = net(() => ({ status: 401 }));
-    for (let minute = 0; minute <= 30; minute += 1) {
-      await readSession(list, n.options, now).client.getBalance({ address: ADDR }).catch(() => {});
-      clock += 60_000;
-    }
-    expect(alerts).toHaveLength(3);
+    expect(networkHealth()[0]!.providers[0]!.outage).toMatchObject({ kind: 'auth' });
   });
 
   it('with every provider resting, tries one rather than refusing the read', async () => {
@@ -219,6 +200,103 @@ describe('the head', () => {
     await readClient(two(), n.options).getBlockNumber({ cacheTime: 0 });
     clock += HEAD_MEMORY_MS + 1;
     expect(recordedHead(CHAIN, clock)).toBeNull();
+  });
+});
+
+describe('logs', () => {
+  const range = { fromBlock: 100n, toBlock: 200n };
+
+  it('are asked of the provider that gave the head, with no further head read', async () => {
+    const n = net((c) => ({ result: c.method === 'eth_getLogs' ? [] : hex(200) }));
+    const c = readSession(two(), n.options, now).client;
+    await c.getBlockNumber({ cacheTime: 0 });
+    await c.getLogs(range);
+    expect(n.calls.map((x) => `${x.at}:${x.method}`)).toEqual(['A:eth_blockNumber', 'A:eth_getLogs']);
+  });
+
+  it('are refused, never read as none, when the next provider has not reached the range', async () => {
+    const n = net((c) => {
+      if (c.method === 'eth_blockNumber') return { result: hex(c.at === 'A' ? 200 : 199) };
+      return c.at === 'A' ? { status: 503 } : { result: [] };
+    });
+    const c = readSession(two(), n.options, now).client;
+    await c.getBlockNumber({ cacheTime: 0 });
+    await expect(c.getLogs(range)).rejects.toThrow();
+    await expect(c.getLogs(range)).rejects.toThrow(/1 blocks behind the logs asked for/);
+    expect(n.calls.filter((x) => x.at === 'B').map((x) => x.method)).toEqual(['eth_blockNumber']);
+  });
+
+  it('come from the next provider once it has reached the range', async () => {
+    const n = net((c) => (c.method === 'eth_blockNumber' ? { result: hex(200) } : c.at === 'A' ? { status: 503 } : { result: [] }));
+    const c = readSession(two(), n.options, now).client;
+    await expect(c.getLogs(range)).rejects.toThrow();
+    expect(await c.getLogs(range)).toEqual([]);
+    expect(n.calls.at(-1)).toMatchObject({ at: 'B', method: 'eth_getLogs' });
+  });
+
+  it('cost a network with one provider no extra read', async () => {
+    const n = net(() => ({ result: [] }));
+    await readClient(parseProviderList(CHAIN, A)!, n.options).getLogs(range);
+    expect(n.calls.map((x) => x.method)).toEqual(['eth_getLogs']);
+  });
+});
+
+describe('a confirm read', () => {
+  const block = (at: number, ageSec = 0) => ({ number: hex(at), timestamp: hex(Math.floor(clock / 1000) - ageSec), transactions: [] });
+  const world = (heads = { A: 210, B: 207 }, over: (c: Call) => Answer | undefined = () => undefined) =>
+    net((c) => over(c) ?? (c.method === 'eth_getBlockByNumber' ? { result: block(heads[c.at]) } : { result: hex(c.at === 'A' ? 1 : 2) }));
+  const ask = (c: PublicClient, blockNumber: bigint) => c.getBalance({ address: ADDR, blockNumber });
+
+  it('asks two providers the same question at the older of their two heads', async () => {
+    const n = world();
+    expect(await confirmRead(two(), n.options, ask, now)).toEqual({ kind: 'read', block: 207n, answers: [1n, 2n], positions: [1, 2] });
+    expect(n.calls.filter((c) => c.method === 'eth_getBalance').map((c) => [c.at, c.params[1]])).toEqual([['A', hex(207)], ['B', hex(207)]]);
+  });
+
+  it('is never made up from another provider when one does not answer', async () => {
+    const n = world(undefined, (c) => (c.at === 'A' && c.method === 'eth_getBalance' ? { status: 503 } : undefined));
+    await expect(confirmRead(two(), n.options, ask, now)).rejects.toThrow();
+    expect(n.calls.filter((c) => c.method === 'eth_getBalance').map((c) => c.at).sort()).toEqual(['A', 'B']);
+  });
+
+  it('refuses a provider whose head is old', async () => {
+    const n = world(undefined, (c) => (c.at === 'B' && c.method === 'eth_getBlockByNumber' ? { result: block(207, staleHeadSeconds(CHAIN) + 60) } : undefined));
+    await expect(confirmRead(two(), n.options, ask, now)).rejects.toThrow();
+    expect(n.calls.some((c) => c.method === 'eth_getBalance')).toBe(false);
+  });
+
+  it('counts two URLs of one company as one provider, and passes over it for a different one', async () => {
+    const same = parseProviderList(CHAIN, 'https://a.one.invalid https://b.one.invalid')!;
+    expect(canConfirm(same)).toBe(false);
+    const n = world();
+    expect(await confirmRead(same, n.options, ask, now)).toEqual({ kind: 'one-provider' });
+    expect(n.calls).toEqual([]);
+    const three = parseProviderList(CHAIN, 'https://a.one.invalid https://b.one.invalid https://two.invalid')!;
+    expect(canConfirm(three)).toBe(true);
+    expect(await confirmRead(three, n.options, ask, now)).toMatchObject({ positions: [1, 3] });
+  });
+});
+
+describe('the health kept for the operator', () => {
+  it('names the provider that answered last, and ends an outage only after a quiet while', async () => {
+    let down = true;
+    const n = net((c) => (c.at === 'A' && down ? { status: 503 } : { result: hex(1) }));
+    const list = two();
+    const ask = () => readSession(list, n.options, now).client.getBalance({ address: ADDR }).catch(() => {});
+    await ask();
+    await ask();
+    expect(networkHealth()).toMatchObject([{ chainId: CHAIN, serving: 2, of: 2, providers: [{ outage: { kind: 'fault', sinceMs: T0, lastMs: T0 } }, { outage: null }] }]);
+    clock += FAULT_REST_MS + 1;
+    await ask();
+    expect(networkHealth()[0]!.providers[0]!.outage).toMatchObject({ sinceMs: T0, lastMs: clock });
+    down = false;
+    clock += FAULT_REST_MS + 1;
+    await ask();
+    expect(networkHealth()[0]).toMatchObject({ serving: 1, providers: [{ outage: { sinceMs: T0 } }, {}] });
+    clock += OUTAGE_QUIET_MS;
+    await ask();
+    expect(networkHealth()[0]!.providers[0]!.outage).toBeNull();
+    expect(JSON.stringify(networkHealth())).not.toMatch(/SECRETKEY|invalid/);
   });
 });
 

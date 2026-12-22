@@ -32,6 +32,7 @@ import type { VaultSource } from '../src/autoPauseLedger';
 import { getChainConfigs, type Env } from '../src/env';
 import { armEpochFence } from '../src/epochFence';
 import { sendOpsAlert } from '../src/opsAlert';
+import { canConfirm } from '../src/providers';
 import { armSigningGuard, runUnderLeaseFence, SIGNING_GUARD_ALERT_INTERVAL_SEC } from '../src/signingGuard';
 import { trackedPairAssets } from '../src/priceCheckpoint';
 import { snapshotAssets } from '../src/dailyOracleSnapshot';
@@ -45,8 +46,8 @@ import { createPrivateDbGate } from './privateDbGate';
 export const AUTO_PAUSE_KEY = 'AUTO_PAUSE_PRIVATE_KEY';
 export const AUTO_PAUSE_FLAG = 'AUTO_PAUSE_ENABLED';
 export const AUTO_PAUSE_LEASE = 'auto-pause';
-/** A second endpoint per network that must agree before a code change counts. */
-export const secondRpcName = (chainId: number) => `AUTO_PAUSE_SECOND_RPC_${chainId}`;
+/** Retired (#4921): a network's own provider list names the second one now. */
+const RETIRED_SECOND_RPC = /^AUTO_PAUSE_SECOND_RPC_/;
 
 type Vars = Record<string, string | undefined>;
 
@@ -57,6 +58,8 @@ export function autoPauseEnvRefusal(vars: Vars): string | null {
   const key = vars[AUTO_PAUSE_KEY];
   if (!key) return `${AUTO_PAUSE_KEY} is not set`;
   if (!/^0x[0-9a-fA-F]{64}$/.test(key)) return `${AUTO_PAUSE_KEY} is not a 32-byte hex key`;
+  const retired = Object.keys(vars).filter((k) => RETIRED_SECOND_RPC.test(k) && vars[k]);
+  if (retired.length > 0) return `${retired.join(', ')} is retired; name that provider second in the network's RPC_ setting, then remove it`;
   const { refused } = readAutoPauseSettings(vars);
   if (refused.length > 0) return `settings refused: ${refused.join('; ')}`;
   return null;
@@ -72,6 +75,11 @@ export function autoPauseStartLines(vars: Vars): string[] {
   return [
     autoPauseArmed(vars) ? 'armed' : `not armed (${AUTO_PAUSE_FLAG} unset): reads and alerts, sends nothing`,
     `settings: ${settingsLine(settings)}`,
+    ...getChainConfigs(vars as unknown as Env).map((c) =>
+      canConfirm(c.providers)
+        ? `${c.name}: a code change counts once two different providers read the same code`
+        : `${c.name}: one provider only, so a code change counts on its word alone`,
+    ),
   ];
 }
 
@@ -323,7 +331,6 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
           chainId: c.id,
           name: c.name,
           providers: c.providers,
-          secondRpc: vars[secondRpcName(c.id)] || undefined,
           diamond: c.diamond as Address,
           privateKey: key,
           admin: dep.admin as Address,

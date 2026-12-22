@@ -20,5 +20,6 @@
   "0021_keeper_tier_alert.sql",
   "0022_keeper_auto_pause.sql",
   "0024_keeper_machine.sql",
-  "0025_keeper_chain_only_journal.sql"
+  "0025_keeper_chain_only_journal.sql",
+  "0026_keeper_machine_providers.sql"
 ]

@@ -9,7 +9,7 @@ import { decisionOf, gateOf, openingHead, sendChecked, sendSimulated, withAttemp
 import { deadlineClient, PastRunDeadline } from '../src/batchRead';
 import { READS_PAST_CUTOFF, readsBy } from '../src/closeOut';
 import { queuedWallet } from '../src/submissionQueue';
-import { parseProviderList, readClient, resetProviderHealth, sendSessionOf, sendTransport, setProviderAlertSink } from '../src/providers';
+import { parseProviderList, readClient, resetProviderHealth, sendSessionOf, sendTransport } from '../src/providers';
 
 const CHAIN = 84532;
 const T0 = 1_800_000_000_000;
@@ -57,7 +57,7 @@ function world(over: (c: Call, nth: number) => Answer = () => undefined, heads: 
       headers: { 'content-type': 'application/json' },
     });
   }) as unknown as typeof fetch;
-  const list = parseProviderList(CHAIN, 'https://one.invalid https://two.invalid', 2)!;
+  const list = parseProviderList(CHAIN, 'https://one.invalid https://two.invalid')!;
   const options = { fetchFn, retryCount: 0 };
   const onto = (client: PublicClient) => ({
     client,
@@ -74,7 +74,6 @@ const DOWN = { status: 503 };
 
 beforeEach(() => {
   resetProviderHealth();
-  setProviderAlertSink(() => {});
   vi.spyOn(Date, 'now').mockReturnValue(T0);
 });
 afterEach(() => vi.restoreAllMocks());
