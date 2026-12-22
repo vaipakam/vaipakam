@@ -101,8 +101,9 @@ contract BasketExitTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](1);
+        bytes4[] memory sel = new bytes4[](2);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
+        sel[1] = BasketSaleTestHost.stubBasketLien.selector;
         // #4537 part B — the lien host routes the seam entries on
         // CollateralLienFacet; this test's stubs replace it to observe the
         // calls on a seeded basket that has no basket lien.
@@ -346,6 +347,9 @@ contract BasketExitTest is SetupTest {
 
     function _flaggedSenders(uint8 form) private {
         MockSanctionsList list = _dueUnderList(form);
+        // The flagged holder's rest is held under the basket lien, which the
+        // seeded basket lacks.
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
         address outsider = makeAddr("flaggedOutsider");
         list.setFlagged(outsider, true);
         _runAs(outsider, form, true);
