@@ -85,6 +85,11 @@ export function ListImport({ book, owner, p, save, run, fragment }: ListProps) {
               Replaces {review.prior.list.name} v{review.prior.list.version}. Removed wallets stay in your contacts.
             </p>
           )}
+          <p>
+            {after.length} wallets · {after.filter(w => !before.some(b => b.wallet === w.wallet)).length} added
+            {' · '}{removed.length} removed
+            {' · '}{after.filter(w => before.some(b => b.wallet === w.wallet && b.nickname !== w.nickname)).length} renamed
+          </p>
           {after.map(({ wallet, nickname }) => {
             const old = before.find((w) => w.wallet === wallet)
             return (
