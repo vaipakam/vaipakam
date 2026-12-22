@@ -1,23 +1,12 @@
-/** The Auto-lend run's own writes, checked against the compiled ABI, the
- *  contract's type strings and the apps' shared commitment builder. */
+/** The Auto-lend run's own writes, checked against the compiled ABI. The
+ *  commitments themselves are pinned to the contract's type strings by the
+ *  shared builders' own tests (`packages/lib`). */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decodeFunctionData, encodeFunctionData, hashTypedData, recoverTypedDataAddress } from 'viem';
+import { decodeFunctionData, encodeFunctionData, recoverTypedDataAddress } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { offerPostCommitment, offerStake, signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment';
-import * as lib from '@vaipakam/lib/vaultFundingCommitment';
-import {
-  addLendingBalanceArgs,
-  borrowRequestCommitment,
-  borrowRequestParams,
-  commitmentTypedData,
-  createOfferArgs,
-  freshNonce,
-  LENDING_BALANCE_TYPES,
-  lendingBalanceCommitment,
-  NO_RENEWAL,
-  signProof,
-} from './autolendCalls.mjs';
+import { signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment';
+import { balanceAddArgs, balanceAddCommitment, borrowRequestCommitment, borrowRequestParams, createOfferArgs, signProof } from './autolendCalls.mjs';
 import { lifecycleTerms } from './autolendLifecycle.mjs';
 
 const at = (rel) => new URL(`../../../../${rel}`, import.meta.url);
@@ -39,7 +28,7 @@ const params = borrowRequestParams({
   expiresAt: 1_800_086_400n,
 });
 const add = { lendingAsset: USDC, amount: 200n * E };
-const digest = (c) => hashTypedData(commitmentTypedData(c, CHAIN, VAULT));
+const signer = (c, proof) => recoverTypedDataAddress({ ...signatureProofTypedData(c, CHAIN, VAULT), signature: proof.sig });
 
 describe('the borrow request', () => {
   it('names every CreateOfferParams field the ABI has, and no other', () => {
@@ -47,13 +36,16 @@ describe('the borrow request', () => {
     expect(Object.keys(params)).toEqual(fn.inputs[0].components.map((c) => c.name));
   });
 
-  it('signs the commitment the apps sign', () => {
-    const want = signatureProofTypedData(offerPostCommitment(params, offerStake(params), WINDOW), CHAIN, VAULT);
-    expect(digest(borrowRequestCommitment(ABI, params, WINDOW))).toBe(hashTypedData(want));
+  it('locks exactly the request\'s collateral, for the terms it posts', () => {
+    const c = borrowRequestCommitment(params, WINDOW);
+    expect(c.primaryType).toBe('OfferPost');
+    expect(c.message).toMatchObject({ ...params, ...WINDOW, setAsideAsset: WETH, setAsideTokenId: 0n, setAsideAmount: E / 10n });
   });
 
   it('encodes, carrying the signed proof and its deadline as validUntil', async () => {
-    const proof = await signProof({ account, chainId: CHAIN, vault: VAULT, commitment: borrowRequestCommitment(ABI, params, WINDOW) });
+    const commitment = borrowRequestCommitment(params, WINDOW);
+    const proof = await signProof({ account, chainId: CHAIN, vault: VAULT, commitment });
+    expect(await signer(commitment, proof)).toBe(account.address);
     const data = encodeFunctionData({ abi: ABI, functionName: 'createOffer', args: createOfferArgs(params, proof) });
     const { args } = decodeFunctionData({ abi: ABI, data });
     expect(args[1]).toBe(WINDOW.deadline);
@@ -62,32 +54,28 @@ describe('the borrow request', () => {
 });
 
 describe('the lending balance', () => {
-  it('matches the contract type string', () => {
-    const sol = readFileSync(at('contracts/src/vault/LibVaultCommitmentTypes.sol'), 'utf8');
-    const m = sol.match(/string internal constant LENDING_BALANCE_TYPE =([\s\S]*?);/);
-    const want = [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]).join('');
-    expect(`LendingBalance(${LENDING_BALANCE_TYPES.LendingBalance.map((f) => `${f.type} ${f.name}`).join(',')})`).toBe(want);
+  it('commits to the amount added and to no renewal', () => {
+    const c = balanceAddCommitment(add, WINDOW);
+    expect(c.primaryType).toBe('LendingBalance');
+    expect(c.message).toEqual({
+      ...WINDOW,
+      setAsideAsset: USDC,
+      setAsideTokenId: 0n,
+      setAsideAmount: 200n * E,
+      renewCeiling: 0n,
+      renewInterest: false,
+      renewUntil: 0n,
+    });
   });
 
-  it('signs the commitment the apps sign, with no renewal', () => {
-    expect(NO_RENEWAL).toEqual(lib.NO_RENEWAL);
-    const want = signatureProofTypedData(lib.lendingBalanceCommitment({ ...add, renewal: lib.NO_RENEWAL }, WINDOW), CHAIN, VAULT);
-    expect(digest(lendingBalanceCommitment(add, WINDOW))).toBe(hashTypedData(want));
-  });
-
-  it('encodes in the call order the apps use, signed by the owner', async () => {
-    const commitment = lendingBalanceCommitment(add, WINDOW);
+  it('encodes in the call order, signed by the owner', async () => {
+    const commitment = balanceAddCommitment(add, WINDOW);
     const proof = await signProof({ account, chainId: CHAIN, vault: VAULT, commitment });
-    const args = addLendingBalanceArgs(add, proof);
-    expect(args).toEqual([...lib.lendingBalanceArgs({ ...add, renewal: lib.NO_RENEWAL }), proof]);
-    const back = decodeFunctionData({ abi: ABI, data: encodeFunctionData({ abi: ABI, functionName: 'addLendingBalance', args }) });
-    expect(back.args[5]).toEqual(proof);
-    expect(await recoverTypedDataAddress({ ...commitmentTypedData(commitment, CHAIN, VAULT), signature: proof.sig })).toBe(account.address);
+    const data = encodeFunctionData({ abi: ABI, functionName: 'addLendingBalance', args: balanceAddArgs(add, proof) });
+    const back = decodeFunctionData({ abi: ABI, data });
+    const [asset, ...rest] = back.args;
+    expect(asset.toLowerCase()).toBe(USDC);
+    expect(rest).toEqual([200n * E, 0n, false, 0n, proof]);
+    expect(await signer(commitment, proof)).toBe(account.address);
   });
-});
-
-it('a fresh nonce is above zero and not repeated', () => {
-  const a = freshNonce();
-  expect(a > 0n).toBe(true);
-  expect(freshNonce()).not.toBe(a);
 });

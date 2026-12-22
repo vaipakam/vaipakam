@@ -75,7 +75,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeErrorResult, erc20Abi, formatUnits, parseEventLogs, parseUnits, zeroAddress } from 'viem';
 import { addressOf, CHAINS, clientsFor, indexerOrigin, requireSigningRole } from './driver.mjs';
 import { redactUrl } from './redact.mjs';
-import { addLendingBalanceArgs, borrowRequestCommitment, borrowRequestParams, createOfferArgs, freshNonce, lendingBalanceCommitment, signProof } from './autolendCalls.mjs';
+import { importWithLib } from './sharedLib.mjs';
 import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { keeperPreflight, lifecycleTerms, lifecycleVerdict, requestFitProblems, RUN_EVENTS, sizingProblems, slotLimits } from './autolendLifecycle.mjs';
 
@@ -100,6 +100,14 @@ const FAIL = (why) => {
   console.error(`\nFAIL: ${why}`);
   process.exit(1);
 };
+
+let calls;
+try {
+  calls = await importWithLib(() => import('./autolendCalls.mjs'));
+} catch (err) {
+  BLOCK(`cannot load the shared commitment builders (@vaipakam/lib through tsx): ${err.message}`);
+}
+const { balanceAddArgs, balanceAddCommitment, borrowRequestCommitment, borrowRequestParams, createOfferArgs, randomCommitmentNonce, signProof } = calls;
 
 const env = (k, d) => (process.env[k] === undefined || process.env[k] === '' ? d : process.env[k]);
 const CHAIN_ID = Number(env('CHAIN_ID', ''));
@@ -241,7 +249,7 @@ async function waitFor(label, fromBlock, minutes, pred) {
 async function proveInVault(role, commitmentFor) {
   const vault = await creatorVaultAddress({ pub, diamond: DIAMOND, diamondAbi: ABI, beaconAbi: BEACON_ABI, owner: addressOf(role) });
   const deadline = (await pub.getBlock()).timestamp + 600n;
-  return signProof({ account: wallet(role).account, chainId: CHAIN_ID, vault, commitment: commitmentFor({ nonce: freshNonce(), deadline }) });
+  return signProof({ account: wallet(role).account, chainId: CHAIN_ID, vault, commitment: commitmentFor({ nonce: randomCommitmentNonce(), deadline }) });
 }
 
 async function postRequest(lending, collateral, amount, collateralAmount, label) {
@@ -255,7 +263,7 @@ async function postRequest(lending, collateral, amount, collateralAmount, label)
     terms: TERMS.request,
     expiresAt: now + 86_400n,
   });
-  const proof = await proveInVault(BORROWER_ROLE, (window) => borrowRequestCommitment(ABI, params, window));
+  const proof = await proveInVault(BORROWER_ROLE, (window) => borrowRequestCommitment(params, window));
   const { receipt } = await send(BORROWER_ROLE, `${label}: post borrow request for ${formatUnits(amount, lending.decimals)} ${lending.symbol}`, diamondCall('createOffer', createOfferArgs(params, proof)));
   // The id comes from the confirmed transaction's own OfferCreated, never
   // from the simulation: another offer created in between takes that id.
@@ -433,8 +441,8 @@ async function main() {
   await send(LENDER_ROLE, 'turn reinvest returns on', diamondCall('setRelendReturns', [lending.address, collateral.address, SLOT, true]));
   await approveExact(LENDER_ROLE, lending, fromWallet, 'lender');
   const add = { lendingAsset: lending.address, amount: funding };
-  const proof = await proveInVault(LENDER_ROLE, (window) => lendingBalanceCommitment(add, window));
-  await send(LENDER_ROLE, `add ${fmt(funding)} to the lending balance`, diamondCall('addLendingBalance', addLendingBalanceArgs(add, proof)));
+  const proof = await proveInVault(LENDER_ROLE, (window) => balanceAddCommitment(add, window));
+  await send(LENDER_ROLE, `add ${fmt(funding)} to the lending balance`, diamondCall('addLendingBalance', balanceAddArgs(add, proof)));
 
   console.log('\nBorrower and keeper:');
   const r1 = await postRequest(lending, collateral, request1, collateralEach, 'request 1');

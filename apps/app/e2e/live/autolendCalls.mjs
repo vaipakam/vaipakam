@@ -5,42 +5,36 @@
  * the app, so nothing else notices when one of those calls changes shape.
  * Everything it puts in a call that sets money aside is built here, without a
  * chain, and `autolendCalls.test.mjs` encodes each call through the compiled
- * Diamond ABI and compares each commitment with the apps' shared builder
- * (`@vaipakam/lib`). A changed call therefore fails a unit test, not a
- * hand-run drive after a deploy.
+ * Diamond ABI, so a changed call fails a unit test, not a hand-run drive
+ * after a deploy.
  *
  * Since B3 the caller's own vault sets money aside only under its owner's
- * commitment, signed in that vault's EIP-712 domain:
- *   - `createOffer`: an `OfferPost`, whose header names the collateral the
- *     request locks;
- *   - `addLendingBalance`: a `LendingBalance`, whose header names the lending
- *     asset and the amount, then the renewal terms.
+ * commitment, signed in that vault's EIP-712 domain. The commitments, their
+ * typed data and the call arguments are the apps' shared builders
+ * (`@vaipakam/lib/offerPostCommitment`, `/vaultFundingCommitment`); only the
+ * run's own offer terms are written here. Those builders are TypeScript, so
+ * under plain node this module is imported through `importWithLib`
+ * (`sharedLib.mjs`).
+ *
  * The drive signs with a testnet wallet's own key and proves by signature, so
  * the token approval to the Diamond is still what moves wallet funds.
  */
 import { zeroAddress } from 'viem';
-import { offerPostTypes, PROOF_SIG, VAULT_HEADER_FIELDS } from './offerPostExpected.mjs';
+import {
+  offerPostCommitment,
+  offerStake,
+  PROOF_SIG,
+  randomCommitmentNonce,
+  signatureProofTypedData,
+  vaultProof,
+} from '@vaipakam/lib/offerPostCommitment';
+import { lendingBalanceArgs, lendingBalanceCommitment, NO_RENEWAL } from '@vaipakam/lib/vaultFundingCommitment';
 
-/** The `LendingBalance` commitment's members, header first
- *  (LibVaultCommitmentTypes.LENDING_BALANCE_TYPE; the test pins them). */
-export const LENDING_BALANCE_TYPES = {
-  LendingBalance: [
-    ...VAULT_HEADER_FIELDS,
-    { name: 'renewCeiling', type: 'uint256' },
-    { name: 'renewInterest', type: 'bool' },
-    { name: 'renewUntil', type: 'uint64' },
-  ],
-};
+export { randomCommitmentNonce };
 
 /** The run signs no renewal terms: the slot's own reinvest setting is what it
  *  tests, and it authorises nothing beyond the amount added. */
-export const NO_RENEWAL = Object.freeze({ ceiling: 0n, interest: false, until: 0n });
-
-/** A fresh random commitment nonce, never zero. */
-export function freshNonce() {
-  const hex = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex');
-  return BigInt(`0x${hex}`) || 1n;
-}
+const withoutRenewal = ({ lendingAsset, amount }) => ({ lendingAsset, amount, renewal: NO_RENEWAL });
 
 /**
  * The borrow request's `CreateOfferParams`: an ERC-20 loan of exactly
@@ -90,62 +84,20 @@ export function borrowRequestParams({ lendingAsset, collateralAsset, amount, col
   };
 }
 
-/** The `OfferPost` commitment for a borrow request from
- *  {@link borrowRequestParams}: it locks the request's collateral. */
-export function borrowRequestCommitment(abi, params, { nonce, deadline }) {
-  return {
-    primaryType: 'OfferPost',
-    types: offerPostTypes(abi),
-    message: {
-      nonce,
-      deadline,
-      setAsideAsset: params.collateralAsset,
-      setAsideTokenId: 0n,
-      setAsideAmount: params.collateralAmountMax,
-      ...params,
-    },
-  };
-}
+/** The commitment for a borrow request from {@link borrowRequestParams}: it
+ *  locks the request's collateral. */
+export const borrowRequestCommitment = (params, window) => offerPostCommitment(params, offerStake(params), window);
 
-/** The `LendingBalance` commitment for adding `amount` of `lendingAsset`. */
-export function lendingBalanceCommitment({ lendingAsset, amount, renewal = NO_RENEWAL }, { nonce, deadline }) {
-  return {
-    primaryType: 'LendingBalance',
-    types: LENDING_BALANCE_TYPES,
-    message: {
-      nonce,
-      deadline,
-      setAsideAsset: lendingAsset,
-      setAsideTokenId: 0n,
-      setAsideAmount: amount,
-      renewCeiling: renewal.ceiling,
-      renewInterest: renewal.interest,
-      renewUntil: renewal.until,
-    },
-  };
-}
-
-/** The typed data `commitment` is signed as, in `vault`'s own domain. */
-export const commitmentTypedData = (commitment, chainId, vault) => ({
-  domain: { name: 'Vaipakam Vault', version: '1', chainId, verifyingContract: vault },
-  ...commitment,
-});
+/** The commitment for adding `amount` of `lendingAsset` to the balance. */
+export const balanceAddCommitment = (add, window) => lendingBalanceCommitment(withoutRenewal(add), window);
 
 /** Sign `commitment` with `account` and return the call's `VaultProof`. */
 export async function signProof({ account, chainId, vault, commitment }) {
-  const sig = await account.signTypedData(commitmentTypedData(commitment, chainId, vault));
-  return { proof: PROOF_SIG, nonce: commitment.message.nonce, deadline: commitment.message.deadline, sig };
+  return vaultProof(commitment, PROOF_SIG, await account.signTypedData(signatureProofTypedData(commitment, chainId, vault)));
 }
 
 /** `createOffer(params, validUntil, proof)`: `validUntil` is the signed deadline. */
 export const createOfferArgs = (params, proof) => [params, proof.deadline, proof];
 
-/** `addLendingBalance(asset, amount, renewCeiling, renewInterest, renewUntil, proof)`. */
-export const addLendingBalanceArgs = ({ lendingAsset, amount, renewal = NO_RENEWAL }, proof) => [
-  lendingAsset,
-  amount,
-  renewal.ceiling,
-  renewal.interest,
-  renewal.until,
-  proof,
-];
+/** `addLendingBalance(…, proof)`. */
+export const balanceAddArgs = (add, proof) => [...lendingBalanceArgs(withoutRenewal(add)), proof];
