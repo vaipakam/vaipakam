@@ -289,7 +289,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
   const [q, set] = useState(''),
     [side, choose] = useState('All'),
     [term, days] = useState(''),
-    [sort, setSort] = useState('APR by side')
+    [sort, order] = useState('APR by side')
   const list = rows
     .filter(
       (o) =>
