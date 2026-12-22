@@ -426,6 +426,24 @@ describe('lender wait against the migrated schema', () => {
     expect(await figure('filled', [opens - 7200, opens - 3600])).toMatchObject({ posted: 12, filled: 11, endedHeld: 1 });
   });
 
+  it('checks the history from the time the figure is stated for, not when the pass ran (#4984 r1)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = seeded(now);
+    cursor(h, now - 120);
+    await pass(h, now);
+    const ask = async () =>
+      parseLenderWaitAnswer(await (await read(h)).json(), { chainId: BASE, lendingAsset: USDC, collateralAsset: WETH });
+    // The window starts two minutes before the history is known to be whole.
+    const first = await ask();
+    expect(first.asOf).toBe(now - 120);
+    expect(first.historyFrom).toBe(now - RETENTION * DAY);
+    expect(first.windows[0]).toMatchObject({ state: 'history-incomplete', posted: 0, medianSec: null });
+    // Once the index has passed that point the window is whole.
+    cursor(h, now);
+    await pass(h, now);
+    expect((await ask()).windows[0]).toMatchObject({ state: 'shown', posted: 12 });
+  });
+
   it('writes nothing while a signed-book reorg rebuild is pending', async () => {
     const now = Math.floor(Date.now() / 1000);
     const h = seeded(now);

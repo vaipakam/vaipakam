@@ -307,7 +307,9 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
   return out.filter((o) => o.lendingAsset !== ZERO);
 }
 
-function rowJson(chainId: number, day: number, f: WaitFigure, now: number) {
+/** `asOf` is the moment the figure is stated for, so the moment its window
+ *  reaches back from. */
+function rowJson(chainId: number, day: number, f: WaitFigure, asOf: number) {
   return {
     c: chainId,
     l: f.lendingAsset,
@@ -327,7 +329,7 @@ function rowJson(chainId: number, day: number, f: WaitFigure, now: number) {
     p25: f.p25Sec,
     p50: f.medianSec,
     p75: f.p75Sec,
-    at: now,
+    at: asOf,
   };
 }
 
@@ -342,6 +344,12 @@ export interface IngestGate {
 /** True when the network's index is not caught up, so no figure is current. */
 export function ingestBehind(g: IngestGate, now: number): boolean {
   return g.ingestedBefore === null || now - g.ingestedBefore > INDEX_STALE_AFTER_SEC || g.replayPending;
+}
+
+/** The latest moment the index can state a figure for: its own time, never
+ *  past the server's. */
+function indexedNow(g: IngestGate, now: number): number {
+  return Math.min(now, g.ingestedBefore ?? now);
 }
 
 /** The three gate reads, as statements to run in one batch. */
@@ -406,12 +414,12 @@ export async function refreshLenderWaitForChain(
   // The figure is stated as of the index's own time, the clock the book
   // releases a reserved order on (`signedOfferPublicSql`): by the server's
   // clock an order the book still keeps back would be counted (#4944 r6).
-  const asOf = Math.min(now, gate.ingestedBefore ?? now);
+  const asOf = indexedNow(gate, now);
   const longest = Math.max(...WAIT_WINDOWS);
   const offers = await readWaitOffers(db, chainId, asOf - longest * DAY);
   if (offers === null) return { capped: true };
   const day = Math.floor(now / DAY);
-  const rows = WAIT_WINDOWS.flatMap((w) => waitFigures(offers, w, asOf).map((f) => rowJson(chainId, day, f, now)));
+  const rows = WAIT_WINDOWS.flatMap((w) => waitFigures(offers, w, asOf).map((f) => rowJson(chainId, day, f, asOf)));
   // A pair that had a row earlier today and has no counted offer now keeps
   // that row; drop it so today's rows are this run's alone.
   await db.batch([
@@ -501,6 +509,7 @@ interface StoredRow {
   p25_sec: number | null;
   median_sec: number | null;
   p75_sec: number | null;
+  /** The index's time the figure is stated for. */
   computed_at: number;
 }
 
@@ -557,9 +566,9 @@ export function lenderWaitAnswerOf(
   const asOf = rows.length ? Math.max(...rows.map((r) => r.computed_at)) : null;
   const behind = ingestBehind(gate, now) || (asOf !== null && now - asOf > PASS_STALE_AFTER_SEC);
   const byWindow = new Map(rows.map((r) => [r.window_days, r]));
-  // A window reaches back from when it was computed (or from now when there
-  // is no row); it is whole only if the history is whole from its start.
-  const from = asOf ?? now;
+  // A window reaches back from the time its figure is stated for (the index's
+  // time when there is no row); it is whole only if the history is whole from its start.
+  const from = asOf ?? indexedNow(gate, now);
   // No marker means the pass has not run on this network (it writes the
   // marker before any row); a row without one is not trusted as whole.
   const incomplete = (w: number) =>
