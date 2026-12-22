@@ -1,6 +1,12 @@
 {
  "_readme": "One row per entry whose code can refuse a basket loan or offer (LibLoanCollateral.BasketNotSupported), saying what the entry does with a basket. Kept exact by contracts/script/check-basket-steps.mjs, which explains each class. A part of #4537 that carries a step changes its row in the same commit.",
  "rows": {
+  "AddCollateralFacet.addBasketCollateral": {
+   "class": "basket"
+  },
+  "AddCollateralFacet.addBasketCollateralFromVault": {
+   "class": "basket"
+  },
   "AddCollateralFacet.addCollateral": {
    "class": "refused",
    "why": "names no asset; addBasketCollateral is the same step on a named leg"
@@ -59,6 +65,14 @@
    "class": "refused",
    "why": "in-place extension"
   },
+  "AutoLifecycleSettingsFacet.setAutoExtendBorrowerCaps": {
+   "class": "refused",
+   "why": "in-place extension"
+  },
+  "AutoLifecycleSettingsFacet.setAutoExtendLenderCaps": {
+   "class": "refused",
+   "why": "in-place extension"
+  },
   "AutoLifecycleSettingsFacet.setAutoRefinanceCaps": {
    "class": "refused",
    "why": "refinance and its limits"
@@ -76,6 +90,9 @@
    "class": "basket"
   },
   "BasketExitPlanFacet.previewBasketExit": {
+   "class": "basket"
+  },
+  "BasketFacet.maxBasketWithdrawable": {
    "class": "basket"
   },
   "BasketHolderStepFacet.swapToRepayBasketFull": {
@@ -111,7 +128,16 @@
   "BasketLiquidationFacet.triggerBasketLiquidation": {
    "class": "basket"
   },
+  "BasketLoanFacet.basketTransactionValue": {
+   "class": "internal"
+  },
   "BasketLoanFacet.openBasketCollateral": {
+   "class": "internal"
+  },
+  "BasketLoanFacet.previewBasketAccept": {
+   "class": "basket"
+  },
+  "BasketLoanFacet.takeBasketCollateralIn": {
    "class": "internal"
   },
   "BasketMatchFacet.fillBasketSlot": {
@@ -122,6 +148,9 @@
   },
   "BasketOfferFacet.createBasketOffer": {
    "class": "basket"
+  },
+  "BasketOfferFacet.createBasketSaleOffer": {
+   "class": "internal"
   },
   "BasketOfferFacet.createSignedBasketOfferVault": {
    "class": "internal"
@@ -302,27 +331,23 @@
    "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
   },
   "EarlyWithdrawalDirectFacet.previewDirectSale": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "the lender's sale"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_direct_soldIntoABasketOffer"
   },
   "EarlyWithdrawalDirectFacet.requireDirectSaleAdmissible": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "the lender's sale"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_direct_soldIntoABasketOffer"
   },
   "EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "the lender's sale"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_direct_soldIntoABasketOffer"
   },
   "EarlyWithdrawalDirectFacet.sellLoanViaBuyOfferFor": {
    "class": "internal"
   },
   "EarlyWithdrawalFacet.createLoanSaleOffer": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "the lender's sale"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_listing_acceptedByABuyer"
   },
   "EarlyWithdrawalSettleFacet.completeLoanSaleInternal": {
    "class": "internal"
@@ -336,6 +361,9 @@
   "EncumbranceMutateFacet.refreshTierExclusion": {
    "class": "carried",
    "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "EncumbranceMutateFacet.returnBorrowerCollateral": {
+   "class": "internal"
   },
   "EncumbranceMutateFacet.syncTierExclusion": {
    "class": "internal"
@@ -534,9 +562,8 @@
    "why": "the basket slot has its own entries"
   },
   "LenderAdvanceFacet.advanceRefusals": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "must answer with the refusal, not fail"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_advanceRefusalsNameTheBasket"
   },
   "LenderAdvanceFacet.previewAdvance": {
    "class": "refused",
@@ -559,9 +586,8 @@
    "why": "the advance"
   },
   "LenderCashOutFacet.cashOptions": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "must answer with the refusal, not fail"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_verdictAndOptionsAnswer"
   },
   "LenderCashOutFacet.previewSellToSlot": {
    "class": "refused",
@@ -581,6 +607,10 @@
   "LenderCashOutFacet.setBuyingSlot": {
    "class": "refused",
    "why": "takeover and sale to a buying slot"
+  },
+  "LenderCashOutFacet.setSaleInstruction": {
+   "class": "refused",
+   "why": "the standing sale instruction sells to a slot of one pair"
   },
   "LenderCashOutFacet.simulateSellNowFill": {
    "class": "internal"
@@ -674,10 +704,6 @@
    "class": "refused",
    "why": "internal match"
   },
-  "MetricsFacet.getProtocolHealth": {
-   "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
-  },
   "MetricsFacet.getProtocolTVL": {
    "class": "carried",
    "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
@@ -746,6 +772,10 @@
    "class": "carried",
    "why": "reaches the refusal only through shared settlement code (not traced one by one)"
   },
+  "NumeraireValueFacet.getLiquidLoanValue": {
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_loanValueCountsEveryLeg"
+  },
   "OfferAcceptFacet.acceptOffer": {
    "class": "refused",
    "why": "the basket has its own opening entries and previews"
@@ -797,9 +827,8 @@
    "class": "internal"
   },
   "OfferCancelFacet.teardownStaleSaleListing": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "with the listing"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_listing_tornDownOnceExpired"
   },
   "OfferCreateFacet.buildOfferValue": {
    "class": "internal"
@@ -904,10 +933,6 @@
    "class": "refused",
    "why": "a guard measures one pair"
   },
-  "OracleFacet.getIlliquidAssets": {
-   "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_illiquidLegListed"
-  },
   "PartialWithdrawalFacet.calculateMaxWithdrawable": {
    "class": "refused",
    "why": "names no asset; BasketFacet.maxBasketWithdrawable is the same step on a named leg"
@@ -915,6 +940,9 @@
   "PartialWithdrawalFacet.partialWithdrawCollateral": {
    "class": "refused",
    "why": "names no asset; withdrawBasketCollateral is the same step on a named leg"
+  },
+  "PartialWithdrawalFacet.withdrawBasketCollateral": {
+   "class": "basket"
   },
   "PerkFacet.purchasePerk": {
    "class": "carried",
@@ -1021,6 +1049,10 @@
    "class": "refused",
    "why": "the basket has its own entry, settleBasketPeriodicInterest"
   },
+  "RiskAccessFacet.requireActorMayTakePosition": {
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_riskAccessAskedForEveryLeg"
+  },
   "RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted": {
    "class": "refused",
    "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
@@ -1084,24 +1116,20 @@
    "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
   },
   "SaleAdmissionFacet.saleAdmission": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "the lender's sale"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_admissionCodes"
   },
   "SaleExitVerdictFacet.requireSaleAdmission": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "the lender's sale"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_listing_preview"
   },
   "SaleExitVerdictFacet.requireSaleExitOpen": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "the lender's sale"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_eitherLegPausedStopsTheSale"
   },
   "SaleExitVerdictFacet.saleExitVerdict": {
-   "class": "pending",
-   "part": "part 3",
-   "why": "the lender's sale"
+   "class": "carried",
+   "test": "BasketLenderSaleTest.t.sol::test_verdictAndOptionsAnswer"
   },
   "SaleFloorFacet.saleFloorBps": {
    "class": "refused",
@@ -1248,6 +1276,15 @@
    "class": "carried",
    "why": "the standing top-up and its reserve"
   },
+  "StandingInstructionStepFacet.payInterestFromReserve": {
+   "class": "internal"
+  },
+  "StandingInstructionStepFacet.payRepaymentFromReserve": {
+   "class": "internal"
+  },
+  "StandingInstructionStepFacet.topUpLoan": {
+   "class": "internal"
+  },
   "StandingOfferCheckFacet.checkAgainstRequest": {
    "class": "refused",
    "why": "the basket has its own opening entries and previews"
@@ -1344,6 +1381,10 @@
   },
   "VaultAssetRepayFacet.payRepaymentFromSale": {
    "class": "internal"
+  },
+  "VaultAssetRepayFacet.previewRepayWithVaultAsset": {
+   "class": "refused",
+   "why": "previews repayWithVaultAsset, refused on a basket"
   },
   "VaultAssetRepayFacet.repayWithVaultAsset": {
    "class": "refused",

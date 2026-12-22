@@ -341,6 +341,21 @@ runs half of it on old code:
   repayment (a hard revert). Reaches a chain by fresh deploy. An entry whose
   code can refuse a basket needs a row in `contracts/basket-steps.json`
   (`check-basket-steps.mjs`, pre-deploy step 1f1).
+  Every pause check of a loan's assets reads all its collateral
+  (`LibFacet.requireLoanAssetsNotPaused`), and one leg is named and found only
+  through `LibLoanCollateral.requireLeg`.
+
+- **The lender's sale of a basket loan (#4537).** A direct sale fills a
+  lender's basket offer; a listing is a borrower basket offer naming the
+  loan's assets with no amount and no lien
+  (`BasketOfferFacet.createBasketSaleOffer`, Diamond-only, called by
+  `EarlyWithdrawalFacet`), bought through `BasketAcceptFacet.acceptBasketOffer`.
+  Both hold the buyer's terms to the loan's legs through `LibBasketSaleTerms`,
+  and `SaleAdmissionFacet` answers its codes for a basket leg by leg. A sale's
+  risk access is `RiskAccessFacet.requireActorMayTakePosition` (one pair per
+  asset) and its KYC value `NumeraireValueFacet.getLiquidLoanValue`; LoanFacet,
+  EarlyWithdrawalDirectFacet and the facets inlining `LibCompliance` self-call
+  them, so a caller refreshed without its host reverts `FunctionDoesNotExist`.
 
 - **SellerClaimFacet + every facet that pays interest to the lender side, both
   sale facets and ClaimFacet (#1209, #1808).** A sale turns the seller's earned

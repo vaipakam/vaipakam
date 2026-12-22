@@ -34,4 +34,4 @@ carries. Baskets stay switched off everywhere until all seven are carried.
 
 Advances #4537.
 
-> Caveat: adding to, withdrawing from and selling a basket loan are still refused; they follow in the next parts.
+

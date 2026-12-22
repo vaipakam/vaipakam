@@ -2136,6 +2136,22 @@
       "actor": "user",
       "message": "One asset in your side of the basket does not match the offer: it is not one the offer names, or its amount differs from the offer's. Use the offer's assets and amounts and try again."
     },
+    "BasketLegNotFound": {
+      "actor": "user",
+      "message": "This loan's basket does not hold that asset. Choose one of the assets the loan holds and try again."
+    },
+    "BasketSaleLegMismatch": {
+      "actor": "user",
+      "message": "The basket behind this loan is not the one these terms name. Load the loan again and review its assets before you try again."
+    },
+    "BasketSaleLegBelowSigned": {
+      "actor": "user",
+      "message": "The loan now holds less of one basket asset than the buyer agreed to. Review the loan's assets again before buying."
+    },
+    "BasketSaleLegCapAbove": {
+      "actor": "user",
+      "message": "One basket asset was opened at a higher lending limit than the buyer accepts for it. The buyer can accept a higher limit, or choose another loan."
+    },
     "BasketLegCapInvalid(address,uint16)": {
       "actor": "user",
       "message": "A lending limit for one basket asset is not allowed: it is above 100%, or it is missing where the offer must state one. Change the limit and try again."

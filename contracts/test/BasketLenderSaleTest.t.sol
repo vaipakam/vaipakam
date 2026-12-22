@@ -155,10 +155,14 @@ contract BasketLenderSaleTest is BasketLiveLoanBase {
     ///         the seller is paid into its vault, the basket stays put.
     function test_direct_soldIntoABasketOffer() public {
         uint256 id = _buyOffer(_named(6_500, 6_000));
+        (bool ok, bytes memory why, uint256 sellerNet,,) =
+            EarlyWithdrawalDirectFacet(address(diamond)).previewDirectSale(LOAN, id, lender);
+        assertTrue(ok, vm.toString(why));
         uint256 before = _own(lender, mockERC20);
         vm.prank(lender);
         _sell(id);
         _assertSold();
+        assertEq(_own(lender, mockERC20) - before, sellerNet, "as previewed");
         assertEq(_own(lender, mockERC20) - before, 1_000 ether, "the seller is paid the principal");
     }
 
@@ -309,6 +313,15 @@ contract BasketLenderSaleTest is BasketLiveLoanBase {
         (,,, uint256[3] memory liened) = CollateralLienFacet(address(diamond)).getBasketLien(LOAN);
         assertEq(liened[0], PLEDGED_A);
         assertEq(liened[1], PLEDGED_B);
+    }
+
+    /// @notice Anyone clears a listing past its expiry.
+    function test_listing_tornDownOnceExpired() public {
+        _list();
+        vm.warp(vm.getBlockTimestamp() + 3 days);
+        OfferCancelFacet(address(diamond)).teardownStaleSaleListing(LOAN);
+        assertEq(SaleExitVerdictFacet(address(diamond)).getLoanSaleOffer(LOAN), 0);
+        assertEq(_legs()[0].amount, PLEDGED_A);
     }
 
     /// @notice Only the Diamond, from the listing step, posts a listing.

@@ -643,6 +643,24 @@ export default [
   },
   {
     "type": "function",
+    "name": "requireActorMayTakePosition",
+    "inputs": [
+      {
+        "name": "actor",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "requireActorMayTransact",
     "inputs": [
       {
