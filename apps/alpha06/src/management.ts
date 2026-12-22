@@ -1,5 +1,5 @@
 import { requireTokens, legs } from './tokenChecks.ts'
-import { type Abi, type Address, parseAbi } from 'viem'
+import { BaseError, ContractFunctionRevertedError, type Abi, type Address, parseAbi } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
 import cash from '@vaipakam/contracts/abis/LenderCashOutFacet.json'
 import advance from '@vaipakam/contracts/abis/LenderAdvanceFacet.json'
@@ -27,6 +27,7 @@ import { assets, exact, parse, pct } from './model.ts'
 import { buyer, phase, settlementAmount, listingWindow } from './positionRules.ts'
 const abi = [
   ...portfolioAbi,
+  ...parseAbi(['error CancelCooldownActive()']),
   ...cash,
   ...advance,
   ...side,
@@ -225,7 +226,8 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       title = 'List position'
       details = [
         'Whole position · ' + coin(loan.principal) + ' · ' + pct(Number(rate)) + ' sale APR',
-        intent.hours + ' hours from confirmation, capped at maturity. No funds move now.',
+        intent.hours +
+          ' hours from confirmation, capped at maturity. No funds move now. The position NFT cannot be transferred or approved until the listing fills, is cancelled or is cleared. Cancellation normally opens after five minutes. The listing can fill during that time.',
         'If filled, at least ' +
           coin(net) +
           ' reaches your vault. Up to ' +
@@ -293,12 +295,12 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     }
     case 'repayAdvance': {
       const amount = parse(intent.amount)
-      requireState(!borrower && s.debt?.[0].open && amount > 0n && amount <= s.debt[0].principalOwed + s.debt[1])
+      requireState(!borrower && s.debt?.[0].open && amount > 0n)
       method = 'repayAdvance'
       args = [id, amount]
       title = 'Repay advance'
       details = [
-        'Up to ' + coin(amount) + ' from free vault funds to the advance provider. Interest is paid first.',
+        'Up to ' + coin(amount) + ' from free vault funds to the advance provider. Interest is paid first. The contract takes only the amount owed at execution if it is less than this maximum. Any unpaid balance keeps the position locked.',
         s.debt[0].slotOwner,
       ]
       break
@@ -362,7 +364,25 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       throw Error('Unsupported action.')
   }
   if (warnings) details.push(warnings)
-  await simulate(method, args)
+  try {
+    await simulate(method, args)
+  } catch (error) {
+    if (
+      intent.kind === 'cancel' &&
+      error instanceof BaseError &&
+      error.walk((e) => e instanceof ContractFunctionRevertedError && e.data?.errorName === 'CancelCooldownActive')
+    ) {
+      const offer = await read<{ createdAt: bigint }>('getOfferDetails', s.listing)
+      // LibVaipakam.MIN_OFFER_CANCEL_DELAY. Only display on an actual refusal,
+      // since expired or inactive listings can bypass the normal cooldown.
+      throw Error(
+        'Cancellation cooldown until ' +
+          new Date(Number(offer.createdAt + 300n) * 1000).toLocaleString() +
+          '. The listing can fill before cancellation.',
+      )
+    }
+    throw error
+  }
   await guard()
   return {
     p,

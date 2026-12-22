@@ -79,7 +79,8 @@ function Exit({ s, review }: Props) {
           <small>
             {exact(debt[0].principalOwed)} {coin} principal + {exact(debt[1])} interest · {pct(debt[0].rateBps)} APR
           </small>
-          {field('Repay from vault · ' + coin, amount, setAmount)}
+          <small>Interest can accrue before confirmation. The maximum can exceed the current debt. Only the amount owed is taken if lower.</small>
+          {field('Maximum from vault · ' + coin, amount, setAmount)}
           <button onClick={() => review({ kind: 'repayAdvance', amount })}>Review advance repayment</button>
         </section>
       )}
