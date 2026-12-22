@@ -18,7 +18,8 @@
  *   owe may reach by keeper renewals of what those loans return (0 = no
  *   renewal; the OWNER types it, an app never fills it in); `renewInterest`,
  *   whether returned interest may be renewed as well as principal; and
- *   `renewUntil`, when renewals end.
+ *   `renewUntil`, when renewals end. The terms are recorded; no renewal is
+ *   checked against them yet (#4900).
  * - `Reserve`: the header names the reserve's asset (the borrowing's lending
  *   asset for the payment reserve, its collateral asset for the collateral
  *   reserve) and the amount added (token id 0), then the borrowing as the

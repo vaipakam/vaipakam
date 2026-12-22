@@ -5,6 +5,8 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibFallbackGate} from "../libraries/LibFallbackGate.sol";
+import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -12,6 +14,7 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
+import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
@@ -48,9 +51,15 @@ import {ProfileFacet} from "./ProfileFacet.sol";
  *        slice cannot be booked as a partial. Past the grace period the loan
  *        is defaultable, so the entry closes instead.
  *
- *      A leg whose every route fails reverts the whole step naming the leg
- *      (`BasketLegSaleFailed`); part C4 replaces that, on these two entries
- *      only, with the in-kind close-out of the whole loan.
+ *      A leg whose every route fails sends the whole loan to the in-kind
+ *      close-out (part C4), by the same gate a single-asset terminal sale
+ *      follows ({LibFallbackGate}, #3538): only when an earlier failed sale
+ *      of the loan is at least `LibFallbackGate.MIN_SPAN` old. Until then the
+ *      sale host undoes the whole step (`BasketLegSaleFailed`), and the entry
+ *      records the failure, emits `ForcedSaleFacet.ForcedSaleFallbackDeferred`
+ *      and returns with the loan open. `ForcedSalePreviewFacet.getFallbackGate`
+ *      reports when the fallback opens, for a basket loan as for any other. A
+ *      leg with no price has no sale to try and is outside the gate.
  */
 contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl, IVaipakamErrors {
     /// @notice A basket loan closed by the liquidation entry.
@@ -122,6 +131,10 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
      *         (`BasketSaleFacet.reduceBasketOrClose`). At a close factor of
      *         100% the slice is the whole debt, so the entry closes directly
      *         with the close quotes alone. One reward over the whole call.
+     *         When a priced leg finds no route and the loan's fallback is not
+     *         open yet, nothing is sold and the loan stays open: the failure
+     *         is recorded and {ForcedSaleFacet.ForcedSaleFallbackDeferred}
+     *         says when a failed sale may close it in kind.
      * @param loanId The basket loan.
      * @param reduce The reduce quotes, one per leg in the reduce plan's order
      *               (`BasketReduceFacet.previewBasketReduce`); ignored, and may
@@ -157,13 +170,14 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
             LibFacet.crossFacetCall(
                 abi.encodeCall(ConsolidationFacet.eagerConsolidateBothSides, (loanId)), bytes4(0)
             );
-            (BasketSaleFacet.ReduceOutcome memory r, BasketSaleFacet.BasketSaleOutcome memory c) = abi.decode(
-                LibFacet.crossFacetCallReturn(
-                    abi.encodeCall(BasketSaleFacet.reduceBasketOrClose, (loanId, hf, reduce, close, msg.sender)),
-                    bytes4(0)
-                ),
-                (BasketSaleFacet.ReduceOutcome, BasketSaleFacet.BasketSaleOutcome)
+            (bool ran, bytes memory ret) = _sellOrDefer(
+                loanId,
+                ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation,
+                abi.encodeCall(BasketSaleFacet.reduceBasketOrClose, (loanId, hf, reduce, close, msg.sender))
             );
+            if (!ran) return;
+            (BasketSaleFacet.ReduceOutcome memory r, BasketSaleFacet.BasketSaleOutcome memory c) =
+                abi.decode(ret, (BasketSaleFacet.ReduceOutcome, BasketSaleFacet.BasketSaleOutcome));
             if (!r.escalated) {
                 _assertLiquidatorKyc(loan.principalAsset, r.keeperBonus);
                 emit BasketReduced(loanId, msg.sender, hf, r.hfAfter, r.proceeds, r.principalRepaid);
@@ -175,8 +189,9 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
             return;
         }
 
-        BasketSaleFacet.BasketSaleOutcome memory out =
+        (bool closed, BasketSaleFacet.BasketSaleOutcome memory out) =
             _close(loanId, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, close.quotes, close.calls);
+        if (!closed) return;
         // The caller's reward is checked against its KYC tier, as on the
         // single-asset liquidation; a refusal undoes the sale and its payments.
         _assertLiquidatorKyc(loan.principalAsset, out.keeperBonus);
@@ -186,7 +201,8 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     /**
      * @notice Close basket loan `loanId` once its grace period has ended, by
-     *         selling its legs to need.
+     *         selling its legs to need. A priced leg with no route follows
+     *         the same fallback gate as {triggerBasketLiquidation}.
      * @param loanId       The basket loan.
      * @param quotes       One amount per leg in the sale's order.
      * @param adapterCalls One failover try-list per leg, in the same order.
@@ -205,8 +221,9 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         if (block.timestamp <= LibLoanClock.graceEnd(loan)) revert NotDefaultedYet();
         _requireSequencer();
 
-        BasketSaleFacet.BasketSaleOutcome memory out =
+        (bool closed, BasketSaleFacet.BasketSaleOutcome memory out) =
             _close(loanId, ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault, quotes, adapterCalls);
+        if (!closed) return;
         _terminalize(loan, loanId, _endStatus(out));
         emit BasketDefaulted(loanId, msg.sender, out.proceeds);
     }
@@ -252,21 +269,43 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     /// @dev Consolidate both sides to their current holders, then sell to need
     ///      through the one basket sale host, the caller taking the reward.
+    ///      `closed` is false when the sale was undone and only recorded
+    ///      ({_sellOrDefer}); the loan is then still open.
     function _close(
         uint256 loanId,
         ForcedSaleFacet.ForcedSaleKind kind,
         uint256[] calldata quotes,
         LibSwap.AdapterCall[][] calldata adapterCalls
-    ) private returns (BasketSaleFacet.BasketSaleOutcome memory out) {
+    ) private returns (bool closed, BasketSaleFacet.BasketSaleOutcome memory out) {
         LibFacet.crossFacetCall(
             abi.encodeCall(ConsolidationFacet.eagerConsolidateBothSides, (loanId)), bytes4(0)
         );
-        out = abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeCall(BasketSaleFacet.sellBasketToNeed, (loanId, kind, quotes, adapterCalls, msg.sender)),
-                bytes4(0)
-            ),
-            (BasketSaleFacet.BasketSaleOutcome)
+        bytes memory ret;
+        (closed, ret) = _sellOrDefer(
+            loanId, kind, abi.encodeCall(BasketSaleFacet.sellBasketToNeed, (loanId, kind, quotes, adapterCalls, msg.sender))
+        );
+        if (closed) out = abi.decode(ret, (BasketSaleFacet.BasketSaleOutcome));
+    }
+
+    /// @dev #3538 — run one basket sale in its own frame. The sale host
+    ///      refuses `BasketLegSaleFailed` when a priced leg found no route and
+    ///      the loan's fallback is not open yet, which undoes every leg's sale
+    ///      and movement in that frame. Exactly that refusal is recorded and
+    ///      stated ({ForcedSaleFacet.ForcedSaleFallbackDeferred}), and `ran`
+    ///      is false; any other revert is passed on and records nothing.
+    function _sellOrDefer(uint256 loanId, ForcedSaleFacet.ForcedSaleKind kind, bytes memory data)
+        private
+        returns (bool ran, bytes memory ret)
+    {
+        (ran, ret) = address(this).call(data);
+        if (ran) return (ran, ret);
+        // selector + (uint256 loanId, address asset)
+        if (ret.length != 68 || bytes4(ret) != IBasketSaleEvents.BasketLegSaleFailed.selector) {
+            LibRevert.bubbleOnFailureTyped(false, ret, bytes4(0));
+        }
+        LibVaipakam.FallbackGate memory g = LibFallbackGate.recordFailure(loanId);
+        emit ForcedSaleFacet.ForcedSaleFallbackDeferred(
+            loanId, uint8(kind), g.fails, uint256(g.firstFailAt) + LibFallbackGate.MIN_SPAN, msg.sender
         );
     }
 
