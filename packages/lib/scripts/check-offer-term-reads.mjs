@@ -18,7 +18,10 @@
  * resolved term, as an acceptance's signed terms do), or carry a
  * `stored-term:` comment on its line saying why the stored figure is the
  * one meant. A shape the app builds only undated types its date as the
- * literal zero (`dueBy: 0n`), and its stored term is its term. A second rule keeps the first honest: a type
+ * literal zero (`dueBy: 0n`), and its stored term is its term. An object
+ * literal that sets the term of a shape carrying the date must set the date
+ * beside it (or spread a value that brings it): left out, a shape whose date
+ * is optional would pass for an undated offer. A second rule keeps the first honest: a type
  * that describes an offer (it carries `offerType` and `durationDays`) must
  * carry `dueBy` too, or the rule above could never see it.
  *
@@ -90,6 +93,14 @@ function mayBeDated(checker, type, date = 'dueBy') {
   });
 }
 
+/** Whether `type` is a record read untyped (`Record<string, unknown>`, as a
+ *  chain read's struct is before it is mapped): it may be a dated offer, and
+ *  its type cannot say. */
+function isUntypedRecord(checker, type) {
+  const t = checker.getNonNullableType(type);
+  return (t.isUnion() ? t.types : [t]).some((p) => checker.getIndexInfoOfType(p, ts.IndexKind.String) !== undefined);
+}
+
 /** A read copied unchanged into an object that carries `dueBy` too: the
  *  stored figure travels WITH its date (to the chain, the wire or another
  *  shape the rule reads later), so nothing is concluded from it here. */
@@ -102,9 +113,25 @@ function forwardedWithDate(checker, node, date = 'dueBy') {
   if (!ts.isPropertyAssignment(p) || p.initializer !== node) return false;
   const lit = p.parent;
   if (!ts.isObjectLiteralExpression(lit)) return false;
-  const ctx = checker.getContextualType(lit) ?? checker.getTypeAtLocation(lit);
-  return hasProp(checker, ctx, 'dueBy') || hasProp(checker, ctx, date) ||
-    lit.properties.some((q) => q.name && ts.isIdentifier(q.name) && (q.name.text === 'dueBy' || q.name.text === date));
+  // The literal itself states the date, or spreads a value that brings it: a
+  // type that merely allows one says nothing about this value.
+  return lit.properties.some((q) =>
+    ts.isSpreadAssignment(q)
+      ? hasProp(checker, checker.getTypeAtLocation(q.expression), 'dueBy') || hasProp(checker, checker.getTypeAtLocation(q.expression), date)
+      : q.name && ts.isIdentifier(q.name) && (q.name.text === 'dueBy' || q.name.text === date));
+}
+
+/** Whether the literal `lit` sets `f.term` of a shape that carries `f.date`
+ *  without setting the date. An offer row's own literal, so a shape that may
+ *  be dated never loses its date where it is built. */
+function buildsWithoutDate(checker, lit, f) {
+  const named = (n) => lit.properties.find((q) => q.name && (ts.isIdentifier(q.name) || ts.isStringLiteralLike(q.name)) && q.name.text === n);
+  if (!named(f.term) || named(f.date) || !named(f.side)) return null;
+  const ctx = checker.getContextualType(lit);
+  if (!ctx || !mayBeDated(checker, ctx, f.date)) return null;
+  const spreads = lit.properties.filter((q) => ts.isSpreadAssignment(q));
+  if (spreads.some((q) => hasProp(checker, checker.getTypeAtLocation(q.expression), f.date))) return null;
+  return named(f.term);
 }
 
 function insideTermRule(node) {
@@ -158,7 +185,7 @@ export function check(tsconfig) {
         if (ts.isPropertyAccessExpression(node) && node.name.text === f.term) receiver = node.expression;
         if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) &&
             node.argumentExpression.text === f.term) receiver = node.expression;
-        if (receiver && mayBeDated(checker, checker.getTypeAtLocation(receiver), f.date) &&
+        if (receiver && (mayBeDated(checker, checker.getTypeAtLocation(receiver), f.date) || isUntypedRecord(checker, checker.getTypeAtLocation(receiver))) &&
             !insideTermRule(node) && !isWrite(node) && !forwardedWithDate(checker, node, f.date) &&
             !(ts.isPropertyAccessExpression(node) && readsResolved(checker, node.name)) && !marked(sf, node)) {
           bad.push(`${where(node)}: ${node.getText(sf)} reads a possibly dated offer's stored term`);
@@ -169,6 +196,11 @@ export function check(tsconfig) {
           if (el && mayBeDated(checker, checker.getTypeAtLocation(node), f.date) && !marked(sf, el)) {
             bad.push(`${where(el)}: destructures a possibly dated offer's stored term`);
           }
+        }
+        // `{ offerType, durationDays, … }` built without the date its type carries.
+        if (ts.isObjectLiteralExpression(node)) {
+          const at = buildsWithoutDate(checker, node, f);
+          if (at && !marked(sf, at)) bad.push(`${where(at)}: builds an offer with ${f.term} but does not state its ${f.date}`);
         }
         // An offer shape that cannot say whether it is dated.
         if ((ts.isInterfaceDeclaration(node) || ts.isTypeLiteralNode(node)) && node.members) {
