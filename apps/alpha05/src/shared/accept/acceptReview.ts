@@ -11,7 +11,7 @@
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { readFeeDiscountConsent } from '../consent/feeDiscount';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import type { PositionFlowReader, PositionFlowVerdict } from '../offers/positionFlow';
 import { resolveTermAt, type StoredOffer, type TermResolvedOffer } from '../offers/acceptTerms';
 import { StatedRefusal } from '../eligibility/refusal';
@@ -220,8 +220,8 @@ export async function readAcceptReview(
       readFillPreview(),
       stored ? r<bigint>((c) => readLinkedLoanId(c, diamond, id)) : Promise.resolve(0n),
       r<Hex>((c) => readRiskTermsHash(c, diamond)),
-      r<AssetClass>((c) => readAssetClass(c, diamond, offer.lendingAsset)),
-      r<AssetClass>((c) => readAssetClass(c, diamond, offer.collateralAsset)),
+      r<AssetClass>((c) => readOpeningClass(c, diamond, offer.lendingAsset)),
+      r<AssetClass>((c) => readOpeningClass(c, diamond, offer.collateralAsset)),
       r<bigint>((c) => readGraceSeconds(c, diamond, offer.durationDays)),
       r<LifTerms>((c) => readLifTerms(c, diamond)),
       role === 'lender' ? r<bigint>((c) => readTreasuryFeeBps(c, diamond)) : Promise.resolve(null),
@@ -242,7 +242,7 @@ export async function readAcceptReview(
       readPriceRisk(c, diamond, offer.lendingAsset, preview.effectivePrincipal, offer.collateralAsset, preview.collateralAmount, [lendingClass, collateralClass]),
     ).catch((): PriceRisk => ({ kind: 'unread' })),
     r<LateFeeSchedule | null>((c) => readLateFeeSchedule(c, diamond)).catch(() => null),
-    role === 'borrower' ? r<StampBasis>((c) => readStampBasis(c, diamond, offer.lendingAsset, offer.collateralAsset)) : Promise.resolve(null),
+    role === 'borrower' ? r<StampBasis>((c) => readStampBasis(c, diamond, offer.lendingAsset, offer.collateralAsset, [lendingClass, collateralClass])) : Promise.resolve(null),
   ]);
   // A sale listing sells a running loan's lender position: the review
   // states that loan, read from the protocol, or refuses.

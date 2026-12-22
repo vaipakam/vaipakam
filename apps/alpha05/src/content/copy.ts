@@ -8883,6 +8883,10 @@ export const copy = {
     loseLapse: A('When the request lapses it can no longer be taken, but the collateral stays in your vault until you, or anyone, closes it; it then returns only to your wallet.'),
     loseTaken: A('A lender who takes the request opens the loan at once, on these terms, without asking you again.'),
     loseBinding: A('Posting records a binding offer: any lender may take it on these terms while it is open.'),
+    /** Both posting reviews: a posted offer opens later, on that day's classes. */
+    classAtOpening: A(
+      'Whether each token counts as liquid is decided again when the loan opens. If either is illiquid then, there is no price-based liquidation, and a default hands over the collateral as-is.',
+    ),
     blockShortfall: A('Your wallet holds {{have}}, which is {{missing}} short of the {{need}} this request locks.'),
     blockNoToken: A('No NFT #{{id}} exists in this collection, so there is nothing to lock. Change the number.'),
     blockNotHeld: A('NFT #{{id}} is held by another wallet, so this wallet cannot lock it.'),
