@@ -300,9 +300,27 @@ describe('a nonce after a switch', () => {
     // Within the window: provider A is asked first again, and is still down.
     resetProviderHealth();
     await expect(queued(wallet, 3n)).rejects.toThrow();
-    await expect(queued(wallet, 3n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    // Nonce 1's window restarted when provider B may have taken it.
     await queued(wallet, 3n);
     expect(s.sends.filter((x) => x.at === 'B').map((x) => x.nonce)).toEqual([1, 2]);
+  });
+
+  it('keeps a send held when a provider may have taken it and its answer was lost', async () => {
+    const s = providers();
+    const wallet = walletOver(s);
+    await queued(wallet, 1n);
+    s.pool.A.clear();
+    clock += FLOOR_TTL_MS;
+    s.down.add('A');
+    await expect(queued(wallet, 2n)).rejects.toThrow();
+    // Provider B takes nonce 0 and its answer is lost.
+    s.lose.add('B');
+    await expect(queued(wallet, 2n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    // Provider A answered for nonce 0 long ago and counts nothing now.
+    s.down.clear();
+    resetProviderHealth();
+    await queued(walletOver(s), 2n);
+    expect(s.sends.map((x) => [x.at, x.nonce])).toEqual([['A', 0], ['B', 0], ['A', 1]]);
   });
 
   it('offers a send again when the budget refused the request', async () => {

@@ -119,14 +119,16 @@ const messageHas = (err: unknown, re: RegExp): boolean => {
   return false;
 };
 
-/** Whether `err` is a provider's own answer about the bytes. A request the
- *  budget refused never left, so no provider has answered for them. */
-function isAnswer(err: unknown): boolean {
+/** Whether the budget refused the request, so the bytes never left. */
+function neverLeft(err: unknown): boolean {
   for (let e: unknown = err, i = 0; e && i < 8; e = (e as { cause?: unknown }).cause, i += 1) {
-    if (e instanceof SubrequestBudgetExhausted) return false;
+    if (e instanceof SubrequestBudgetExhausted) return true;
   }
-  return classifyProviderError(err).kind === 'answer';
+  return false;
 }
+
+/** Whether `err` is a provider's own answer about the bytes. */
+const isAnswer = (err: unknown): boolean => !neverLeft(err) && classifyProviderError(err).kind === 'answer';
 
 /** One broadcast, on the provider the session serves next, noted in `asked`
  *  before its answer and in the send's `answered` once it gives one. */
@@ -228,9 +230,10 @@ function nonceOf(serialized: Hex): number | undefined {
  * counted in {@link lateHandovers}. `pending` is that provider's own count.
  *
  * A refusal starts the window too: another provider may still hold the send,
- * and a refusal can mean it is already mined and this count lags. A provider
- * that does not answer throws, and the caller signs nothing: its count cannot
- * be trusted.
+ * and a refusal can mean it is already mined and this count lags. So does no
+ * answer: the provider may have relayed the bytes. That one throws, and the
+ * caller signs nothing: the provider's count cannot be trusted, and the next
+ * sender offers it the send again.
  */
 export async function reofferPublic(opts: PublicSender & { address: Address; pending: number }): Promise<void> {
   const { client, chainId, address, pending, guard, now = Date.now } = opts;
@@ -242,14 +245,16 @@ export async function reofferPublic(opts: PublicSender & { address: Address; pen
     const send = mine.get(nonce)!;
     if (nonce < pending || send.answered.has(sendSessionOf(client).position())) continue;
     await guard();
+    let unanswered: unknown;
     try {
       await hand(client, send, new Set());
     } catch (err) {
-      // It may not have the send, so the next sender offers it again.
-      if (!isAnswer(err)) throw err;
+      if (neverLeft(err)) throw err;
+      if (!isAnswer(err)) unanswered = err;
     }
     if (now() - send.atMs >= FLOOR_TTL_MS) late.set(key, (late.get(key) ?? 0) + 1);
     send.atMs = now();
+    if (unanswered !== undefined) throw unanswered;
   }
 }
 
