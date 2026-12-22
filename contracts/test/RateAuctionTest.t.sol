@@ -29,6 +29,8 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 
 /**
@@ -93,6 +95,7 @@ contract RateAuctionTest is SetupTest {
         r.closeAt = uint64(vm.getBlockTimestamp() + 2 hours);
         r.validUntil = vm.getBlockTimestamp() + 1 hours;
         r.riskAndTermsConsent = true;
+        r.maxLiqDiscountBps = 10_000; // with a zero line: no bound (#4475)
     }
 
     function _open(RateAuctionFacet.OpenRequest memory r) internal returns (uint256 id) {
@@ -1017,6 +1020,157 @@ contract RateAuctionTest is SetupTest {
         assertEq(_settle().releaseRateAuctionCollateral(id), COLL);
         assertEq(_held(bidderA, mockERC20) + _held(bidderB, mockERC20), 0);
         assertEq(_held(taker, mockCollateralERC20), 0, "nothing left held");
+    }
+
+    // ─── The borrower's bound on the opening stamp (#4475) ────────────────
+
+    /// @dev Give the collateral effective tier `tier` at opening and at
+    ///      close-out, so a loan on it stamps that tier's line and discount.
+    function _setTier(uint8 tier) internal returns (uint16 line, uint16 discount) {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(tier)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(tier)
+        );
+        (line, discount) = CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        assertGt(discount, 0, "the collateral has a discount");
+    }
+
+    function _stampRefusal(uint256 line, uint256 minLine, uint256 discount, uint256 maxDiscount)
+        internal
+        pure
+        returns (bytes memory)
+    {
+        return abi.encodeWithSelector(
+            LibCollateralStamp.OpeningStampBelowBound.selector, line, minLine, discount, maxDiscount
+        );
+    }
+
+    /// #4475: collateral with a liquidation discount settles when the
+    /// borrower's bound is exactly what the loans stamp; the bound is stated
+    /// by the open and kept on the auction, and each loan records the stamp.
+    function test_settle_discountedCollateralOpensAtTheBound() public {
+        (uint16 line, uint16 discount) = _setTier(3);
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.minLiquidationLtvBps = line;
+        r.maxLiqDiscountBps = discount;
+        uint256 smallest = NumeraireValueFacet(address(diamond)).getAmountForNumeraireValue(mockERC20, 10e18, true);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit RateAuctionFacet.RateAuctionLoanLimits(1, 16, smallest, line, discount);
+        uint256 id = _open(r);
+        assertEq(_view(id).auction.minLiquidationLtvBps, line, "line kept");
+        assertEq(_view(id).auction.maxLiqDiscountBps, discount, "discount kept");
+        uint256 cheap = _bid(bidderA, id, 6_000 ether, 800);
+        uint256 dear = _bid(bidderB, id, 4_000 ether, 900);
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        assertEq(_settleNext(id, 2), 2, "both loans open");
+        LibVaipakam.Loan memory a = _loan(RateAuctionFacet(address(diamond)).getAuctionBid(cheap).loanId);
+        LibVaipakam.Loan memory b = _loan(RateAuctionFacet(address(diamond)).getAuctionBid(dear).loanId);
+        assertEq(a.liqDiscountBpsAtInit, discount);
+        assertEq(b.liqDiscountBpsAtInit, discount);
+        assertEq(a.liquidationLtvBpsAtInit, line);
+        assertEq(b.liquidationLtvBpsAtInit, line);
+    }
+
+    /// #4475: the open and its check refuse a bound the collateral is outside
+    /// now, on either figure, stating both; a zero discount bound accepts no
+    /// discount, so it is refused too.
+    function test_open_refusedOutsideTheStampBound() public {
+        (uint16 line, uint16 discount) = _setTier(3);
+        uint16[2][3] memory bounds = [[line, discount - 1], [line + 1, discount], [uint16(0), 0]];
+        for (uint256 i; i < bounds.length; ++i) {
+            RateAuctionFacet.OpenRequest memory r = _req();
+            r.minLiquidationLtvBps = bounds[i][0];
+            r.maxLiqDiscountBps = bounds[i][1];
+            bytes memory why = _stampRefusal(line, bounds[i][0], discount, bounds[i][1]);
+            vm.expectRevert(why);
+            RateAuctionFacet(address(diamond)).checkOpenRateAuction(r, taker);
+            vm.prank(taker);
+            vm.expectRevert(why);
+            RateAuctionFacet(address(diamond)).openRateAuction(r);
+        }
+        assertEq(_held(taker, mockCollateralERC20), 0, "nothing held");
+    }
+
+    /// #4475: when the collateral's discount rises above the borrower's
+    /// bound after the open, a new bid and an improvement are refused before
+    /// money is held, and a filled bid waits at the settle with the refusal
+    /// stated. It opens once the discount is back inside.
+    function test_settle_waitsWhileDiscountIsAboveTheBound() public {
+        (uint16 line, uint16 discount) = _setTier(3);
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.maxLiqDiscountBps = discount;
+        uint256 id = _open(r);
+        uint256 bidId = _bid(bidderA, id, WANT, 800);
+
+        (uint16 line1, uint16 discount1) = _setTier(1);
+        assertGt(discount1, discount, "a lower tier has the larger discount");
+        bytes memory why = _stampRefusal(line1, 0, discount1, discount);
+        uint256 until = vm.getBlockTimestamp() + 1 hours;
+        vm.expectRevert(why);
+        RateAuctionFacet(address(diamond)).checkRateAuctionBid(id, bidderB, SMALL, 900);
+        vm.prank(bidderB);
+        vm.expectRevert(why);
+        RateAuctionFacet(address(diamond)).bidRateAuction(id, SMALL, 900, until, true, false);
+        vm.prank(bidderA);
+        vm.expectRevert(why);
+        RateAuctionFacet(address(diamond)).improveRateAuctionBid(bidId, 700, 0, until, false);
+        assertEq(_held(bidderB, mockERC20), 0, "nothing held for the refused bid");
+
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        (uint256 opened, bool done, RateAuctionSettleFacet.SettleOutcome[] memory out) =
+            _settle().settleRateAuction(id, 1);
+        assertEq(opened, 0);
+        assertFalse(done);
+        assertEq(out[0].outcome, LibRateAuction.SETTLE_WAITING, "no turn spent");
+        assertEq(out[0].reason, why, "the reason states both figures");
+        assertEq(_held(bidderA, mockERC20), WANT, "still held for the bid");
+        assertEq(_held(taker, mockCollateralERC20), COLL);
+
+        _setTier(3);
+        assertEq(_settleNext(id, 1), 1, "opens inside the bound");
+        LibVaipakam.Loan memory ln = _loan(RateAuctionFacet(address(diamond)).getAuctionBid(bidId).loanId);
+        assertEq(ln.liqDiscountBpsAtInit, discount);
+        assertEq(ln.liquidationLtvBpsAtInit, line);
+    }
+
+    /// #4475: when the figures move outside the bound after the first loan
+    /// opened, that loan stands and the rest wait. If they stay outside to
+    /// the end time, every unsettled bid and the rest of the collateral are
+    /// released in full.
+    function test_settle_outsideTheBoundUntilEndReleasesTheRest() public {
+        (, uint16 discount) = _setTier(3);
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.maxLiqDiscountBps = discount;
+        uint256 id = _open(r);
+        uint256 cheap = _bid(bidderA, id, 4_000 ether, 800);
+        uint256 dear = _bid(bidderB, id, 6_000 ether, 900);
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        assertEq(_settleNext(id, 1), 1, "the first loan opens");
+        uint256 loanId = RateAuctionFacet(address(diamond)).getAuctionBid(cheap).loanId;
+        uint256 lent = 4_000 ether * COLL / WANT;
+
+        _setTier(1);
+        assertEq(_settleNext(id, 2), 0, "the rest wait");
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Active), "the open loan stands");
+        assertEq(_loan(loanId).liqDiscountBpsAtInit, discount, "on the figures it recorded");
+        assertEq(_view(id).auction.bidsSkipped, 0, "no bid skipped for it");
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.AuctionBidNotReleasable.selector, dear));
+        _settle().releaseAuctionBid(dear);
+
+        vm.warp(_view(id).endAt);
+        assertEq(_settle().releaseAuctionBid(dear), 6_000 ether);
+        assertEq(_settle().releaseRateAuctionCollateral(id), COLL - lent);
+        assertEq(_held(bidderA, mockERC20) + _held(bidderB, mockERC20), 0);
+        assertEq(_held(taker, mockCollateralERC20), 0, "nothing left held for the auction");
     }
 
     /// AUC-060, AUC-056a: one call takes at most the governed batch (1 to 2,
