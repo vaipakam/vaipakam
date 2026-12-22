@@ -37,12 +37,12 @@ export function answer(action: Action, id: number, result: Record<string, unknow
     }
     if (
       typeof link !== 'string' ||
-      !/^https:\/\/t\.me\/[a-zA-Z0-9_]{2,32}\?start=[a-zA-Z0-9_-]{1,64}$/.test(link) ||
+      !/^https:\/\/t\.me\/VaipakamBot\?start=[a-zA-Z0-9_-]{1,64}$/i.test(link) ||
       link.split('=')[1] !== result.code
     )
       throw Error()
     return {
-      text: 'Link pending. Start the bot in your private chat. Keep this link private. Check status after starting.',
+      text: 'Link pending. Start @VaipakamBot in your private chat. Keep this link private. Check status after starting.',
       link,
     }
   }

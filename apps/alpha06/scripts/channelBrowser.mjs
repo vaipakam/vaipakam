@@ -72,7 +72,7 @@ try {
             linked: false,
             chain_id: 84532,
             code: botReady ? 'abc' : 'PRIVATEHIDDEN',
-            bot_url: botReady ? 'https://t.me/ExampleBot?start=abc' : null,
+            bot_url: botReady ? 'https://t.me/VaipakamBot?start=abc' : null,
           },
         })
       }

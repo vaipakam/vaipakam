@@ -76,7 +76,7 @@ To extend the suite, add a named visit in the fork rehearsal when its prerequisi
 
 ## Live alert checks
 
-Run npm run test:channels. A failed readiness check hides setup. Retry within Settings without signing. Simulated opt-in, status, link, phrase and unlink must pass at both widths in both themes. A link response with a missing bot URL must show an unavailable notice without a code or link. A later valid response restores the private chat link. This does not verify live delivery.
+Run npm run test:channels. A failed readiness check hides setup. Retry within Settings without signing. Simulated opt-in, status, link, phrase and unlink must pass at both widths in both themes. A link response with a missing bot URL must show an unavailable notice without a code or link. Only a matching @VaipakamBot response restores the private chat link. Other destinations, including support, are refused. This does not verify live delivery.
 
 
 Compare the bell to Needs attention on both sides. Grant browser permission in an isolated profile, verify one generic notification for outstanding actions and none for an empty inbox. Compare My activity receipt blocks to the wallet RPC, including a terms-only wallet. Check /health/ingest and /keeper/steps on the indexer. Only a recent owner alert ledger scan indicates coverage. Browser notifications, subscription and actual remote delivery are separate checks.

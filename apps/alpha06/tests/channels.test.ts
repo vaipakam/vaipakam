@@ -10,9 +10,9 @@ test('alert controls require explicit opt-in, trusted endpoint and supported tes
   assert.equal(configured('true', agent, 1), false)
 })
 test('link, status, pending changes and phrase scope are never inferred from transport success', () => {
-  const link = 'https://t.me/ExampleBot?start=abc'
+  const link = 'https://t.me/VaipakamBot?start=abc'
   assert.equal(answer('link', 97, { ok: true, bot_url: link, code: 'abc' }).link, link)
-  for (const bot_url of [link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), undefined])
+  for (const bot_url of [link.replace('VaipakamBot', 'VaipakamLabsBot'), link.replace('VaipakamBot', 'OtherBot'), link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), undefined])
     assert.throws(() => answer('link', 97, { ok: true, bot_url, code: 'abc' }))
   const status = { ok: true, chain_id: 97, linked: true, pending: { kind: 'replace', effective_at: null } }
   assert.match(answer('status', 97, status).text, /replacement.*unknown/)
