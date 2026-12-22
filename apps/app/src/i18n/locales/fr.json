@@ -5697,7 +5697,6 @@
     "NotDailyYet": "La déduction quotidienne n'est pas encore due — attendez que 24 heures se soient écoulées.",
     "NotNFTRental": "Cette action ne s'applique qu'aux prêts de location NFT.",
     "BasketSlicesNone": "Ce prêt n’a aucune part de garantie conservée pour son prêteur, il n’y a donc rien à réclamer ici.",
-    "PartialRepayWorsensHealthFactor": "Ce remboursement partiel réduirait le facteur de santé du prêt au lieu de l'améliorer. Un remboursement partiel ne doit pas dégrader le HF — ajustez le montant et réessayez.",
     "PartialSwapWorsensHealthFactor": "Ce swap de garantie pour rembourser réduirait le facteur de santé du prêt au lieu de l'améliorer. Ajustez le swap pour qu'il ne dégrade pas le HF.",
     "BasketNotSupported": "Ce prêt, cette offre ou ce créneau Auto-lend détient un panier de plusieurs actifs en garantie, et cette étape ne fonctionne qu'avec un seul actif en garantie.",
     "NotDefaultedYet": "Le prêt n'est pas encore en défaut — le délai de grâce n'a pas expiré.",

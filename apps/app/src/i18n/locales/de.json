@@ -5697,7 +5697,6 @@
     "NotDailyYet": "Täglicher Abzug noch nicht fällig — warten Sie, bis 24 Stunden vergangen sind.",
     "NotNFTRental": "Diese Aktion gilt nur für NFT-Mietkredite.",
     "BasketSlicesNone": "Für diesen Kredit ist kein Anteil der Sicherheit für seinen Kreditgeber gehalten, daher gibt es hier nichts zu beanspruchen.",
-    "PartialRepayWorsensHealthFactor": "Diese Teilrückzahlung würde den Gesundheitsfaktor des Kredits senken statt verbessern. Eine Teilrückzahlung darf den HF nicht verschlechtern — passen Sie den Betrag an und versuchen Sie es erneut.",
     "PartialSwapWorsensHealthFactor": "Dieser Sicherheiten-Swap zur Rückzahlung würde den Gesundheitsfaktor des Kredits senken statt verbessern. Passen Sie den Swap so an, dass er den HF nicht verschlechtert.",
     "BasketNotSupported": "Dieser Kredit, dieses Angebot oder dieser Auto-lend-Platz hält einen Korb aus mehreren Sicherheiten, und dieser Schritt funktioniert nur mit einer einzigen Sicherheit.",
     "NotDefaultedYet": "Der Kredit ist noch nicht ausgefallen — die Nachfrist ist nicht abgelaufen.",

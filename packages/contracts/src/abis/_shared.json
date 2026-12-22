@@ -659,7 +659,6 @@
 {"type":"error","name":"InsufficientPartialAmount","inputs":[]},
 {"type":"error","name":"InsufficientPrepay","inputs":[]},
 {"type":"error","name":"PartialRepayNotAllowed","inputs":[]},
-{"type":"error","name":"PartialRepayWorsensHealthFactor","inputs":[{"name":"hfBefore","type":"uint256","internalType":"uint256"},{"name":"hfAfter","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"PartialWouldRetireFullPrincipal","inputs":[]},
 {"type":"error","name":"RepaymentPastGracePeriod","inputs":[]},
 {"type":"error","name":"SafeCastOverflowedUintDowncast","inputs":[{"name":"bits","type":"uint8","internalType":"uint8"},{"name":"value","type":"uint256","internalType":"uint256"}]},

@@ -5697,7 +5697,6 @@
     "NotDailyYet": "La deducción diaria aún no vence — espera hasta que hayan pasado 24 horas.",
     "NotNFTRental": "Esta acción solo aplica a préstamos de alquiler NFT.",
     "BasketSlicesNone": "Este préstamo no tiene ninguna parte de la garantía guardada para su prestamista, así que aquí no hay nada que reclamar.",
-    "PartialRepayWorsensHealthFactor": "Esta amortización parcial reduciría el factor de salud del préstamo en vez de mejorarlo. Una amortización parcial no debe empeorar el HF — ajusta el importe y reintenta.",
     "PartialSwapWorsensHealthFactor": "Este swap de garantía para reembolsar reduciría el factor de salud del préstamo en vez de mejorarlo. Ajusta el swap para que no empeore el HF.",
     "BasketNotSupported": "Este préstamo, oferta o espacio de Auto-lend tiene una cesta de varios activos de garantía, y este paso solo funciona con un único activo de garantía.",
     "NotDefaultedYet": "El préstamo aún no está en default — el período de gracia no ha expirado.",

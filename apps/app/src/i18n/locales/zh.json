@@ -5697,7 +5697,6 @@
     "NotDailyYet": "每日扣减尚未到期 — 请等待 24 小时过去。",
     "NotNFTRental": "此操作仅适用于 NFT 租赁贷款。",
     "BasketSlicesNone": "这笔贷款没有为其出借方保留的抵押品份额，因此这里没有可领取的内容。",
-    "PartialRepayWorsensHealthFactor": "此部分还款会降低贷款健康因子，而不是改善。部分还款不能恶化 HF — 请调整金额后重试。",
     "PartialSwapWorsensHealthFactor": "此抵押品 swap-to-repay 会降低贷款健康因子，而不是改善。请调整 swap，确保不恶化 HF。",
     "BasketNotSupported": "此贷款、报价或 Auto-lend 位持有由多种抵押资产组成的组合，而此步骤仅适用于单一抵押资产。",
     "NotDefaultedYet": "贷款尚未违约 — 宽限期尚未结束。",
