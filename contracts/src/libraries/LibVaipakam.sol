@@ -9900,6 +9900,13 @@ library LibVaipakam {
         ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
         ///      `BasketFacet.setBasketLowestTier`.
         uint8 basketLowestTier;
+        /// @dev VLT-522 — who co-signed each queued payout: payout id, then
+        ///      signer, to whether that signer gave its co-signature. Whether
+        ///      one counts is judged when it is used
+        ///      ({LibProtectedAccount.hasCountingCosign}), so nothing is
+        ///      removed when a signer is. Written only by
+        ///      `VaultPayoutFacet.cosignPayout`.
+        mapping(uint256 => mapping(address => bool)) payoutCosigns;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in

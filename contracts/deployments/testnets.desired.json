@@ -339,7 +339,7 @@
       "setter": "setGraceSaleEnabled(bool)",
       "getter": "graceSaleEnabled()(bool)",
       "value": "false",
-      "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. The grace-period sale starts in a later, separate step; until then a loan's grace period ends as it does without a posted sale. Turn it on with the change that opens the feature, here and nowhere else.",
+      "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. The grace-period sale starts in a later, separate step; until then a loan's grace period ends as it does without a posted sale. The launch list row grace-sales reads the same switch and waits for card #3334: turn it on with the change that opens the feature, here and in that row.",
       "_what": "Posting a grace-period sale order, refused while off"
     },
     {

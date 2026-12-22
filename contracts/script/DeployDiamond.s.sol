@@ -3888,7 +3888,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev The standing-intent reads, split off LenderIntentFacet (EIP-170).
     function _getLenderIntentViewSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](9);
         s[0] = LenderIntentViewFacet.getLenderIntent.selector;
         s[1] = LenderIntentViewFacet.getLenderIntentLivePrincipal.selector;
         // #3811 — an owner's active slots on one lending asset.
@@ -3900,6 +3900,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = LenderIntentViewFacet.getFundedBalances.selector;
         s[6] = LenderIntentViewFacet.getRollableIntentLoans.selector;
         s[7] = LenderIntentViewFacet.getRelendReturns.selector; // #3934 (K3)
+        s[8] = LenderIntentViewFacet.requireSlotAdmitted.selector;
     }
 
     function _getRiskAccessFacetSelectors() internal pure returns (bytes4[] memory s) {
@@ -4458,7 +4459,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](9);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
         s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
         s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
@@ -4466,6 +4467,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = RateAuctionSettleFacet.settleAuctionBid.selector;
         s[5] = RateAuctionSettleFacet.setRateAuctionSettleBatch.selector;
         s[6] = RateAuctionSettleFacet.getRateAuctionSettleBatch.selector;
+        s[7] = RateAuctionSettleFacet.requireAuctionParty.selector;
+        s[8] = RateAuctionSettleFacet.requireMayFundAuction.selector;
     }
 
     /// @dev #3902 — the listed sale's settlement, split off

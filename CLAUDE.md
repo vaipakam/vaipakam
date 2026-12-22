@@ -306,6 +306,21 @@ runs half of it on old code:
   unchecked slice). Reaches a chain by fresh deploy or
   `RefreshAllFacetsInPlace`.
 
+- **RateAuctionSettleFacet + RateAuctionFacet, and LenderIntentViewFacet +
+  LenderIntentFacet + BasketSlotFacet: the admission rules.** Whether a party
+  may commit to a rate auction is one rule,
+  `RateAuctionSettleFacet.requireAuctionParty`, which `RateAuctionFacet`'s
+  open, bid, improve and previews self-call. What a slot may name is one
+  rule, `LenderIntentViewFacet.requireSlotAdmitted`, which the pair-slot and
+  basket-slot setters self-call. A caller refreshed without its host reverts
+  `FunctionDoesNotExist` on that step (a hard revert, never an unchecked
+  one). Money set aside for an auction also asks
+  `RateAuctionSettleFacet.requireMayFundAuction` (the opening sanctions
+  screen, the account lock, the closing switch), alone when a borrower adds
+  collateral and inside `requireAuctionParty` otherwise; `_draw` is the one
+  funding step and every caller asks first. Reaches a chain by fresh
+  deploy or `RefreshAllFacetsInPlace`.
+
 - **SaleAdmissionFacet + RiskPreviewFacet + the sale hosts (#1649, #3843).**
   `saleAdmission` moved off RiskPreviewFacet with the two listing reads.
   `LibSaleSolvency`, inlined in SaleExitVerdictFacet (so both
@@ -629,7 +644,9 @@ runs half of it on old code:
   a closing network leaves it open), and LenderIntentFacet's
   `recommitHeldToIntent` / `rollIntentLoan` ask
   `LibTerms.requireNetworkOpen` (the closing part only, inlined; they never
-  asked the Terms). **`requireCurrentTerms` is no longer the opening
+  asked the Terms), as does `RateAuctionSettleFacet.requireMayFundAuction`
+  (a borrower adding auction collateral is bound by its opening already).
+  **`requireCurrentTerms` is no longer the opening
   host and `termsBlocker` is gone** (renamed `openingBlocker`, with the
   closing state as its first return). A caller refreshed
   without the host reverts `FunctionDoesNotExist` on every opening step (a

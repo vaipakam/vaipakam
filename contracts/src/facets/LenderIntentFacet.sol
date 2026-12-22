@@ -8,7 +8,6 @@ import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
@@ -28,7 +27,7 @@ import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
+import {LenderIntentViewFacet} from "./LenderIntentViewFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 
@@ -348,7 +347,7 @@ contract LenderIntentFacet is
         ) {
             revert LenderIntentInvalidBounds();
         }
-        _assertIntentAdmissible(lendingAsset, collateralAsset, minFillAmount);
+        LenderIntentViewFacet(address(this)).requireSlotAdmitted(lendingAsset, collateralAsset, minFillAmount);
         // #3811 — at most 16 active slots per lending asset across pairs, and
         // at most 4 distinct closing days among them (both governed).
         LibLendingBalance.requireRoomForSlot(
@@ -503,36 +502,6 @@ contract LenderIntentFacet is
             if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) revert LenderIntentNotActive();
         }
         LibPriorityRouting.writeFlag(s, msg.sender, lendingAsset, collateralAsset, slot, enabled);
-    }
-
-    /// @dev #2760 — the admission rule for a standing intent, applied when it is
-    ///      set (the only write of its pair and of `minFillAmount`):
-    ///      - BOTH legs must be priced by the one shared value rule. Every fill
-    ///        is sized from the lender's loan-to-value ceiling, which needs both
-    ///        prices, so an intent on an unpriced leg could never fill; it is
-    ///        refused here, with the oracle's own reason, instead of sitting in
-    ///        the keeper feed. The collateral leg is valued at one base unit
-    ///        only to run the rule's refusals (no feed, stale, zero price,
-    ///        unreadable decimals); its value is not used.
-    ///      - The smallest fill must be worth at least
-    ///        {LibVaipakam.cfgMinIntentFillNumeraire}, rounded down. The keeper
-    ///        feed lists a lending balance only once it covers the smallest
-    ///        fill of its owner's active slots on the asset (#3811), so this
-    ///        floor is also the least money each listed balance locks: junk
-    ///        slots carrying one unit can no longer enter it.
-    ///      Valued at registration. A later price move does not evict an
-    ///      admitted intent, and re-setting it re-applies the rule.
-    function _assertIntentAdmissible(
-        address lendingAsset,
-        address collateralAsset,
-        uint256 minFillAmount
-    ) private view {
-        LibPriceGuard.requireNotRatePricedLending(lendingAsset); // #3683
-        NumeraireValueFacet values = NumeraireValueFacet(address(this));
-        values.getNumeraireValue(collateralAsset, 1, false);
-        uint256 value = values.getNumeraireValue(lendingAsset, minFillAmount, false);
-        uint256 minimum = LibVaipakam.cfgMinIntentFillNumeraire();
-        if (value < minimum) revert LenderIntentFillBelowMinimum(value, minimum);
     }
 
     /// @notice #2760 — set the floor on a standing intent's smallest fill, in

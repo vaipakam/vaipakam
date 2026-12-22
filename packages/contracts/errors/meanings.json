@@ -1170,6 +1170,10 @@
       "actor": "user",
       "message": "The loan's health is already below this level, so the instruction would run at once. Use a manual sell-and-repay instead, or choose a lower level. Nothing was changed."
     },
+    "TopUpNotConsolidated": {
+      "actor": "user",
+      "message": "This loan is recorded in another vault than the one that holds the reserve and cannot be moved there now, so the top-up was skipped. Nothing was changed."
+    },
     "ExitLevelNotBelowTopUp": {
       "actor": "user",
       "message": "This loan also has a collateral top-up instruction. The exit level must sit below the top-up's trigger by the required margin, so the top-up acts first. Choose a lower exit level or a higher top-up trigger. Nothing was changed."

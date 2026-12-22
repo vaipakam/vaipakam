@@ -1950,7 +1950,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](8);
+        selectors = new bytes4[](9);
         selectors[0] = LenderIntentViewFacet.getLenderIntent.selector;
         selectors[1] = LenderIntentViewFacet.getLenderIntentLivePrincipal.selector;
         selectors[2] = LenderIntentViewFacet.getOwnerAssetSlots.selector; // #3811
@@ -1959,6 +1959,7 @@ contract HelperTest {
         selectors[5] = LenderIntentViewFacet.getFundedBalances.selector; // #3811
         selectors[6] = LenderIntentViewFacet.getRollableIntentLoans.selector; // #625 WI-2c
         selectors[7] = LenderIntentViewFacet.getRelendReturns.selector; // #3934 (K3)
+        selectors[8] = LenderIntentViewFacet.requireSlotAdmitted.selector;
     }
 
     function getRiskAccessFacetSelectors()
@@ -3721,7 +3722,7 @@ contract HelperTest {
     }
 
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](9);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
         s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
         s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
@@ -3729,6 +3730,8 @@ contract HelperTest {
         s[4] = RateAuctionSettleFacet.settleAuctionBid.selector;
         s[5] = RateAuctionSettleFacet.setRateAuctionSettleBatch.selector;
         s[6] = RateAuctionSettleFacet.getRateAuctionSettleBatch.selector;
+        s[7] = RateAuctionSettleFacet.requireAuctionParty.selector;
+        s[8] = RateAuctionSettleFacet.requireMayFundAuction.selector;
     }
 
     /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors
