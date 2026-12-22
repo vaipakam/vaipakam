@@ -1588,9 +1588,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3205 part 2 / #3431 — the vault code fixes, as immutables, the
         // PositionNFT core (5c, a holder payout's payee) and every endpoint a
         // vault may pay or approve (5c-iii): it reads no registry.
-        // #3379 B3 part 2c-2 — the three code contracts every vault
-        // delegatecalls are created together by one code set, deployed just
-        // before the vault code that reads them.
+        // #3379 B3 part 2c-2 — the balance-record and commitments code every
+        // vault delegatecalls are created together by one code set, deployed
+        // just before the vault code that reads them; the vault code creates
+        // its outside-calls code itself.
         address vaultImpl = ArtifactDeploy.deploy(
             type(VaipakamVaultImplementation).name,
             abi.encode(positionNFT, _vaultEndpoints(treasury), ArtifactDeploy.deploy(type(VaultCodeSet).name))
@@ -3486,7 +3487,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      Diamond-internal booking entries, the advance's payment to its
     ///      slot owner, the holder's repayment and the read.
     function _getLenderSideSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](11);
+        s = new bytes4[](12);
         s[0] = LenderSideFacet.bookArrival.selector;
         s[1] = LenderSideFacet.bookFinal.selector;
         s[2] = LenderSideFacet.settleAtTake.selector;
@@ -3499,6 +3500,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[8] = LenderSideFacet.bookHeldArrival.selector;
         s[9] = LenderSideFacet.paySellersFirstOpen.selector;
         s[10] = LenderSideFacet.getPastAdvances.selector;
+        s[11] = LenderSideFacet.bookHeldRelease.selector; // #3379
     }
 
     /// @dev Selectors for `RecoveryClawbackFacet` (#3246 part 2) — the
@@ -3828,7 +3830,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `LendingBalanceFacet` (#3811) — add to and withdraw
     ///      from a lender's lending balance, and its reads.
     function _getLendingBalanceSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](10);
         s[0] = LendingBalanceFacet.addLendingBalance.selector;
         s[1] = LendingBalanceFacet.withdrawLendingBalance.selector;
         s[2] = LendingBalanceFacet.getLendingBalance.selector;
@@ -3839,6 +3841,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[6] = LendingBalanceFacet.setRelendReturns.selector;
         s[7] = LendingBalanceFacet.setLendingSlotLimits.selector; // #3811 (EIP-170 move)
         s[8] = LendingBalanceFacet.getLendingSlotLimits.selector; // #3811
+        s[9] = LendingBalanceFacet.renewFromLoan.selector; // #3379 B3 part 2c-3b (Diamond-internal)
     }
 
     /// @dev Selectors for `InstantMarketFacet` — the instant market (#3656):

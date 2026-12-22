@@ -5835,6 +5835,7 @@
     "LendingBalanceInvalidAmount": "Indiquez un actif et un montant supérieur à zéro. Rien n'a été modifié.",
     "BorrowingOrLoanRequired": "Indiquez soit un groupe d'emprunts, soit un prêt, ni les deux ni aucun. Rien n'a été modifié.",
     "DelayBelowRequired": "Ce changement de gouvernance a été programmé avec une attente plus courte que nécessaire. Programmez-le à nouveau avec au moins l'attente requise. Rien n'a été programmé.",
+    "StandingWidenRefused": "Votre coffre a refusé de mettre à nouveau de côté cet argent rendu pour Auto-lend, car les conditions que vous avez signées ne le permettent pas. Le code de motif indique pourquoi : aucune condition signée, date de fin dépassée, coffre verrouillé, ou récupéré ou remplacé depuis votre signature, limite signée dépassée, argent composé uniquement d’intérêts alors que vos conditions ne reprêtent pas les intérêts, argent non disponible, ou prêt non financé par votre solde à prêter. Rien n’a été modifié et l’argent reste le vôtre.",
     "LendingClosingDayLimitReached": "Vos emplacements Auto-lend sur cet actif se clôtureraient sur plus de jours différents que permis. Alignez le jour de clôture de cet emplacement sur un jour déjà utilisé, ou terminez d'abord un emplacement. Rien n'a été modifié.",
     "BorrowingUnknown": "Aucun groupe d'emprunts ne porte ce numéro. Vérifiez le groupe d'emprunts indiqué. Rien n'a été modifié.",
     "LendingBalanceInsufficient": "Cette demande dépasse ce que contient le solde de prêt mis de côté pour cet actif. Rien n'a été envoyé.",

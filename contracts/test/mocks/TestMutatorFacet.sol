@@ -37,6 +37,11 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().loans[loanId] = data;
     }
 
+    /// @notice #3379 B3 — mark `loanId` as funded from `owner`'s Auto-lend slot.
+    function setIntentOriginOwnerRaw(uint256 loanId, address owner) external {
+        LibVaipakam.storageSlot().intentOrigin[loanId].owner = owner;
+    }
+
     /// @notice Test-only entry that invokes the step-10
     ///         {LibPrepayCleanup.clearActiveListing} helper from
     ///         the diamond's storage context. Equivalent to what

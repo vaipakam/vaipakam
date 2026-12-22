@@ -105,12 +105,58 @@ library LibVaultLienTypes {
     ///         funded returned) is bounded by them: `renewCeiling` caps the
     ///         set-aside amount plus what its loans still owe (0 = no
     ///         renewal), `renewInterest` lets returned interest be renewed as
-    ///         well as principal, and none runs after `renewUntil`.
+    ///         well as principal, and none runs after `renewUntil`. The
+    ///         vault stamps its own lock count and replacement epoch when the
+    ///         owner signs: a lock, a later lock or a replacement of the
+    ///         account since then ends every renewal (`lockCount`, `epoch`).
     struct Standing {
         bytes32 commitment;
         uint256 renewCeiling;
         bool renewInterest;
         uint64 renewUntil;
+        uint64 lockCount;
+        uint64 epoch;
+    }
+
+    /// @notice #3379 B3 part 2c-3b — a loan the lending balance row `key`
+    ///         funded, as this vault recorded it: `drew` is what left the row
+    ///         for the loan in the transaction that opened or took it (never
+    ///         more than the row actually gave up then), `renewed` how much of
+    ///         that principal a renewal has already set aside again or a
+    ///         claim has paid out, and `face` the loan's outstanding principal
+    ///         when the record opened. `drew` may be less than `face` (a loan
+    ///         bought below par): each unit of `face` the loan repays returns
+    ///         `drew / face` of what the row gave up. `advanced` is the
+    ///         part of `drew` the holder already received as an advance
+    ///         against the position (#3760) and has not repaid themselves:
+    ///         the loan repays that principal to the advance, not to them.
+    ///         `back` is the principal of the loan measured as arrived for the
+    ///         lender side since the record opened, in units of `face` and at
+    ///         most `face`. It is written where the money is booked as
+    ///         arrived, never worked out from the debt, so a payment that
+    ///         lowered the debt but has not reached the lender side (one the
+    ///         token refused, parked with its payer) does not count.
+    ///         `position` is the lender position token the funding bought. A
+    ///         sale or a takeover mints a new one, so it is what makes one
+    ///         funding of a loan distinct from another: only an arrival for
+    ///         that position counts here, and only that position's record is
+    ///         kept through a move between slots.
+    struct Funded {
+        bytes32 key;
+        uint256 drew;
+        uint256 renewed;
+        uint256 face;
+        uint256 advanced;
+        uint256 back;
+        uint256 position;
+    }
+
+    /// @notice #3379 B3 part 2c-3b — an advance the lending balance row `key`
+    ///         funded against another lender's position: `owed` is its
+    ///         principal still out, at most what the row gave up for it.
+    struct AdvanceOwed {
+        bytes32 key;
+        uint256 owed;
     }
 
     /// @notice The loan terms an owner's commitment signs for the collateral

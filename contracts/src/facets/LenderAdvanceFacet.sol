@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -663,10 +664,13 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         LibAdvancePayAuth.authorize(loanId, LibAdvancePayAuth.TO_HOLDER, send);
         received = LibVaultOutflow.toAdvanceHolder(slotOwner, lend, send, loanId, loan.lenderTokenId);
         LibAdvancePayAuth.clear(loanId, LibAdvancePayAuth.TO_HOLDER);
+        // #3379 B3 part 2c-3b — principal back to the holder outside a
+        // renewal: the funding vault stops counting it as renewable.
+        LibVaultLedger.lienAdvance(holder, lend, loanId, p.amount, true);
 
         // The advance counts toward the slot's exposure until repaid.
         LibFacet.crossFacetCall(
-            abi.encodeCall(MarketLedgerFacet.onSlotAdvance, (slotOwner, lend, coll, slot, 0, p.amount)),
+            abi.encodeCall(MarketLedgerFacet.onSlotAdvance, (loanId, slotOwner, lend, coll, slot, 0, p.amount)),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );
         emit AdvanceTaken(loanId, holder, slotOwner, slot, lend, p.amount, p.rateBps, feePaid, received);

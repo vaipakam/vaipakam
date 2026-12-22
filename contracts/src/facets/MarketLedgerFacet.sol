@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibMarketLedger} from "../libraries/LibMarketLedger.sol";
 
 /**
@@ -129,6 +130,20 @@ contract MarketLedgerFacet {
         LibVaipakam.IntentOrigin storage io = _origin(s, loanId);
         uint256 amount = LibMarketLedger.markFromSlot(s, s.loans[loanId]);
         s.lenderIntentLivePrincipal[io.owner][io.lendingAsset][io.collateralAsset][io.slot] += amount;
+        // #3379 B3 part 2c-3b — the owner's vault records the loan its
+        // lending balance funded, from what the row gave up for it in this
+        // transaction, against the loan's outstanding principal (a purchase
+        // below par pays less than that): what a later renewal of the loan's
+        // returns may draw on. The record is for this lender position: a loan
+        // sold and bought back is a new one.
+        LibVaultLedger.lienFunded(
+            io.owner,
+            io.lendingAsset,
+            loanId,
+            s.loans[loanId].lenderTokenId,
+            io.amount,
+            s.loans[loanId].principal
+        );
         _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot, loanId);
     }
 
@@ -144,6 +159,9 @@ contract MarketLedgerFacet {
         LibVaipakam.IntentOrigin storage io = s.intentOrigin[loanId];
         uint256 amount = LibMarketLedger.unmarkFromSlot(s, s.loans[loanId]);
         if (io.owner == address(0)) return; // held by no slot: nothing more to move
+        // #3379 B3 part 2c-3b — its funding record ends (a roll ended it
+        // already, by its renewal).
+        LibVaultLedger.lienFundingClosed(io.owner, loanId);
         mapping(uint8 => uint256) storage live =
             s.lenderIntentLivePrincipal[io.owner][io.lendingAsset][io.collateralAsset];
         uint256 l = live[io.slot];
@@ -178,9 +196,11 @@ contract MarketLedgerFacet {
     ///         from the position, repaid by its holder, or closed short): the
     ///         slot's live principal moves by the same amount, so an advance
     ///         counts toward the slot's exposure until it is repaid, and the
-    ///         slot's figures follow. Saturates, never reverts.
+    ///         slot's figures follow, as does the slot owner's vault, whose
+    ///         lending balance is owed it (#3379). Saturates, never reverts.
     /// @dev    Diamond-internal: `LenderSideFacet` and `LenderAdvanceFacet`.
     function onSlotAdvance(
+        uint256 loanId,
         address owner,
         address lendingAsset,
         address collateralAsset,
@@ -193,6 +213,7 @@ contract MarketLedgerFacet {
         mapping(uint8 => uint256) storage live = s.lenderIntentLivePrincipal[owner][lendingAsset][collateralAsset];
         uint256 l = live[slot];
         live[slot] = (l > from ? l - from : 0) + to;
+        LibVaultLedger.lienAdvanceOwed(owner, lendingAsset, loanId, from, to);
         _sync(s, owner, lendingAsset, collateralAsset, slot, 0);
     }
 

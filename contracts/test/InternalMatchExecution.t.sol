@@ -18,6 +18,9 @@ import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
@@ -643,6 +646,45 @@ contract InternalMatchExecutionTest is SetupTest {
         assertEq(bAfter.principal, 0, "B cleared");
         assertEq(bAfter.collateralAmount, 0, "B collateral exhausted");
         assertEq(uint8(bAfter.status), uint8(LibVaipakam.LoanStatus.InternalMatched), "B InternalMatched");
+    }
+
+    /// @notice #3379 B3 part 2c-3b — a part match pays principal to a loan a
+    ///         slot funded: the funding vault is told what arrived, on an
+    ///         open loan and on one waiting in the fallback (it can be cured).
+    function test_partialMatch_statesThePrincipalToTheFundingVault() public {
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 10_000, mockCollateralERC20, 1_000);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 400, mockERC20, 404);
+        _mockLtv(LOAN_A, 9_000);
+        _mockLtv(LOAN_B, 9_000);
+        _expectPrincipalBack(400);
+        vm.prank(matcher);
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
+    }
+
+    /// @notice The same on a fallback loan's part leg.
+    function test_fallbackPending_partialRescue_statesThePrincipalToTheFundingVault() public {
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 10_000, mockCollateralERC20, 10_000);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 3_000, mockERC20, 3_030);
+        _moveToFallbackPending(LOAN_A, borrower, mockCollateralERC20, 10_000, 8_500, 200, true);
+        _mockLtv(LOAN_B, 9_000);
+        _expectPrincipalBack(3_000);
+        vm.prank(matcher);
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_A, LOAN_B, 0);
+    }
+
+    /// @dev Marks loan A as funded from `lender`'s slot and expects its vault
+    ///      to be told `amount` of principal arrived.
+    function _expectPrincipalBack(uint256 amount) private {
+        TestMutatorFacet(address(diamond)).setIntentOriginOwnerRaw(LOAN_A, lender);
+        address v = OfferCreateFacet(address(diamond)).getUserVault(lender);
+        uint256 position = LoanFacet(address(diamond)).getLoanDetails(LOAN_A).lenderTokenId;
+        vm.expectCall(
+            v,
+            abi.encodeCall(
+                VaipakamVaultImplementation.ledger,
+                (abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, LOAN_A, position, amount)))
+            )
+        );
     }
 
     /// @notice #3819 — a partial match pays the unpaid interest first and

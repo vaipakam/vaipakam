@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -23,6 +24,7 @@ import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {SellerClaimFacet} from "./SellerClaimFacet.sol";
@@ -230,6 +232,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
      *         interest that arrived (a token that charges on transfer delivers
      *         less; the interest counts first, at its own net-to-gross
      *         proportion); the holder's record states any short arrival.
+     *         `principal` of what was sent repays the loan's principal
+     *         (#3379): the part of it that arrived, after the interest, is
+     *         stated to the vault that funded the loan.
      * @return kept The holder's part.
      */
     function bookHeldArrival(
@@ -237,9 +242,52 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         address asset,
         uint256 amount,
         uint256 interestGross,
-        uint256 interestNet
+        uint256 interestNet,
+        uint256 principal
     ) external returns (uint256 kept) {
         _onlySelf();
+        return _bookHeldArrival(
+            loanId,
+            asset,
+            amount,
+            interestGross,
+            interestNet,
+            principal,
+            LibVaipakam.storageSlot().loans[loanId].lenderTokenId
+        );
+    }
+
+    /**
+     * @notice #3396 — a payment parked with `payer` was moved into the stored
+     *         lender's vault: end its record and book the `arrived` amount as
+     *         {bookHeldArrival} books a delivered one.
+     * @dev    #3379 — its principal arrives now, stated for the position it
+     *         was parked under: the vault counts it only where that position
+     *         is the one it funded. What an earlier position was owed is not
+     *         stated, and anything the token kept on the way counts against
+     *         the principal stated, never for it.
+     */
+    function bookHeldRelease(uint256 loanId, address payer, uint256 arrived) external {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.ParkedLeg memory p = s.parkedHeldLeg[loanId][payer];
+        delete s.parkedHeldLeg[loanId][payer];
+        --s.parkedHeldCount[loanId];
+        uint256 short = p.amount > arrived ? p.amount - arrived : 0;
+        uint256 principal = p.positionPrincipal > short ? p.positionPrincipal - short : 0;
+        _bookHeldArrival(loanId, p.asset, arrived, p.interestGross, p.interestNet, principal, p.positionTokenId);
+    }
+
+    /// @dev The body of {bookHeldArrival} and {bookHeldRelease}.
+    function _bookHeldArrival(
+        uint256 loanId,
+        address asset,
+        uint256 amount,
+        uint256 interestGross,
+        uint256 interestNet,
+        uint256 principal,
+        uint256 positionTokenId
+    ) private returns (uint256 kept) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (interestGross != 0 && s.sellerInterestClaims[loanId].length != 0) {
@@ -252,6 +300,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         }
         kept = LibCloseoutFreeze.holdActiveLenderShare(s, loanId, loan, asset, amount);
         LibInterestLedger.holderParked(s, loan, interestGross, interestNet, amount, kept, true);
+        // #3379 — a short arrival counts against the principal, never for it.
+        uint256 beyond = amount > interestNet ? amount - interestNet : 0;
+        LibLenderSide.notePrincipalArrived(s, loan, positionTokenId, principal < beyond ? principal : beyond);
         // #3396 — the advance's end waited for this record (the last one
         // still parked): it has arrived and paid the advance first, so the
         // end is booked now, in the order of payment (LenderCashOutDesign
@@ -429,6 +480,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         // holder may spend only its Ready balance on it (#3344), on either
         // branch below.
         LibReadyBalance.spendViaHost(msg.sender, asset, amount);
+        uint256 principalBefore = a.principalOwed;
         if (LibSanctionedLock.mustFreezeParty(s, a.slotOwner)) {
             // Held for the flagged slot owner, as any flagged lender's are:
             // set aside in the paying holder's own vault, where it is, and
@@ -445,6 +497,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             _payOne(loanId, a, msg.sender, asset, amount, ip);
             if (a.principalOwed == 0 && a.interestOwed == 0) _close(s, loanId, a, false);
         }
+        // #3379 B3 part 2c-3b — the holder repaid advance principal from their
+        // own money: the loan's principal it frees is theirs to renew again.
+        LibVaultLedger.lienAdvance(loan.lender, asset, loanId, principalBefore - a.principalOwed, false);
         emit AdvanceRepaidByHolder(loanId, msg.sender, asset, paid);
     }
 
@@ -852,7 +907,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibFacet.crossFacetCall(
             abi.encodeCall(
                 MarketLedgerFacet.onSlotAdvance,
-                (a.slotOwner, loan.principalAsset, a.collateralAsset, a.slot, from, to)
+                (loan.id, a.slotOwner, loan.principalAsset, a.collateralAsset, a.slot, from, to)
             ),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );

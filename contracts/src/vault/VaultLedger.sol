@@ -5,6 +5,7 @@ import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
 import {LibVaultLienRows as R} from "./LibVaultLienRows.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 /// @dev The vault reads it runs on itself, through its own entries.
 interface ILedgerVaultSelf {
@@ -70,6 +71,10 @@ contract VaultLedger {
     ///         alone. 2 (a later #3379 B3 step) will mean every collateral lien is bound to
     ///         the owner's signed terms. A main network needs 2.
     uint8 public constant COLLATERAL_TERMS_RULE = 1;
+    /// @notice The renewal terms rule this code applies, read by the launch
+    ///         check: 1 = every renewal of a lending balance is made here,
+    ///         within the terms its owner signed ({lienRenew}).
+    uint8 public constant RENEWAL_TERMS_RULE = 1;
 
     /// @notice The collateral lien `key` records these signed terms.
     event CollateralLienTerms(
@@ -85,6 +90,11 @@ contract VaultLedger {
     /// @notice The principal the collateral lien `key` records as owed moved
     ///         to `principalOwed`; `interestBound` is the bound stamped then.
     event LienPrincipalOwed(bytes32 indexed key, uint256 principalOwed, uint256 interestBound);
+
+    /// @notice Of what the loan `loanId` returned, `interest` was not set aside
+    ///         again: the terms the owner of the lending balance row `key`
+    ///         signed do not renew interest. It is free in this vault.
+    event LienInterestLeft(bytes32 indexed key, uint256 indexed loanId, uint256 interest);
 
     constructor() {
         SELF = address(this);
@@ -252,6 +262,285 @@ contract VaultLedger {
         emit LienPrincipalOwed(k, principalOwed, m.interestBound);
     }
 
+    /// @notice #3379 B3 part 2c-3b — the lending balance row for `asset`
+    ///         funded the loan `loanId` with `drew` (what the row gave up for
+    ///         it in this transaction).
+    event LienFunded(bytes32 indexed key, uint256 indexed loanId, uint256 drew);
+    /// @notice The funding record of `loanId` ended with `owedLeft` of what
+    ///         it drew not renewed: no longer owed to the row.
+    event LienFundingClosed(bytes32 indexed key, uint256 indexed loanId, uint256 owedLeft);
+    /// @notice `principal` of what the loan `loanId` returned was paid out to
+    ///         its holder rather than renewed: no longer owed to the row.
+    event LienReturnPaid(bytes32 indexed key, uint256 indexed loanId, uint256 principal);
+    /// @notice `amount` of what the row gave up for the loan `loanId` was
+    ///         received by its holder as an advance (`taken`), or the holder
+    ///         repaid that much of the advance from their own money.
+    event LienAdvanceBooked(bytes32 indexed key, uint256 indexed loanId, uint256 amount, bool taken);
+    /// @notice `amount` of the loan's principal arrived for the lender side.
+    event LienPrincipalBack(bytes32 indexed key, uint256 indexed loanId, uint256 amount);
+    /// @notice The advance principal the row has out on the loan `loanId` is
+    ///         now `owed`.
+    event LienAdvanceOwed(bytes32 indexed key, uint256 indexed loanId, uint256 owed);
+
+    /**
+     * @notice #3379 B3 part 2c-3b — record that this vault's lending balance
+     *         in `asset` funded the loan `loanId`: what the row gave up for
+     *         it in THIS transaction, at most `amount`. The vault takes the
+     *         figure from its own note of the row's latest draw, so a record never
+     *         claims more than left the row, and each draw backs one record.
+     *         A loan already recorded, or no draw, records nothing more. Only
+     *         the vault's Diamond, at the step that puts a loan in a slot.
+     *         `face` is the loan's outstanding principal then: what the row
+     *         paid buys that much of the loan's principal.
+     *
+     *         `positionTokenId` is the lender position the funding bought,
+     *         and names the record. When a loan's record ended earlier in
+     *         THIS transaction and the same position is put back in a slot
+     *         (a move between slots, as a collateral swap makes), it gets
+     *         that record back exactly as it was, whatever else left the row
+     *         in the transaction: a move neither ends nor changes what the
+     *         loan drew. A loan sold and bought back is a new position, so it
+     *         opens a new record from its own draw.
+     */
+    function lienFunded(address asset, uint256 loanId, uint256 positionTokenId, uint256 amount, uint256 face)
+        external
+    {
+        _write();
+        L.Layout storage l = L.layout();
+        if (l.funded[loanId].key != bytes32(0)) return;
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded memory was = _closedThisTx(loanId);
+        if (was.key == k && was.position == positionTokenId) {
+            l.funded[loanId] = was;
+            l.owedOut[k] += was.drew - was.renewed - was.advanced;
+            emit LienFunded(k, loanId, was.drew);
+            return;
+        }
+        uint256 drew = R.takeDrawn(k, amount);
+        if (drew == 0) return;
+        l.funded[loanId] = LT.Funded({
+            key: k, drew: drew, renewed: 0, face: face, advanced: 0, back: 0, position: positionTokenId
+        });
+        l.owedOut[k] += drew;
+        emit LienFunded(k, loanId, drew);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — renew: set aside again, in the lending
+     *         balance row for `asset`, `amount` that the loan `loanId` this
+     *         row funded returned, without a fresh owner proof. Principal is
+     *         at most the part of what the row gave up that has arrived back
+     *         (the record's measured `back`, {lienPrincipalBack}, in
+     *         proportion to `face`; on the last return also `finalPrincipal`,
+     *         the principal the loan's final repayment paid), less
+     *         the principal already accounted for (renewed, paid out by
+     *         {lienReturnPaid}, or received as an advance, {lienAdvance});
+     *         the rest is interest. Where the owner's terms do not renew
+     *         interest, only the principal is set aside and the interest
+     *         stays free in this vault ({LienInterestLeft}); a return with no
+     *         principal in it is then refused. `setAside` is what the row
+     *         took. The row widens only within its standing terms
+     *         (`LibVaultLienRows.widenStanding`). `closes`: the loan's last
+     *         return, which ends its record. Only the vault's Diamond.
+     */
+    function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
+        external
+        returns (uint256 setAside)
+    {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded storage f = l.funded[loanId];
+        if (f.key != k) revert R.StandingWidenRefused(k, 10);
+        uint256 left = f.drew - f.renewed - f.advanced;
+        uint256 principal = _principalBack(f, amount, closes ? finalPrincipal : 0);
+        f.renewed += principal;
+        uint256 owed = l.owedOut[k] - principal;
+        if (closes) {
+            owed -= left - principal;
+            delete l.funded[loanId];
+            emit LienFundingClosed(k, loanId, left - principal);
+        }
+        l.owedOut[k] = owed;
+        setAside = amount;
+        if (principal != 0 && amount > principal && !l.standing[k].renewInterest) {
+            setAside = principal;
+            emit LienInterestLeft(k, loanId, amount - principal);
+        }
+        R.widenStanding(l, LT.LENDING_MANDATE, uint256(uint160(asset)), loanId, asset, setAside, setAside > principal);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — `amount` the loan `loanId` this row
+     *         funded returned was paid out to its holder, not renewed (a
+     *         claim of what was held for the position while the loan is
+     *         open). The principal in it, by the same rule as {lienRenew},
+     *         counts as accounted for, so a later renewal can never count it
+     *         as principal again, and leaves what the loan owes the row.
+     *         Widens nothing. A loan with no record here is left as it is.
+     *         Only the vault's Diamond.
+     */
+    function lienReturnPaid(address asset, uint256 loanId, uint256 amount) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded storage f = l.funded[loanId];
+        if (f.key != k) return;
+        uint256 principal = _principalBack(f, amount, 0);
+        if (principal == 0) return;
+        f.renewed += principal;
+        l.owedOut[k] -= principal;
+        emit LienReturnPaid(k, loanId, principal);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — the holder of the loan `loanId` this row
+     *         funded took an advance of `principal` of the loan's principal
+     *         (`taken`), or repaid `principal` of an advance from their own
+     *         money (not `taken`). What they received as an advance is
+     *         principal back outside a renewal: the loan repays it to the
+     *         advance, so no later renewal may count it as principal. Their
+     *         own repayment of it undoes that, never below zero. Widens
+     *         nothing. A loan with no record here is left as it is. Only the
+     *         vault's Diamond.
+     */
+    function lienAdvance(address asset, uint256 loanId, uint256 principal, bool taken) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded storage f = l.funded[loanId];
+        if (f.key != k || f.face == 0 || principal == 0) return;
+        uint256 part;
+        if (taken) {
+            // Rounded up: what counts as received never falls short.
+            part = Math.mulDiv(principal, f.drew, f.face, Math.Rounding.Ceil);
+            uint256 room = f.drew - f.renewed - f.advanced;
+            if (part > room) part = room;
+            f.advanced += part;
+            l.owedOut[k] -= part;
+        } else {
+            part = Math.mulDiv(principal, f.drew, f.face);
+            if (part > f.advanced) part = f.advanced;
+            f.advanced -= part;
+            l.owedOut[k] += part;
+        }
+        if (part != 0) emit LienAdvanceBooked(k, loanId, part, taken);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — the principal of an advance this vault's
+     *         lending balance in `asset` funded against the loan `loanId`
+     *         moved from `from` to `to`. A rise records what the row gave up
+     *         for it in THIS transaction, from the vault's own note, at most
+     *         the rise; a fall (paid, or closed short) takes it off, never
+     *         below zero. What is out counts in the row's `owedOut`, so a
+     *         renewal's ceiling covers advances as it covers loans. Never
+     *         reverts on a fall. Only the vault's Diamond.
+     */
+    function lienAdvanceOwed(address asset, uint256 loanId, uint256 from, uint256 to) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.AdvanceOwed storage a = l.advanceOwed[loanId];
+        if (to > from) {
+            uint256 drew = R.takeDrawn(k, to - from);
+            if (drew == 0) return;
+            a.key = k;
+            a.owed += drew;
+            l.owedOut[k] += drew;
+        } else {
+            uint256 paid = from - to;
+            if (paid > a.owed) paid = a.owed;
+            if (paid == 0) return;
+            a.owed -= paid;
+            l.owedOut[a.key] -= paid;
+        }
+        emit LienAdvanceOwed(k, loanId, a.owed);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — `amount` of the principal of the loan
+     *         `loanId` this row funded arrived for the lender side, as the
+     *         step that booked the arrival measured it, for the lender
+     *         position `positionTokenId` the payment was made to. A payment
+     *         made to another position (one parked before the loan was sold)
+     *         repays nothing this record funded and is not counted, also
+     *         where the same owner bought the loan again. The one figure a
+     *         renewal or a claim reads as principal back. Widens nothing and
+     *         never reverts on a repayment: a loan with no record here is left
+     *         as it is, and what is past `face` is not counted. Only the
+     *         vault's Diamond.
+     */
+    function lienPrincipalBack(address asset, uint256 loanId, uint256 positionTokenId, uint256 amount) external {
+        _write();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded storage f = L.layout().funded[loanId];
+        if (f.key != k || f.position != positionTokenId) return;
+        uint256 room = f.face - f.back;
+        if (amount > room) amount = room;
+        if (amount == 0) return;
+        f.back += amount;
+        emit LienPrincipalBack(k, loanId, amount);
+    }
+
+    /// @dev The principal in a return of `amount` from the loan `f` records:
+    ///      what arrived (`f.back`, plus `finalPrincipal` on the last return,
+    ///      at most `face`) returns `drew / face` of it each, rounded down,
+    ///      less the principal already accounted for, never more than
+    ///      `amount`. A loan bought below par returns the discount as
+    ///      interest, spread over its repayments.
+    ///
+    ///      An advance's PRINCIPAL is netted here (`advanced`); its interest
+    ///      is not, because it is a cost of the loan's interest, never of the
+    ///      principal lent. Where a payment's own interest does not cover it,
+    ///      later interest fills the gap: over the loan's life at most the
+    ///      principal repaid less the advance's is renewed as principal, and
+    ///      what the holder earned after the advance's interest stays free.
+    function _principalBack(LT.Funded storage f, uint256 amount, uint256 finalPrincipal)
+        private
+        view
+        returns (uint256)
+    {
+        uint256 face = f.face;
+        if (face == 0) return 0;
+        uint256 arrived = f.back;
+        arrived = finalPrincipal > face - arrived ? face : arrived + finalPrincipal;
+        uint256 back = Math.mulDiv(arrived, f.drew, face);
+        uint256 done = f.renewed + f.advanced;
+        uint256 room = back > done ? back - done : 0;
+        return amount < room ? amount : room;
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — the loan `loanId` left the slot its
+     *         funding came from without a renewal (its lender claim, a sale,
+     *         a takeover away): its record ends and what it still owed leaves
+     *         the row's `owedOut`. Only ever shrinks. Only the vault's Diamond.
+     */
+    function lienFundingClosed(uint256 loanId) external {
+        _write();
+        L.Layout storage l = L.layout();
+        LT.Funded memory f = l.funded[loanId];
+        if (f.key == bytes32(0)) return;
+        uint256 left = f.drew - f.renewed - f.advanced;
+        l.owedOut[f.key] -= left;
+        delete l.funded[loanId];
+        _noteClosed(loanId, f);
+        emit LienFundingClosed(f.key, loanId, left);
+    }
+
+    /// @notice The funding record of `loanId` in this vault (empty if none).
+    function fundedOf(uint256 loanId) external view returns (LT.Funded memory) {
+        return L.layout().funded[loanId];
+    }
+
+    /// @notice What the loans and advances this vault's lending balance in
+    ///         `asset` funded still owe it, and its standing terms: the row's renewal room
+    ///         is `renewCeiling` less the row and this.
+    function owedOutOf(address asset) external view returns (uint256) {
+        return L.layout().owedOut[LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)))];
+    }
+
     /// @notice The lien of `class_` for `ref` in this vault (an empty row if none).
     function lienOf(uint8 class_, uint256 ref) external view returns (LT.Lien memory) {
         return L.layout().liens[LT.key(class_, ref)];
@@ -269,6 +558,54 @@ contract VaultLedger {
     ///         `loanId` can owe now (0 if this vault holds no such lien).
     function ceilingOf(uint256 loanId) external view returns (uint256) {
         return LT.ceiling(L.layout().liens[LT.key(LT.COLLATERAL, loanId)], block.timestamp);
+    }
+
+    /// @dev The transient record of a funding record ended in this
+    ///      transaction ({lienFundingClosed}), keyed by loan.
+    bytes32 private constant CLOSED_SLOT = keccak256("vaipakam.vault.ledger.fundingClosed");
+
+    function _noteClosed(uint256 loanId, LT.Funded memory f) private {
+        bytes32 slot = keccak256(abi.encode(CLOSED_SLOT, loanId));
+        bytes32 key = f.key;
+        uint256 drew = f.drew;
+        uint256 renewed = f.renewed;
+        uint256 face = f.face;
+        uint256 advanced = f.advanced;
+        uint256 back = f.back;
+        uint256 position = f.position;
+        assembly {
+            tstore(slot, key)
+            tstore(add(slot, 1), drew)
+            tstore(add(slot, 2), renewed)
+            tstore(add(slot, 3), face)
+            tstore(add(slot, 4), advanced)
+            tstore(add(slot, 5), back)
+            tstore(add(slot, 6), position)
+        }
+    }
+
+    function _closedThisTx(uint256 loanId) private returns (LT.Funded memory f) {
+        bytes32 slot = keccak256(abi.encode(CLOSED_SLOT, loanId));
+        bytes32 key;
+        uint256 drew;
+        uint256 renewed;
+        uint256 face;
+        uint256 advanced;
+        uint256 back;
+        uint256 position;
+        assembly {
+            key := tload(slot)
+            drew := tload(add(slot, 1))
+            renewed := tload(add(slot, 2))
+            face := tload(add(slot, 3))
+            advanced := tload(add(slot, 4))
+            back := tload(add(slot, 5))
+            position := tload(add(slot, 6))
+            tstore(slot, 0)
+        }
+        f = LT.Funded({
+            key: key, drew: drew, renewed: renewed, face: face, advanced: advanced, back: back, position: position
+        });
     }
 
     /// @dev A write: by delegatecall from a vault, asked by its Diamond.

@@ -6,22 +6,30 @@ import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.so
 import {VaultCodeSet} from "../src/vault/VaultCodeSet.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 
-/// @dev A code set naming the real ledger and commitments code, and no
-///      outside-calls code.
-contract CodeSetMissingOutsideCalls {
+/// @dev A code set naming the real ledger code, and no commitments code.
+contract CodeSetMissingCommitments {
     address public immutable LEDGER;
-    address public immutable COMMITMENTS;
-    address public constant OUTSIDE_CALLS = address(0);
+    address public constant COMMITMENTS = address(0);
 
     constructor(VaultCodeSet real) {
         LEDGER = real.LEDGER();
+    }
+}
+
+/// @dev A code set naming the real commitments code, and no ledger code.
+contract CodeSetMissingLedger {
+    address public constant LEDGER = address(0);
+    address public immutable COMMITMENTS;
+
+    constructor(VaultCodeSet real) {
         COMMITMENTS = real.COMMITMENTS();
     }
 }
 
 /// @title  VaultCodeSetTest
-/// @notice #3379 B3 part 2c-2 — the vault code takes its three code contracts
-///         from one code set, and refuses a set missing any of them.
+/// @notice #3379 B3 part 2c-2 — the vault code takes its two large code
+///         contracts from one code set, refuses a set missing either, and
+///         creates its outside-calls code itself.
 contract VaultCodeSetTest is Test {
     address internal constant POSITION_NFT = address(0xBEEF);
 
@@ -35,20 +43,26 @@ contract VaultCodeSetTest is Test {
         }
     }
 
-    function test_codeSetWithoutOutsideCalls_refused() public {
+    function test_codeSetMissingEither_refused() public {
         VaultCodeSet real = VaultCodeSet(LibTestVaultEndpoints.codeSet());
-        address incomplete = address(new CodeSetMissingOutsideCalls(real));
-        vm.expectRevert(
-            abi.encodeWithSelector(VaipakamVaultImplementation.VaultCodeSetIncomplete.selector, incomplete)
-        );
-        _create(incomplete);
+        address[2] memory incomplete =
+            [address(new CodeSetMissingCommitments(real)), address(new CodeSetMissingLedger(real))];
+        for (uint256 i; i < 2; ++i) {
+            vm.expectRevert(
+                abi.encodeWithSelector(VaipakamVaultImplementation.VaultCodeSetIncomplete.selector, incomplete[i])
+            );
+            _create(incomplete[i]);
+        }
     }
 
     function test_fullCodeSet_namesEachCodeContract() public {
         VaultCodeSet set = VaultCodeSet(LibTestVaultEndpoints.codeSet());
         VaipakamVaultImplementation impl = VaipakamVaultImplementation(payable(_create(address(set))));
         assertTrue(address(impl) != address(0), "a full code set deploys");
-        assertEq(impl.OUTSIDE_CALLS(), set.OUTSIDE_CALLS(), "outside calls from the code set");
+        assertEq(
+            impl.OUTSIDE_CALLS(), vm.computeCreateAddress(address(impl), 1), "outside calls created by the vault code"
+        );
+        assertGt(impl.OUTSIDE_CALLS().code.length, 0);
         assertEq(impl.LEDGER(), set.LEDGER(), "ledger from the code set");
         assertEq(impl.COMMITMENTS(), set.COMMITMENTS(), "commitments from the code set");
     }

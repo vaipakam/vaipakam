@@ -12,5 +12,5 @@ The test scenarios now sign the same commitments through one shared harness step
 
 Advances #3379. Lands with the contract change in the same wave branch.
 
-> Caveat: the vault records the renewal terms but does not yet enforce them; keeper renewals stay platform-written until the next step of #3379. The relend choice on an Auto-lend slot is separate from the renewal limit, so once the vault enforces the limit, a limit of 0 stops renewals even with relend on.
+> The vault applies the renewal limit to keeper renewals (the next step of #3379, in the same wave). The relend choice on an Auto-lend slot is separate from that limit: a limit of 0 stops renewals even with relend on.
 > Caveat: these steps use the signature route only; the one-signature Permit2 route that offer posting has is not wired for them yet.

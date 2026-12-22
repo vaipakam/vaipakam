@@ -905,24 +905,41 @@ library LibEncumbrance {
     ///         balance; nothing else writes it. The caller MUST already
     ///         hold `amount` free in `owner`'s vault, and then reconciles the
     ///         ledger (`MarketLedgerFacet.syncBalance`).
-    ///         `renewal` = a keeper's roll or recommit of a repaid loan's
-    ///         proceeds, which still widens the vault row here (#3379 B3 part
-    ///         2c-3b binds it to the row's own record of what its loans
-    ///         returned and the renewal terms its owner signed). Otherwise the
-    ///         owner's own `LendingBalance` commitment already widened the row
-    ///         in the vault, in the same call (2c-3a).
-    function lienLendingBalance(address owner, address lendingAsset, uint256 amount, bool renewal) internal {
-        if (amount == 0) return;
+    ///         `renewLoan` non-zero = a roll or recommit of what that loan
+    ///         returned: the vault widens the row itself, only as a renewal of
+    ///         a loan the row funded and within the renewal terms its owner
+    ///         signed (`VaultLedger.lienRenew`); `closes` = the loan's last
+    ///         return. Zero = the owner's own `LendingBalance` commitment,
+    ///         which already widened the row in the vault in the same call.
+    ///         Returns what the balance grew by: `amount`, or on a renewal
+    ///         only its principal where the owner's terms do not renew
+    ///         interest (the interest then stays free in the vault).
+    function lienLendingBalance(
+        address owner,
+        address lendingAsset,
+        uint256 amount,
+        uint256 renewLoan,
+        bool closes
+    ) internal returns (uint256) {
+        if (amount == 0) return 0;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (renewLoan != 0) {
+            // The vault counts as returned principal only what it recorded as
+            // arrived while the loan was open, and on the last return the
+            // principal the final repayment paid: a roll runs only on a loan
+            // repaid in full, whose record keeps that figure. What it set
+            // aside is what the balance grows by.
+            amount = LibVaultLedger.lienRenew(
+                owner, lendingAsset, renewLoan, amount, closes ? s.loans[renewLoan].principal : 0, closes
+            );
+        }
         uint256 before = s.lendingBalance[owner][lendingAsset];
         s.lendingBalance[owner][lendingAsset] = before + amount;
         // #4163 — the balance's waiting-since time moves with the arrival.
         LibLendingBalance.noteArrival(owner, lendingAsset, before, amount);
         s.setAsideByAsset[lendingAsset] += amount;
-        if (renewal) {
-            _row(owner, LibVaultLienTypes.LENDING_MANDATE, uint256(uint160(lendingAsset)), lendingAsset, 0, amount, true);
-        }
         LibLendingBalance.syncFeed(owner, lendingAsset);
+        return amount;
     }
 
     /// @notice Release `amount` of `owner`'s lending balance to free balance:

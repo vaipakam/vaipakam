@@ -300,6 +300,16 @@
             "name": "inKind",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "positionTokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "positionPrincipal",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       },
@@ -386,6 +396,16 @@
             "name": "inKind",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "positionTokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "positionPrincipal",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }

@@ -749,6 +749,10 @@
       "message": "Something went wrong inside the platform: a vault's balance record was asked to release more than it holds, so the step refused instead of guessing. Nothing was changed. Please report it with the transaction.",
       "internal": true
     },
+    "StandingWidenRefused": {
+      "actor": "user",
+      "message": "Your vault refused to set this returned money aside for Auto-lend again, because the terms you signed do not allow it. The reason code says why: no signed terms, past their end date, the vault is locked or was recovered or replaced since you signed, your signed limit would be passed, the money is only interest and your terms do not lend interest again, the money is not free, or your lending balance did not fund this loan. Nothing was changed, and the money stays yours."
+    },
     "OutflowExceedsFree": {
       "actor": "user",
       "message": "This asks for more than is free in your vault. Part of the balance is held for open loans, offers or queued payouts. Lower the amount to what is free and try again. Nothing was changed."
@@ -1938,7 +1942,7 @@
     "VaultCodeSetIncomplete": {
       "actor": "operator",
       "internal": true,
-      "message": "A deployment named a vault code set that does not hold all three of the vault's code contracts, so the vault code was not created. Deploy the code set from the same build and retry."
+      "message": "A deployment named a vault code set that does not hold both the vault's balance-record code and its commitments code, so the vault code was not created. Deploy the code set from the same build and retry."
     },
     "CommitmentHeldAlready": {
       "actor": "nobody",

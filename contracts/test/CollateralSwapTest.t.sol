@@ -23,6 +23,9 @@ import {LibIntentFill} from "../src/libraries/LibIntentFill.sol";
 import {LibTiming} from "../src/libraries/LibTiming.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {PartialFillSwapAdapter} from "./mocks/PartialFillSwapAdapter.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
@@ -34,6 +37,10 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
 import {LibAdvance} from "../src/libraries/LibAdvance.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 
 /// @dev Test-only writes for loan states no short flow reaches, cut into the
@@ -576,6 +583,64 @@ contract CollateralSwapTest is InstantMarketBase {
         assertEq(fromSlots, newLive, "Lent from slots on the pair matches the slot figure");
         assertFalse(h.pairListHas(mockERC20, mockCollateralERC20, loanId), "off the old pair list");
         assertTrue(h.pairListHas(mockERC20, newColl, loanId), "on the new pair list");
+    }
+
+    /// @dev #3379 B3 2c-3b — the move between slots keeps the vault's
+    ///      record of what the loan drew from the lending balance, so its
+    ///      returns can still renew within the owner's terms.
+    function test_slotMoveKeepsTheVaultFundingRecord() public {
+        _slotMoveKeepsTheRecord(0);
+    }
+
+    /// @dev Codex #4900: the same after an unrelated draw on the lending
+    ///      balance in the same transaction (the owner withdraws, then
+    ///      swaps). That draw funded nothing, so it never becomes the record.
+    function test_slotMoveKeepsTheRecordAfterAnUnrelatedWithdrawal() public {
+        _slotMoveKeepsTheRecord(1 ether);
+    }
+
+    /// @dev One transaction: the lender takes `amount` of their lending
+    ///      balance out, then the borrower's collateral is swapped.
+    function withdrawThenSwap(uint256 loanId, uint256 amount) external {
+        if (amount != 0) {
+            vm.prank(lender);
+            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, amount);
+        }
+        _swap(taker, loanId);
+    }
+
+    function _slotMoveKeepsTheRecord(uint256 withdrawn) private {
+        uint256 loanId = _open(true);
+        if (withdrawn != 0) {
+            ERC20Mock(mockERC20).mint(lender, withdrawn);
+            vm.prank(lender);
+            ERC20(mockERC20).approve(address(diamond), withdrawn);
+            vm.prank(lender);
+            LibTestOfferPost.addLendingBalance(
+                address(diamond), mockERC20, withdrawn, type(uint256).max, false, type(uint64).max
+            );
+        }
+        VaipakamVaultImplementation v =
+            VaipakamVaultImplementation(OfferCreateFacet(address(diamond)).getUserVault(lender));
+        uint256 position = _loan(loanId).lenderTokenId;
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, loanId, position, 7 ether)));
+        LT.Funded memory before = abi.decode(v.ledger(abi.encodeCall(VaultLedger.fundedOf, (loanId))), (LT.Funded));
+        uint256 owedBefore = abi.decode(v.ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256));
+        assertEq(before.drew, PRINCIPAL, "the fill recorded its draw");
+
+        this.withdrawThenSwap(loanId, withdrawn);
+
+        LT.Funded memory afterMove = abi.decode(v.ledger(abi.encodeCall(VaultLedger.fundedOf, (loanId))), (LT.Funded));
+        assertEq(afterMove.key, before.key, "record kept");
+        assertEq(afterMove.drew, before.drew, "what it drew unchanged");
+        assertEq(afterMove.renewed, before.renewed);
+        assertEq(afterMove.back, 7 ether, "and what arrived back");
+        assertEq(
+            abi.decode(v.ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256)),
+            owedBefore,
+            "what the row's loans owe it unchanged"
+        );
     }
 
     /// @dev The consenting slot's exposure limit counts the loan it takes.

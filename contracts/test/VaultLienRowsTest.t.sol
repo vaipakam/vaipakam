@@ -307,6 +307,7 @@ contract VaultLienRowsTest is RepayFacetTest {
         v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (99, _statedLoan())));
         vm.stopPrank();
         assertEq(VaultLedger(v.LEDGER()).COLLATERAL_TERMS_RULE(), 1);
+        assertEq(VaultLedger(v.LEDGER()).RENEWAL_TERMS_RULE(), 1);
     }
 
     /// @notice A statement that is not the loan the owner signed is refused,

@@ -2345,7 +2345,7 @@ export const copy = {
   heldRecommit: {
     sectionTitle: B('Lend this again'),
     open: A(
-      '{{amount}} this loan already paid you is held for your claim. This loan came from your Auto-lend slot, so you can move that amount into your lending balance in this token now, where your Auto-lend slots can lend it again while this loan runs.',
+      '{{amount}} this loan already paid you is held for your claim. This loan came from your Auto-lend slot, so you can lend it again while this loan runs. The amount lent in it moves into your lending balance in this token. Any interest in it moves too only if the terms you signed for that balance put interest back; otherwise the interest stays free in your vault, ready to withdraw.',
     ),
     refused: A('{{amount}} this loan already paid you is held for your claim. The protocol will not move it into your lending balance now: {{reason}}'),
     unread: A('Whether this held amount can move into your lending balance could not be checked, so the step is not offered yet. Try again in a moment.'),
@@ -2360,24 +2360,30 @@ export const copy = {
     rowAmount: B('Held now'),
     rowWhere: B('Goes to'),
     whereValue: B('Your lending balance in this token'),
+    rowInterest: B('Interest in it'),
+    interestValue: B('Goes there only if your signed terms put interest back; otherwise free in your vault'),
     amountAtRun: A(
-      'The figure is what is held now. The step moves everything held for this loan when it runs, so a payment that arrives before then moves too.',
+      'The figure is what is held now. The step takes everything held for this loan when it runs, so a payment that arrives before then is included.',
     ),
-    staysInVault: A('Nothing leaves your vault. The amount stops waiting for your claim and is set aside in your lending balance instead.'),
+    staysInVault: A(
+      'Nothing leaves your vault, and the whole amount stops waiting for your claim. The amount lent in it is set aside in your lending balance. If your signed terms do not put interest back, the interest in it is not set aside: it stays free in your vault. How the held amount divides is not known here before the step runs; the finish card shows both amounts.',
+    ),
     slotTerms: A(
       'Your lending balance in this token is shared by all your Auto-lend slots that lend it, so any of them can lend this amount on its own terms, not only the slot this loan came from.',
     ),
-    noClaim: A('Once this is done, you no longer collect this amount through the loan’s claim. You can take it back out of your lending balance.'),
+    noClaim: A('Once this is done, you no longer collect this amount through the loan’s claim. You can take what was set aside back out of your lending balance, and what stayed free is yours to withdraw from your vault.'),
     loanUnchanged: A('This loan is not changed: its terms, its borrower and what it still owes stay the same.'),
     changedAmount: B('The amount held for you'),
     changedAllowed: B('Whether the protocol allows this step'),
     stepSend: B('send the step.'),
     notDone: A('The transaction records no amount moved into your lending balance.'),
-    legDone: B('Moved into your lending balance (slot {{slot}}): {{amount}}'),
+    legDone: B('Set aside in your lending balance (slot {{slot}}): {{amount}}'),
+    legFree: B('Interest left free in your vault, ready to withdraw: {{amount}}'),
+    legFreeNone: B('Left free in your vault: {{amount}}. All of it was set aside.'),
     legBalance: B('Your lending balance in this token now: {{amount}}'),
     whySummary: B('What lending again does'),
     why: C(
-      'While a loan from your Auto-lend slot runs, some payments arrive before its end: a part repayment, a rental day, or a sale made for a missed interest period. The protocol holds them in your vault for the loan’s claim. Lending them again moves everything held for the loan at that moment into your lending balance in that token. That balance is shared by all your Auto-lend slots that lend the token, so any of them can lend it on its own terms before this loan ends, and you can take it back out. The protocol allows it only while you still hold the lender position, the slot the loan came from is on and its window is open, no earlier holder is still owed interest on the loan, no advance is open on it, and neither token is paused. A keeper you let roll your loans can take this step only where its operator has turned it on.',
+      'While a loan from your Auto-lend slot runs, some payments arrive before its end: a part repayment, a rental day, or a sale made for a missed interest period. The protocol holds them in your vault for the loan’s claim. Lending them again takes everything held for the loan at that moment. The amount lent in it goes into your lending balance in that token. Interest in it goes there too only if the terms you signed when you set the money aside put interest back; otherwise it stays free in your vault, ready to withdraw. A payment that is only interest is then not taken and stays held for your claim. The balance is shared by all your Auto-lend slots that lend the token, so any of them can lend it on its own terms before this loan ends, and you can take it back out. The protocol allows it only while you still hold the lender position, the slot the loan came from is on and its window is open, no earlier holder is still owed interest on the loan, no advance is open on it, and neither token is paused. A keeper you let roll your loans can take this step only where its operator has turned it on.',
     ),
   },
   claimRun: {
@@ -7772,19 +7778,19 @@ export const copy = {
     renewTitle: B('Lending repaid money again'),
     renewCeilingLabel: B('Most kept lending by putting repaid money back, in {{symbol}}'),
     renewCeilingHint: A(
-      'You sign this limit with the money you add, and your vault records it. It is meant to cap the money set aside in this asset plus what its loans still owe, when repaid money is put back to lend again; 0 signs no limit for that. Your vault does not apply it yet: for now the re-lend setting alone decides whether repaid money is lent again. It replaces the limit you signed before, and it is never filled in for you.',
+      'You sign this limit with the money you add, and your vault applies it. Repaid money is lent again only while the money set aside in this asset, plus what its loans and advances still owe, stays within it. The re-lend setting must also be on, unless you put the money back yourself. With 0, repaid money is not lent again, even with re-lending on; it stays yours to claim. This limit replaces the limit you signed before, and it is never filled in for you.',
     ),
     renewInterestLabel: B('Put repaid interest back too, not only the amount lent'),
     renewUntilLabel: B('Put repaid money back until'),
     renewUntilHint: B('The last day this limit allows repaid money to be put back.'),
     rowRenewCeiling: B('Most kept lending by putting money back'),
-    renewNone: B('None signed (0)'),
+    renewNone: B('None signed (0): repaid money is not lent again'),
     rowRenewInterest: B('Repaid interest put back'),
     renewInterestYes: B('Yes, with the amount lent'),
     renewInterestNo: B('No, only the amount lent'),
     rowRenewUntil: B('Money put back until'),
     loseRenewalTerms: A(
-      'You sign these limits for putting repaid money back with the money added. They replace the ones your lending balance in {{asset}} stood under, for every Auto-lend on it. Your vault records them but does not apply them yet: until it does, the re-lend setting alone decides whether repaid money is lent again.',
+      'You sign these limits for putting repaid money back with the money added. They replace the ones your lending balance in {{asset}} stood under, for every Auto-lend on it. Your vault applies them each time repaid money is lent again: the limit, your interest choice and the end date. The re-lend setting must also be on, unless you put the money back yourself. Repaid money outside them, including interest you leave out, is not lent again and stays yours. Locking or recovering your vault ends them.',
     ),
     // #3763 — open-ended unless the lender states a period (DefaultPathsDesign.md §3.6).
     setPeriodLabel: B('Lend for a set period'),

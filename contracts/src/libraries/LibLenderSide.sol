@@ -8,6 +8,7 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {LibSanctionedLock} from "./LibSanctionedLock.sol";
 import {LibFacet} from "./LibFacet.sol";
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibAdvance} from "./LibAdvance.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ILenderSideHost} from "../interfaces/ILenderSideHost.sol";
@@ -69,6 +70,32 @@ library LibLenderSide {
             kept = amount - _call(abi.encodeCall(ILenderSideHost.bookArrival, (loanId, asset, amount)));
         }
         if (kept != 0) s.heldForLender[loanId] += kept;
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — `principal` of `loan`'s principal arrived
+     *         for its lender side in this step. Every step that books an
+     *         arrival carrying principal while the loan is open states it here,
+     *         beside {addHeld}, at the moment it arrived: a payment parked
+     *         with its payer states it on release, not when the debt fell. The
+     *         vault whose lending balance funded the loan reads its principal
+     *         back from this and never from the debt, so a step that did not
+     *         state it leaves that money counted as interest, which only the
+     *         owner's own consent renews. An open advance's part is included:
+     *         the vault nets the advance itself (`VaultLedger.lienAdvance`).
+     *         `positionTokenId` is the lender position the payment was made
+     *         to: the loan's current one, or for a parked payment the one it
+     *         was parked under. The vault counts it only for the position it
+     *         funded. No-op for a loan no slot funded.
+     */
+    function notePrincipalArrived(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Loan storage loan,
+        uint256 positionTokenId,
+        uint256 principal
+    ) internal {
+        if (principal == 0 || s.intentOrigin[loan.id].owner == address(0)) return;
+        LibVaultLedger.lienPrincipalBack(loan.lender, loan.principalAsset, loan.id, positionTokenId, principal);
     }
 
     /**

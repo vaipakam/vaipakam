@@ -9729,7 +9729,8 @@ library LibVaipakam {
         ///      lender share), left in the payer's own vault under a lien for
         ///      the lender side and released into the held store by its own
         ///      call. A later payment by the same payer in the same asset adds
-        ///      to the record. Written only by `SettlementLegFacet`. Appended
+        ///      to the record. Written only by `SettlementLegFacet`, and ended
+        ///      by `LenderSideFacet.bookHeldRelease` as it books it. Appended
         ///      — append-only.
         mapping(uint256 => mapping(address => ParkedLeg)) parkedHeldLeg;
         /// @dev #3396 — per loan, how many {parkedHeldLeg} records are open.
@@ -10117,6 +10118,17 @@ library LibVaipakam {
         ///      held payment, and it repays no principal (`purpose` None,
         ///      `principalPart` zero).
         bool inKind;
+        /// @dev #3379 B3 part 2c-3b — for an open-loan record, the lender
+        ///      position token its latest payment was made to (zero for a
+        ///      terminal one). Every sale and takeover mints a new token, so
+        ///      this tells one purchase of the loan from the next, also by
+        ///      the same lender, where a wallet address cannot.
+        uint256 positionTokenId;
+        /// @dev #3379 B3 part 2c-3b — the part of `principalPart` parked
+        ///      under `positionTokenId`: what a release states back to the
+        ///      vault that funded that position. What an earlier position
+        ///      was owed is not in it.
+        uint256 positionPrincipal;
     }
 
     /// @notice #3268 — what a lender leg pays for. Part 3 of the vault work

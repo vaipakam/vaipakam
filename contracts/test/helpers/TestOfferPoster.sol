@@ -220,6 +220,14 @@ library LibTestOfferPost {
         addLendingBalance(diamond, asset, amount, 0, false, 0);
     }
 
+    /// @notice #3379 B3 part 2c-3b — as {addLendingBalance}, with the owner
+    ///         signing renewals of what its loans return (principal and
+    ///         interest) without a bound or an end date: for a test that rolls
+    ///         or re-commits a slot loan's returns.
+    function addLendingBalanceRenewing(address diamond, address asset, uint256 amount) internal {
+        addLendingBalance(diamond, asset, amount, type(uint256).max, true, type(uint64).max);
+    }
+
     function addLendingBalance(
         address diamond,
         address asset,

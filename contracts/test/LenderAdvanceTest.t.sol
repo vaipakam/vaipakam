@@ -55,6 +55,10 @@ import {LibAdvancePayAuth} from "../src/libraries/LibAdvancePayAuth.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 
 /// @dev Test-only: drives the fallback's two final-claim steps through the one
 ///      writer library, as ClaimFacet does before and after the one retry.
@@ -361,6 +365,76 @@ contract LenderAdvanceTest is InstantMarketBase {
         LenderCashOutFacet.CashOptions memory o =
             LenderCashOutFacet(address(diamond)).cashOptions(tokenId, lender, 0);
         assertEq(uint8(o.openRoute), uint8(LenderCashOutFacet.OpenRoute.None), "the lock lifted");
+    }
+
+    /// @dev #3379 B3 part 2c-3b — the holder's vault, whose lending balance
+    ///      funded the loan, counts the advance as principal back, and the
+    ///      part the holder repays from their own money as owed again.
+    function test_advance_isBookedInTheFundingVault() public {
+        _open();
+        LT.Funded memory f = _funded();
+        assertEq(f.drew, PRINCIPAL, "the holder's slot funded the loan");
+        assertEq(f.advanced, 0);
+        _take(300 ether);
+        assertEq(_funded().advanced, 300 ether, "the advance is principal back");
+
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        (, uint256 interest) = _advance();
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, interest + 100 ether);
+        assertEq(_funded().advanced, 200 ether, "interest changes nothing; principal repaid is owed again");
+        assertEq(_funded().renewed, 0);
+    }
+
+    /// @dev #3379 B3 part 2c-3b — the advance is owed to the slot owner's
+    ///      lending balance until it is paid, by the holder or by the loan.
+    function test_advance_isOwedToTheSlotOwnersBalance() public {
+        _open();
+        assertEq(_owedOut(lender2), 0);
+        _take(300 ether);
+        assertEq(_owedOut(lender2), 300 ether, "out with the holder");
+
+        (, uint256 interest) = _advance();
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, interest + 100 ether);
+        assertEq(_owedOut(lender2), 200 ether, "the holder paid part");
+
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(_owedOut(lender2), 0, "the loan paid the rest");
+    }
+
+    /// @dev #3379 B3 part 2c-3b — a part repayment that pays the advance
+    ///      first is still the loan's principal arriving for the lender side:
+    ///      the funding vault counts all of it as back, and nets the advance,
+    ///      so none of it can be renewed as the holder's principal.
+    function test_advance_partRepaymentArrivesWhole() public {
+        _open();
+        _take(300 ether);
+        _harness();
+        LenderSideHarnessFacet(address(diamond)).harnessAllowPartial(loanId);
+        _fundTaker(2000 ether);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayPartial(loanId, 200 ether);
+        LT.Funded memory f = _funded();
+        assertEq(f.back, 200 ether, "all of it arrived");
+        assertEq(f.advanced, 300 ether, "the advance is already principal back");
+        assertEq(f.renewed, 0);
+    }
+
+    function _owedOut(address who) internal returns (uint256) {
+        address v = OfferCreateFacet(address(diamond)).getUserVault(who);
+        return abi.decode(
+            VaipakamVaultImplementation(v).ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256)
+        );
+    }
+
+    function _funded() internal returns (LT.Funded memory) {
+        address v = OfferCreateFacet(address(diamond)).getUserVault(lender);
+        return abi.decode(
+            VaipakamVaultImplementation(v).ledger(abi.encodeCall(VaultLedger.fundedOf, (loanId))), (LT.Funded)
+        );
     }
 
     /// @dev A second advance on the same loan starts a fresh record; the

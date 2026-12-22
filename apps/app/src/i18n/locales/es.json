@@ -5835,6 +5835,7 @@
     "LendingBalanceInvalidAmount": "Indica un activo y un importe mayor que cero. No se cambió nada.",
     "BorrowingOrLoanRequired": "Indica un grupo de préstamos o un préstamo, no ambos ni ninguno. No se cambió nada.",
     "DelayBelowRequired": "Este cambio de gobernanza se programó con una espera más corta de la que necesita. Prográmalo de nuevo con al menos la espera requerida. No se programó nada.",
+    "StandingWidenRefused": "Su bóveda no ha vuelto a apartar este dinero devuelto para Auto-lend, porque las condiciones que firmó no lo permiten. El código de motivo indica la causa: no hay condiciones firmadas, su fecha de fin ya pasó, la bóveda está bloqueada o se recuperó o sustituyó después de su firma, se superaría el límite que firmó, el dinero es solo interés y sus condiciones no vuelven a prestar el interés, el dinero no está libre, o su saldo para prestar no financió este préstamo. No se ha cambiado nada y el dinero sigue siendo suyo.",
     "LendingClosingDayLimitReached": "Tus espacios de Auto-lend en este activo cerrarían en más días distintos de los permitidos. Haz coincidir el día de cierre de este espacio con uno que ya uses, o termina antes un espacio. No se cambió nada.",
     "BorrowingUnknown": "No existe ningún grupo de préstamos con este número. Revisa el grupo de préstamos indicado. No se cambió nada.",
     "LendingBalanceInsufficient": "Esto pide más de lo que contiene el saldo de préstamo apartado para este activo. No se envió nada.",

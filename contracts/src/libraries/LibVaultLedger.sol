@@ -25,6 +25,15 @@ interface IVaultLedgerCode {
     function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external;
     function lienOpenBasket(uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] calldata legs) external;
     function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
+    function lienFunded(address asset, uint256 loanId, uint256 positionTokenId, uint256 amount, uint256 face) external;
+    function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
+        external
+        returns (uint256 setAside);
+    function lienFundingClosed(uint256 loanId) external;
+    function lienReturnPaid(address asset, uint256 loanId, uint256 amount) external;
+    function lienPrincipalBack(address asset, uint256 loanId, uint256 positionTokenId, uint256 amount) external;
+    function lienAdvance(address asset, uint256 loanId, uint256 principal, bool taken) external;
+    function lienAdvanceOwed(address asset, uint256 loanId, uint256 from, uint256 to) external;
 }
 
 /**
@@ -91,6 +100,105 @@ library LibVaultLedger {
     ///         the owner signed (`VaultLedger.setCollateralTerms`).
     function setCollateralTerms(address user, uint256 loanId, LibVaultLienTypes.Lien memory terms) internal {
         IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.setCollateralTerms, (loanId, terms)));
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `user`'s lending balance in `asset`
+    ///         funded the loan `loanId`: the vault records what the row gave
+    ///         up for it in this transaction, at most `amount`, against the
+    ///         loan's outstanding principal `face`, for the lender position
+    ///         `positionTokenId` it bought.
+    function lienFunded(
+        address user,
+        address asset,
+        uint256 loanId,
+        uint256 positionTokenId,
+        uint256 amount,
+        uint256 face
+    ) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienFunded, (asset, loanId, positionTokenId, amount, face))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — renew `amount` the loan `loanId`
+    ///         returned into `user`'s lending balance in `asset`, within the
+    ///         standing terms its owner signed. The vault counts as principal
+    ///         only what it recorded as arrived ({lienPrincipalBack}); the
+    ///         rest is interest. `closes` ends the loan's record, with
+    ///         `finalPrincipal` the principal its final repayment paid.
+    ///         `setAside` is what the vault set aside: the whole amount, or
+    ///         only its principal where the owner's terms do not renew
+    ///         interest (the interest then stays free in the vault).
+    function lienRenew(address user, address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
+        internal
+        returns (uint256 setAside)
+    {
+        return abi.decode(
+            IVaultLedgerEntry(vaultOf(user)).ledger(
+                abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, finalPrincipal, closes))
+            ),
+            (uint256)
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `amount` the loan `loanId` returned
+    ///         into `user`'s vault was paid out to its holder, not renewed.
+    ///         The vault counts its principal, as {lienRenew} reads it, as
+    ///         accounted for. A loan the vault holds no record of, or a
+    ///         user with no vault, is left as it is.
+    function lienReturnPaid(address user, address asset, uint256 loanId, uint256 amount) internal {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return;
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienReturnPaid, (asset, loanId, amount))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `amount` of the principal of the loan
+    ///         `loanId` arrived for the lender side, into `user`'s vault, for
+    ///         the lender position `positionTokenId`. A position the vault
+    ///         holds no record of funding, or a user with no vault, is left
+    ///         as it is. Reached only through
+    ///         `LibLenderSide.notePrincipalArrived`.
+    function lienPrincipalBack(address user, address asset, uint256 loanId, uint256 positionTokenId, uint256 amount)
+        internal
+    {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return;
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienPrincipalBack, (asset, loanId, positionTokenId, amount))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `user`, the holder of the loan
+    ///         `loanId`, took an advance of `principal` of its principal
+    ///         (`taken`) or repaid that much of it from their own money. The
+    ///         funding vault counts an advance as principal back outside a
+    ///         renewal. A user with no vault, or a loan its vault keeps no
+    ///         record of, is left as it is.
+    function lienAdvance(address user, address asset, uint256 loanId, uint256 principal, bool taken) internal {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return;
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienAdvance, (asset, loanId, principal, taken))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — the principal of an advance `user`'s
+    ///         lending balance funded against `loanId` moved from `from` to
+    ///         `to`: the vault counts what is out in that balance's exposure.
+    function lienAdvanceOwed(address user, address asset, uint256 loanId, uint256 from, uint256 to) internal {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return;
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienAdvanceOwed, (asset, loanId, from, to))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — the loan `loanId` left its slot: end
+    ///         `user`'s vault's record of funding it (only ever shrinks).
+    function lienFundingClosed(address user, uint256 loanId) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienFundingClosed, (loanId)));
     }
 
     /// @notice `user`'s vault; refuses an account that has none.
