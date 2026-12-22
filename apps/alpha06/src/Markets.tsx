@@ -232,7 +232,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <p className="empty">
             {tab === 'Watchlist' && !stars.length
               ? 'Use the star beside a market to save it here.'
-              : !books.length ? 'Waiting for market data. Check network availability.' : t('No matching markets.')}
+              : !books.length ? 'Waiting for market data. Check network availability.' : 'No matching markets.'}
             {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>Include empty pairs</button>}
           </p>
         )}
