@@ -157,21 +157,21 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
         </div>
       </div>
       <details className="panel pad marketFilters">
-        <summary>Filters and recent markets{loan || pledge ? ' · ' + (loan || 'Any') + ' / ' + (pledge || 'Any') : ''}</summary>
+        <summary>{t('Filters and recent markets')}{loan || pledge ? <bdi dir="ltr"> · {loan || t('All')} / {pledge || t('All')}</bdi> : null}</summary>
         <div className="privGrid">
-          <label>Loan asset<select aria-label="Loan asset" value={loan} onChange={e=>setLoan(e.target.value)}>
-            <option value="">All</option>{names.map(n=><option key={n}>{n}</option>)}
+          <label>{t('Loan asset')}<select aria-label={t('Loan asset')} value={loan} onChange={e=>setLoan(e.target.value)}>
+            <option value="">{t('All')}</option>{names.map(n=><option key={n}>{n}</option>)}
           </select></label>
-          <label>Collateral asset<select aria-label="Collateral asset" value={pledge} onChange={e=>setPledge(e.target.value)}>
-            <option value="">All</option>{names.map(n=><option key={n}>{n}</option>)}
+          <label>{t('Collateral asset')}<select aria-label={t('Collateral asset')} value={pledge} onChange={e=>setPledge(e.target.value)}>
+            <option value="">{t('All')}</option>{names.map(n=><option key={n}>{n}</option>)}
           </select></label>
         </div>
-        <button onClick={()=>{setLoan(''); setPledge(''); set('')}}>Clear asset filters and search</button>
-        <p>Recent markets · this tab and selected networks</p>
+        <button onClick={()=>{setLoan(''); setPledge(''); set('')}}>{t('Clear asset filters and search')}</button>
+        <p>{t('Recent markets · this tab and selected networks')}</p>
         {opened.map(k=>rows.find(r=>r.key===k)).filter(r=>r!==undefined).map(r=>
           <a className="between" key={r.key} href={marketLink(r.id, 'markets/'+r.pair.id + (side ? '/' + side : ''))}
-            onClick={()=>recordMarket(r.key)}>{r.pair.coin} / {r.pair.pledge} <Badge id={r.id}/></a>)}
-        {!opened.some(k=>rows.some(r=>r.key===k)) && <small>No recent markets here.</small>}
+            onClick={()=>recordMarket(r.key)}><bdi dir="ltr">{r.pair.coin} / {r.pair.pledge}</bdi> <Badge id={r.id}/></a>)}
+        {!opened.some(k=>rows.some(r=>r.key===k)) && <small>{t('No recent markets here.')}</small>}
       </details>
       {tab==='Watchlist' && <small>Watchlist · saved in this browser when storage is available.</small>}
       {temporary && <p role="status">Browser storage unavailable. Changes apply to this view only.</p>}
@@ -232,7 +232,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <p className="empty">
             {tab === 'Watchlist' && !stars.length
               ? 'Use the star beside a market to save it here.'
-              : !books.length ? 'Waiting for market data. Check network availability.' : 'No matching markets.'}
+              : !books.length ? 'Waiting for market data. Check network availability.' : t('No matching markets.')}
             {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>Include empty pairs</button>}
           </p>
         )}
