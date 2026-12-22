@@ -25,6 +25,13 @@ interface IVaultLedgerCode {
     function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external;
     function lienOpenBasket(uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] calldata legs) external;
     function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
+    function lienFunded(address asset, uint256 loanId, uint256 amount) external;
+    function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
+        external;
+    function lienFundingClosed(uint256 loanId) external;
+    function refillReserve(uint256 borrowingId, uint256 amount) external;
+    function endRefillRule(uint256 borrowingId) external;
+    function refillRoomOf(uint256 borrowingId) external view returns (LibVaultLienTypes.RefillRoom memory);
 }
 
 /**
@@ -91,6 +98,64 @@ library LibVaultLedger {
     ///         the owner signed (`VaultLedger.setCollateralTerms`).
     function setCollateralTerms(address user, uint256 loanId, LibVaultLienTypes.Lien memory terms) internal {
         IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.setCollateralTerms, (loanId, terms)));
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `user`'s lending balance in `asset`
+    ///         funded the loan `loanId`: the vault records what the row gave
+    ///         up for it in this transaction, at most `amount`.
+    function lienFunded(address user, address asset, uint256 loanId, uint256 amount) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienFunded, (asset, loanId, amount)));
+    }
+
+    /// @notice #3379 B3 part 2c-3b — renew `amount` the loan `loanId`
+    ///         returned into `user`'s lending balance in `asset`, within the
+    ///         standing terms its owner signed. `principalLeft` is what of
+    ///         the loan's principal is still out (the rest of a return beyond
+    ///         the principal it gave back is interest); `closes` ends the
+    ///         loan's record.
+    function lienRenew(address user, address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
+        internal
+    {
+        IVaultLedgerWrite(vaultOf(user)).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, principalLeft, closes))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — the loan `loanId` left its slot: end
+    ///         `user`'s vault's record of funding it (only ever shrinks).
+    function lienFundingClosed(address user, uint256 loanId) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienFundingClosed, (loanId)));
+    }
+
+    /// @notice #4534 — refill `user`'s collateral reserve of `borrowingId`
+    ///         by `amount` from their free balance, within their refill rule
+    ///         (the vault refuses anything past it). Moves no token.
+    function refillReserve(address user, uint256 borrowingId, uint256 amount) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.refillReserve, (borrowingId, amount)));
+    }
+
+    /// @notice #4534 — end `user`'s refill rule on `borrowingId` for a fact
+    ///         only the platform sees (a loan changing holder, the borrowing
+    ///         closing).
+    function endRefillRule(address user, uint256 borrowingId) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.endRefillRule, (borrowingId)));
+    }
+
+    /// @notice #4534 — `user`'s refill rule on `borrowingId` and what a refill
+    ///         may set aside now by their vault's own figures.
+    function refillRoomOf(address user, uint256 borrowingId)
+        internal
+        view
+        returns (LibVaultLienTypes.RefillRoom memory)
+    {
+        address vault = vaultOf(user);
+        (bool ok, bytes memory ret) = vault.staticcall(
+            abi.encodeCall(
+                IVaultLedgerEntry.ledger, (abi.encodeCall(IVaultLedgerCode.refillRoomOf, (borrowingId)))
+            )
+        );
+        if (!ok) revert LedgerReadFailed(user);
+        return abi.decode(abi.decode(ret, (bytes)), (LibVaultLienTypes.RefillRoom));
     }
 
     /// @notice `user`'s vault; refuses an account that has none.

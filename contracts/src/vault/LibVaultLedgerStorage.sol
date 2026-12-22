@@ -48,6 +48,26 @@ library LibVaultLedgerStorage {
         ///         names with their amounts and limits (`LibVaultLienTypes.Leg`);
         ///         empty for every other lien.
         mapping(bytes32 key => LibVaultLienTypes.Leg[]) legs;
+        /// @notice #3379 B3 part 2c-3b — per loan this vault's lending balance
+        ///         funded, the row and what it gave (`LibVaultLienTypes.Funded`).
+        mapping(uint256 loanId => LibVaultLienTypes.Funded) funded;
+        /// @notice #3379 B3 part 2c-3b — per lending balance row key, what the
+        ///         loans it funded still owe it: the sum of each open funding
+        ///         record's `drew - renewed`.
+        mapping(bytes32 key => uint256) owedOut;
+        /// @notice #4534 — per collateral reserve row key, the owner's refill
+        ///         rule (`LibVaultLienTypes.Refill`).
+        mapping(bytes32 key => LibVaultLienTypes.Refill) refill;
+        /// @notice #4534 — per reserve row key, when it was last refilled
+        ///         (kept by the row, not the rule: a new rule resets nothing).
+        mapping(bytes32 key => uint64) refilledAt;
+        /// @notice #4534 — per asset, the hourly slots of its refill window,
+        ///         counted across every row of this vault.
+        mapping(address asset => LibVaultLienTypes.RefillHour[25]) refillHours;
+        /// @notice #4534 — how many payments this vault has made to its
+        ///         recovery address (an escape or a clawback). Each ends every
+        ///         refill rule signed before it.
+        uint64 recoveryOuts;
     }
 
     function layout() internal pure returns (Layout storage l) {

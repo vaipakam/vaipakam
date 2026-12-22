@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {RateLinkFacet} from "./RateLinkFacet.sol";
+import {LendingBalanceFacet} from "./LendingBalanceFacet.sol";
 import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
@@ -805,7 +806,7 @@ contract LenderIntentFacet is
         // unencumbered), so the lien just encumbers them and grows the balance
         // every slot of the owner on the asset lends from, with no wallet
         // round-trip.
-        LibEncumbrance.lienLendingBalance(io.owner, io.lendingAsset, rolledAmount, true);
+        _renew(io.owner, io.lendingAsset, loanId, rolledAmount, true);
 
         // The loan leaves its slot (the same release `releaseIntentExposure`
         // performs; a repaid loan has no outstanding principal left) and the
@@ -912,7 +913,7 @@ contract LenderIntentFacet is
                 io.owner, asset, 0, LibVaipakam.trackedHolding(io.owner, asset, 0)
             ) < amount
         ) revert LenderIntentLoanNotRollable();
-        LibEncumbrance.lienLendingBalance(io.owner, asset, amount, true); // #3811
+        _renew(io.owner, asset, loanId, amount, false); // #3811
         _syncSlot(io.owner, asset, io.collateralAsset, io.slot); // the ledger
         emit HeldRecommittedToIntent(
             io.owner,
@@ -938,6 +939,16 @@ contract LenderIntentFacet is
             abi.encodeWithSelector(
                 MarketLedgerFacet.syncSlot.selector, owner, lendingAsset, collateralAsset, slot
             ),
+            IVaipakamErrors.CrossFacetCallFailed.selector
+        );
+    }
+
+    /// @dev #3379 B3 part 2c-3b — renew what `loanId` returned into the
+    ///      owner's lending balance, on its one host
+    ///      (`LendingBalanceFacet.renewFromLoan`): the owner's vault decides it.
+    function _renew(address owner, address asset, uint256 loanId, uint256 amount, bool closes) private {
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(LendingBalanceFacet.renewFromLoan.selector, owner, asset, loanId, amount, closes),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );
     }

@@ -225,7 +225,7 @@ contract LenderIntentMatchTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, amount);
     }
 
     function _intentCapital() internal view returns (uint256) {

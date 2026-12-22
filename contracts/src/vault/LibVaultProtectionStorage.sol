@@ -172,6 +172,10 @@ library LibVaultProtectionStorage {
         uint32 pendingReplaceDelay;
         uint64 pendingReplaceDelayAt;
         uint64 pendingReplaceDelayEpoch;
+        /// @dev #4534 — when the account was last unlocked by its owner's
+        ///      unlock (0 = never). A refill waits an hour after it.
+        ///      Appended.
+        uint64 unlockedAt;
     }
 
     /// @notice #3350 — THE rule for the replacement delay in force: a pending

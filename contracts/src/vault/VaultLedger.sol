@@ -9,6 +9,7 @@ import {LibVaultLienRows as R} from "./LibVaultLienRows.sol";
 /// @dev The vault reads it runs on itself, through its own entries.
 interface ILedgerVaultSelf {
     function vaultDiamond() external view returns (address);
+    function vaultOwner() external view returns (address);
 }
 
 /**
@@ -252,6 +253,114 @@ contract VaultLedger {
         emit LienPrincipalOwed(k, principalOwed, m.interestBound);
     }
 
+    /// @notice #3379 B3 part 2c-3b — the lending balance row for `asset`
+    ///         funded the loan `loanId` with `drew` (what the row gave up for
+    ///         it in this transaction).
+    event LienFunded(bytes32 indexed key, uint256 indexed loanId, uint256 drew);
+    /// @notice The funding record of `loanId` ended with `owedLeft` of what
+    ///         it drew not renewed: no longer owed to the row.
+    event LienFundingClosed(bytes32 indexed key, uint256 indexed loanId, uint256 owedLeft);
+
+    /**
+     * @notice #3379 B3 part 2c-3b — record that this vault's lending balance
+     *         in `asset` funded the loan `loanId`: what the row gave up for
+     *         it in THIS transaction, at most `amount`. The vault takes the
+     *         figure from its own note of the row's draws, so a record never
+     *         claims more than left the row, and each draw backs one record.
+     *         A loan already recorded, or no draw, records nothing more. Only
+     *         the vault's Diamond, at the step that puts a loan in a slot.
+     *
+     *         A loan whose record ended earlier in THIS transaction and is
+     *         put back in a slot with no new draw (the same lender's loan
+     *         moved between slots, as a collateral swap does) gets that
+     *         record back exactly as it was: a move between slots neither
+     *         ends nor changes what the loan drew.
+     */
+    function lienFunded(address asset, uint256 loanId, uint256 amount) external {
+        _write();
+        L.Layout storage l = L.layout();
+        if (l.funded[loanId].key != bytes32(0)) return;
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        uint256 drew = R.takeDrawn(k, amount);
+        if (drew == 0) {
+            LT.Funded memory was = _closedThisTx(loanId);
+            if (was.key != k) return;
+            l.funded[loanId] = was;
+            l.owedOut[k] += was.drew - was.renewed;
+            emit LienFunded(k, loanId, was.drew);
+            return;
+        }
+        l.funded[loanId] = LT.Funded({key: k, drew: drew, renewed: 0});
+        l.owedOut[k] += drew;
+        emit LienFunded(k, loanId, drew);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — renew: set aside again, in the lending
+     *         balance row for `asset`, `amount` that the loan `loanId` this
+     *         row funded returned, without a fresh owner proof. Principal is
+     *         at most what the loan drew less `principalLeft` (what of its
+     *         principal the loan still owes) and less what was renewed
+     *         before; the rest is interest, which the owner's terms must
+     *         allow. The
+     *         row widens only within its standing terms
+     *         (`LibVaultLienRows.widenStanding`). `closes`: the loan's last
+     *         return, which ends its record. Only the vault's Diamond.
+     */
+    function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
+        external
+    {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded storage f = l.funded[loanId];
+        if (f.key != k) revert R.StandingWidenRefused(k, 10);
+        uint256 left = f.drew - f.renewed;
+        // Principal back so far: what the loan drew and no longer owes.
+        uint256 back = closes ? f.drew : (principalLeft >= f.drew ? 0 : f.drew - principalLeft);
+        uint256 room = back > f.renewed ? back - f.renewed : 0;
+        uint256 principal = amount < room ? amount : room;
+        f.renewed += principal;
+        uint256 owed = l.owedOut[k] - principal;
+        if (closes) {
+            owed -= left - principal;
+            delete l.funded[loanId];
+            emit LienFundingClosed(k, loanId, left - principal);
+        }
+        l.owedOut[k] = owed;
+        R.widenStanding(l, LT.LENDING_MANDATE, uint256(uint160(asset)), loanId, asset, amount, amount > principal);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — the loan `loanId` left the slot its
+     *         funding came from without a renewal (its lender claim, a sale,
+     *         a takeover away): its record ends and what it still owed leaves
+     *         the row's `owedOut`. Only ever shrinks. Only the vault's Diamond.
+     */
+    function lienFundingClosed(uint256 loanId) external {
+        _write();
+        L.Layout storage l = L.layout();
+        LT.Funded memory f = l.funded[loanId];
+        if (f.key == bytes32(0)) return;
+        uint256 left = f.drew - f.renewed;
+        l.owedOut[f.key] -= left;
+        delete l.funded[loanId];
+        _noteClosed(loanId, f);
+        emit LienFundingClosed(f.key, loanId, left);
+    }
+
+    /// @notice The funding record of `loanId` in this vault (empty if none).
+    function fundedOf(uint256 loanId) external view returns (LT.Funded memory) {
+        return L.layout().funded[loanId];
+    }
+
+    /// @notice What the loans this vault's lending balance in `asset` funded
+    ///         still owe it, and its standing terms: the row's renewal room
+    ///         is `renewCeiling` less the row and this.
+    function owedOutOf(address asset) external view returns (uint256) {
+        return L.layout().owedOut[LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)))];
+    }
+
     /// @notice The lien of `class_` for `ref` in this vault (an empty row if none).
     function lienOf(uint8 class_, uint256 ref) external view returns (LT.Lien memory) {
         return L.layout().liens[LT.key(class_, ref)];
@@ -271,7 +380,93 @@ contract VaultLedger {
         return LT.ceiling(L.layout().liens[LT.key(LT.COLLATERAL, loanId)], block.timestamp);
     }
 
+    /// @dev The transient record of a funding record ended in this
+    ///      transaction ({lienFundingClosed}), keyed by loan.
+    bytes32 private constant CLOSED_SLOT = keccak256("vaipakam.vault.ledger.fundingClosed");
+
+    function _noteClosed(uint256 loanId, LT.Funded memory f) private {
+        bytes32 slot = keccak256(abi.encode(CLOSED_SLOT, loanId));
+        bytes32 key = f.key;
+        uint256 drew = f.drew;
+        uint256 renewed = f.renewed;
+        assembly {
+            tstore(slot, key)
+            tstore(add(slot, 1), drew)
+            tstore(add(slot, 2), renewed)
+        }
+    }
+
+    function _closedThisTx(uint256 loanId) private returns (LT.Funded memory f) {
+        bytes32 slot = keccak256(abi.encode(CLOSED_SLOT, loanId));
+        bytes32 key;
+        uint256 drew;
+        uint256 renewed;
+        assembly {
+            key := tload(slot)
+            drew := tload(add(slot, 1))
+            renewed := tload(add(slot, 2))
+            tstore(slot, 0)
+        }
+        f = LT.Funded({key: key, drew: drew, renewed: renewed});
+    }
+
     /// @dev A write: by delegatecall from a vault, asked by its Diamond.
+    // ─── #4534 — the owner's refill rule on a collateral reserve ─────────
+
+    /// @notice A refill rule may be ended only by the vault's owner or its
+    ///         Diamond.
+    error RefillEndNotAllowed(address caller);
+
+
+    /**
+     * @notice #4534 — refill `borrowingId`'s collateral reserve row by
+     *         `amount` from the owner's free balance, within the owner's
+     *         refill rule on it (`LibVaultLienRows.refill`). Only the vault's
+     *         Diamond, which decides from the health factors that a refill is
+     *         due and how much reaches the target. Moves no token.
+     */
+    function refillReserve(uint256 borrowingId, uint256 amount) external {
+        _write();
+        R.refill(L.layout(), LT.reserveRef(borrowingId, LT.REFILL_RESERVE_KIND), amount, ILedgerVaultSelf(address(this)).vaultOwner());
+    }
+
+    /**
+     * @notice #4534 — end the refill rule on `borrowingId`'s collateral
+     *         reserve: the owner withdrawing it, or the Diamond on a fact
+     *         only it sees (a loan of the borrowing changing holder, the
+     *         borrowing closing). A row with no rule in force is left as is.
+     */
+    function endRefillRule(uint256 borrowingId) external {
+        if (address(this) == SELF) revert NotDelegateCall();
+        ILedgerVaultSelf self = ILedgerVaultSelf(address(this));
+        uint8 by;
+        if (msg.sender == self.vaultOwner()) by = 1;
+        else if (msg.sender == self.vaultDiamond()) by = 2;
+        else revert RefillEndNotAllowed(msg.sender);
+        R.endRefill(L.layout(), LT.key(LT.RESERVE, LT.reserveRef(borrowingId, LT.REFILL_RESERVE_KIND)), by);
+    }
+
+    /// @notice #4534 — a payment to the recovery address left this vault
+    ///         (its own `transferOut` runs this): every refill rule signed
+    ///         before it ends.
+    function noteRecoveryOut() external {
+        _write();
+        L.layout().recoveryOuts += 1;
+    }
+
+    /// @notice #4534 — the refill rule on `borrowingId`'s collateral reserve
+    ///         and what a refill may set aside now by this vault's figures.
+    function refillRoomOf(uint256 borrowingId) external view returns (LT.RefillRoom memory v) {
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.RESERVE, LT.reserveRef(borrowingId, LT.REFILL_RESERVE_KIND));
+        v.rule = l.refill[k];
+        (v.room, v.reason, v.nextAt, v.windowLeft, v.aboveFloor) =
+            R.refillRoom(l, k, ILedgerVaultSelf(address(this)).vaultOwner());
+        v.rowAmount = l.liens[k].amount;
+        v.window = LT.REFILL_WINDOW;
+        v.spacing = LT.REFILL_SPACING;
+    }
+
     function _write() private view {
         if (address(this) == SELF) revert NotDelegateCall();
         if (msg.sender != ILedgerVaultSelf(address(this)).vaultDiamond()) revert LedgerNotDiamond(msg.sender);

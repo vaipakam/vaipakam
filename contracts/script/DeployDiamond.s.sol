@@ -3792,7 +3792,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `LendingBalanceFacet` (#3811) — add to and withdraw
     ///      from a lender's lending balance, and its reads.
     function _getLendingBalanceSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](10);
         s[0] = LendingBalanceFacet.addLendingBalance.selector;
         s[1] = LendingBalanceFacet.withdrawLendingBalance.selector;
         s[2] = LendingBalanceFacet.getLendingBalance.selector;
@@ -3803,6 +3803,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[6] = LendingBalanceFacet.setRelendReturns.selector;
         s[7] = LendingBalanceFacet.setLendingSlotLimits.selector; // #3811 (EIP-170 move)
         s[8] = LendingBalanceFacet.getLendingSlotLimits.selector; // #3811
+        s[9] = LendingBalanceFacet.renewFromLoan.selector; // #3379 B3 part 2c-3b (Diamond-internal)
     }
 
     /// @dev Selectors for `InstantMarketFacet` — the instant market (#3656):

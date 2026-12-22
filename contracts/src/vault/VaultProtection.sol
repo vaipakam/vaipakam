@@ -201,6 +201,7 @@ contract VaultProtection is VaultProtectionBase {
             l.lockedBy = address(0);
             l.lockedAt = 0;
             l.pendingUnlockAt = 0;
+            l.unlockedAt = nowTs;
             emit ProtectionSettingApplied(_account(), SETTINGS_UNLOCK, 0);
         }
         if (l.pendingDisableAt != 0 && nowTs >= l.pendingDisableAt && !l.locked) {

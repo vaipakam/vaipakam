@@ -105,12 +105,97 @@ library LibVaultLienTypes {
     ///         funded returned) is bounded by them: `renewCeiling` caps the
     ///         set-aside amount plus what its loans still owe (0 = no
     ///         renewal), `renewInterest` lets returned interest be renewed as
-    ///         well as principal, and none runs after `renewUntil`.
+    ///         well as principal, and none runs after `renewUntil`. The
+    ///         vault stamps its own lock count and replacement epoch when the
+    ///         owner signs: a lock, a later lock or a replacement of the
+    ///         account since then ends every renewal (`lockCount`, `epoch`).
     struct Standing {
         bytes32 commitment;
         uint256 renewCeiling;
         bool renewInterest;
         uint64 renewUntil;
+        uint64 lockCount;
+        uint64 epoch;
+    }
+
+    /// @notice #3379 B3 part 2c-3b — a loan the lending balance row `key`
+    ///         funded, as this vault recorded it: `drew` is what left the row
+    ///         for the loan in the transaction that opened or took it (never
+    ///         more than the row actually gave up then), `renewed` how much of
+    ///         that principal a renewal has already set aside again.
+    struct Funded {
+        bytes32 key;
+        uint256 drew;
+        uint256 renewed;
+    }
+
+    /// @notice #4534 — the owner's refill rule on a borrowing's collateral
+    ///         reserve row (a `ReserveRefill` commitment): the asset, the
+    ///         health factors the Diamond refills at and towards, the free
+    ///         balance the owner keeps, the most per refill and per window
+    ///         (the window counted per asset across every row of this vault),
+    ///         and the end date. The vault stamps what it ends with: the
+    ///         owner wallet, the applied signers and its count of payments to
+    ///         the recovery address (an escape or a clawback) when the owner
+    ///         signed. `ended` = withdrawn by the owner or ended by the
+    ///         Diamond.
+    struct Refill {
+        bytes32 commitment;
+        address asset;
+        uint64 endsAt;
+        bool ended;
+        uint256 triggerHf;
+        uint256 targetHf;
+        uint256 floor;
+        uint256 maxPerRefill;
+        uint256 maxPerWindow;
+        address owner;
+        bytes32 signers;
+        uint64 recoveryOuts;
+    }
+
+    /// @notice #4534 — one hour of an asset's refill window: the hour it
+    ///         counts (`block.timestamp / 1 hours`) and the amount refilled in
+    ///         it across every row.
+    struct RefillHour {
+        uint64 hour;
+        uint256 amount;
+    }
+
+    /// @notice #4534 — the hourly slots an asset's refill window keeps: one
+    ///         more than the window's hours, so a refill counts for at least
+    ///         the full window (PRM-131) and never less.
+    uint256 internal constant REFILL_SLOTS = 25;
+    /// @notice PRM-131 — the refill window, fixed in the platform's code.
+    uint256 internal constant REFILL_WINDOW = 24 hours;
+    /// @notice PRM-132 — the least time between two refills of one row, and
+    ///         after an unlock, fixed in the platform's code.
+    uint256 internal constant REFILL_SPACING = 1 hours;
+    /// @notice The reserve kind a refill rule names: a borrowing's collateral
+    ///         reserve (kind 1; kind 0 is its payment reserve).
+    uint8 internal constant REFILL_RESERVE_KIND = 1;
+
+    /// @notice What a refill of a borrowing's collateral reserve may set aside
+    ///         now, by the vault's own figures (`VaultLedger.refillRoomOf`). The health
+    ///         factors are the platform's to price, so `room` ignores them.
+    struct RefillRoom {
+        Refill rule;
+        /// @notice The most a refill may set aside now (0 when `reason` != 0).
+        uint256 room;
+        /// @notice The first reason no refill can run now (`RefillRefused`'s
+        ///         codes; 0 = none).
+        uint8 reason;
+        /// @notice When a time-bound reason (6, 7) lifts; 0 otherwise.
+        uint256 nextAt;
+        /// @notice What the rule's window most still allows for the asset.
+        uint256 windowLeft;
+        /// @notice The owner's free balance of the asset above the floor.
+        uint256 aboveFloor;
+        /// @notice The reserve row's amount now.
+        uint256 rowAmount;
+        /// @notice PRM-131 and PRM-132, fixed in this code.
+        uint256 window;
+        uint256 spacing;
     }
 
     /// @notice The loan terms an owner's commitment signs for the collateral

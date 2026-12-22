@@ -151,7 +151,7 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
             uint256(uint160(lendingAsset)),
             proof
         );
-        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount, false);
+        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount, 0, false);
         _syncLedger(msg.sender, lendingAsset);
         emit LendingBalanceAdded(
             msg.sender, lendingAsset, amount, fromWallet, LibVaipakam.storageSlot().lendingBalance[msg.sender][lendingAsset]
@@ -367,6 +367,27 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
             IVaipakamErrors.VaultDepositFailed.selector
         );
     }
+
+    /// @notice #3379 B3 part 2c-3b — renew, into `owner`'s lending balance in
+    ///         `lendingAsset`, `amount` that the loan `loanId` returned (a
+    ///         roll, `closes`, or a re-commit of a payment held while it
+    ///         runs). The owner's vault widens its row itself, only for a loan
+    ///         that row funded and within the renewal terms the owner signed
+    ///         (`VaultLedger.lienRenew`); a refusal reverts with the vault's
+    ///         reason. The one host of a renewal, so the facets that run one
+    ///         carry a self-call, not the body.
+    /// @dev    Diamond-internal: `LenderIntentFacet.rollIntentLoan` and
+    ///         `recommitHeldToIntent`, which check the loan, the slot and the
+    ///         runner first and reconcile the ledger after.
+    function renewFromLoan(address owner, address lendingAsset, uint256 loanId, uint256 amount, bool closes)
+        external
+    {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        LibEncumbrance.lienLendingBalance(owner, lendingAsset, amount, loanId, closes);
+    }
+
+    /// @notice A Diamond-internal entry reached from outside the Diamond.
+    error OnlyDiamondInternal();
 
     /// @dev The owner's share of Available, on the ledger's one host.
     function _syncLedger(address owner, address lendingAsset) private {
