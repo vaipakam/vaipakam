@@ -6,3 +6,32 @@ export function draftAmount(lend: boolean, target: bigint, cap: bigint, floor: b
   const n = lend ? (floor * cap + target - 1n) / target : (maximum * target) / cap
   return n > 0n && n < 10n ** 54n ? n : undefined
 }
+
+// Alpha06's configured market tokens use 18 decimals. Oracle feeds have
+// independent scales. Mirror LibRiskMath's debt-up and collateral-down rounding.
+export const scale = 10n ** 18n
+export type Price = readonly [bigint, number]
+export type Prices = { debt: Price; pledge: Price }
+const ceil = (a: bigint, b: bigint) => (a+b-1n)/b
+const unit = (p:Price) => 10n**BigInt(p[1])
+export function priced(p: Price) {
+  return p[0]>0n && Number.isInteger(p[1]) && p[1]>=0 && p[1]<=77
+}
+export function openingRange(cap:bigint,line:number,tiered:boolean,minimumHealth:bigint) {
+  const required = tiered ? scale : minimumHealth
+  if(required<=0n || cap<0n || cap>10000n || line<=0 || line>10000) return
+  const byHealth = BigInt(line)*scale/required
+  return { required, upper: cap<byHealth?cap:byHealth }
+}
+export function draftMetrics(p:Prices,a:bigint,c:bigint,line:number) {
+  if(a<=0n || c<=0n || !priced(p.debt) || !priced(p.pledge) || line<=0 || line>10000)return
+  const debt=ceil(a*p.debt[0],unit(p.debt))
+  const value=c*p.pledge[0]/unit(p.pledge)
+  if(!value)return
+  const adjusted=value*BigInt(line)/10000n
+  return {ltv:debt*10000n/value,hf:adjusted*scale/debt,debt,value}
+}
+export function healthLabel(hf:bigint) {
+  const hundredths=hf*100n/scale
+  return hundredths===0n && hf>0n ? '<0.01' : String(hundredths/100n)+'.'+String(hundredths%100n).padStart(2,'0')
+}
