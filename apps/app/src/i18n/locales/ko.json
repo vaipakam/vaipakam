@@ -5609,6 +5609,7 @@
     "PartialRepayNotAllowed": "이 loan은 partial repayment를 허용하지 않습니다. 전체 금액을 repay하세요.",
     "RiskAndTermsConsentRequired": "계속하려면 risk disclosures와 terms에 동의하세요.",
     "PeriodicInterestDisabled": "이 deployment에서는 periodic interest payments가 현재 disabled입니다.",
+    "TopUpNotConsolidated": "이 대출은 준비금이 있는 Vault가 아닌 다른 Vault에 기록되어 있고 지금은 그곳으로 옮길 수 없어 보충을 건너뛰었습니다. 아무것도 변경되지 않았습니다.",
     "UnsupportedLoanShape": "이 asset 또는 terms 조합은 이 action에서 지원되지 않습니다.",
     "IlliquidAssetNotAcknowledged": "asset 중 하나가 illiquid입니다. 계속하려면 illiquid-asset acknowledgement를 체크하세요.",
     "IlliquidPairNotConsented": "계속하려면 양쪽 모두 illiquid-asset terms에 동의해야 합니다.",
