@@ -439,7 +439,14 @@ function Manage({
     if(!position || position.status===1 || done) return
     let live=true
     snapshot(undefined)
-    void manage(position).then(s=>{if(live)snapshot(s)}).catch(()=>{if(live)snapshot(null)})
+    void manage(position).then(s=>{
+      if(!live)return
+      if(position.borrower && s.stage==='Grace ended'){
+        pick('Add collateral')
+        input('')
+      }
+      snapshot(s)
+    }).catch(()=>{if(live)snapshot(null)})
     return ()=>{live=false}
   },[position,revision,done])
   async function operation(intent:Intent,confirmed=false){
@@ -612,7 +619,7 @@ function Manage({
             <strong>{plan.title} · {network.name}</strong>
             {plan.details.map((d,i)=><p key={i}>{d}</p>)}
             <small>Block {String(plan.block)} · Review expires {localTime(plan.deadline)}. The transaction uses the state at execution.</small>
-            <button className="primary" disabled={busy} onClick={()=>operation(plan.intent,true)}>Confirm {plan.title.toLowerCase()}</button>
+            <button className="primary" disabled={busy} onClick={()=>operation(plan.intent,true)}>{plan.title}</button>
             <button disabled={busy} onClick={()=>{preview(undefined);refresh(n=>n+1)}}>Back to position</button>
           </section> : !r ? (
             <>
@@ -620,15 +627,16 @@ function Manage({
                 <Management s={state} review={operation}/>
                 <button onClick={()=>refresh(n=>n+1)}>Refresh deadlines and options</button>
               </fieldset> : state===null ? <p role="status">Position check unavailable. <button onClick={()=>refresh(n=>n+1)}>Retry</button></p> : <small>Checking deadlines and position…</small>)}
-              {position.borrower && [0,4].includes(position.status) && state && state.stage!=='Grace ended' && (
+              {position.borrower && [0,4].includes(position.status) && state && (
                 <>
                   <p>
                     Outstanding · {exact(state.loan.principal)} {position.pair.coin} · Collateral{' '}
                     {exact(state.loan.collateralAmount)} {position.pair.pledge}
                   </p>
+                  {state.stage==='Grace ended' && <p>Adding collateral does not reopen repayment or stop default settlement. Added funds can also be sold.</p>}
                   <div className="loanActions">
                     {(['Full repayment', 'Partial repayment', 'Interest only', 'Add collateral'] as const).map((x) =>
-                      (position.status===4 && x!=='Full repayment' && x!=='Add collateral') || (x === 'Partial repayment' && !position.allowsPartialRepay) ? null : (
+                      (state.stage==='Grace ended' && x!=='Add collateral') || (position.status===4 && x!=='Full repayment' && x!=='Add collateral') || (x === 'Partial repayment' && !position.allowsPartialRepay) ? null : (
                         <button
                           key={x}
                           disabled={busy}
@@ -718,7 +726,7 @@ function Manage({
                   )}
                 </>
               )}
-              {(position.status===1 || (position.status===0 && (!position.borrower || (state && state.stage!=='Grace ended'))) || (position.borrower && position.status===4 && state)) && <button disabled={busy} onClick={() => run('inspect')}>
+              {(position.status===1 || (position.status===0 && (!position.borrower || (state && (state.stage!=='Grace ended' || purpose==='Add collateral')))) || (position.borrower && position.status===4 && state)) && <button disabled={busy} onClick={() => run('inspect')}>
                 {position.borrower && [0,4].includes(position.status)
                   ? 'Review ' + purpose.toLowerCase()
                   : 'Check current position'}

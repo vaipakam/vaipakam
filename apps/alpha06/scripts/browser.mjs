@@ -554,9 +554,9 @@ export async function visit(
         await dialog.getByLabel('Buy offer number').fill(proof)
         await click('Review sale')
         await dialog.getByText('Checking current terms…').waitFor({state:'hidden'})
-        assert.ok(await btn('Confirm sell position').isVisible(),await dialog.innerText())
+        assert.ok(await btn('Sell position').isVisible(),await dialog.innerText())
         await captureManagement('sale')
-        await click('Confirm sell position')
+        await click('Sell position')
         await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
         assert.equal(tx.length,1)
       },
@@ -570,11 +570,11 @@ export async function visit(
         assert.ok(await btn('Review listing').isDisabled())
         await dialog.getByRole('checkbox').check()
         await click('Review listing')
-        await btn('Confirm list position').or(dialog.getByRole('status')).first().waitFor()
+        await btn('List position').or(dialog.getByRole('status')).first().waitFor()
         await dialog.getByText('Checking current terms…').waitFor({state:'hidden'})
-        assert.ok(await btn('Confirm list position').isVisible(),await dialog.innerText())
+        assert.ok(await btn('List position').isVisible(),await dialog.innerText())
         await captureManagement('listing')
-        await click('Confirm list position')
+        await click('List position')
         await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
         assert.equal(tx.length,1)
       },
@@ -586,6 +586,14 @@ export async function visit(
         await btn('Approve and confirm').waitFor()
         assert.equal(tx.length,0)
       },
+      async overdue(){
+        await click('Manage borrowing',loanRow())
+        await dialog.getByText(/Adding collateral does not reopen/).waitFor()
+        assert.equal(await btn('Full repayment').count(),0)
+        assert.equal(await btn('Review add collateral').count(),1)
+        await captureManagement('borrower-after-grace')
+        assert.equal(tx.length,0)
+      },
       async elapsed(){
         await click('Manage lending',loanRow())
         await dialog.getByText(/Ordinary repayment closed/).waitFor()
@@ -593,10 +601,10 @@ export async function visit(
         await captureManagement('lender-after-grace')
         await click('Review default settlement')
         await dialog.getByText('Checking current terms…').waitFor({state:'hidden'})
-        assert.ok(await btn('Confirm start default settlement').isVisible(),await dialog.innerText())
+        assert.ok(await btn('Start default settlement').isVisible(),await dialog.innerText())
         await captureManagement('settlement')
-        await click('Confirm start default settlement')
-        await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
+        await click('Start default settlement')
+        await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor().catch(async()=>{throw Error(await dialog.innerText())})
         assert.equal(tx.length,1)
       },
       async lender() {

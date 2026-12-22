@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buyer, phase, listingWindow } from '../src/positionRules.ts'
+import { buyer, phase, settlementAmount, listingWindow } from '../src/positionRules.ts'
 import { zeroAddress } from 'viem'
 test('effective deadlines distinguish maturity, final grace second and uncompleted settlement', () => {
   assert.equal(phase(2n, 10n, 13n, 3n), 'In term')
@@ -27,4 +27,13 @@ test('whole-position buyer input cannot cross source types', () => {
   }
   assert.throws(() => buyer(1, address, '1'))
   assert.throws(() => buyer(1, '0', '1'))
+})
+test('settlement holds the reviewed amount through interest drift and refuses a changed route', () => {
+  assert.equal(settlementAmount(0n, 0n), 0n)
+  assert.equal(settlementAmount(20000n, 20200n), 20002n)
+  assert.equal(settlementAmount(20000n, 20001n), 20001n)
+  assert.equal(settlementAmount(20001n, 20100n, 20002n), 20002n)
+  assert.throws(() => settlementAmount(20003n, 20100n, 20002n))
+  assert.throws(() => settlementAmount(0n, 0n, 20002n))
+  assert.throws(() => settlementAmount(20000n, 20100n, 0n))
 })

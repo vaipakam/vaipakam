@@ -7,6 +7,7 @@ import side from '@vaipakam/contracts/abis/LenderSideFacet.json'
 import sale from '@vaipakam/contracts/abis/EarlyWithdrawalFacet.json'
 import admission from '@vaipakam/contracts/abis/SaleAdmissionFacet.json'
 import exit from '@vaipakam/contracts/abis/SaleExitVerdictFacet.json'
+import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
 import renew from '@vaipakam/contracts/abis/AutoLifecycleFacet.json'
 import admin from '@vaipakam/contracts/abis/AdminFacet.json'
 import forced from '@vaipakam/contracts/abis/ForcedSalePreviewFacet.json'
@@ -23,7 +24,7 @@ import {
 } from './protocol.ts'
 import { networkId } from './chains.ts'
 import { assets, exact, parse, pct } from './model.ts'
-import { buyer, phase, listingWindow } from './positionRules.ts'
+import { buyer, phase, settlementAmount, listingWindow } from './positionRules.ts'
 const abi = [
   ...portfolioAbi,
   ...cash,
@@ -33,6 +34,7 @@ const abi = [
   ...admission,
   ...exit,
   ...renew,
+  ...settings,
   ...defaults,
   ...admin,
   ...forced,
@@ -47,7 +49,7 @@ type Options = {
   openRoute: number
   advanceCeiling: bigint
 }
-type Plan = { rateBps: number; durationDays: bigint; newEnd: bigint; maxExtensionFee: bigint }
+type Plan = { borrowerHolder: Address; rateBps: number; durationDays: bigint; newEnd: bigint; maxExtensionFee: bigint }
 type Split = [bigint, bigint, bigint, bigint, bigint, boolean, boolean]
 type Debt = [{ open: boolean; principalOwed: bigint; rateBps: number; slotOwner: Address }, bigint]
 type Source = { kind: number; ref: string; slot: string }
@@ -134,7 +136,7 @@ export async function manage(p: Holding) {
 }
 export type State = Awaited<ReturnType<typeof manage>>
 const key = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? String(x) : x))
-export async function reviewManagement(p: Holding, intent: Intent, until?: bigint) {
+export async function reviewManagement(p: Holding, intent: Intent, until?: bigint, reviewed?: unknown[]) {
   const s = await manage(p)
   const { account, provider, pair, borrower } = p
   const { loan, id, token, read, options, at, block } = s
@@ -171,13 +173,14 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       )
       method = 'triggerDefault'
       title = 'Start default settlement'
-      args = [id, plan.sell, plan.sell ? await route() : []]
+      const amount = settlementAmount(plan.sell, plan.maxSell, reviewed?.[1] as bigint | undefined)
+      args = [id, amount, plan.sell ? await route() : []]
       details = [
         'The borrower can no longer repay normally. Any linked orders may close. This can end the loan or start fallback.',
         plan.sell
           ? 'Test swap route · ' +
-            pledge(plan.sell) +
-            ' for at least ' +
+            pledge(amount) +
+            ' including up to 0.01% for accrual. Minimum output for the unbuffered amount at review · ' +
             coin(plan.floor) +
             ' at review. Debt ' +
             coin(plan.debt) +
@@ -218,7 +221,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       const [net, held] = await read<[bigint, bigint]>('quoteSellerBounds', id, rate, expiry)
       requireState(net > 0n)
       method = 'createLoanSaleOffer'
-      args = [id, rate, true, seconds, net, held, deadline]
+      args = [id, rate, true, seconds, reviewed?.[4] ?? net, reviewed?.[5] ?? held, deadline]
       title = 'List position'
       details = [
         'Whole position · ' + coin(loan.principal) + ' · ' + pct(Number(rate)) + ' sale APR',
@@ -251,7 +254,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       }[]
       if (!preview.filled || preview.received <= 0n) throw Error('This buyer cannot take the position at this block.')
       method = 'sellNow'
-      args = [token, [src], preview.received, held, deadline]
+      args = [token, [src], reviewed?.[2] ?? preview.received, reviewed?.[3] ?? held, deadline]
       title = 'Sell position'
       details = [
         src.kind === 1 ? 'Buy offer #' + src.offerId : 'Slot ' + src.slot + ' · ' + src.slotOwner,
@@ -303,11 +306,23 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     case 'extend': {
       const plan = s.extension
       requireState(plan)
+      const [asset, reserved, free, now, throughGrace] = await read<[Address, bigint, bigint, bigint, bigint]>(
+        'getExtendFunding',
+        id,
+        plan.borrowerHolder,
+      )
+      requireState(idOf(asset) === idOf(loan.principalAsset))
       method = 'extendLoanInPlace'
       title = 'Extend loan'
       details = [
         String(plan.durationDays) + ' days from execution · ' + pct(Number(plan.rateBps)) + ' APR',
-        'Maximum extension fee at review · ' + coin(plan.maxExtensionFee),
+        'Added fee cap only · ' + coin(plan.maxExtensionFee),
+        'Total borrower charge including interest, late charges and fee · up to ' +
+          coin(now) +
+          ' now, up to ' +
+          coin(throughGrace) +
+          ' through grace.',
+        'Usable at review · reserve ' + coin(reserved) + ' first, then free vault funds ' + coin(free) + '.',
         'Both positions continue. Interest, late charges and the added term fee draw from borrower reserves and available vault funds for the lender side and protocol. Terms and charges follow live instructions when confirmed.',
       ]
       break
@@ -362,7 +377,18 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     stamp: key([
       method,
       args,
-      details,
+      // Live estimates can drift. These calls simulate the original, contract-enforced
+      // limits again. Any change in position, warnings or calldata still invalidates review.
+      ['list', 'sell', 'advance', 'default', 'extend'].includes(intent.kind) ? warnings : details,
+      intent.kind === 'extend'
+        ? [
+            s.extension?.borrowerHolder,
+            s.extension?.rateBps,
+            s.extension?.durationDays,
+            s.extension?.maxExtensionFee,
+            details.slice(3),
+          ]
+        : null,
       token,
       s.split,
       loan.status,
@@ -375,7 +401,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
 }
 export type Review = Awaited<ReturnType<typeof reviewManagement>>
 export async function submitManagement(r: Review, progress: Progress) {
-  const next = await reviewManagement(r.p, r.intent, r.deadline)
+  const next = await reviewManagement(r.p, r.intent, r.deadline, r.args)
   if (next.stamp !== r.stamp) throw Error('The terms changed. Review the position again.')
   return sender(
     r.p.account,

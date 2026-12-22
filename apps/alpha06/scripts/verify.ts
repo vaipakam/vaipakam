@@ -117,6 +117,7 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       assert.ok(current&&[2,4,5].includes(current.status))
       break
     }
+    case 'overdue':
     case 'grace':
       assert.equal((await portfolio()).loans.find(l=>l.id===position.id)?.status,0)
       break

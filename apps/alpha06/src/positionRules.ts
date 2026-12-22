@@ -25,3 +25,13 @@ export function buyer(kind: number, ref: string, slot: string) {
     return { kind, offerId: 0n, slot: Number(slot), slotOwner: ref }
   throw Error('Check the buy offer number or the slot owner and index.')
 }
+
+// A forced sale must still be in range when mined, including accrued interest.
+// Keep the reviewed amount fixed through confirmation, even on a new block.
+export function settlementAmount(sell: bigint, maxSell: bigint, reviewed?: bigint) {
+  const buffered = sell + sell / 10000n
+  const amount = reviewed ?? (buffered < maxSell ? buffered : maxSell)
+  if (amount < sell || amount > maxSell || (!sell && amount))
+    throw Error('Sale quote changed. Review settlement again.')
+  return amount
+}

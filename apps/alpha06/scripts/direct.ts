@@ -1,3 +1,8 @@
+import {automatic,sendAuto,previewAuto} from '../src/automatic.ts'
+import deployments from '@vaipakam/contracts/deployments.json'
+import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
+import {manage,reviewManagement,submitManagement} from '../src/management.ts'
+import type {Abi} from 'viem'
 import * as privateLoan from '../src/privateOffer.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import assert from 'node:assert/strict'
@@ -177,10 +182,126 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   console.log('Atomic loans verified', ids)
   const id = Number(ids[0])
   const seller=await connect(orders[0].owner.toLowerCase()===a.toLowerCase()?a:b)
+  const borrowerLoan=rows.find(x=>x.id===id)!
+  const sellerLoan=(await inventory(seller.account,seller.provider)).loans.find(x=>x.id===id)!
+  const before=await manage(borrowerLoan)
+  const isolated=async(test:()=>Promise<void>)=>{
+    const stamp=await provider.request({method:'evm_snapshot'} as never)
+    try{await test()}finally{
+      const tip=BigInt(await provider.request({method:'eth_blockNumber'}))
+      assert.ok(await provider.request({method:'evm_revert',params:[stamp]} as never))
+      const delta=tip-BigInt(await provider.request({method:'eth_blockNumber'}))
+      if(delta) await provider.request({method:'anvil_mine',params:[toHex(delta),'0xa']} as never)
+    }
+  }
+  const move=async(time:bigint)=>{
+    await provider.request({method:'evm_setNextBlockTimestamp',params:[Number(time)]} as never)
+    await provider.request({method:'evm_mine'} as never)
+  }
+  await isolated(async()=>{
+    await assert.rejects(manage({...sellerLoan,account:borrower.account,provider}))
+    await assert.rejects(reviewManagement(borrowerLoan,{kind:'extend'}))
+    const end=before.dates![2]+864000n
+    for(const actor of [borrower,seller]){
+      const send=sender(actor.account,actor.provider,()=>{},false,undefined,settings as Abi)
+      if(actor===borrower)await send('setAutoExtendBorrowerCaps',[0n,BigInt(id),true,400,600,end,amount])
+      else await send('setAutoExtendLenderCaps',[BigInt(id),true,400,600,end])
+    }
+    await move(before.dates![2]-30n)
+    const extension=await reviewManagement(borrowerLoan,{kind:'extend'})
+    assert.match(extension.details.join(' '),/Total borrower charge/)
+    await submitManagement(extension,()=>{})
+    const next=await manage(borrowerLoan)
+    assert.ok(next.dates![2]>before.dates![2])
+    assert.equal(next.loan.principal,amount)
+    console.log('Verified renewal and holder restrictions')
+  })
   await visit('listing',seller,{id})
+  await isolated(async()=>{
+    const review=await reviewManagement(sellerLoan,{kind:'list',rate:'5.5',hours:'6',consent:true})
+    await provider.request({method:'evm_mine'} as never)
+    await submitManagement(review,()=>{})
+    assert.ok((await manage(sellerLoan)).listing)
+    await submitManagement(await reviewManagement(sellerLoan,{kind:'cancel'}),()=>{})
+    assert.equal((await manage(sellerLoan)).listing,0n)
+  })
+  await isolated(async()=>{
+    await move(before.dates![3]+1n)
+    await assert.rejects(inspect(borrowerLoan),/repayment period has ended/)
+    const extra=parseEther('0.01')
+    await provider.request({method:'eth_sendTransaction',params:[{from:user,to:assets.WETH,value:toHex(extra),data:'0xd0e30db0',gas:'0x20000'}]})
+    await pay(await inspect(borrowerLoan,extra,'Add collateral'),()=>{},()=>{})
+    const after=await manage(borrowerLoan)
+    assert.equal(after.loan.collateralAmount,before.loan.collateralAmount+extra)
+    assert.equal(after.stage,'Grace ended')
+    console.log('Verified post-grace collateral and closed repayment')
+  })
+  await isolated(async()=>{
+    const adapter=deployments[84532].testnetMocks.mockSwapAdapter
+    // Only the loopback test fork. Simulate adapter failure without changing asset prices.
+    await provider.request({method:'anvil_setCode',params:[adapter,'0x60006000fd']} as never)
+    await move(before.dates![3]+1n)
+    for(let i=0;i<2;i++){
+      if(i) await move(before.dates![3]+900n)
+      await submitManagement(await reviewManagement(sellerLoan,{kind:'default'}),()=>{})
+    }
+    const fallback={...sellerLoan,status:4}
+    const cure={...borrowerLoan,status:4}
+    const state=await manage(fallback)
+    assert.ok(state.split?.[5] && state.finish?.[2])
+    await assert.rejects(reviewManagement(cure,{kind:'claim'}))
+    await assert.rejects(reviewManagement(cure,{kind:'finish'}))
+    for(const kind of ['finish','claim','retry'] as const) await isolated(async()=>{
+      if(kind==='finish')await move(state.finish![2]+1n)
+      const free=async()=>(await balances(seller.account,seller.provider)).tokens.find(t=>t.coin===pair.pledge)!.free
+      const initial=await free()
+      const review=await reviewManagement(kind==='finish'?cure:fallback,{kind})
+      await submitManagement(review,()=>{})
+      const current=(await inventory(user,provider)).loans.find(l=>l.id===id)
+      assert.equal(current?.status,2)
+      if(kind==='finish')await submitManagement(await reviewManagement({...sellerLoan,status:2},{kind:'claim'}),()=>{})
+      assert.ok(await free()>initial)
+      console.log('Verified fallback',kind,current.status)
+    })
+  })
   const saleBranch=await provider.request({method:'evm_snapshot'} as never)
   const base=await clients(seller.provider,seller.account).latest()
   const buyer=lenders.find(k=>k.account.toLowerCase()!==seller.account.toLowerCase())!
+  await isolated(async()=>{
+    const advance={kind:'advance',source:{kind:2,ref:buyer.account,slot:'0'},amount:'50'} as const
+    await assert.rejects(reviewManagement(sellerLoan,advance))
+    // The test deployment leaves this switch off. Exercise both states on Anvil only.
+    const admin=deployments[84532].admin as Address
+    await provider.request({method:'anvil_setBalance',params:[admin,toHex(parseEther('5'))]} as never)
+    const local=await connect(admin)
+    const abi=parseAbi(['function setMinIntentFillNumeraire(uint256)','function setAdvancesEnabled(bool)','function setAdvanceSlot(address,address,uint8,bool,uint16)'])
+    await sender(admin,local.provider,()=>{})('setAdvancesEnabled',[true],diamond,abi)
+    await sender(admin,local.provider,()=>{})('setMinIntentFillNumeraire',[parseEther('20')],diamond,abi)
+    const data=await automatic({...buyer,coin:'mUSDC'})
+    const rule={kind:'Create rule' as const,plan:{pair,continuous:false,days:5,until:data.timestamp+864000n,cap:amount,min:amount/2n,rate:550,ltv:4500}}
+    await sendAuto(data,rule,await previewAuto(data,rule),()=>{})
+    for(let i=0;i<2;i++){
+      const d=await automatic({...buyer,coin:'mUSDC'})
+      const fund={kind:'Add funds' as const,amount}
+      const outcome=await sendAuto(d,fund,await previewAuto(d,fund),()=>{})
+      if(!outcome.startsWith('Approval'))break
+    }
+    await sender(buyer.account,buyer.provider,()=>{})('setAdvanceSlot',[assets.mUSDC,assets.WETH,0,true,8000],diamond,abi)
+    await provider.request({method:'anvil_mine',params:['0x30','0xa']} as never)
+    const free=async()=>(await balances(seller.account,seller.provider)).tokens.find(t=>t.coin==='mUSDC')!.free
+    const initial=await free()
+    const reviewed=await reviewManagement(sellerLoan,advance)
+    await provider.request({method:'evm_mine'} as never)
+    await submitManagement(reviewed,()=>{})
+    const funded=await free()
+    assert.ok(funded>initial)
+    assert.equal((await manage(sellerLoan)).debt?.[0].principalOwed,amount/2n)
+    await assert.rejects(reviewManagement(sellerLoan,advance))
+    await submitManagement(await reviewManagement(sellerLoan,{kind:'repayAdvance',amount:'10'}),()=>{})
+    assert.equal(await free(),funded-parseEther('10'))
+    assert.ok((await manage(sellerLoan)).debt![0].principalOwed<amount/2n)
+    console.log('Verified advance and repayment')
+  })
   const offer=await prepare({pair,lend:true,amount,collateral,rate:500,days:3},buyer.account,buyer.provider)
   await execute(offer.review,console.log,false,offer.review.band.outside)
   await provider.request({method:'anvil_mine',params:['0x21','0xa']} as never)
@@ -196,6 +317,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     for(const [when,stage,session] of [[maturity+1n,'grace',borrower],[graceEnd+1n,'elapsed',seller]] as const){
       await provider.request({method:'evm_setNextBlockTimestamp',params:[Number(when)]} as never)
       await provider.request({method:'evm_mine'} as never)
+      if(stage==='elapsed')await visit('overdue',borrower,{id})
       await visit(stage,session,{id})
     }
   }finally{assert.ok(await provider.request({method:'evm_revert',params:[timeBranch]} as never))}
