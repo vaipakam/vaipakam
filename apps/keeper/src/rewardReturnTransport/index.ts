@@ -59,7 +59,7 @@
 // Ships disarmed: `REWARD_RETURN_TRANSPORT_ENABLED` plus `KEEPER_ENABLED`, and
 // step 4 also `REWARD_REMAINDER_RETURN_ENABLED`.
 
-import { createPublicClient, http, zeroAddress, type Abi, type Address, type PublicClient } from 'viem';
+import { zeroAddress, type Abi, type Address, type PublicClient } from 'viem';
 import {
   RepatriationFacetABI,
   RewardClosureFacetABI,
@@ -100,6 +100,7 @@ import {
   type RemainderState,
   type RepatState,
 } from './plan';
+import { readClient } from '../providers';
 
 export * from './plan';
 
@@ -261,7 +262,7 @@ export async function runRewardReturnTransport(env: Env, tick: PassTick): Promis
   const chains: ChainDeps[] = getChainConfigs(env)
     .filter((c) => c.diamond)
     .map((chain: ChainConfig) => {
-      const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+      const plain = readClient(chain.providers);
       const client = deadlineClient(plain, sendDeadline);
       return {
         chainId: chain.id,

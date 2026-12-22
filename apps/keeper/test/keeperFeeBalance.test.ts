@@ -19,10 +19,11 @@ import {
   type FeeBalanceDeps,
 } from '../src/keeperFeeBalance';
 import type { OpsAlertOutcome } from '../src/opsAlert';
+import { parseProviderList } from '../src/providers';
 
 const WALLET = '0xD9257B636E17D5714DD54F260c9F7EB81349E49B' as Address;
-const BASE: ChainConfig = { id: 84532, name: 'Base Sepolia', rpc: 'http://base', diamond: '0x1' };
-const BNB: ChainConfig = { id: 97, name: 'BNB Testnet', rpc: 'http://bnb', diamond: '0x2' };
+const BASE: ChainConfig = { id: 84532, name: 'Base Sepolia', providers: parseProviderList(84532, 'http://base')!, diamond: '0x1' };
+const BNB: ChainConfig = { id: 97, name: 'BNB Testnet', providers: parseProviderList(97, 'http://bnb')!, diamond: '0x2' };
 const GWEI = 10n ** 9n;
 /** One default liquidation at 1 gwei. */
 const ONE = DEFAULT_LIQUIDATION_GAS * GWEI;

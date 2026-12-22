@@ -26,8 +26,9 @@ import {
 import type { KeeperD1 } from '../src/env';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { addr, borrowing, fakeClient, NOW, type WalletState } from './helpers/fakeCommitmentChain';
+import { parseProviderList } from '../src/providers';
 
-const CHAIN = { id: 84532, name: 'Base Sepolia', rpc: 'http://x', diamond: '0x00000000000000000000000000000000000000d1' } as unknown as ChainConfig;
+const CHAIN = { id: 84532, name: 'Base Sepolia', providers: parseProviderList(84532, 'http://x')!, diamond: '0x00000000000000000000000000000000000000d1' } as unknown as ChainConfig;
 
 describe('pendingAnnouncement', () => {
   it('is null when nothing is announced or its date has come', () => {

@@ -75,8 +75,6 @@
 
 import { reportScan } from './stepStatus';
 import {
-  createPublicClient,
-  http,
   type Abi,
   type Address,
   type PublicClient,
@@ -98,6 +96,7 @@ import { runIndex } from './runWindow';
 import { pagedWalk } from './rotate';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
+import { readClient } from './providers';
 
 const ADMIN_ABI: Abi = AdminFacetABI as Abi;
 // The opening rule's errors ride along: the extension asks it behind a
@@ -200,9 +199,7 @@ export async function runAutoLifecycle(env: Env, tick: PassTick): Promise<void> 
 
 async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, run: number): Promise<boolean> {
   if (!chain.diamond) return false;
-  const publicClient = createPublicClient({
-    transport: http(chain.rpc),
-  }) as PublicClient;
+  const publicClient = readClient(chain.providers);
 
   if (await publicClient.getChainId() !== chain.id) throw new Error('wrong RPC chain');
   if (await publicClient.readContract({ address: chain.diamond as Address, abi: ADMIN_ABI, functionName: 'paused' })) {

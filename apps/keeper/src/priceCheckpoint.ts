@@ -63,7 +63,7 @@
 //
 // Gated by KEEPER_ENABLED + PRICE_CHECKPOINT_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, isAddress, parseAbi, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { decodeEventLog, isAddress, parseAbi, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { LenderIntentViewFacetABI, OfferPriceGuardFacetABI, OracleFacetABI, SaleFloorFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
@@ -76,6 +76,7 @@ import { readCutoffMs, priorStageCutoffMs, runIndex } from './runWindow';
 import { pagedWalk, walkFrom } from './rotate';
 import { StepSender } from './stepSender';
 import { snapshotAssets } from './dailyOracleSnapshot';
+import { readClient } from './providers';
 
 export const ABI = [...(LenderIntentViewFacetABI as Abi), ...(SaleFloorFacetABI as Abi), ...(OracleFacetABI as Abi), ...(OfferPriceGuardFacetABI as Abi)] as Abi;
 
@@ -177,7 +178,7 @@ export async function runPriceCheckpoint(env: Env, tick: PassTick): Promise<void
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await checkpointOnce(chain.id, chain.diamond as Address, {
           client,

@@ -53,7 +53,7 @@
 // wallet's own transaction makes it current. Read-only. Gated by
 // KEEPER_ENABLED + TERMS_ALERT_ENABLED. Ships disarmed.
 
-import { createPublicClient, http, type Abi, type Address, type PublicClient } from 'viem';
+import { type Abi, type Address, type PublicClient } from 'viem';
 import { LegalFacetABI } from '@vaipakam/contracts/abis';
 import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig, Env, KeeperD1 } from './env';
@@ -67,6 +67,7 @@ import { batchedRead, deadlineClient } from './batchRead';
 import { rotate } from './rotate';
 import { runIndex } from './runWindow';
 import { shortErr } from './callErrors';
+import { readClient } from './providers';
 
 /** Wallets looked at per chain per run. Each costs one batch for its
  *  acceptances and, when it is not current, the full read of its commitments
@@ -431,7 +432,7 @@ export async function runTermsAnnouncementAlert(env: Env, tick: PassTick): Promi
     now: Date.now,
     look: async (chain, sliceEndMs) => {
       try {
-        const client = deadlineClient(createPublicClient({ transport: http(chain.rpc) }) as PublicClient, sliceEndMs);
+        const client = deadlineClient(readClient(chain.providers), sliceEndMs);
         const rep = await alertChain(chain, {
           client,
           signedOffers: (wallets) => d1SignedOfferSigners(db, chain.id, wallets, nowSec),

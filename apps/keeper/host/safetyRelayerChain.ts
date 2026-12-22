@@ -12,7 +12,6 @@
 import {
   TransactionReceiptNotFoundError,
   createPublicClient,
-  http,
   keccak256,
   type Address,
   type Hex,
@@ -22,7 +21,9 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { isRevertError } from '@vaipakam/lib/swapRoutes';
 import type { SafetyStep } from '@vaipakam/lib/safetyStep';
+import { ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS } from '@vaipakam/lib/hashSignature';
 import { rpcSafetyStepReader } from '@vaipakam/lib/safetyStepAdmission';
+import { sendTransport, type ProviderList } from '../src/providers';
 import type { RelayerChain, RelayerQuote } from '../src/safetyRelayer';
 import { estimateNonGasFeeWei, receiptNonGasFeeWei, txFeeModel } from '../src/txFee';
 
@@ -42,17 +43,17 @@ const GAS_HEADROOM_PCT = 20n;
 
 export function safetyRelayerChain(opts: {
   chainId: number;
-  rpc: string;
+  providers: ProviderList;
   diamond: Address;
   privateKey: Hex;
   calls?: SafetyStepCalls | null;
 }): RelayerChain {
   const calls = opts.calls === undefined ? BOUND_SAFETY_STEP_CALLS : opts.calls;
   const account = privateKeyToAccount(opts.privateKey);
-  const transport = http(opts.rpc, { timeout: 15_000, retryCount: 1 });
+  const transport = sendTransport(opts.providers, { timeout: 15_000, retryCount: 1 });
   const client = createPublicClient({ transport }) as PublicClient;
   const reader = rpcSafetyStepReader(
-    opts.rpc,
+    sendTransport(opts.providers, { timeout: ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS, retryCount: 0 }),
     opts.chainId,
     calls ? (c, signer, nonce) => calls.nonceUsed(c as PublicClient, opts.diamond, signer, nonce) : undefined,
   );
