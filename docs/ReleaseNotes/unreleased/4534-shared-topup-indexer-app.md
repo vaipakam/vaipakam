@@ -6,4 +6,6 @@ On a loan's page, every viewer of an active ERC-20 loan, the lender first, is to
 
 The borrowing's owner gets the setting on the same card: whether it is on, waiting the protection delay (and from when), or ended by a lock of the account, the collateral top-up it serves, the keep level with the lowest one allowed now, whether setting it waits the delay, and the switch when it is off. Turning it on or saving a keep level is checked against the contract before the wallet is asked; turning it off is always offered while something is set.
 
+A loan secured by a basket of tokens shows none of this, in either app: the protocol refuses the shared top-up on its borrowing, because that borrowing holds only the one loan. Where the app cannot read how a loan is secured, it says the shared top-up could not be read.
+
 Advances #4534.

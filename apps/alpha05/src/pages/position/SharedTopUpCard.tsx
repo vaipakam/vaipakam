@@ -29,6 +29,7 @@ export function coverLines(state: SharedTopUpState | null, failed: string | null
   const { text, format } = copy;
   if (state === null || state.kind === 'unknown') return [format('sharedTopUp.coverUnknown', { reason: failed ?? '' })];
   if (state.kind === 'unsupported') return [text('sharedTopUp.unsupported')];
+  if (state.kind === 'basket') return [];
   if (!state.cover.on) return [text('sharedTopUp.coverOff')];
   const lines = [format('sharedTopUp.coverOn', { id: state.cover.borrowingId.toString(), keep: hf(state.cover.keepHf) }), text('sharedTopUp.noTokensMove')];
   if (!state.enabled) lines.push(text('sharedTopUp.coverSwitchOff'));
@@ -44,7 +45,7 @@ function useSharedRead(loanId: bigint, chain: SupportedChain): OwnRead<SharedTop
 export function SharedTopUpNote({ loanId, chain }: { loanId: bigint; chain: SupportedChain }) {
   const copy = useCopy();
   const read = useSharedRead(loanId, chain);
-  if (read.data === null && read.state !== 'failed') return null;
+  if ((read.data === null && read.state !== 'failed') || read.data?.state.kind === 'basket') return null;
   return (
     <div data-testid="shared-topup-note">
       {coverLines(read.data?.state ?? null, read.error, copy).map((l) => (
@@ -178,9 +179,10 @@ export function SharedTopUpCard({ loanId, chain, own }: SharedTopUpCardProps) {
     );
   }
 
-  // Shown on every active ERC-20 loan: a failed read is stated, so an unread
+  // Shown on every active ERC-20 loan with one collateral token (the shared
+  // top-up is refused on a basket loan's borrowing): a failed read is stated, so an unread
   // statement is never shown as "no shared top-up".
-  if (data === null && read.state !== 'failed') return null;
+  if ((data === null && read.state !== 'failed') || state?.kind === 'basket') return null;
   const lines = coverLines(state, read.error, copy);
   const isManager = state?.kind === 'ready' && account.toLowerCase() === state.manager.toLowerCase();
   const open = (t: Target) => {

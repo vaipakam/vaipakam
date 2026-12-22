@@ -44,4 +44,7 @@ describe('coverLines (#4534)', () => {
     expect(coverLines(null, 'rpc', copy as never)).toEqual(['sharedTopUp.coverUnknown:rpc']);
     expect(coverLines({ kind: 'unsupported' }, null, copy as never)).toEqual(['sharedTopUp.unsupported']);
   });
+  it('says nothing on a basket loan, whose borrowing the protocol refuses it on', () => {
+    expect(coverLines({ kind: 'basket' }, null, copy as never)).toEqual([]);
+  });
 });
