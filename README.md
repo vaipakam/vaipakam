@@ -3,7 +3,7 @@
 **Non-custodial, vault-to-vault lending and borrowing at a fixed rate and term that the lender and borrower agree, with no pool and no middleman — plus NFT rental.**
 
 [![CI](https://github.com/vaipakam/vaipakam/actions/workflows/ci.yml/badge.svg)](https://github.com/vaipakam/vaipakam/actions/workflows/ci.yml)
-[![License: BUSL-1.1](https://img.shields.io/badge/License-BUSL--1.1-blue.svg)](LICENSE)
+[![License: BUSL-1.1](https://img.shields.io/badge/License-BUSL--1.1-blue.svg)](LICENSING.md) [![Integration: Apache-2.0](https://img.shields.io/badge/Integration-Apache--2.0-blue.svg)](LICENSING.md)
 [![Solidity](https://img.shields.io/badge/Solidity-0.8.29-363636.svg)](contracts/)
 
 Vaipakam is a non-custodial DeFi protocol where lenders and borrowers negotiate directly instead of borrowing from a pooled money market. Each user's assets live in their own isolated vault, every position is a transferable NFT, and safety-critical actions (liquidation, default) are permissionless. The protocol supports ERC-20 lending against ERC-20 or NFT collateral, and true NFT *rental* — the renter receives usage rights while the NFT never leaves vault custody.
@@ -82,4 +82,6 @@ Security-sensitive reports go through the **private channels in [SECURITY.md](SE
 
 ## License
 
-[Business Source License 1.1](LICENSE) — free for non-production use; converts to MIT per the license's Change Date terms.
+Copyright (c) 2026 Rajasekar S P (proprietor of Vaipakam).
+
+Most of the repository is under the [Business Source License 1.1](LICENSE): production use is allowed except running a competing lending, borrowing or rental deployment, and each version changes to GPL-3.0-or-later four years after its release. The integration surface (ABIs, the platform's Solidity interfaces, the lending kit) is under Apache-2.0. [LICENSING.md](LICENSING.md) says which license covers each path.

@@ -2,6 +2,7 @@
   "name": "@vaipakam/chain-checker",
   "private": true,
   "version": "0.0.0",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "The independent chain checker (#4430): once an hour, in the repository's CI, reads each chain through its own node and compares what the indexer serves with what the chain says at one pinned block. Reads only the chain and the indexer's public routes; imports nothing from apps/indexer.",
   "scripts": {

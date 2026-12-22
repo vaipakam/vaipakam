@@ -1691,13 +1691,18 @@ offer of rewards.
 
 ## License
 
-The Vaipakam repository — the protocol codebase including the smart contracts, documentation, tests,
-scripts, frontend code, and configuration — is licensed under the **Business Source License 1.1**
-with Vaipakam as Licensor. The license grants the right to copy, modify, create derivative works,
-redistribute, and make non-production use of the licensed work; production use beyond any Additional
-Use Grant recorded in the `LICENSE` file requires a commercial license from the Licensor. On the
-Change Date — five years after production deployment, or the fourth anniversary of the first
-publicly available distribution of a given version, whichever comes first — the licensed work
-converts to the **MIT** license. This whitepaper is part of the repository's documentation and ships
-under the same terms; the `LICENSE` file at the repository root is authoritative.
+Copyright (c) 2026 Rajasekar S P (proprietor of Vaipakam). Most of the Vaipakam repository (the smart
+contracts, the apps, the services, documentation, tests and scripts) is licensed under the **Business
+Source License 1.1**, with Rajasekar S P (proprietor of Vaipakam) as Licensor. The license grants the
+right to copy, modify, create derivative works, redistribute and make non-production use of the
+licensed work. Its Additional Use Grant, written out in the `LICENSE` file, also allows production use,
+except running a competing lending, borrowing or rental deployment or helping move users or funds from
+Vaipakam to another platform; further uses the Licensor grants are listed at
+https://vaipakam.com/license/grants. Each released version changes to the **GPL-3.0-or-later** license
+four years after its release, on the Change Date stated in that version's `LICENSE`, with an additional
+term that keeps the original author's credit visible. The integration surface (the ABIs and typed
+loaders, the platform's Solidity interfaces and the embedded lending kit) is licensed under
+**Apache-2.0**. This whitepaper is part of the repository's documentation and ships under the same
+terms; `LICENSING.md` at the repository root says which license covers each path, and the `LICENSE`
+files are authoritative.
 
