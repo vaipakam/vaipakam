@@ -323,6 +323,17 @@ describe('runMatchWalks with a bundle', () => {
     expect(r.submits).toBe(2);
   });
 
+  it('keeps the queue for the final flush when the gas-cap check runs out the walk\'s time', async () => {
+    const rec: Recorder = { deadlines: [], previews: [], sends: [] };
+    let t = 0;
+    const io = bundleIO(rec, { reserveMs: 100, fits: () => { t = 900; return false; } });
+    const r = await runMatchWalks(args(book(2), io, { passEndMs: 1_000, now: () => t }));
+    expect(rec.sends.map((s) => s.length)).toEqual([1]);
+    expect(rec.deadlines).toEqual([1_000]);
+    expect(rec.previews).toHaveLength(2);
+    expect(r.submits).toBe(1);
+  });
+
   it('after a gas-cap flush, does not retry a pair whose borrower that bundle left in flight', async () => {
     const rec: Recorder = { previews: [], sends: [] };
     // Two lenders, one borrower with room for both.

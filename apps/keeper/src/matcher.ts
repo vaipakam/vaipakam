@@ -2514,7 +2514,14 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     if (bundle) {
       if (now() >= queueEnd) return { code: p.errorCode, stop: true };
       const next = { lenderId: L.id, borrowerId: B.id };
-      if (queue.length > 0 && !(await bundle.fits(queuedPairs(), next, queueEnd))) {
+      const fitsBy = Math.min(deadlineMs, queueEnd);
+      if (queue.length > 0 && !(await bundle.fits(queuedPairs(), next, fitsBy))) {
+        // Out of time for this walk rather than past the cap: the queue is
+        // kept for the flush the pass still has time for.
+        if (now() >= fitsBy) {
+          tried.delete(pairKey(L, B));
+          return { code: null, stop: true };
+        }
         // Past the gas cap with this pair: the queued bundle goes first, and
         // the pair is previewed again on its own (its preview assumed the
         // queued items had run), unless that bundle's outcome has put one of
