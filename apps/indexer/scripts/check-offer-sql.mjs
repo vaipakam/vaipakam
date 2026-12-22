@@ -28,6 +28,11 @@
  *    not in a `takeable-term: <reason>` comment. The signed rule also leaves
  *    out an order in an older release's shape, which has no figure to compare.
  *
+ * 4. End (#4944 r6). A signed order's signature deadline is still valid during
+ *    its own second, and its expiry is not. A statement that reads
+ *    `signed_offers` compares neither by hand: it applies `signedUnexpiredSql`
+ *    (`@vaipakam/lib/offerTermSql`).
+ *
  * A statement is an outermost string or template literal; a marker counts in
  * the literal itself (an SQL `--` comment) or in the six lines above it.
  * `SELECT *` is outside rule 2's sight; the row types those reads return are
@@ -54,6 +59,7 @@ const STORED_TERM = /(?<![a-z_])duration_days\b/;
 const ACTIVE = /\bstatus\s*=\s*'active'/i;
 const TAKEABLE_RULE = /\b(?:storedTakeableSql|signedTakeableSql)\(/;
 export const TAKEABLE_MARKER = /takeable-term:\s*\S/;
+const RAW_DEADLINE = /\bdeadline\s*(?:=|<|>)/i;
 const PUBLIC_RULE = 'signedOfferPublicSql(';
 const TERM_RULE = /\b(?:storedTermAtSql|signedTermAtSql)\(/;
 export const PUBLIC_MARKER = /signed-offer-read:\s*\S/;
@@ -85,6 +91,9 @@ export function scanSource(name, text) {
       if (READS_SIGNED.test(reads) && ACTIVE.test(sql) && !TERM_RULE.test(sql) && !TAKEABLE_RULE.test(sql) && !TAKEABLE_MARKER.test(near)) {
         bad.push(`${at}: reads active signed_offers as live without signedTakeableSql (an order nobody can take would count)`);
       }
+      if (READS_SIGNED.test(reads) && RAW_DEADLINE.test(sql)) {
+        bad.push(`${at}: compares a signed order's deadline by hand instead of with signedUnexpiredSql`);
+      }
     }
     ts.forEachChild(node, (c) => visit(c, inLiteral || literal));
   };
@@ -115,5 +124,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error('Apply the shared rule, or say why not in a `signed-offer-read:` / `stored-term:` / `takeable-term:` comment.');
     process.exit(1);
   }
-  console.log('check-offer-sql: every offer-book read applies the publication and term rules');
+  console.log('check-offer-sql: every offer-book read applies the publication, term and end rules');
 }

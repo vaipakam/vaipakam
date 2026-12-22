@@ -4,7 +4,7 @@ Each vault now has its own record of what its owner has committed to, and the pr
 
 A vault still refuses an NFT sent straight to it, by its owner or by anyone else. An NFT enters through a deposit or by posting it with an offer, where every check runs and every record sees it. Accepting the owner's own send comes in a later part.
 
-Every step that takes an asset in now also checks its kind. An asset that answers as an NFT can never be taken as an amount of tokens, and an asset stated to be an NFT must answer as that standard. This covers deposits, permits, adopting an asset that was sent to the vault directly, lending balances, offers, baskets and every new loan, whichever way it opens. It is never asked on a loan that is already open, so an asset that changes its answer later can't block a repayment, a claim or a withdrawal.
+Every step that takes an asset in now also checks its kind. An asset that answers as an NFT can never be taken as an amount of tokens, and an asset stated to be an NFT must answer as that standard. This covers deposits, permits, adopting an asset that was sent to the vault directly, lending balances, offers and raises of them, baskets, and both sides of every new loan, whichever way it opens. It is never asked on a loan that is already open, so an asset that changes its answer later can't block a repayment, a claim or a withdrawal.
 
 The rules live in a new code contract, fixed in the vault code and reached by delegatecall, with its own storage namespace, layout-guard root and size test. The vault's NFT receive hooks moved into it, to keep room in the vault code for the later parts.
 

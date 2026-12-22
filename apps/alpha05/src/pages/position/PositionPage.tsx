@@ -266,13 +266,14 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
           chain={chain}
           own={own}
           meta={meta}
+          frozen={frozen}
         />
       )}
       {holder && <StandingReserveCard loanId={loanId} chain={chain} meta={meta} />}
       {(holder || standingHeld !== null) && (
         <StandingStepsCard loanId={loanId} chain={chain} own={own} meta={meta} party={holder} borrowerHolder={v.holders.borrower} />
       )}
-      {(holder || exitHeld !== null) && <ExitRunCard loanId={loanId} chain={chain} own={own} meta={meta} borrowerHolder={v.holders.borrower} />}
+      {(holder || exitHeld !== null) && <ExitRunCard loanId={loanId} chain={chain} own={own} meta={meta} borrowerHolder={v.holders.borrower} frozen={frozen} />}
       {/* Any viewer: a former holder may still own a reserve to take back,
           and the card shows nothing to a wallet with no step and nothing reserved. */}
       {erc20 && (

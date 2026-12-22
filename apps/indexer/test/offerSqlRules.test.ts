@@ -64,6 +64,15 @@ db.prepare(\`SELECT DISTINCT signer FROM signed_offers WHERE status = 'active' $
     expect(scan("// signed-offer-read: ingest.\ndb.prepare(`SELECT status FROM signed_offers WHERE order_hash = ?`);")).toEqual([]);
   });
 
+  it('refuses a signed-order read that compares the deadline itself (#4944 r6)', () => {
+    const read = (where: string) =>
+      `// signed-offer-read: the maker's own orders.\ndb.prepare(\`SELECT order_hash FROM signed_offers WHERE chain_id = ? AND ${where}\`);`;
+    for (const own of ['(deadline = 0 OR deadline > ?)', 's.deadline >= ?', 'deadline <= ?']) {
+      expect(scan(read(own)).join()).toMatch(/deadline/);
+    }
+    expect(scan(read("${signedUnexpiredSql('', '?')}"))).toEqual([]);
+  });
+
   it('covers the indexer, the agent and the keeper, its host included', () => {
     expect(ROOTS.map((r) => r.split('/').slice(-2).join('/'))).toEqual(['indexer/src', 'agent/src', 'keeper/src', 'keeper/host']);
   });

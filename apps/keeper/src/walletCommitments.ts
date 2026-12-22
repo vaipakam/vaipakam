@@ -55,7 +55,7 @@ import {
   MetricsFacetABI,
 } from '@vaipakam/contracts/abis';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
-import { signedOfferCurrentSql, signedTakeableSql } from '@vaipakam/lib/offerTermSql';
+import { signedOfferCurrentSql, signedTakeableSql, signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
 import { batchedRead, type ReadClient } from './batchRead';
 import { shortErr } from './callErrors';
 
@@ -260,8 +260,7 @@ export async function d1SignedOfferSigners(
         .prepare(
           `SELECT DISTINCT signer FROM signed_offers
             WHERE chain_id = ? AND status = 'active'
-              AND (expires_at = 0 OR expires_at > ?)
-              AND (deadline = 0 OR deadline > ?)
+              AND ${signedUnexpiredSql('', '?')}
               AND ${signedOfferCurrentSql('signed_offers')}
               AND ${signedTakeableSql('', '?')}
               AND signer IN (${c.placeholders})`,

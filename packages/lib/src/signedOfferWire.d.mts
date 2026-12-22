@@ -137,6 +137,10 @@ export function signedOfferPublicFrom(order: SignedOrderWire): number | null;
 /** Whether the order names who may take it first, so the book keeps it only
  *  with the maker's consent. */
 export function needsPublicationConsent(order: { allowedTaker: string; takerRoot?: string }): boolean;
+/** Whether an order that names who may take it first was signed as one of a
+ *  set (`placement` null = signed alone). The book refuses such an order: the
+ *  other orders of the set carry its hash. */
+export function reservedInSet(order: { allowedTaker: string; takerRoot?: string }, placement: unknown): boolean;
 export function signedOfferRowProblem(row: Record<string, unknown>): string | null;
 /** The fields this release added to the signed order. */
 export const SIGNED_OFFER_ADDED_FIELDS: readonly string[];

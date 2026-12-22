@@ -314,6 +314,18 @@ export function needsPublicationConsent(order) {
   return named || listed;
 }
 
+/**
+ * #4944 r6 — whether an order that names who may take it first was signed as
+ * one of a set. The book keeps such an order out of every public read until it
+ * opens, and answers about it only to someone who names its hash. A set gives
+ * that hash away: every other order of the set carries it in its placement,
+ * which the book serves and every fill publishes. So the book takes a reserved
+ * order only when it was signed alone. (`placement` null = signed alone.)
+ */
+export function reservedInSet(order, placement) {
+  return placement !== null && needsPublicationConsent(order);
+}
+
 /** Why the row's two signatures are not what the POST route stores with this
  *  order, or null. The order's own is any account signature, `0x` included,
  *  never a wrapper. The maker's consent to list is there exactly when the
@@ -342,6 +354,9 @@ export function signedOfferRowProblem(row) {
   return (
     columnProblem(row, signedOfferColumns(parsed.order)) ??
     offerSetProblem(row.offer_set) ??
+    (reservedInSet(parsed.order, row.offer_set ?? null)
+      ? 'offer_set is set, and the order names who may take it first, which the route takes only signed alone'
+      : null) ??
     signatureProblem(row, parsed.order)
   );
 }

@@ -67,4 +67,4 @@ export function signedOfferPublicationDigest(kind: SignedOfferPublicationKind, c
 }
 
 // Stated with the stored row (#4944 r4): the restore checks the same rule.
-export { needsPublicationConsent } from './signedOfferWire.mjs';
+export { needsPublicationConsent, reservedInSet } from './signedOfferWire.mjs';

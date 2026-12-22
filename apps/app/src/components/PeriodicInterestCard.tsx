@@ -26,7 +26,7 @@ import { captureTxError } from '../lib/errors';
 import { formatDateTime, formatTokenAmountExact } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertWalletNotSanctionedLive, useSanctionsCheck } from '../data/sanctions';
 import type { PeriodicSettleRoute, PeriodicView } from '../data/periodicInterest';
 import {
   periodicInterestKey,
@@ -112,6 +112,9 @@ export function PeriodicInterestCard({
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
   const read = usePeriodicInterest({ loanId, enabled });
+  /** The settlement screens its caller with the plain sanctions answer, which
+   *  lets a wallet through while the list can't be read. */
+  const sender = useSanctionsCheck();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // The deadline of the period this page recorded, so the button stays
@@ -224,12 +227,16 @@ export function PeriodicInterestCard({
           <span className="banner-body">{periodicRouteText(view.route, role)}</span>
         </div>
       ) : null}
-      {view.phase === 'due' && view.route === 'record' && view.periodEndAt !== recordedFor ? (
+      {sender.flagged && view.phase === 'due' && (view.route === 'record' || view.route === 'sale') ? (
+        <p className="muted" data-testid="periodic-interest-sender-blocked">
+          {t.senderBlocked}
+        </p>
+      ) : view.phase === 'due' && view.route === 'record' && view.periodEndAt !== recordedFor ? (
         <button
           type="button"
           className="btn btn-secondary"
           style={{ marginTop: 8 }}
-          disabled={busy || !walletReady}
+          disabled={busy || !walletReady || !sender.ready}
           onClick={() => void record(view.periodEndAt)}
         >
           {recording ? t.recording : t.recordButton}

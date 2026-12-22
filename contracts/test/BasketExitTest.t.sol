@@ -5,6 +5,8 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -311,6 +313,75 @@ contract BasketExitTest is SetupTest {
         assertEq(runs, 1, "one run event");
         assertEq(runner, RUNNER, "the runner named");
         assertEq(IERC20(mockERC20).balanceOf(RUNNER), runnerBefore, "the runner is paid nothing");
+    }
+
+    /// @dev Set, below the level and under a sanctions list.
+    function _dueUnderList(uint8 form) private returns (MockSanctionsList list) {
+        _set(form, true);
+        _drop();
+        list = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+    }
+
+    function _runAs(address who, uint8 form, bool refused) private {
+        BasketSaleFacet.LegQuotes memory q = _quotes(_preview().plan);
+        uint64 until = uint64(block.timestamp + 1 hours);
+        uint256 hfBefore = _hf();
+        vm.prank(who);
+        if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who));
+        if (form == LibVaipakam.EXIT_FORM_REDUCE) {
+            BasketExitFacet(address(diamond)).runBasketReduce(LOAN, q, until);
+        } else {
+            BasketExitFacet(address(diamond)).runBasketExit(LOAN, q, until);
+        }
+        if (refused) {
+            assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "still open");
+            assertEq(_hf(), hfBefore, "nothing sold");
+        } else if (form == LibVaipakam.EXIT_FORM_REDUCE) {
+            assertGt(_hf(), hfBefore, "reduced");
+        } else {
+            assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Repaid), "closed");
+        }
+    }
+
+    function _flaggedSenders(uint8 form) private {
+        MockSanctionsList list = _dueUnderList(form);
+        address outsider = makeAddr("flaggedOutsider");
+        list.setFlagged(outsider, true);
+        _runAs(outsider, form, true);
+        list.setFlagged(borrower, true);
+        _runAs(borrower, form, true);
+        _runAs(RUNNER, form, false);
+    }
+
+    function _unreadableList(uint8 form) private {
+        MockSanctionsList list = _dueUnderList(form);
+        address confirmed = makeAddr("confirmedFlagged");
+        list.setFlagged(confirmed, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(confirmed);
+        list.setRevertOnRead(true);
+        _runAs(confirmed, form, true);
+        _runAs(RUNNER, form, false);
+    }
+
+    /// @notice PLT-066: a flagged sender is refused, the holder included; a
+    ///         flagged holder's instruction still runs for a clean caller.
+    function test_PLT066_close_flaggedSenderRefused_cleanCallerRuns() public {
+        _flaggedSenders(LibVaipakam.EXIT_FORM_CLOSE);
+    }
+
+    function test_PLT066_reduce_flaggedSenderRefused_cleanCallerRuns() public {
+        _flaggedSenders(LibVaipakam.EXIT_FORM_REDUCE);
+    }
+
+    /// @notice PLT-065: while the list can't be read a run stays open, except
+    ///         to a wallet already confirmed flagged.
+    function test_PLT065_close_listUnreadable_onlyConfirmedRefused() public {
+        _unreadableList(LibVaipakam.EXIT_FORM_CLOSE);
+    }
+
+    function test_PLT065_reduce_listUnreadable_onlyConfirmedRefused() public {
+        _unreadableList(LibVaipakam.EXIT_FORM_REDUCE);
     }
 
     /// @notice At or above the level the run is refused by name.

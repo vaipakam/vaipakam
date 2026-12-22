@@ -314,20 +314,53 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted));
     }
 
-    /// @dev Codex #4599 r1: a flagged wallet may still close an overdue loan
-    ///      (a safety step); the sale pays it no reward.
-    function test_default_flaggedCaller_closes_withoutReward() public {
-        MockSanctionsList m = new MockSanctionsList();
+    /// @dev The loan past its grace period, under a sanctions list.
+    function _overdueUnderList() private returns (MockSanctionsList m) {
+        m = new MockSanctionsList();
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
-        m.setFlagged(keeper, true);
         vm.warp(vm.getBlockTimestamp() + 200 days);
         _prices();
+    }
+
+    function _defaultAs(address who, bool refused) private {
         LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
-        uint256 before = IERC20(mockERC20).balanceOf(keeper);
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, _quotes(p), _calls(p.legs.length));
-        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "the overdue loan closed");
-        assertEq(IERC20(mockERC20).balanceOf(keeper), before, "a flagged caller is paid no reward");
+        uint256[] memory q = _quotes(p);
+        LibSwap.AdapterCall[][] memory c = _calls(p.legs.length);
+        vm.prank(who);
+        if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who));
+        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, q, c);
+        assertEq(
+            uint8(_status()),
+            uint8(refused ? LibVaipakam.LoanStatus.Active : LibVaipakam.LoanStatus.Defaulted),
+            "open after a refusal, closed after a default"
+        );
+    }
+
+    /// @dev PLT-066: a flagged sender is refused, a party to the loan or not;
+    ///      a clean caller still closes a flagged borrower's loan.
+    function test_PLT066_default_flaggedSenderRefused_cleanCallerCloses() public {
+        MockSanctionsList m = _overdueUnderList();
+        address outsider = makeAddr("flaggedOutsider");
+        m.setFlagged(outsider, true);
+        _defaultAs(outsider, true);
+        m.setFlagged(lender, true);
+        _defaultAs(lender, true);
+        m.setFlagged(lender, false);
+        m.setFlagged(borrower, true);
+        _defaultAs(borrower, true);
+        _defaultAs(keeper, false);
+    }
+
+    /// @dev PLT-065: while the list can't be read the default stays open,
+    ///      except to a wallet already confirmed flagged.
+    function test_PLT065_default_listUnreadable_onlyConfirmedRefused() public {
+        MockSanctionsList m = _overdueUnderList();
+        address confirmed = makeAddr("confirmedFlagged");
+        m.setFlagged(confirmed, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(confirmed);
+        m.setRevertOnRead(true);
+        _defaultAs(confirmed, true);
+        _defaultAs(keeper, false);
     }
 
     /// @dev Codex #4599 r1: with KYC enforcement on, the default checks the

@@ -360,12 +360,15 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///         below the level, sell the least collateral whose value less the
     ///         holder's tolerance repays the whole debt, through the first of
     ///         `adapterCalls` that delivers that floor. The caller receives
-    ///         nothing.
+    ///         nothing. A caller on the sanctions list is refused (PLT-066),
+    ///         the holder included; a flagged holder's instruction still runs
+    ///         when anyone else sends it.
     /// @param validUntil The caller's deadline, as on the manual route.
     function runExit(uint256 loanId, LibSwap.AdapterCall[] calldata adapterCalls, uint64 validUntil)
         external
         nonReentrant
     {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         (uint256 b, LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan) =
             _openForRun(loanId, LibVaipakam.EXIT_FORM_CLOSE);
         Plan memory p = _plan(b, loanId, loan, br);
@@ -384,11 +387,13 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///         smallest partial repayment, and keep the loan open. A
     ///         reduction that would retire the whole principal closes the loan
     ///         as {runExit} does. At most once per configured interval. The
-    ///         caller receives nothing.
+    ///         caller receives nothing. A caller on the sanctions list is
+    ///         refused, as on {runExit}.
     function runReduce(uint256 loanId, LibSwap.AdapterCall[] calldata adapterCalls, uint64 validUntil)
         external
         nonReentrant
     {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (uint256 b, LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan) =
             _openForRun(loanId, LibVaipakam.EXIT_FORM_REDUCE);

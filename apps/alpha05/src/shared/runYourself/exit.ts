@@ -39,6 +39,7 @@ import { askThrough } from '../tx/simulate';
 import type { LegOutcome } from '../tx/outcome';
 import { noRouteWords, quoteSale } from './review';
 import { parkedLegs, skipText, vpfiFeeLegs } from './standing';
+import { readSenderBar, senderBarText, type SenderBar } from './sender';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -231,6 +232,8 @@ export interface ExitReview {
   /** null when the dry run passes, its refusal when it refuses, 'unread'
    *  when it could not be run; null too when nothing is due (no dry run). */
   dryRun: Refusal | null | 'unread';
+  /** Why the reader's own wallet may not send the run; null when it may. */
+  senderBar: SenderBar;
   readAt: number;
 }
 
@@ -248,19 +251,25 @@ export function exitCall(r: Pick<ExitReview, 'form' | 'quote' | 'validUntil'> & 
  * quote for the same amount is kept, so the venues are not asked every block.
  */
 export async function readExitReview(own: OwnStateClient, diamond: Hex, loanId: bigint, form: number, identity: string, prior: ExitQuote | null): Promise<ExitReview> {
-  const read = await own.read((c: PublicClient) => readExit(c, diamond, loanId)).then((x) => x.value);
+  const { read, bar } = await own
+    .read(async (c: PublicClient) => {
+      const at = await readExit(c, diamond, loanId);
+      return { read: at, bar: await readSenderBar(c, 'exit', diamond, own.account, at.block) };
+    })
+    .then((x) => x.value);
   const sell = read.preview.collateralToSell;
   let quote: ExitQuote;
   // Only a found route is kept: a venue that did not answer is asked again.
   if (prior !== null && prior.route === 'found' && prior.sell === sell && prior.form === form) quote = prior;
-  else if (!exitStillDue(read, form)) quote = { sell, form, calls: [], route: 'not-found' };
+  // A wallet that cannot send the run asks no venue for a route.
+  else if (bar !== null || !exitStillDue(read, form)) quote = { sell, form, calls: [], route: 'not-found' };
   else {
     const q = await quoteSale(own, diamond, { sellToken: read.collateralAsset, buyToken: read.principalAsset, sellAmount: sell });
     quote = q.route === 'found' ? { sell, form, calls: q.calls, route: 'found' } : { sell, form, calls: [], route: 'not-found', noQuote: q.noQuote, posture: q.posture };
   }
   const validUntil = (read.chainNow ?? BigInt(Math.floor(Date.now() / 1000))) + VALID_FOR_SEC;
-  const base = { identity, form, read, quote, validUntil, readAt: Date.now() };
-  if (!exitStillDue(read, form) || quote.route !== 'found') return { ...base, dryRun: null };
+  const base = { identity, form, read, quote, validUntil, senderBar: bar, readAt: Date.now() };
+  if (bar !== null || !exitStillDue(read, form) || quote.route !== 'found') return { ...base, dryRun: null };
   const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...exitCall(base), account: own.account, blockNumber: read.block }));
   return { ...base, dryRun: dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null };
 }
@@ -276,6 +285,7 @@ export function exitChanged(a: ExitReview, b: ExitReview, copy: Pick<CopyAccess,
 /** What stops the run here, in words (empty when nothing does). */
 export function exitBlockers(r: ExitReview, copy: Copy): string[] {
   if (!exitStillDue(r.read, r.form)) return [copy.text('runYourself.exitNoLongerDue')];
+  if (r.senderBar) return [senderBarText(r.senderBar, copy)];
   if (r.quote.route !== 'found') return noRouteWords(r.quote, copy.text);
   if (r.dryRun === 'unread') return [copy.text('runYourself.dryRunUnread')];
   if (r.dryRun !== null) return [copy.format('runYourself.dryRunRefused', { reason: r.dryRun.reason })];

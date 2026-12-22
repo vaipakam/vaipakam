@@ -588,6 +588,8 @@ test('signed_offers: every signature the route stores is restored, and the conse
     assert.equal(restore({ publication_signature: '0x' }, held), 1);
     assert.equal(restore({ publication_signature: `0x${'ab'.repeat(65)}` }, held), 1);
     refused({ publication_signature: null }, held, /publication_signature is missing/);
+    // The route keeps such an order only when it was signed alone (#4944 r6).
+    refused({ publication_signature: '0x', offer_set: placement }, held, /only signed alone/);
     refused({ publication_signature: wrapped }, held, /publication_signature is not one/);
   }
   refused({ publication_signature: '0x' }, undefined, /open to everyone and needs none/);

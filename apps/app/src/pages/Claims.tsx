@@ -15,7 +15,7 @@ import { useClaimPayoutText } from '../data/useClaimPayout';
 import { useHeldReward, useInteractionRewards } from '../data/rewards';
 import { inFinalNotice, useRewardExpiryCountdown } from '../data/rewardExpiry';
 import { useNowSec } from '../hooks/useNowSec';
-import { assertRewardRecipientNotBarredLive, useRewardBarCheck } from '../data/sanctions';
+import { assertRewardRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
 import { EmptyState, UnavailableState } from '../components/EmptyState';
@@ -49,7 +49,7 @@ function RewardsCard() {
   // carrying a committed marker while the oracle is unreachable. This gate
   // reads that same predicate (Codex #2489 r8), so a marked wallet in an outage
   // is shown blocked rather than handed a button that can only revert.
-  const sanctions = useRewardBarCheck();
+  const sanctions = useRecipientBarCheck();
   const sanctionsClear = sanctions.ready && !sanctions.barred;
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();

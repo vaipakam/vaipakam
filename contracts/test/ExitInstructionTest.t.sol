@@ -1369,6 +1369,70 @@ contract ExitInstructionTest is SetupTest {
         assertGt(_hf(), hfBefore, "the reduction ran");
     }
 
+    // ─── 12b — a flagged sender (PLT-065, PLT-066) ───────────────────
+
+    /// @dev Set, below the level and under a list, with a route that pays.
+    function _dueUnderList(uint8 form) private returns (MockSanctionsList list) {
+        _scaffold(form == REDUCE);
+        _set(form, LEVEL, form == REDUCE ? 1.25e18 : 0, 0, false);
+        list = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+        _fall();
+        adapter1.setOutputMultiplierBps(6800);
+    }
+
+    function _runAs(address who, uint8 form, bool refused) private {
+        uint256 pledged = _loan().collateralAmount;
+        vm.prank(who);
+        if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who));
+        if (form == REDUCE) _x().runReduce(LOAN, _routes(1), type(uint64).max);
+        else _x().runExit(LOAN, _routes(1), type(uint64).max);
+        if (refused) {
+            assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Active), "still open");
+            assertEq(_loan().collateralAmount, pledged, "nothing sold");
+        }
+    }
+
+    function _flaggedSenders(uint8 form) private {
+        MockSanctionsList list = _dueUnderList(form);
+        address outsider = makeAddr("flaggedOutsider");
+        list.setFlagged(outsider, true);
+        _runAs(outsider, form, true);
+        list.setFlagged(borrowerEoa, true);
+        _runAs(borrowerEoa, form, true);
+        _runAs(runner, form, false);
+    }
+
+    function _unreadableList(uint8 form) private {
+        MockSanctionsList list = _dueUnderList(form);
+        address confirmed = makeAddr("confirmedFlagged");
+        list.setFlagged(confirmed, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(confirmed);
+        list.setRevertOnRead(true);
+        _runAs(confirmed, form, true);
+        _runAs(runner, form, false);
+    }
+
+    function test_12b_exit_flaggedSenderRefused_cleanCallerRuns() public {
+        _flaggedSenders(CLOSE);
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "closed by a clean caller");
+    }
+
+    function test_12b_reduce_flaggedSenderRefused_cleanCallerRuns() public {
+        _flaggedSenders(REDUCE);
+        assertLt(_loan().collateralAmount, COLLATERAL, "reduced by a clean caller");
+    }
+
+    function test_12b_exit_listUnreadable_onlyConfirmedRefused() public {
+        _unreadableList(CLOSE);
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "open to everyone else");
+    }
+
+    function test_12b_reduce_listUnreadable_onlyConfirmedRefused() public {
+        _unreadableList(REDUCE);
+        assertLt(_loan().collateralAmount, COLLATERAL, "open to everyone else");
+    }
+
     // ─── 15 — a busy loan ────────────────────────────────────────────
 
     function test_15_busyLoanSkips() public {
