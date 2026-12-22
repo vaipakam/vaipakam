@@ -51,7 +51,7 @@ import { delivered, worthRetrying, type Alert, type DeliveryOutcome } from './al
 import { lockReason, type AgentClient, type AgentLockOutcome, type LockHandledAnswer } from './agentClient';
 import { PastRunDeadline } from './batchRead';
 import { shortErr } from './callErrors';
-import { decodePos, encodePos, type EventLedger, type LedgerPos, type LedgerRow } from './eventLedger';
+import { decodePos, encodePos, posAfter, type EventLedger, type LedgerPos, type LedgerRow } from './eventLedger';
 import { boundedCall, type PassReader } from './passReader';
 import { protectedCopy, shortAddress } from './protectedCopy';
 import { readProtectedAccount } from './protectedVault';
@@ -390,10 +390,21 @@ export interface AlertReport {
 export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r.cutoff): Promise<AlertReport> {
   const report: AlertReport = { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 };
   let stored: Map<string, string>;
+  let after: LedgerPos | null = null;
   let page: Awaited<ReturnType<EventLedger['page']>>;
   try {
     stored = await boundedCall(d.r.cutoff, 'the alert cursor', () => d.cursors.get([ALERT_NEXT_ITEM]));
-    page = await boundedCall(d.r.cutoff, 'the event ledger', () => d.ledger.page(d.chainId, ALERT_EVENTS, decodePos(stored.get(ALERT_NEXT_ITEM)), ALERT_PAGE));
+    after = decodePos(stored.get(ALERT_NEXT_ITEM));
+    // The page starts at the cursor's BLOCK, not after its row: the rows of
+    // the cursor's transaction already worked are read again as context, so
+    // a run that resumes inside a transaction classifies it whole (#4890).
+    const from = after === null ? null : { block: after.block, log: -1 };
+    page = await boundedCall(d.r.cutoff, 'the event ledger', () => d.ledger.page(d.chainId, ALERT_EVENTS, from, ALERT_PAGE));
+    if (page !== null && after !== null && page.more && !page.rows.some((r) => posAfter(r, after!))) {
+      // A block holding a full page of rows already worked: page from the
+      // cursor itself, without context, rather than make no progress.
+      page = await boundedCall(d.r.cutoff, 'the event ledger', () => d.ledger.page(d.chainId, ALERT_EVENTS, after, ALERT_PAGE));
+    }
   } catch (err) {
     if (!(err instanceof PastRunDeadline)) throw err;
     d.sender.noteUnread('alert', `the alert cursor or the event ledger by the step's cutoff (${shortErr(err)})`);
@@ -423,9 +434,11 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
   const owners = new Map<bigint, Address | null>();
   // Who else hears of a recovery step, read once per account this step.
   const copiesTo = new Map<Address, Address[] | null>();
-  const { rows, dropped, replaced } = alertRows(page.rows, page.more);
+  const { rows, dropped, replaced } = alertRows(page.rows, page.more, after);
   try {
     for (const row of rows) {
+      // A row the cursor already passed is context for its transaction only.
+      if (after !== null && !posAfter(row, after)) continue;
       let finished = true;
       let wentOut = false;
       const key = rowKey(row);
@@ -637,15 +650,33 @@ async function stepAlert(
   replaced: boolean,
   account: Address,
   manager: Address,
-): Promise<TelegramAlert | 'skip'> {
+): Promise<TelegramAlert | 'wait' | 'skip'> {
   const phase = replaced && step.phase === 'requested' ? 'replaced' : step.phase;
   let payout: StepPayoutFigures | null = null;
   if (step.payout !== undefined && (step.kind === 'payout' || step.kind === 'payoutPart')) {
     const p = step.payout;
-    const kind = p.assetKind ?? 0;
-    const tokenId = p.tokenId === null ? 0n : BigInt(p.tokenId);
+    // A release names no asset kind or token id: the payout's own record
+    // does, and keeps them in every state, so they are read from it rather
+    // than assumed fungible.
+    let kind = p.assetKind;
+    let tokenId = p.tokenId === null ? null : BigInt(p.tokenId);
+    if (kind === null || tokenId === null) {
+      const id = step.value === null ? null : BigInt(step.value);
+      if (id === null) return 'skip';
+      try {
+        const row = await d.r.one<{ kind: number | bigint; tokenId: bigint }>('getPendingPayout', [id]);
+        kind = Number(row.kind);
+        tokenId = BigInt(row.tokenId);
+      } catch (err) {
+        if (err instanceof PastRunDeadline) throw err;
+        d.sender.noteUnread(`alert:${id}`, `the asset of payout ${id} (${shortErr(err)})`);
+        return 'wait';
+      }
+    }
+    const assetKind = kind;
+    const assetId = tokenId;
     const fig = async (v: string | null): Promise<string | null> =>
-      v === null ? null : describeAsset(d, kind, lower(p.asset), tokenId, BigInt(v));
+      v === null ? null : describeAsset(d, assetKind, lower(p.asset), assetId, BigInt(v));
     payout = { amount: await fig(p.amount), received: await fig(p.delivered), remaining: await fig(p.remaining) };
   }
   const topUp = step.kind === 'readyTopUp' && step.value !== null && step.subject !== null;
@@ -692,18 +723,27 @@ function asLog(row: LedgerRow): ProtectionSourceLog {
  * `replaced`, a replacement proposal that moved a waiting nominee. Both are
  * read across one transaction, so when the page stops inside a transaction
  * (more rows follow) its trailing rows of that transaction wait for the next
- * run, which reads them whole. A page that is one transaction throughout is
- * worked as it is: it cannot be cut shorter, and the next run starts after it.
+ * run, which reads them whole. A page whose only rows still to be worked are
+ * in its last transaction is worked as it is: it cannot be cut shorter, and
+ * the next run starts after it. Rows at or before `after` (the cursor) are
+ * the cursor's own block read again: they are classified with their
+ * transaction, so a run that resumes inside one (a retried alert, a cutoff)
+ * reads it as the first run did, and are not worked again.
  */
-function alertRows(all: readonly LedgerRow[], more: boolean): { rows: LedgerRow[]; dropped: Set<LedgerRow>; replaced: Set<string> } {
+function alertRows(
+  all: readonly LedgerRow[],
+  more: boolean,
+  after: LedgerPos | null,
+): { rows: LedgerRow[]; dropped: Set<LedgerRow>; replaced: Set<string> } {
   let rows = [...all];
   if (more && rows.length > 0) {
     // The ledger is in block and log order, so a transaction's rows are
-    // contiguous: the last one's start where its run begins.
+    // contiguous: the last one's start where its run begins. It is held back
+    // only when a row before it is still to be worked, so the run moves on.
     const last = rows[rows.length - 1].tx.toLowerCase();
     let start = rows.length - 1;
     while (start > 0 && rows[start - 1].tx.toLowerCase() === last) start -= 1;
-    if (start > 0) rows = rows.slice(0, start);
+    if (rows.slice(0, start).some((r) => after === null || posAfter(r, after))) rows = rows.slice(0, start);
   }
   const logs = rows.map((row) => ({ ...asLog(row), row }));
   const { logs: kept, replaced } = withoutDuplicateRoleChanges(logs);

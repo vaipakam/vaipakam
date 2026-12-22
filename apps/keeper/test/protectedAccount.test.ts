@@ -95,6 +95,9 @@ interface Payout {
   releaseAt: bigint;
   recipient: Address;
   amount: bigint;
+  /** The asset kind and token id the record keeps (ERC-20 and 0 unless set). */
+  kind?: number;
+  tokenId?: bigint;
 }
 
 /** #3379 B2 — each account's vault, where its protected record lives. */
@@ -139,6 +142,8 @@ class FakeDiamond {
   signers = new Map<Address, Address[]>();
   recovery = new Map<Address, { inForce: Address; recovered: boolean }>();
   recoveryUnreadable = new Set<Address>();
+  /** Payout records whose read fails. */
+  payoutUnreadable = new Set<bigint>();
   codeFails = false;
   /** The co-sign switch-off call lands but applies nothing (a cancel between
    *  the read and the send). */
@@ -202,8 +207,9 @@ class FakeDiamond {
     }
     switch (functionName) {
       case 'getPendingPayout': {
+        if (this.payoutUnreadable.has(a[0] as bigint)) throw new Error('rpc down');
         const p = ((blockNumber !== undefined ? this.finalPayouts : null) ?? this.payouts).get(a[0]);
-        return { user: p?.user ?? ZERO, kind: 0, state: p?.state ?? 0, cosigned: p?.cosigned ?? false, releaseAt: p?.releaseAt ?? 0n, asset: ASSET, recipient: p?.recipient ?? ZERO, tokenId: 0n, amount: p?.amount ?? 0n, delivered: 0n };
+        return { user: p?.user ?? ZERO, kind: p?.kind ?? 0, state: p?.state ?? 0, cosigned: p?.cosigned ?? false, releaseAt: p?.releaseAt ?? 0n, asset: ASSET, recipient: p?.recipient ?? ZERO, tokenId: p?.tokenId ?? 0n, amount: p?.amount ?? 0n, delivered: 0n };
       }
       case 'payoutNeedsCosign': {
         const p = this.payouts.get(a[0]);
@@ -1182,8 +1188,13 @@ describe('the Telegram steps', () => {
     const at = NOW_SEC - 30;
     const soon = NOW_SEC + 86_400;
     const tx = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
-    const row = (kind: string, args: Record<string, unknown>, txn: number) =>
-      ledger.rows.push({ kind, args, blockAt: at, block: ledger.rows.length + 1, log: 0, tx: tx(txn) });
+    // A transaction's rows share its block and take the next log indexes, as
+    // the chain writes them; a new transaction starts the next block.
+    const row = (kind: string, args: Record<string, unknown>, txn: number) => {
+      const last = ledger.rows[ledger.rows.length - 1];
+      const same = last !== undefined && last.tx === tx(txn);
+      ledger.rows.push({ kind, args, blockAt: at, block: same ? last.block : (last?.block ?? 0) + 1, log: same ? last.log + 1 : 0, tx: tx(txn) });
+    };
 
     it('alerts a cancel, a clear, a completed recovery, an owner replacement, a tier raise and a pair consent', async () => {
       store.chats.set(ALICE, '42');
@@ -1236,6 +1247,43 @@ describe('the Telegram steps', () => {
       // Each copy names the vault it is about.
       expect(sent.slice(1, 3).every((a) => a.message.wallet === ALICE)).toBe(true);
       expect(sent.slice(1, 3).every((a) => (a.message.alert as { lockHint: boolean }).lockHint === false)).toBe(true);
+    });
+
+    it('reads a retried replacement whole on the next run, from the cursor\'s own transaction (Codex #4916 r1)', async () => {
+      store.chats.set(ALICE, '42');
+      // One transaction moves the waiting nominee and proposes it again.
+      row('ProtectionRoleChanged', { account: ALICE, role: '2', oldAddr: BOB, newAddr: DEST }, 1);
+      row('ReplacementProposed', { account: ALICE, nominee: DEST, by: SIGNER, round: '2' }, 1);
+      outcomes = [{ telegram: 'retry', push: 'off' }];
+      const first = await run(false, true);
+      expect(first.alerts).toMatchObject({ sent: 0, retrying: 1 });
+      // The role change was passed over as part of the step: the cursor is on it.
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[0]));
+      sent = [];
+      await run(false, true);
+      expect(sent.map((a) => [a.message.alert.kind, (a.message.alert as { phase?: string }).phase])).toEqual([['protectionStep', 'replaced']]);
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[1]));
+    });
+
+    it('states a released NFT payout by the kind and token id its record keeps (Codex #4916 r1)', async () => {
+      store.chats.set(ALICE, '42');
+      d.payouts.set(9n, { user: ALICE, state: 2, cosigned: false, releaseAt: NOW - 1n, recipient: DEST, amount: 1n, kind: 1, tokenId: 77n });
+      row('PayoutReleased', { account: ALICE, id: '9', asset: ASSET, amount: '1', delivered: '1', recipient: DEST }, 1);
+      await run(false, true);
+      expect(sent).toHaveLength(1);
+      const payout = (sent[0].message.alert as { payout: { amount: string; received: string } }).payout;
+      expect(payout.amount).toMatch(/^NFT .* #77$/);
+      expect(payout.received).toMatch(/^NFT .* #77$/);
+    });
+
+    it('keeps a release in its place while its payout record cannot be read', async () => {
+      store.chats.set(ALICE, '42');
+      d.payoutUnreadable.add(9n);
+      row('PayoutReleased', { account: ALICE, id: '9', asset: ASSET, amount: '5', delivered: '5', recipient: DEST }, 1);
+      const r = await run(false, true);
+      expect(sent).toEqual([]);
+      expect(r.unread.get('alert:9')).toMatch(/the asset of payout 9/);
+      expect(cursors.rows.has(ALERT_NEXT_ITEM)).toBe(false);
     });
 
     it('sends the owner its alert and counts the copies missed when the signers cannot be read', async () => {
