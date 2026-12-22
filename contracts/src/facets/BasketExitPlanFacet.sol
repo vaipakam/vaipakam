@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {StandingInstructionPlanFacet} from "./StandingInstructionPlanFacet.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibBasketSale} from "../libraries/LibBasketSale.sol";
 import {LibBasketHolderStep} from "../libraries/LibBasketHolderStep.sol";
@@ -99,9 +100,11 @@ contract BasketExitPlanFacet {
      *         Held, the holder-step guard, the prices, the calm rule over
      *         every leg unless the holder switched the wait off), the
      *         tolerance, the health factor and, with no skip, the need and a
-     *         reduce's refusal. The standing top-up does not run on a basket,
-     *         so no top-up acts first. The test against the level is the
-     *         run's (a revert, not a skip).
+     *         reduce's refusal. A loan the borrowing's top-up walk would
+     *         lift to the level now skips (SKIP_TOP_UP_FIRST): the walk acts
+     *         first, by the one rule the single-asset exit asks too
+     *         (`StandingInstructionPlanFacet.topUpLiftsTo`). The test against
+     *         the level is the run's (a revert, not a skip).
      * @dev Reverts {NotABasketLoan} for a loan that is not a basket.
      */
     function planBasketExit(uint256 loanId, address holder, LibVaipakam.ExitSettings memory st)
@@ -217,5 +220,18 @@ contract BasketExitPlanFacet {
                 p.skip = LibStandingInstructions.SKIP_NO_CHECKPOINT;
             }
         }
+        if (p.skip == 0 && _topUpActsFirst(loanId, st.levelHf)) p.skip = LibStandingInstructions.SKIP_TOP_UP_FIRST;
+    }
+
+    /// @dev Whether the borrowing's top-up walk would lift `loanId` to
+    ///      `level` now, so it acts first: the one rule, asked of the walk's
+    ///      own plan. An unreadable answer is "no", and the run's own checks
+    ///      then decide.
+    function _topUpActsFirst(uint256 loanId, uint64 level) private view returns (bool) {
+        uint256 b = LibBorrowing.current(LibVaipakam.storageSlot(), loanId);
+        if (b == 0) return false;
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeCall(StandingInstructionPlanFacet.topUpLiftsTo, (b, loanId, level)));
+        return ok && ret.length >= 32 && abi.decode(ret, (bool));
     }
 }

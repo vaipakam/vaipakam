@@ -240,6 +240,15 @@ describe('landedWalk', () => {
     expect(run.skipped).toEqual(["loan 2 top-up: the collateral has not yet moved to the holder's vault", 'loan 3 top-up: the attempt failed (0x12345678)']);
   });
 
+  it('reads a basket leg top-up as a move, with its asset (#4537 A4)', () => {
+    const WETH: Address = '0x00000000000000000000000000000000000000b7';
+    const logs = [
+      logOf('BasketLegTopUpRun', { loanId: 1n, borrowingId: 7n, holder: OWNER, asset: WETH, legIndex: 1n, amount: 6n, newLegAmount: 0n, hfBefore: 0n, hfAfter: 0n, reserveLeft: 0n, caller: KEEPER }),
+      logOf('BasketLegTopUpRun', { loanId: 5n, borrowingId: 8n, holder: OWNER, asset: WETH, legIndex: 0n, amount: 1n, newLegAmount: 0n, hfBefore: 0n, hfAfter: 0n, reserveLeft: 0n, caller: KEEPER }),
+    ];
+    expect(landedWalk(DIAMOND, 'topUp', 7n, new Set([1n]), logs).moved).toEqual([`1:6 of ${WETH}`]);
+  });
+
   it('marks a repayment apart from an interest payment', () => {
     const logs = [
       logOf('InterestPaidFromReserve', { loanId: 1n, borrowingId: 7n, holder: OWNER, amount: 4n, shortfall: 4n, periodClosed: true, reserveLeft: 0n, caller: KEEPER }),

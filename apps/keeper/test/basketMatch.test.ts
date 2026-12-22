@@ -8,6 +8,8 @@ import {
   BASKET_MATCH_ABI,
   BASKET_MAX_SUBMITS_PER_RUN,
   basketFit,
+  basketReadCutoffMs,
+  borrowersWithAdmittedLegs,
   mayBeBasket,
   readBasketLegs,
   runBasketMatchWalk,
@@ -124,6 +126,81 @@ describe('readBasketLegs', () => {
     };
     const legs = await readBasketLegs({ client, diamond: USDC, chainId: 84532 } as never, [lender(1n, A)], Date.now() + 10_000);
     expect(legs.size).toBe(0);
+  });
+});
+
+describe('borrowersWithAdmittedLegs (#4829)', () => {
+  // The lender (1) names WETH and WBTC; borrower 2 pledges both, borrower 3 WETH and LINK.
+  const legs = new Map<bigint, Set<string>>([
+    [2n, new Set([WETH.toLowerCase(), WBTC.toLowerCase()])],
+    [3n, new Set([WETH.toLowerCase(), LINK.toLowerCase()])],
+  ]);
+  const book = [borrower(2n, B), borrower(3n, C)];
+  type Call = { functionName: string; args: readonly unknown[] };
+  const run = (answer: (c: Call) => unknown, offers = book) =>
+    borrowersWithAdmittedLegs(
+      { client: { multicall: async (req: { contracts: Call[] }) => req.contracts.map(answer) }, diamond: USDC, chainId: 97 } as never,
+      offers,
+      legs,
+      Date.now() + 10_000,
+    );
+  const isSetting = (c: Call) => c.functionName === 'getBasketLowestTier';
+  const failure = { status: 'failure', error: new Error('unread') };
+
+  it('reads the setting and each distinct pledged asset once, and drops a borrower pledging one below it', async () => {
+    const asked: string[] = [];
+    const tiers: Record<string, number> = { [WETH.toLowerCase()]: 3, [WBTC.toLowerCase()]: 1, [LINK.toLowerCase()]: 2 };
+    const kept = await run((c) => {
+      asked.push(isSetting(c) ? 'lowest' : String(c.args[0]));
+      return { status: 'success', result: isSetting(c) ? 2 : tiers[String(c.args[0])] };
+    });
+    expect(asked).toHaveLength(4);
+    expect(asked[0]).toBe('lowest');
+    expect(kept!.map((o) => o.id)).toEqual([3n]);
+  });
+
+  it('counts an asset whose tier read failed as below, as the contract reads it as tier 0', async () => {
+    const kept = await run((c) =>
+      isSetting(c) ? { status: 'success', result: 1 } : String(c.args[0]) === LINK.toLowerCase() ? failure : { status: 'success', result: 3 },
+    );
+    expect(kept!.map((o) => o.id)).toEqual([2n]);
+  });
+
+  it('returns null when the setting, or the whole read, could not be read', async () => {
+    expect(await run((c) => (isSetting(c) ? failure : { status: 'success', result: 3 }))).toBeNull();
+    expect(
+      await run(() => {
+        throw new Error('rpc down');
+      }),
+    ).toBeNull();
+  });
+
+  it('a tier read that hangs gives up after its share of the time left, so the later steps still run', async () => {
+    // 400 ms left to the chain's budget, the run's own deadline far off.
+    const started = Date.now();
+    const passEnd = started + 400;
+    const kept = await borrowersWithAdmittedLegs(
+      { client: { multicall: () => new Promise(() => {}) }, diamond: USDC, chainId: 97 } as never,
+      book,
+      legs,
+      basketReadCutoffMs(started, started + 60_000, passEnd),
+    );
+    expect(kept).toBeNull();
+    expect(Date.now()).toBeLessThan(passEnd);
+  });
+
+  it('a basket read keeps to the run read cutoff when that is earlier, and gets no time once it has passed', () => {
+    expect(basketReadCutoffMs(1_000, 1_000_000, 5_000)).toBe(2_000);
+    expect(basketReadCutoffMs(1_000, 15_000, 100_000)).toBe(2_000);
+    expect(basketReadCutoffMs(9_000, 15_000, 100_000)).toBe(9_000);
+  });
+
+  it('reads nothing for an empty book', async () => {
+    expect(
+      await run(() => {
+        throw new Error('must not read');
+      }, []),
+    ).toEqual([]);
   });
 });
 

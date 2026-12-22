@@ -9,6 +9,7 @@ import {VaultCommitments} from "../../src/vault/VaultCommitments.sol";
 import {OfferPostCommit} from "../../script/lib/OfferPostCommit.sol";
 import {LendingBalanceFacet} from "../../src/facets/LendingBalanceFacet.sol";
 import {StandingInstructionFacet} from "../../src/facets/StandingInstructionFacet.sol";
+import {StandingInstructionPlanFacet} from "../../src/facets/StandingInstructionPlanFacet.sol";
 import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 
@@ -123,7 +124,7 @@ contract TestOfferPoster {
     /// @notice #3379 B3 part 2c-3a — the caller funds a borrowing's reserve
     ///         under its `Reserve` commitment, authorized on its vault in this
     ///         call. The asset is the borrowing's (or the loan's) lending asset
-    ///         for kind 0, its collateral asset for kind 1.
+    ///         for kind 0, its collateral asset (a basket's named leg) for kind 1.
     function fundBorrowingReserve(address diamond, uint256 borrowingId, uint256 loanId, uint8 kind, uint256 amount)
         external
         returns (uint256 b)
@@ -164,6 +165,15 @@ contract TestOfferPoster {
             try BorrowingFacet(diamond).getBorrowing(borrowingId) returns (BorrowingFacet.BorrowingView memory v) {
                 (lend, coll) = (v.lendingAsset, v.collateralAsset);
             } catch {}
+            // #4537 A4 — a basket borrowing's collateral reserve holds the leg
+            // its owner named, which the reserve's own view states.
+            if (kind == 1 && coll == address(0)) {
+                try StandingInstructionPlanFacet(diamond).getBorrowingReserve(borrowingId, msg.sender) returns (
+                    StandingInstructionPlanFacet.ReserveView memory r
+                ) {
+                    coll = r.collateralAsset;
+                } catch {}
+            }
         } else {
             try LoanFacet(diamond).getLoanDetails(loanId) returns (LibVaipakam.Loan memory l) {
                 (lend, coll) = (l.principalAsset, l.collateralAsset);
