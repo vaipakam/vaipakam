@@ -87,6 +87,10 @@
       "types": "./src/dueBy.ts",
       "default": "./src/dueBy.ts"
     },
+    "./signedOfferEnd": {
+      "types": "./src/signedOfferEnd.ts",
+      "default": "./src/signedOfferEnd.ts"
+    },
     "./offerTermSql": {
       "types": "./src/offerTermSql.ts",
       "default": "./src/offerTermSql.ts"

@@ -49,7 +49,7 @@ import { copy } from '../content/copy';
 import { captureTxError } from '../lib/errors';
 import { useDiamondWrite, DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
-import { useSanctionsCheck } from '../data/sanctions';
+import { useRecipientBarCheck } from '../data/sanctions';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { useForcedCloseSubmission } from '../data/useForcedCloseSubmission';
 import {
@@ -160,7 +160,10 @@ export function ForcedCloseCard({
   const { write, ready } = useDiamondWrite();
   const { walletChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const sanctions = useSanctionsCheck();
+  /** Whether the contract refuses this wallet as the sender of a default
+   *  (#4537): `isRecipientBarred`, the same rule `triggerDefault` screens
+   *  its caller with. */
+  const sender = useRecipientBarCheck();
   const [error, setError] = useState<string | null>(null);
   /** The submission lifecycle — the hold, its device-local record, the
    *  disposition watcher and the post-success refresh — lives in
@@ -241,7 +244,7 @@ export function ForcedCloseCard({
   // because arguing this predicate from a comment instead of from cases
   // is what broke it four rounds running.
   const submittable =
-    canSubmitFromApp(readiness, routeAvailability) && !holdingAfterSubmit;
+    canSubmitFromApp(readiness, routeAvailability) && !holdingAfterSubmit && !sender.barred;
 
   /** The try-list for THIS confirm (#2463): the amount the sale must sell
    *  as the chain plans it now (#2796, `previewForcedSale`), and the
@@ -890,7 +893,7 @@ export function ForcedCloseCard({
   /** The matcher fee as it stands for THIS reader (#4131). The match pays
    *  its submitter a fee, but never a party to the match, and this card is
    *  shown only to the holder of the loan's lender position, who is always
-   *  one. So the statement does not depend on the sanctions read: the
+   *  one. So the statement does not depend on the sanctions screen: the
    *  reader is not paid the fee whether flagged or not, and saying "yours"
    *  would promise a transfer the contract does not make. */
   const matcherIncentiveNote = copy.forcedClose.matcherFeeParty;
@@ -913,15 +916,17 @@ export function ForcedCloseCard({
       ? null
       : copy.forcedClose.matchRaceFeeParty;
 
-  /** The same three cases for the caller incentive a successful sale
-   *  pays (#2463). `triggerDefault` pays it to `msg.sender` out of the
-   *  proceeds and withholds it from a flagged caller, leaving it in the
-   *  proceeds the waterfall divides. */
-  const saleIncentiveNote = !sanctions.ready
-    ? copy.forcedClose.saleIncentiveUnknown
-    : sanctions.flagged
-      ? copy.forcedClose.saleIncentiveNotPaid
-      : copy.forcedClose.saleIncentiveYours;
+  /** The caller incentive a successful sale pays (#2463): `triggerDefault`
+   *  pays it to `msg.sender` out of the proceeds. A flagged wallet is never
+   *  the sender (`senderBlocked`). */
+  const saleIncentiveNote = sender.ready
+    ? copy.forcedClose.saleIncentiveYours
+    : copy.forcedClose.saleIncentiveUnknown;
+
+  /** The loan can be closed out, but not by this wallet: the card says so in
+   *  place of a body that says "you can", and leaves out what sending it
+   *  would pay. */
+  const senderBlocked = sender.barred && view.actionBlock;
 
   /** ROUND 50 P1 — the hold now outlives the wait, so the card has to
    *  say why. "Close-out submitted, give the page a moment" is true for
@@ -946,7 +951,9 @@ export function ForcedCloseCard({
             : null;
 
   const body = !holdingAfterSubmit
-    ? view.body
+    ? senderBlocked
+      ? copy.forcedClose.senderBlocked
+      : view.body
     : unaccounted
       ? copy.forcedClose.submittedUnaccounted
       : copy.forcedClose.submitted;
@@ -1150,21 +1157,21 @@ export function ForcedCloseCard({
           now, so there is no set to describe. */}
       {!holdingAfterSubmit && view.actionBlock ? (
         <>
-          <p className="field-hint">{copy.forcedClose.notExclusive}</p>
+          {senderBlocked ? null : <p className="field-hint">{copy.forcedClose.notExclusive}</p>}
           <p className="field-hint">{outcomeNote}</p>
           <p className="field-hint">{claimNote}</p>
           {/* ROUND 50 P2 — its own paragraph, and its own eligibility.
               Which incentive, if any, is the table's `incentive` column;
-              either is paid only to a wallet the sanctions oracle has not
-              flagged. Rendering it beside the claim note rather than
-              inside it is what lets the two vary independently without
-              composing a sentence at runtime. */}
-          {incentive !== null ? (
+              neither is shown to a wallet the contract refuses as sender.
+              Rendering it beside the claim note rather than inside it is
+              what lets the two vary independently without composing a
+              sentence at runtime. */}
+          {incentive !== null && !senderBlocked ? (
             <p className="field-hint" data-testid="forced-close-incentive">
               {incentive === 'matcher' ? matcherIncentiveNote : saleIncentiveNote}
             </p>
           ) : null}
-          {matchRaceIncentiveNote !== null ? (
+          {matchRaceIncentiveNote !== null && !senderBlocked ? (
             <p className="field-hint" data-testid="forced-close-match-race-incentive">
               {matchRaceIncentiveNote}
             </p>
@@ -1222,7 +1229,7 @@ export function ForcedCloseCard({
               type="button"
               className="btn btn-primary btn-sm"
               onClick={onOpenConfirm}
-              disabled={busy || !ready}
+              disabled={busy || !ready || !sender.ready}
               data-testid="forced-close-submit"
             >
               {copy.forcedClose.submit}

@@ -52,7 +52,7 @@
  * so a failed window is re-covered next scan.
  */
 
-import { signedTakeableSql, signedTermAtSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { signedTakeableSql, signedTermAtSql, signedUnexpiredSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { signedOfferPublicSql } from './signedOfferPublic';
 
 export interface MarketPair {
@@ -126,7 +126,8 @@ const TOUCHED_PAIRS = `
     SELECT s.lending_asset, s.collateral_asset
       FROM signed_offers s
      WHERE s.chain_id = ?1 AND s.status = 'active'
-       AND s.deadline > ?2 AND s.deadline <= ?3
+       -- The deadline's own second is still valid, so it ends one second later.
+       AND s.deadline + 1 > ?2 AND s.deadline + 1 <= ?3
     UNION ALL
     -- #4810 — an order held for a named wallet or a list that opened to
     -- anyone in the window joins its market's figures. The hold ends on the
@@ -202,8 +203,7 @@ function recomputeWhere(inScope: string): string {
                WHERE s.chain_id = ?1 AND s.status = 'active'
                  AND s.replay_pending_through IS NULL
                  AND s.asset_type = 0 AND s.collateral_asset_type = 0
-                 AND (s.expires_at = 0 OR s.expires_at > ?3)
-                 AND (s.deadline = 0 OR s.deadline > ?3)
+                 AND ${signedUnexpiredSql('s.', '?3')}
                  AND ${signedOfferPublicSql('s')}
                  AND ${signedTakeableSql('s.', '?3')}
                  AND s.collateral_asset <> '${ZERO_COLLATERAL}')

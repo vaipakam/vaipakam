@@ -91,7 +91,7 @@ export async function readRecipientBarred(
  *  answer has EVER arrived — a first read that failed settles `ready` (the
  *  button stays fail-open, the contract decides) but must not be described as
  *  "ready to claim" (security review of #2489): the copy says only "set aside". */
-export function useRewardBarCheck(): { barred: boolean; ready: boolean; known: boolean } {
+export function useRecipientBarCheck(): { barred: boolean; ready: boolean; known: boolean } {
   const { readChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   const { data, isFetched } = useQuery({

@@ -36,6 +36,7 @@ import {
   type SignedOrderWire,
 } from '@vaipakam/lib/signedOfferWire';
 import { nowSeconds, offerTermNow, termAtFill } from '@vaipakam/lib/dueBy';
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import { signedOfferMessage, type SignedOfferMessage } from '@vaipakam/lib/signedOfferSet';
 
 /** The 46-field SignedOffer typed-data description — struct order EXACTLY
@@ -444,10 +445,9 @@ export function signedRowToDeskRow(
 ): DeskBookRow | null {
   if (row.status !== 'active') return null;
   // A lapsed signature deadline makes the order unfillable even though
-  // the (≤15 s stale) server copy still lists it; `deadline = 0` is the
-  // contract's no-deadline sentinel. GTT expiry (`expiresAt`) is left to
-  // `isLiveMarketRow`, same as on-chain rows.
-  if (row.deadline !== 0 && row.deadline <= nowSec) return null;
+  // the (≤15 s stale) server copy still lists it. GTT expiry (`expiresAt`)
+  // is left to `isLiveMarketRow`, same as on-chain rows.
+  if (!signedOfferUnexpired(0, row.deadline, nowSec)) return null;
   // #3327 part 2 — a set order's fill needs its placement to check the
   // signature, so a row naming a malformed one cannot be filled.
   const set = row.set ?? null;

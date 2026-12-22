@@ -76,8 +76,10 @@ export function signedOfferCurrentSql(table: string): string {
 }
 
 /** Whether a `signed_offers` row is inside both of its limits at `at`: the
- *  offer's expiry and the signature's deadline, each 0 for none. `at` is read
+ *  offer's expiry and the signature's deadline, each 0 for none. The expiry
+ *  ends the order at its second, the deadline after its second, as the
+ *  contract reads them (`signedOfferEnd.ts`). `at` is read
  *  twice, so a placeholder there is bound twice. */
 export function signedUnexpiredSql(p: string, at: string): string {
-  return `((${p}expires_at = 0 OR ${p}expires_at > ${at}) AND (${p}deadline = 0 OR ${p}deadline > ${at}))`;
+  return `((${p}expires_at = 0 OR ${p}expires_at > ${at}) AND (${p}deadline = 0 OR ${p}deadline >= ${at}))`;
 }

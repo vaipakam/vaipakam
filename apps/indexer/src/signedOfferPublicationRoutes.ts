@@ -16,7 +16,9 @@
  *     a held order, its state from indexed events (open, partly filled with
  *     what remains, filled, cancelled, expired). There is no list of a
  *     signer's orders: the hash can only be computed from the whole order,
- *     which before a fill only the maker and the link holders have. While a
+ *     which before a fill only the maker and the link holders have. The
+ *     other orders of a signed set carry it too, so the book never keeps a
+ *     reserved order signed in a set (`reservedInSet`). While a
  *     reorg rebuild is re-reading the order's fills and cancels from the
  *     chain, the shared book leaves it out and both answers say so
  *     (`rechecking`, `unknown`): it may already be filled or cancelled. The
@@ -42,6 +44,7 @@ import {
   type HashSignatureChecker,
 } from '@vaipakam/lib/hashSignature';
 import { signedOfferCurrentSql, signedTakeableSql, signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
+import { signedOfferEndsAt } from '@vaipakam/lib/signedOfferEnd';
 import { type Env } from './env';
 import { chainConfig, jsonResponse } from './signedOfferRoutes';
 import { checkPublicationSignature } from './signedOfferConsent';
@@ -263,7 +266,8 @@ export function publicationOf(row: Omit<HeldRow, 'filled_amount' | 'amount' | 'a
 }
 
 /** The state the indexed events give. An order past its expiry or signature
- *  deadline by the chain's indexed time is expired. */
+ *  deadline by the chain's indexed time is expired, from the first second
+ *  nobody could take it. */
 export function heldStateOf(
   row: Omit<HeldRow, 'public_from' | 'created_at' | keyof BookVerdict>,
   chainTime: number | null,
@@ -271,8 +275,7 @@ export function heldStateOf(
   if (row.replay_pending_through !== null) return { state: 'unknown' };
   if (row.status === 'filled') return { state: 'filled' };
   if (row.status === 'cancelled' || row.status === 'nonce_burned') return { state: 'cancelled' };
-  const ends = [Number(row.expires_at), Number(row.deadline)].filter((t) => t > 0);
-  const end = ends.length === 0 ? null : Math.min(...ends);
+  const end = signedOfferEndsAt(Number(row.expires_at), Number(row.deadline));
   if (end !== null && chainTime !== null && chainTime >= end) return { state: 'expired', at: end };
   const filled = BigInt(row.filled_amount);
   if (filled > 0n) {
