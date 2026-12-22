@@ -10,6 +10,7 @@ import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
 import {LibVaultCommitmentTypes as T} from "./LibVaultCommitmentTypes.sol";
 import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
 import {LibVaultLienRows as R} from "./LibVaultLienRows.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {ISignatureTransfer, LibPermit2} from "../libraries/LibPermit2.sol";
 
 /// @dev The vault reads this code runs on, through the vault's own entries.
@@ -26,19 +27,21 @@ interface ICommitmentsVaultSelf {
  *         proof that it did (VaultOutflowPolicyDesign §3.7.1). A commitment is
  *         typed data of a kind `LibVaultCommitmentTypes` defines; the Diamond
  *         records a step only by having the vault use a commitment its owner
- *         proved, once. Four proofs, one rule:
+ *         proved, once. Three proofs, one rule:
  *           - a direct call from the owner's wallet to the vault's `authorize`
  *             earlier in the same transaction (a wallet that sends several
  *             calls as one);
  *           - the owner's EIP-712 signature over the commitment in the vault's
  *             own domain (ERC-1271, by static call, for a contract wallet);
- *           - the owner's own send of an NFT to the vault, naming the
- *             commitment in the transfer's data;
  *           - a Permit2 witness transfer from the owner's wallet in which this
  *             vault is the spender and the commitment is the witness, so a
  *             pull that succeeds proves the owner signed that commitment.
  *         It also hosts the vault's NFT receive hooks, which the vault reaches
- *         through its fallback.
+ *         through its fallback. They accept a delivery by the Diamond, a
+ *         genuine vault or the vault's own listing locker, and refuse every
+ *         other send, the owner's own included: an NFT enters through a
+ *         deposit or a post, which run the opening checks and book it on
+ *         every ledger.
  * @dev    Stateless and not upgradeable; every vault delegatecalls it, so it
  *         writes the calling vault's own storage, and a direct call refuses.
  *         Its address is fixed in the vault code, like `VaultLedger`, so
@@ -62,9 +65,6 @@ contract VaultCommitments {
     event CommitmentRevoked(bytes32 indexed commitment);
     /// @notice `commitment` of `kind` was used to record a step, with `proof`.
     event CommitmentUsed(bytes32 indexed commitment, uint8 kind, uint8 proof);
-    /// @notice The owner sent `amount` of `asset` #`tokenId` to its vault; a
-    ///         non-zero `commitment` is the one the send authorizes.
-    event OwnerNftSent(address indexed asset, uint256 indexed tokenId, uint256 amount, bytes32 commitment);
 
     /// @notice A call that reached this code outside a vault's delegatecall.
     error NotDelegateCall();
@@ -79,16 +79,13 @@ contract VaultCommitments {
     error CommitmentUsedAlready(bytes32 commitment);
     /// @notice The commitment's deadline has passed.
     error CommitmentExpired(bytes32 commitment, uint256 deadline);
-    /// @notice No proof of the commitment: no authorize call, a signature
-    ///         that is not the owner's, or no NFT send naming it.
+    /// @notice No proof of the commitment: no authorize call, or a
+    ///         signature that is not the owner's.
     error CommitmentNotProven(bytes32 commitment, uint8 proof);
-    /// @notice A proof kind other than call, signature, NFT send or Permit2.
+    /// @notice A proof kind other than call, signature or Permit2.
     error CommitmentProofUnknown(uint8 proof);
     /// @notice A lien class the commitment's kind may not open.
     error CommitmentClassRefused(uint8 kind, uint8 class_);
-    /// @notice The NFT send that names the commitment does not cover what the
-    ///         commitment sets aside.
-    error CommitmentNftMismatch(bytes32 commitment, address asset, uint256 tokenId, uint256 amount);
     /// @notice What the commitment sets aside is not free in the vault.
     error CommitmentNotFree(bytes32 commitment, uint256 free, uint256 amount);
     /// @notice A Permit2 pull delivered other than the committed amount.
@@ -96,9 +93,6 @@ contract VaultCommitments {
     /// @notice An NFT from a sender this vault does not accept (the same
     ///         error the vault's own hooks raised before they moved here).
     error UnauthorizedNFTSender();
-    /// @notice An owner's batch send that names a commitment: only a single
-    ///         send may name one.
-    error CommitmentBatchSend();
 
     constructor() {
         SELF = address(this);
@@ -132,8 +126,6 @@ contract VaultCommitments {
         _onlyOwner();
         C.Layout storage c = C.layout();
         if (c.used[commitment]) revert CommitmentUsedAlready(commitment);
-        // A send record that names it can never be used now (it is keyed by
-        // the reporting token contract, so it is not cleared here).
         c.used[commitment] = true;
         emit CommitmentRevoked(commitment);
     }
@@ -182,7 +174,7 @@ contract VaultCommitments {
         // Used before any outside call: a re-entry cannot use it twice.
         c.used[h] = true;
         if (proof == T.PROOF_PERMIT) _pull(kind, terms, h, asset, tokenId, amount, sig);
-        else proof = _prove(c, kind, h, asset, tokenId, amount, proof, sig);
+        else proof = _prove(kind, h, proof, sig);
         emit CommitmentUsed(h, kind, proof);
         if (class_ == LT.NONE) {
             // An accept proves its commitment before the loan it opens has
@@ -220,17 +212,6 @@ contract VaultCommitments {
         return C.layout().used[commitment];
     }
 
-    /// @notice The send of a token of `collection` that names `commitment`,
-    ///         if any.
-    function nftSendOf(bytes32 commitment, address collection)
-        external
-        view
-        returns (address asset, uint256 tokenId, uint256 amount)
-    {
-        C.NftSend storage s = C.layout().nftSend[commitment][collection];
-        return (s.asset, s.tokenId, s.amount);
-    }
-
     /// @notice The EIP-712 domain separator commitments are signed in.
     function commitmentDomain() external view returns (bytes32) {
         return _domainSeparator();
@@ -239,50 +220,39 @@ contract VaultCommitments {
     // ─── NFT receive hooks (moved off the vault code) ───────────────────
 
     /**
-     * @notice An ERC-721 arrives. The owner's own send (the token contract
-     *         reports the owner as both the operator and the sender) adds the
-     *         token to the owner's free balance, and with a 32-byte commitment
-     *         hash as data also authorizes that commitment for this token
-     *         only. Otherwise the vault's existing acceptance rule applies.
+     * @notice An ERC-721 arrives: accepted from a sender the vault accepts
+     *         (`acceptsNftFrom`), refused from any other, the vault's owner
+     *         included, whatever `data` says.
      */
-    function onERC721Received(address operator, address from, uint256 tokenId, bytes calldata data)
+    function onERC721Received(address operator, address, uint256, bytes calldata)
         external
+        view
         delegated
         returns (bytes4)
     {
-        _receive(operator, from, tokenId, 1, data);
+        _requireSender(operator);
         return IERC721Receiver.onERC721Received.selector;
     }
 
-    /// @notice An ERC-1155 arrives; as {onERC721Received}, for `value`.
-    function onERC1155Received(address operator, address from, uint256 id, uint256 value, bytes calldata data)
+    /// @notice An ERC-1155 arrives; as {onERC721Received}.
+    function onERC1155Received(address operator, address, uint256, uint256, bytes calldata)
         external
+        view
         delegated
         returns (bytes4)
     {
-        _receive(operator, from, id, value, data);
+        _requireSender(operator);
         return IERC1155Receiver.onERC1155Received.selector;
     }
 
-    /// @notice A batch of ERC-1155s arrives. The owner's own batch adds to its
-    ///         free balance but may name no commitment.
-    function onERC1155BatchReceived(
-        address operator,
-        address from,
-        uint256[] calldata ids,
-        uint256[] calldata values,
-        bytes calldata data
-    ) external delegated returns (bytes4) {
-        if (_isOwnerSend(operator, from)) {
-            if (data.length != 0) revert CommitmentBatchSend();
-            L.Layout storage l = L.layout();
-            for (uint256 i; i < ids.length; ++i) {
-                L.raiseTracked(l, msg.sender, ids[i], values[i]);
-                emit OwnerNftSent(msg.sender, ids[i], values[i], bytes32(0));
-            }
-        } else if (!ICommitmentsVaultSelf(address(this)).acceptsNftFrom(operator)) {
-            revert UnauthorizedNFTSender();
-        }
+    /// @notice A batch of ERC-1155s arrives; as {onERC721Received}.
+    function onERC1155BatchReceived(address operator, address, uint256[] calldata, uint256[] calldata, bytes calldata)
+        external
+        view
+        delegated
+        returns (bytes4)
+    {
+        _requireSender(operator);
         return IERC1155Receiver.onERC1155BatchReceived.selector;
     }
 
@@ -301,16 +271,12 @@ contract VaultCommitments {
         if (block.timestamp > deadline) revert CommitmentExpired(h, deadline);
     }
 
-    /// @dev The owner's proof of `h` by its call, signature or NFT send.
+    /// @dev The owner's proof of `h` by its call or its signature.
     ///      Returns the proof actually used, which differs from `proof` only
     ///      for an acceptance a contract wallet approved in its own state.
     function _prove(
-        C.Layout storage c,
         uint8 kind,
         bytes32 h,
-        address asset,
-        uint256 tokenId,
-        uint256 amount,
         uint8 proof,
         bytes calldata sig
     ) private returns (uint8 used) {
@@ -338,13 +304,6 @@ contract VaultCommitments {
         } else if (proof == T.PROOF_SIG) {
             // An ERC-1271 owner is asked by static call, so it cannot re-enter.
             if (!SignatureChecker.isValidSignatureNow(_owner(), _digest(h), sig)) revert CommitmentNotProven(h, proof);
-        } else if (proof == T.PROOF_NFT) {
-            C.NftSend memory s = c.nftSend[h][asset];
-            if (s.asset == address(0)) revert CommitmentNotProven(h, proof);
-            if (s.asset != asset || s.tokenId != tokenId || amount == 0 || amount > s.amount) {
-                revert CommitmentNftMismatch(h, s.asset, s.tokenId, s.amount);
-            }
-            delete c.nftSend[h][asset];
         } else {
             revert CommitmentProofUnknown(proof);
         }
@@ -363,6 +322,9 @@ contract VaultCommitments {
     ) private {
         // Only an ERC-20 is pulled, and a pull of nothing proves nothing.
         if (tokenId != 0 || amount == 0) revert CommitmentNotProven(h, T.PROOF_PERMIT);
+        // An ERC-721 answers the same pull: its token #`amount` would move
+        // and the balance would rise by one (PLT-110).
+        LibAssetKind.requireFungible(asset);
         (uint256 nonce, uint256 deadline,,,) = T.header(terms);
         uint256 before = IERC20(asset).balanceOf(address(this));
         ISignatureTransfer(LibPermit2.PERMIT2).permitWitnessTransferFrom(
@@ -382,27 +344,8 @@ contract VaultCommitments {
         L.raiseTracked(L.layout(), asset, 0, amount);
     }
 
-    function _receive(address operator, address from, uint256 tokenId, uint256 amount, bytes calldata data) private {
-        if (_isOwnerSend(operator, from)) {
-            // The token contract is the witness: whatever it reports, the asset
-            // is the contract itself, so it can commit only its own token.
-            L.raiseTracked(L.layout(), msg.sender, tokenId, amount);
-            bytes32 h;
-            if (data.length == 32) {
-                h = bytes32(data);
-                C.Layout storage c = C.layout();
-                if (c.used[h]) revert CommitmentUsedAlready(h);
-                c.nftSend[h][msg.sender] = C.NftSend({asset: msg.sender, tokenId: tokenId, amount: amount});
-            }
-            emit OwnerNftSent(msg.sender, tokenId, amount, h);
-            return;
-        }
+    function _requireSender(address operator) private view {
         if (!ICommitmentsVaultSelf(address(this)).acceptsNftFrom(operator)) revert UnauthorizedNFTSender();
-    }
-
-    function _isOwnerSend(address operator, address from) private view returns (bool) {
-        address owner = _owner();
-        return operator == owner && from == owner;
     }
 
     function _onlyOwner() private view {

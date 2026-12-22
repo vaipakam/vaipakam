@@ -25,10 +25,11 @@
 import type { Abi, PublicClient } from 'viem';
 import { SignedOfferFacetABI } from '@vaipakam/contracts/abis';
 import { parseStoredOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import { nowSeconds, offerTermNow } from '@vaipakam/lib/dueBy';
 import { answerOrNull } from '../reads/answer';
 import type { IndexerClient } from '../reads/world/indexerClient';
-import { lapsesAt, orderHashOf, signedCeiling, type SignedOrderWire } from './signedOrder';
+import { orderHashOf, signedCeiling, type SignedOrderWire } from './signedOrder';
 
 type Hex = `0x${string}`;
 
@@ -160,8 +161,7 @@ export function standingOf(
   if (filled >= signedCeiling(order)) return 'used';
   if (nonceUsed) return 'nonce-cancelled';
   if (BigInt(order.nonce) < cancelFloor) return 'floor-cancelled';
-  const lapse = lapsesAt(order);
-  if (lapse !== null && chainNow > lapse) return 'lapsed';
+  if (!signedOfferUnexpired(Number(order.expiresAt), Number(order.deadline), chainNow)) return 'lapsed';
   return filled > 0n ? 'partly-filled' : 'open';
 }
 

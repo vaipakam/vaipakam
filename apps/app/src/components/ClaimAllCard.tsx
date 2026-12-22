@@ -34,7 +34,7 @@ import type { ClaimableLoan } from '../data/claimables';
 import { useInteractionRewards } from '../data/rewards';
 import { useClaimPayoutText } from '../data/useClaimPayout';
 import { useVpfi } from '../data/vpfi';
-import { assertRewardRecipientNotBarredLive, useRewardBarCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import {
   buildClaimAllItems,
   claimAllView,
@@ -79,7 +79,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   // or marked while the oracle is unreachable; Codex #2489 r8), since the
   // batch's reward leg refuses exactly that; the live re-read below answers
   // the same way at submit time.
-  const sanctions = useRewardBarCheck();
+  const sanctions = useRecipientBarCheck();
   const sanctionsClear = sanctions.ready && !sanctions.barred;
 
   // Protected account mode: where what this batch pays lands, and whether
@@ -278,7 +278,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       // an unmarked wallet here while the contract would pay it, and a marked
       // wallet is refused here as it would be there. The re-read only spares a
       // doomed signature.
-      await assertRewardRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
+      await assertRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
       const chosen = items.filter((i) => isSelected(i.key));
       if (chosen.length === 0) return;
       const calls = encodeClaimAllCalls(chosen);

@@ -603,7 +603,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // msg.sender — value receipt by a sanctioned wallet, blocked.
         // Anyone unflagged can still call this; liquidation is not
         // denied, just denied to sanctioned bots / liquidators.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoan();
@@ -855,7 +855,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         }
         // Tier-1 sanctions gate — the dynamic incentive bonus flows to
         // msg.sender, so value-receipt blocked for sanctioned addresses.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoan();

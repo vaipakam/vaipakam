@@ -220,13 +220,17 @@
       "source": "tasks",
       "unit": "count",
       "what": "Post a lender offer: wallet signature requests.",
-      "budget": 0,
+      "budget": 1,
       "tolerance": 0,
       "toleranceReason": "A count: one more signature is a change the user feels, so it must be stated here.",
       "history": [
         {
           "budget": 0,
           "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        },
+        {
+          "budget": 1,
+          "reason": "Adding to a lending balance now carries the owner's signed vault commitment (#3379), which the vault checks before the money is set aside. First counted on 09fec3aac."
         }
       ]
     },

@@ -877,7 +877,9 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     ///      the CREATOR's vault. A raise pulls the difference from the
     ///      creator's wallet into that vault, so only the creator, still
     ///      holding the offer's token, may raise it (#3744: anyone else
-    ///      would be funding someone else's vault). A cut returns the
+    ///      would be funding someone else's vault). It is the creator's own
+    ///      money entering their own vault, so it runs the checks a fresh
+    ///      post's does ({VaultFactoryFacet.vaultDepositERC20}). A cut returns the
     ///      difference to the vault of whoever holds the offer's token now,
     ///      as free balance ({LibOfferRefund}: held for the token when that
     ///      vault cannot be paid), the same rule a cancel follows.
@@ -891,9 +893,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         if (newAmount > oldAmount) {
             if (msg.sender != offer.creator) revert OfferSetAsideRaiseByCreatorOnly();
             LibFacet.crossFacetCall(
-                abi.encodeCall(
-                    VaultFactoryFacet.vaultDepositERC20From, (msg.sender, offer.creator, token, newAmount - oldAmount)
-                ),
+                abi.encodeCall(VaultFactoryFacet.vaultDepositERC20, (msg.sender, token, newAmount - oldAmount)),
                 VaultDepositFailed.selector
             );
         } else {

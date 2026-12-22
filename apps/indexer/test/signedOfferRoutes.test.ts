@@ -44,6 +44,7 @@ import {
   type SignedOrderWire,
 } from '../src/signedOfferEip712';
 import { getChainConfigs, type Env } from '../src/env';
+import { restoreOf } from './helpers/restorable';
 import { TERMS_EVENTS_WIRED } from '../src/termsStanding';
 import { handleSignedOfferStatus, handleSignedOfferWithdrawal, heldStateOf } from '../src/signedOfferPublicationRoutes';
 import { signedOfferPublicationTypedData, type SignedOfferPublicationKind } from '@vaipakam/lib/signedOfferPublication';
@@ -434,7 +435,8 @@ describe("POST /signed-offers — a lender's \"either\" marks (#3621, #4733, Cod
     }
     const res = await post(makeEnv(null), makeOrder({ lifecycleFlex: '7', useFullTermInterest: true }));
     expect(res.status).toBe(201);
-  });
+    // Four accepted posts at about a second each, near the default five-second limit.
+  }, 60_000);
 
   it('refuses "this term or shorter" on an offer that owes interest by time (ShorterTermNeedsFullTermInterest)', async () => {
     const res = await post(makeEnv(null), makeOrder({ lifecycleFlex: '4', useFullTermInterest: false }));
@@ -522,10 +524,15 @@ describe('POST /signed-offers — who may take the order, in stages (#4810)', ()
     ).toEqual({ error: 'taker-open-after-end' });
     expect(
       validateOrder(
-        staged({ allowedTaker: TAKER, openToAllAt: String(NOW() + 5 * DAY), deadline: String(NOW() + 5 * DAY) }) as unknown as Record<string, unknown>,
+        staged({ allowedTaker: TAKER, openToAllAt: String(NOW() + 5 * DAY), deadline: String(NOW() + 5 * DAY - 1) }) as unknown as Record<string, unknown>,
         NOW(),
       ),
     ).toEqual({ error: 'taker-open-after-end' });
+    // The deadline's own second is still inside the signature (#4944 r7).
+    const sign = NOW() + 5 * DAY;
+    expect(
+      validateOrder(staged({ allowedTaker: TAKER, openToAllAt: String(sign), deadline: String(sign) }) as unknown as Record<string, unknown>, NOW()),
+    ).toHaveProperty('order');
     // An order that never ends (no expiry, no deadline) may open any time.
     const forever = makeOrder({ expiresAt: '0', deadline: '0', allowedTaker: TAKER, openToAllAt: String(NOW() + 40 * DAY) });
     expect(validateOrder(forever as unknown as Record<string, unknown>, NOW())).toHaveProperty('order');
@@ -711,7 +718,9 @@ const MIGRATION_0033 =
      is_offset_vehicle INTEGER NOT NULL DEFAULT 0, takeover_loan_id INTEGER NOT NULL DEFAULT 0,
      updated_at INTEGER NOT NULL DEFAULT 0, due_by INTEGER, PRIMARY KEY (chain_id, offer_id));` +
   '\n' +
-  readFileSync(new URL('../migrations/0037_market_summary.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0037_market_summary.sql', import.meta.url), 'utf8') +
+  '\n' +
+  readFileSync(new URL('../migrations/0165_offer_min_term.sql', import.meta.url), 'utf8');
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const COLL = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const DAYS = 30;
@@ -745,9 +754,9 @@ function seedBook(rows: SeedRow[]): Env {
         interest_rate_bps, interest_rate_bps_max,
         amount, amount_max, collateral_amount, collateral_amount_max,
         fill_mode, expires_at, deadline, nonce,
-        status, filled_amount, created_at, updated_at)
+        status, filled_amount, created_at, updated_at, min_term_days)
      VALUES (?, ?, ?, ?, '0xsig', ?, ?, ?, ?, 0, 0, ?, ?,
-             '100', '100', '10', '10', 0, ?, ?, '1', ?, '0', ?, ?)`,
+             '100', '100', '10', '10', 0, ?, ?, '1', ?, '0', ?, ?, 1)`,
   );
   for (const r of rows) {
     insert.run(
@@ -1185,6 +1194,7 @@ function stubRpc(state: {
 /** Real-SQLite env pointed at the fetch-stubbed RPC. */
 function makeChainEnv() {
   const { db, d1 } = createSqliteD1([MIGRATION_0033]);
+  writtenByTheRoutes.push(db);
   const env = {
     DB: d1,
     RPC_BASE_SEPOLIA: RPC_MOCK,
@@ -1192,6 +1202,18 @@ function makeChainEnv() {
   } as unknown as Env;
   return { env, db };
 }
+
+/** #4944 r4 — every row these routes store, whatever the order, the signature
+ *  or the consent, is one the off-chain restore accepts: checked against the
+ *  restore's own rules after each test that posted one. */
+const writtenByTheRoutes: ReturnType<typeof createSqliteD1>['db'][] = [];
+afterEach(() => {
+  for (const db of writtenByTheRoutes.splice(0)) {
+    const count = (db.prepare('SELECT COUNT(*) AS n FROM signed_offers').get() as { n: number }).n;
+    expect(restoreOf(db, 'signed_offers')).toMatchObject({ imported: count, setAside: {} });
+    restoreOf(db, 'signed_offer_withdrawals');
+  }
+});
 
 /** The matcher-sliceable shape: ranged Partial borrower order with the
  *  constant collateral:principal ratio the r3 vet requires. Ceiling 1000. */
@@ -1720,6 +1742,7 @@ describe('POST /signed-offers — an EIP-6492 signature is normalised at intake 
 
 describe('the maker\'s publication of a reserved order (#4810, "Scheduled publication")', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
   const NOW = () => Math.floor(Date.now() / 1000);
@@ -1801,6 +1824,35 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
     const open = makeOrder();
     const extra = await postWith(env, open, { publication: await sign(env, 'PublishSignedOffer', open) });
     expect(await extra.json()).toEqual({ error: 'publication-not-needed' });
+  });
+
+  it('refuses a reserved order signed in a set, so nothing public names an order the book is keeping back (#4944 r6)', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const held = reserved();
+    const orders = [makeOrder(), held];
+    const hashes = orders.map((o) => orderHashOf(o));
+    const signature = await SIGNER.signTypedData({
+      domain: signedOfferDomain(CHAIN_ID, diamondFor(env)),
+      types: SIGNED_OFFER_SET_TYPES,
+      primaryType: 'SignedOfferSet',
+      message: { offers: orders.map(toTypedMessage) },
+    } as never);
+    const publication = await sign(env, 'PublishSignedOffer', held);
+    const [openPlace, heldPlace] = placementsOf(hashes as `0x${string}`[]);
+    const refused = await postWith(env, held, { signature, set: heldPlace, publication });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: 'reserved-order-in-set' });
+    // A list of wallets is a reservation too.
+    const listHeld = { ...held, allowedTaker: `0x${'0'.repeat(40)}`, takerRoot: `0x${'7'.repeat(64)}` };
+    expect(await (await postWith(env, listHeld, { signature, set: heldPlace, publication })).json()).toMatchObject({ error: 'reserved-order-in-set' });
+    // The order open to everyone is taken, and its placement is served; what
+    // it names of the other order leads nowhere.
+    expect((await postWith(env, orders[0], { signature, set: openPlace })).status).toBe(201);
+    expect(db.prepare(`SELECT order_hash FROM signed_offers`).all()).toEqual([{ order_hash: hashes[0] }]);
+    expect(await status(env, openPlace.others[0])).toMatchObject({ publication: 'not-held' });
+    // Signed alone, the same reserved order is taken.
+    expect((await postWith(env, held, { publication })).status).toBe(201);
   });
 
   it('a withdrawal by the order\'s signer is final: the order is dropped, its hash kept, and it is never taken again', async () => {
@@ -1898,13 +1950,112 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
     expect(JSON.stringify(await status(env, hash))).not.toContain(TAKER.slice(2));
   });
 
+  it('says a held order is being re-checked while a reorg rebuild re-reads its fills and cancels', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const hash = orderHashOf(order);
+    expect((await postWith(env, order, { publication: await sign(env, 'PublishSignedOffer', order) })).status).toBe(201);
+    db.prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, 0)`).run(CHAIN_ID, Number(order.openToAllAt));
+    db.prepare(`UPDATE signed_offers SET replay_pending_through = 900 WHERE order_hash = ?`).run(hash);
+    const pending = await status(env, hash);
+    expect(pending).toMatchObject({ publication: 'rechecking', state: 'unknown' });
+    expect(pending).not.toHaveProperty('since');
+    db.prepare(`UPDATE signed_offers SET replay_pending_through = NULL WHERE order_hash = ?`).run(hash);
+    expect(await status(env, hash)).toMatchObject({ publication: 'listed', state: 'open' });
+    // A withdrawal does not depend on the chain: it is final either way.
+    db.prepare(`UPDATE signed_offers SET replay_pending_through = 900 WHERE order_hash = ?`).run(hash);
+    expect((await withdraw(env, hash, await sign(env, 'WithdrawSignedOfferPublication', order))).status).toBe(201);
+    expect(await status(env, hash)).toMatchObject({ publication: 'withdrawn' });
+  });
+
+  it('says an order is listed exactly when the public book lists it, and why not otherwise (#4944 r5)', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    const openAt = NOW() + 2 * DAY;
+    // Due in ten whole days and an hour, so its term now is 10.
+    const order = makeOrder({
+      offerType: '1', durationDays: '0', dueBy: String(NOW() + 10 * DAY + 3_600), expiresAt: String(NOW() + 8 * DAY),
+      allowedTaker: TAKER, openToAllAt: String(openAt),
+    });
+    const hash = orderHashOf(order);
+    expect((await postWith(env, order, { publication: await sign(env, 'PublishSignedOffer', order) })).status).toBe(201);
+    const stored = db.prepare(`SELECT * FROM signed_offers WHERE order_hash = ?`).get(hash) as Record<string, string | number | null>;
+    const inBook = async () => {
+      const res = await handleSignedOffersGet(
+        new Request(
+          `http://indexer.test/signed-offers?chainId=${CHAIN_ID}&lendingAsset=${order.lendingAsset}` +
+            `&collateralAsset=${order.collateralAsset}&durationDays=10`,
+        ),
+        env,
+      );
+      expect(res.status).toBe(200);
+      return JSON.stringify(((await res.json()) as { offers: unknown[] }).offers).includes(hash);
+    };
+    const cases: [string, Record<string, string | number | null>, number, Record<string, unknown>][] = [
+      ['open to all', {}, openAt, { publication: 'listed', since: openAt }],
+      ['partly filled', { filled_amount: '1' }, openAt, { publication: 'listed', since: openAt }],
+      ['not open yet', {}, openAt - 1, { publication: 'scheduled', from: openAt }],
+      // Written by the release before between the migrations and the publish.
+      ['an earlier format', { min_term_days: null, public_from: 0 }, openAt, { publication: 'not-listed', reason: 'earlier-format' }],
+      ['a term at the shortest its schedule allows', { min_term_days: 10 }, openAt, { publication: 'listed', since: openAt }],
+      ['a term one day under it', { min_term_days: 11 }, openAt, { publication: 'not-listed', reason: 'term-too-short' }],
+      ['a term too short before it opens', { min_term_days: 11 }, openAt - 1, { publication: 'not-listed', reason: 'term-too-short' }],
+      ['past its expiry', { expires_at: NOW() - 1 }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      // The contract ends an offer at `expiresAt`, and takes the signature
+      // through its deadline (#4944 r6).
+      ['at its expiry', { expires_at: NOW() }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      ['a second before its expiry', { expires_at: NOW() + 1 }, openAt, { publication: 'listed' }],
+      ['at its deadline', { deadline: NOW() }, openAt, { publication: 'listed' }],
+      ['at both', { expires_at: NOW(), deadline: NOW() }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      ['at its deadline, a second before its expiry', { expires_at: NOW() + 1, deadline: NOW() }, openAt, { publication: 'listed' }],
+      ['past its deadline', { deadline: NOW() - 1 }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      ['filled', { status: 'filled' }, openAt, { publication: 'not-listed', reason: 'closed', state: 'filled' }],
+      ['cancelled', { status: 'cancelled' }, openAt, { publication: 'not-listed', reason: 'closed', state: 'cancelled' }],
+      ['re-read after a reorg', { replay_pending_through: 9 }, openAt, { publication: 'rechecking', state: 'unknown' }],
+    ];
+    for (const [name, change, chainTime, answer] of cases) {
+      db.prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, 0)
+                    ON CONFLICT (chain_id, kind) DO UPDATE SET last_block = excluded.last_block`).run(CHAIN_ID, chainTime);
+      const row = { ...stored, ...change };
+      db.prepare(`UPDATE signed_offers SET ${Object.keys(row).map((c) => `${c} = ?`).join(', ')} WHERE order_hash = ?`).run(...Object.values(row), hash);
+      const said = await status(env, hash);
+      expect(said, name).toMatchObject(answer);
+      expect(said.publication === 'listed', name).toBe(await inBook());
+    }
+  });
+
+  it('reads the withdrawal and the order as one state: a withdrawal landing meanwhile never reads as not held', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const hash = orderHashOf(order);
+    expect((await postWith(env, order, { publication: await sign(env, 'PublishSignedOffer', order) })).status).toBe(201);
+    // The withdrawal commits when the order's own read is first run or
+    // prepared; in one batch it can only land before or after all of them.
+    const d1 = env.DB as unknown as { prepare: (sql: string) => unknown };
+    const prepare = d1.prepare.bind(d1);
+    d1.prepare = (sql: string) => {
+      if (/FROM signed_offers WHERE/.test(sql)) {
+        db.prepare(`INSERT OR IGNORE INTO signed_offer_withdrawals (chain_id, order_hash, withdrawn_at) VALUES (?, ?, 1234)`).run(CHAIN_ID, hash);
+        db.prepare(`DELETE FROM signed_offers WHERE order_hash = ?`).run(hash);
+      }
+      return prepare(sql);
+    };
+    expect(await status(env, hash)).toMatchObject({ publication: 'withdrawn', at: 1234 });
+  });
+
   it('states a held order\'s state from the indexed events', () => {
-    const row = { status: 'active', filled_amount: '0', amount: '100', amount_max: '1000', expires_at: 0, deadline: 0 };
+    const row = { status: 'active', filled_amount: '0', amount: '100', amount_max: '1000', expires_at: 0, deadline: 0, replay_pending_through: null };
     expect(heldStateOf(row, 10)).toEqual({ state: 'open' });
     expect(heldStateOf({ ...row, filled_amount: '300' }, 10)).toEqual({ state: 'partly-filled', remaining: '700' });
     expect(heldStateOf({ ...row, status: 'filled' }, 10)).toEqual({ state: 'filled' });
     expect(heldStateOf({ ...row, status: 'nonce_burned' }, 10)).toEqual({ state: 'cancelled' });
-    expect(heldStateOf({ ...row, expires_at: 50, deadline: 40 }, 40)).toEqual({ state: 'expired', at: 40 });
+    // The signature is good through its deadline; an offer ends at its expiry.
+    expect(heldStateOf({ ...row, expires_at: 50, deadline: 40 }, 40)).toEqual({ state: 'open' });
+    expect(heldStateOf({ ...row, expires_at: 50, deadline: 40 }, 41)).toEqual({ state: 'expired', at: 41 });
+    expect(heldStateOf({ ...row, expires_at: 50 }, 50)).toEqual({ state: 'expired', at: 50 });
     expect(heldStateOf({ ...row, expires_at: 50 }, 49)).toEqual({ state: 'open' });
     // No chain time yet: not called expired on the server's clock.
     expect(heldStateOf({ ...row, expires_at: 50 }, null)).toEqual({ state: 'open' });

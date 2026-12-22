@@ -588,6 +588,29 @@
   },
   {
     "type": "function",
+    "name": "requireOpeningStampInside",
+    "inputs": [
+      {
+        "name": "collateralAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "minLine",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "maxDiscount",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "setAssetConcentrationConfig",
     "inputs": [
       {

@@ -5,7 +5,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BaseError, ContractFunctionRevertedError, type Address } from 'viem';
+import { ContractFunctionExecutionError, ContractFunctionRevertedError, RpcRequestError, getContractError, type Address, type BaseError } from 'viem';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import {
   collateralLegsJson,
@@ -90,10 +90,20 @@ const legsAnswer = (n = 2) =>
     ].slice(0, n),
   ] as const;
 
-function revert(): Error {
-  const inner = new ContractFunctionRevertedError({ abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral' });
-  return new BaseError('reverted', { cause: inner });
+/** The Diamond's own refusal of a view it does not route. */
+function notRouted(): Error {
+  const inner = new ContractFunctionRevertedError({ abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral', data: '0xa9ad62f8' });
+  return new ContractFunctionExecutionError(inner, { abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral', args: [9n], contractAddress: DIAMOND });
 }
+
+/** A node's passing internal error, as viem itself reports it: a revert. */
+function nodeFault(): Error {
+  const rpc = new RpcRequestError({ body: {}, url: 'http://rpc.test', error: { code: -32603, message: 'internal error' } });
+  return getContractError(rpc as BaseError, { abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral', args: [9n], address: DIAMOND });
+}
+
+const dueIds = async (db: D1Database, holder: 'loan' | 'offer', atBlock: bigint) =>
+  (await selectLegHolders(db, CHAIN, atBlock)).filter((x) => x.holder === holder).map((x) => x.id);
 
 /** A client whose answers are keyed by `${functionName}:${id}`. */
 function stubClient(answers: Record<string, unknown | (() => never)>, calls: string[] = []) {
@@ -130,12 +140,20 @@ describe('readCollateralLegs', () => {
     });
   });
 
-  it('reads Single as single and a revert as refused; a transport failure throws', async () => {
+  it('reads Single as single and a view the Diamond does not route as refused; a transport failure throws', async () => {
     expect(await readCollateralLegs(stubClient({ 'getOfferCollateral:3': [0, []] }), DIAMOND, 'offer', 3, 1n)).toEqual({ kind: 'single' });
-    expect(await readCollateralLegs(stubClient({ 'getOfferCollateral:3': () => { throw revert(); } }), DIAMOND, 'offer', 3, 1n)).toEqual({ kind: 'refused' });
+    expect(await readCollateralLegs(stubClient({ 'getOfferCollateral:3': () => { throw notRouted(); } }), DIAMOND, 'offer', 3, 1n)).toEqual({ kind: 'refused' });
     await expect(
       readCollateralLegs(stubClient({ 'getOfferCollateral:3': () => { throw new Error('fetch failed'); } }), DIAMOND, 'offer', 3, 1n),
     ).rejects.toThrow('fetch failed');
+  });
+
+  it("never reads a node's internal error (-32603) as the chain's answer, though viem reports it as a revert", async () => {
+    const fault = nodeFault();
+    expect((fault as BaseError).walk((e) => e instanceof ContractFunctionRevertedError)).not.toBeNull();
+    await expect(
+      readCollateralLegs(stubClient({ 'getOfferCollateral:9': () => { throw fault; } }), DIAMOND, 'offer', 9, 1n),
+    ).rejects.toBe(fault);
   });
 });
 
@@ -147,7 +165,7 @@ describe('the collateral legs lane', () => {
     seedLoan(h, 3, { is_stub: 1 }); // stub placeholder
     seedLoan(h, 4, { last_event_block: 500 }); // event beyond the settled block
     seedLoan(h, 5, { asset_type: 1 }); // rental: zero collateral, not a basket
-    const ids = await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 200n);
+    const ids = await dueIds(h.d1 as D1Database, 'loan', 200n);
     expect(ids).toEqual([1]);
   });
 
@@ -181,11 +199,92 @@ describe('the collateral legs lane', () => {
     const h = createSqliteD1(migrations());
     seedOffer(h, 9);
     seedOffer(h, 10);
-    const client = stubClient({ 'getOfferCollateral:9': () => { throw revert(); }, 'getOfferCollateral:10': () => { throw new Error('fetch failed'); } });
+    const client = stubClient({ 'getOfferCollateral:9': () => { throw notRouted(); }, 'getOfferCollateral:10': () => { throw new Error('fetch failed'); } });
     expect(await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n)).toEqual({ loans: 0, offers: 1 });
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'offer', 200n)).toEqual([10]);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).toEqual([10]);
     const read = h.db.prepare('SELECT found, read_block FROM collateral_leg_reads WHERE holder_id = 9').get();
     expect(read).toEqual({ found: 'refused', read_block: 200 });
+  });
+
+  it('keeps a basket\'s legs through a node fault and a refusal, reads the others, and reads it again', async () => {
+    const h = createSqliteD1(migrations());
+    const env = { DB: h.d1 as D1Database };
+    seedOffer(h, 9);
+    seedOffer(h, 10);
+    await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': legsAnswer(2), 'getOfferCollateral:10': legsAnswer(2) }), DIAMOND, CHAIN, env, createBudget(), 200n);
+    const kept = legRows(h).filter((r) => (r as { holder_id: number }).holder_id === 9);
+    h.db.prepare('UPDATE offers SET last_event_block = 240').run();
+    const legsOf9 = () => legRows(h).filter((r) => (r as { holder_id: number }).holder_id === 9);
+
+    // The fault holds back only its own holder.
+    const faulty = stubClient({ 'getOfferCollateral:9': () => { throw nodeFault(); }, 'getOfferCollateral:10': legsAnswer(3) });
+    expect(await refreshCollateralLegs(faulty, DIAMOND, CHAIN, env, createBudget(), 250n)).toEqual({ loans: 0, offers: 1 });
+    expect(legsOf9()).toEqual(kept);
+    expect(await dueIds(env.DB, 'offer', 250n)).toEqual([9]);
+
+    // Nor does a refusal replace what a read found.
+    await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': () => { throw notRouted(); } }), DIAMOND, CHAIN, env, createBudget(), 250n);
+    expect(legsOf9()).toEqual(kept);
+    const row = { id: 9, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 240 };
+    expect((await collateralLegsJson(env.DB, CHAIN, 'offer', [row])).get(9)).toEqual({ state: 'not-read' });
+
+    await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': legsAnswer(3) }), DIAMOND, CHAIN, env, createBudget(), 250n);
+    expect(legsOf9()).toHaveLength(3);
+    expect(await dueIds(env.DB, 'offer', 250n)).toEqual([]);
+  });
+});
+
+describe('the lane takes turns: a holder that keeps failing never blocks the rest (#4944 r5)', () => {
+  const lane = (h: H, answers: Record<string, unknown>, calls: string[] = []) =>
+    refreshCollateralLegs(stubClient(answers, calls), DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n);
+  const failing = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, () => { throw nodeFault(); }]));
+
+  it('reaches the eleventh loan, and an offer, behind ten loans that always fail', async () => {
+    const h = createSqliteD1(migrations());
+    for (let id = 1; id <= 11; id++) seedLoan(h, id);
+    seedOffer(h, 40);
+    const answers = {
+      ...failing(...Array.from({ length: 10 }, (_, i) => `getLoanCollateral:${i + 1}`)),
+      'getLoanCollateral:11': legsAnswer(2),
+      'getOfferCollateral:40': legsAnswer(2),
+    };
+    const calls: string[] = [];
+    for (let tick = 1; tick <= 4; tick++) {
+      calls.length = 0;
+      await lane(h, answers, calls);
+      // A few failures end the lane for the tick, so the other lanes get theirs.
+      expect(calls.filter((c) => c !== 'getLoanCollateral:11@200' && c !== 'getOfferCollateral:40@200').length).toBeLessThanOrEqual(3);
+    }
+    expect(await dueIds(h.d1 as D1Database, 'loan', 200n)).not.toContain(11);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).toEqual([]);
+    // The failing ones are still owed a read, never recorded as read or empty,
+    // and come round again.
+    expect(await dueIds(h.d1 as D1Database, 'loan', 200n)).toHaveLength(10);
+    expect(h.db.prepare(`SELECT COUNT(*) AS n FROM collateral_leg_reads WHERE holder_id <= 10`).get()).toEqual({ n: 0 });
+    const healed: string[] = [];
+    const all = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`getLoanCollateral:${i + 1}`, legsAnswer(2)]));
+    await lane(h, all, healed);
+    expect(healed).toHaveLength(10);
+    expect(await dueIds(h.d1 as D1Database, 'loan', 200n)).toEqual([]);
+  });
+
+  it('gives a holder refused after a basket read its turn and no more', async () => {
+    const h = createSqliteD1(migrations());
+    for (let id = 1; id <= 22; id++) seedOffer(h, id);
+    const key = (id: number) => `getOfferCollateral:${id}`;
+    const all = Object.fromEntries(Array.from({ length: 22 }, (_, i) => [key(i + 1), legsAnswer(2)]));
+    await lane(h, all);
+    await lane(h, all);
+    // Twenty stay owed a read however often they are asked; two are behind them.
+    h.db.prepare('UPDATE offers SET last_event_block = 199').run();
+    h.db.prepare('UPDATE collateral_leg_reads SET read_block = 150').run();
+    h.db.prepare(`UPDATE indexer_cursor SET last_block = 0 WHERE kind = 'collateral_leg_rotation'`).run();
+    const refused = { ...all, ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [key(i + 1), () => { throw notRouted(); }])) };
+    await lane(h, refused);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).toHaveLength(20);
+    await lane(h, refused);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).not.toContain(21);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).not.toContain(22);
   });
 });
 
@@ -288,19 +387,19 @@ describe('BasketLegsOffered', () => {
     seedOffer(h, 9, { last_event_block: 100 });
     const env = { DB: h.d1 as D1Database } as unknown as Env;
     const client = stubClient({});
-    await processOfferLogs([log(9, 100n, [WETH.toUpperCase().replace('0X', '0x'), WBTC], [0n, 0n], [6000, 0])], env, CHAIN, client, DIAMOND);
+    await processOfferLogs([log(9, 100n, [WETH.toUpperCase().replace('0X', '0x'), WBTC], [0n, 0n], [6000, 0])], env, CHAIN, new Map([[100n, 1_000]]), client, DIAMOND);
     expect(legRows(h)).toEqual([
       { holder_kind: 'offer', holder_id: 9, leg_index: 0, asset: WETH, amount: '0', opening_cap_bps: 0, lender_cap_bps: 6000, min_line_bps: 0, read_block: 100 },
       { holder_kind: 'offer', holder_id: 9, leg_index: 1, asset: WBTC, amount: '0', opening_cap_bps: 0, lender_cap_bps: 0, min_line_bps: 0, read_block: 100 },
     ]);
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'offer', 200n)).toEqual([]);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).toEqual([]);
   });
 
   it("records a borrower offer's line bound per leg", async () => {
     const h = createSqliteD1(migrations());
     seedOffer(h, 9, { offer_type: 1, last_event_block: 100 });
     const env = { DB: h.d1 as D1Database } as unknown as Env;
-    await processOfferLogs([log(9, 100n, [WETH, WBTC], [5n, 7n], [0, 0], [8000, 0])], env, CHAIN, stubClient({}), DIAMOND);
+    await processOfferLogs([log(9, 100n, [WETH, WBTC], [5n, 7n], [0, 0], [8000, 0])], env, CHAIN, new Map([[100n, 1_000]]), stubClient({}), DIAMOND);
     expect((legRows(h) as { min_line_bps: number | null }[]).map((r) => r.min_line_bps)).toEqual([8000, 0]);
     const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'offer', [{ id: 9, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 100 }]);
     expect(out.get(9)).toMatchObject({ state: 'read', legs: [{ minLineBps: 8000 }, { minLineBps: 0 }] });
@@ -311,7 +410,7 @@ describe('BasketLegsOffered', () => {
     seedOffer(h, 9, { last_event_block: 100 });
     const env = { DB: h.d1 as D1Database } as unknown as Env;
     await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': legsAnswer(3) }), DIAMOND, CHAIN, env, createBudget(), 200n);
-    await processOfferLogs([log(9, 100n, [WETH], [1n], [0])], env, CHAIN, stubClient({}), DIAMOND);
+    await processOfferLogs([log(9, 100n, [WETH], [1n], [0])], env, CHAIN, new Map([[100n, 1_000]]), stubClient({}), DIAMOND);
     const rows = legRows(h) as { read_block: number }[];
     expect(rows).toHaveLength(3);
     expect(rows.every((r) => r.read_block === 200)).toBe(true);
@@ -352,11 +451,11 @@ describe('BasketLegsOpened', () => {
 
     // So the lane reads the loan's view once, which fills every bound, and
     // then leaves it alone.
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 200n)).toEqual([4]);
+    expect(await dueIds(h.d1 as D1Database, 'loan', 200n)).toEqual([4]);
     await refreshCollateralLegs(stubClient({ 'getLoanCollateral:4': legsAnswer(2) }), DIAMOND, CHAIN, env, createBudget(), 200n);
     out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'loan', row);
     expect(out.get(4)).toMatchObject({ state: 'read', readBlock: 200, legs: [{ minLineBps: 8000 }, { minLineBps: 0 }] });
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 300n)).toEqual([]);
+    expect(await dueIds(h.d1 as D1Database, 'loan', 300n)).toEqual([]);
   });
 
   it('records the stamp of each leg at opening and serves it with the loan legs', async () => {

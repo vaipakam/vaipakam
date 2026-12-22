@@ -9,7 +9,8 @@
  * only: the answer never forecasts, ranks or recommends a pair, and a page
  * shows it only where the lender already is.
  *
- * The pass writes TODAY's row on every run (the figure as of that run) and
+ * The pass writes TODAY's row on every run (the figure as of the index's time
+ * at that run) and
  * leaves earlier days as their last run wrote them, so a day's row is the
  * figure as it stood at the end of that day. It reads every lender offer
  * posted in the longest window in a bounded number of statements whatever
@@ -28,6 +29,8 @@
  * (`lender-wait-history-from`), and a window reaching before it is answered
  * `history-incomplete`, with no counts and no figure.
  */
+import { signedOfferCurrentSql } from '@vaipakam/lib/offerTermSql';
+import { signedOfferEndsAt } from '@vaipakam/lib/signedOfferEnd';
 import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
@@ -106,7 +109,8 @@ interface SignedOfferRow {
   collateral_asset: string;
   created_at: number;
   status: string;
-  updated_at: number;
+  /** When it ended on chain, unix seconds; NULL while active (0166). */
+  ended_at: number | null;
   expires_at: number;
   deadline: number;
   /** #4810 — when it opens to everyone (0 = from posting, NULL = never). */
@@ -128,15 +132,11 @@ interface FillEventRow {
   block_at: number | null;
 }
 
-/** The earlier of two expiry stamps, a zero meaning none. */
-function earliestExpiry(a: number, b: number): number | null {
-  const set = [a, b].filter((x) => x > 0);
-  return set.length ? Math.min(...set) : null;
-}
-
 /**
  * The posted lender offers of one chain whose posting time is after `since`,
- * as the rule reads them. Returns null when a scan hit its cap.
+ * as the rule reads them. Returns null when no figure can be stated: a scan hit
+ * its cap, or an ended signed order does not say when it ended (guessing would
+ * count it as having been in the market, or not, on no evidence).
  */
 export async function readWaitOffers(db: D1Database, chainId: number, since: number): Promise<WaitOffer[] | null> {
   // Lender offers (offer_type 0) with ERC-20 legs, not a sale, offset or
@@ -162,9 +162,10 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
       // signed-offer-read: the hold is applied in code: lenderWait counts a held
       // order only from its public_from (heldUntil), never before.
       `SELECT order_hash, signer, lending_asset, collateral_asset, created_at, status,
-              updated_at, expires_at, deadline, public_from
+              ended_at, expires_at, deadline, public_from
          FROM signed_offers
         WHERE chain_id = ?1 AND offer_type = 0 AND (created_at > ?2 OR public_from > ?2)
+          AND ${signedOfferCurrentSql('signed_offers')}
           AND asset_type = 0 AND collateral_asset_type = 0
         LIMIT ?3`,
     )
@@ -201,6 +202,8 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
   ) {
     return null;
   }
+
+  if (signed.some((o) => o.status !== 'active' && o.ended_at === null)) return null;
 
   const borrowerOf = (l: LoanRow) => lc(l.init_borrower) ?? lc(l.borrower);
   const loanById = new Map<number, LoanRow>();
@@ -260,6 +263,7 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
       // collection slice). It never waited on the book.
       madeAtFill: first !== null && first.start_block === o.first_seen_block,
       heldUntil: null,
+      usedUpHeldAt: null,
     });
   }
 
@@ -271,13 +275,19 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
     fillsByHash.set(f.hash, list);
   }
   for (const o of signed) {
-    // The earliest fill AT OR AFTER its posting. A ranged order can fill in
-    // part before its remainder is posted to the book (the book stamps the
-    // remainder's posting time); a fill before that is not a fill of what
-    // was posted, so it is never read as a wait.
+    // The earliest fill AT OR AFTER it joined the market: its posting, or for
+    // a reserved order the later of that and its opening to everyone. A ranged
+    // order can fill in part before its remainder is posted to the book (the
+    // book stamps the remainder's posting time), and a reserved one before it
+    // opens; a fill before that is not a fill of what the market was offered,
+    // so it is never read as a wait.
+    const reserved = o.public_from !== 0;
+    const joinedAt = Math.max(o.created_at, o.public_from ?? Number.POSITIVE_INFINITY);
     let fill: { at: number; loanId: number } | null = null;
+    let lastFillAt: number | null = null;
     for (const f of fillsByHash.get(o.order_hash.toLowerCase()) ?? []) {
-      if (f.at >= o.created_at && (!fill || f.at < fill.at)) fill = f;
+      if (f.at >= joinedAt && (!fill || f.at < fill.at)) fill = f;
+      if (lastFillAt === null || f.at > lastFillAt) lastFillAt = f.at;
     }
     const loan = fill ? loanById.get(fill.loanId) ?? null : null;
     const ended = o.status === 'cancelled' || o.status === 'nonce_burned';
@@ -288,19 +298,21 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
       postedAt: o.created_at,
       firstFillAt: fill ? fill.at : null,
       firstFillBorrower: loan ? borrowerOf(loan) : null,
-      // The signed book records when it saw the cancellation, not the block's
-      // time; the gap is the index's own lag, minutes at most.
-      cancelledAt: ended ? o.updated_at : null,
-      expiresAt: earliestExpiry(o.expires_at, o.deadline),
+      cancelledAt: ended ? o.ended_at : null,
+      expiresAt: signedOfferEndsAt(o.expires_at, o.deadline),
       madeAtFill: false,
       // #4810 — a reserved order joins the market when it opens to everyone.
       heldUntil: o.public_from === 0 ? null : o.public_from === null ? Number.POSITIVE_INFINITY : o.public_from,
+      // Filled with no fill since it joined: its reserved takers used it up.
+      usedUpHeldAt: reserved && o.status === 'filled' && fill === null ? (lastFillAt ?? o.ended_at) : null,
     });
   }
   return out.filter((o) => o.lendingAsset !== ZERO);
 }
 
-function rowJson(chainId: number, day: number, f: WaitFigure, now: number) {
+/** `asOf` is the moment the figure is stated for, so the moment its window
+ *  reaches back from. */
+function rowJson(chainId: number, day: number, f: WaitFigure, asOf: number) {
   return {
     c: chainId,
     l: f.lendingAsset,
@@ -320,7 +332,7 @@ function rowJson(chainId: number, day: number, f: WaitFigure, now: number) {
     p25: f.p25Sec,
     p50: f.medianSec,
     p75: f.p75Sec,
-    at: now,
+    at: asOf,
   };
 }
 
@@ -335,6 +347,12 @@ export interface IngestGate {
 /** True when the network's index is not caught up, so no figure is current. */
 export function ingestBehind(g: IngestGate, now: number): boolean {
   return g.ingestedBefore === null || now - g.ingestedBefore > INDEX_STALE_AFTER_SEC || g.replayPending;
+}
+
+/** The latest moment the index can state a figure for: its own time, never
+ *  past the server's. */
+function indexedNow(g: IngestGate, now: number): number {
+  return Math.min(now, g.ingestedBefore ?? now);
 }
 
 /** The three gate reads, as statements to run in one batch. */
@@ -396,11 +414,15 @@ export async function refreshLenderWaitForChain(
   );
   // A figure from a partial index would be a wrong one: write nothing.
   if (ingestBehind(gate, now)) return { behind: true };
+  // The figure is stated as of the index's own time, the clock the book
+  // releases a reserved order on (`signedOfferPublicSql`): by the server's
+  // clock an order the book still keeps back would be counted (#4944 r6).
+  const asOf = indexedNow(gate, now);
   const longest = Math.max(...WAIT_WINDOWS);
-  const offers = await readWaitOffers(db, chainId, now - longest * DAY);
+  const offers = await readWaitOffers(db, chainId, asOf - longest * DAY);
   if (offers === null) return { capped: true };
   const day = Math.floor(now / DAY);
-  const rows = WAIT_WINDOWS.flatMap((w) => waitFigures(offers, w, now).map((f) => rowJson(chainId, day, f, now)));
+  const rows = WAIT_WINDOWS.flatMap((w) => waitFigures(offers, w, asOf).map((f) => rowJson(chainId, day, f, asOf)));
   // A pair that had a row earlier today and has no counted offer now keeps
   // that row; drop it so today's rows are this run's alone.
   await db.batch([
@@ -438,7 +460,7 @@ export async function refreshLenderWait(
       if ('behind' in r) {
         console.log(`[lenderWait] chain ${chainId}: index not caught up; nothing written this run`);
       } else if ('capped' in r) {
-        console.warn(`[lenderWait] chain ${chainId}: a scan reached its cap; nothing written this run`);
+        console.warn(`[lenderWait] chain ${chainId}: a scan reached its cap, or an ended order's time is unknown; nothing written this run`);
       } else {
         console.log(`[lenderWait] chain ${chainId}: ${r.rows} rows`);
       }
@@ -490,6 +512,7 @@ interface StoredRow {
   p25_sec: number | null;
   median_sec: number | null;
   p75_sec: number | null;
+  /** The index's time the figure is stated for. */
   computed_at: number;
 }
 
@@ -546,9 +569,9 @@ export function lenderWaitAnswerOf(
   const asOf = rows.length ? Math.max(...rows.map((r) => r.computed_at)) : null;
   const behind = ingestBehind(gate, now) || (asOf !== null && now - asOf > PASS_STALE_AFTER_SEC);
   const byWindow = new Map(rows.map((r) => [r.window_days, r]));
-  // A window reaches back from when it was computed (or from now when there
-  // is no row); it is whole only if the history is whole from its start.
-  const from = asOf ?? now;
+  // A window reaches back from the time its figure is stated for (the index's
+  // time when there is no row); it is whole only if the history is whole from its start.
+  const from = asOf ?? indexedNow(gate, now);
   // No marker means the pass has not run on this network (it writes the
   // marker before any row); a row without one is not trusted as whole.
   const incomplete = (w: number) =>

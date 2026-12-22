@@ -1119,8 +1119,8 @@ contract DefaultedFacetTest is Test {
         m.setFlagged(lender, true);
 
         // Drive a real default (liquid-collateral path — same mocks as
-        // testTriggerDefaultLiquidCollateral). triggerDefault is a Tier-2
-        // close-out, so it stays open even with a flagged lender.
+        // testTriggerDefaultLiquidCollateral). A flagged lender never
+        // holds back a default someone else sends.
         uint256 endTime = block.timestamp + 30 days;
         vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
         vm.mockCall(
@@ -1137,7 +1137,7 @@ contract DefaultedFacetTest is Test {
         deal(mockCollateralERC20, address(diamond), 3000 ether);
 
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.prank(lender);
+        vm.prank(makeAddr("cleanCaller"));
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
 
         // (1) Park threading: the marker recorded the flagged current holder.
@@ -1265,7 +1265,7 @@ contract DefaultedFacetTest is Test {
         m.setRevertOnRead(true);
 
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.prank(lender);
+        vm.prank(makeAddr("cleanCaller"));
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
 
         // Marker recorded despite the outage (the load-bearing assertion).
@@ -1372,7 +1372,7 @@ contract DefaultedFacetTest is Test {
 
         LibTestFallbackGate.open(address(diamond), loanId);
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.prank(lender);
+        vm.prank(makeAddr("cleanCaller"));
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
@@ -2696,14 +2696,13 @@ contract DefaultedFacetTest is Test {
         vm.clearMockedCalls();
     }
 
-    /// @dev #1010 (L-h) sanctions posture — a SANCTIONED caller can still trigger
-    ///      the time-based default (Tier-2 close-out must not brick), but the new
-    ///      bonus is WITHHELD: the caller receives nothing. The close-out still
-    ///      completes so the counterparty is made whole.
-    function test_TriggerDefault_SanctionedCaller_TriggersButEarnsNoBonus() public {
-        uint256 loanId = createAndAcceptOffer(
+    // ─── Who may send a default (PLT-065, PLT-066) ─────────────────────
+
+    /// @dev An overdue loan and a sanctions list set on the Diamond.
+    function _overdueUnderList() private returns (uint256 loanId, MockSanctionsList list) {
+        loanId = createAndAcceptOffer(
             mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
-            1000 ether, 2000 ether, 30, 0, 0 // #998 S15: coll 1500->2000 (create floor)
+            1000 ether, 2000 ether, 30, 0, 0
         );
         vm.warp(block.timestamp + 33 days + 3);
         deal(mockERC20, address(diamond), 3000 ether);
@@ -2714,28 +2713,67 @@ contract DefaultedFacetTest is Test {
             abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector),
             ""
         );
+        list = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+    }
 
-        // Flag the caller on the sanctions oracle.
-        address sanctionedKeeper = makeAddr("sanctionedKeeper");
-        MockSanctionsList sancList = new MockSanctionsList();
-        sancList.setFlagged(sanctionedKeeper, true);
-        ProfileFacet(address(diamond)).setSanctionsOracle(address(sancList));
-
-        uint256 balBefore = ERC20Mock(mockERC20).balanceOf(sanctionedKeeper);
+    function _defaultAs(address who, uint256 loanId) private {
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.prank(sanctionedKeeper);
+        vm.prank(who);
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+    }
 
-        // Default completed but the sanctioned caller earned nothing.
+    function _assertDefaultRefused(address who, uint256 loanId) private {
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        vm.prank(who);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who));
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
         assertEq(
-            ERC20Mock(mockERC20).balanceOf(sanctionedKeeper),
-            balBefore,
-            "sanctioned caller must earn no bonus"
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Active),
+            "a refused default leaves the loan open"
         );
-        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Defaulted));
-        // Reset the oracle so it doesn't leak into other tests.
-        ProfileFacet(address(diamond)).setSanctionsOracle(address(0));
+    }
+
+    /// @dev A flagged sender is refused, a party to the loan or not; the loan
+    ///      stays open, and a clean caller still closes it although the
+    ///      borrower is flagged.
+    function test_PLT066_triggerDefault_flaggedSenderRefused_cleanCallerCloses() public {
+        (uint256 loanId, MockSanctionsList list) = _overdueUnderList();
+        address outsider = makeAddr("flaggedOutsider");
+        list.setFlagged(outsider, true);
+        _assertDefaultRefused(outsider, loanId);
+        list.setFlagged(lender, true);
+        _assertDefaultRefused(lender, loanId);
+        list.setFlagged(lender, false);
+        list.setFlagged(borrower, true);
+        _assertDefaultRefused(borrower, loanId);
+
+        _defaultAs(makeAddr("cleanCaller"), loanId);
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "a clean caller closes a flagged borrower's loan"
+        );
+        vm.clearMockedCalls();
+    }
+
+    /// @dev While the list can't be read a default stays open, except to a
+    ///      wallet already confirmed flagged.
+    function test_PLT065_triggerDefault_listUnreadable_onlyConfirmedRefused() public {
+        (uint256 loanId, MockSanctionsList list) = _overdueUnderList();
+        address confirmed = makeAddr("confirmedFlagged");
+        list.setFlagged(confirmed, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(confirmed);
+        list.setRevertOnRead(true);
+        _assertDefaultRefused(confirmed, loanId);
+
+        _defaultAs(makeAddr("cleanCaller"), loanId);
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the default stays open while the list can't be read"
+        );
         vm.clearMockedCalls();
     }
 

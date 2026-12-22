@@ -369,17 +369,15 @@ contract OfferCreateFacet is
      *        is how long the posted OFFER lives.
      * @param proof The creator's proof of its `OfferPost` commitment to these
      *        exact arguments (#3379 B3 part 2c, `LibOfferCommitment`): its own
-     *        `authorize` call on its vault earlier in this transaction, its
-     *        EIP-712 signature in the vault's domain, or its own NFT send
-     *        naming the commitment. The creator's vault checks it and opens
+     *        `authorize` call on its vault earlier in this transaction, or
+     *        its EIP-712 signature in the vault's domain. The creator's vault checks it and opens
      *        the offer's lien from the commitment; a post whose arguments
      *        differ from the commitment by one field is refused. A Permit2
      *        proof also moves the stake: the creator's vault pulls it from
      *        the wallet with itself as the spender and the commitment as the
      *        witness (an ERC-20 stake only: the lending asset of a lender
      *        offer, the collateral of a borrower offer, or a rental's prepay).
-     *        An NFT-send proof brought the NFT stake with it, so nothing
-     *        more is taken. Any other proof takes the stake through the
+     *        Any other proof takes the stake through the
      *        vault deposit.
      * @return offerId The ID of the created offer.
      */
@@ -568,16 +566,14 @@ contract OfferCreateFacet is
 
     /// @dev Whether the Diamond moves the creator's stake into its vault
     ///      (the vault deposit), or the stake arrived with the proof itself:
-    ///      a Permit2 proof, where the vault pulls it, or the owner's own NFT
-    ///      send naming the commitment, which the vault booked on arrival
-    ///      (#3379 B3 part 2). Pulling again on those would take the stake
-    ///      twice, or fail on an ERC-721 the vault already holds.
+    ///      a Permit2 proof, where the vault pulls it (#3379 B3 part 2).
+    ///      Pulling again on that would take the stake twice.
     function _diamondTakesStake(uint8 proof) private pure returns (bool) {
-        return proof != LibVaultCommitmentTypes.PROOF_PERMIT && proof != LibVaultCommitmentTypes.PROOF_NFT;
+        return proof != LibVaultCommitmentTypes.PROOF_PERMIT;
     }
 
-    /// @dev A Permit2 post moves only an ERC-20 stake; NFTs are sent by their
-    ///      owner (#3379 B3 part 2).
+    /// @dev A Permit2 post moves only an ERC-20 stake; an NFT goes through
+    ///      the vault deposit (#3379 B3 part 2).
     function _requireErc20Stake(LibVaipakam.CreateOfferParams calldata params) private pure {
         bool erc20Loan = params.assetType == LibVaipakam.AssetType.ERC20;
         if (params.offerType == LibVaipakam.OfferType.Lender) {

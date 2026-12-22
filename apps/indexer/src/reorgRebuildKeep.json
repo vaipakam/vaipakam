@@ -11,6 +11,7 @@
       "set": {
         "status": "active",
         "filled_amount": "0",
+        "ended_at": null,
         "last_event_block": null,
         "last_event_tx_index": null,
         "last_event_log_index": null

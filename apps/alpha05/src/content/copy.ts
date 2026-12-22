@@ -1203,6 +1203,10 @@ export const copy = {
     // carries a deadline thirty minutes ahead of the chain's clock, and one
     // that lands later is refused whole.
     deadlinePassed: A('This transaction waited too long before it was included, so it expired without doing anything. Review it again and send it again.'),
+    // A flagged wallet's step, or a counterparty's (`SanctionedAddress`).
+    flaggedWallet: A(
+      'The protocol refused this step because the sanctions screen flags a wallet in it. While the screen cannot be read, a flag confirmed earlier still counts.',
+    ),
     signing: B('Your wallet is open: confirm or decline the request there.'),
     submitted: B('Sent. Waiting for the network to include it:'),
     submittedAccount: A('Sent to your account wallet for its approvals (its transaction id {{id}}). It runs once enough of the wallet’s owners approve; this page follows it while it stays open.'),
@@ -2011,6 +2015,12 @@ export const copy = {
     sectionTitle: B('Run this step yourself'),
     overdueDefault: A(
       'The grace period ended and the platform’s automatic runner has not defaulted this loan yet. The step is open to anyone, so you can send it from your own wallet.',
+    ),
+    overdueDefaultBarred: A('The grace period ended and the platform’s automatic runner has not defaulted this loan yet.'),
+    overdueSettleBarred: A('This interest period is past its grace and the platform’s automatic runner has not settled it yet.'),
+    senderFlagged: A('The sanctions screen flags this wallet, so the protocol refuses this step from it. Anyone the screen does not flag can still send it.'),
+    senderOutage: A(
+      'The sanctions screen cannot be read right now, and this wallet was confirmed flagged before, so the protocol refuses this step from it. Anyone else not confirmed flagged can still send it.',
     ),
     overdueSettle: A(
       'This interest period is past its grace and the platform’s automatic runner has not settled it yet. The step is open to anyone, so you can send it from your own wallet.',
@@ -5545,6 +5555,11 @@ export const copy = {
     bookScheduled: B('The offer book keeps it hidden and lists it from {{at}}.'),
     bookScheduledNoTime: B('The offer book keeps it hidden until it opens to any wallet.'),
     bookListed: B('Listed on the offer book since {{at}}.'),
+    bookRechecking: A('The chain replaced some recent blocks, so the offer book is checking again whether this order was filled or cancelled. It leaves the order out until it knows. You can still take it off the book.'),
+    bookClosed: B('Not on the offer book: the order was taken or cancelled.'),
+    bookExpired: B('Not on the offer book: the order has lapsed.'),
+    bookEarlierFormat: A('Not on the offer book: the order was signed for an earlier version, so no one can take it. Sign a new one.'),
+    bookTermTooShort: A('Not on the offer book: its due date is now nearer than its interest schedule allows, so no one can take it. Sign a new one.'),
     bookWithdrawn: B('Taken off the offer book at {{at}}. That is final for this order.'),
     schedule: B('List on the offer book when it opens'),
     scheduleNote: A('You sign once more: your consent lets the offer book keep this order and list it from {{at}}. Nothing moves on the chain.'),
@@ -7718,19 +7733,19 @@ export const copy = {
     renewTitle: B('Lending repaid money again'),
     renewCeilingLabel: B('Most kept lending by putting repaid money back, in {{symbol}}'),
     renewCeilingHint: A(
-      'You sign this limit with the money you add, and your vault records it. It is meant to cap the money set aside in this asset plus what its loans still owe, when repaid money is put back to lend again; 0 signs no limit for that. Your vault does not apply it yet: for now the re-lend setting alone decides whether repaid money is lent again. It replaces the limit you signed before, and it is never filled in for you.',
+      'You sign this limit with the money you add, and your vault records it. It is meant to cap the money set aside in this asset plus what its loans still owe, when repaid money is put back to lend again. 0 signs that no repaid money may be put back. Your vault does not apply this limit yet, not even 0: for now the re-lend setting alone decides whether repaid money is lent again. It replaces the limit you signed before, and it is never filled in for you.',
     ),
     renewInterestLabel: B('Put repaid interest back too, not only the amount lent'),
     renewUntilLabel: B('Put repaid money back until'),
     renewUntilHint: B('The last day this limit allows repaid money to be put back.'),
     rowRenewCeiling: B('Most kept lending by putting money back'),
-    renewNone: B('None signed (0)'),
+    renewNone: B('0: signs that no repaid money may be put back. Recorded only, not applied yet.'),
     rowRenewInterest: B('Repaid interest put back'),
     renewInterestYes: B('Yes, with the amount lent'),
     renewInterestNo: B('No, only the amount lent'),
     rowRenewUntil: B('Money put back until'),
     loseRenewalTerms: A(
-      'You sign these limits for putting repaid money back with the money added. They replace the ones your lending balance in {{asset}} stood under, for every Auto-lend on it. Your vault records them but does not apply them yet: until it does, the re-lend setting alone decides whether repaid money is lent again.',
+      'You sign these limits for putting repaid money back with the money added. They replace the ones your lending balance in {{asset}} stood under, for every Auto-lend on it. Your vault records them but does not apply them yet, not even a limit of 0: until it does, the re-lend setting alone decides whether repaid money is lent again.',
     ),
     // #3763 — open-ended unless the lender states a period (DefaultPathsDesign.md §3.6).
     setPeriodLabel: B('Lend for a set period'),

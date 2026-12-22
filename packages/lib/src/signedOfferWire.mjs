@@ -18,8 +18,7 @@
  * the taker cannot replay, or as one market while filling another — so it
  * is refused rather than restored.
  *
- * Plain JavaScript importing only sibling plain modules (`clock.mjs`), never a
- * package, because the converter runs under plain Node outside the pnpm
+ * Plain JavaScript importing only sibling plain modules, never a package, because the converter runs under plain Node outside the pnpm
  * workspace; `signedOfferWire.d.mts` carries the types.
  * What this module does NOT decide is whether the signature is the signer's
  * over this order on this deployment: that needs the EIP-712 domain and is
@@ -27,6 +26,8 @@
  */
 
 import { wholeSeconds } from './clock.mjs';
+import { cadenceMinTermDays } from './cadenceTerm.mjs';
+import { isStoredSignatureShape } from './accountSignatureShape.mjs';
 
 /** The 55 fields, in struct order, with their EIP-712 types. Field order is
  *  load-bearing: it fixes the typehash and so every signature and order hash.
@@ -208,12 +209,8 @@ export function canonicalOrderJson(order) {
   return JSON.stringify(o);
 }
 
-/**
- * Read a stored `order_json`. Returns `{ order }` only when the text is the
- * canonical serialization of an object carrying exactly the 55 fields, each
- * in its wire form; otherwise `{ error }`, naming the first problem.
- */
-export function parseStoredOrderJson(json) {
+/** Read a stored `order_json` against one shape's field list. */
+function parseOrderOfShape(json, fields) {
   if (typeof json !== 'string') return { error: 'order_json is not text' };
   let parsed;
   try {
@@ -224,20 +221,46 @@ export function parseStoredOrderJson(json) {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { error: 'order_json is not an object' };
   }
-  const keys = Object.keys(parsed);
-  for (const k of keys) {
-    if (!SIGNED_OFFER_FIELD_NAMES.includes(k)) return { error: `order_json carries an unknown field ${k}` };
+  for (const k of Object.keys(parsed)) {
+    if (!fields.some((f) => f.name === k)) return { error: `order_json carries an unknown field ${k}` };
   }
-  for (const { name, type } of SIGNED_OFFER_FIELDS) {
+  const canonical = {};
+  for (const { name, type } of fields) {
     if (!Object.hasOwn(parsed, name)) return { error: `order_json lacks ${name}` };
     const problem = wireValueProblem(type, parsed[name]);
     if (problem) return { error: `order_json ${name} is not ${problem}` };
+    canonical[name] = parsed[name];
   }
-  if (canonicalOrderJson(parsed) !== json) {
+  if (JSON.stringify(canonical) !== json) {
     return { error: 'order_json is not in canonical form (field order or spacing)' };
   }
   return { order: parsed };
 }
+
+/**
+ * Read a stored `order_json`. Returns `{ order }` only when the text is the
+ * canonical serialization of an object carrying exactly the 55 fields, each
+ * in its wire form; otherwise `{ error }`, naming the first problem.
+ */
+export function parseStoredOrderJson(json) {
+  return parseOrderOfShape(json, SIGNED_OFFER_FIELDS);
+}
+
+/** The fields this release added to the signed order (#4475, #4734, #4810).
+ *  The release before it signed the other 49, in the same order. A later
+ *  change to the struct replaces this list with its own additions, together
+ *  with the migration that clears the shape before it (0164 here). */
+export const SIGNED_OFFER_ADDED_FIELDS = Object.freeze([
+  'minLiquidationLtvBps',
+  'maxLiqDiscountBps',
+  'dueBy',
+  'takerRoot',
+  'listOpenAt',
+  'openToAllAt',
+]);
+const PREVIOUS_SIGNED_OFFER_FIELDS = Object.freeze(
+  SIGNED_OFFER_FIELDS.filter((f) => !SIGNED_OFFER_ADDED_FIELDS.includes(f.name)),
+);
 
 /** The `signed_offers` columns that copy a field of the order, as the row
  *  stores them: INTEGER columns as numbers, TEXT columns as the wire string.
@@ -263,6 +286,8 @@ export function signedOfferColumns(order) {
     deadline: Number(order.deadline),
     nonce: order.nonce,
     public_from: signedOfferPublicFrom(order),
+    // Null only for a schedule the route refuses.
+    min_term_days: cadenceMinTermDays(order.periodicInterestCadence),
   };
 }
 
@@ -280,38 +305,116 @@ export function signedOfferPublicFrom(order) {
   return order.openToAllAt === '0' ? null : Number(order.openToAllAt);
 }
 
+/** Whether an order names who may take it first, and so needs the maker's
+ *  consent before the book keeps it. `allowedTaker` and `takerRoot` are the
+ *  wire's strings (any case). */
+export function needsPublicationConsent(order) {
+  const named = order.allowedTaker.toLowerCase() !== ZERO_ADDRESS;
+  const listed = order.takerRoot !== undefined && order.takerRoot.toLowerCase() !== ZERO_BYTES32;
+  return named || listed;
+}
+
 /**
- * Whether a stored `signed_offers` row is internally consistent: its
- * `order_json` passes `parseStoredOrderJson`, and every promoted column
- * equals the order field it copies. Returns null when it is, else the first
- * problem. The signature and the order hash are not judged here (see the
- * header).
+ * #4944 r6 — whether an order that names who may take it first was signed as
+ * one of a set. The book keeps such an order out of every public read until it
+ * opens, and answers about it only to someone who names its hash. A set gives
+ * that hash away: every other order of the set carries it in its placement,
+ * which the book serves and every fill publishes. So the book takes a reserved
+ * order only when it was signed alone. (`placement` null = signed alone.)
+ */
+export function reservedInSet(order, placement) {
+  return placement !== null && needsPublicationConsent(order);
+}
+
+/** Why the row's two signatures are not what the POST route stores with this
+ *  order, or null. The order's own is any account signature, `0x` included,
+ *  never a wrapper. The maker's consent to list is there exactly when the
+ *  order needs one: a missing one is NULL, and `0x` is a real one. */
+function signatureProblem(row, order) {
+  if (!isStoredSignatureShape(row.signature)) return 'signature is not one the route stores';
+  const consent = row.publication_signature ?? null;
+  if (!needsPublicationConsent(order)) {
+    return consent === null ? null : 'publication_signature is set, but the order is open to everyone and needs none';
+  }
+  if (consent === null) return 'publication_signature is missing, and the order names who may take it first';
+  return isStoredSignatureShape(consent) ? null : 'publication_signature is not one the route stores';
+}
+
+/**
+ * Whether a stored `signed_offers` row is one the route could have written:
+ * its `order_json` passes `parseStoredOrderJson`, every promoted column equals
+ * the order field it copies, and its signatures have the shape and the
+ * presence the route requires. Returns null when it is, else the first
+ * problem. Whether a signature is the signer's, and the order hash, are not
+ * judged here (see the header).
  */
 export function signedOfferRowProblem(row) {
   const parsed = parseStoredOrderJson(row.order_json);
   if ('error' in parsed) return parsed.error;
-  const expected = signedOfferColumns(parsed.order);
+  return (
+    columnProblem(row, signedOfferColumns(parsed.order)) ??
+    offerSetProblem(row.offer_set) ??
+    (reservedInSet(parsed.order, row.offer_set ?? null)
+      ? 'offer_set is set, and the order names who may take it first, which the route takes only signed alone'
+      : null) ??
+    signatureProblem(row, parsed.order)
+  );
+}
+
+/**
+ * Whether a stored row is an order exactly as the release before this one
+ * wrote it: the older 49-field order in its canonical form, every column that
+ * release promoted equal to its field, and nothing in the figures only the
+ * current route writes. Returns null when it is, else the first problem.
+ *
+ * Such a row is real, and nobody can take it: the maker signed the older
+ * struct, which the contract no longer accepts. The release being replaced can
+ * still write one between the migrations and the publish, and the book leaves
+ * it out (`signedOfferCurrentSql`), so a nightly archive can carry one. The
+ * archive restore sets it aside by this rule; anything that is neither this
+ * nor a current row stays refused.
+ */
+export function previousSignedOfferRowProblem(row) {
+  if (row.min_term_days !== null) return 'min_term_days is set, which only the current route writes';
+  if (row.publication_signature !== null) return 'publication_signature is set, which only the current route writes';
+  const parsed = parseOrderOfShape(row.order_json, PREVIOUS_SIGNED_OFFER_FIELDS);
+  if ('error' in parsed) return parsed.error;
+  // `public_from` is left to its default by that release, and set by 0161 on
+  // the rows it found, so it says nothing about the order.
+  const { public_from: _publicFrom, min_term_days: _minTermDays, ...promoted } = signedOfferColumns({
+    ...parsed.order,
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
+  });
+  if (!isStoredSignatureShape(row.signature)) return 'signature is not one the route stores';
+  return columnProblem(row, promoted) ?? offerSetProblem(row.offer_set);
+}
+
+/** The first promoted column that is not the order field it copies, or null. */
+function columnProblem(row, expected) {
   for (const [column, value] of Object.entries(expected)) {
     if (row[column] !== value) {
       return `${column} is ${JSON.stringify(row[column])} but the order says ${JSON.stringify(value)}`;
     }
   }
-  // #3327 part 2: `offer_set` is NULL for an offer signed alone, else the
-  // canonical placement JSON the route writes. A malformed one would be served
-  // as a set offer no taker can fill.
-  const set = row.offer_set;
-  if (set !== null && set !== undefined) {
-    if (typeof set !== 'string') return 'offer_set is not text';
-    let placement;
-    try {
-      placement = JSON.parse(set);
-    } catch {
-      return 'offer_set is not JSON';
-    }
-    const problem = placementProblem(placement);
-    if (problem) return `offer_set is not a placement (${problem})`;
-    if (canonicalPlacementJson(placement) !== set) return 'offer_set is not in canonical form';
+  return null;
+}
+
+/** #3327 part 2: `offer_set` is NULL for an offer signed alone, else the
+ *  canonical placement JSON the route writes. A malformed one would be served
+ *  as a set offer no taker can fill. */
+function offerSetProblem(set) {
+  if (set === null || set === undefined) return null;
+  if (typeof set !== 'string') return 'offer_set is not text';
+  let placement;
+  try {
+    placement = JSON.parse(set);
+  } catch {
+    return 'offer_set is not JSON';
   }
+  const problem = placementProblem(placement);
+  if (problem) return `offer_set is not a placement (${problem})`;
+  if (canonicalPlacementJson(placement) !== set) return 'offer_set is not in canonical form';
   return null;
 }
 

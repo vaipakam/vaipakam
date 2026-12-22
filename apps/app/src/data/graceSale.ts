@@ -14,6 +14,7 @@ import type { Address, PublicClient } from 'viem';
 import { graceShownToBuyers, type GraceShownToBuyers } from '@vaipakam/lib/graceSaleOrder';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
+import { readPositionOwnerOn } from '../contracts/positionNft';
 import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
 import { idleAware } from '../lib/idle';
 import { agentOrigin } from '../lib/endpoints';
@@ -41,13 +42,14 @@ export interface GraceSaleOrder {
    *  not depend on the buyer or the price paid: the position moved since
    *  posting (for good), the default route turned to a sale for a whole-lot
    *  order by anyone, the recovery time after a sequencer outage for an
-   *  order by anyone. `unknownChecks` names the checks whose read failed:
+   *  order by anyone, and the holder's position lock for the holder's own
+   *  order (an order by anyone is a forced close, which a lock never stops). `unknownChecks` names the checks whose read failed:
    *  never rounded to either answer. The end time is the card's, against
    *  the clock it renders with. */
   fill: GraceFillVerdict;
 }
 
-export type GraceFillBlock = 'moved' | 'routeSale' | 'outage';
+export type GraceFillBlock = 'moved' | 'routeSale' | 'outage' | 'locked';
 
 export interface GraceFillVerdict {
   blocks: GraceFillBlock[];
@@ -56,6 +58,9 @@ export interface GraceFillVerdict {
 
 /** `LotSizing.SizedToNeed`: a lot sized to need fills whatever the route. */
 const SIZING_SIZED_TO_NEED = 1;
+/** `LibProtectedAccount.PositionExit.Held`: the holder's positions, and the
+ *  collateral behind them, may not leave by a step the holder chose. */
+const POSITION_EXIT_HELD = 2;
 /** `LibDefaultRoute.Route.Sale`. */
 const ROUTE_SALE = 0;
 
@@ -119,11 +124,18 @@ export async function readGraceSale(
       if (r === 'yes') fill.blocks.push(name);
       else if (r === 'unknown') fill.unknownChecks.push(name);
     };
+    const borrowerToken = async () =>
+      ((await call('getLoanDetails', [loanId])) as { borrowerTokenId: bigint }).borrowerTokenId;
     await Promise.all([
-      check('moved', async () => {
-        const loan = (await call('getLoanDetails', [loanId])) as { borrowerTokenId: bigint };
-        return (await call('isPositionRouteDead', [loan.borrowerTokenId, ROUTE_SWAP_TO_REPAY_INTENT])) as boolean;
-      }),
+      check('moved', async () =>
+        (await call('isPositionRouteDead', [await borrowerToken(), ROUTE_SWAP_TO_REPAY_INTENT])) as boolean,
+      ),
+      v.byAnyone
+        ? Promise.resolve()
+        : check('locked', async () => {
+            const holder = await readPositionOwnerOn(client, diamond, await borrowerToken());
+            return Number(await call('positionExitOf', [holder])) === POSITION_EXIT_HELD;
+          }),
       v.byAnyone && Number(v.sizing) !== SIZING_SIZED_TO_NEED
         ? check('routeSale', async () => {
             const [readable, route] = (await call('graceSaleRouteNow', [loanId])) as readonly [boolean, number];

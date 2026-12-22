@@ -6,8 +6,7 @@ pragma solidity ^0.8.29;
  * @author Vaipakam Developer Team
  * @notice #3379 Stage B3 part 2 — what a vault records of its owner's
  *         commitments (VaultOutflowPolicyDesign §3.7.1, §3.7.2 item 2): which
- *         commitments have been used or revoked, and the NFTs its owner sent
- *         to it naming a commitment.
+ *         commitments have been used or revoked.
  * @dev    Lives in each vault's OWN storage (a BeaconProxy), at an ERC-7201
  *         namespace, so the vault's sequential layout is untouched. Written
  *         ONLY by `VaultCommitments`, the code every vault delegatecalls for
@@ -18,8 +17,9 @@ library LibVaultCommitmentsStorage {
     /// @dev keccak256(abi.encode(uint256(keccak256("vaipakam.vault.commitments.v1")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 internal constant SLOT = 0x7193bc787bfb97e4b08aa4c3f2dfb00794dcd4ccffaa2253d65a5a4d9391a400;
 
-    /// @notice An NFT the owner sent to this vault naming a commitment
-    ///         (§3.7.1): the token contract, the id and how many arrived.
+    /// @notice Reserved, never written yet: an NFT the owner sent to this
+    ///         vault naming a commitment (§3.7.1), the token contract, the id
+    ///         and how many arrived.
     struct NftSend {
         address asset;
         uint256 tokenId;
@@ -30,8 +30,9 @@ library LibVaultCommitmentsStorage {
         /// @notice A commitment already used to record a step, or revoked by
         ///         the owner. Either way it can never be used again.
         mapping(bytes32 commitment => bool) used;
-        /// @notice The NFT that the owner's own send named each commitment
-        ///         with, kept per reporting token contract: a contract that
+        /// @notice Reserved for the owner's own NFT send (B3 part 3): nothing
+        ///         writes or reads it yet. The NFT that the send named each
+        ///         commitment with, kept per reporting token contract: a contract that
         ///         calls the receive hook itself writes only under its own
         ///         address, so it can never replace or pre-empt the record of
         ///         another collection's send. It authorizes that commitment

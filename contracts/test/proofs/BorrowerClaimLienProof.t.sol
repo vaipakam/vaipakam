@@ -112,4 +112,26 @@ contract BorrowerClaimLienProof is LienProofBase {
         assert(row.user == user);
         assert(_live(L2) == live2);
     }
+
+    /// @dev REACH: a live lien with an amount can be released, and a second
+    ///      release and a decrement after it return. As in VaultLienProof,
+    ///      `run-proofs.sh` requires a counterexample from each of these, so
+    ///      the check above cannot pass because every release was refused.
+    function _reach(address borrower, uint256 id1, uint256 id2, uint256 held, bool decrementAfter) private {
+        vm.assume(held != 0);
+        _loans(borrower, id1, id2);
+        _prior(1, held, 1, 7, 5, 0);
+        LibEncumbrance.releaseCollateralLien(L1);
+        if (decrementAfter) LibEncumbrance.decrementCollateralLien(L1, held);
+        else LibEncumbrance.releaseCollateralLien(L1);
+        if (_liened() == 12 && _pledged() == 7) assert(false);
+    }
+
+    function reach_releaseTwice(address borrower, uint256 id1, uint256 id2, uint256 held) public {
+        _reach(borrower, id1, id2, held, false);
+    }
+
+    function reach_releaseThenDecrement(address borrower, uint256 id1, uint256 id2, uint256 held) public {
+        _reach(borrower, id1, id2, held, true);
+    }
 }

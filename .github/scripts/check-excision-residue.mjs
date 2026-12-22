@@ -390,7 +390,7 @@ const PINNED = new Map([
   ["SECURITY.md", [3, "RETRACTION — the CCIP section's note that there is no purchase surface and the removed contracts are out of scope; #1728 took them out of the live scope lists", "8f06034746ef"]],
   ["apps/agent/README.md", [2, "RETRACTION — #1651 notes where the buy-watchdog responsibility stood (triaged #1728)", "abf12c10c2e6"]],
   ["apps/www/src/content/whitepaper/Whitepaper.en.md", [3, "LIVE-TEXT — user-facing; verify against the §8 supersede banner before raising", "285f32e0bdcf"]],
-  ["contracts/RUNBOOK.md", [18, "RETRACTION + LIVE-NAME — #687-A / #1651 notes where removed steps and env vars stood, plus the live ConfigureVPFIBuy.s.sol and VPFI_BUY_WEI_PER_VPFI, which set the fee-discount price anchor and only keep the old prefix. Nothing here instructs an operator to use the removed sale (triaged #1728)", "2c25ee1aa431"]],
+  ["contracts/RUNBOOK.md", [18, "RETRACTION + LIVE-NAME — #687-A / #1651 notes where removed steps and env vars stood, plus the live ConfigureVPFIBuy.s.sol and VPFI_BUY_WEI_PER_VPFI, which set the fee-discount price anchor and only keep the old prefix. Nothing here instructs an operator to use the removed sale (triaged #1728)", "87d89f94db10"]],
   ["contracts/deployments/CCIP-INFRA-ADDRESSES.md", [4, "HISTORICAL — deployed-address record", "230dc02e4eea"]],
   ["docs/DesignsAndPlans/BorrowerPlatformFeeResearch.md", [1, "RETRACTION — says a buy spread was dropped because the adapter no longer exists (triaged #1728)", "a4b768866ea2"]],
   ["docs/DesignsAndPlans/CloudflareStagingDeployPlan.md", [1, "RETRACTION — #1651 note where the buy-watchdog schedule stood (triaged #1728)", "5e2ddf66262c"]],

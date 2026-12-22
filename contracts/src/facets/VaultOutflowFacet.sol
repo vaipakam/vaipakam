@@ -326,6 +326,15 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
                 )
         ) return o.amount;
 
+        // PLT-065 — the owner's own doors pay no account confirmed listed,
+        // whichever step asked and whenever it was queued. Only those doors
+        // use these two classes, so no close-out is held back; a payout kept
+        // in the vault above pays nobody and is not asked.
+        if (
+            o.class_ == VaultOutflowTypes.OutflowClass.Owner
+                || o.class_ == VaultOutflowTypes.OutflowClass.OwnerAllowlisted
+        ) LibVaipakam.assertRecipientNotBarred(user);
+
         // A payment to a protected account's WALLET from anyone else's vault
         // is credited to that account's vault, so it leaves only through its
         // delay. The holder classes pay a vault already. Codex #3489 r5: the

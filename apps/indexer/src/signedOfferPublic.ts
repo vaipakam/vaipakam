@@ -17,7 +17,11 @@
  * `signedOfferColumns` (`@vaipakam/lib/signedOfferWire`): 0 = in the book from
  * the start, a time = from then, NULL = never (a row stored before intake
  * refused such orders).
+ *
+ * The same rule keeps out an order stored in an earlier release's shape, which
+ * nobody can take ({@link signedOfferCurrentSql}).
  */
+import { signedOfferCurrentSql } from '@vaipakam/lib/offerTermSql';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 
 /** The SQL predicate: the row is in the book now, by its own chain's
@@ -25,7 +29,7 @@ import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
  *  literal from the calling module, never input. Binds nothing. */
 export function signedOfferPublicSql(alias: string): string {
   const table = alias === '' ? 'signed_offers' : alias;
-  return `(${table}.public_from = 0 OR ${table}.public_from <= (${chainTimeSql(`${table}.chain_id`)}))`;
+  return `(${signedOfferCurrentSql(table)} AND (${table}.public_from = 0 OR ${table}.public_from <= (${chainTimeSql(`${table}.chain_id`)})))`;
 }
 
 /** The latest indexed block time of a chain (NULL before the indexer has

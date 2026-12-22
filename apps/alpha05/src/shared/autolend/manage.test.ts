@@ -3,6 +3,7 @@ import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunct
 import { BALANCE, INTENT, type IntentRecord } from './autoLend';
 import { hasEnded, manageBlocks, manageCall, manageLogs, manageOffers, type ManageDraft, type ManageFacts } from './manage';
 import { NO_RENEWAL } from './renewal';
+import { copyEntry } from '../copy/useCopy';
 import { manageKey, manageReceipt, type ManageReview } from './manageReview';
 
 type Hex = `0x${string}`;
@@ -198,6 +199,28 @@ describe('manageOffers and hasEnded', () => {
 
 describe('manageReceipt', () => {
   const copy = { text: (k: string) => k, format: (k: string) => k } as never;
+
+  // #4944 — a limit of 0 signs "no renewal", never "no limit"; and as the
+  // vault only records the terms, no text may say that 0 stops re-lending.
+  it('states a signed renewal limit of 0 as none allowed, and either limit as not applied yet', () => {
+    const add = (renewal: typeof NO_RENEWAL) => manageReceipt({ draft: { ...draft('add', 100n), renewal } as ManageDraft, identity: 'x', readAt: 0, facts: facts(), blocks: [], approvalSteps: 0, route: null, verdict: { kind: 'ok' } }, null, copy);
+    const row = (r: ReturnType<typeof add>) => r.rows.find((x) => x.label === 'autoLend.rowRenewCeiling');
+    const none = add(NO_RENEWAL);
+    expect(row(none)).toMatchObject({ value: { kind: 'text', text: 'autoLend.renewNone' }, binding: true });
+    const some = add({ ceiling: 500n, interest: true, until: NOW + DAY });
+    expect(row(some)).toMatchObject({ value: { kind: 'amount', amount: 500n }, binding: true });
+    for (const r of [none, some]) expect(r.consequences).toContain('autoLend.loseRenewalTerms');
+
+    const zero = copyEntry('autoLend.renewNone').text;
+    expect(zero).toMatch(/no repaid money may be put back/);
+    expect(zero).toMatch(/not applied yet/);
+    for (const key of ['autoLend.renewCeilingHint', 'autoLend.renewNone', 'autoLend.loseRenewalTerms'] as const) {
+      expect(copyEntry(key).text).not.toMatch(/no limit|unlimited|none signed/i);
+      expect(copyEntry(key).text).not.toMatch(/(stops?|switch(es)? off|turns? off) (re-lending|lending)/i);
+    }
+    for (const key of ['autoLend.renewCeilingHint', 'autoLend.loseRenewalTerms'] as const) expect(copyEntry(key).text).toMatch(/the re-lend setting alone decides/);
+  });
+
   const review = (route: ManageReview['route']): ManageReview => ({
     draft: draft('takeBack', 100n),
     identity: 'x',

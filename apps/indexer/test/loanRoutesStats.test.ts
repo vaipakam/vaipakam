@@ -271,6 +271,20 @@ describe('GET /loans/stats — distinct liquidators (#3366)', () => {
     expect(l.caveats.join(' ')).toMatch(/sells nothing/);
     expect(l.caveats.join(' ')).toMatch(/not independent operators/);
   });
+
+  it('counts a basket close only when it sold a leg, whatever the size of its proceeds', async () => {
+    const h = fresh();
+    const big = '123456789012345678901234567890';
+    liq(h, 'BasketLiquidated', { loanId: '1', liquidator: A, proceeds: big }, 1);
+    liq(h, 'BasketLiquidated', { loanId: '2', liquidator: B, proceeds: '0' }, 1);
+    liq(h, 'BasketReduced', { loanId: '3', liquidator: A, proceeds: '5' }, 1);
+    liq(h, 'BasketDefaulted', { loanId: '4', caller: B, proceeds: big }, 1);
+    liq(h, 'BasketDefaulted', { loanId: '5', caller: A, proceeds: '0' }, 1);
+    const { liquidators: l } = await stats(h);
+    expect(l.windows['7d'].primary).toMatchObject({ thirdParty: 1, events: 2 });
+    expect(l.windows['7d'].primary.byRoute.basketHf).toMatchObject({ thirdParty: 1, events: 1 });
+    expect(l.windows['7d'].otherRoutes.byRoute.basketTimeBasedDefault).toMatchObject({ thirdParty: 1, events: 1 });
+  });
 });
 
 /** The opening event's parties (`init_*`) and, optionally, today's sides. */

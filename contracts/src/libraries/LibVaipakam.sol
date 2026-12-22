@@ -10018,6 +10018,14 @@ library LibVaipakam {
         /// @dev Filled bids the settle skipped (AUC-063): each gives up the
         ///      place the borrowing kept for its loan.
         uint16 bidsSkipped;
+        /// @dev #4475 — the borrower's bound on what every loan of the
+        ///      auction stamps at its opening, stated at the open and carried
+        ///      on the borrower's side of each: the lowest liquidation line
+        ///      and the largest liquidation discount accepted
+        ///      ({LibCollateralStamp.Bound}). Fixed for the auction.
+        ///      Appended.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /// @notice #4132 — one bid in a rate auction. `amount` is the bid as it
@@ -13935,7 +13943,11 @@ library LibVaipakam {
     ///     predicate
     ///   - `VPFIDiscountFacet.depositVPFIToVault` / `withdrawVPFIFromVault`
     ///     (no VPFI accumulates in, or leaves, a sanctioned wallet's vault)
-    ///   - `RiskFacet.triggerLiquidation` (3% liquidator bonus → caller)
+    ///   - every liquidation and every periodic settlement, single-asset or
+    ///     basket (`RiskFacet` and its split, discounted and match siblings,
+    ///     `BasketLiquidationFacet`, `RepayPeriodicFacet`,
+    ///     `BasketOpenStepFacet`): the caller picks the route and may be paid.
+    ///     Screened with {assertRecipientNotBarred} (see the line below)
     ///   - `EarlyWithdrawalFacet.createLoanSaleOffer` /
     ///     `EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer` (lender exits early)
     ///   - `PrecloseFacet.transferObligationViaOffer` (funds + state)
@@ -13952,8 +13964,21 @@ library LibVaipakam {
     ///     a worse path; counter-productive for compliance.
     ///   - `AddCollateralFacet.addCollateral` — borrower puts MORE
     ///     skin in to keep loan healthy; pro-protocol.
-    ///   - `DefaultedFacet.triggerDefault` — anyone unflagged calls
-    ///     this; value flows to lender, not msg.sender.
+    ///   - `StandingInstructionFacet.runPayments` and
+    ///     `FallbackCustodyFacet.finishFallbackInKind` — the caller picks
+    ///     nothing and is paid nothing (PLT-063).
+    ///
+    /// The line for a step anyone may send (PLT-066): where the caller picks
+    /// the sale route, a flagged caller is refused, a party to the loan or
+    /// not. The defaults (`DefaultedFacet.triggerDefault`,
+    /// `BasketLiquidationFacet.triggerBasketDefault`), the exit runs
+    /// (`ExitInstructionFacet` / `BasketExitFacet`), the liquidations and the
+    /// periodic settlements screen `msg.sender` with
+    /// {assertRecipientNotBarred}: open while the list can't be read, except
+    /// to a wallet already confirmed flagged (PLT-065). The reward of each is
+    /// decided with its bool twin, {isRecipientBarred}. They screen the caller only: a
+    /// flagged lender, borrower or instruction holder never holds back
+    /// someone else's call, and what it is owed is held.
     ///
     /// ─── Legal reasoning for Tier-2 carve-outs ───
     ///

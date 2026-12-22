@@ -403,6 +403,32 @@ contract BasketMatchTest is SetupTest {
         _assertLoanLien(loanId);
     }
 
+    /// @notice With baskets switched off, neither the match nor the slot fill
+    ///         opens a basket loan, though both sides were posted while on.
+    function test_basketsOffRefusesMatchAndSlotFill() public {
+        uint256 lId = _postLender();
+        _slot(2_000 ether);
+        _seedBorrower(mockCollateralERC20, 1_000 ether);
+        _slotAged();
+        address[] memory both = new address[](2);
+        both[0] = mockCollateralERC20;
+        both[1] = legC;
+        _calm(both);
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketsEnabled(false);
+        vm.prank(matcher);
+        vm.expectRevert(BasketFacet.BasketsDisabled.selector);
+        BasketMatchFacet(address(diamond)).matchBasketOffers(lId, B_OFFER);
+        vm.prank(matcher);
+        vm.expectRevert(BasketFacet.BasketsDisabled.selector);
+        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        // Control: the same slot fill opens once baskets are on again.
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketsEnabled(true);
+        vm.prank(matcher);
+        _assertLoanLien(BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER));
+    }
+
     /// @notice No slot: refused by the slot rule.
     function test_slotInactiveRefused() public {
         _seedBorrower(mockCollateralERC20, 1_000 ether);

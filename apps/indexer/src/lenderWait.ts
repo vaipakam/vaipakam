@@ -30,9 +30,10 @@
  *    set the figure.
  *  - A signed order reserved for one wallet or a list (#4810) joins the
  *    market only when it opens to everyone: it is counted as posted at that
- *    time. One that filled, was cancelled or expired before then never
- *    waited in the market and goes on its own line, `endedHeld`; one still
- *    reserved is not counted yet.
+ *    time, with whatever its reserved takers left of it, and its first fill is
+ *    the first one after that. One used up, cancelled or expired before then
+ *    never waited in the market and goes on its own line, `endedHeld`; one
+ *    still reserved is not counted yet.
  *  - Sale, offset and refinance vehicles, stubs and non-ERC-20 legs: they are
  *    not lending offers waiting for a borrower (the pass's query leaves them
  *    out).
@@ -63,7 +64,8 @@ export interface WaitOffer {
   creator: string;
   /** Posting time, unix seconds. */
   postedAt: number;
-  /** The first fill's time, unix seconds, or null when none. */
+  /** The first fill's time since it joined the market, unix seconds, or null
+   *  when none. A fill by a reserved taker before that is not one. */
   firstFillAt: number | null;
   /** The first fill's borrower, lower-case, or null when not known. */
   firstFillBorrower: string | null;
@@ -77,6 +79,9 @@ export interface WaitOffer {
    *  opens to everyone, unix seconds, or `Infinity` when it never does.
    *  Null for an offer open to everyone from its posting. */
   heldUntil: number | null;
+  /** When its reserved takers used up a reserved order, unix seconds, so
+   *  nothing of it was left to open to everyone. Null otherwise. */
+  usedUpHeldAt: number | null;
 }
 
 /** Why a figure shows no number. */
@@ -97,7 +102,7 @@ export interface WaitFigure {
   open: number;
   /** Offers left out because the posting wallet took the first fill. */
   oneAddress: number;
-  /** Reserved signed orders (#4810) left out because they filled, were
+  /** Reserved signed orders (#4810) left out because they were used up,
    *  cancelled or expired before they opened to everyone. */
   endedHeld: number;
   /** Distinct wallets among the counted offers. */
@@ -155,7 +160,7 @@ export function waitFigures(offers: readonly WaitOffer[], windowDays: WaitWindow
     let o = raw;
     if (raw.heldUntil !== null) {
       // A reserved order (#4810): did it end before it opened to everyone?
-      const ends = [raw.firstFillAt, raw.cancelledAt, raw.expiresAt].filter((t): t is number => t !== null && t > 0 && t <= asOf);
+      const ends = [raw.usedUpHeldAt, raw.cancelledAt, raw.expiresAt].filter((t): t is number => t !== null && t > 0 && t <= asOf);
       const endedAt = ends.length ? Math.min(...ends) : null;
       if (endedAt !== null && endedAt < raw.heldUntil) {
         if (inWindow(raw.postedAt)) bucketOf(raw).endedHeld++;

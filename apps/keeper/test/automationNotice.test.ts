@@ -330,6 +330,25 @@ describe('automationNoticesOnce', () => {
     expect(second.sent).toHaveLength(1);
   });
 
+  it.each([
+    ['both channels are off', { telegram: 'off', push: 'off' }],
+    ['the chat refuses it', { telegram: 'refused', push: 'off' }],
+    ['the Push rail cannot send', { telegram: 'off', push: 'refused' }],
+  ] as const)('does not record a notice as sent when %s, and sends it once a channel is back', async (_label, outcome) => {
+    const store = memStore();
+    const loans = new Map([[1n, due(NOW + HOUR, { extend: true })]]);
+    const first = await run(loans, { store, outcome });
+    expect([first.report.sent, first.report.retry, first.report.unreachable]).toEqual([0, 0, 1]);
+    expect(store.keys).toHaveLength(0);
+    const back = await run(loans, { store, outcome: { telegram: 'sent', push: 'retry' } });
+    expect(back.report.sent).toBe(1);
+    expect(store.keys).toHaveLength(1);
+    // One channel took it: the other failing sends no second copy.
+    const again = await run(loans, { store });
+    expect(again.sent).toHaveLength(0);
+    expect(again.report.already).toBe(1);
+  });
+
   it('tells nothing and stamps nothing for a loan part of whose plan went unread, then tells it whole', async () => {
     const store = memStore();
     const loans = new Map([[1n, due(NOW - HOUR, { extend: true, borrowing: 5n, repayAtDue: true })]]);

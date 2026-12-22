@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibRecipientScreen} from "../libraries/LibRecipientScreen.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
@@ -43,7 +44,9 @@ import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
  *      and leaves the loan open, or goes on to close in the same call.
  *
  *      A LEG WHOSE EVERY ROUTE FAILS: the walk never moves on to a thinner
- *      leg. #4537 C4 — the leg goes back under its lien, nothing more is
+ *      leg. Until the loan's fallback is open (`LibFallbackGate`, #3538) the
+ *      whole step is undone (`BasketLegSaleFailed`) and the entry records it.
+ *      Once it is open, #4537 C4 — the leg goes back under its lien, nothing more is
  *      sold, what the earlier legs raised is booked as usual (lender first,
  *      one capped reward), and the rest of the debt is split in kind over
  *      what is left of every leg (`BasketInKindFacet.settleBasketRest`).
@@ -277,9 +280,7 @@ contract BasketSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             if (sp.covers && sp.hf >= LibBasketSale.targetHf()) break;
             hfPrev = sp.hf;
         }
-        uint256 rewardBps = LibVaipakam.isSanctionedAddress(j.keeper)
-            ? 0
-            : LibBasketSale.rewardBps(p.bonusCapBps, r.proceeds, j.expected);
+        uint256 rewardBps = _rewardBps(j, p, r.proceeds);
         sp = LibBasketSale.reduceSplit(loan, LibBasketSale.storedAmounts(loan), interestDue, r.proceeds, rewardBps);
         escalate = !sp.covers || sp.repaid - interestDue >= loan.principal || sp.hf < LibVaipakam.HF_SCALE;
     }
@@ -340,6 +341,18 @@ contract BasketSaleFacet is IVaipakamErrors, IBasketSaleEvents {
         );
     }
 
+    /// @dev The caller's reward rate on `proceeds`: nothing for a caller
+    ///      barred from being paid (PLT-063, PLT-065), else the shared curve.
+    function _rewardBps(LibBasketLegSale.Job memory j, LibBasketSale.Plan memory p, uint256 proceeds)
+        private
+        view
+        returns (uint256)
+    {
+        return LibRecipientScreen.isRecipientBarred(j.keeper)
+            ? 0
+            : LibBasketSale.rewardBps(p.bonusCapBps, proceeds, j.expected);
+    }
+
     /// @dev Divide the proceeds (one reward), book them by the terminal rule,
     ///      return what is left of every leg in kind, and state the figures.
     function _settle(
@@ -349,9 +362,7 @@ contract BasketSaleFacet is IVaipakamErrors, IBasketSaleEvents {
         BasketSaleOutcome memory out
     ) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 rewardBps = LibVaipakam.isSanctionedAddress(j.keeper)
-            ? 0
-            : LibBasketSale.rewardBps(p.bonusCapBps, out.proceeds, j.expected);
+        uint256 rewardBps = _rewardBps(j, p, out.proceeds);
         LibForcedSaleSplit.Split memory sp = LibForcedSaleSplit.split(
             p.debt, out.proceeds, rewardBps, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan)
         );
