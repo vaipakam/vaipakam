@@ -7,3 +7,5 @@ The signature names the top-up token the owner chose for the basket. What is sig
 When a top-up step is refused or stopped, the message now speaks of the step; it used to speak of a repayment.
 
 Advances #3379 and #4537.
+
+The activity page in alpha05 now also has words for the record made when a loan's term is worked out from its offer's due-by date.
