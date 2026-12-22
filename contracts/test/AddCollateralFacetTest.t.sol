@@ -470,7 +470,7 @@ contract AddCollateralFacetTest is Test {
 
         vm.prank(borrower);
         vm.expectEmit(true, true, false, false);
-        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0);
+        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0, true, true);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, addAmount);
 
         LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond)).getLoanDetails(loanId);
@@ -566,32 +566,43 @@ contract AddCollateralFacetTest is Test {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether);
     }
 
-    /// @dev #4474: a distrusted collateral price still refuses the top-up,
-    ///      with the price read's own error (#666).
-    /// @custom:spec PRC-514 functional
-    function testAddCollateral_distrustedPriceRefuses() public {
+    /// @dev A borrower can always add collateral (PLT-041): a price that is
+    ///      not vouched for, or missing, refuses nothing, and the event says
+    ///      the figures could not be read.
+    function testAddCollateral_openWithoutAPrice_statesTheFiguresUnread() public {
         uint256 loanId = _createActiveLiquidLoan();
-        vm.mockCallRevert(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encodeWithSelector(OracleFacet.OraclePriceDivergence.selector)
-        );
-        vm.prank(borrower);
-        vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
-        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        bytes[2] memory errs =
+            [abi.encodeWithSelector(OracleFacet.OraclePriceDivergence.selector), abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)];
+        for (uint256 i; i < errs.length; ++i) {
+            vm.mockCallRevert(
+                address(diamond), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20), errs[i]
+            );
+            vm.mockCallRevert(
+                address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId), errs[i]
+            );
+            vm.mockCallRevert(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId), errs[i]);
+            uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
+            vm.expectEmit(true, true, false, true, address(diamond));
+            emit AddCollateralFacet.CollateralAdded(
+                loanId, borrower, 100 ether, before + 100 ether, 0, 0, false, false
+            );
+            vm.prank(borrower);
+            AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        }
     }
 
-    function testAddCollateralRevertsIfIlliquidAsset() public {
+    /// @dev A loan opened on an unpriced asset takes more of it too.
+    function testAddCollateral_openOnAnIlliquidPledge() public {
         // Mock principal (mockERC20) as illiquid so both assets match liquidity
         // and MixedCollateralNotAllowed is not triggered during loan creation
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
         uint256 loanId = _createActiveIlliquidLoan();
-        // Restore mockERC20 to liquid so the rest of the test suite is unaffected
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
+        uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
 
         vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.IlliquidAsset.selector);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether);
     }
 
     function testAddCollateralRevertsIfLoanNotActive() public {
@@ -651,7 +662,7 @@ contract AddCollateralFacetTest is Test {
         // Should not revert — failures in HF/LTV calc are swallowed (best-effort)
         vm.prank(borrower);
         vm.expectEmit(true, true, false, false);
-        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0);
+        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0, false, false);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, addAmount);
 
         vm.clearMockedCalls();
