@@ -751,7 +751,7 @@
     },
     "StandingWidenRefused": {
       "actor": "user",
-      "message": "Your vault refused to put money back into an Auto-lend slot by its standing terms. The reason code says which term stopped it: no standing terms, past their end date, the vault is locked or was recovered, it was locked or replaced since you signed, the slot would pass your signed ceiling, the terms do not allow interest to be renewed, the money is not free, or the loan was not funded from this slot. Nothing was changed; the money stays free in your vault."
+      "message": "Your vault refused to set this returned money aside for Auto-lend again, because the terms you signed do not allow it. The reason code says why: no signed terms, past their end date, the vault is locked or was recovered or replaced since you signed, your signed limit would be passed, the money is only interest and your terms do not lend interest again, the money is not free, or your lending balance did not fund this loan. Nothing was changed, and the money stays yours."
     },
     "OutflowExceedsFree": {
       "actor": "user",
