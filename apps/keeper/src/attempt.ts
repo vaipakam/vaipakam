@@ -13,9 +13,9 @@
  * takes it. After the signature nothing is made again here: the send rules
  * (`publicSends.ts`) apply.
  */
-import type { PublicClient, WalletClient } from 'viem';
+import type { Abi, Address, Hex, PublicClient, WalletClient } from 'viem';
 import { sameBounds } from './batchRead';
-import { attemptGate, openAttempt, sendSessionOf } from './providers';
+import { attemptGate, decisionOn, openAttempt, sendSessionOf } from './providers';
 
 /** What an attempt is made with: a client, its wallet, and the same over
  *  another client of the network ({@link KeeperContext.over}). */
@@ -67,6 +67,73 @@ export async function withAttempt<C extends Attemptable, T>(ctx: C, limits: Atte
   return ended.value;
 }
 
+/** A call a pass sends. */
+export interface AttemptCall {
+  address: Address;
+  abi: Abi | readonly unknown[];
+  functionName: string;
+  args: readonly unknown[];
+  value?: bigint;
+}
+
+type Bounded = Attemptable & { notAfterMs: number };
+
+function write(on: Attemptable, call: AttemptCall): Promise<Hex> {
+  return on.wallet.writeContract({ ...call, chain: undefined, account: on.wallet.account ?? null } as never) as Promise<Hex>;
+}
+
+/**
+ * Send `call` as an attempt of its own. For a call the contract checks in full
+ * and reverts: the gas estimate is then the last check, and what the pass read
+ * before it only chose or sized the call.
+ */
+export function sendChecked(ctx: Bounded, call: AttemptCall): Promise<Hex> {
+  return withAttempt(ctx, { cutoffMs: ctx.notAfterMs, gated: false }, (on) => write(on, call));
+}
+
+/** How far {@link sendSimulated} went. */
+export type SimulatedSend =
+  | { at: 'simulation'; err: unknown }
+  | { at: 'idle'; result: unknown }
+  | { at: 'send'; result: unknown; err: unknown }
+  | { at: 'sent'; result: unknown; hash: Hex; client: PublicClient };
+
+export interface SimulatedSendOptions<C> {
+  /** Whether the simulation's result is worth a send. */
+  worth?: (result: unknown) => boolean;
+  /** Runs as the attempt opens, before its first read. */
+  opening?: (on: C) => void;
+  /** Runs the send, for a caller that names its subject around it. */
+  around?: (send: () => Promise<Hex>) => Promise<Hex>;
+}
+
+/**
+ * Simulate `call` and send it, on one provider. The simulation is the last
+ * check: it is one decision, and `worth` reads its result. For a call that can
+ * succeed while doing nothing, which a gas estimate cannot tell.
+ *
+ * Says how far it went and changes nothing else, since it can run twice: the
+ * caller counts, logs and records from the answer.
+ */
+export function sendSimulated<C extends Bounded>(ctx: C, call: AttemptCall, o: SimulatedSendOptions<C> = {}): Promise<SimulatedSend> {
+  return withAttempt(ctx, { cutoffMs: ctx.notAfterMs, gated: false }, async (on): Promise<SimulatedSend> => {
+    o.opening?.(on);
+    let result: unknown;
+    try {
+      ({ result } = await decisionOf(on.client).simulateContract({ ...call, account: on.wallet.account! } as never));
+    } catch (err) {
+      return { at: 'simulation', err };
+    }
+    if (o.worth && !o.worth(result)) return { at: 'idle', result };
+    const send = () => write(on, call);
+    try {
+      return { at: 'sent', result, hash: await (o.around ? o.around(send) : send()), client: on.client };
+    } catch (err) {
+      return { at: 'send', result, err };
+    }
+  });
+}
+
 /**
  * The attempt's final gate: reads pinned to one block, on the attempt's
  * provider, never below a head the attempt already saw. `client` itself when
@@ -75,4 +142,14 @@ export async function withAttempt<C extends Attemptable, T>(ctx: C, limits: Atte
 export function gateOf(client: PublicClient): PublicClient {
   const gate = attemptGate(client);
   return gate ? sameBounds(client, gate) : client;
+}
+
+/**
+ * One decision within the attempt: reads pinned to one block together, where
+ * nothing outside the chain was asked before them. `client` itself when the
+ * builder did not make it.
+ */
+export function decisionOf(client: PublicClient): PublicClient {
+  const decision = decisionOn(client);
+  return decision ? sameBounds(client, decision) : client;
 }

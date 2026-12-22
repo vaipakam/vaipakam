@@ -690,7 +690,14 @@ export function attemptGate(client: { transport?: unknown }): PublicClient | nul
   if (!session.attempt || session.attempt.head === null) {
     throw new Error(`network ${session.list.chainId}: a final gate needs an attempt that read its opening head`);
   }
-  return createPublicClient({ transport: transportOf(decisionRequest(session)) }) as PublicClient;
+  return decisionOn(client);
+}
+
+/** One decision over `client`'s session, for reads judged together; null when
+ *  the builder did not make its transport. */
+export function decisionOn(client: { transport?: unknown }): PublicClient | null {
+  const session = sessionOf(client);
+  return session ? (createPublicClient({ transport: transportOf(decisionRequest(session)) }) as PublicClient) : null;
 }
 
 /** One decision's requests: one provider, one block, spent by its first

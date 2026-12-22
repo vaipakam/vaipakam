@@ -79,7 +79,7 @@ const baselines = new WeakMap<object, Map<string, number>>();
 /**
  * Remember, for the attempt `client` is part of, the {@link lateHandovers}
  * count its decision starts from: now, or `count` when the check it relies on
- * was made earlier. The first one noted stands. Without an attempt there is
+ * was made earlier. The earliest one noted stands. Without an attempt there is
  * nothing to note, and a sender compares from when it asked for its slot.
  */
 export function noteLateBaseline(client: { transport?: unknown }, chainId: number, address: Address, count = lateHandovers(chainId, address)): void {
@@ -88,7 +88,7 @@ export function noteLateBaseline(client: { transport?: unknown }, chainId: numbe
   let mine = baselines.get(attempt);
   if (!mine) baselines.set(attempt, (mine = new Map()));
   const key = keyOf(chainId, address);
-  if (!mine.has(key)) mine.set(key, count);
+  mine.set(key, Math.min(mine.get(key) ?? count, count));
 }
 
 /** The count a send of `address` through `client` compares with. */

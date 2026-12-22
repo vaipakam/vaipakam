@@ -88,6 +88,8 @@ import {
 import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
 import { getChainConfigs } from './env';
+import { withAttempt } from './attempt';
+import { readCutoffMs } from './runWindow';
 import { buildKeeperContext, passIsArmed } from './keeper';
 import { OPENING_RULE_ERRORS, TERMS_REFUSAL, termsRefusalWords } from './termsRefusal';
 import { revertArgs } from './callErrors';
@@ -256,11 +258,11 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
         break;
       }
       scanned += 1;
-      const fired = await tryExtend(
-        publicClient,
-        ctx.wallet,
-        chain.diamond as Address,
-        loanIdBig,
+      // One provider for a loan's reads and its extension (#4921). The reads
+      // only skip a loan: the contract checks every one of them again and
+      // refuses, so the gas estimate is the last check.
+      const fired = await withAttempt(ctx, { cutoffMs: readCutoffMs(deadlineMs), gated: false }, (on) =>
+        tryExtend(on.client, on.wallet, chain.diamond as Address, loanIdBig),
       );
       if (typeof fired === 'object') {
         unread++;

@@ -49,6 +49,7 @@
 // Gated by KEEPER_ENABLED + REWARD_SANCTIONS_KEEPER_ENABLED.
 
 import { BaseError, ContractFunctionRevertedError, formatUnits, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { sendSimulated, type SimulatedSend } from './attempt';
 import { ownReceipt } from './ownReceipt';
 import {
   DIAMOND_ABI_VIEM,
@@ -1255,18 +1256,13 @@ async function runOwnerSettlement(
 ): Promise<boolean> {
   let sentAny = false;
   for (let call = 0; call < maxCalls && budget.writes > 0; call++) {
-    let decision: number;
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      const sim = await ctx.client.simulateContract({
-        address: ctx.diamond,
-        abi: ABI,
-        functionName: 'settleSanctionedInteractionRewards',
-        args: [owner],
-        account: ctx.wallet.account!,
-      });
-      decision = Number((sim.result as readonly [number, bigint, bigint, bigint])[0]);
-    } catch (err) {
+    const fn = 'settleSanctionedInteractionRewards';
+    const confirmed = (result: unknown): boolean =>
+      Number((result as readonly [number, bigint, bigint, bigint])[0]) === DECISION_CONFIRMED;
+    // eslint-disable-next-line no-await-in-loop
+    const made = await sendSimulated(ctx, { address: ctx.diamond, abi: ABI, functionName: fn, args: [owner] }, { worth: (x) => confirmed(x) && mayWrite(budget) });
+    if (made.at === 'simulation') {
+      const { err } = made;
       console.log(`[keeper] rewardSanctionsHold settle ${owner} would revert: ${shortErr(err)}`);
       const name = revertName(err);
       if (failed && !(err instanceof PastRunDeadline) && name !== 'NoInteractionRewardsToClaim') {
@@ -1276,13 +1272,13 @@ async function runOwnerSettlement(
       }
       return sentAny;
     }
-    if (decision !== DECISION_CONFIRMED) {
+    if (!confirmed(made.result)) {
       ok?.add(owner.toLowerCase());
       return sentAny;
     }
     // Success is the RECEIPT's (Codex #2573 r4), never the simulation's.
     // eslint-disable-next-line no-await-in-loop
-    const out = await send(ctx, budget, 'settleSanctionedInteractionRewards', [owner], owner);
+    const out = await sendOutcome(ctx, budget, fn, owner, made);
     if (out === 'skipped') return sentAny;
     sentAny = true;
     if (out === 'failed') {
@@ -1416,21 +1412,14 @@ async function sendIfEffective(
    *  failure: not counted in `reverted`. */
   expected: readonly string[] = [],
 ): Promise<SendOutcome> {
-  try {
-    const sim = await ctx.client.simulateContract({
-      address: ctx.diamond,
-      abi: ABI,
-      functionName: fn,
-      args: args as never,
-      account: ctx.wallet.account!,
-    });
-    if (!effective(sim.result)) return 'skipped';
-  } catch (err) {
+  const made = await sendSimulated(ctx, { address: ctx.diamond, abi: ABI, functionName: fn, args }, { worth: (x) => effective(x) && mayWrite(budget) });
+  if (made.at === 'simulation') {
+    const { err } = made;
     console.log(`[keeper] rewardSanctionsHold ${fn} ${owner} would revert: ${shortErr(err)}`);
     if (reverted && !(err instanceof PastRunDeadline) && !expected.includes(revertName(err) ?? '')) reverted.n += 1;
     return 'skipped';
   }
-  const out = await send(ctx, budget, fn, args, owner);
+  const out = await sendOutcome(ctx, budget, fn, owner, made);
   if (reverted && out === 'failed') reverted.n += 1;
   if (reverted && out === 'unknown') reverted.unknown = (reverted.unknown ?? 0) + 1;
   return out;
@@ -1445,27 +1434,27 @@ async function sendIfEffective(
  *   - `skipped`: not sent (no budget, or past the run's deadline). */
 export type SendOutcome = 'landed' | 'failed' | 'unknown' | 'skipped';
 
-async function send(
-  ctx: KeeperContext,
-  budget: { writes: number; touched?: Set<string>; deadline?: number; sent?: SentTx[] },
-  fn: string,
-  args: readonly unknown[],
-  owner: Address,
-): Promise<SendOutcome> {
-  // Past the run's send window, nothing more is sent this run (#2497 r16).
+type WriteBudget = { writes: number; touched?: Set<string>; deadline?: number; sent?: SentTx[] };
+
+/** Whether this run may still send: a write left, and its send window open
+ *  (#2497 r16). Past the window no write is left. */
+function mayWrite(budget: WriteBudget): boolean {
   if (budget.deadline !== undefined && Date.now() >= budget.deadline) budget.writes = 0;
-  if (budget.writes <= 0) return 'skipped';
-  let hash: Hex;
-  try {
-    hash = (await ctx.wallet.writeContract({
-      address: ctx.diamond,
-      abi: ABI,
-      functionName: fn,
-      args,
-      chain: undefined,
-      account: ctx.wallet.account ?? null,
-    } as never)) as Hex;
-  } catch (err) {
+  return budget.writes > 0;
+}
+
+/** Record what became of a call that simulated cleanly, and wait for its
+ *  receipt. The simulation and the send were one attempt (#4921). */
+async function sendOutcome(
+  ctx: KeeperContext,
+  budget: WriteBudget,
+  fn: string,
+  owner: Address,
+  made: Exclude<SimulatedSend, { at: 'simulation' }>,
+): Promise<SendOutcome> {
+  if (made.at === 'idle') return 'skipped';
+  if (made.at === 'send') {
+    const { err } = made;
     budget.writes = 0;
     // A send the slot put off is said as one (nothing was sent), and
     // counts as skipped; anything else is a failed send (#2572 r6).
@@ -1487,6 +1476,7 @@ async function send(
     }
     return 'failed';
   }
+  const { hash } = made;
   try {
     budget.writes -= 1;
     // Sent: this owner's state may have changed, whatever the receipt says,

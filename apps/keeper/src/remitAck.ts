@@ -50,6 +50,7 @@ import {
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
+import { sendChecked } from './attempt';
 import { buildKeeperContext, passIsArmed } from './keeper';
 import { deadlineClient, failedOnOwnCall, PastRunDeadline, settleBy, settledChunkedRead, settledRead } from './batchRead';
 import { priorStageCutoffMs, readCutoffMs, runIndex } from './runWindow';
@@ -909,15 +910,13 @@ async function broadcastAck(
   baseDiamond: Address,
 ): Promise<void> {
   const { c, fee, ctx } = q;
-  const hash = await ctx.wallet.writeContract({
+  const hash = await sendChecked(ctx, {
     address: c.mirrorCfg.diamond as Address,
     abi: REMIT_ABI,
     functionName: 'sendRemitAck',
     args: [BigInt(c.remitId), baseDiamond, ctx.wallet.account!.address],
     value: fee,
-    chain: undefined,
-    account: ctx.wallet.account ?? null,
-  } as never);
+  });
   console.log(
     `[keeper] remitAck remit=${c.remitId} mirror=${c.mirrorCfg.id} fee=${fee} tx=${hash}`,
   );
