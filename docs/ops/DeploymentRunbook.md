@@ -1157,6 +1157,11 @@ The deploy follows the list in three places:
   `basketRoutesCarried()`; a Diamond without that read counts as none. Until
   the row is on, do not turn on `setBasketsEnabled` on any network. The
   testnet desired file writes it as `false`.
+- **`grace-sales`** (launch list, #3334) is a switch that starts off. It
+  waits for card #3334: until that card closes, do not turn on
+  `setGraceSaleEnabled` on any network. The handover gate and the daily
+  launch check read `graceSaleEnabled()` and refuse a main network where it
+  is on.
 - **A feature switched on beside flash lending needs a flash-reach review
   first.** A flash loan reaches every other feature in the same transaction,
   so on a main network every other row that is `on` must name its review in

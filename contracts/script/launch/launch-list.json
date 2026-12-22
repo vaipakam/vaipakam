@@ -74,6 +74,16 @@
       },
       "flashReach": "Not a feature switch: a statement of which steps the deployed code carries on a basket loan. It adds no route; each step it names gets its own review when it is built.",
       "proof": "The Diamond's basketRoutesCarried(), one bit per step, in this order: full repayment, partial repayment, adding collateral by hand, partial withdrawal, preclose, the lender's direct sale, the lender's listed sale, payments from the reserve (paying interest and repaying on the due date), and the public reads that fail once a basket loan is open (six for the whole network, two for the wallet, three for the position) (BasketCollateralDesign.md section 3.9). All nine set is on; any one missing is off, and so is a Diamond that does not route the getter. A bit is set in the change that makes its step or reads work on a basket, never before. A main network needs on, so the launch check refuses mainnet until all nine work, whatever the basket switch says. The row also reads the switch, basketsEnabled(): it may be on only once all nine work, so the switch on with one missing reads unknown and differs on every network, and so does a switch that cannot be read. Until then the switch stays off on every network (setBasketsEnabled(false) in contracts/deployments/testnets.desired.json)."
+    },
+    {
+      "id": "grace-sales",
+      "title": "Sale orders for a loan's collateral in its grace period",
+      "phase": "1",
+      "launch": {
+        "mainnet": "off",
+        "testnet": "off"
+      },
+      "proof": "The Diamond's grace sale switch, graceSaleEnabled(). It waits for card #3334: off on every network until that card closes, so the launch check refuses a main network where it is on. The Diamond starts with it off; the deploy never turns it on."
     }
   ]
 }
