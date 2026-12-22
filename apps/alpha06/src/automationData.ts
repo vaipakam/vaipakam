@@ -158,13 +158,10 @@ export async function snapshot(source: Source) {
   }
 }
 export type State = Awaited<ReturnType<typeof snapshot>>
-export type Change = {
-  name: string
-  args: unknown[]
-  label: string
-  deposit?: { kind: number; amount: bigint }
-  token?: Address
-}
+// Reserve calldata is built once, after the owner has signed the reviewed amount.
+export type Change =
+  | { name: 'fundBorrowingReserve'; label: string; deposit: { kind: number; amount: bigint } }
+  | { name: string; label: string; args: unknown[]; token?: Address; deposit?: never }
 function fingerprint(s: State) {
   const { loan, group, b, config, term, reserve } = s
   return JSON.stringify(

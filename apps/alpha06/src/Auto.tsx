@@ -491,6 +491,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           }),
         )
     } catch (e) {
+      const reason = refusal(e)
       set(undefined)
       accept(false)
       check(false)
@@ -498,7 +499,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
       status(
         sent
           ? 'Check the receipt before trying again.'
-          : refusal(e) ? refusal(e)! : e instanceof Error && e.constructor === Error
+          : reason ? reason : e instanceof Error && e.constructor === Error
             ? e.message
             : 'Could not verify this action. Check terms, token balance, approvals, slot limits and minimum fill.',
       )

@@ -371,8 +371,9 @@ export default function Private({
     try {
       tell(await action())
     } catch (e) {
+      const reason = refusal(e)
       tell(
-        refusal(e) ? refusal(e)! : e instanceof Error && e.constructor === Error && e.message.length < 145
+        reason ? reason : e instanceof Error && e.constructor === Error && e.message.length < 145
           ? e.message
           : 'Could not complete this step. Check wallet activity and approvals before retrying.',
       )

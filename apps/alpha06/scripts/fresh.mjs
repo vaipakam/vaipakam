@@ -2,7 +2,12 @@ import { ScenarioChain } from '@vaipakam/anvil-harness/scenarioChain'
 import { termsHash } from '../src/terms.ts'
 // Run with the workspace harness's TS loader. No production RPCs, deployments or keys.
 import { spawnAnvil } from '@vaipakam/anvil-harness/process'
-import { deployFromSource, proveFixtureCollateral, bundleWith, stampFixtureConfidence } from '@vaipakam/anvil-harness/fixture'
+import {
+  deployFromSource,
+  proveFixtureCollateral,
+  bundleWith,
+  stampFixtureConfidence,
+} from '@vaipakam/anvil-harness/fixture'
 import { build } from 'vite'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -10,44 +15,64 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { visit } from './browser.mjs'
 import assert from 'node:assert/strict'
-process.chdir(fileURLToPath(new URL('..',import.meta.url)))
+process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 const url = 'http://127.0.0.1:8547'
-const tmp = await mkdtemp(join(tmpdir(),'alpha06-fresh-'))
-const node = await spawnAnvil({url,chainId:31337,genesisNumber:2_000_000,gasLimit:60_000_000})
-const original=globalThis.fetch
+const tmp = await mkdtemp(join(tmpdir(), 'alpha06-fresh-'))
+const node = await spawnAnvil({ url, chainId: 31337, genesisNumber: 2_000_000, gasLimit: 60_000_000 })
+const original = globalThis.fetch
 try {
-  globalThis.fetch=(input,init)=>{
-    if(new URL(input instanceof Request?input.url:input).origin!==url) throw Error('External network disabled')
-    return original(input,init)
+  globalThis.fetch = (input, init) => {
+    if (new URL(input instanceof Request ? input.url : input).origin !== url) throw Error('External network disabled')
+    return original(input, init)
   }
-  await node.control.rpc('anvil_mine',['0x400'])
-  const {diamond,artifact,adminKey}=await deployFromSource(url)
-  const tokens=await proveFixtureCollateral(url,diamond,artifact)
-  const sc=new ScenarioChain(node,{diamond,artifact,adminKey,confident:tokens},84532)
-  await sc.diamondWrite('admin','publishTos',[1,termsHash])
-  await sc.diamondWrite('admin','setLenderIntentEnabled',[true])
-  await sc.diamondWrite('admin','setInstantMarketEnabled',[true])
-  console.log('Local deployment ready',diamond)
-  const file=join(tmp,'deployments.json')
-  await writeFile(file,JSON.stringify(bundleWith(artifact)))
+  await node.control.rpc('anvil_mine', ['0x400'])
+  const { diamond, artifact, adminKey } = await deployFromSource(url)
+  const tokens = await proveFixtureCollateral(url, diamond, artifact)
+  const sc = new ScenarioChain(node, { diamond, artifact, adminKey, confident: tokens }, 84532)
+  await sc.diamondWrite('admin', 'publishTos', [1, termsHash])
+  await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true])
+  await sc.diamondWrite('admin', 'setInstantMarketEnabled', [true])
+  console.log('Local deployment ready', diamond)
+  const file = join(tmp, 'deployments.json')
+  await writeFile(file, JSON.stringify(bundleWith(artifact)))
   // Alpha06 imports the JSON subpath directly. Alias only in these temporary builds.
-  const config={configFile:false,logLevel:'error',resolve:{alias:{'@vaipakam/contracts/deployments.json':file}}}
-  const bundle=join(tmp,'site')
-  await build({...config,build:{outDir:bundle,target:'es2022'}})
-  const output=await build({...config,build:{target:'node22',write:false,lib:{entry:'scripts/freshJourney.ts',formats:['es']},
-    rolldownOptions:{external:['node:assert/strict'],output:{codeSplitting:false}}}})
-  const script=join(tmp,'journey.mjs')
-  await writeFile(script,output[0].output[0].code)
-  const {run}=await import(pathToFileURL(script).href)
-  await run(url,diamond,()=>stampFixtureConfidence(url,diamond,tokens),async (stage,session)=>{
-    for(const width of [1366,390]){
-      const id=await node.control.rpc('evm_snapshot')
-      try { await visit(bundle,stage,session,{width,fixtureDiamond:diamond}) }
-      finally { assert.ok(await node.control.rpc('evm_revert',[id])) }
-    }
+  const config = {
+    configFile: false,
+    logLevel: 'error',
+    resolve: { alias: { '@vaipakam/contracts/deployments.json': file } },
+  }
+  const bundle = join(tmp, 'site')
+  await build({ ...config, build: { outDir: bundle, target: 'es2022' } })
+  const output = await build({
+    ...config,
+    build: {
+      target: 'node22',
+      write: false,
+      lib: { entry: 'scripts/freshJourney.ts', formats: ['es'] },
+      rolldownOptions: { external: ['node:assert/strict'], output: { codeSplitting: false } },
+    },
   })
+  const script = join(tmp, 'journey.mjs')
+  await writeFile(script, output[0].output[0].code)
+  const { run } = await import(pathToFileURL(script).href)
+  await run(
+    url,
+    diamond,
+    () => stampFixtureConfidence(url, diamond, tokens),
+    async (stage, session) => {
+      for (const theme of ['dark', 'light'])
+        for (const width of [1366, 390]) {
+          const id = await node.control.rpc('evm_snapshot')
+          try {
+            await visit(bundle, stage, session, { width, theme, fixtureDiamond: diamond })
+          } finally {
+            assert.ok(await node.control.rpc('evm_revert', [id]))
+          }
+        }
+    },
+  )
 } finally {
-  globalThis.fetch=original
+  globalThis.fetch = original
   await node.stop()
-  await rm(tmp,{recursive:true,force:true})
+  await rm(tmp, { recursive: true, force: true })
 }

@@ -1,3 +1,4 @@
+import { refusal } from './waveRefusal.ts'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId,network} from './chains.ts'
@@ -82,9 +83,9 @@ export function Automation({ source, close }: { source: Source; close: () => voi
         if (h) link(h)
       })
       say('Transaction confirmed. Check the updated settings below.')
-    } catch {
+    } catch (error) {
       say(
-        'Could not confirm. Check receipts and approvals before retrying. The wallet, loan or permitted action may have changed.',
+        refusal(error) ?? 'Could not confirm. Check receipts and approvals before retrying. The wallet, loan or permitted action may have changed.',
       )
     } finally {
       lock(false)
@@ -319,7 +320,6 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
                   }
                 : {
                     name: 'fundBorrowingReserve',
-                    args: [...scope(s), kind, amount],
                     deposit: { kind, amount },
                     label:
                       (allowance
