@@ -51,7 +51,6 @@ import { readLiveHolderOrNull } from '../positions/positionNft';
 import type { LoanDetails } from '../positions/loanView';
 import { LOAN_STATUS_ACTIVE } from '../positions/model';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
-import { frozenRefusal, isFrozenRefusal } from '../sanctions/posture';
 import { allowanceSteps } from '../tx/approval';
 import { chainValidUntil } from '../tx/deadline';
 import type { LegOutcome } from '../tx/outcome';
@@ -315,8 +314,6 @@ export function topUpBlockers(r: TopUpReview, shortText: (short: bigint) => stri
     }
   }
   if (r.dryRun === 'unread') return [copy.text('basketTopUp.dryRunUnread')];
-  // A sanctions refusal is said in the frozen-proceeds words (RB-FROZEN).
-  if (r.dryRun !== null && r.dryRun !== 'after' && isFrozenRefusal(r.dryRun)) return [frozenRefusal(r.dryRun.code === 'SanctionsOracleUnavailable' ? 'outage' : 'flagged', copy).reason];
   if (r.dryRun !== null && r.dryRun !== 'after') return [copy.format('basketTopUp.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
 }

@@ -1,6 +1,6 @@
 import { ContractFunctionZeroDataError } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { frozenRefusal, frozenState, isFrozenRefusal, readOpeningState, readSanctionsPosture, type SanctionsPosture } from './posture';
+import { callerBar, frozenRefusal, frozenState, isFrozenRefusal, readOpeningState, readSanctionsPosture, recordedRefusal, type SanctionsPosture } from './posture';
 
 const p = (over: Partial<SanctionsPosture>): SanctionsPosture => ({ configured: true, read: 'clean', barred: false, ...over });
 const copy = { text: (k: string) => k };
@@ -41,6 +41,15 @@ describe('frozen state (RB-FROZEN)', () => {
     expect(isFrozenRefusal(null)).toBe(false);
     expect(frozenRefusal('recorded', copy).reason).toBe('frozen.claimRecorded');
     expect(frozenRefusal('outage', copy).code).toBe('SanctionedAddress');
+    expect(recordedRefusal({ code: 'SanctionedAddress' }, copy).reason).toBe('frozen.claimRecorded');
+    expect(recordedRefusal({ code: 'SanctionsOracleUnavailable' }, copy).reason).toBe('frozen.claimRecordedOutage');
+  });
+  it('bars a flagged wallet and one flagged before in an outage, and nobody on an unread standing', () => {
+    expect(callerBar('flagged')).toBe('flagged');
+    expect(callerBar('outage')).toBe('outage');
+    expect(callerBar('unknown')).toBeNull();
+    expect(callerBar(null)).toBeNull();
+    expect(callerBar(undefined)).toBeNull();
   });
 });
 

@@ -1784,6 +1784,9 @@ export const copy = {
       'Frozen, awaiting de-listing: the sanctions screen flags this wallet, so nothing can be collected now. It stays locked, not lost, and is released once the wallet is de-listed.',
     ),
     claimOutage: A(
+      'Frozen until the sanctions screen can be read: this wallet, or a source declared in an adoption, was confirmed flagged before, and the protocol still treats it as flagged, so nothing can be collected now. It stays locked, not lost, until the screen shows the wallet is not flagged.',
+    ),
+    claimRecordedOutage: A(
       'Frozen until the sanctions screen can be read: this payout was frozen for a wallet confirmed flagged, and it is released only once the screen shows that wallet de-listed. It stays locked, not lost.',
     ),
     claimRecorded: A(
@@ -2682,6 +2685,7 @@ export const copy = {
     changedExists: B('Whether you have a vault'),
     createFlagged: A('The sanctions screen flags this wallet, and the protocol creates no vault for a flagged wallet.'),
     createOutage: A('The sanctions screen cannot be read right now, and the protocol creates no vault until it answers. Try again later.'),
+    createFlaggedBefore: A('The sanctions screen cannot be read right now, and this wallet, or a source declared in an adoption, was confirmed flagged before. The protocol creates no vault for it until the screen shows the wallet is not flagged.'),
     dryRunUnread: A('The protocol’s own check could not be run, so creating the vault is not offered yet. Try again in a moment.'),
     stepCreate: B('create the vault.'),
     notCreated: A('The transaction records no new vault for this wallet. If one already existed, the page shows it on its next read.'),
