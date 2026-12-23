@@ -446,7 +446,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // #3042 — the new lender's net principal pays the old lender inside
         // the Diamond; the holder's wallet pays only the rest of the due and
         // the treasury fee, once, through the request's payoff permit (#1558).
-        bool payoffParked = _settlePayoff(
+        _settlePayoff(
             oldLoanId,
             newLoanId,
             borrowerOfferId,
@@ -457,7 +457,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         );
 
         // Record lender's claimable. heldForLender handled by ClaimFacet.
-        uint256 lenderKept = LibLenderSide.setFinal(s, oldLoanId, LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, oldLoanId, LibVaipakam.ClaimInfo({
             asset: oldLoan.principalAsset,
             amount: lenderDue,
             assetType: LibVaipakam.AssetType.ERC20,
@@ -465,22 +465,6 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             quantity: 0,
             claimed: false
         }));
-        // #592 — refinance is a terminal close of the OLD loan: the old
-        // lender's proceeds land in their (possibly transferred-away) vault and
-        // are owed to the current old-position holder via the claim above.
-        // Reserve VPFI proceeds against the unstake path until that holder
-        // claims (released path-agnostically in ClaimFacet). `oldLoan.lender`
-        // is fixed for the now-terminal old loan. No-op for non-VPFI principal.
-        // A parked payoff is reserved on its release.
-        if (!payoffParked && oldLoan.principalAsset == s.vpfiToken) {
-            LibFacet.crossFacetCall(
-                abi.encodeCall(
-                    CollateralLienFacet.encumberLenderProceeds,
-                    (oldLoanId, oldLoan.lender, oldLoan.principalAsset, lenderKept)
-                ),
-                bytes4(0)
-            );
-        }
         // #998 S10 (#1006 / #1132) F2 — refinance terminally closes the OLD loan
         // and parks the old lender's proceeds into `oldLoan.lender`'s vault, owed to
         // the CURRENT lender-position holder via the claim recorded above. The old

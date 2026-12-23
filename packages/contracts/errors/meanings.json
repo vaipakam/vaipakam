@@ -145,6 +145,10 @@
       "actor": "user",
       "message": "A liquidity reading of this token could not decide one of the sizes it is measured at within its fixed reading limits, and that size decides the reading, so it is not recorded. Readings by anyone other than the keeper are refused in that case; nothing is written. Try again in a later block."
     },
+    "RentPrepayNotCovered": {
+      "actor": "user",
+      "message": "The renter's vault does not hold enough free money to set aside the whole prepaid rent and its buffer."
+    },
     "SourceRegisterUnreadable": {
       "actor": "operator",
       "message": "The register of price feeds could not be read, so whether this token's price source is still registered is not known. Its confidence record is left as it was; try again once the register answers."

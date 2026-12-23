@@ -119,10 +119,11 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint256 free = LibEncumbrance.freeBalance(
             signer, params.lendingAsset, 0, LibVaipakam.trackedHolding(signer, params.lendingAsset, 0)
         );
+        free = LibDepositoryLedger.withdrawable(signer, params.lendingAsset, 0, free);
         if (free < amount) {
             revert OfferMaterializeFacet.SignedOfferInsufficientFreeBalance(params.lendingAsset, free, amount);
         }
-        LibDepositoryLedger.spend(signer, params.lendingAsset, 0, amount);
+        LibDepositoryLedger.debit(signer, params.lendingAsset, 0, amount);
         LibReadyBalance.spendViaHost(signer, params.lendingAsset, amount);
         LibBasketOfferCreate.finish(signer, offerId, params, legs, LibOfferAdmission.Route.SignedMaterialize);
         _emitLegs(offerId, legs);

@@ -16,7 +16,7 @@ import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
-import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
@@ -610,8 +610,10 @@ contract OfferPreviewFacet {
     ///                         collateral for a borrower order.
     /// @param stakeRequired    How much of it the fill draws (the order's
     ///                         upper bound).
-    /// @param makerFreeHolding The signer's free vault balance of it now, the
-    ///                         figure the fill compares with `stakeRequired`.
+    /// @param makerFreeHolding What the signer may spend of it from their vault
+    ///                         now (their own free balance; a protected
+    ///                         account's Ready), the figure the fill compares
+    ///                         with `stakeRequired`.
     struct SignedAcceptPreview {
         OfferAcceptFacet.AcceptPreview accept;
         bytes32 orderHash;
@@ -677,9 +679,7 @@ contract OfferPreviewFacet {
         p.stakeRequired = lender
             ? params.amountMax
             : (params.collateralAmountMax == 0 ? params.collateralAmount : params.collateralAmountMax);
-        p.makerFreeHolding = LibEncumbrance.freeBalance(
-            o.signer, p.stakeAsset, 0, LibVaipakam.trackedHolding(o.signer, p.stakeAsset, 0)
-        );
+        p.makerFreeHolding = LibReadyBalance.spendableViaHost(o.signer, p.stakeAsset);
         p.accept = _previewAcceptCore(
             _asMaterialized(params, o.signer), 0, acceptor, LibPausable.paused(), _signedBlock(o, sig, set, acceptor, auth, p, params)
         );

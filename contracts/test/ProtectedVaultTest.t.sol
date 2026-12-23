@@ -1858,14 +1858,15 @@ contract ProtectedVaultTest is Test {
         assertEq(_tracked(user, address(token), 0), 10 ether);
     }
 
-    function testSpendDrawsTheDepositoryLedgerDownFirst() public {
+    function testEverySpendIsBoundedByTheDepositoryLedger() public {
         DepositoryLedgerHarness h = new DepositoryLedgerHarness();
         h.credit(user, address(token), 0, 10);
-        h.spend(user, address(token), 0, 4);
+        h.debit(user, address(token), 0, 4);
         assertEq(h.holding(user, address(token), 0), 6);
-        h.spend(user, address(token), 0, 100);
+        vm.expectRevert(abi.encodeWithSelector(LibDepositoryLedger.DepositoryHoldingExceeded.selector, 100, 6));
+        h.debit(user, address(token), 0, 100);
+        h.debit(user, address(token), 0, 6);
         assertEq(h.holding(user, address(token), 0), 0);
-        h.spend(user, address(token), 0, 1); // saturating, never reverts
         assertEq(h.withdrawable(user, address(token), 0, 5), 0);
         h.credit(user, address(token), 0, 9);
         assertEq(h.withdrawable(user, address(token), 0, 5), 5);
@@ -2746,10 +2747,6 @@ contract DepositoryLedgerHarness {
 
     function debit(address u, address a, uint256 id, uint256 n) external {
         LibDepositoryLedger.debit(u, a, id, n);
-    }
-
-    function spend(address u, address a, uint256 id, uint256 n) external {
-        LibDepositoryLedger.spend(u, a, id, n);
     }
 
     function holding(address u, address a, uint256 id) external view returns (uint256) {

@@ -151,10 +151,9 @@ library LibOfferCreate {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
         // #569 decision D-2 (2026-06-13) — an NFT-rental offer (the lent
-        // asset is an NFT) may not use VPFI as its prepay asset. The
-        // rental prepay pool is intentionally un-liened (D-1), so VPFI
-        // prepay would be drainable through `withdrawVPFIFromVault`
-        // with no protection. Gate it at the single shared offer-create
+        // asset is an NFT) may not use VPFI as its prepay asset, so a
+        // renter's prepaid rent never counts toward a holding tier.
+        // Gate it at the single shared offer-create
         // chokepoint (covers classic + Permit2 + on-behalf paths).
         if (
             params.assetType != LibVaipakam.AssetType.ERC20 &&
@@ -567,9 +566,11 @@ library LibOfferCreate {
      *             `collateralAmountMax` (or `collateralAmount`) of the
      *             collateral (#573), except a carry-over refinance request,
      *             which sets aside nothing new: its collateral stays under the
-     *             old loan's lien (#576).
+     *             old loan's lien (#576);
+     *           - a rental borrower offer: its prepayment and buffer, handed to
+     *             the loan's own lien when the rental opens.
      *         Set aside without a lien of this kind: an NFT lent or pledged
-     *         (one for an ERC-721, else the quantity), and a rental's prepay.
+     *         (one for an ERC-721, else the quantity).
      */
     function creatorStake(uint256 offerId, LibVaipakam.CreateOfferParams calldata params)
         internal
@@ -581,7 +582,7 @@ library LibOfferCreate {
             if (erc20Loan) return (params.lendingAsset, 0, creatorPullAmount(offerId, params), true);
             return (params.lendingAsset, params.tokenId, _nftUnits(params.assetType, params.quantity), false);
         }
-        if (!erc20Loan) return (params.prepayAsset, 0, creatorPullAmount(offerId, params), false);
+        if (!erc20Loan) return (params.prepayAsset, 0, creatorPullAmount(offerId, params), true);
         if (params.collateralAssetType != LibVaipakam.AssetType.ERC20) {
             return (
                 params.collateralAsset,
