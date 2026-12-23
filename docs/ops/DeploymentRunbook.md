@@ -418,7 +418,14 @@ window before anyone is invited.
    (`liquidityConfidence`) records with `recordReading` and then `callStep`.
    Those sends need `KEEPER_ENABLED` and `CONFIDENCE_READING_ENABLED`. Arm
    them as soon as the `contracts` phase has written the Diamond, so readings
-   count from hour 0; `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
+   count from hour 0. **Before that switch goes on, name every launch asset of
+   the network in `CONFIDENCE_EXTRA_ASSETS`**: a fresh network has no loan or
+   offer for the pass to find them from. A mainnet's desired-state file lists
+   them under `keeper.launchAssets`, and `script/deploy-plan.mjs` refuses the
+   file when it arms the readings on a network without that list; the plan
+   prints the whole setting to copy. After changing the list, run
+   `node packages/contracts/scripts/build-launch-assets.mjs` and commit the
+   copy it writes, which is what a service build reads. `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
    only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` and
    `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` (read-only ops alerts) may be armed with it.
    On a network whose pending transactions are public (every network but Base,
