@@ -1539,7 +1539,12 @@ jobs:
 
       # A typecheck does not run the bundler, so a bundler or plugin update
       # that breaks a site shows up only here. No secrets and no deploy.
+      # ALLOW_STALE_EXPORTS: the website's build reads published settings from
+      # the live indexer and stops without them. This build is never
+      # published, so a check must not depend on that service.
       - name: Production builds — apps/www, apps/app, apps/alpha05
+        env:
+          ALLOW_STALE_EXPORTS: '1'
         run: |
           pnpm --filter @vaipakam/www build
           pnpm --filter @vaipakam/app build
