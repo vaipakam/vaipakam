@@ -524,9 +524,14 @@ then deploy.
       The agent's own switches are plain dashboard vars, so they are in no
       binding list and no committed config either. Record each one's value
       before a planned move; after a lockout, take them from that record.
-      All five can be read back while the account is reachable. Set them
-      after §7a step 2, once the agent's first tick is clean: they send
-      real user messages or post orders.
+      All five can be read back while the account is reachable. They go
+      back at two points:
+
+      - `PASSKEY_SIGNUP_ENABLED` in step 9, right after the agent's first
+        deploy and before the frontends are built. It is open while unset,
+        and an HTTP route answers from it with no schedule running.
+      - the other four in §7a step 2, once the agent's first tick is clean:
+        they send real user messages or post orders.
 
       | Switch | While unset | Arms (`"true"` exactly) |
       |---|---|---|
@@ -916,6 +921,11 @@ then deploy.
    - note the new `indexer` subdomain, and the agent's `workers.dev` origin;
    - set `VITE_INDEXER_ORIGIN` / `VITE_AGENT_ORIGIN` in
      `apps/app/.env.local`.
+
+   Now set `PASSKEY_SIGNUP_ENABLED` on the agent to its recorded value (§1
+   step 6e), and confirm it: `GET /passkey/signup` on the agent's
+   `*.workers.dev` origin answers `open` as recorded. Left unset, it lets
+   new passkey accounts be created.
 
    ONLY THEN build and deploy the frontends. Vite embeds those origins at
    BUILD time, so a bundle produced before this point calls the lost
@@ -2139,6 +2149,9 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    signs. The agent's notification passes send real user messages from
    this moment — if the restore is long enough that state has gone stale,
    expect a burst.
+
+   Then set back the agent's four arming switches that were on per the
+   record from §1 step 6e, one at a time.
 
 3. **Only then restore the keeper — on the machine, disarmed first, armed
    last**, from the offline record captured in §1 step 6f.
