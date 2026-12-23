@@ -20,6 +20,7 @@ import { sendWrite } from '../tx/send';
 import { askThrough } from '../tx/simulate';
 import { useStoredValue, useTxEntries } from '../tx/txStore';
 import { useTrackedTx } from '../tx/useTrackedTx';
+import { consentStands, consentSubject } from '../ui/consentFor';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { formatUtcDate } from '../ui/format';
 import { OwnStamp } from '../ui/OwnStamp';
@@ -278,7 +279,7 @@ function FlashConsentReview({
   const diamond = chain.diamondAddress;
   const account = own.account;
   const [feeInput, setFeeInput] = useStoredValue<string>(`${storeKey}:fee`);
-  const [consented, setConsented] = useStoredValue<boolean>(`${storeKey}:consent`);
+  const [consentFor, setConsentFor] = useStoredValue<string>(`${storeKey}:consentFor`);
   const [openedFor, setOpenedFor] = useStoredValue<string>(`${storeKey}:openedFor`);
   const [readAt] = useState(() => Date.now());
   // From Confirm until the wallet is asked, the fee and the consent are held
@@ -293,11 +294,14 @@ function FlashConsentReview({
   const min = network?.minFeeBps ?? 0;
   const max = network?.maxFeeBps ?? 0;
   const fee = on ? feeWithin(parsePercent(feeInput ?? ''), min, max) : 0;
+  // The tick is for the fee and the platform's share as shown.
+  const subject = consentSubject(fee, network?.platformShareBps);
+  const consented = consentStands(consentFor, subject);
   const approvalWindow = useApprovalWindow('flashConsent', chain);
 
   const ask = async () => {
     const deadline = await readValidUntil(own, 'flashConsent', approvalWindow.choice);
-    const call = flashConsentCall(asset, on, fee ?? 0, consented === true, deadline);
+    const call = flashConsentCall(asset, on, fee ?? 0, consented, deadline);
     return { call, asked: await askThrough(own, (cl) => cl.simulateContract({ address: diamond, ...call, account })) };
   };
 
@@ -369,7 +373,7 @@ function FlashConsentReview({
   const close = () => {
     setConfirmedIn(null);
     setFeeInput(null);
-    setConsented(null);
+    setConsentFor(null);
     setOpenedFor(null);
     tx.reset();
     onClose();
@@ -379,7 +383,7 @@ function FlashConsentReview({
   const termsLink = `${GUIDE_ORIGIN}/terms`;
   const bounds = { min: bpsPercent(min), max: bpsPercent(max) };
   const gate = {
-    ready: !on || (fee !== null && consented === true),
+    ready: !on || (fee !== null && consented),
     node: (
       <div className="accept-gate">
         {on && (
@@ -392,7 +396,7 @@ function FlashConsentReview({
             {(feeInput ?? '') !== '' && fee === null && <p className="tier-b">{format('waitingFacts.feeOutside', bounds)}</p>}
             <p className="consent tier-a">
               <label>
-                <input type="checkbox" checked={consented === true} onChange={(e) => setConsented(e.target.checked ? true : null)} data-testid="autolend-flash-consent" />
+                <input type="checkbox" checked={consented} disabled={subject === null} onChange={(e) => setConsentFor(e.target.checked ? subject : null)} data-testid="autolend-flash-consent" />
                 <span>
                   {text('accept.consentLead')}
                   <a href={riskLink} target="_blank" rel="noreferrer">
@@ -406,7 +410,7 @@ function FlashConsentReview({
                 </span>
               </label>
             </p>
-            {consented !== true && <p className="tier-b">{text('accept.consentNeeded')}</p>}
+            {!consented && <p className="tier-b">{text('accept.consentNeeded')}</p>}
           </fieldset>
         )}
         <ApprovalWindowChoice step="flashConsent" chain={chain} state={approvalWindow} />
