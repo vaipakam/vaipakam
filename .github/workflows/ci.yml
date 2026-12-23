@@ -392,7 +392,14 @@ jobs:
           # slither and build-docs are the only consumers of its v1.8.3 and
           # v1.7.1 pins, so a change to it must run them.
           CONTRACTS_RE='^(contracts/|\.gitmodules$|\.github/workflows/(ci|mainnet-gate)\.yml$|\.github/actions/setup-foundry/|packages/contracts/src/abis/|packages/contracts/src/deployments\.(json|ts)$|packages/contracts/scripts/diamond-facets\.json$|packages/contracts/src/errorRaisers\.json$)'
-          if echo "$CHANGED" | grep -Eq "$CONTRACTS_RE"; then
+          # Except a JavaScript lock file inside the vendored dependencies
+          # (contracts/lib): no contract job installs from one, so a change to
+          # nothing else has nothing for them to test. Only these file names,
+          # and only there. Any other file in the same change still runs them.
+          # A job skipped by its `if:` reports as passed, so the required
+          # contracts-fast check still lets such a PR merge.
+          VENDORED_LOCK_RE='^contracts/lib/(.*/)?(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$'
+          if echo "$CHANGED" | grep -Ev "$VENDORED_LOCK_RE" | grep -E "$CONTRACTS_RE" >/dev/null; then
             echo "contracts=true" >> "$GITHUB_OUTPUT"
           else
             echo "contracts=false" >> "$GITHUB_OUTPUT"
