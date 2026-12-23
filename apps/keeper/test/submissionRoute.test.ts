@@ -26,7 +26,7 @@ import {
   broadcastSigned,
   FLOOR_TTL_MS,
   isDefinitiveRejection,
-  isSendPastDeadline,
+  isSendDeferred,
   resetSubmissionQueues,
   setPrivateSubmissionClientForTest,
   chooseNonce,
@@ -254,7 +254,7 @@ describe('the private nonce record (Codex #3275 r1)', () => {
     };
     const s = setup({ fallback: true, reservations: slow, priv: async () => keccak256(RAW) });
     const err = await broadcastSigned(s.wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(true);
+    expect(isSendDeferred(err)).toBe(true);
     expect(isDefinitiveRejection(err)).toBe(true);
     expect(s.calls).toEqual([]);
     expect(reservations.rows.size).toBe(0);
@@ -424,7 +424,7 @@ describe('the private nonce record (Codex #3275 r1)', () => {
     let t = 0;
     const refused = setup({ fallback: true, priv: async () => { t = 100; throw rpcRefusal(); } });
     const err = await broadcastSigned(refused.wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(true);
+    expect(isSendDeferred(err)).toBe(true);
     expect(refused.calls).toEqual(['private']);
     expect(refused.reservations.rows.size).toBe(0);
     t = 0;
@@ -457,7 +457,7 @@ describe('the private nonce record (Codex #3275 r1)', () => {
     armSubmissionRoutes(readSubmissionRoutes('', ''), slowRead);
     const wallet = createWalletClient({ account, transport: rpc(async () => keccak256(RAW), calls, 'public') });
     const err = await broadcastSigned(wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(true);
+    expect(isSendDeferred(err)).toBe(true);
     expect(calls).toEqual([]);
   });
 
@@ -696,7 +696,7 @@ describe('#3408 — the private broadcast over several endpoints', () => {
     let t = 0;
     const s = setupTwo({ fallback: true, a: async () => { t = 100; throw rpcRefusal(); }, b: async () => keccak256(RAW) });
     const err = await broadcastSigned(s.wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(true);
+    expect(isSendDeferred(err)).toBe(true);
     expect(s.calls.map((c) => c.name)).toEqual(['a']);
   });
 
@@ -705,7 +705,7 @@ describe('#3408 — the private broadcast over several endpoints', () => {
     let t = 0;
     const s = setupTwo({ fallback: true, a: async () => { t = 100; throw lost(); }, b: async () => keccak256(RAW) });
     const err = await broadcastSigned(s.wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(false);
+    expect(isSendDeferred(err)).toBe(false);
     expect(isDefinitiveRejection(err)).toBe(false);
     expect(s.calls.map((c) => c.name)).toEqual(['a']);
   });

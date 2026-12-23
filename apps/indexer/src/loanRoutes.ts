@@ -14,6 +14,7 @@
  */
 
 import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
+import { isBasketCollateral } from './pairScope';
 import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { type Env } from './env';
 import {
@@ -1050,6 +1051,29 @@ async function handleWalletActivity(
 }
 
 /**
+ * SQL: whether a basket loan still holds a collateral slice for its lender
+ * side after a hand-over tried it (#4537): a `BasketSliceKept` with no
+ * `BasketSliceHandedOver` of the same leg after it. Such a slice is collected
+ * later by the holder of the lender position, whose token is not retired
+ * until the last one has moved. A borrower's held remainder is another record
+ * (`BasketRestHeld`) and is not read here.
+ */
+export function lenderSliceOpenSql(chainId: string, loanId: string): string {
+  return `EXISTS (
+             SELECT 1 FROM activity_events kept
+              WHERE kept.chain_id = ${chainId} AND kept.loan_id = ${loanId}
+                AND kept.kind = 'BasketSliceKept' AND json_valid(kept.args_json)
+                AND NOT EXISTS (
+                  SELECT 1 FROM activity_events moved
+                   WHERE moved.chain_id = kept.chain_id AND moved.loan_id = kept.loan_id
+                     AND moved.kind = 'BasketSliceHandedOver' AND json_valid(moved.args_json)
+                     AND json_extract(moved.args_json, '$.asset') = json_extract(kept.args_json, '$.asset')
+                     AND (moved.block_number > kept.block_number
+                       OR (moved.block_number = kept.block_number AND moved.log_index > kept.log_index))
+                ))`;
+}
+
+/**
  * GET /claimables/:addr?chainId=8453
  *
  * Returns the wallet's open claim opportunities — loans where this
@@ -1123,6 +1147,9 @@ export async function handleClaimables(
     // the cross-side split (a both-sides holder's row can be claimed
     // on one side only). The NOT EXISTS probes idx_activity_chain_loan
     // per examined row, all of which are the wallet's own.
+    // A lender's claim on a basket loan can leave a collateral slice its token
+    // refused (`lenderSliceOpenSql`): the claim happened, the lender side is
+    // not done, and the position token stays. Both exclusions ask that rule.
     const sideRows = (
       col: 'lender_current_owner' | 'borrower_current_owner',
       claimKind: 'LenderFundsClaimed' | 'BorrowerFundsClaimed',
@@ -1131,11 +1158,11 @@ export async function handleClaimables(
         `SELECT * FROM loans
          WHERE chain_id = ? AND ${col} = ?
            AND status IN ('repaid', 'defaulted', 'liquidated', 'internal_matched')
-           AND NOT EXISTS (
+           AND (NOT EXISTS (
              SELECT 1 FROM activity_events e
               WHERE e.chain_id = loans.chain_id AND e.loan_id = loans.loan_id
                 AND e.kind = '${claimKind}' AND e.actor = ?
-           )
+           )${claimKind === 'LenderFundsClaimed' ? ` OR ${lenderSliceOpenSql('loans.chain_id', 'loans.loan_id')}` : ''})
          ORDER BY (terminal_at IS NULL) ASC, terminal_at DESC, loan_id DESC
          LIMIT ?`,
       )
@@ -1216,7 +1243,8 @@ export async function handleClaimables(
       await env.DB.prepare(
         `SELECT DISTINCT loan_id FROM activity_events
          WHERE chain_id = ? AND kind = 'LenderFundsClaimed' AND actor = ?
-           AND loan_id IN (SELECT value FROM json_each(?))`,
+           AND loan_id IN (SELECT value FROM json_each(?))
+           AND NOT ${lenderSliceOpenSql('activity_events.chain_id', 'activity_events.loan_id')}`,
       )
         .bind(chainId, addr, keptIdsJson)
         .all<{ loan_id: number }>()
@@ -2015,7 +2043,7 @@ export async function handleLoansRateCandles(
   // #4537 — an ERC-20 loan whose single collateral is the zero address is a
   // basket (collateral legs). Baskets are no pair, so the zero address names
   // no market here and is refused rather than charted as one.
-  if (market.collateralAsset === '0x0000000000000000000000000000000000000000') {
+  if (isBasketCollateral(market.collateralAsset)) {
     return jsonResponse({ error: 'basket-not-a-market' }, 400);
   }
   // Own-property lookups only: a raw query key like `interval=toString`

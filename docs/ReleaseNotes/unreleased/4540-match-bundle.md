@@ -10,9 +10,9 @@ The flag ships unset, so nothing changes until an owner arms it.
 Each pair is previewed against the book as it will be once the matches
 already queued have run (one read through the same multicall, made from the
 keeper's own address), so a borrower or lender that an earlier queued match
-fills is not matched twice. Before a pair joins a bundle the keeper estimates
-the bundle's gas; if it would pass `MATCH_BUNDLE_GAS_CAP` (12 million by
-default), the bundle goes first and the pair is previewed again on its own.
+fills is not matched twice. Before a pair joins a bundle the keeper works out
+the gas limit it would be sent with; if that would pass `MATCH_BUNDLE_GAS_CAP`
+(15.6 million by default, never above what a network takes in one transaction), the bundle goes first and the pair is previewed again on its own.
 A bundle holds at most `MATCH_BUNDLE_MAX_ITEMS` matches (5 by default, never
 more than the Diamond's limit of 30). The whole bundle is simulated once more
 just before it is sent, and any match the simulation refuses is left out.

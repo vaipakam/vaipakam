@@ -1,12 +1,12 @@
 /**
- * The page a speed-tier task starts from (#4770): the shared wallet
- * fixture's page, left to finish opening before the task begins, with a
- * record of what happens to it printed as it happens.
+ * The page a speed-tier task runs on (#4770): the shared wallet fixture's
+ * page, opened once, on the task's own address, with a record of what
+ * happens to it printed as it happens.
  *
- * - **Settled first.** The shared fixture returns while the app's root page
- *   is still loading. A task that navigates on top of that replaces a page
- *   mid-load, and shares the network and the processor with what that page
- *   was still doing.
+ * - **Opened once.** The meter is on before the page's first request, so
+ *   nothing has to be opened first and replaced. Replacing one page with
+ *   another is where Playwright loses track of a page's responses, which
+ *   ends the run.
  * - **Recorded.** When the page is lost under a wait, Playwright reports
  *   "element(s) not found" and not the loss. The lines here say whether the
  *   page crashed, closed or navigated, and what the app logged, so a failure
@@ -15,10 +15,11 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, test as base } from '../../lib/wallet';
+import type { Role } from '../../lib/wallets';
+import { PageMeter, TaskMeter } from './measure';
 
 export { expect };
 
-const QUIET_LIMIT_MS = 5_000;
 const LINE_MAX = 400;
 
 type Log = (what: string) => void;
@@ -43,35 +44,41 @@ function watch(page: Page, log: Log): void {
   });
 }
 
-/** The app's root page loaded and drawn, and its opening requests done. */
-async function settle(page: Page, log: Log): Promise<void> {
-  await page.waitForLoadState('load');
-  await page.locator('#root > *').first().waitFor({ state: 'visible' });
-  // Not a condition of the task: with a wallet connected the app keeps
-  // retrying what this tier does not serve. The line says which way it went.
-  const quiet = await page.waitForLoadState('networkidle', { timeout: QUIET_LIMIT_MS }).then(
-    () => true,
-    (e: Error) => {
-      if (e.name !== 'TimeoutError') throw e;
-      return false;
-    },
-  );
-  log(quiet ? 'first page settled' : `first page loaded, still sending requests after ${QUIET_LIMIT_MS / 1000}s`);
+export interface Task {
+  page: Page;
+  task: TaskMeter;
 }
 
-export const test = base.extend({
+export const test = base.extend<{ openTask: (name: string, role: Role, path: string) => Promise<Task> }>({
   launchWallet: async ({ launchWallet, browser }, use, testInfo) => {
     const log = pageLog(testInfo.title.split(':')[0]);
     const lost = (): void => log('the browser itself went away');
     browser.on('disconnected', lost);
-    await use(async (...args) => {
-      const session = await launchWallet(...args);
-      watch(session.page, log);
-      await settle(session.page, log);
-      return session;
-    });
+    await use((role, opts = {}) =>
+      launchWallet(role, {
+        ...opts,
+        beforeOpen: async (session) => {
+          watch(session.page, log);
+          await opts.beforeOpen?.(session);
+        },
+      }),
+    );
     // What closes from here on is the fixture's own teardown.
     log('task over');
     browser.off('disconnected', lost);
+  },
+  openTask: async ({ launchWallet }, use) => {
+    await use(async (name, role, path) => {
+      let task: TaskMeter | undefined;
+      const { page } = await launchWallet(role, {
+        path,
+        beforeOpen: async (s) => {
+          task = new TaskMeter(name, await PageMeter.on(s.page), s.flags);
+        },
+      });
+      if (!task) throw new Error('the page opened before its meter was on');
+      await page.waitForLoadState('load');
+      return { page, task };
+    });
   },
 });

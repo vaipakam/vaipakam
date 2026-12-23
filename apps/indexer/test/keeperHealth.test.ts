@@ -2,7 +2,7 @@
  * #4584 — `GET /health/keeper`: the keeper's per-pass posture, with the
  * staleness rule applied here (a row older than max(15 min, 3 x interval)
  * reads `unknown`), an unrecognised value read as `unknown`, and a read
- * failure (the table missing before migration 0159) answered 503 uncached.
+ * failure (the table missing before migration 0154) answered 503 uncached.
  */
 import { readFileSync } from 'node:fs';
 import { createSqliteD1 } from './helpers/sqliteD1';
@@ -93,7 +93,7 @@ describe('keeper health', () => {
   it('answers 503, uncached, when the table cannot be read', async () => {
     const res = await handleKeeperHealth(
       new Request('https://x/health/keeper?chainId=8453'),
-      fakeDb(new Error('no such table: keeper_step_status')),
+      fakeDb(new Error('no such table: keeper_pass_posture')),
       () => NOW,
     );
     expect(res.status).toBe(503);
@@ -125,8 +125,8 @@ describe('matcher roll scan status', () => {
   });
 });
 
-it('reports independent loan scans and only rolls up complete evidence for the settled deployment', async () => {
-  const h = createSqliteD1(['0063_indexer_deployment', '0159_keeper_step_status', '0160_keeper_step_reason'].map((name) =>
+it('reports independent loan scans for the settled deployment, and the switch decision apart from them', async () => {
+  const h = createSqliteD1(['0063_indexer_deployment', '0154_keeper_pass_posture', '0159_keeper_step_status', '0160_keeper_step_reason'].map((name) =>
     readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')));
   h.db.prepare("INSERT INTO indexer_deployment VALUES (84532, '0xABC', 1, 1, 0, 0)").run();
   const put = h.db.prepare('INSERT OR REPLACE INTO keeper_step_status (chain_id, pass, step, diamond, observed_at, armed) VALUES (84532, ?, ?, ?, ?, ?)');
@@ -141,10 +141,19 @@ it('reports independent loan scans and only rolls up complete evidence for the s
   )).json() as { steps: {step: string; running: boolean}[] }).steps.map(x => [x.step, x.running]);
   const posture = async () => (await readKeeperHealth(h.d1, 84532, NOW)).rows.find(r => r.pass === 'standingInstructions')?.armed;
   expect(await steps()).toEqual([['extend', false], ['recommit', false], ['roll', true], ['payments', true]]);
-  expect(await posture()).toBe('unknown');
+  // A step report alone is not a switch decision.
+  expect(await posture()).toBeUndefined();
+  const report = h.db.prepare('INSERT OR REPLACE INTO keeper_pass_posture VALUES (84532, ?, ?, 60, ?, ?)');
+  report.run('standingInstructions', 1, NOW, 'b1');
+  expect(await posture()).toBe('present');
   put.run('standingInstructions', 'topUp', '0xabc', NOW - 901, 1);
   expect((await steps()).at(-1)).toEqual(['topUp', false]);
+  put.run('standingInstructions', 'topUp', '0xabc', NOW, 0);
   expect(await posture()).toBe('unknown');
+  put.run('standingInstructions', 'topUp', '0xabc', NOW - 901, 0);
+  expect(await posture()).toBe('present');
+  put.run('standingInstructions', 'topUp', '0xold', NOW, 0);
+  expect(await posture()).toBe('present');
   put.run('standingInstructions', 'topUp', '0xabc', NOW, 1);
   expect(await posture()).toBe('present');
   put.run('protectedAccount', 'owner alerts', '0xabc', NOW, 1);

@@ -11,7 +11,8 @@ import {
   OPEN_TO_ALL_CHOICES,
   openToAllAt,
   openToAllAtForExpiry,
-  parseTaker,
+  listOpenAt,
+  listOpenAtForExpiry,
   sentOpenToAll,
   sentPublish,
   sentFillMode,
@@ -20,6 +21,7 @@ import {
   TICKET_EXPIRIES,
   ticketDraft,
   ticketMode,
+  ticketTakers,
   type OpenToAllChoice,
   type TakerError,
   type TicketBlocker,
@@ -46,7 +48,9 @@ import { useStoredValue } from '../../shared/tx/txStore';
 import { useMounted } from '../../shared/tx/useReviewRefresh';
 import { FormField } from '../../shared/ui/FormField';
 import { formatBps } from '../../shared/ui/format';
+import { SeveralTakers } from './SeveralTakers';
 import { SignOrder } from './SignOrder';
+import type { TakerListProblem } from '../../shared/desk/takerList';
 
 type Hex = `0x${string}`;
 
@@ -74,6 +78,13 @@ const TAKER_TEXT: Readonly<Record<TakerError, CopyKey>> = {
   invalid: 'ticket.takerInvalid',
   zero: 'ticket.takerZero',
   self: 'ticket.takerSelf',
+};
+const LIST_TEXT: Readonly<Record<Exclude<TakerListProblem['kind'], 'tooMany'>, CopyKey>> = {
+  empty: 'ticket.listFew',
+  notAddress: 'ticket.listNotAddress',
+  zero: 'ticket.listNotAddress',
+  maker: 'ticket.listSelf',
+  duplicate: 'ticket.listTwice',
 };
 const PARSE_TEXT: Readonly<Record<Exclude<ParseError, 'decimals'>, CopyKey>> = {
   empty: 'ticket.errEmpty',
@@ -130,8 +141,10 @@ export function OrderTicket({
   const set = (patch: Partial<TicketInput>) => setStored({ ...input, ...patch });
   const mode = ticketMode(input);
   const signing = signsOrder(mode);
-  /** #4204 — signed for one named wallet and shared by link. */
+  /** #4204 — signed for one named wallet and shared by link; #4811 — or for
+   *  several contacts, each with its own link. */
   const privately = mode === 'private';
+  const several = privately && input.takers === 'several';
 
   const walletChain = getSupportedChain(own?.chainId);
   const sameNetwork = walletChain !== null && own !== null && own.chainId === worldChainId;
@@ -212,6 +225,8 @@ export function OrderTicket({
         signTerms !== null
           ? signDraftFrom(next, own.chainId, own.account, signTerms.value, {
               taker: check.taker,
+              listed: check.listed,
+              listOpenAt: listOpenAt(input, block.value.timestamp),
               openToAllAt: openToAllAt(input, block.value.timestamp),
               publish: sentPublish(input),
             })
@@ -275,15 +290,17 @@ export function OrderTicket({
             own
               .read((c) => readSignTerms(c, diamond, own.account, waiting.side === 'borrower' ? { lending: waiting.pair.lending, collateral: waiting.pair.collateral } : null))
               .then((t) => {
-                // The taker is read from the ticket as it stands: the form
+                // Who may take it is read from the ticket as it stands: the form
                 // is not shown while the Terms are asked.
-                const named = privately ? parseTaker(input.taker, own.account) : null;
-                if (named !== null && !named.ok) return;
+                const takers = ticketTakers(input, own.account);
+                if (!takers.ok) return;
                 if (mounted.current) {
                   setSignDraft(
                     signDraftFrom(waiting, own.chainId, own.account, t.value, {
-                      taker: named?.taker ?? null,
+                      taker: takers.taker,
+                      listed: takers.listed,
                       // #4810 — counted from the clock the draft's expiry was.
+                      listOpenAt: listOpenAtForExpiry(input, waiting.expiresAt),
                       openToAllAt: openToAllAtForExpiry(input, waiting.expiresAt),
                       publish: sentPublish(input),
                     }),
@@ -477,6 +494,18 @@ export function OrderTicket({
             ))}
           </fieldset>}
           {privately && (
+            <fieldset className="choice-group" data-testid="desk-ticket-takers">
+              <legend>{text('ticket.takersLabel')}</legend>
+              {(['one', 'several'] as const).map((t) => (
+                <label key={t} className="choice">
+                  <input type="radio" name="desk-ticket-takers" value={t} checked={(input.takers ?? 'one') === t} onChange={() => set({ takers: t })} />
+                  <span>{text(t === 'one' ? 'ticket.takersOne' : 'ticket.takersSeveral')}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {several && <SeveralTakers input={input} set={set} viewer={own?.account ?? null} copy={copy} />}
+          {privately && !several && (
             <FormField label={text(lender ? 'ticket.takerLend' : 'ticket.takerBorrow')} hint={text('ticket.takerHint')} error={null}>
               {({ id, describedBy }) => (
                 <input
@@ -492,14 +521,14 @@ export function OrderTicket({
               )}
             </FormField>
           )}
-          {privately && <ContactPicker value={input.taker ?? ''} onPick={(taker) => set({ taker })} copy={copy} />}
+          {privately && !several && <ContactPicker value={input.taker ?? ''} onPick={(taker) => set({ taker })} copy={copy} />}
           {privately && (
             <fieldset className="choice-group" data-testid="desk-ticket-open-to-all">
               <legend>{text('ticket.openToAllLabel')}</legend>
               {OPEN_TO_ALL_CHOICES.map((x) => (
                 <label key={x} className="choice">
                   <input type="radio" name="desk-ticket-open-to-all" value={x} checked={sentOpenToAll(input) === x} onChange={() => set({ openToAll: x })} />
-                  <span>{text(OPEN_TO_ALL_LABEL[x])}</span>
+                  <span>{text(several && x === 'off' ? 'ticket.openToAllOffSeveral' : OPEN_TO_ALL_LABEL[x])}</span>
                 </label>
               ))}
             </fieldset>
@@ -625,6 +654,14 @@ function blockerSentence(
       return text('ticket.signNever');
     case 'taker':
       return text(TAKER_TEXT[b.error]);
+    case 'list-few':
+      return text('ticket.listFew');
+    case 'list':
+      return b.problem.kind === 'tooMany' ? format('ticket.listTooMany', { count: String(b.problem.count), max: String(b.problem.max) }) : text(LIST_TEXT[b.problem.kind]);
+    case 'list-after-lapse':
+      return text('ticket.listAfterLapse');
+    case 'open-not-after-list':
+      return text('ticket.openNotAfterList');
     case 'open-after-lapse':
       return text('ticket.openAfterLapse');
     case 'sign-format':

@@ -131,6 +131,19 @@ describe('GET /market/asset-depth', () => {
     expect(a.signed).toEqual({ state: 'shown', count: 1, amount: '70' });
   });
 
+  it('answers from the public book alone while a held order is ahead of the cursor', async () => {
+    const t = setup();
+    t.offer.run(CHAIN, 1, OWNER, 0, USDC, WETH, '1000', '0', t.now, t.now, t.now, 'active', 0, 0, 10);
+    t.signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, USDC, WETH, '10', '100', 0, t.now, t.now, '30');
+    t.h.db.prepare('UPDATE signed_offers SET last_event_block = 1100, public_from = NULL').run();
+    const a = parseAssetDepthAnswer(await (await handleAssetDepth(new Request(url()), t.env)).json());
+    expect(a.offers).toEqual({ state: 'shown', count: 1, amount: '1000' });
+    expect(a.signed).toEqual({ state: 'shown', count: 0, amount: '0' });
+    // Once it is in the book, its fill read holds the figures back as any other's.
+    t.h.db.prepare('UPDATE signed_offers SET public_from = 0').run();
+    expect((await handleAssetDepth(new Request(url()), t.env)).status).toBe(503);
+  });
+
   it('refuses a malformed asset and a spent caller budget', async () => {
     const t = setup();
     expect((await handleAssetDepth(new Request(url('0x12')), t.env)).status).toBe(400);
