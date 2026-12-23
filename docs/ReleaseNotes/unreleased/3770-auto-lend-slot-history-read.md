@@ -1,4 +1,4 @@
-## Thread — An Auto-lend slot's history, served by the index (PR #TBD)
+## Thread — An Auto-lend slot's history, served by the index (PR #5151)
 
 The index now serves one Auto-lend slot's history at `/loans/slot-history`. A history card can show it without working anything out itself. Every figure describes past loans and is labelled "past loans, not a forecast"; nothing in it suggests a rate to the slot's owner.
 
