@@ -588,6 +588,12 @@
   //                                alerts (#3422). Ships unset.
   "vars": {
     "TG_BOT_USERNAME": "VaipakamBot",
+    // #3771 / #3769 — a wallet's own lists: how many goals and watched loans
+    // it may keep, and how many changes to each it may make in a day.
+    "GOALS_MAX_PER_WALLET": "20",
+    "GOALS_MAX_CHANGES_PER_DAY": "50",
+    "WATCH_MAX_LOANS_PER_WALLET": "10",
+    "WATCH_MAX_CHANGES_PER_DAY": "20",
     // ORDER IS LOAD-BEARING: frames.ts derives its link host from
     // `FRONTEND_ORIGIN.split(',')[0]`, and periodicPreNotify.ts builds
     // notification deep links the same way, so the FIRST entry must be a

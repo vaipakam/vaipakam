@@ -23,6 +23,7 @@ import { formatAlert, pushTitle } from './hfCopy';
 import { durationWords, protectedCopy, shortAddress } from './protectedCopy';
 import { appLink, plainField } from './contentRules';
 import { DOMAIN_DOT, PLAIN } from './plainText';
+import { parseWatchEvent, WATCH_ALERT_TITLE, watchAlertText, type WatchEvent } from '../watchedLoans';
 import { protectionStepCopy, stepSentence, type StepCopy } from './protectionStepCopy';
 import {
   PROTECTION_PHASES,
@@ -346,7 +347,10 @@ export type TelegramAlert =
   | { kind: 'delegation'; delegate: string | null; previous: string | null }
   /** #3422 — a change to the platform's vault code that reaches (or reached)
    *  this owner's vault. See {@link VaultCodeAlert}. */
-  | VaultCodeAlert;
+  | VaultCodeAlert
+  /** #3769 — something happened to a loan the wallet asked to watch and holds
+   *  no position in. */
+  | { kind: 'watchedLoan'; loanId: number; event: WatchEvent };
 
 /** #3422 — which message about a vault code change:
  *  - `proposed`  a change was proposed and waits its delay;
@@ -506,6 +510,11 @@ function parseAlert(raw: unknown): TelegramAlert | null {
     }
     case 'vaultCode':
       return parseVaultCode(a);
+    case 'watchedLoan': {
+      const event = parseWatchEvent(a.event);
+      if (!isInt(a.loanId, 1, Number.MAX_SAFE_INTEGER) || !event) return null;
+      return { kind: 'watchedLoan', loanId: a.loanId, event };
+    }
     default:
       return null;
   }
@@ -739,6 +748,7 @@ export function alertLinkPath(m: AddressedAlert): string {
     case 'preGrace':
     case 'fallbackEnd':
     case 'automationNotRun':
+    case 'watchedLoan':
       return `/loans/${a.loanId}`;
     case 'preGraceBorrowing':
       return `/loans/${earliestPart(a.parts).loanId}`;
@@ -817,6 +827,11 @@ function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; titl
       return {
         text: formatPreGraceBorrowingWarning(ctx.chainName, a.borrowingId, a.parts, a.pastDue, a.more, ctx.appOrigin),
         title: PRE_GRACE_BORROWING_TITLE,
+      };
+    case 'watchedLoan':
+      return {
+        text: watchAlertText({ event: a.event, chainName: ctx.chainName, loanId: a.loanId, link: appLink(ctx.appOrigin, alertLinkPath(m)) }),
+        title: WATCH_ALERT_TITLE,
       };
     case 'fallbackEnd':
       return {

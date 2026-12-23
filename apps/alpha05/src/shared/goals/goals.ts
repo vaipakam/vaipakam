@@ -18,12 +18,18 @@
  * waits to be lent plus what is lent now.
  */
 import { buildDeleteGoalMessage, buildListGoalsMessage, buildSaveGoalMessage, parseGoalInput, type GoalInput } from '@vaipakam/lib/goals';
+import { requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import type { MyAutoLend } from '../autolend/myAutoLend';
 import { ASSET_ERC20, type LiveLoanRow } from '../positions/model';
 
 type Hex = `0x${string}`;
 
-export type GoalAction = { kind: 'save'; goalId: number | null; goal: GoalInput } | { kind: 'delete'; goalId: number } | { kind: 'list' };
+/** One signed request. Each carries its request key (#3836), so the text
+ *  signed and the body sent name the same key. */
+export type GoalAction =
+  | { kind: 'save'; goalId: number | null; goal: GoalInput; requestKey: Hex }
+  | { kind: 'delete'; goalId: number; requestKey: Hex }
+  | { kind: 'list'; requestKey: Hex };
 
 /** The goal as the service stores it: checked, so it can be signed. */
 export function checkedGoal(raw: GoalInput): GoalInput | null {
@@ -32,9 +38,10 @@ export function checkedGoal(raw: GoalInput): GoalInput | null {
 }
 
 export function goalMessage(action: GoalAction, wallet: Hex, chainId: number, issuedAt: number): string {
-  if (action.kind === 'list') return buildListGoalsMessage(wallet, chainId, issuedAt);
-  if (action.kind === 'delete') return buildDeleteGoalMessage(wallet, chainId, action.goalId, issuedAt);
-  return buildSaveGoalMessage(wallet, chainId, action.goalId, action.goal, issuedAt);
+  const kh = requestKeyHash(action.requestKey);
+  if (action.kind === 'list') return buildListGoalsMessage(wallet, chainId, issuedAt, kh);
+  if (action.kind === 'delete') return buildDeleteGoalMessage(wallet, chainId, action.goalId, issuedAt, kh);
+  return buildSaveGoalMessage(wallet, chainId, action.goalId, action.goal, issuedAt, kh);
 }
 
 export function goalPath(action: GoalAction): string {
@@ -42,7 +49,7 @@ export function goalPath(action: GoalAction): string {
 }
 
 export function goalBody(action: GoalAction, wallet: Hex, chainId: number, issuedAt: number, signature: Hex): Record<string, unknown> {
-  const signed = { wallet, chain_id: chainId, issuedAt, signature };
+  const signed = { wallet, chain_id: chainId, issuedAt, signature, requestKey: action.requestKey };
   if (action.kind === 'list') return signed;
   if (action.kind === 'delete') return { ...signed, goalId: action.goalId };
   return { ...signed, ...(action.goalId === null ? {} : { goalId: action.goalId }), goal: action.goal };

@@ -1,3 +1,4 @@
+import { requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import { buildDeleteGoalMessage, buildListGoalsMessage, buildSaveGoalMessage } from '@vaipakam/lib/goals';
 import { describe, expect, it } from 'vitest';
 import type { MyAutoLend } from '../autolend/myAutoLend';
@@ -7,6 +8,8 @@ import { endOfUtcDay } from './GoalsSection';
 
 const W = '0x00000000000000000000000000000000000000aa' as const;
 const S = '0x1234' as const;
+const K = `0x${'11'.repeat(32)}` as const;
+const KH = requestKeyHash(K);
 const USDC = '0x00000000000000000000000000000000000000Cc' as const;
 const DAI = '0x00000000000000000000000000000000000000dd' as const;
 const WETH = '0x00000000000000000000000000000000000000ee' as const;
@@ -30,34 +33,34 @@ function goal(over: Partial<Goal>): Goal {
 describe('goal requests', () => {
   const g = { name: 'House', asset: USDC.toLowerCase(), targetAmount: '120', targetDate: LATER, attachTo: { kind: 'loans' as const, loanIds: [1] } };
   it('signs the shared messages', () => {
-    expect(goalMessage({ kind: 'list' }, W, 84532, 5)).toBe(buildListGoalsMessage(W, 84532, 5));
-    expect(goalMessage({ kind: 'delete', goalId: 3 }, W, 84532, 5)).toBe(buildDeleteGoalMessage(W, 84532, 3, 5));
-    expect(goalMessage({ kind: 'save', goalId: null, goal: g }, W, 84532, 5)).toBe(buildSaveGoalMessage(W, 84532, null, g, 5));
+    expect(goalMessage({ kind: 'list', requestKey: K }, W, 84532, 5)).toBe(buildListGoalsMessage(W, 84532, 5, KH));
+    expect(goalMessage({ kind: 'delete', goalId: 3, requestKey: K }, W, 84532, 5)).toBe(buildDeleteGoalMessage(W, 84532, 3, 5, KH));
+    expect(goalMessage({ kind: 'save', goalId: null, goal: g, requestKey: K }, W, 84532, 5)).toBe(buildSaveGoalMessage(W, 84532, null, g, 5, KH));
   });
   it('sends each action to its route', () => {
-    expect(goalPath({ kind: 'list' })).toBe('/goals/list');
-    expect(goalPath({ kind: 'delete', goalId: 3 })).toBe('/goals/delete');
-    expect(goalBody({ kind: 'save', goalId: null, goal: g }, W, 1, 2, S)).toEqual({ wallet: W, chain_id: 1, issuedAt: 2, signature: S, goal: g });
-    expect(goalBody({ kind: 'save', goalId: 4, goal: g }, W, 1, 2, S)).toMatchObject({ goalId: 4 });
-    expect(goalBody({ kind: 'delete', goalId: 3 }, W, 1, 2, S)).toMatchObject({ goalId: 3 });
+    expect(goalPath({ kind: 'list', requestKey: K })).toBe('/goals/list');
+    expect(goalPath({ kind: 'delete', goalId: 3, requestKey: K })).toBe('/goals/delete');
+    expect(goalBody({ kind: 'save', goalId: null, goal: g, requestKey: K }, W, 1, 2, S)).toEqual({ wallet: W, chain_id: 1, issuedAt: 2, signature: S, requestKey: K, goal: g });
+    expect(goalBody({ kind: 'save', goalId: 4, goal: g, requestKey: K }, W, 1, 2, S)).toMatchObject({ goalId: 4 });
+    expect(goalBody({ kind: 'delete', goalId: 3, requestKey: K }, W, 1, 2, S)).toMatchObject({ goalId: 3 });
   });
 });
 
 describe('readGoalAnswer', () => {
   it('reads a save, a delete and their refusals', () => {
-    const save = { kind: 'save', goalId: null, goal: goal({}) } as const;
+    const save = { kind: 'save', goalId: null, goal: goal({}), requestKey: K } as const;
     expect(readGoalAnswer(save, 200, { ok: true, id: 9 })).toEqual({ ok: true, kind: 'save', id: 9 });
     expect(readGoalAnswer(save, 200, { ok: true })).toMatchObject({ ok: false, problem: 'other' });
-    expect(readGoalAnswer({ kind: 'delete', goalId: 1 }, 200, { ok: true })).toEqual({ ok: true, kind: 'delete' });
+    expect(readGoalAnswer({ kind: 'delete', goalId: 1, requestKey: K }, 200, { ok: true })).toEqual({ ok: true, kind: 'delete' });
     expect(readGoalAnswer(save, 409, { error: 'too-many-goals', limit: 20 })).toEqual({ ok: false, problem: 'too-many-goals', status: 409, limit: 20 });
     expect(readGoalAnswer(save, 429, { error: 'changes-spent' })).toMatchObject({ problem: 'changes-spent', limit: null });
-    expect(readGoalAnswer({ kind: 'delete', goalId: 1 }, 404, { error: 'goal-not-found' })).toMatchObject({ problem: 'not-found' });
+    expect(readGoalAnswer({ kind: 'delete', goalId: 1, requestKey: K }, 404, { error: 'goal-not-found' })).toMatchObject({ problem: 'not-found' });
     expect(readGoalAnswer(save, 401, null)).toMatchObject({ problem: 'refused' });
   });
   it('reads a list strictly', () => {
     const g = goal({});
-    expect(readGoalAnswer({ kind: 'list' }, 200, { goals: [g], limits: { maxPerWallet: 20 } })).toEqual({ ok: true, kind: 'list', goals: [g], maxGoals: 20 });
-    expect(readGoalAnswer({ kind: 'list' }, 200, { goals: [{ ...g, id: 0 }] })).toMatchObject({ ok: false, problem: 'other' });
+    expect(readGoalAnswer({ kind: 'list', requestKey: K }, 200, { goals: [g], limits: { maxPerWallet: 20 } })).toEqual({ ok: true, kind: 'list', goals: [g], maxGoals: 20 });
+    expect(readGoalAnswer({ kind: 'list', requestKey: K }, 200, { goals: [{ ...g, id: 0 }] })).toMatchObject({ ok: false, problem: 'other' });
   });
 });
 

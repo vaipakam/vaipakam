@@ -1,3 +1,4 @@
+import { newRequestKey } from '@vaipakam/lib/alertsMessage';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AGENT, type AgentClient } from '../../shared/alerts/agentClient';
@@ -76,10 +77,10 @@ export function WatchLoanCard({ loanId, chainId, wallet, client = AGENT }: { loa
             {known === null ? text('watch.knownNone') : format(known.state === 'watching' ? 'watch.knownWatching' : 'watch.knownStopped', { at: formatUtc(known.at) })}
           </p>
           <div className="position-action-row">
-            <button type="button" className="btn" disabled={busy} onClick={() => void send({ kind: 'watch', loanId })} data-testid="watch-add">
+            <button type="button" className="btn" disabled={busy} onClick={() => void send({ kind: 'watch', loanId, requestKey: newRequestKey() })} data-testid="watch-add">
               {text('watch.watch')}
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void send({ kind: 'unwatch', loanId })} data-testid="watch-remove">
+            <button type="button" className="btn" disabled={busy} onClick={() => void send({ kind: 'unwatch', loanId, requestKey: newRequestKey() })} data-testid="watch-remove">
               {text('watch.unwatch')}
             </button>
           </div>

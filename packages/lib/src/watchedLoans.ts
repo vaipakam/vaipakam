@@ -16,10 +16,14 @@
  * limits; and the alert wording. Each signed message differs in its headline
  * and body, so a signature for one action can never be replayed as another,
  * and each names the loan, so a signature to watch loan 7 cannot watch loan 8.
+ * Each ends with the shared lines of every signed message to the agent, the
+ * one-time request key's hash among them, so one signature is used once.
  *
  * The messages are frozen from their first release; `watchedLoans.test.ts`
  * pins them verbatim.
  */
+
+import { trailer } from './alertsMessage';
 
 /** Default limits (§13 item 4, owner's call through the coordinator,
  *  2026-11-19). The agent reads its own configuration first. */
@@ -52,15 +56,8 @@ export function watchBandOf(hf: number): WatchBand {
   return 'healthy';
 }
 
-const footer = (wallet: string, chainId: number, issuedAt: number) => [
-  '',
-  `Wallet: ${wallet.toLowerCase()}`,
-  `Chain id: ${chainId}`,
-  `Issued at (unix): ${issuedAt}`,
-];
-
 /** Watch: authorises alerts about one loan the wallet need not hold. */
-export function buildWatchLoanMessage(wallet: string, chainId: number, loanId: number, issuedAt: number): string {
+export function buildWatchLoanMessage(wallet: string, chainId: number, loanId: number, issuedAt: number, keyHash: string): string {
   return [
     'Vaipakam — Watch a loan',
     '',
@@ -70,12 +67,13 @@ export function buildWatchLoanMessage(wallet: string, chainId: number, loanId: n
     'not a transaction and costs no gas.',
     '',
     `Loan id: ${loanId}`,
-    ...footer(wallet, chainId, issuedAt),
+    '',
+    ...trailer(wallet, chainId, issuedAt, keyHash),
   ].join('\n');
 }
 
 /** Stop watching: the counterpart, worded differently. */
-export function buildUnwatchLoanMessage(wallet: string, chainId: number, loanId: number, issuedAt: number): string {
+export function buildUnwatchLoanMessage(wallet: string, chainId: number, loanId: number, issuedAt: number, keyHash: string): string {
   return [
     'Vaipakam — Stop watching a loan',
     '',
@@ -84,21 +82,33 @@ export function buildUnwatchLoanMessage(wallet: string, chainId: number, loanId:
     'not a transaction and costs no gas.',
     '',
     `Loan id: ${loanId}`,
-    ...footer(wallet, chainId, issuedAt),
+    '',
+    ...trailer(wallet, chainId, issuedAt, keyHash),
   ].join('\n');
 }
 
 /** List: which loans the wallet watches is the wallet's private setting,
  *  so reading it back is signed too. */
-export function buildListWatchedLoansMessage(wallet: string, chainId: number, issuedAt: number): string {
+export function buildListWatchedLoansMessage(wallet: string, chainId: number, issuedAt: number, keyHash: string): string {
   return [
     'Vaipakam — Show the loans I watch',
     '',
     'I request the list of loans the wallet below watches. Signing this',
     'message proves ownership of the wallet. It is not a transaction and',
     'costs no gas.',
-    ...footer(wallet, chainId, issuedAt),
+    '',
+    ...trailer(wallet, chainId, issuedAt, keyHash),
   ].join('\n');
+}
+
+/** How a watched loan ended, other than by repayment: the closed statuses the
+ *  index records, and `other` for one this build does not name. */
+export const WATCH_CLOSED_STATUSES = ['defaulted', 'liquidated', 'settled', 'internal_matched', 'other'] as const;
+export type WatchClosedStatus = (typeof WATCH_CLOSED_STATUSES)[number];
+
+/** The closed status an index row's status word stands for. */
+export function watchClosedStatusOf(status: string): WatchClosedStatus {
+  return (WATCH_CLOSED_STATUSES as readonly string[]).includes(status) ? (status as WatchClosedStatus) : 'other';
 }
 
 /** What happened to a watched loan, as the alert states it. */
@@ -106,63 +116,95 @@ export type WatchEvent =
   | { kind: 'band'; band: Exclude<WatchBand, 'healthy'>; hf: number }
   | { kind: 'due'; dueAt: number; graceEnd: number; now: number }
   | { kind: 'repaid' }
-  | { kind: 'closed'; status: string };
+  | { kind: 'closed'; status: WatchClosedStatus };
 
-const BAND_WORDS: Record<Exclude<WatchBand, 'healthy'>, string> = {
-  warn: 'has fallen to the warning level',
-  alert: 'has fallen to the alert level',
-  critical: 'is close to the point where the loan can be liquidated',
-};
+/** The largest time an event may carry (unix seconds). */
+const TIME_MAX = 2 ** 40;
+const isTime = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= TIME_MAX;
+
+/** Read one event from data; null when any field is out of shape. A band must
+ *  be the one its figure falls in, so a message never states the two apart. */
+export function parseWatchEvent(raw: unknown): WatchEvent | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const e = raw as Record<string, unknown>;
+  switch (e.kind) {
+    case 'band':
+      if (typeof e.hf !== 'number' || !Number.isFinite(e.hf) || e.hf < 0) return null;
+      if (e.band === 'healthy' || e.band !== watchBandOf(e.hf)) return null;
+      return { kind: 'band', band: e.band as Exclude<WatchBand, 'healthy'>, hf: e.hf };
+    case 'due':
+      if (!isTime(e.dueAt) || !isTime(e.graceEnd) || !isTime(e.now) || e.graceEnd < e.dueAt) return null;
+      return { kind: 'due', dueAt: e.dueAt, graceEnd: e.graceEnd, now: e.now };
+    case 'repaid':
+      return { kind: 'repaid' };
+    case 'closed':
+      if (!(WATCH_CLOSED_STATUSES as readonly unknown[]).includes(e.status)) return null;
+      return { kind: 'closed', status: e.status as WatchClosedStatus };
+    default:
+      return null;
+  }
+}
 
 /** A plain date and time in UTC, the same on every machine. */
 export function utcStamp(unix: number): string {
   return new Date(unix * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
-const STATUS_WORDS: Record<string, string> = {
-  defaulted: 'was closed as defaulted',
-  liquidated: 'was liquidated',
-  settled: 'was settled and closed',
+/** The health level to two places, rounded down, so the text never shows a
+ *  better figure than the one read. */
+const shownHealth = (hf: number): string => (Math.floor(hf * 100 + 1e-9) / 100).toFixed(2);
+
+function bandLine(band: Exclude<WatchBand, 'healthy'>, hf: number): string {
+  const figure = shownHealth(hf);
+  if (hf < 1) return `Its health level is ${figure}. Below 1.00 the loan can be liquidated.`;
+  if (band === 'critical') return `Its health level is ${figure}, close to 1.00. Below 1.00 the loan can be liquidated.`;
+  return band === 'alert' ? `Its health level is ${figure}, at the alert level.` : `Its health level is ${figure}, at the warning level.`;
+}
+
+const CLOSED_LINES: Record<WatchClosedStatus, string> = {
+  defaulted: 'It was closed as defaulted.',
+  liquidated: 'It was liquidated.',
+  settled: 'It was settled and closed.',
+  internal_matched: 'It was matched against another loan and closed.',
+  other: 'It was closed.',
 };
+
+/** Whether the event ends the loan, and so the watch. */
+export function watchEventEnds(event: WatchEvent): boolean {
+  return event.kind === 'repaid' || event.kind === 'closed';
+}
+
+function eventLine(event: WatchEvent): string {
+  switch (event.kind) {
+    case 'band':
+      return bandLine(event.band, event.hf);
+    case 'due':
+      return event.now < event.dueAt
+        ? `Its final payment is due by ${utcStamp(event.dueAt)}.`
+        : `Its final payment was due by ${utcStamp(event.dueAt)}. The grace period ${event.now < event.graceEnd ? 'ends' : 'ended'} ${utcStamp(event.graceEnd)}.`;
+    case 'repaid':
+      return 'It has been repaid.';
+    case 'closed':
+      return CLOSED_LINES[event.status];
+  }
+}
+
+/** The title of every watched-loan alert, on every rail. */
+export const WATCH_ALERT_TITLE = 'A loan you watch';
 
 /**
  * One alert's text. English in every locale for now, like the periodic
  * interest reminder; the statement that the wallet holds no position is in
- * every message whatever the event.
+ * every message whatever the event. `link` is the ready link to the loan's
+ * page (`appLink`): this module builds none of its own.
  */
-export function watchAlertText(input: {
-  event: WatchEvent;
-  chainName: string;
-  loanId: number;
-  appOrigin: string;
-}): string {
-  const { event, chainName, loanId, appOrigin } = input;
-  let line: string;
-  let ends = false;
-  switch (event.kind) {
-    case 'band':
-      line = `Its health level ${BAND_WORDS[event.band]}: ${event.hf.toFixed(2)}.`;
-      break;
-    case 'due':
-      line =
-        event.now < event.dueAt
-          ? `Its final payment is due by ${utcStamp(event.dueAt)}.`
-          : `Its final payment was due by ${utcStamp(event.dueAt)}. The grace period ends ${utcStamp(event.graceEnd)}.`;
-      break;
-    case 'repaid':
-      line = 'It has been repaid.';
-      ends = true;
-      break;
-    case 'closed':
-      line = `It ${STATUS_WORDS[event.status] ?? `was closed (${event.status})`}.`;
-      ends = true;
-      break;
-  }
+export function watchAlertText(input: { event: WatchEvent; chainName: string; loanId: number; link: string }): string {
+  const { event, chainName, loanId, link } = input;
   return [
-    `Vaipakam — watched loan #${loanId} on ${chainName}`,
-    line,
+    `Vaipakam: watched loan #${loanId} on ${chainName}`,
+    eventLine(event),
     'You are watching this loan. Your wallet holds no position in it.',
-    ends ? 'The loan has ended, so this watch has ended too.' : 'You can stop watching it in the app.',
-    `${appOrigin}/loans/${loanId}`,
+    watchEventEnds(event) ? 'The loan has ended, so this watch has ended too.' : 'You can stop watching it in the app.',
+    link,
   ].join('\n');
 }

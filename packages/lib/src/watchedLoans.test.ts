@@ -1,18 +1,28 @@
 import { describe, expect, it } from 'vitest';
+import { requestKeyHash } from './alertsMessage';
 import {
   buildListWatchedLoansMessage,
   buildUnwatchLoanMessage,
   buildWatchLoanMessage,
   watchAlertText,
   watchBandOf,
+  watchClosedStatusOf,
   type WatchEvent,
 } from './watchedLoans';
 
 const W = '0xAbC0000000000000000000000000000000000001';
+const KEY_HASH = requestKeyHash(`0x${'11'.repeat(32)}`);
+const TRAILER = [
+  '',
+  'Wallet: 0xabc0000000000000000000000000000000000001',
+  'Chain id: 84532',
+  'Issued at (unix): 1800000000',
+  `Request key hash (only the requesting browser holds the key): ${KEY_HASH}`,
+];
 
 describe('watched-loan signed messages (#3769)', () => {
   it('are pinned verbatim', () => {
-    expect(buildWatchLoanMessage(W, 84532, 7, 1_800_000_000)).toBe(
+    expect(buildWatchLoanMessage(W, 84532, 7, 1_800_000_000, KEY_HASH)).toBe(
       [
         'Vaipakam — Watch a loan',
         '',
@@ -22,33 +32,51 @@ describe('watched-loan signed messages (#3769)', () => {
         'not a transaction and costs no gas.',
         '',
         'Loan id: 7',
-        '',
-        'Wallet: 0xabc0000000000000000000000000000000000001',
-        'Chain id: 84532',
-        'Issued at (unix): 1800000000',
+        ...TRAILER,
       ].join('\n'),
     );
-    expect(buildUnwatchLoanMessage(W, 84532, 7, 1)).toContain('Vaipakam — Stop watching a loan');
-    expect(buildListWatchedLoansMessage(W, 84532, 1)).toContain('Vaipakam — Show the loans I watch');
+    expect(buildUnwatchLoanMessage(W, 84532, 7, 1_800_000_000, KEY_HASH)).toBe(
+      [
+        'Vaipakam — Stop watching a loan',
+        '',
+        'I request that alerts about the loan below stop for the wallet',
+        'below. Signing this message proves ownership of the wallet. It is',
+        'not a transaction and costs no gas.',
+        '',
+        'Loan id: 7',
+        ...TRAILER,
+      ].join('\n'),
+    );
+    expect(buildListWatchedLoansMessage(W, 84532, 1_800_000_000, KEY_HASH)).toBe(
+      [
+        'Vaipakam — Show the loans I watch',
+        '',
+        'I request the list of loans the wallet below watches. Signing this',
+        'message proves ownership of the wallet. It is not a transaction and',
+        'costs no gas.',
+        ...TRAILER,
+      ].join('\n'),
+    );
   });
 
-  it('never let one action stand for another, or one loan for another', () => {
+  it('never let one action, loan or request stand for another', () => {
+    const other = requestKeyHash(`0x${'22'.repeat(32)}`);
     const all = [
-      buildWatchLoanMessage(W, 1, 7, 1),
-      buildWatchLoanMessage(W, 1, 8, 1),
-      buildUnwatchLoanMessage(W, 1, 7, 1),
-      buildListWatchedLoansMessage(W, 1, 1),
+      buildWatchLoanMessage(W, 1, 7, 1, KEY_HASH),
+      buildWatchLoanMessage(W, 1, 8, 1, KEY_HASH),
+      buildWatchLoanMessage(W, 1, 7, 1, other),
+      buildUnwatchLoanMessage(W, 1, 7, 1, KEY_HASH),
+      buildListWatchedLoansMessage(W, 1, 1, KEY_HASH),
     ];
     expect(new Set(all).size).toBe(all.length);
   });
 });
 
 describe('watched-loan alerts', () => {
+  const text = (event: WatchEvent) => watchAlertText({ event, chainName: 'Base Sepolia', loanId: 12, link: 'https://app.example/loans/12' });
+
   it('classify the health level into the default bands', () => {
-    expect(watchBandOf(2)).toBe('healthy');
-    expect(watchBandOf(1.5)).toBe('warn');
-    expect(watchBandOf(1.2)).toBe('alert');
-    expect(watchBandOf(1.05)).toBe('critical');
+    expect([2, 1.5, 1.2, 1.05].map(watchBandOf)).toEqual(['healthy', 'warn', 'alert', 'critical']);
   });
 
   it('say in every message that the wallet holds no position', () => {
@@ -58,25 +86,31 @@ describe('watched-loan alerts', () => {
       { kind: 'due', dueAt: 2_000_000_000, graceEnd: 2_000_100_000, now: 2_000_000_001 },
       { kind: 'repaid' },
       { kind: 'closed', status: 'liquidated' },
-      { kind: 'closed', status: 'something-new' },
+      { kind: 'closed', status: watchClosedStatusOf('something-new') },
     ];
     for (const event of events) {
-      const text = watchAlertText({ event, chainName: 'Base Sepolia', loanId: 12, appOrigin: 'https://app.example' });
-      expect(text).toContain('Your wallet holds no position in it.');
-      expect(text).toContain('watched loan #12 on Base Sepolia');
-      expect(text).toContain('https://app.example/loans/12');
+      expect(text(event)).toContain('Your wallet holds no position in it.');
+      expect(text(event)).toContain('watched loan #12 on Base Sepolia');
+      expect(text(event)).toContain('https://app.example/loans/12');
     }
   });
 
-  it('say when the watch has ended with the loan', () => {
-    const text = watchAlertText({ event: { kind: 'repaid' }, chainName: 'X', loanId: 1, appOrigin: 'o' });
-    expect(text).toContain('this watch has ended');
-    const due = watchAlertText({
-      event: { kind: 'due', dueAt: 2_000_000_000, graceEnd: 2_000_100_000, now: 2_000_000_001 },
-      chainName: 'X',
-      loanId: 1,
-      appOrigin: 'o',
-    });
-    expect(due).toContain('The grace period ends 2033-05-19 07:20 UTC.');
+  it('round the health level down, and say when it is below 1.00', () => {
+    expect(text({ kind: 'band', band: 'critical', hf: 0.999 })).toContain('is 0.99. Below 1.00 the loan can be liquidated.');
+    expect(text({ kind: 'band', band: 'critical', hf: 1.049 })).toContain('is 1.04, close to 1.00.');
+    expect(text({ kind: 'band', band: 'alert', hf: 1.15 })).toContain('is 1.15, at the alert level.');
+  });
+
+  it('say when the watch has ended with the loan, and never name a status this build does not know', () => {
+    expect(text({ kind: 'repaid' })).toContain('this watch has ended');
+    expect(text({ kind: 'closed', status: watchClosedStatusOf('internal_matched') })).toContain('matched against another loan');
+    expect(text({ kind: 'closed', status: watchClosedStatusOf('something-new') })).toContain('It was closed.');
+  });
+
+  it('state the grace period by when it is read', () => {
+    const due = { kind: 'due', dueAt: 2_000_000_000, graceEnd: 2_000_100_000 } as const;
+    expect(text({ ...due, now: 1_999_999_999 })).toContain('is due by 2033-05-18 03:33 UTC.');
+    expect(text({ ...due, now: 2_000_000_001 })).toContain('The grace period ends 2033-05-19 07:20 UTC.');
+    expect(text({ ...due, now: 2_000_100_001 })).toContain('The grace period ended 2033-05-19 07:20 UTC.');
   });
 });

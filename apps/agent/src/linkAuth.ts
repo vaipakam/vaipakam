@@ -73,6 +73,8 @@ import {
   isRequestKey,
   requestKeyHash,
 } from '@vaipakam/lib/alertsMessage';
+import { buildDeleteGoalMessage, buildListGoalsMessage, buildSaveGoalMessage, type GoalInput } from '@vaipakam/lib/goals';
+import { buildListWatchedLoansMessage, buildUnwatchLoanMessage, buildWatchLoanMessage } from '@vaipakam/lib/watchedLoans';
 import { claimSignedRequest, SignedRequestLedgerUnavailableError } from './signedRequestUse';
 import {
   chainVerifyGate,
@@ -104,7 +106,7 @@ const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 
 /** The alert actions whose message names nothing but the wallet, the
  *  chain and the time. */
-export type AlertAuthAction = 'link' | 'unlink' | 'test-alert' | 'clear-phrase' | 'link-status';
+export type AlertAuthAction = 'link' | 'unlink' | 'test-alert' | 'clear-phrase' | 'link-status' | 'list-goals' | 'list-watched';
 
 /** What a signed alert request authorises: one of the fixed actions,
  *  or a settings save, whose message also names the values it saves. */
@@ -114,7 +116,13 @@ export type AlertAuthorisation =
   /** #3346 — set the alert phrase: the message names the phrase's
    *  fingerprint, never the phrase, which the agent recomputes from the
    *  body's request key and phrase. */
-  | { action: 'set-phrase'; fingerprint: `0x${string}` };
+  | { action: 'set-phrase'; fingerprint: `0x${string}` }
+  /** #3771 — one goal saved (a new one when `goalId` is null) or deleted; a
+   *  save names every value it stores. */
+  | { action: 'save-goal'; goalId: number | null; goal: GoalInput }
+  | { action: 'delete-goal'; goalId: number }
+  /** #3769 — one loan watched, or no longer watched. */
+  | { action: 'watch-loan' | 'unwatch-loan'; loanId: number };
 
 const MESSAGE_BUILDERS: Record<
   AlertAuthAction,
@@ -127,6 +135,9 @@ const MESSAGE_BUILDERS: Record<
   // #3573 — the link status read: signed like the actions, because whether
   // a wallet has Telegram alerts is the owner's to know.
   'link-status': buildTelegramStatusMessage,
+  // #3771 / #3769 — reads, signed because both lists are the wallet's own.
+  'list-goals': buildListGoalsMessage,
+  'list-watched': buildListWatchedLoansMessage,
 };
 
 /** How old a request may be once its signature has verified (#3836):
@@ -145,11 +156,22 @@ export function alertRequestMessage(
   auth: AlertAuthorisation,
 ): string {
   const keyHash = requestKeyHash(req.requestKey);
-  return typeof auth === 'string'
-    ? MESSAGE_BUILDERS[auth](req.wallet, req.chain_id, req.issuedAt, keyHash)
-    : auth.action === 'set-phrase'
-      ? buildAlertPhraseMessage(req.wallet, req.chain_id, auth.fingerprint, req.issuedAt, keyHash)
-      : buildAlertSettingsMessage(req.wallet, req.chain_id, auth.settings, req.issuedAt, keyHash);
+  const { wallet, chain_id: chainId, issuedAt } = req;
+  if (typeof auth === 'string') return MESSAGE_BUILDERS[auth](wallet, chainId, issuedAt, keyHash);
+  switch (auth.action) {
+    case 'save-settings':
+      return buildAlertSettingsMessage(wallet, chainId, auth.settings, issuedAt, keyHash);
+    case 'set-phrase':
+      return buildAlertPhraseMessage(wallet, chainId, auth.fingerprint, issuedAt, keyHash);
+    case 'save-goal':
+      return buildSaveGoalMessage(wallet, chainId, auth.goalId, auth.goal, issuedAt, keyHash);
+    case 'delete-goal':
+      return buildDeleteGoalMessage(wallet, chainId, auth.goalId, issuedAt, keyHash);
+    case 'watch-loan':
+      return buildWatchLoanMessage(wallet, chainId, auth.loanId, issuedAt, keyHash);
+    case 'unwatch-loan':
+      return buildUnwatchLoanMessage(wallet, chainId, auth.loanId, issuedAt, keyHash);
+  }
 }
 
 export interface SignedLinkRequest {

@@ -101,6 +101,11 @@
  *   POST /view-links/list|withdraw          — owner → list or withdraw links
  *                                             (signed)
  *   POST /view-links/open                   — link holder → what a link shows
+ *   POST /goals/save|delete|list            — frontend → the wallet's own
+ *                                             goals (signed, #3771)
+ *   POST /watch/loans/add|remove|list       — frontend → loans the wallet
+ *                                             watches without holding them
+ *                                             (signed, #3769)
  *   POST /support/ticket                    — frontend → capture a support
  *                                             ticket into D1 + ops-Telegram
  *                                             notify (#1040 phase 1)
@@ -217,7 +222,11 @@ import {
 } from './linkAuth';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
-import { AGENT_TICK_CADENCE_MINUTES, graceRelayPassAt, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
+import { AGENT_TICK_CADENCE_MINUTES, graceRelayPassAt, ownerAlertPassAt, OWNER_PASS_CADENCE_MINUTES, type OwnerAlertPass } from './tickCadence';
+import { goalLimitsOf, handleGoalRoute, isGoalPath, type GoalPath } from './goalRoutes';
+import type { OwnerListDeps } from './ownerListRoute';
+import { d1LoansOf, runWatchedLoanAlerts, viemWatchReader } from './watchedLoanAlerts';
+import { d1LoanOf, handleWatchRoute, isWatchPath, watchLimitsOf, type WatchPath } from './watchedLoanRoutes';
 import { newAlertBudget, take as takeBudget, type AlertBudget } from './ownerAlertBudget';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
@@ -673,6 +682,13 @@ const worker = {
     if (url.pathname === '/view-links/open' && req.method === 'POST') {
       return handleOpenViewLink(req, resolved, resolveAllowedOrigin(req, resolved));
     }
+    // #3771 / #3769 — the wallet's own lists, every request signed.
+    if (req.method === 'POST' && isGoalPath(url.pathname)) {
+      return handleGoals(req, resolved, url.pathname);
+    }
+    if (req.method === 'POST' && isWatchPath(url.pathname)) {
+      return handleWatches(req, resolved, url.pathname);
+    }
     // #1040 phase 1 — support-ticket capture from the connected app support
     // widget (rate limit + validation inside the handler).
     if (url.pathname === '/support/ticket' && req.method === 'POST') {
@@ -855,7 +871,10 @@ export function callerBudgetFor(method: string, path: string): CallerBudget | nu
       path === '/telegram/phrase/clear' ||
       // #3573 — a read, but signed and checked like the writes, so it
       // takes the same caller budget.
-      path === '/telegram/status')
+      path === '/telegram/status' ||
+      // #3771 / #3769 — signed the same way, lists included.
+      isGoalPath(path) ||
+      isWatchPath(path))
   ) {
     return 'ALERT_WRITE_RATELIMIT';
   }
@@ -912,6 +931,38 @@ function superseded(corsOrigin: string): Response {
     409,
     corsOrigin,
   );
+}
+
+/** What the routes over a wallet's own lists take from this Worker. */
+function ownerListDeps(req: Request, env: Env): OwnerListDeps {
+  return {
+    authorise: (r, auth) => authoriseAlertRequest(req, env, r, auth),
+    deployments: () => getChainConfigs(env).map((c) => ({ chainId: c.id, diamond: c.diamond })),
+    now: () => Math.floor(Date.now() / 1000),
+  };
+}
+
+/** #3771 — `POST /goals/*` (`goalRoutes.ts`). */
+async function handleGoals(req: Request, env: Env, path: GoalPath): Promise<Response> {
+  const corsOrigin = resolveAllowedOrigin(req, env);
+  const read = await readJsonBody(req, MAX_SIGNED_REQUEST_BODY_BYTES);
+  if (!read.ok) return json({ error: read.error }, read.status, corsOrigin);
+  const r = await handleGoalRoute(path, read.value, { ...ownerListDeps(req, env), state: stateStub(env), limits: goalLimitsOf(env) });
+  return json(r.body, r.status, corsOrigin);
+}
+
+/** #3769 — `POST /watch/loans/*` (`watchedLoanRoutes.ts`). */
+async function handleWatches(req: Request, env: Env, path: WatchPath): Promise<Response> {
+  const corsOrigin = resolveAllowedOrigin(req, env);
+  const read = await readJsonBody(req, MAX_SIGNED_REQUEST_BODY_BYTES);
+  if (!read.ok) return json({ error: read.error }, read.status, corsOrigin);
+  const r = await handleWatchRoute(path, read.value, {
+    ...ownerListDeps(req, env),
+    state: stateStub(env),
+    loanOf: (chainId, loanId) => d1LoanOf(env.DB, chainId, loanId),
+    limits: watchLimitsOf(env),
+  });
+  return json(r.body, r.status, corsOrigin);
 }
 
 /** What a parsed settings save changes, in the shape the signed message
@@ -1215,7 +1266,7 @@ async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<voi
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
   const push = ownerAlertPush(env);
-  for (const chain of rotated(getChainConfigs(env))) {
+  for (const chain of rotated(getChainConfigs(env), 'outflow')) {
     try {
       const r = await runVaultOutflowPass({
         db: env.DB,
@@ -1243,7 +1294,7 @@ async function runDelegationWatch(env: Env, budget: AlertBudget): Promise<void> 
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const push = ownerAlertPush(env);
-  for (const chain of rotated(getChainConfigs(env))) {
+  for (const chain of rotated(getChainConfigs(env), 'delegation')) {
     try {
       // The identity probe: at most one request, charged before it is made.
       if (!takeBudget(budget, 1)) break;
@@ -1279,7 +1330,7 @@ async function runVaultCodeAlerts(env: Env, budget: AlertBudget): Promise<void> 
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
   const push = ownerAlertPush(env);
-  for (const chain of rotated(getChainConfigs(env))) {
+  for (const chain of rotated(getChainConfigs(env), 'vaultCode')) {
     try {
       const beacon = getDeployment(chain.id)?.vaultBeacon?.toLowerCase() ?? null;
       if (!beacon) continue;
@@ -1327,6 +1378,24 @@ async function readVaultCodeState(client: PublicClient, beacon: Address, vault: 
   return { runs: num(runs), pinned: num(pinned), pinPending, pinDelay: num(delay), current: num(current) };
 }
 
+/** #3769 — the alerts for loans a wallet watches without holding them. With
+ *  no bot token nothing could be told, so nothing is checked. */
+async function runWatchedLoans(env: Env, budget: AlertBudget): Promise<void> {
+  const routes = keeperRouteDeps(env);
+  if (!routes.send) return;
+  const chains = rotated(getChainConfigs(env), 'watchedLoans');
+  const r = await runWatchedLoanAlerts({
+    chains,
+    state: stateStub(env),
+    loans: (chainId, ids) => d1LoansOf(env.DB, chainId, ids),
+    reader: (chain) => viemWatchReader(chain, chains.find((c) => c.id === chain.id)!.rpc),
+    deliver: (m, chatId) => deliver(m, chatId, routes),
+    budget,
+    now: Math.floor(Date.now() / 1000),
+  });
+  if (r.sent > 0) console.log(`[agent] watched loans: sent ${r.sent}`);
+}
+
 /** #3434 / #3422 — each owner alert pass's arming switch and runner. */
 const OWNER_PASS_SWITCH: Record<
   OwnerAlertPass,
@@ -1335,19 +1404,22 @@ const OWNER_PASS_SWITCH: Record<
   outflow: (env) => env.VAULT_OUTFLOW_ALERTS_ENABLED,
   delegation: (env) => env.DELEGATION_WATCH_ENABLED,
   vaultCode: (env) => env.VAULT_CODE_ALERTS_ENABLED,
+  // #3769 — always on: it messages only wallets that asked, about the loans
+  // they named, and with no watch kept it does nothing.
+  watchedLoans: () => 'true',
 };
 const OWNER_PASS_RUN: Record<OwnerAlertPass, (env: Env, budget: AlertBudget) => Promise<void>> = {
   outflow: runVaultOutflowAlerts,
   delegation: runDelegationWatch,
   vaultCode: runVaultCodeAlerts,
+  watchedLoans: runWatchedLoans,
 };
 
-/** #3434 — the networks in an order that turns each invocation (one five-
- *  minute tick to the next), so one busy network does not take the shared
+/** #3434 — the networks in an order that turns each invocation of `pass`, so one busy network does not take the shared
  *  budget every time and leave the others waiting. */
-function rotated<T>(chains: readonly T[]): T[] {
+function rotated<T>(chains: readonly T[], pass: OwnerAlertPass): T[] {
   if (chains.length <= 1) return [...chains];
-  const start = Math.floor(Date.now() / (AGENT_TICK_CADENCE_MINUTES * 60_000)) % chains.length;
+  const start = Math.floor(Date.now() / (OWNER_PASS_CADENCE_MINUTES[pass] * 60_000)) % chains.length;
   return [...chains.slice(start), ...chains.slice(0, start)];
 }
 

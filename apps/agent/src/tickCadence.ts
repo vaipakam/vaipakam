@@ -15,25 +15,38 @@ export const AGENT_TICK_CADENCE_MINUTES = 5;
  * the main tick leaves idle, so each has a whole invocation's subrequest and
  * query allowance (`ownerAlertBudget.ts`) instead of sharing the main tick's,
  * which the reminder pass already spends (`MAX_SUBREQUESTS_PER_INVOCATION`).
- * The vault outflow pass runs two minutes after each main tick, the
- * delegation watch three, and the vault code change alerts (#3422) four.
+ * The vault outflow pass runs two minutes after each main tick and the
+ * delegation watch three. The fourth minute is shared: the vault code change
+ * alerts (#3422) take it after every other main tick, the watched-loan alerts
+ * (#3769) after the ones between, so each of those two runs every ten minutes.
  */
 export const OUTFLOW_TICK_OFFSET_MINUTES = 2;
 export const DELEGATION_TICK_OFFSET_MINUTES = 3;
-export const VAULT_CODE_TICK_OFFSET_MINUTES = 4;
+export const SHARED_TICK_OFFSET_MINUTES = 4;
 
 /** The owner alert passes, by the minute they run in. */
-export type OwnerAlertPass = 'outflow' | 'delegation' | 'vaultCode';
+export type OwnerAlertPass = 'outflow' | 'delegation' | 'vaultCode' | 'watchedLoans';
+
+/** Minutes between two runs of each pass. */
+export const OWNER_PASS_CADENCE_MINUTES: Record<OwnerAlertPass, number> = {
+  outflow: AGENT_TICK_CADENCE_MINUTES,
+  delegation: AGENT_TICK_CADENCE_MINUTES,
+  vaultCode: 2 * AGENT_TICK_CADENCE_MINUTES,
+  watchedLoans: 2 * AGENT_TICK_CADENCE_MINUTES,
+};
 
 /** Which owner alert pass this minute belongs to, or null. A missing or
  *  unreadable schedule time is null: the main tick fails open on it
  *  (`isTickDue`), and an owner alert pass must not take that tick's place. */
 export function ownerAlertPassAt(scheduledTimeMs: number | undefined): OwnerAlertPass | null {
   if (typeof scheduledTimeMs !== 'number' || !Number.isFinite(scheduledTimeMs)) return null;
-  const minute = new Date(scheduledTimeMs).getUTCMinutes() % AGENT_TICK_CADENCE_MINUTES;
+  const ofHour = new Date(scheduledTimeMs).getUTCMinutes();
+  const minute = ofHour % AGENT_TICK_CADENCE_MINUTES;
   if (minute === OUTFLOW_TICK_OFFSET_MINUTES) return 'outflow';
   if (minute === DELEGATION_TICK_OFFSET_MINUTES) return 'delegation';
-  if (minute === VAULT_CODE_TICK_OFFSET_MINUTES) return 'vaultCode';
+  if (minute === SHARED_TICK_OFFSET_MINUTES) {
+    return ofHour % OWNER_PASS_CADENCE_MINUTES.vaultCode === SHARED_TICK_OFFSET_MINUTES ? 'vaultCode' : 'watchedLoans';
+  }
   return null;
 }
 

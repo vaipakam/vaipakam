@@ -12,11 +12,17 @@
  * request, so the page states what THIS browser did ({@link KnownWatch}) and
  * says a watch set elsewhere may exist.
  */
+import { requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import { buildListWatchedLoansMessage, buildUnwatchLoanMessage, buildWatchLoanMessage } from '@vaipakam/lib/watchedLoans';
 
 type Hex = `0x${string}`;
 
-export type WatchAction = { kind: 'watch'; loanId: bigint } | { kind: 'unwatch'; loanId: bigint } | { kind: 'list' };
+/** One signed request. Each carries its request key (#3836), so the text
+ *  signed and the body sent name the same key. */
+export type WatchAction =
+  | { kind: 'watch'; loanId: bigint; requestKey: Hex }
+  | { kind: 'unwatch'; loanId: bigint; requestKey: Hex }
+  | { kind: 'list'; requestKey: Hex };
 
 /** The service takes loan ids as JSON numbers, so a larger id cannot be
  *  watched; the page says so instead of sending a request it would refuse. */
@@ -28,9 +34,10 @@ export function watchable(loanId: bigint): boolean {
 
 /** The exact message the wallet signs. */
 export function watchMessage(action: WatchAction, wallet: Hex, chainId: number, issuedAt: number): string {
-  if (action.kind === 'list') return buildListWatchedLoansMessage(wallet, chainId, issuedAt);
+  const kh = requestKeyHash(action.requestKey);
+  if (action.kind === 'list') return buildListWatchedLoansMessage(wallet, chainId, issuedAt, kh);
   const id = Number(action.loanId);
-  return action.kind === 'watch' ? buildWatchLoanMessage(wallet, chainId, id, issuedAt) : buildUnwatchLoanMessage(wallet, chainId, id, issuedAt);
+  return action.kind === 'watch' ? buildWatchLoanMessage(wallet, chainId, id, issuedAt, kh) : buildUnwatchLoanMessage(wallet, chainId, id, issuedAt, kh);
 }
 
 export function watchPath(action: WatchAction): string {
@@ -38,7 +45,7 @@ export function watchPath(action: WatchAction): string {
 }
 
 export function watchBody(action: WatchAction, wallet: Hex, chainId: number, issuedAt: number, signature: Hex): Record<string, unknown> {
-  const signed = { wallet, chain_id: chainId, issuedAt, signature };
+  const signed = { wallet, chain_id: chainId, issuedAt, signature, requestKey: action.requestKey };
   return action.kind === 'list' ? signed : { ...signed, loanId: Number(action.loanId) };
 }
 

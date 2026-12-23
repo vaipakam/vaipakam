@@ -695,8 +695,8 @@ describe('owner alert budget (#3434)', () => {
 
   it('gives each owner alert pass a minute of its own, and none when the time is unknown', () => {
     const at = (minute: number) => Date.UTC(2026, 11, 8, 3, minute);
-    expect([0, 1, 2, 3, 4, 5, 7, 8].map((m) => ownerAlertPassAt(at(m)))).toEqual([
-      null, null, 'outflow', 'delegation', 'vaultCode', null, 'outflow', 'delegation',
+    expect([0, 1, 2, 3, 4, 5, 7, 8, 9, 14].map((m) => ownerAlertPassAt(at(m)))).toEqual([
+      null, null, 'outflow', 'delegation', 'vaultCode', null, 'outflow', 'delegation', 'watchedLoans', 'vaultCode',
     ]);
     expect(ownerAlertPassAt(undefined)).toBeNull();
     expect(ownerAlertPassAt(Number.NaN)).toBeNull();

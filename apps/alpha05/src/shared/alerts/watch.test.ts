@@ -1,23 +1,26 @@
+import { requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import { buildUnwatchLoanMessage, buildWatchLoanMessage } from '@vaipakam/lib/watchedLoans';
 import { describe, expect, it } from 'vitest';
 import { knownAfter, readKnownWatch, readWatchAnswer, watchable, watchBody, watchMessage, watchPath, writeKnownWatch } from './watch';
 
 const W = '0x00000000000000000000000000000000000000aa' as const;
 const S = '0x1234' as const;
-const watch = { kind: 'watch', loanId: 7n } as const;
-const unwatch = { kind: 'unwatch', loanId: 7n } as const;
-const list = { kind: 'list' } as const;
+const K = `0x${'11'.repeat(32)}` as const;
+const KH = requestKeyHash(K);
+const watch = { kind: 'watch', loanId: 7n, requestKey: K } as const;
+const unwatch = { kind: 'unwatch', loanId: 7n, requestKey: K } as const;
+const list = { kind: 'list', requestKey: K } as const;
 
 describe('watch requests', () => {
   it('signs the shared message for the named loan', () => {
-    expect(watchMessage(watch, W, 84532, 100)).toBe(buildWatchLoanMessage(W, 84532, 7, 100));
-    expect(watchMessage(unwatch, W, 84532, 100)).toBe(buildUnwatchLoanMessage(W, 84532, 7, 100));
+    expect(watchMessage(watch, W, 84532, 100)).toBe(buildWatchLoanMessage(W, 84532, 7, 100, KH));
+    expect(watchMessage(unwatch, W, 84532, 100)).toBe(buildUnwatchLoanMessage(W, 84532, 7, 100, KH));
   });
   it('sends each action to its route with the loan id as a number', () => {
     expect(watchPath(watch)).toBe('/watch/loans/add');
     expect(watchPath(unwatch)).toBe('/watch/loans/remove');
     expect(watchPath(list)).toBe('/watch/loans/list');
-    expect(watchBody(watch, W, 1, 2, S)).toEqual({ wallet: W, chain_id: 1, issuedAt: 2, signature: S, loanId: 7 });
+    expect(watchBody(watch, W, 1, 2, S)).toEqual({ wallet: W, chain_id: 1, issuedAt: 2, signature: S, requestKey: K, loanId: 7 });
     expect(watchBody(list, W, 1, 2, S)).not.toHaveProperty('loanId');
   });
   it('refuses an id the service cannot take', () => {

@@ -322,6 +322,58 @@ const SCHEMA: readonly string[] = [
   // can say WHICH Telegram account the alerts go to. Null for a chat whose
   // handshake predates this column.
   `ALTER TABLE chat_types ADD COLUMN label TEXT;`,
+  // #3771 / #3769 — the wallet's goals, the loans it watches without holding
+  // a side, and the count of a day's changes to each. `scope` is 0 for an
+  // entry kept by a key's signature and the network for one kept by a
+  // contract wallet's approval (see `ownerLists.ts`). `watch_order` outlives
+  // the watch, so a request signed earlier cannot undo a later one.
+  `CREATE TABLE IF NOT EXISTS goals (
+     id            INTEGER PRIMARY KEY AUTOINCREMENT,
+     wallet        TEXT NOT NULL,
+     scope         INTEGER NOT NULL,
+     chain_id      INTEGER NOT NULL,
+     diamond       TEXT NOT NULL,
+     name          TEXT NOT NULL,
+     asset         TEXT NOT NULL,
+     target_amount TEXT NOT NULL,
+     target_date   INTEGER NOT NULL,
+     attach_kind   TEXT NOT NULL CHECK (attach_kind IN ('slot', 'loans')),
+     attach_json   TEXT NOT NULL,
+     signed_at     INTEGER NOT NULL,
+     created_at    INTEGER NOT NULL,
+     updated_at    INTEGER NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS idx_goals_wallet ON goals (wallet, chain_id, diamond);
+   CREATE TABLE IF NOT EXISTS watched_loans (
+     wallet       TEXT NOT NULL,
+     chain_id     INTEGER NOT NULL,
+     diamond      TEXT NOT NULL,
+     loan_id      INTEGER NOT NULL,
+     scope        INTEGER NOT NULL,
+     created_at   INTEGER NOT NULL,
+     last_band    TEXT NOT NULL DEFAULT 'healthy',
+     due_told_for INTEGER NOT NULL DEFAULT 0,
+     checked_at   INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (wallet, chain_id, diamond, loan_id)
+   );
+   CREATE INDEX IF NOT EXISTS idx_watched_loans_due ON watched_loans (chain_id, diamond, checked_at);
+   CREATE TABLE IF NOT EXISTS watch_order (
+     wallet         TEXT NOT NULL,
+     chain_id       INTEGER NOT NULL,
+     diamond        TEXT NOT NULL,
+     loan_id        INTEGER NOT NULL,
+     last_issued_at INTEGER NOT NULL,
+     PRIMARY KEY (wallet, chain_id, diamond, loan_id)
+   );
+   CREATE INDEX IF NOT EXISTS idx_watch_order_age ON watch_order (last_issued_at);
+   CREATE TABLE IF NOT EXISTS owner_changes (
+     wallet TEXT NOT NULL,
+     scope  INTEGER NOT NULL,
+     list   TEXT NOT NULL,
+     day    INTEGER NOT NULL,
+     count  INTEGER NOT NULL,
+     PRIMARY KEY (wallet, scope, list, day)
+   );`,
 ];
 
 /** Bring the schema to the current version. Idempotent. */
