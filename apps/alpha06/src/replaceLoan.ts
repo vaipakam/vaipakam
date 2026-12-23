@@ -1,3 +1,5 @@
+import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
+import {openingHealth,healthTextAtOpen} from "./ltv.ts"
 import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId} from './chains.ts'
 import rateLink from '@vaipakam/contracts/abis/RateLinkFacet.json'
@@ -31,6 +33,7 @@ import {
 import { snapshot } from './automationData.ts'
 import { currentRequest, permit2, permitTypes, type Payoff } from './conversion.ts'
 const abi = [
+  ...valuation,
   ...rateLink,
   ...settings,
   ...refinance,
@@ -206,8 +209,9 @@ export async function createRequest(
   const consent = await warning(d, rate, days)
   const limits = await readStamp(d.read, d.s.tokens[1])
   const t = { pair: d.p.pair, lend: false, amount: d.old.principal, collateral: d.old.collateralAmount, days, rate }
+  const hf = await openingHealth(d.read,d.s.tokens[0],t.amount,d.s.tokens[1],t.collateral,limits.line)
   return {
-    label: label + ' ' + stampText(limits),
+    label: label + " " + stampText(limits) + " Estimated opening health with unchanged principal and collateral · " + healthTextAtOpen(hf),
     warning: [consent, tokenWarning].filter(Boolean).join(' '),
     run: async (report) => {
       if (tokenWarning !== await requireTokens(legs(d.p.pair), d.p.provider))

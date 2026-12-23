@@ -59,12 +59,12 @@ try {
     url,
     diamond,
     () => stampFixtureConfidence(url, diamond, tokens),
-    async (stage, session) => {
+    async (stage, session, fixture) => {
       for (const theme of ['dark', 'light'])
         for (const width of [1366, 390]) {
           const id = await node.control.rpc('evm_snapshot')
           try {
-            await visit(bundle, stage, session, { width, theme, fixtureDiamond: diamond })
+            await visit(bundle, stage, session, { ...fixture, width, theme, fixtureDiamond: diamond })
           } finally {
             assert.ok(await node.control.rpc('evm_revert', [id]))
           }

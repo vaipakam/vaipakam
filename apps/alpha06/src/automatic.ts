@@ -121,6 +121,7 @@ async function snapshot(key: Key) {
     .then((value) => read<bigint>('getAmountForNumeraireValue', asset, value, true))
     .catch(() => undefined)
   const limits: Record<string, number> = {}
+  const lines: Record<string, number> = {}
   const stops: Record<string, string> = {}
   const otherAssets = [
     ...new Set([...Object.values(assets).filter((a) => a !== asset), ...list.map((s) => s.collateralAsset)]),
@@ -134,14 +135,16 @@ async function snapshot(key: Key) {
         return
       }
       try {
-        const [[cap], tier, thresholds, tiered, hf] = await Promise.all([
+        const [[cap], tier, thresholds, tiered, hf, stamp] = await Promise.all([
           read<[bigint]>('newLoanInitLtvCapBps', other),
           read<number>('getEffectiveLiquidityTier', other),
           read<bigint[]>('getTierLiquidationLtvBps'),
           read<boolean>('getDepthTieredLtvEnabled'),
           read<bigint>('getMinHealthFactor'),
+          read<[number,number]>("getOpeningStamp", other).catch(() => undefined),
         ])
         limits[other.toLowerCase()] = openingLimit(cap, tier, thresholds, tiered, hf)
+        if (stamp?.[0]) lines[other.toLowerCase()] = stamp[0]
       } catch {
         /* Keep wind-down available when an oracle cannot quote the pair. */
       }
@@ -149,7 +152,7 @@ async function snapshot(key: Key) {
   )
   await guard()
   return {
-    data: { ...key, minimum, available, master, matching, enabled, rules, timestamp, limits, stops, slotLimits },
+    data: { ...key, minimum, available, master, matching, enabled, rules, timestamp, limits, lines, stops, slotLimits },
     read,
     client,
     wallet,

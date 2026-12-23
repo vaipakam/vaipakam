@@ -1,3 +1,4 @@
+import {openingHealth} from "./ltv.ts"
 import { readStamp } from './openingStamp.ts'
 import { requireTokens, legs } from './tokenChecks.ts'
 import guards from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
@@ -503,6 +504,7 @@ export async function quoteInstant(
     return { sources, limited, q, warnings, direct }
   })
   const { sources, limited, q, warnings, direct } = checked
+  const health = await Promise.all(q.fills.map(f => openingHealth(s.read, s.loan, f.amount, s.pledge, f.collateral, stamp.line)))
   const digest = json([
     tokenWarning,
     stamp,
@@ -523,6 +525,7 @@ export async function quoteInstant(
     stamp,
     direct,
     source: sources[0],
+    health,
     limited,
     until,
     allowance,

@@ -1,3 +1,4 @@
+import {RiskRange} from "./RiskRange.tsx"
 import { refusal } from './waveRefusal.ts'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
@@ -286,6 +287,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
   const room = ruleCapacity(data.rules, data.timestamp, data.slotLimits, term?.until)
   const full = data.rules.filter((r) => symbol(r.collateralAsset) === pair.pledge).length >= 8
   const limit = data.limits[assets[pair.pledge].toLowerCase()]
+  const line = data.lines[assets[pair.pledge].toLowerCase()]
   const plan = term && {
     ...term,
     pair,
@@ -380,7 +382,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
       <p>
         {data.stops[assets[pair.pledge].toLowerCase()] ??
           (limit
-            ? 'Current opening limit · ' + pct(limit) + '. Choose this or lower.'
+            ? 'Current opening limit · ' + pct(limit) + '. Applies at opening.'
             : 'Opening limit unavailable for this collateral.')}
       </p>
       <div className="funds">
@@ -398,7 +400,10 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
                   />
                 </span>
               </label>
-              {(i >= 2 || data.minimum !== undefined) && (
+              {i === 3 && line && limit ? (<>
+                <RiskRange line={line} upper={limit} value={Number(parse(ltv,2)) || undefined} change={v=>update([cap,min,rate,(v/100).toFixed(2)])} />
+                <small>Changes only the maximum LTV. Health uses the current liquidation threshold. Each fill can differ.</small>
+              </>) : (i >= 2 || data.minimum !== undefined) && (
                 <Slider
                   label={['Unlent balance', 'Loan cap', 'APR', 'Loan to value'][i]}
                   max={[data.available, parse(cap), 10000n, BigInt(limit || 0)][i]}

@@ -1,3 +1,4 @@
+import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
@@ -229,6 +230,7 @@ export function ReviewDialog({
                 'Loan-to-value / opening limit',
                 data.ltv === undefined ? 'Unavailable' : pct(Number(data.ltv)) + ' / ' + pct(Number(data.cap)),
               ],
+              ["Estimated opening health", healthTextAtOpen(data.health)],
               [
                 trade.limit ? (lend ? 'Minimum APR · max term' : 'Maximum APR · term') : 'Annual rate · term',
                 pct(rate) + ' · ' + days + ' days',

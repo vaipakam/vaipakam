@@ -2825,3 +2825,27 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .management .buyerList label:has(input:checked) { border-color:var(--green) }
 .management .buyerList label span { display:grid; gap:4px; min-width:0 }
 .management .buyerList label strong { font-variant-numeric:tabular-nums; color:var(--green) }
+
+.riskModes { display:grid; grid-template-columns:1fr 1fr; gap:4px }
+.riskModes button { min-width:0; padding:8px; font-size:.875rem }
+.riskModes button[aria-pressed=true] { color:var(--green); border-color:currentColor }
+.riskRange { display:grid; gap:6px; min-width:0 }
+.riskRange input { width:100%; margin:0; min-height:36px; accent-color:var(--green) }
+.riskRange small { display:flex; justify-content:space-between }
+.riskRange { --tone:var(--green) }
+.riskRange[data-band=empty] { --tone:var(--muted) }
+.riskRange[data-band=over] { --tone:#ff8888 }
+.riskRange[data-band=near] { --tone:#ffc05e }
+.light .riskRange[data-band=over] { --tone:#b42332 }
+.light .riskRange[data-band=near] { --tone:#905300 }
+.riskRange small:first-of-type { color:var(--tone); gap:6px; flex-wrap:wrap }
+.riskRange input { accent-color:var(--tone) }
+.riskTrack { position:relative; height:40px; display:grid; align-items:center; padding:0 9px }
+.riskTrack input { position:absolute; inset:0; height:100%; opacity:0; cursor:pointer }
+.riskTrack:focus-within { outline:2px solid var(--blue); border-radius:6px }
+.riskTrack div { position:relative; height:7px; background:var(--line); border-radius:6px }
+.riskTrack i { display:block; background:var(--tone); height:100%; border-radius:6px }
+.riskTrack b, .riskTrack span { position:absolute; top:50%; transform:translate(-50%,-50%); background:var(--ink); width:2px; height:23px; box-shadow:0 0 0 1px var(--panel) }
+.riskTrack span { width:17px; height:17px; border-radius:50%; background:var(--tone); border:2px solid var(--panel) }
+.draftRisk details p { margin:6px 0; font-size:.85rem }
+.positionTarget { margin-block: 12px }
