@@ -83,6 +83,27 @@ describe('partialChanged', () => {
     expect(partialChanged(review, { ...review, allowance: review.allowance + 1n }, copy)).toBe('repay.changedFunds');
     expect(partialChanged(review, review, copy)).toBeNull();
   });
+
+  it('tells a period that moved on from one a running pause makes longer', () => {
+    const at = (settled: bigint, p: Partial<NonNullable<PartialReview['period']>>): PartialReview => ({
+      ...review,
+      loan: { ...review.loan, lastPeriodicInterestSettledAt: settled },
+      period: { cadence: 1, periodEndAt: 5_000n, graceEndsAt: 6_000n, expected: 20n, paid: 5n, shortfall: 15n, canSettleNow: false, ...p },
+    });
+    const before = at(1_000n, {});
+    expect(partialChanged(before, at(1_000n, { periodEndAt: 5_002n, expected: 21n }), copy)).toBeNull();
+    // Paid in full, what counts toward it follows what it owes.
+    expect(partialChanged(at(1_000n, { paid: 20n }), at(1_000n, { periodEndAt: 5_002n, expected: 21n, paid: 21n }), copy)).toBeNull();
+    for (const next of [
+      at(4_000n, { periodEndAt: 8_000n }),
+      at(1_000n, { periodEndAt: 4_999n }),
+      at(1_000n, { paid: 9n }),
+      at(1_000n, { periodEndAt: 5_002n, expected: 21n, paid: 9n }),
+      at(1_000n, { expected: 18n }),
+      { ...before, period: null },
+    ])
+      expect(partialChanged(before, next, copy)).toBe('partial.changedPeriod');
+  });
 });
 
 describe('partialReceipt put-back prompts', () => {

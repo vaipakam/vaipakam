@@ -22,6 +22,7 @@ import { useStoredValue, useTxEntries } from '../tx/txStore';
 import { useTrackedTx } from '../tx/useTrackedTx';
 import { consentStands, consentSubject } from '../ui/consentFor';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
+import { useConfirmHold } from '../ui/useConfirmHold';
 import { formatUtcDate } from '../ui/format';
 import { OwnStamp } from '../ui/OwnStamp';
 import {
@@ -282,13 +283,6 @@ function FlashConsentReview({
   const [consentFor, setConsentFor] = useStoredValue<string>(`${storeKey}:consentFor`);
   const [openedFor, setOpenedFor] = useStoredValue<string>(`${storeKey}:openedFor`);
   const [readAt] = useState(() => Date.now());
-  // From Confirm until the wallet is asked, the fee and the consent are held
-  // as they were confirmed: the send uses that render's values, so an edit in
-  // between would sign a fee the review no longer shows.
-  // Held while the tracker stays in the very review phase Confirm was pressed
-  // in: any move (out to the wallet, or back to review after a refusal) is a
-  // new phase, which frees the inputs again.
-  const [confirmedIn, setConfirmedIn] = useState<object | null>(null);
   const identity = reviewIdentity(own);
   const on = kind !== 'off';
   const min = network?.minFeeBps ?? 0;
@@ -327,6 +321,10 @@ function FlashConsentReview({
     },
   });
 
+  // From Confirm until the wallet is asked, the fee and the consent are held
+  // as they were confirmed.
+  const hold = useConfirmHold(tx.phase, subject);
+
   // The review opens with the wallet and network it was opened for, and the
   // tracker in its review phase (unless a transaction is already out).
   useEffect(() => {
@@ -353,25 +351,18 @@ function FlashConsentReview({
   const title = format(kind === 'on' ? 'waitingFacts.reviewOn' : kind === 'change' ? 'waitingFacts.reviewChange' : 'waitingFacts.reviewOff', { asset: name });
   const receipt: Receipt = { title, rows, consequences, prompts: 1, readAt };
 
-  const recheck = async (): Promise<Recheck> => {
-    const phase = tx.phase;
-    setConfirmedIn(phase);
-    let found: Recheck;
-    try {
-      const { asked } = await ask();
-      found = asked.kind === 'reverted' ? { kind: 'refused', refusal: refusalFromError(asked.error) } : asked.kind === 'unreadable' ? { kind: 'unreadable', reason: asked.reason } : { kind: 'ok' };
-    } catch (e) {
-      found = { kind: 'unreadable', reason: refusalFromError(e).reason };
-    }
-    // Back to an editable review only when the wallet will not be asked; an
-    // ok re-check moves the tracker out of review, which holds the inputs.
-    if (found.kind !== 'ok') setConfirmedIn((held) => (held === phase ? null : held));
-    return found;
-  };
-  const confirming = confirmedIn !== null && confirmedIn === tx.phase;
+  const recheck = (): Promise<Recheck> =>
+    hold.during(async () => {
+      try {
+        const { asked } = await ask();
+        return asked.kind === 'reverted' ? { kind: 'refused', refusal: refusalFromError(asked.error) } : asked.kind === 'unreadable' ? { kind: 'unreadable', reason: asked.reason } : { kind: 'ok' };
+      } catch (e) {
+        return { kind: 'unreadable', reason: refusalFromError(e).reason };
+      }
+    });
 
   const close = () => {
-    setConfirmedIn(null);
+    hold.release();
     setFeeInput(null);
     setConsentFor(null);
     setOpenedFor(null);
@@ -387,7 +378,7 @@ function FlashConsentReview({
     node: (
       <div className="accept-gate">
         {on && (
-          <fieldset disabled={tx.phase.kind !== 'review' || confirming}>
+          <fieldset disabled={tx.phase.kind !== 'review' || hold.held}>
             <label>
               <span>{text('waitingFacts.feeLabel')}</span>
               <input type="text" inputMode="decimal" value={feeInput ?? ''} onChange={(e) => setFeeInput(e.target.value)} data-testid="autolend-flash-fee" />

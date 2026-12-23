@@ -231,10 +231,24 @@ export function partialChanged(a: PartialReview, b: PartialReview, copy: Pick<Co
   )
     return text('repay.changedHolders');
   if (b.payoff.by < a.payoff.by || b.interestBy > a.interestBy) return text('repay.changedPayoff');
-  if (a.period?.periodEndAt !== b.period?.periodEndAt || a.period?.paid !== b.period?.paid || a.period?.expected !== b.period?.expected) return text('partial.changedPeriod');
+  if (periodChanged(a, b)) return text('partial.changedPeriod');
   if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || partialFunds(a) !== partialFunds(b)) return text('repay.changedFunds');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;
+}
+
+/** Whether the interest period moved on, or what counts toward it did. A
+ *  running pause moves the same period's end later each block, and what the
+ *  period owes with it: those are restated, not asked again. */
+function periodChanged(a: PartialReview, b: PartialReview): boolean {
+  if (a.period === null || b.period === null) return a.period !== b.period;
+  if (a.loan.lastPeriodicInterestSettledAt !== b.loan.lastPeriodicInterestSettledAt || a.period.cadence !== b.period.cadence) return true;
+  if (dateSooner(a.period.periodEndAt, b.period.periodEndAt)) return true;
+  const sameEnd = a.period.periodEndAt === b.period.periodEndAt;
+  if (sameEnd) return a.period.paid !== b.period.paid || a.period.expected !== b.period.expected;
+  // What counts toward a period stops at what it owes, so a period paid in
+  // full follows the figure that grows.
+  return a.period.paid !== b.period.paid && a.period.paid !== a.period.expected;
 }
 
 /** Whether the wallet covers the payment now: 'short' only where a
