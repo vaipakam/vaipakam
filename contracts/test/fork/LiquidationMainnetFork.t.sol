@@ -16,12 +16,13 @@ import {PriceGuardDeployment} from "../../script/lib/PriceGuardDeployment.sol";
 import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 import {MockProtocolRegistry} from "../mocks/MockProtocolRegistry.sol";
+import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
 
 /// @title LiquidationMainnetForkTest
 /// @notice Fork-based integration test for the oracle + liquidity inputs
 ///         that feed HF-based liquidation. Runs against real mainnet
-///         Chainlink Feed Registry and v3-style AMM — the same surfaces the
+///         Chainlink feeds and v3-style AMM — the same surfaces the
 ///         Diamond reads in production — so any address drift, decimals
 ///         bug, or staleness regression is caught before mainnet broadcast.
 /// @dev Scope boundary: this test covers the **read path** of the
@@ -36,8 +37,6 @@ import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
 ///      so CI without archive access is not blocked.
 contract LiquidationMainnetForkTest is Test {
     // ── Mainnet infra (real deployed addresses) ─────────────────────────
-    address internal constant CHAINLINK_FEED_REGISTRY =
-        0x47Fb2585D2C56Fe188D0E6ec628a38b74fCeeeDf;
     address internal constant USD_DENOM =
         0x0000000000000000000000000000000000000348;
     address internal constant UNISWAP_V3_FACTORY =
@@ -49,10 +48,14 @@ contract LiquidationMainnetForkTest is Test {
 
     // Chainlink ETH/USD aggregator on mainnet — used as the direct
     // ETH/<numeraire> feed so `getAssetPrice(WETH)` resolves without needing an
-    // asset/USD registry hop (the Feed Registry does not register WETH
-    // as a USD-quoted asset; it is only reachable via the ETH alias).
+    // asset/USD registry hop.
     address internal constant ETH_USD_FEED =
         0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419;
+    // The Chainlink feeds registered below, as a launch registers them.
+    address internal constant USDC_USD_FEED =
+        0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6;
+    address internal constant USDT_USD_FEED =
+        0x3E7d1eAB13ad0104d2750B8863b489D65364e32D;
 
     VaipakamDiamond internal diamond;
     bool internal forkEnabled;
@@ -97,7 +100,7 @@ contract LiquidationMainnetForkTest is Test {
     ///      deploy's does.
     function _wireOracleInfrastructure() internal {
         PriceGuardState.Change[] memory c = new PriceGuardState.Change[](3);
-        c[0] = _change(PriceGuardState.Kind.FeedRegistry, CHAINLINK_FEED_REGISTRY);
+        c[0] = _change(PriceGuardState.Kind.FeedRegistry, address(_feedRegistry()));
         c[1] = _change(PriceGuardState.Kind.Weth, WETH);
         c[2] = _change(PriceGuardState.Kind.EthNumeraireFeed, ETH_USD_FEED);
         address guard = PriceGuardDeployment.build(
@@ -109,6 +112,42 @@ contract LiquidationMainnetForkTest is Test {
         OracleAdminFacet(address(diamond)).setUniswapV3Factory(UNISWAP_V3_FACTORY);
         // No l2 sequencer feed on l1 — intentional; sequencerHealthy() must
         // return true under that config.
+    }
+
+    /// @dev The platform's own feed registry ({VaipakamFeedRegistry}), with the
+    ///      real mainnet feeds: the guard takes no other shape of registry. A
+    ///      registry on a production chain makes every change wait days, longer
+    ///      than a fork's feeds stay fresh, so this one is built under a test
+    ///      chain id, where the wait may be zero. Every other check of an entry
+    ///      (decimals, description, liveness) runs against the real feeds.
+    function _feedRegistry() internal returns (VaipakamFeedRegistry registry) {
+        uint256 chain = vm.getChainId();
+        vm.chainId(11155111);
+        registry = new VaipakamFeedRegistry(address(this), address(this));
+        registry.setDelay(0);
+        VaipakamFeedRegistry.Change[] memory c = new VaipakamFeedRegistry.Change[](2);
+        c[0] = _feed(USDC, USDC_USD_FEED, "USDC / USD");
+        c[1] = _feed(USDT, USDT_USD_FEED, "USDT / USD");
+        registry.execute(registry.propose(c, bytes32(uint256(1)), 20260101), c);
+        vm.chainId(chain);
+    }
+
+    function _feed(address token, address feed, string memory pair)
+        internal
+        pure
+        returns (VaipakamFeedRegistry.Change memory)
+    {
+        return VaipakamFeedRegistry.Change({
+            base: token,
+            quote: USD_DENOM,
+            kind: VaipakamFeedRegistry.EntryKind.Price,
+            expectedFeed: address(0),
+            feed: feed,
+            feedDecimals: 8,
+            category: VaipakamFeedRegistry.Category.Low,
+            heartbeat: 86_400,
+            pair: pair
+        });
     }
 
     function _change(PriceGuardState.Kind kind, address value) internal pure returns (PriceGuardState.Change memory) {
