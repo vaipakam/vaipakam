@@ -3,7 +3,8 @@
  * driver, while its callers still see only a value or `null`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getJson } from './indexer';
+import { SIGNED_OFFER_FIELDS, signedOrderProblem } from '@vaipakam/lib/signedOfferWire';
+import { fetchSignedOffers, getJson } from './indexer';
 import { READ_PROBE_BINDING, type ReadProbeEvent } from '../lib/readProbe';
 
 const ORIGIN = 'https://indexer.example';
@@ -118,5 +119,40 @@ describe('getJson tells its caller the failed read\'s reference (#3922)', () => 
     vi.stubEnv('VITE_INDEXER_ORIGIN', '');
     await getJson('/loans/7?chainId=84532', onFailure);
     expect(onFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe('fetchSignedOffers keeps only orders this release can read', () => {
+  const order = Object.fromEntries(
+    SIGNED_OFFER_FIELDS.map((f) => [
+      f.name,
+      f.type === 'address'
+        ? '0x000000000000000000000000000000000000beef'
+        : f.type === 'bool'
+          ? false
+          : f.type === 'bytes32'
+            ? `0x${'11'.repeat(32)}`
+            : '1',
+    ]),
+  );
+  const { dueBy: _dueBy, ...withoutDueBy } = order;
+  const market = { lendingAsset: '0xaa', collateralAsset: '0xbb', durationDays: 30 };
+  const serve = (body: unknown) => {
+    vi.stubEnv('VITE_INDEXER_ORIGIN', ORIGIN);
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status: 200 }));
+  };
+
+  it('drops and counts the rows it cannot read, and keeps the others', async () => {
+    expect(signedOrderProblem(order)).toBeNull();
+    expect(signedOrderProblem(withoutDueBy)).toBe('lacks dueBy');
+    serve({ chainId: 84532, offers: [{ orderHash: '0x1', order }, { orderHash: '0x2', order: withoutDueBy }, null] });
+    const book = await fetchSignedOffers(84532, market);
+    expect(book?.offers.map((o) => o.orderHash)).toEqual(['0x1']);
+    expect(book?.unreadable).toBe(2);
+  });
+
+  it('is unavailable when the answer lists no offers at all', async () => {
+    serve({ chainId: 84532 });
+    expect(await fetchSignedOffers(84532, market)).toBeNull();
   });
 });

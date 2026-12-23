@@ -11,6 +11,7 @@ import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../
 import { loanRiskKey } from '../risk/keyRisks';
 import { formatBps, formatUtc } from '../ui/format';
 import { lifFeeOf, lifRateText } from '../offers/initiationFee';
+import { stampRows } from '../risk/openingStamp';
 import { interestAtDue } from '../offers/model';
 import { allInRow } from '../offers/allInRow';
 import { coverage, planOf, restOf, walletDrawCeiling, type BorrowNowReview } from './borrowNow';
@@ -143,6 +144,10 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     { label: text('borrowNow.rowTerm'), value: { kind: 'text', text: format('borrowNow.termValue', { days: String(t.termDays) }) }, binding: true },
     { label: text('borrowNow.rowInterest'), value: { kind: 'text', text: text('borrowNow.interestValue') }, binding: true },
     { label: text('borrowNow.rowPartial'), value: { kind: 'text', text: text(t.allowsPartialRepay ? 'borrowNow.partialYes' : 'borrowNow.partialNo') }, binding: true },
+    // #4475 — each loan the borrow opens records the stamp read for its
+    // collateral; the rows say whether it is ever liquidated on, which
+    // depends on the lent asset being priced too.
+    ...stampRows(r, copy),
   );
 
   if (t.dueBy !== undefined) rows.push({ label: text('borrowNow.byDate'), value: { kind: 'text', text: formatUtc(t.dueBy) }, binding: true });

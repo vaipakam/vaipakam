@@ -16,6 +16,7 @@ const review: LoanClaimReview = {
   holder: A,
   paused: false,
   claim: null,
+  call: 'claimAsBorrower',
   lanes: [{ kind: 'row', asset: A, assetType: 0, tokenId: 0n, amount: 5n }],
   sellersShare: null,
   protection: { ...on, enabled: false },
@@ -53,7 +54,7 @@ describe('loanClaimReceipt payout route', () => {
 
 describe('loanClaimReceipt payout amount', () => {
   const amountRow = (r: LoanClaimReview) => loanClaimReceipt(r, null, copy).rows.find((x) => x.label === 'loanClaim.rowReceive')?.value;
-  const open = { asset: A, amount: 0n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null };
+  const open = { asset: A, amount: 0n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket: null };
   it('states an unread claim as unknown, never as zero', () => {
     expect(amountRow({ ...review, claim: null, lanes: [] })?.kind).toBe('unknown');
   });

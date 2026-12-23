@@ -76,6 +76,7 @@ import { SimulationPreview } from './SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
 
 import type { TokenMeta } from '../contracts/erc20';
+import { offerTermNow } from '../lib/dueBy';
 import { beginFlow } from '../chainOnly/walletReads';
 
 
@@ -286,6 +287,7 @@ export function EarlyExitFlow({
           collateralAmount: bigint;
           prepayAsset: string;
           expiresAt: bigint;
+          dueBy: bigint;
         }>,
         assertAssetNotPausedLive({
           publicClient,
@@ -315,7 +317,7 @@ export function EarlyExitFlow({
         liveEffMax !== liveOffer.amount ||
         liveOffer.amountFilled !== 0n ||
         Number(liveOffer.interestRateBps) !== selected.interestRateBps ||
-        Number(liveOffer.durationDays) !== selected.durationDays ||
+        offerTermNow(liveOffer) !== offerTermNow(selected) ||
         // Collateral demand is mutable (setOfferCollateral) — a
         // post-review bump past the pledge reverts InvalidSaleOffer.
         liveOffer.collateralAmount !== BigInt(selected.collateralAmount) ||
@@ -336,7 +338,7 @@ export function EarlyExitFlow({
           loanEndTimeOf(liveLoan) - liveLoan.readAtTimestamp;
         if (
           liveRemainingSecs <= 0n ||
-          BigInt(liveOffer.durationDays) * 86_400n < liveRemainingSecs
+          BigInt(offerTermNow(liveOffer, liveLoan.readAtTimestamp)) * 86_400n < liveRemainingSecs
         ) {
           throw new Error(copy.match.termsChanged);
         }
@@ -437,7 +439,7 @@ export function EarlyExitFlow({
                     {copy.earlyExit.offerRowLine(
                       o.offerId,
                       formatBpsAsPercent(o.interestRateBps),
-                      formatDurationDays(o.durationDays),
+                      formatDurationDays(offerTermNow(o)),
                     )}
                   </span>
                   <span>

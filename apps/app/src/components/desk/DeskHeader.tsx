@@ -25,6 +25,7 @@ import {
 import type { MarketSummary, IndexedOffer } from '../../data/indexer';
 import { useNowSec } from '../../hooks/useNowSec';
 import {
+  deskRowTerm,
   isLiveMarketRow,
   pairKey,
   useSymbolMap,
@@ -137,7 +138,8 @@ export function DeskHeader({
     for (const o of bookRows ?? []) {
       // Same liveness rule the emphasis fallback uses — a tenor whose
       // only rows are expired/empty should not mint a chip.
-      if (isLiveMarketRow(o, o.durationDays, nowSec)) out.add(o.durationDays);
+      const term = deskRowTerm(o, nowSec);
+      if (isLiveMarketRow(o, term, nowSec)) out.add(term);
     }
     return [...out].sort((a, b) => a - b);
   }, [markets, pair, days, bookRows, nowSec]);
@@ -160,7 +162,8 @@ export function DeskHeader({
       return out;
     }
     for (const o of bookRows ?? []) {
-      if (isLiveMarketRow(o, o.durationDays, nowSec)) out.add(o.durationDays);
+      const term = deskRowTerm(o, nowSec);
+      if (isLiveMarketRow(o, term, nowSec)) out.add(term);
     }
     return out;
   }, [markets, pair, bookRows, nowSec]);

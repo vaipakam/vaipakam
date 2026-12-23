@@ -1,0 +1,224 @@
+name: Chain checker
+
+# WHY THIS EXISTS (#4430). Every screen and every keeper pass reads the
+# indexer, and the indexer's own builder cannot be the one who checks it.
+# This job reads each chain through its OWN node (a second RPC provider, the
+# secret CHAIN_CHECKER_RPC_URLS in the main-only environment) and compares what the indexer serves with
+# what the chain says at one pinned block: the open loans and offers, each
+# open loan's status, principal and the two position-token holders, the
+# Auto-lend capital against the lend book, a random sample of activity rows
+# against their receipts, and the overdue steps of the keeper passes the
+# reviewed desired state arms. It reads only the chain and the indexer's
+# public routes, and imports nothing from apps/indexer (ops/chain-checker).
+#
+# WHEN IT ALERTS. A difference seen once may be a block the index is still
+# writing, so only a difference seen TWICE RUNNING is a problem, and so is a
+# chain that could not be checked two runs running. A problem opens the same
+# kind of alert issue as the ingest probe (alert-issue.yml), which posts to
+# the ops chat when it opens or changes and closes itself on recovery.
+#
+# WHERE THE STATE LIVES. The twice-running rule needs the previous run, and
+# the public status line needs a public place. Both are the branch
+# `chain-checker-status`: one JSON file per chain plus summary.json, written
+# by the `publish` job (the only job with contents: write, and it holds no
+# RPC secret). The probe reads the branch anonymously, since the repository
+# is public. A GitHub Pages site was the alternative; it was not used because
+# Pages already serves the contracts docs, and a second deploy would replace
+# that site.
+
+on:
+  schedule:
+    - cron: '41 * * * *' # hourly, off the hour mark and off the ingest probe
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ops/chain-checker/**'
+      - '.github/workflows/chain-checker.yml'
+      - '.github/workflows/alert-issue.yml'
+
+permissions:
+  contents: read # publish adds contents: write, alert adds issues: write
+
+# One probe at a time, so two runs never race on the status branch; PR
+# selftests in their own group so they cannot displace a pending probe.
+concurrency:
+  group: chain-checker-${{ github.event_name == 'pull_request' && 'selftest' || 'probe' }}
+  cancel-in-progress: false
+
+env:
+  STATUS_BRANCH: chain-checker-status
+
+jobs:
+  selftest:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile --filter @vaipakam/chain-checker...
+      - run: pnpm --filter @vaipakam/chain-checker typecheck
+      - run: pnpm --filter @vaipakam/chain-checker test
+
+  probe:
+    # The node URLs are a secret: it lives in the `main-only` environment,
+    # whose branch rule admits only main (ProjectProcedures §7.7), so a run of
+    # a pushed branch's copy of this file receives none of it. The ref check
+    # says the same thing in the file, for a reader.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: main-only
+    runs-on: ubuntu-latest
+    # Each read is capped at 20 s and the reads are bounded (5,000 rows per
+    # list, 8 sampled activity rows), so a run this long is hung; the alert
+    # job still runs after a cancelled probe.
+    timeout-minutes: 20
+    outputs:
+      verdict: ${{ steps.check.outcome }}
+      problems: ${{ steps.check.outputs.problems }}
+      keys: ${{ steps.check.outputs.keys }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile --filter @vaipakam/chain-checker...
+      # The previous run's status files. Absent on the first run, which then
+      # judges nothing as seen twice.
+      - name: Read the previous status
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          if git clone --quiet --depth 1 --branch "$STATUS_BRANCH" "https://github.com/${REPO}.git" "$RUNNER_TEMP/previous"; then
+            echo "Previous status read from $STATUS_BRANCH."
+          else
+            mkdir -p "$RUNNER_TEMP/previous"
+            echo "No previous status (first run)."
+          fi
+      - id: check
+        working-directory: ops/chain-checker
+        env:
+          CHAIN_CHECKER_RPC_URLS: ${{ secrets.CHAIN_CHECKER_RPC_URLS }}
+          INDEXER_ORIGIN: https://indexer.vaipakam.com
+          CHAIN_CHECKER_PREVIOUS: ${{ runner.temp }}/previous
+          CHAIN_CHECKER_OUT: ${{ runner.temp }}/status
+          # Which keeper passes each chain arms, from the reviewed desired
+          # state, so overdue steps are counted only for armed passes.
+          CHAIN_CHECKER_DESIRED: ../../contracts/deployments/testnets.desired.json
+        run: pnpm exec tsx host/main.ts
+      - name: Keep the status files
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chain-checker-status
+          path: ${{ runner.temp }}/status
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Summary
+        if: always()
+        env:
+          VERDICT: ${{ steps.check.outcome }}
+          PROBLEMS: ${{ steps.check.outputs.problems }}
+          OUT: ${{ runner.temp }}/status
+        run: |
+          {
+            if [ "$VERDICT" = "failure" ] && [ -n "$PROBLEMS" ]; then
+              echo "## The chain and the indexer disagree"
+              echo
+              printf '%s\n' "$PROBLEMS" | sed 's/^/- /'
+            elif [ "$VERDICT" = "success" ]; then
+              echo "## No difference seen twice running"
+            else
+              echo "## The chain checker failed before a verdict"
+              echo
+              echo "Whether the chain and the indexer agree is UNKNOWN (checker step: ${VERDICT:-not run}). See the log above."
+            fi
+            if [ -f "$OUT/summary.json" ]; then
+              echo
+              jq -r '.lines[] | "- " + .' "$OUT/summary.json"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Writes the run's status files to the status branch: the previous run for
+  # the next one, and the public status line. Its own job, so the job with the
+  # write token never holds the RPC secret. A run that wrote no files (it
+  # failed before a verdict) leaves the branch as it was.
+  publish:
+    needs: probe
+    if: always() && github.event_name != 'pull_request' && needs.probe.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        id: get
+        continue-on-error: true
+        with:
+          name: chain-checker-status
+          path: ${{ runner.temp }}/status
+      - name: Push the status branch
+        if: steps.get.outcome == 'success'
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SRC: ${{ runner.temp }}/status
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [ -f "$SRC/summary.json" ] || { echo "No status files; nothing published."; exit 0; }
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          dir="$RUNNER_TEMP/branch"
+          git init --quiet "$dir"
+          cd "$dir"
+          git remote add origin "https://github.com/${REPO}.git"
+          if git -c http.extraheader="$auth" fetch --quiet --depth 1 origin "$STATUS_BRANCH"; then
+            git checkout --quiet -B "$STATUS_BRANCH" FETCH_HEAD
+          else
+            git checkout --quiet --orphan "$STATUS_BRANCH"
+          fi
+          git rm --quiet -r --ignore-unmatch . > /dev/null
+          cp "$SRC"/*.json .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Status unchanged."
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet -m "Chain checker status" -m "$RUN_URL"
+          git -c http.extraheader="$auth" push --quiet origin "HEAD:refs/heads/$STATUS_BRANCH"
+          echo "Published to $STATUS_BRANCH."
+
+  alert:
+    needs: probe
+    if: always() && github.event_name != 'pull_request'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/alert-issue.yml
+    with:
+      probe-result: ${{ needs.probe.result }}
+      verdict: ${{ needs.probe.outputs.verdict }}
+      problems: ${{ needs.probe.outputs.problems }}
+      keys: ${{ needs.probe.outputs.keys }}
+      assignee: vaipakam
+      unhealthy-title: The chain and the indexer disagree
+      unhealthy-intro: 'The hourly chain checker found differences between the chain and the indexer, each seen twice running:'
+      unhealthy-headline: The chain and the indexer DISAGREE
+      healthy-comment: The chain checker sees no difference twice running any more
+      broken-title: Chain checker not running
+      broken-body: The hourly chain checker failed before it could compare the chain and the indexer. Whether they agree is UNKNOWN, not known to differ; the run log says what broke.
+      broken-headline: The chain checker failed before a verdict (state unknown)
+      footer: This issue closes itself on recovery. See .github/workflows/chain-checker.yml (#4430).
+      marker: chain-checker-keys
+    secrets:
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}

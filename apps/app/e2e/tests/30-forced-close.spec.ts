@@ -10,12 +10,15 @@
  *  Two preconditions are asserted from the chain rather than assumed,
  *  and both fail the test loudly if the harness moves:
  *
- *  - the collateral really is LIQUID (`checkLiquidityOnActiveNetwork`,
- *    the classifier both the card and `triggerDefault` read), which is what
- *    makes `ready-needs-route` the correct expectation here. `flows.ts`
- *    posts against `MOCKS.liquidToken`; if that ever changes to an
- *    illiquid asset the card lands on the in-kind arm instead, and this
- *    test must fail rather than quietly assert the wrong arm.
+ *  - the loan really was LIQUID AT OPENING on both legs (the loan's
+ *    stored `collateralLiquidity` / `principalLiquidity`, which the
+ *    default's route rule reads since #4474) and its pair is PRICED after
+ *    the warp (`getAssetPriceStatus`), which is what makes
+ *    `ready-needs-route` the correct expectation here. `flows.ts` posts
+ *    against `MOCKS.liquidToken`; if that ever changes to an illiquid
+ *    asset, or a feed goes stale across the warp, the card lands on
+ *    another arm, and this test must fail rather than quietly assert the
+ *    wrong one.
  *  - the loan really is defaultable after the warp
  *    (`isLoanDefaultable`), so a grace bucket longer than the warp
  *    fails here instead of downstream as a confusing UI mismatch.
@@ -128,15 +131,21 @@ test('the close-out card tracks the grace boundary for the lender', async ({
   const loanId = await newestLoanIdFor(borrower.account.address, 'borrower');
   await borrower.ctx.close();
 
-  // Precondition 1 — the collateral is liquid, so the contract will
-  // demand a swap try-list and the app must NOT offer a submit button.
-  const liquidity = await pub.readContract({
+  // Precondition 1 — the loan was liquid at opening on both legs, so
+  // the default sells (#4474): the contract will demand a swap try-list.
+  const opened = (await pub.readContract({
     address: DIAMOND,
     abi: DIAMOND_ABI_VIEM,
-    functionName: 'checkLiquidityOnActiveNetwork',
-    args: [MOCKS!.liquidToken as `0x${string}`],
-  });
-  expect(Number(liquidity)).toBe(0); // 0 = Liquid
+    functionName: 'getLoanDetails',
+    args: [loanId],
+  })) as {
+    collateralLiquidity: number;
+    principalLiquidity: number;
+    collateralAsset: `0x${string}`;
+    principalAsset: `0x${string}`;
+  };
+  expect(Number(opened.collateralLiquidity)).toBe(0); // 0 = Liquid
+  expect(Number(opened.principalLiquidity)).toBe(0);
 
   // ---- Before the grace period expires ----
   const beforeWarp = await launchWallet('lender', { advanced: true });
@@ -218,6 +227,19 @@ test('the close-out card tracks the grace boundary for the lender', async ({
     args: [loanId],
   })) as readonly [boolean, bigint];
   expect(matchCandidate).toBe(false);
+
+  // Precondition 4 — both legs still priced after the warp (#4474). A
+  // leg without a price sends the default into the fallback without a
+  // sale, which is a different card arm.
+  for (const asset of [opened.collateralAsset, opened.principalAsset]) {
+    const [priceStatus] = (await pub.readContract({
+      address: DIAMOND,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getAssetPriceStatus',
+      args: [asset],
+    })) as readonly [number, bigint, number];
+    expect(Number(priceStatus), asset).toBe(0); // 0 = Priced
+  }
 
   // ---- After grace: the same card, a different answer ----
   const afterWarp = await launchWallet('lender', { advanced: true });

@@ -68,6 +68,28 @@ const PRICE = ['priced', 'unavailable', 'distrusted'] as const;
 export type AssetClass = 'liquid' | 'illiquid' | 'distrusted';
 
 export async function readAssetClass(client: PublicClient, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<AssetClass> {
+  return classBy(client, diamond, asset, 'checkLiquidityOnActiveNetwork', at);
+}
+
+/**
+ * #4475 — an asset's class as loan creation reads it: the admission probe
+ * (`checkLiquidity`, current depth), which `LoanFacet` records on the loan
+ * and which decides whether a loan records an opening stamp. It can differ
+ * from {@link readAssetClass}, whose close-out probe reads durable depth: a
+ * pool that has just lost depth is still liquid to close out a loan but is
+ * not to open one. Use this one for what a loan opened now would record.
+ */
+export async function readOpeningClass(client: PublicClient, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<AssetClass> {
+  return classBy(client, diamond, asset, 'checkLiquidity', at);
+}
+
+async function classBy(
+  client: PublicClient,
+  diamond: Hex,
+  asset: Hex,
+  probe: 'checkLiquidity' | 'checkLiquidityOnActiveNetwork',
+  at?: { blockNumber: bigint },
+): Promise<AssetClass> {
   const [status] = (await client.readContract({
     address: diamond,
     abi: ORACLE as Abi,
@@ -81,7 +103,7 @@ export async function readAssetClass(client: PublicClient, diamond: Hex, asset: 
       await client.readContract({
         address: diamond,
         abi: ORACLE as Abi,
-        functionName: 'checkLiquidityOnActiveNetwork',
+        functionName: probe,
         args: [asset],
         ...(at ?? {}),
       }),

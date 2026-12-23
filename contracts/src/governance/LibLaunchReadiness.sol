@@ -2,9 +2,15 @@
 pragma solidity ^0.8.29;
 
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
+import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 import {LibLaunchCrossChainReadiness} from "./LibLaunchCrossChainReadiness.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
+
+/// @dev The Timelock read the urgent-route check makes (#4273).
+interface ILaunchUrgentApprovers {
+    function getUrgentApprovers() external view returns (address[] memory);
+}
 
 /// @dev The Diamond reads the launch requirements need. Declared here rather
 ///      than imported from the facets so the readiness rule depends on the
@@ -39,6 +45,22 @@ interface ILaunchReadableDiamond {
         returns (uint256 armedFromDay, uint256 outstandingFresh, uint256 outstandingRecycled, uint256 paidOutRecycled);
     function getInteractionCurrentDay() external view returns (uint256 day, bool active);
     function rewardCustodyActivated() external view returns (bool);
+    function getDepthTierConfigBundle()
+        external
+        view
+        returns (
+            bool depthTieredLtvEnabled,
+            uint256 liquiditySlippageBps,
+            uint256 twapWindowSec,
+            uint256 twapConsistencyBps,
+            uint256 floorSizePad,
+            uint256 tier1SizePad,
+            uint256 tier2SizePad,
+            uint256 tier3SizePad,
+            uint256 tier1MaxInitLtvBps,
+            uint256 tier2MaxInitLtvBps,
+            uint256 tier3MaxInitLtvBps
+        );
 }
 
 /**
@@ -206,6 +228,33 @@ library LibLaunchReadiness {
         ///      zero value is {RewardRoleIntent.Undeclared}, never a role, so
         ///      a launch that forgets to declare is NOT CHECKED, not met.
         RewardRoleIntent rewardRole;
+        /// @dev #4273 — the accounts the owner has decided may hold the
+        ///      Timelock's urgent approver role at a production launch, from
+        ///      the chain's reviewed exception file
+        ///      (`deployments/<chain>/urgent-approver-exception.json`). Empty
+        ///      (the default, and the owner's 2026-12-01 decision) declares the
+        ///      urgent route off: any holder is then NOT MET on a production
+        ///      chain. The proposal prints each declared account.
+        address[] urgentApprovers;
+        /// @dev How the keeper sends its confidence readings (#4454, launch
+        ///      condition with PRC-546/553): privately, at varied times
+        ///      within each hour. No chain record can show how a transaction
+        ///      travelled, so this is the operator's declaration, carried in
+        ///      the proposal for the Governance Safe to review against the
+        ///      runbook. The zero value is {KeeperSendIntent.Undeclared}, so
+        ///      a launch that forgets to declare is NOT CHECKED, not met.
+        KeeperSendIntent keeperSend;
+    }
+
+    /// @notice How a launch declares the keeper sends its confidence
+    ///         readings (#4454). `PrivateVaried`: a private route, at varied
+    ///         times within each hour, and a skipped reading (with an alert)
+    ///         when that route is down, never a public send. `Public`:
+    ///         anything else.
+    enum KeeperSendIntent {
+        Undeclared,
+        PrivateVaried,
+        Public
     }
 
     /// @notice The reward role a launch declares for its chain (#2920).
@@ -257,7 +306,25 @@ library LibLaunchReadiness {
     ///        itself records, and then compared with the declared one, so
     ///        no pool address is ever taken on trust.
     function check(address diamond, Declared memory declared) internal view returns (Check[] memory checks) {
-        return compose(diamond, declared, LibLaunchCrossChainReadiness.checks(diamond, declared));
+        return compose(
+            diamond, declared, LibLaunchCrossChainReadiness.checks(diamond, declared), priceChecks(diamond, declared)
+        );
+    }
+
+    /// @notice The price and route requirements, in the order {compose}
+    ///         places them: the price feed, the swap route, the WETH quote
+    ///         route, the feed registry, then the confidence read reach.
+    /// @dev A group of its own only so that {LaunchGate} can host it in a
+    ///      companion contract ({LaunchPriceChecks}), as it does the
+    ///      cross-chain pair: the whole list in one contract exceeds EIP-170.
+    ///      {check} reads it in-line, so the script and the gate read the
+    ///      same rows in the same order.
+    function priceChecks(address diamond, Declared memory declared) internal view returns (Check[5] memory p) {
+        p[0] = _priceFeed(diamond, declared.weth);
+        p[1] = _swapRoute(diamond);
+        p[2] = _wethQuoteRoute(diamond);
+        p[3] = _feedRegistry(diamond, declared.feedRegistry);
+        p[4] = _readReach(diamond);
     }
 
     /// @notice The ONE list: the Diamond's own requirements read here, with
@@ -269,26 +336,31 @@ library LibLaunchReadiness {
     ///      way the list, its order and every other entry come from here.
     /// @param crossChain The VPFI pool check, then the CCIP lanes check, as
     ///        {LibLaunchCrossChainReadiness.checks} returns them.
-    function compose(address diamond, Declared memory declared, Check[2] memory crossChain)
+    /// @param price The price and route rows, as {priceChecks} returns them
+    ///        ({LaunchGate} passes the ones its second companion read).
+    function compose(address diamond, Declared memory declared, Check[2] memory crossChain, Check[5] memory price)
         internal
         view
         returns (Check[] memory checks)
     {
-        checks = new Check[](14);
+        checks = new Check[](17);
         checks[0] = _treasury(diamond);
         checks[1] = _sanctions(diamond);
-        checks[2] = _priceFeed(diamond, declared.weth);
-        checks[3] = _swapRoute(diamond);
+        checks[2] = price[0];
+        checks[3] = price[1];
         checks[4] = crossChain[0];
         checks[5] = crossChain[1];
-        checks[6] = _wethQuoteRoute(diamond);
-        checks[7] = _feedRegistry(diamond, declared.feedRegistry);
+        checks[6] = price[2];
+        checks[7] = price[3];
         checks[8] = _lapseSchedule(diamond);
         checks[9] = _rewardRole(diamond, declared.rewardRole);
         checks[10] = _vaultEndpoints(diamond);
         checks[11] = _rewardCapArmed(diamond);
         checks[12] = _riskAccessWait(diamond);
         checks[13] = _rewardCustodyActive(diamond);
+        checks[14] = _urgentRouteOff(diamond, declared.urgentApprovers);
+        checks[15] = price[4];
+        checks[16] = _keeperSend(declared.keeperSend);
     }
 
     /// @notice Whether every check was answered and met.
@@ -356,6 +428,47 @@ library LibLaunchReadiness {
         } catch {
             c.detail = "getRiskAccessUnlockCooldown() unreadable";
         }
+    }
+
+    /// @dev #4454 — the band and the probe slippage must keep a 0.05% pool's
+    ///      whole reach within one pool's read bound
+    ///      (`LibPoolRange.READ_CEILING`), or a confidence reading could stop
+    ///      short on the finest common fee tier. ConfigFacet refuses such a
+    ///      setting when it is made; this reads the settings as they stand.
+    function _readReach(address diamond) private view returns (Check memory c) {
+        c.label = "confidence read reach";
+        try ILaunchReadableDiamond(diamond).getDepthTierConfigBundle() returns (
+            bool, uint256 slip, uint256, uint256 band, uint256, uint256, uint256, uint256, uint256, uint256, uint256
+        ) {
+            uint256 reach = LibPoolRange.fiveBpReach(band, slip);
+            c.checkable = true;
+            c.met = reach <= LibPoolRange.READ_CEILING;
+            c.detail = string.concat(
+                "0.05% tier reach ",
+                Strings.toString(reach),
+                " reads, ceiling ",
+                Strings.toString(LibPoolRange.READ_CEILING)
+            );
+        } catch {
+            c.detail = "getDepthTierConfigBundle() unreadable";
+        }
+    }
+
+    /// @dev #4454 — keeper readings go by private send at varied times in
+    ///      each hour on a mainnet (a public send lets a watcher move
+    ///      liquidity around the reading). Declared, not read: see
+    ///      {Declared.keeperSend}. A testnet is met with any declaration.
+    function _keeperSend(KeeperSendIntent intent) private view returns (Check memory c) {
+        c.label = "keeper readings sent privately";
+        if (intent == KeeperSendIntent.Undeclared) {
+            c.detail = "keeper send route not declared";
+            return c;
+        }
+        c.checkable = true;
+        c.met = intent == KeeperSendIntent.PrivateVaried || TestnetChains.isTestnet(block.chainid);
+        c.detail = intent == KeeperSendIntent.PrivateVaried
+            ? "declared private, varied times"
+            : "declared public: a mainnet needs private sends";
     }
 
     /// @dev #3431 — every vault pays or approves only the endpoints fixed in
@@ -710,6 +823,64 @@ library LibLaunchReadiness {
                 _roleName(role),
                 " chain's reward custody is not active: reward reads and debits would run on the Diamond's own balance; run the configure step's activation (ActivateRewardCustody fresh) while the Diamond is paused"
             );
+    }
+
+    /// @dev #4273 — the Timelock's urgent route stays off at a production
+    ///      launch (owner decision 2026-12-01: off until the Safes have
+    ///      separate signers). Reads the holders of the urgent approver role
+    ///      from the Timelock that owns the Diamond, never from the
+    ///      environment, so a Timelock deployed with the route on is caught
+    ///      however it was made. A holder passes only when the launch's
+    ///      reviewed exception names it (the printed proposal names the
+    ///      allowed accounts). An owner with no code is no Timelock, so it
+    ///      has no urgent route at all; who owns the Diamond is the handover
+    ///      checks' question, and a production launch refuses before the
+    ///      handover anyway. An owner contract that cannot report its holders
+    ///      is NOT CHECKED, never read as none. A testnet may run the route.
+    function _urgentRouteOff(address diamond, address[] memory allowed) private view returns (Check memory c) {
+        c.label = "the Timelock's urgent route is off";
+        address timelock;
+        try ILaunchReadableDiamond(diamond).owner() returns (address o) {
+            timelock = o;
+        } catch {
+            c.detail = "owner() unreadable";
+            return c;
+        }
+        if (timelock.code.length == 0) {
+            c.checkable = true;
+            c.met = true;
+            c.detail = "owner has no code: no urgent route";
+            return c;
+        }
+        address[] memory holders;
+        try ILaunchUrgentApprovers(timelock).getUrgentApprovers{gas: PROBE_GAS}() returns (address[] memory h) {
+            holders = h;
+        } catch {
+            c.detail = "getUrgentApprovers() unreadable";
+            return c;
+        }
+        c.checkable = true;
+        c.met = true;
+        c.detail = string.concat(Strings.toString(holders.length), " urgent approver(s)");
+        if (holders.length == 0 || TestnetChains.isTestnet(block.chainid)) return c;
+        for (uint256 i; i < holders.length; ++i) {
+            if (!_contains(allowed, holders[i])) {
+                c.met = false;
+                c.detail = string.concat(
+                    Strings.toHexString(holders[i]),
+                    " is an urgent approver not in urgent-approver-exception.json: revoke it"
+                );
+                return c;
+            }
+        }
+        c.detail = string.concat(c.detail, ", all in the exception");
+    }
+
+    function _contains(address[] memory list, address a) private pure returns (bool) {
+        for (uint256 i; i < list.length; ++i) {
+            if (list[i] == a) return true;
+        }
+        return false;
     }
 
     /// @dev The reward clock, read in its own frame. `read` is false when the

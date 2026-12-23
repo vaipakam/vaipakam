@@ -19,6 +19,11 @@ import {LibMetricsTypes} from "../src/libraries/LibMetricsTypes.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibCarried} from "../src/libraries/LibCarried.sol";
+import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
+import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {SlotValueAsBookProbeFacet} from "./mocks/SlotValueAsBookProbeFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentSlotsTest
@@ -87,7 +92,7 @@ contract LenderIntentSlotsTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _waitOut(uint8 slot) internal {
@@ -112,7 +117,7 @@ contract LenderIntentSlotsTest is SetupTest {
     function _post(string memory name, uint256 rateMin, uint256 rateMax) internal returns (address b, uint256 id) {
         b = _newBorrower(name);
         vm.prank(b);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -144,7 +149,10 @@ contract LenderIntentSlotsTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -187,6 +195,50 @@ contract LenderIntentSlotsTest is SetupTest {
     /// @dev Each slot fills only the requests its own bounds admit, the
     ///      preview agrees, and exposure and live principal never cross
     ///      between slots, while both draw on the one balance.
+    /// @dev #3851 stage 2 — the counterparty of a slot fill is a stored
+    ///      offer named by the caller. Id zero names none (it marks a side
+    ///      built in the call), so it is refused by name before its empty row
+    ///      is read.
+    function test_matchIntent_refusesCounterpartyIdZero() public {
+        _ladder();
+        vm.prank(solver);
+        vm.expectRevert(LibCarried.StoredOfferIdZero.selector);
+        OfferMatchIntentFacet(address(diamond)).matchIntent(lender, mockERC20, mockCollateralERC20, 0, 0, PRINCIPAL);
+    }
+
+    /// @dev #3851 stage 2 — a lender side built in the call is a slot's, and
+    ///      the match core draws its principal from the owner's lending
+    ///      balance. Handed to the core under any other source kind it is
+    ///      refused, before anything moves. No production entry can do this;
+    ///      a test-only facet builds the slot's value and names it a book
+    ///      match.
+    function test_matchCore_refusesBuiltLenderUnderAnotherSource() public {
+        (, uint256 cp) = _post("b-probe", 500, 600);
+        _ladder();
+        assertTrue(_preview(0, cp).ok, "the slot admits the request");
+
+        SlotValueAsBookProbeFacet probe = new SlotValueAsBookProbeFacet();
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = SlotValueAsBookProbeFacet.matchSlotValueAsBook.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: address(probe), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        vm.prank(owner);
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+
+        uint256 balanceBefore = _balance();
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibOfferMatchExecute.ValueLenderSourceUnsupported.selector, LibVaipakam.LoanSource.BookMatch
+            )
+        );
+        SlotValueAsBookProbeFacet(address(diamond)).matchSlotValueAsBook(
+            lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
+        );
+        assertEq(_balance(), balanceBefore, "the lending balance is untouched");
+    }
+
     function test_twoSlots_independentBounds_sharedBalance() public {
         (, uint256 low) = _post("b-low", 500, 600);
         (, uint256 high) = _post("b-high", 700, 900);
@@ -318,6 +370,6 @@ contract LenderIntentSlotsTest is SetupTest {
         vm.expectEmit(true, true, true, true, address(diamond));
         emit LendingBalanceFacet.LendingBalanceAdded(lender, mockERC20, 1 ether, 1 ether, 3 * PRINCIPAL + 1 ether);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1 ether);
     }
 }

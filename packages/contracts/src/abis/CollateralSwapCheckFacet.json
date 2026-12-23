@@ -149,6 +149,16 @@
             "name": "refusal",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "liquidationLtvBpsAfter",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "liqDiscountBpsAfter",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }

@@ -67,3 +67,17 @@ describe('the test D1 refuses a LIKE or GLOB pattern over the D1 cap (#2677)', (
     );
   });
 });
+
+describe('resolveOpsAlertConfirmed says whether the record was cleared (#4451 Codex r4)', () => {
+  it('true when the record is removed, false when the database refuses, never throws', async () => {
+    const { resolveOpsAlertConfirmed: resolveOpsAlert } = await import('../src/opsAlert');
+    const { db } = await seeded(['confidence-reading-no-private-route:97']);
+    const env = { KEEPER_DB: db } as unknown as Parameters<typeof resolveOpsAlert>[0];
+    expect(await resolveOpsAlert(env, 'confidence-reading-no-private-route:97')).toBe(true);
+    expect(await listOpsAlertKeys(db, 'confidence-reading-no-private-route:')).toEqual([]);
+    const broken = {
+      KEEPER_DB: { prepare: () => { throw new Error('d1 down'); } },
+    } as unknown as Parameters<typeof resolveOpsAlert>[0];
+    expect(await resolveOpsAlert(broken, 'confidence-reading-no-private-route:97')).toBe(false);
+  });
+});

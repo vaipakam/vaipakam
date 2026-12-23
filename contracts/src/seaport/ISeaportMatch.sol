@@ -1,5 +1,7 @@
 // src/seaport/ISeaportMatch.sol
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT
+// Types and function signatures copied from Seaport 1.6.
+// Copyright 2023 Ozone Networks, Inc. License: licensing/third-party/seaport-MIT.txt
 pragma solidity ^0.8.29;
 
 import {OrderComponents} from "./ISeaportOrderHash.sol";

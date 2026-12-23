@@ -626,11 +626,13 @@ even for the gap between the deploy and the handover.
 1. Finish the deploy phases, then `handover` and `handover-gate`. The
    `contracts` phase has already deployed the LaunchGate, a stateless
    contract at a deterministic address that the launch operation calls.
-   The gate creates its companion, `LaunchCrossChainChecks`, in the same
-   deployment; the companion reads the VPFI pool and CCIP lane checks
-   (the gate alone would exceed the contract size limit, #2975). Its
-   address is `crossChainChecks()` on the gate, and the gate's address
-   commits to the companion's code too.
+   The gate creates two companions in the same deployment:
+   `LaunchCrossChainChecks` reads the VPFI pool and CCIP lane checks, and
+   `LaunchPriceChecks` reads the price feed, swap route, WETH quote route,
+   feed registry and confidence read reach checks (the gate alone would
+   exceed the contract size limit, #2975, #4451). Their addresses are
+   `crossChainChecks()` and `priceChecks()` on the gate, and the gate's
+   address commits to both companions' code too.
    `handover-gate` also prints the Diamond's **role epoch**, a count of
    every change to its role table, and the Timelock's **executed-call
    count**, both read in the state where it proved every role's holders;

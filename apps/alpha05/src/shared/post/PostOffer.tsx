@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
+import { signTypedDataFor } from '../tx/walletGuard';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
@@ -32,6 +33,7 @@ import { pageHandoff } from '../../routes/pageMap';
 import { tariffStoreKeys, type ArmContext } from './ArmTariff';
 import { createdOffer } from './postOutcome';
 import { guardPostLeg, postCall } from './guardPost';
+import { proveOfferPost, readCommitVault } from './vaultCommit';
 import { erc20Pair, nftCollateralPair, type RiskNeed } from '../risk/riskAccess';
 import { nftApproval } from '../tx/nftApproval';
 import { operatorApproval } from '../tx/operatorApproval';
@@ -237,19 +239,41 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
         throw new StatedRefusal({ code: 'RequestStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
       };
 
-      // 2. The dry run with the approval in place: the protocol's verdict
-      //    on the whole request, collateral pull included.
-      //    With a guard, the post is the batch that arms it (guardPost).
-      //    The deadline (#3412) is read from the chain's clock now, so the
-      //    dry run and the write carry the same one.
+      // The deadline (#3412) is read from the chain's clock now, so the
+      // signature, the dry run and the write carry the same one.
       // #3715: the acknowledgement is sent only when the rate is outside
       // the band and the creator confirmed it on this review.
-      const call = postCall(CREATE_ABI, sentParams(r, farFor === r.readAt), r.draft.parsed.guardBps, await readValidUntil(own, 'postOffer', approvalWindow.choice));
+      const validUntil = await readValidUntil(own, 'postOffer', approvalWindow.choice);
+      const sent = sentParams(r, farFor === r.readAt);
+
+      // 2. The vault commitment (#3379): the wallet signs exactly this
+      //    request or offer and what it sets aside, in its vault's own
+      //    domain, good until the deadline and once. It moves nothing; the
+      //    vault holds the set-aside only under it.
+      const proved = await proveOfferPost(
+        {
+          chainId: chain.chainId,
+          readVault: async () => (await own.read((c) => readCommitVault(c, diamond, account))).value,
+          say: () => say(text('vaultCommit.stepSign')),
+          sign: (typed) => signTypedDataFor(config, chain.chainId, { account, ...typed }),
+        },
+        sent,
+        0n,
+        validUntil,
+      );
+      if (proved.kind === 'no-vault') return stop(format('vaultCommit.noVault', { reason: refusalFromError(proved.error).reason }));
+      if (proved.kind === 'not-signed') return stop(format(k.stoppedAfterApproval, { reason: refusalFromError(proved.error).reason }));
+
+      // 3. The dry run with the approval and the signature in place: the
+      //    protocol's verdict on the whole request, collateral pull and
+      //    commitment included. With a guard, the post is the batch that
+      //    arms it (guardPost).
+      const call = postCall(CREATE_ABI, sent, r.draft.parsed.guardBps, validUntil, proved.proof);
       const dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
       if (dry.kind === 'reverted') return stop(format(k.dryRunRefused, { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
 
-      // 3. The request or offer.
+      // 4. The request or offer.
       say(text(k.stepSend));
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });

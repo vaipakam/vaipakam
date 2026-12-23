@@ -26,7 +26,7 @@
  */
 
 import { resolveSenderPool, senderForLoan, type SenderPool } from './senderPool';
-import { isSendPastDeadline, queuedWallet, reportSendError } from './submissionQueue';
+import { isSendDeferred, queuedWallet, reportSendError } from './submissionQueue';
 import { attemptErrorReason } from './keeperSend';
 import {
   type Abi,
@@ -80,7 +80,9 @@ import {
   sellAmountForFractionBps,
   normalizeCloseFactorCapBps,
 } from './partialResize';
-import { sendTransport } from './providers';
+import { sendSessionOf, sendTransport } from './providers';
+import { withAttempt } from './attempt';
+import { noteLateBaseline } from './publicSends';
 
 function parsePosIntEnv(v: string | undefined, dflt: number): number {
   if (!v) return dflt;
@@ -330,6 +332,9 @@ export interface KeeperContext {
   /** The run deadline the wallet's queue enforces (#2572), restated here so a
    *  pass's own loops can stop asking for work its sends would be refused. */
   notAfterMs: number;
+  /** This context over another client of the chain: an attempt's, so its
+   *  reads and its wallet are on one provider (`attempt.ts`, #4921). */
+  over?(client: PublicClient): KeeperContext;
 }
 
 const ATTEMPTED: Set<string> = new Set();
@@ -445,6 +450,26 @@ export async function maybeAutonomousLiquidate(
     sender: liquidationSender(env, chain.id, loanIdBig),
   });
   if (!ctx) return false;
+  // One provider from the loan read to the signature (#4921, `attempt.ts`).
+  // No gate at the end: each send's gas estimate runs the call on the latest
+  // block, and the contract re-checks the health factor, the sizes and the
+  // floor there and reverts, so an estimate that passes is the last check.
+  return withAttempt(ctx, { cutoffMs: readCutoffMs(notAfterMs) }, (on) => liquidateOn(env, chain, loanIdBig, hfRaw, on));
+}
+
+/** Whether `err`, from one route's send, ends the attempt instead of leaving
+ *  the next route to be tried: the slot put the send off, the attempt's
+ *  provider faulted (which says nothing about the route), or the send was
+ *  signed and may have been relayed. */
+function endsAttempt(ctx: KeeperContext, err: unknown): boolean {
+  return isSendDeferred(err) || sendSessionOf(ctx.wallet).over();
+}
+
+/** One attempt at a loan's liquidation, reading and sending through `ctx`
+ *  alone. {@link maybeAutonomousLiquidate}'s rules on errors apply. */
+async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRaw: bigint, ctx: KeeperContext): Promise<boolean> {
+  const loanId = Number(loanIdBig);
+  const publicClient = ctx.client;
   // #4783 — which wallet sends for this loan, by address (never a key).
   console.log(`[keeper] loan=${loanId} chain=${chain.name} sender=${ctx.wallet.account?.address ?? 'unknown'}`);
 
@@ -774,10 +799,10 @@ export async function maybeAutonomousLiquidate(
           }),
         reQuote: reQuotePartial,
         readCloseFactorCapBps,
-        // #2572 — a deadline refusal ends the attempt: every later send this
-        // run would be refused too. Rethrown to the outer catch, which logs it
+        // #2572 — a deferral ends the attempt: no later send of it may go out
+        // this run. Rethrown to the outer catch, which logs it
         // as a deferral rather than as this route's failure.
-        isFatal: isSendPastDeadline,
+        isFatal: (err) => endsAttempt(ctx, err),
         log: (line) => console.log(`[keeper] loan=${loanId} chain=${chain.name} ${line}`),
       });
       if (outcome.kind === 'submitted') {
@@ -832,10 +857,10 @@ export async function maybeAutonomousLiquidate(
         );
         return true;
       } catch (splitErr) {
-        // #2572 — a deadline refusal ends the attempt: every later send this run
-        // would be refused too. Rethrown to the outer catch, which logs it
+        // #2572 — a deferral ends the attempt: no later send of it may go out this
+        // run. Rethrown to the outer catch, which logs it
         // as a deferral rather than as this route's failure.
-        if (isSendPastDeadline(splitErr)) throw splitErr;
+        if (endsAttempt(ctx, splitErr)) throw splitErr;
         console.log(
           `[keeper] loan=${loanId} chain=${chain.name} split-reverted (${redactedError(splitErr, { stack: false }).slice(0, 140)}) — falling back to full liquidation`,
         );
@@ -857,7 +882,7 @@ export async function maybeAutonomousLiquidate(
     );
     return true;
   } catch (err) {
-    // #2572 — a deadline refusal came before broadcast (no nonce spent, nothing
+    // #2572 — a deferral came before broadcast (no nonce spent, nothing
     // sent) and is reported as a deferral. Any other failure here is
     // non-fatal — we logged + dedupe'd, so the watcher won't hammer the same
     // loan in this tick. The most common cause is "another keeper got there
@@ -889,6 +914,9 @@ export const PASS_ARMING_FLAGS = [
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'BASKET_MATCH_ENABLED',
+  'BASKET_SLOT_FILL_ENABLED',
+  'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_ZEROED_DAY_ENABLED',
@@ -898,6 +926,7 @@ export const PASS_ARMING_FLAGS = [
   'REWARD_ENTRY_SETTLE_ENABLED',
   'PROTOCOL_UPKEEP_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
+  'GRACE_SALE_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
   'PROTECTED_LOCK_ENABLED',
   'PROTECTED_ALERTS_ENABLED',
@@ -919,6 +948,7 @@ export const PASS_ARMING_FLAGS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'AUTOMATION_NOTICE_ENABLED',
   'TERMS_ALERT_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
@@ -926,6 +956,7 @@ export const PASS_ARMING_FLAGS = [
   'MARKET_DATA_DEFILLAMA_ENABLED',
   'LIQUIDITY_TIER_ENABLED',
   'LIQUIDITY_TIER_ALERT_ENABLED',
+  'CONFIDENCE_NO_VERDICT_ALERT_ENABLED',
   'PREPAY_SALE_SANCTIONS_SYNC_ENABLED',
   'TIER_PUSH_RETRY_ENABLED',
   'TIER_EXCLUSION_REFRESH_ENABLED',
@@ -933,6 +964,7 @@ export const PASS_ARMING_FLAGS = [
   'SANCTIONS_FLAG_REFRESH_ENABLED',
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
+  'CLAIM_RUN_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   // Read by a pass for one of its steps: the confidence reading sends
   // (liquidityConfidence) and the liquidator's sender pool (#4783).
@@ -1143,12 +1175,31 @@ export function passIsArmed(
   }
   if (blockers.length > 0) {
     console.log(`[keeper] ${pass} skipped: ${blockers.join('; ')}`);
-    noteSwitch(false, blockers.join('; '));
+    noteSwitch(pass, false, blockers.join('; '));
     return false;
   }
   console.log(`[keeper] ${pass} start`);
-  noteSwitch(true);
+  noteSwitch(pass, true);
   return true;
+}
+
+/**
+ * Whether a pass's own arming flag reads on (`true` or `1`, exact case), the
+ * same rule `passIsArmed` and `subStepArmed` apply, with no log line. For a
+ * READ of another pass's posture (#4425: a notice says whether the step it
+ * describes is being run), not for gating a pass.
+ */
+export function flagReadsArmed(raw: string | undefined): boolean {
+  return raw === 'true' || raw === '1';
+}
+
+/**
+ * Whether a sending pass gated on `flag` would run now: the keeper itself is
+ * enabled with a usable key, and the flag reads on. Silent, like
+ * `flagReadsArmed`.
+ */
+export function passWouldRun(env: Env, flag: PassArmingFlag): boolean {
+  return isKeeperEnabled(env) && flagReadsArmed(env[flag]);
 }
 
 /**
@@ -1163,7 +1214,7 @@ export function passIsArmed(
  */
 export function subStepArmed(env: Env, pass: string, step: string, flag: PassArmingFlag): boolean {
   const raw = env[flag];
-  const on = raw === 'true' || raw === '1';
+  const on = flagReadsArmed(raw);
   console.log(`[keeper] ${pass} ${step}: ${on ? `armed (${flag})` : `off: ${flag} ${describeFlagValue(raw, false)}`}`);
   return on;
 }
@@ -1230,22 +1281,21 @@ export function buildKeeperContext(
   const account = sender ?? resolved.account;
   // Queued (#2486): each signing account's sends on this chain are admitted
   // one at a time with a fresh nonce each, on its own queue.
-  const wallet = queuedWallet(
-    createWalletClient({
-      account,
-      transport: sendTransport(chain.providers, fetchFn ? { fetchFn } : undefined),
-    }),
-    chain.id,
-    notAfterMs,
-    fetchFn,
-  );
-  return {
-    wallet,
-    client: publicClient,
-    diamond: chain.diamond as Address,
-    chainId: chain.id,
-    notAfterMs,
+  const over = (client: PublicClient): KeeperContext => {
+    const wallet = queuedWallet(
+      createWalletClient({
+        account,
+        // In an attempt (#4921) the wallet is on the attempt's provider.
+        transport: sendTransport(chain.providers, fetchFn ? { fetchFn } : undefined, client),
+      }),
+      chain.id,
+      notAfterMs,
+      fetchFn,
+    );
+    noteLateBaseline(client, chain.id, account.address);
+    return { wallet, client, diamond: chain.diamond as Address, chainId: chain.id, notAfterMs, over };
   };
+  return over(publicClient);
 }
 
 // ─── Flash-loan / discount-path branch (Phase 3) ────────────────────
@@ -1372,10 +1422,10 @@ async function tryFlashLoanDiscountedPath(
     );
     return true;
   } catch (err) {
-    // #2572 — refused past the run's deadline: rethrown so the caller's outer
-    // catch logs one deferral instead of falling through to legacy branches
-    // whose sends would be refused the same way.
-    if (isSendPastDeadline(err)) throw err;
+    // #2572 — put off by the slot: rethrown so the caller's outer catch logs one
+    // deferral instead of falling through to legacy branches, whose sends must
+    // not go out this run either.
+    if (endsAttempt(ctx, err)) throw err;
     console.error(
       `[keeper] loan=${loanId} chain=${chain.name} flash-loan-submit-failed ` +
         `err=${redactedError(err, { stack: false }).slice(0, 250)}`,

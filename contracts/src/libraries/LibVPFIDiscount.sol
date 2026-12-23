@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibNumeraireValue} from "./LibNumeraireValue.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
@@ -9,7 +10,6 @@ import {LibInitiationFee} from "./LibInitiationFee.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {LibPriceRead} from "./LibPriceRead.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../facets/VPFIDiscountAccumulatorFacet.sol";
@@ -1045,15 +1045,14 @@ library LibVPFIDiscount {
         canQuote = vpfiRequired > 0;
     }
 
-    /// @dev `decimals()` on a malformed ERC-20 can revert or return 0 —
-    ///      treat either as "can't quote" by returning 0.
+    /// @dev `decimals()` on a malformed ERC-20 can revert, return 0 or
+    ///      answer a word no decimals can be (#4497): treat each as "can't
+    ///      quote" by returning 0. Read through the one rule
+    ///      ({LibNumeraireValue.tryTokenDecimals}), never a typed decode.
     /// @param token ERC-20 to inspect.
-    /// @return dec  Token decimals, or 0 when the call reverts / returns 0.
+    /// @return dec  Token decimals, or 0 when they cannot be read.
     function _safeTokenDecimals(address token) private view returns (uint8 dec) {
-        try IERC20Metadata(token).decimals() returns (uint8 d) {
-            return d;
-        } catch {
-            return 0;
-        }
+        (bool ok, uint8 d) = LibNumeraireValue.tryTokenDecimals(token);
+        return ok ? d : 0;
     }
 }

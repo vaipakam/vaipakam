@@ -19,6 +19,7 @@ import { exactUnitsOrNull, formatBpsAsPercent, formatDate, formatDurationDays, f
 import { initiatedPrincipal, initiatedTerms } from '../lib/positionAmounts';
 import { marketplaceOffers, marketplaceRate, verifiedMarketplaceHistory, type MarketplaceSide } from '../lib/marketplace';
 import './marketplace.css';
+import { offerTermNow } from '../lib/dueBy';
 
 const OfferFlow = lazy(() => import('../components/OfferFlow').then((m) => ({ default: m.OfferFlow })));
 const PAGE_SIZE = 20;
@@ -47,7 +48,7 @@ function OfferCard({ offer }: { offer: IndexedOffer }) {
   return <article className="card marketplace-offer">
     <div className="marketplace-offer-heading">
       <strong>{formatBpsAsPercent(marketplaceRate(offer))} <small>{copy.marketplace.apr}</small></strong>
-      <span>{formatDurationDays(offer.durationDays)}</span>
+      <span>{formatDurationDays(offerTermNow(offer))}</span>
     </div>
     <dl className="marketplace-facts">
       <div><dt>{copy.marketplace.principalAmount}</dt><dd><TokenAmount asset={offer.lendingAsset} amount={offer.offerType === 0 ? offer.amountMax : offer.amount} /></dd></div>

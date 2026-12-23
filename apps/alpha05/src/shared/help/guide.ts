@@ -12,6 +12,6 @@ export const GUIDE_ORIGIN = 'https://vaipakam.com';
 export function guideUrl(mode: AppMode, anchor: string | undefined): string {
   const page = `${GUIDE_ORIGIN}/help/${mode === 'advanced' ? 'advanced' : 'basic'}`;
   if (!anchor) return page;
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(anchor)) throw new Error(`guide anchor "${anchor}" is not a kebab-case id`);
+  if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(anchor)) throw new Error(`guide anchor "${anchor}" is not a lowercase kebab-case or dotted id`);
   return `${page}#${anchor}`;
 }
