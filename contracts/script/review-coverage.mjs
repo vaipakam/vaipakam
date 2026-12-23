@@ -487,19 +487,24 @@ export function printReport(r, log = console.log) {
  * contract each mark names; `declsAt(commit)` returns that tree's declarations
  * (or throws when the commit cannot be read). A first or a
  * second security read whose thread wrote the fix under review is refused. So
- * is a second read by the thread that made the first of the same code,
- * and one recorded while the latest planted-fault run has a miss. A
- * cross-review mark sits on a whole declaration, never on a struct's part, and
- * its thread is none of those that read the declaration or a part of it first.
+ * is a second read by the thread that made the first of the same code, one
+ * that carries no date of its own, any made before a planted-fault run caught
+ * in full is recorded, and one made since the last such run while the latest
+ * run has a miss. A cross-review mark sits on a whole declaration, never on a
+ * struct's part, and its thread is none of those that read the declaration or
+ * a part of it first, nor one that wrote a fix under review in it.
  */
 export function ledgerProblems(ledger, declsAt) {
   const problems = [];
   const entries = ledger?.entries ?? {};
   const readers = new Map(); // declaration hash → the threads that read it, or a part of it
+  const fixers = new Map(); // declaration hash → the threads that wrote a fix under review in it, or in a part of it
   for (const [hash, e] of Object.entries(entries)) {
     const whole = e.of ?? hash;
     if (!readers.has(whole)) readers.set(whole, new Set());
     for (const t of [e.firstReaderThread, e.secondReaderThread]) if (t) readers.get(whole).add(t);
+    if (!fixers.has(whole)) fixers.set(whole, new Set());
+    if (e.fixThread) fixers.get(whole).add(e.fixThread);
   }
   // The threads that made the first security read of the code an entry holds: its own,
   // and that of any entry of the same declaration whose fields overlap it.
@@ -512,6 +517,11 @@ export function ledgerProblems(ledger, declsAt) {
   const cache = new Map();
   const planted = ledger?.plantedRuns ?? [];
   const latestMiss = planted.length && planted[planted.length - 1].missed > 0 ? planted[planted.length - 1] : null;
+  const lastFull = lastFullCatch(planted);
+  planted.forEach((run, i) => {
+    if (instant(run.at) === null) problems.push(`planted-fault run ${run.id}: at is not a UTC date and time`);
+    else if (i && !(instant(run.at) > instant(planted[i - 1].at))) problems.push(`planted-fault run ${run.id}: is not later than the run before it`);
+  });
   for (const [hash, e] of Object.entries(entries)) {
     if (!/^[0-9a-f]{64}$/.test(hash)) problems.push(`entry ${hash}: not a declaration hash`);
     if (!e.commit || !/^[0-9a-f]{7,40}$/.test(e.commit)) {
@@ -519,7 +529,7 @@ export function ledgerProblems(ledger, declsAt) {
       continue;
     }
     if (!MARKS.some((m) => e[m])) problems.push(`entry ${hash.slice(0, 12)}: carries no mark`);
-    for (const k of Object.keys(e)) if (![...MARKS, 'commit', 'firstReaderThread', 'secondReaderThread', 'secondReadBy', 'fixThread', 'crossReviewThread', 'recordedAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
+    for (const k of Object.keys(e)) if (![...MARKS, 'commit', 'firstReaderThread', 'secondReaderThread', 'secondReadBy', 'fixThread', 'crossReviewThread', 'secondReadAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
     if (e.firstRead && !e.firstReaderThread) problems.push(`entry ${hash.slice(0, 12)}: a first security read names no thread`);
     if (e.secondReadBy !== undefined && e.secondReadBy !== OUTSIDE_REVIEWER) problems.push(`entry ${hash.slice(0, 12)}: secondReadBy is only ever ${OUTSIDE_REVIEWER}`);
     if (e.secondRead && Boolean(e.secondReaderThread) === (e.secondReadBy === OUTSIDE_REVIEWER)) {
@@ -539,9 +549,15 @@ export function ledgerProblems(ledger, declsAt) {
     if (e.firstRead && e.firstReaderThread && e.fixThread && e.firstReaderThread === e.fixThread) {
       problems.push(`entry ${hash.slice(0, 12)}: the first security read was made by the thread that wrote the fix under review`);
     }
-    if (e.secondRead && latestMiss && e.recordedAt && e.recordedAt > latestMiss.at) {
-      problems.push(`entry ${hash.slice(0, 12)}: a second security read recorded while the latest planted-fault run (${latestMiss.id}) has a miss`);
+    if (e.crossReview && e.crossReviewThread && fixers.get(e.of ?? hash).has(e.crossReviewThread)) {
+      problems.push(`entry ${hash.slice(0, 12)}: the cross review was made by the thread that wrote the fix under review`);
     }
+    if (e.secondRead && instant(e.secondReadAt) === null) {
+      problems.push(`entry ${hash.slice(0, 12)}: a second security read carries no date of its own (secondReadAt, a UTC date and time)`);
+    } else if (e.secondRead && latestMiss && madeSince(e, lastFull)) {
+      problems.push(`entry ${hash.slice(0, 12)}: a second security read not covered by a full catch while the latest planted-fault run (${latestMiss.id}) has a miss`);
+    }
+    if (e.secondRead && !lastFull) problems.push(`entry ${hash.slice(0, 12)}: a second security read before any planted-fault run caught in full is recorded`);
     let at = cache.get(e.commit);
     if (!at) {
       try {
@@ -574,6 +590,18 @@ export function ledgerProblems(ledger, declsAt) {
     }
   }
   return problems;
+}
+
+/** A UTC date and time as a number, or null when it is not one: two dates are never compared as text. */
+export const instant = (at) => (typeof at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(at) && !Number.isNaN(Date.parse(at)) ? Date.parse(at) : null);
+
+/** The last planted-fault run whose every fault was caught, or undefined. */
+const lastFullCatch = (runs) => [...(runs ?? [])].reverse().find((r) => r.missed === 0);
+
+/** Whether an entry's second security read was made after `run`. One with no date, or no run to be measured by, counts as made since. */
+function madeSince(e, run) {
+  const at = instant(e.secondReadAt);
+  return !run || at === null || at > instant(run.at);
 }
 
 /** Every hash of `decls`, with the contracts that carry it and, for a struct, how many fields it has. */
@@ -861,8 +889,8 @@ export const DEPTHS = ['single', 'pair', 'library'];
 export function applyPlantedRun(ledger, run) {
   const lenses = run?.lenses ?? [];
   const depths = run?.depths ?? [];
-  if (!run?.id || !run.at || !(run.size > 0) || !(run.planted > 0) || !(run.missed >= 0) || run.missed > run.planted) {
-    throw new Error('a planted-fault run needs id, at, size, planted > 0 and 0 <= missed <= planted');
+  if (!run?.id || instant(run.at) === null || !(run.size > 0) || !(run.planted > 0) || !(run.missed >= 0) || run.missed > run.planted) {
+    throw new Error('a planted-fault run needs id, at (a UTC date and time), size, planted > 0 and 0 <= missed <= planted');
   }
   if (!(Number.isInteger(run.missingRule) && run.missingRule >= 0 && run.missingRule <= run.planted)) {
     throw new Error('a planted-fault run states how many of its faults were of the missing-rule kind (0..planted)');
@@ -871,8 +899,10 @@ export function applyPlantedRun(ledger, run) {
   if (unknown.length) throw new Error(`unknown lens or depth: ${unknown.join(', ')} (lenses ${LENSES.join('/')}, depths ${DEPTHS.join('/')})`);
   // One run counts once: a retried record must not confirm a limit on its own.
   if ((ledger.plantedRuns ?? []).some((r) => r.id === run.id)) throw new Error(`planted-fault run ${run.id} is already recorded: each run counts once`);
+  const before = (ledger.plantedRuns ?? []).at(-1);
+  if (before && !(instant(run.at) > instant(before.at))) throw new Error(`planted-fault run ${run.id} is not later than ${before.id}: runs are recorded in order`);
   const next = structuredClone(ledger);
-  const record = { id: run.id, at: run.at, size: run.size, planted: run.planted, missed: run.missed, missingRule: run.missingRule, lenses: [...new Set(lenses)].sort(), depths: [...new Set(depths)].sort() };
+  const record = { id: run.id, ...(run.unit ? { unit: run.unit } : {}), at: run.at, size: run.size, planted: run.planted, missed: run.missed, missingRule: run.missingRule, lenses: [...new Set(lenses)].sort(), depths: [...new Set(depths)].sort() };
   next.plantedRuns = [...(next.plantedRuns ?? []), record];
   const limit = next.sizeLimit ?? { lines: RUNGS[0], setBy: null };
   const idx = Math.max(0, RUNGS.indexOf(limit.lines));
@@ -880,11 +910,11 @@ export function applyPlantedRun(ledger, run) {
   const reReview = [];
   if (run.missed > 0) {
     const lower = RUNGS[Math.max(0, idx - 1)];
-    const lastFull = [...(ledger.plantedRuns ?? [])].reverse().find((r) => r.missed === 0);
+    const lastFull = lastFullCatch(ledger.plantedRuns);
     for (const [hash, e] of Object.entries(next.entries ?? {})) {
-      if (e.secondRead && (!lastFull || !e.recordedAt || e.recordedAt > lastFull.at)) {
+      if (e.secondRead && madeSince(e, lastFull)) {
         reReview.push(e.secondRead);
-        for (const k of ['secondRead', 'secondReaderThread', 'secondReadBy']) delete e[k];
+        for (const k of ['secondRead', 'secondReaderThread', 'secondReadBy', 'secondReadAt']) delete e[k];
         if (e.contracts) delete e.contracts.secondRead;
         if (!MARKS.some((m) => e[m])) delete next.entries[hash];
       }
@@ -920,7 +950,7 @@ export function plantedRunDue(ledger, interval = PLANTED_INTERVAL) {
   const last = (ledger.plantedRuns ?? []).at(-1);
   const since = new Set();
   for (const e of Object.values(ledger.entries ?? {})) {
-    if (e.secondRead && (!last || (e.recordedAt && e.recordedAt > last.at))) since.add(e.secondRead);
+    if (e.secondRead && madeSince(e, last)) since.add(e.secondRead);
   }
   return { due: !last || since.size >= interval, unitsSince: since.size, interval };
 }
@@ -1294,7 +1324,7 @@ function flags(rest) {
 /**
  * The commands that act on the review repository or the ladder:
  *   planted record --id <id> --size <lines> --planted <n> --missed <n> --missing-rule <n>
- *                  --lenses <a,b,..> --depths <a,b,..> [--at <iso>]
+ *                  --lenses <a,b,..> --depths <a,b,..> [--at <iso>] [--unit <contracts>]
  *   planted due
  *   branches <Unit> --slice <n> --clone <dir> --pinned <copy sha> [--fix <production ref> [--fix-base <production sha>]] [--push]
  *   open --repo <owner/name> --base <branch> --head <branch> --title <text> --unit <Contract> --slice <n> --clone <dir>
@@ -1317,6 +1347,7 @@ async function reviewRepoCommand(cmd, rest) {
       if (f._[0] !== 'record') throw new Error('planted record ... | planted due');
       const r = applyPlantedRun(ledger, {
         id: f.id,
+        unit: typeof f.unit === 'string' ? f.unit : undefined,
         at: f.at ?? new Date().toISOString(),
         size: Number(f.size),
         planted: Number(f.planted),

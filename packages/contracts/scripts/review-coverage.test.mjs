@@ -28,7 +28,10 @@ const FIXTURE = join(HERE, 'fixtures', 'review-coverage');
 const UNITS = JSON.parse(readFileSync(join(FIXTURE, 'ast.json'), 'utf8')).units;
 const ALL = unitDeclarations(Object.values(UNITS), (p) => readFileSync(join(FIXTURE, p)));
 const decls = (file) => ALL.filter((d) => d.path === file);
-const lp = (ledger, at) => ledgerProblems(ledger, at);
+/** A planted-fault run caught in full, before every second read below unless a test records its own. */
+const CAUGHT = { id: 'P0', at: '2026-11-01T00:00:00Z', missed: 0 };
+const READ_AT = '2026-11-10T00:00:00Z';
+const lp = (ledger, at) => ledgerProblems({ plantedRuns: [CAUGHT], ...ledger }, at);
 /** Each mark made in one contract. */
 const made = (contract, ...marks) => ({ contracts: Object.fromEntries(marks.map((m) => [m, contract])) });
 const fn = (file, name) => decls(file).find((d) => d.label.endsWith(`.${name}`));
@@ -106,6 +109,7 @@ test('a cross-review mark made by the first reader thread, or naming no thread, 
   assert.match(lp({ entries: { [d.hash]: { ...e, crossReviewThread: 't-a' } } }, () => at).join(), /cross review was made by a thread that read the same code in its first review/);
   assert.match(lp({ entries: { [d.hash]: e } }, () => at).join(), /names no thread/);
   assert.deepEqual(lp({ entries: { [d.hash]: { ...e, crossReviewThread: 't-b' } } }, () => at), []);
+  assert.match(lp({ entries: { [d.hash]: { ...e, crossReviewThread: 't-b', fixThread: 't-b' } } }, () => at).join(), /cross review was made by the thread that wrote the fix under review/);
 });
 
 test('the launch-check shape: covered, total, uncovered[{declaration, ownerAcceptance}]', () => {
@@ -154,14 +158,35 @@ test('entry check: a second security read recorded while the latest planted-faul
   const at = decls('src/Original.sol');
   const ledger = {
     plantedRuns: [{ id: 'P1', at: '2026-11-22T00:00:00Z', missed: 1 }],
-    entries: { [good]: { secondRead: 'Q2', secondReaderThread: 't-b', commit: 'abcdef1', recordedAt: '2026-11-23T00:00:00Z' } },
+    entries: { [good]: { secondRead: 'Q2', secondReaderThread: 't-b', commit: 'abcdef1', secondReadAt: '2026-11-23T00:00:00Z' } },
   };
   assert.match(lp(ledger, () => at)[0], /planted-fault run \(P1\) has a miss/);
 });
 
+test('entry check: a second security read has a date of its own, and never comes before a run caught in full (§10.11, §10.13)', () => {
+  const good = fn('src/Original.sol', 'add(uint256)').hash;
+  const at = decls('src/Original.sol');
+  const miss = { id: 'P1', at: '2026-11-22T00:00:00Z', missed: 1 };
+  const both = { firstRead: 'R1', firstReaderThread: 't-a', secondRead: 'Q1', secondReaderThread: 't-b', commit: 'abcdef1', ...made('Original', 'firstRead', 'secondRead') };
+  const p = (plantedRuns, e = {}) => lp({ plantedRuns, entries: { [good]: { ...both, ...e } } }, () => at).join('\n');
+  assert.equal(p([CAUGHT], { secondReadAt: READ_AT }), '');
+  assert.match(p([CAUGHT]), /carries no date of its own/);
+  assert.match(p([CAUGHT], { secondReadAt: '2026-11-10' }), /carries no date of its own/, 'a day alone does not say before or after a run');
+  assert.match(p([CAUGHT], { recordedAt: READ_AT }), /unknown field recordedAt[^]*carries no date of its own/, "one date for the whole entry is not the second read's");
+  // An old first read with a later second read, while the latest run has a miss.
+  assert.match(p([CAUGHT, miss], { secondReadAt: '2026-11-23T00:00:00Z' }), /P1\) has a miss/);
+  assert.match(p([CAUGHT, miss], { secondReadAt: '2026-11-21T00:00:00Z' }), /P1\) has a miss/, 'made since the last full catch: that read goes too');
+  assert.equal(p([{ ...CAUGHT, at: '2026-11-15T00:00:00Z' }, miss], { secondReadAt: READ_AT }), '', 'made before the last full catch: kept');
+  assert.match(p([], { secondReadAt: READ_AT }), /before any planted-fault run caught in full is recorded/);
+  assert.match(p([miss], { secondReadAt: READ_AT }), /before any planted-fault run caught in full is recorded/);
+  assert.match(p([miss, CAUGHT], { secondReadAt: READ_AT }), /P0: is not later than the run before it/);
+  // The first read alone waits for no run and needs no date.
+  assert.deepEqual(lp({ plantedRuns: [], entries: { [good]: { firstRead: 'R1', firstReaderThread: 't-a', commit: 'abcdef1', ...made('Original', 'firstRead') } } }, () => at), []);
+});
+
 test('entry check: the second security read is another thread\'s, or the outside reviewer\'s own, and never the fix\'s writer (§2)', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
-  const p = (e) => lp({ entries: { [good]: { firstRead: 'R1', firstReaderThread: 't-a', secondRead: 'Q1', commit: 'abcdef1', ...made('Original', 'firstRead', 'secondRead'), ...e } } }, () => decls('src/Original.sol')).join('\n');
+  const p = (e) => lp({ entries: { [good]: { firstRead: 'R1', firstReaderThread: 't-a', secondRead: 'Q1', secondReadAt: READ_AT, commit: 'abcdef1', ...made('Original', 'firstRead', 'secondRead'), ...e } } }, () => decls('src/Original.sol')).join('\n');
   assert.equal(p({ secondReaderThread: 't-b' }), '');
   assert.equal(p({ secondReadBy: 'outside-reviewer' }), '', 'its security pass counts once it has finished');
   assert.match(p({ secondReaderThread: 't-a' }), /second security read was made by the thread that made the first/);
@@ -382,16 +407,16 @@ test('ladder: a miss steps down and removes second security reads since the last
     sizeLimit: { lines: 1500, setBy: 'P1' },
     plantedRuns: [{ id: 'P1', at: '2026-11-20T00:00:00Z', size: 1500, planted: 3, missed: 0 }],
     entries: {
-      a: { firstRead: 'R1', secondRead: 'Q1', reviewer: 'V1', commit: 'abcdef1', recordedAt: '2026-11-19T00:00:00Z' },
-      b: { firstRead: 'R2', secondRead: 'Q2', secondReaderThread: 't-b', reviewer: 'V2', contracts: { firstRead: 'A', secondRead: 'A' }, commit: 'abcdef1', recordedAt: '2026-11-21T00:00:00Z' },
-      c: { secondRead: 'Q3', secondReadBy: 'outside-reviewer', commit: 'abcdef1', recordedAt: '2026-11-21T00:00:00Z' },
+      a: { firstRead: 'R1', secondRead: 'Q1', reviewer: 'V1', commit: 'abcdef1', secondReadAt: '2026-11-19T00:00:00Z' },
+      b: { firstRead: 'R2', secondRead: 'Q2', secondReaderThread: 't-b', reviewer: 'V2', contracts: { firstRead: 'A', secondRead: 'A' }, commit: 'abcdef1', secondReadAt: '2026-11-21T00:00:00Z' },
+      c: { secondRead: 'Q3', secondReadBy: 'outside-reviewer', commit: 'abcdef1', secondReadAt: '2026-11-21T00:00:00Z' },
     },
   };
   const r = applyPlantedRun(ledger, { id: 'P2', at: '2026-11-22T00:00:00Z', size: 1500, planted: 4, missed: 1, missingRule: 1 });
   assert.deepEqual(r.ledger.sizeLimit, { lines: 1000, setBy: 'P2' });
   assert.deepEqual(r.reReview, ['Q2', 'Q3']);
   assert.equal(r.ledger.entries.a.secondRead, 'Q1', 'converged before the last full catch: kept');
-  assert.deepEqual(r.ledger.entries.b, { firstRead: 'R2', reviewer: 'V2', contracts: { firstRead: 'A' }, commit: 'abcdef1', recordedAt: '2026-11-21T00:00:00Z' }, 'only the second read and what names it go');
+  assert.deepEqual(r.ledger.entries.b, { firstRead: 'R2', reviewer: 'V2', contracts: { firstRead: 'A' }, commit: 'abcdef1' }, 'only the second read and what names it go');
   assert.equal(r.ledger.entries.c, undefined, 'an entry left with no mark is removed');
   assert.equal(ledger.entries.b.secondRead, 'Q2', 'pure: the input is unchanged');
 });
@@ -400,7 +425,7 @@ test('ladder: a step up needs two qualifying runs AT the next rung, provisional 
   const base = { sizeLimit: { lines: 1000, setBy: 'P0' }, plantedRuns: [], entries: {} };
   const half = { lenses: ['funds', 'access', 'reentry'], depths: ['single', 'pair'] };
   const rest = { lenses: ['upgrade', 'offchain'], depths: ['library'] };
-  const r = (l, run) => applyPlantedRun(l, { at: 't', planted: 3, missed: 0, missingRule: 1, ...half, ...run });
+  const r = (l, run) => applyPlantedRun(l, { at: `2026-11-2${(l.plantedRuns ?? []).length}T00:00:00Z`, planted: 3, missed: 0, missingRule: 1, ...half, ...run });
   assert.equal(r(base, { id: 'P1', size: 1000 }).ledger.sizeLimit.lines, 1000, 'a full catch at the current size does not step up');
   assert.equal(r(base, { id: 'P1', size: 2000 }).ledger.sizeLimit.lines, 1000, 'two rungs up is not the next rung');
   assert.equal(r(base, { id: 'P1', size: 1500, missingRule: 0 }).ledger.sizeLimit.lines, 1000, 'no missing-rule fault: does not count');
@@ -410,18 +435,24 @@ test('ladder: a step up needs two qualifying runs AT the next rung, provisional 
   assert.equal(r(one, { id: 'P2', size: 1500, ...rest, missingRule: 0 }).ledger.sizeLimit.provisional, true, 'the second run needs a missing-rule fault too');
   assert.deepEqual(r(one, { id: 'P2', size: 1500, ...rest }).ledger.sizeLimit, { lines: 1500, setBy: 'P2', confirmedBy: ['P1', 'P2'] });
   assert.equal(r(one, { id: 'P2', size: 2000, ...rest }).ledger.sizeLimit.lines, 1500, 'no step from a provisional rung');
-  const miss = applyPlantedRun(one, { id: 'P2', at: 't2', size: 1500, planted: 3, missed: 1, missingRule: 1 }).ledger;
+  const miss = applyPlantedRun(one, { id: 'P2', at: '2026-11-22T00:00:00Z', size: 1500, planted: 3, missed: 1, missingRule: 1 }).ledger;
   assert.deepEqual(miss.sizeLimit, { lines: 1000, setBy: 'P2' }, 'a miss at a provisional rung steps down');
-  assert.throws(() => applyPlantedRun(base, { id: 'P1', at: 't1', size: 1500, planted: 2, missed: 3, missingRule: 0 }));
-  assert.throws(() => applyPlantedRun(base, { id: 'P1', at: 't1', size: 1500, planted: 2, missed: 0 }), /missing-rule/);
-  assert.throws(() => applyPlantedRun(one, { id: 'P1', at: 't1', size: 1500, planted: 3, missed: 0, missingRule: 1 }), /already recorded/, 'a retried record does not count twice');
+  assert.throws(() => applyPlantedRun(base, { id: 'P1', at: '2026-11-21T00:00:00Z', size: 1500, planted: 2, missed: 3, missingRule: 0 }));
+  assert.throws(() => applyPlantedRun(base, { id: 'P1', at: '2026-11-21T00:00:00Z', size: 1500, planted: 2, missed: 0 }), /missing-rule/);
+  assert.throws(() => applyPlantedRun(one, { id: 'P1', at: '2026-11-21T00:00:00Z', size: 1500, planted: 3, missed: 0, missingRule: 1 }), /already recorded/, 'a retried record does not count twice');
+  assert.throws(() => applyPlantedRun(one, { id: 'P2', at: 'yesterday', size: 1500, planted: 3, missed: 0, missingRule: 1 }), /UTC date and time/);
+  assert.throws(() => applyPlantedRun(one, { id: 'P2', at: '2026-11-19T00:00:00Z', size: 1500, planted: 3, missed: 0, missingRule: 1 }), /recorded in order/);
   assert.throws(() => r(base, { id: 'P1', size: 1500, lenses: ['speed'] }), /unknown lens/);
 });
 
 test('the planted-fault run repeats after ten units had their second read', () => {
-  const entries = Object.fromEntries([...Array(10).keys()].map((i) => [`h${i}`, { secondRead: `Q${i}`, commit: 'abcdef1', recordedAt: '2026-11-23T00:00:00Z' }]));
+  const entries = Object.fromEntries([...Array(10).keys()].map((i) => [`h${i}`, { secondRead: `Q${i}`, commit: 'abcdef1', secondReadAt: '2026-11-23T00:00:00Z' }]));
   const ledger = { plantedRuns: [{ id: 'P1', at: '2026-11-22T00:00:00Z', size: 1000, planted: 3, missed: 0 }], entries };
   assert.equal(plantedRunDue(ledger).due, true);
+  entries.h9.secondReadAt = '2026-11-21T00:00:00Z';
+  assert.equal(plantedRunDue(ledger).due, false, 'read before the last run');
+  delete entries.h9.secondReadAt;
+  assert.equal(plantedRunDue(ledger).due, true, 'with no date it counts');
   delete entries.h9;
   assert.equal(plantedRunDue(ledger).due, false);
 });
@@ -699,7 +730,7 @@ test('parts: a struct over the limit is cut at its fields, in order, whole and o
   assert.match(src.subarray(parts[0].start, parts[0].end).toString(), /uint256 b; \/\/ beside b\n$/, 'a comment beside a field stays with it');
 });
 
-const part = (d, first, last, marks) => [partHash(d.hash, first, last), { of: d.hash, fields: [first, last], commit: 'abcdef1', firstReaderThread: 'T1', secondReaderThread: 'T9', ...Object.fromEntries(marks.map((m) => [m, 'R1'])), ...made('LibStore', ...marks) }];
+const part = (d, first, last, marks) => [partHash(d.hash, first, last), { of: d.hash, fields: [first, last], commit: 'abcdef1', firstReaderThread: 'T1', secondReaderThread: 'T9', secondReadAt: READ_AT, ...Object.fromEntries(marks.map((m) => [m, 'R1'])), ...made('LibStore', ...marks) }];
 const ONCE = ['firstRead', 'secondRead', 'reviewer', 'specification']; // every mark a part can carry
 /** The closing read of the whole struct: one entry, on the struct itself. */
 const closing = (d, thread = 'X1') => [d.hash, { crossReview: 'C1', crossReviewThread: thread, commit: 'abcdef1', ...made('LibStore', 'crossReview') }];
@@ -726,6 +757,8 @@ test('parts: the cross review is one closing read of the whole, never put togeth
   const read = (first, last, thread) => { const [k, e] = part(BIG, first, last, ONCE); return [k, { ...e, firstReaderThread: thread }]; };
   assert.equal(p(read(1, 2, 'T1'), read(3, 5, 'T2'), closing(BIG)), '');
   assert.match(p(read(1, 2, 'T1'), read(3, 5, 'T2'), closing(BIG, 'T2')), /made by a thread that read the same code in its first review/);
+  const [k, fixed] = read(1, 2, 'T1');
+  assert.match(p([k, { ...fixed, fixThread: 'X1' }], read(3, 5, 'T2'), closing(BIG)), /cross review was made by the thread that wrote the fix/, 'a fix in any part counts against the read of the whole');
 });
 
 test('parts: marks outlive a change of the size limit', () => {

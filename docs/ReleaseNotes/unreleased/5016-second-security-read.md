@@ -11,6 +11,9 @@ finishes.
 The coverage record keeps the two reads as separate marks, so the report
 shows which one a piece of code still owes. It refuses a second read by the
 thread that made the first, or by the thread that wrote the fix under review.
+The closing cross review by the fix's own writer is refused too. A second read
+carries its own date, and none counts until a test of the readers, with faults
+planted for it, has been caught in full.
 
 One review now holds at most 1,000 lines, counted as the file stands with its
 comments. A file that fits stays in one review, and a longer one is cut

@@ -152,7 +152,9 @@ place the same hash appears, so what is being counted once is visible.
 **The two reads are two threads.** The second read's entry names the thread
 that made it, or says it was the outside reviewer's security pass. It is
 refused when that thread made the first read of any of the same code, or
-wrote the fix under review.
+wrote the fix under review. The second read also carries the date and time
+it was handed in, as its own, because that date is what a planted-fault run
+is measured against (section 2.3).
 
 Coverage of the tree is the share of declaration code whose hash carries
 all five marks. The report shows each mark's share beside it, so code that
@@ -203,6 +205,11 @@ ladder starts again. It moves only on evidence:
   caught in full lose that mark and are read again at the smaller size.
   **Default** only the second read goes: the first read keeps its own
   record, and one fresh read is what makes the pair whole again.
+- **A fault both readers missed is a blind spot of both.** So the rule
+  written from it is run by hand over every unit read since the last full
+  catch, by either reader, and the review index notes that it was done.
+- **No second-read mark comes before the first full catch.** Until one run
+  caught in full is recorded, nothing says what the pair of readers sees.
 - The aim is **one facet per review**. A facet under the current limit is
   one unit with the library functions it reaches. A facet over it is
   sliced.
@@ -864,7 +871,9 @@ and never merged:
   many there are, or what the other found.
 - The result is a table: each planted fault, and whether the first read, the
   second read and the outside reviewer each reported it. A fault neither
-  security read reported is a miss (section 2.3).
+  security read reported is a miss (section 2.3). The table says which
+  reader missed what even when the other caught it, and it stays private.
+  The public ledger holds the run's unit, its size and its counts.
 - **It repeats by itself.** After every ten units (**Default**), and
   before any step up the size ladder, the tool opens a planted-fault pull
   request at the current size with faults drawn from a kept set and new
@@ -978,11 +987,13 @@ one the launch was judged on.
     second read by the thread that made the first, over any of the same
     struct fields included. A second read that names the outside reviewer
     in place of a thread is accepted. One that names both, or neither, is
-    refused.
+    refused, and so is one that carries no date of its own. A cross review
+    by the thread that wrote the fix under review is refused.
 12. A planted-fault pull request is not counted by the launch check and
     its branches cannot be opened against `main`.
-13. With a miss in the latest planted-fault run, the ledger's entry check
-    refuses a new second-read mark, the limit steps down one rung, and the
+13. The ledger's entry check refuses a second-read mark until one
+    planted-fault run caught in full is recorded. With a miss in the latest
+    run it refuses every one made since the last full catch, the limit steps down one rung, and the
     units read a second time since the last full catch are listed as
     needing that read again. A step up is refused without a full catch at the next size.
 14. The tool deletes the branches of a review-only pull request it closes,
