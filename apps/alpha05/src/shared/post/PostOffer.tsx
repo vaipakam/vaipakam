@@ -171,7 +171,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       if (!review) throw new Error('no request under review');
       const r = review;
       counter.current = { n: 0, total: promptCount(r) };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       const collateral = r.draft.pair.collateral;
       const stake = stakeOfDraft(r.draft);
       const h = r.holding;
@@ -296,7 +296,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       const left = grantLeft.current;
       holdGrant(null);
       if (!left) return null;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       const after = await operator(left.token, left.tokenId, say).revoke(left.since);
       return cleanUpLeg(after, format('operatorApproval.leg', { collection: assetName(left.token, meta) }));
     },

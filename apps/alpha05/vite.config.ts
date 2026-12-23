@@ -14,6 +14,8 @@ import { applyFrameAncestors } from './src/chain/safeOrigins.ts';
 import { serviceWorkerSource, shellFiles } from './src/shared/install/serviceWorkerSource.ts';
 import { buildCommitLabel, buildSourceTime } from '@vaipakam/lib/buildTime';
 import { walletModulesReachedFrom, type ChunkInfo } from './src/view/walletFree.ts';
+// #4587 — each page's text loads with the page.
+import { copyBlocksPlugin } from './src/content/copyBlocks.ts';
 // #3921 — build.json, the commit this build names, read into the build history.
 import { buildFilePlugin } from '@vaipakam/lib/buildFile';
 
@@ -93,6 +95,12 @@ function e2eDeploymentsBundle(): Plugin {
   return e2eDeploymentsBundlePlugin({ stateDir: path.join(HERE, 'e2e', '.state'), runIdEnv: 'APP_E2E_RUN_ID' }) as Plugin;
 }
 
+// #4587 — the served app and the build split `copy.ts` the same way, so the
+// e2e tier runs what ships.
+function copyBlocks(): Plugin {
+  return copyBlocksPlugin(path.join(HERE, 'src', 'content', 'copy.ts'), path.join(HERE, 'src', 'shared', 'copy', 'tiers.ts'));
+}
+
 // ACC-11 — the service worker is written from the files this build emitted,
 // so it can keep copies of those and nothing else (the rule and the worker
 // are src/shared/install/serviceWorkerSource.ts). Its store is named by a
@@ -148,9 +156,10 @@ export default defineConfig(({ mode, command }) => {
       ),
     },
     plugins: process.env.APP_E2E
-      ? [e2eDeploymentsBundle(), react()]
+      ? [e2eDeploymentsBundle(), react(), copyBlocks()]
       : [
           react(),
+          copyBlocks(),
           serviceWorkerPlugin(),
           walletFreeViewPlugin(),
           buildFilePlugin() as Plugin,

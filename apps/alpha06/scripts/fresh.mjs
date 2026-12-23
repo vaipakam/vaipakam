@@ -1,3 +1,4 @@
+import { verifyCases } from './rehearsalMatrix.mjs'
 import { ScenarioChain } from '@vaipakam/anvil-harness/scenarioChain'
 import { termsHash } from '../src/terms.ts'
 // Run with the workspace harness's TS loader. No production RPCs, deployments or keys.
@@ -55,22 +56,32 @@ try {
   const script = join(tmp, 'journey.mjs')
   await writeFile(script, output[0].output[0].code)
   const { run } = await import(pathToFileURL(script).href)
+  const completed = []
+  const owners = new Map()
   await run(
     url,
     diamond,
     () => stampFixtureConfidence(url, diamond, tokens),
     async (stage, session, fixture) => {
+      if (stage === 'freshLend') owners.set(session.account, 'lender')
+      if (stage === 'freshBorrow') owners.set(session.account, 'borrower')
+      assert.ok(owners.has(session.account))
+      const side = owners.get(session.account)
       for (const theme of ['dark', 'light'])
         for (const width of [1366, 390]) {
           const id = await node.control.rpc('evm_snapshot')
           try {
-            await visit(bundle, stage, session, { ...fixture, width, theme, fixtureDiamond: diamond })
+            await visit(bundle, stage, session, { ...fixture, width, theme, captureRole: side, fixtureDiamond: diamond })
           } finally {
             assert.ok(await node.control.rpc('evm_revert', [id]))
           }
+          const key = [stage,side,width,theme].join('-')
+          completed.push(key)
+          console.log('Rehearsal passed', key)
         }
     },
   )
+  console.log('Verified browser cases', verifyCases(completed))
 } finally {
   globalThis.fetch = original
   await node.stop()

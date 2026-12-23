@@ -79,6 +79,14 @@ What the mainnet host adds:
 | OP Mainnet | not decided | not decided | |
 | Polygon | not decided | not decided | |
 
+- [ ] **Message fee ceilings set per chain.** The default ceiling, 0.002 of
+      the network's coin per message, suits a coin worth about what ETH or BNB
+      is. On Polygon it is far below what a message costs, so nothing would be
+      sent there. Before arming the reward passes on a chain, read each
+      message's quote there and set the six `*_MAX_FEE_WEI` variables
+      ([`KeeperMachine.md`](KeeperMachine.md), "Message fee ceilings") a few
+      times above it.
+
 ## 2. Production credentials
 
 - [ ] **Scoped per service.** Each production credential does one job for one

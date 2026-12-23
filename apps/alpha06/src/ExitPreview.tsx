@@ -40,8 +40,14 @@ export function ListingEstimate({ s, rate, hours }: { s: State; rate: string; ho
 }
 
 export function Providers({ s, n, review }: { s: State; n: bigint; review: (i: Intent) => void }) {
-  const [query, set] = useState<{ page: number; run: number }>()
-  const result = useEstimate(s, query ? query.page + '-' + query.run : '', () =>
+  const [query, set] = useState<{
+    page: number
+    run: number
+    incomplete: boolean
+    prior: Awaited<ReturnType<typeof advancePage>>['rows']
+    state: State
+  }>()
+  const result = useEstimate(s, query?.state === s ? query.page + '-' + query.run : '', () =>
     advancePage(s, n, query!.page).catch(() => null),
   )
   const coin = (v: bigint) => exact(v) + ' ' + s.p.pair.coin
@@ -49,11 +55,11 @@ export function Providers({ s, n, review }: { s: State; n: bigint; review: (i: I
     <>
       <button
         disabled={!n || n > (s.options?.advanceCeiling ?? 0n)}
-        onClick={() => set({ page: 0, run: (query?.run ?? 0) + 1 })}
+        onClick={() => set({ page: 0, state: s, incomplete: false, prior: [], run: (query?.run ?? 0) + 1 })}
       >
-        Find advance providers
+        {query?.state === s ? 'Restart provider search' : 'Find advance providers'}
       </button>
-      {query && (
+      {query && query.state === s && (
         <>
           <small role="status">
             {result === null
@@ -66,9 +72,15 @@ export function Providers({ s, n, review }: { s: State; n: bigint; review: (i: I
                   result.rows.length +
                   ' eligible at block ' +
                   s.block +
-                  (result.partial ? ' · Some checks unavailable' : '')}
+                  (result.partial || query.incomplete
+                    ? ' · Some checks unavailable'
+                    : result.more
+                      ? ' · More pages remain'
+                      : query.prior.length + result.rows.length === 0
+                        ? ' · No provider can fund this amount at this block.'
+                        : ' · Search complete')}
           </small>
-          {result?.rows.map(({ source, q }) => (
+          {[...query.prior, ...(result?.rows ?? [])].map(({ source, q }) => (
             <div className="draftRisk" key={source.ref + source.slot}>
               <strong>
                 To vault · {coin(q.received)} · {pct(Number(q.rateBps))} APR
@@ -82,10 +94,21 @@ export function Providers({ s, n, review }: { s: State; n: bigint; review: (i: I
               <button onClick={() => review({ kind: 'advance', source, amount: exact(n) })}>Review this advance</button>
             </div>
           ))}
-          {query.page > 0 && (
-            <button onClick={() => set({ ...query, page: query.page - 1 })}>Previous providers</button>
+
+          {result?.more && (
+            <button
+              onClick={() =>
+                set({
+                  ...query,
+                  page: query.page + 1,
+                  incomplete: query.incomplete || result.partial,
+                  prior: [...query.prior, ...result.rows],
+                })
+              }
+            >
+              Check next page
+            </button>
           )}
-          {result?.more && <button onClick={() => set({ ...query, page: query.page + 1 })}>Next providers</button>}
         </>
       )}
     </>

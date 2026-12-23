@@ -538,9 +538,9 @@ VPFI tokenomics constants (in `VPFIToken.sol`):
 | `ConfigureCcip.s.sol`              | Wire chain selectors, remote messengers, channels, per-lane rate limits, and `TokenAdminRegistry` pool registration |
 | `ConfigureRewardReporter.s.sol`    | Bind the reward messenger to the diamond + register the canonical chain id |
 | `ConfigureVPFIBuy.s.sol`           | Diamond-side VPFI **fee-discount** price config (price anchor + per-chain ETH reference asset). Name retained post-#687-A; the fixed-rate sale is gone |
-| `RedeployFacets.s.sol`             | Redeploy specific facets and cut them in (surgical upgrade)     |
-| `ReplaceStaleFacets.s.sol`         | Replace facets whose selectors have drifted                     |
-| `UpgradeOracleFacet.s.sol`         | Swap the OracleFacet implementation                             |
+| `RedeployFacets.s.sol`             | Redeploy specific facets and cut them in (local forks only)     |
+| `ReplaceStaleFacets.s.sol`         | Replace facets whose selectors have drifted (local forks only)  |
+| `UpgradeOracleFacet.s.sol`         | Swap the OracleFacet implementation (local forks only)          |
 | `AddKeeperSelectors.s.sol`         | Grant keeper selector access                                    |
 | `CheckSelectors.s.sol`             | Diff the diamond's live selector map vs. local facet bytecode   |
 | `PositiveFlows.s.sol`              | Positive-flow smoke suite: simulates every module in `positive-flows/` (local Anvil or a rehearsal Diamond only); it sends nothing |

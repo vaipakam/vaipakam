@@ -1,3 +1,4 @@
+import { payoffParts } from './positionRules.ts'
 import {DraftFields} from "./managementDraft.ts"
 import { PartialCost, Release } from "./LoanPreview.tsx"
 import {PositionTarget} from "./PositionTarget.tsx"
@@ -31,7 +32,7 @@ import { Auto } from './Auto.tsx'
 import { Alerts, Insights, Health } from './Insights.tsx'
 import { estimate, type Funds } from './funds.ts'
 import { Balances, Transfer } from './Balances.tsx'
-import { subscribe, confirmations } from './confirmations.ts'
+import { subscribe, confirmations, receiptRevision } from './confirmations.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { assets, type Feed, type Pair, exact, parse, pct, short } from './model.ts'
@@ -81,7 +82,7 @@ export function Portfolio({
   const [error, fail] = useState(false),
     [nonce, reload] = useState(0)
   const { signal, minimum } = positionSignal(feed?.preview?.items ?? [], account, items?.loans ?? [], items?.orders ?? [])
-  const refreshKey = nonce + (recent?.[0].hash ?? '')
+  const refreshKey = nonce + ':' + receiptRevision(recent)
   useEffect(() => {
     let live = true
     let timer: number | undefined
@@ -660,7 +661,7 @@ function Manage({
                     {exact(state.loan.collateralAmount)} {position.pair.pledge}
                   </p>}
                   {state.stage==='Grace ended' && <p>Adding collateral does not reopen repayment or stop default settlement. Added funds can also be sold.</p>}
-                  <strong>Payment and collateral</strong>
+                  <strong tabIndex={-1} data-task="payment">Payment and collateral</strong>
                   <div className="loanActions">
                     {(['Full repayment', 'Partial repayment', 'Interest only', 'Add collateral'] as const).map((x) =>
                       (state.stage==='Grace ended' && x!=='Add collateral') || (position.status===4 && x!=='Full repayment' && x!=='Add collateral') || (x === 'Partial repayment' && !position.allowsPartialRepay) ? null : (
@@ -669,6 +670,7 @@ function Manage({
                           disabled={busy}
                           aria-pressed={purpose === x}
                           onClick={() => {
+                            if(x===purpose)return
                             pick(x)
                             input('')
                             status('')
@@ -776,7 +778,7 @@ function Manage({
               </button>}
               {position.borrower && position.status===0 && state && state.stage!=='Grace ended' && <fieldset className="managementFrame" disabled={busy}><DraftFields.Provider value={drafts}><Release s={state} review={operation}/></DraftFields.Provider></fieldset>}
               {position.status===0 && state && state.stage!=='Grace ended' && <fieldset disabled={busy} className="managementFrame">
-                <details className="releaseLoan">
+                <details className="releaseLoan" data-task="terms">
                   <summary>{position.borrower?'Loan terms and automation':'Renewal settings'}</summary>
                   <small>These settings open separately. Unsubmitted edits here will close.</small>
                   <button onClick={()=>route(position,'automation')}>{position.borrower?'Payments, reserves and renewal':'Manage renewal terms'}</button>
@@ -834,6 +836,14 @@ function Manage({
                 {position.borrower ? r.purpose : "Borrower payoff quote"} · {r.purpose === 'Interest only' ? 'Up to ' : ''}
                 {exact(r.due)} {token}
               </p>
+              {position.borrower && r.l.status===0 && r.purpose==='Full repayment' && (()=>{
+                const parts=payoffParts(r.l.principal,r.due,r.at,r.maturity)
+                return <section className="draftRisk">
+                  <span>Principal · {exact(r.l.principal)} {token}</span>
+                  {parts && <span>{parts.label} · {exact(parts.amount)} {token}</span>}
+                  <small>After repayment the borrower position holder can claim {exact(r.l.collateralAmount)} {position.pair.pledge} to their vault.</small>
+                </section>
+              })()}
               {r.held && (
                 <>
                   <p>
@@ -918,8 +928,8 @@ function Manage({
       {done &&
         r?.l.status === 1 &&
         credits.map((item) => (
-          <button key={item.coin} className="primary" disabled={busy} onClick={() => reviewWithdrawal(item)}>
-            Review withdrawal · {exact(item.amount)} {item.coin}
+          <button key={item.coin} className="primary claimWithdrawal" disabled={busy} onClick={() => reviewWithdrawal(item)}>
+            <span>Review withdrawal</span> <span>{exact(item.amount)} {item.coin}</span>
           </button>
         ))}
       {done && r?.l.status === 1 && (

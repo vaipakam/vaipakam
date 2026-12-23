@@ -109,7 +109,7 @@ export function RequestToRent({ draft, chain, own, meta, terms, onEdit, onClose 
       const r = review;
       const total = requestPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       const pay = r.draft.payment;
       const need = requestCost(r).total;
       approvalLeft.current = null;

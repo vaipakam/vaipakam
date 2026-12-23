@@ -27,7 +27,6 @@ import {
 } from '@vaipakam/lib/protectedAccountView';
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
-import { parseEventLogs, type Log } from 'viem';
 import { formatRequestCode } from '@vaipakam/lib/requestCode';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
@@ -253,97 +252,6 @@ export function accountHold(
 /** The contract's cap on an account's open payout rows; a full queue
  *  refuses a new withdrawal. */
 export const MAX_OPEN_ROWS = 16;
-
-/**
- * Whether a withdrawal from the account, asked for by its manager, can be
- * sent now, the one rule every withdrawal surface reads (the depository card,
- * the VPFI withdrawal). It mirrors the contract: a locked account, a full
- * queue, or (for the old wallet) a retired account is refused, so a refused
- * withdrawal is never offered. `asController` is true when the connected
- * wallet manages a retired account it took over.
- */
-export type OwnWithdrawalVerdict =
-  | { kind: 'unread' }
-  | { kind: 'open'; queued: boolean }
-  | { kind: 'locked' }
-  | { kind: 'retired'; controller: `0x${string}` }
-  | { kind: 'queueFull' };
-
-export function ownWithdrawalVerdict(
-  snap: Pick<ProtectedAccountSnapshot, 'supported' | 'recordFailed' | 'record' | 'payouts'> | undefined,
-  readFailed: boolean,
-  asController = false,
-): OwnWithdrawalVerdict {
-  if (!snap || readFailed) return { kind: 'unread' };
-  if (!snap.supported) return { kind: 'open', queued: false };
-  if (snap.recordFailed || snap.record === null) return { kind: 'unread' };
-  const r = snap.record;
-  if (!r.enabled) return { kind: 'open', queued: false };
-  if (r.retired && !asController) return { kind: 'retired', controller: r.controller };
-  if (r.locked) return { kind: 'locked' };
-  if (snap.payouts === null) return { kind: 'unread' };
-  if (snap.payouts.length >= MAX_OPEN_ROWS) return { kind: 'queueFull' };
-  return { kind: 'open', queued: true };
-}
-
-/**
- * What a confirmed transaction did with a payment to `account`, read from its
- * receipt and never assumed: paid to the wallet, queued behind the delay,
- * held in the vault (the payout gate holds a payment for a locked account or
- * a full queue), or credited to the vault (a payment from someone else's
- * wallet to a protected account). Only `account`'s own events count, so a
- * counterparty's payout in the same transaction never colours the answer.
- */
-export type PayoutOutcome =
-  | { kind: 'paid' }
-  // `recipient` is who the queued row will pay: the account's wallet, or the
-  // controller of a retired account (the gate redirects its payouts there).
-  | { kind: 'queued'; recipient: string }
-  // `account` is whose vault holds it; only that account's manager (its
-  // controller once it is retired) can withdraw it.
-  | { kind: 'held'; account: string }
-  | { kind: 'inVault'; account: string };
-
-/**
- * EVERY outcome the receipt shows for payments to `account` out of
- * its own vault, distinct and in a fixed
- * order: queued rows (one per recipient), payments held in the vault,
- * payments credited to the vault. Empty means the wallet was paid. A
- * transaction can carry several (a claim batch whose queue fills part-way,
- * or a claim paying more than one asset), and each needs saying.
- */
-export function payoutOutcomes(
-  logs: readonly Log[],
-  account: string | undefined,
-): PayoutOutcome[] {
-  const mine = (eventName: 'PayoutHeldInVault' | 'PayoutQueued' | 'PaymentCreditedToVault') =>
-    parseEventLogs({ abi: DIAMOND_ABI_VIEM, eventName, logs: logs as Log[] }).filter(
-      (e) =>
-        !account || String((e.args as { account?: string }).account ?? '').toLowerCase() === account.toLowerCase(),
-    );
-  const out: PayoutOutcome[] = [];
-  const recipients = new Set(
-    mine('PayoutQueued').map((e) =>
-      String((e.args as { recipient?: string }).recipient ?? account ?? '').toLowerCase(),
-    ),
-  );
-  for (const recipient of recipients) out.push({ kind: 'queued', recipient });
-  const holders = (eventName: 'PayoutHeldInVault' | 'PaymentCreditedToVault') =>
-    new Set(mine(eventName).map((e) => String((e.args as { account?: string }).account ?? '').toLowerCase()));
-  for (const a of holders('PayoutHeldInVault')) out.push({ kind: 'held', account: a });
-  for (const a of holders('PaymentCreditedToVault')) out.push({ kind: 'inVault', account: a });
-  return out;
-}
-
-/** One outcome for a transaction that pays a single row (an owner's own
- *  withdrawal): held, else queued, else credited, else paid. */
-export function payoutOutcome(
-  logs: readonly Log[],
-  account: string | undefined,
-): PayoutOutcome {
-  const all = payoutOutcomes(logs, account);
-  return all.find((o) => o.kind === 'held') ?? all.find((o) => o.kind === 'queued') ?? all[0] ?? { kind: 'paid' };
-}
 
 type RouteSnap = Pick<ProtectedAccountSnapshot, 'supported' | 'recordFailed' | 'record' | 'payouts'>;
 

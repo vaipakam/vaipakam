@@ -2,7 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
-import {LibUserVault} from "./LibUserVault.sol";
+import {LibFacet} from "./LibFacet.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 import {IVaultCommitmentsOpen} from "./LibOfferCommitment.sol";
 import {LibVaultCommitmentTypes as T} from "../vault/LibVaultCommitmentTypes.sol";
@@ -32,7 +32,7 @@ library LibVaultCommitment {
         T.VaultProof calldata proof
     ) internal returns (bytes32 commitment) {
         commitment =
-            IVaultCommitmentsOpen(LibUserVault.getOrCreate(owner)).openCommitted(kind, terms, class_, ref, proof.proof, proof.sig);
+            IVaultCommitmentsOpen(LibFacet.getOrCreateVault(owner)).openCommitted(kind, terms, class_, ref, proof.proof, proof.sig);
         // A Permit2 proof moved the amount into the vault, which booked it in
         // its own record; a VPFI arrival refreshes the owner's fee-discount
         // tier, as every other VPFI arrival does (#1820).

@@ -471,6 +471,18 @@ a commit. The template documents each line. In short:
   them a later send may hold the nonce; such a send is named in an alert. Which mainnet chains get a private route,
   and which endpoints, is an owner decision recorded in the mainnet checklist
   (#3408: Ethereum and BNB Chain, Polygon PoS before mainnet).
+- **Message fee ceilings:** the fee of a cross-chain message is paid as the
+  transaction's value, from the keeper wallet. The same check holds every such
+  message to its own ceiling before it is signed, 0.002 of the network's coin
+  unless a variable says otherwise: `REWARD_DAY_CLOSE_MAX_FEE_WEI`,
+  `REWARD_ZEROED_DAY_MAX_FEE_WEI`, `REWARD_RETURN_TRANSPORT_MAX_FEE_WEI`,
+  `REWARD_REMIT_MAX_FEE_WEI`, `REWARD_REMIT_ACK_MAX_FEE_WEI` and
+  `REWARD_COMMIT_MAX_FEE_WEI`, each in the `<chainId>=<wei>[,*=<wei>]` form. A
+  message above its ceiling is not sent and stays owed; the ops chat names the
+  call, the quote and the ceiling, at most once per call and chain every six
+  hours. If the quote is right, raise that pass's ceiling for that chain. The
+  default is one figure for every coin, so a chain whose coin is worth little
+  needs its own entry before its messages can be paid.
 - **Signing ceilings (#3543):** before the keeper key signs anything, the
   keeper checks that the transaction is for the chain it was configured for
   (its own chain list, not the RPC's answer) and that the fee fields the RPC
@@ -1040,7 +1052,9 @@ journalctl -u vaipakam-keeper -f
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
-   `GRACE_SALE_ENABLED` (`graceSale`, every minute),
+   `GRACE_SALE_ENABLED` (`graceSale`, every minute; the agent sends an order
+   the book did not take again only while its own switch,
+   `GRACE_SALE_RELAY_ENABLED` on the agent Worker, is `true`, so arm both),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
    alerts `PROTECTED_ALERTS_ENABLED`. Since #3379 Stage B2 protected mode is

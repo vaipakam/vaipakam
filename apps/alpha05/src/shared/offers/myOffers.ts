@@ -14,7 +14,8 @@ import { type Abi, type PublicClient } from 'viem';
 import { MetricsDashboardFacetABI, MetricsFacetABI } from '@vaipakam/contracts/abis';
 import { inBatches, walkInventory } from '../positions/reads';
 import { readPagedList } from '../vault/holdings';
-import { OFFER_STATES, readOfferDueBys, readOfferRouteDead, type OfferState } from './reads';
+import { readOfferDueBys } from '@vaipakam/lib/offerDueByRead';
+import { OFFER_STATES, readOfferRouteDead, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
 

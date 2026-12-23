@@ -158,7 +158,7 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       let n = 0;
       // The approvals, the commitment's signature when adding, the send.
       const total = review.approvalSteps + (d.kind === 'add' ? 2 : 1);
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       if (d.kind === 'add') {
         // The approval, when needed: exactly the wallet's part of the amount
         // added (the vault's spendable money pays first, #3811), read again

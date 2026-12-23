@@ -191,27 +191,35 @@ function tracked() {
   return git(['ls-files', '-z']).split('\0').filter(Boolean);
 }
 
-/** The workspace's member directories, from pnpm-workspace.yaml's `dir/*` patterns. */
-function workspaceMembers(files) {
-  const lines = readFileSync('pnpm-workspace.yaml', 'utf8').split('\n');
+/**
+ * The member directories pnpm-workspace.yaml names: a `dir/*` pattern (every
+ * folder one level under it) or one plain folder path. Any other pattern is
+ * refused by name.
+ */
+export function memberDirs(yaml, files) {
+  const lines = yaml.split('\n');
   const start = lines.findIndex((l) => /^packages:\s*$/.test(l));
   if (start < 0) throw new Error('pnpm-workspace.yaml has no packages: list');
-  const members = new Map();
+  const manifests = files.filter((f) => f.endsWith('/package.json')).map((f) => f.slice(0, -'/package.json'.length));
+  const dirs = new Set();
   for (const line of lines.slice(start + 1)) {
     if (/^\S/.test(line)) break;
     const m = /^\s*-\s*['"]?([^'"#\s]+)['"]?\s*$/.exec(line);
     if (!m) continue;
-    const glob = /^([a-z0-9_-]+)\/\*$/.exec(m[1]);
-    if (!glob) throw new Error(`pnpm-workspace.yaml: pattern ${m[1]} is not dir/* — teach this check before using it`);
-    for (const f of files) {
-      const hit = new RegExp(`^${glob[1]}/([^/]+)/package\\.json$`).exec(f);
-      if (hit) {
-        const dir = `${glob[1]}/${hit[1]}`;
-        members.set(JSON.parse(readFileSync(f, 'utf8')).name, dir);
-      }
-    }
+    const p = /^((?:[a-z0-9_-]+\/)*[a-z0-9_-]+)(\/\*)?$/.exec(m[1]);
+    if (!p) throw new Error(`pnpm-workspace.yaml: pattern ${m[1]} is neither dir/* nor a folder — teach this check before using it`);
+    const [, base, star] = p;
+    const hits = manifests.filter((d) => (star ? d.startsWith(`${base}/`) && !d.slice(base.length + 1).includes('/') : d === base));
+    if (!star && hits.length === 0) throw new Error(`pnpm-workspace.yaml: ${base} has no tracked package.json`);
+    for (const d of hits) dirs.add(d);
   }
-  return members;
+  return [...dirs];
+}
+
+/** The workspace's members: package name to directory. */
+function workspaceMembers(files) {
+  const dirs = memberDirs(readFileSync('pnpm-workspace.yaml', 'utf8'), files);
+  return new Map(dirs.map((d) => [JSON.parse(readFileSync(`${d}/package.json`, 'utf8')).name, d]));
 }
 
 /** Every Worker the tree configures: { name, dir, inputs }. */
@@ -431,6 +439,23 @@ function selftest() {
     threw = true;
   }
   ok(threw, 'a hold with no reason is refused');
+  const files = ['apps/a/package.json', 'apps/a/x/package.json', 'ops/one/package.json', 'ops/two/package.json', 'package.json'];
+  const dirs = memberDirs("packages:\n  - 'apps/*'\n  - 'ops/one'\nother: 1\n", files);
+  ok(dirs.join() === 'apps/a,ops/one', 'a dir/* pattern takes one level, a plain folder takes itself only');
+  const refused = (yaml) => {
+    try {
+      memberDirs(yaml, files);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  ok(refused("packages:\n  - 'apps/**'\n") && refused("packages:\n  - '!apps/a'\n"), 'a pattern this check does not know is refused, never skipped');
+  ok(refused("packages:\n  - 'ops/gone'\n"), 'a named folder without a package is refused');
+  // The tree's own files, so a new workspace pattern or Worker config this
+  // check cannot read fails the pull request that adds it.
+  ok(discoverWorkers(tracked()).length > 0, "this tree's Workers are found");
+
   selftestIntegrationTime(ok);
   console.log('check-deploy-lag selftest: OK');
 }

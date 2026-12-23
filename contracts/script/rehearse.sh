@@ -148,6 +148,12 @@ RH_OFFCHAIN_SUMMARY="${RH_OFFCHAIN_SUMMARY:-$SCRIPT_DIR/rehearsal-offchain-summa
 # (space-separated module names) for looking into one; a narrowed run's
 # verdict is never green. Unset, every staged module runs.
 RH_SMOKE_RUN="${RH_SMOKE_RUN:-$SCRIPT_DIR/lib/rehearsal-smoke-module.sh}"
+# RH_FORK_SCENARIOS=1 also runs the fork-scenarios driver, once, on each fork
+# whose records carry the testnet fixtures it drives, before the flows change
+# the fork. Needs `npm ci` in script/fork-scenarios first. Its result is a
+# line of the report and does not decide the verdict: it is the check the
+# deploy guide runs again on the live deployment, read by a person.
+RH_SCENARIOS_RUN="${RH_SCENARIOS_RUN:-node $SCRIPT_DIR/fork-scenarios/run-all.mjs}"
 RH_FLOWS_DIR="${RH_FLOWS_DIR:-$SCRIPT_DIR/positive-flows}"
 RH_CLOCK_CMD="${RH_CLOCK_CMD:-bash $SCRIPT_DIR/lib/rehearsal-clock.sh}"
 RH_CAST="${RH_CAST:-cast}"
@@ -741,6 +747,27 @@ if [ "$NETWORK" = mainnet ]; then
 fi
 for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
   url="${FORK_URL[$c]}"
+  if [ "${RH_FORK_SCENARIOS:-}" = 1 ]; then
+    slog="$LOGS/fork-scenarios-$c.log"
+    if ! jq -e '.testnetMocks.mockSwapAdapter // empty' "$SCRATCH/$c/addresses.json" >/dev/null 2>&1; then
+      SMOKE_ROWS+=("| $c | fork scenarios (does not decide the verdict) | not run: no testnet fixtures here | |")
+      log "  - $c: fork scenarios not run (its records carry no testnet fixtures)"
+    else
+      # The driver restores the fork after each file; this restores what it
+      # sets up before the first one, so the flows start from the same fork.
+      snap=$($RH_CAST rpc --rpc-url "$url" evm_snapshot 2>/dev/null | tr -d '"' || true)
+      [ -n "$snap" ] || { FAILED_STAGE="smoke (a snapshot of $c before the fork scenarios)"; exit 1; }
+      if (cd "$CONTRACTS_DIR" && FORK_RPC_URL="$url" FORK_CHAIN_SLUG="$c" $RH_SCENARIOS_RUN) 2>&1 | rh_redact > "$slog"; then
+        outcome=passed; log "  ✓ $c: fork scenarios"
+      else
+        outcome="**not clean, read the log**"
+        log "  ! $c: the fork scenarios were not clean (logs/$(basename "$slog")); this does not decide the verdict"
+      fi
+      SMOKE_ROWS+=("| $c | fork scenarios (does not decide the verdict) | $outcome | logs/$(basename "$slog") |")
+      [ "$($RH_CAST rpc --rpc-url "$url" evm_revert "$snap" 2>/dev/null || true)" = true ] \
+        || { FAILED_STAGE="smoke (restoring $c after the fork scenarios)"; exit 1; }
+    fi
+  fi
   # Keys made for this chain's run. Exported under *_PRIVATE_KEY names so the
   # redactor knows their values; the module helper hands them to the actors
   # after rehearsal_enter pins every key variable to zero.

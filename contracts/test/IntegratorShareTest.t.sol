@@ -25,7 +25,7 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
-import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
@@ -391,12 +391,10 @@ contract IntegratorShareTest is SetupTest {
 
     /// @dev A screen that flags exactly `who`.
     function _flagOnly(address who) internal {
-        address oracle = makeAddr("integSanctionsOracle");
-        vm.etch(oracle, hex"00"); // #3929: the setter needs code at the screen
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector), abi.encode(false));
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, who), abi.encode(true));
+        MockSanctionsList oracle = new MockSanctionsList();
+        oracle.setFlagged(who, true);
         vm.prank(owner);
-        ProfileFacet(address(diamond)).setSanctionsOracle(oracle);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
     }
 
     /// A flagged integrator refuses no loan and is paid nothing: its share

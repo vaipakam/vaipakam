@@ -3,6 +3,7 @@
  * same answers the app and anyone else read. No database binding, no internal
  * route, nothing imported from apps/indexer: the checker sees what a user sees.
  */
+import { StatedFailure } from '@vaipakam/lib/nodeRpc';
 import type { IndexActivityRow, IndexApi, IndexChainHealth, IndexLendBook, IndexLoan } from './types';
 
 /** Page size the indexer allows for its list routes. */
@@ -10,8 +11,13 @@ const PAGE = 200;
 /** The most pages one list read follows before it stops (a loop guard). */
 const MAX_PAGES = 100;
 
-export class IndexReadFailure extends Error {
-  constructor(message: string) {
+export class IndexReadFailure extends StatedFailure {
+  /** `answered`: the indexer gave an answer, and it can't be used. False when
+   *  none came, so its other routes are not worth asking. */
+  constructor(
+    message: string,
+    readonly answered = true,
+  ) {
     super(message);
     this.name = 'IndexReadFailure';
   }
@@ -24,16 +30,20 @@ export function indexApi(origin: string, opts: { fetch?: typeof fetch; timeoutMs
   async function get(path: string, params: Record<string, string | number>): Promise<{ status: number; body: unknown }> {
     const url = new URL(path, origin);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+    // An answer is one that arrived whole: a body that stalls or breaks off
+    // is no answer, the same as a connection that never opened.
     let res: Response;
+    let text = '';
     try {
       res = await f(url, { signal: AbortSignal.timeout(timeoutMs) });
-    } catch (e) {
-      throw new IndexReadFailure(`${path}: the indexer did not answer (${e instanceof Error ? e.name : 'error'})`);
+      if (res.ok) text = await res.text();
+    } catch {
+      throw new IndexReadFailure(`${path}: the indexer did not answer`, false);
     }
     if (res.status === 404) return { status: 404, body: null };
     if (!res.ok) throw new IndexReadFailure(`${path}: HTTP ${res.status}`);
     try {
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, body: JSON.parse(text) };
     } catch {
       throw new IndexReadFailure(`${path}: not JSON`);
     }
@@ -67,7 +77,8 @@ export function indexApi(origin: string, opts: { fetch?: typeof fetch; timeoutMs
         (c: Record<string, unknown>): IndexChainHealth => ({
           chainId: Number(c.chainId),
           lastBlock: typeof c.lastBlock === 'number' ? c.lastBlock : null,
-          ageSeconds: typeof c.ageSeconds === 'number' ? c.ageSeconds : null,
+          // A negative age is a clock that disagrees, which is no age at all.
+          ageSeconds: typeof c.ageSeconds === 'number' && c.ageSeconds >= 0 ? c.ageSeconds : null,
         }),
       );
     },

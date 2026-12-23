@@ -1,3 +1,5 @@
+import { Notice } from './Notice.tsx'
+import {extensionReason} from './extensionChecks.ts'
 import { refusal } from './waveRefusal.ts'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
@@ -100,7 +102,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
       <div className="automation">
         {status && (
           <p role="status">
-            {status}{' '}
+            <Notice text={status}/>{' '}
             {hash && (
               <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
                 View receipt ↗
@@ -547,7 +549,7 @@ function Renewal({ s, review }: Props) {
               preview[1] +
               ' days'
             : preview
-              ? 'Your wallet cannot renew right now.'
+              ? <Notice text={extensionReason(preview[2]) ?? 'Renewal terms unavailable.'}/>
               : 'Eligibility unavailable.'}
       </p>
       {funding && (

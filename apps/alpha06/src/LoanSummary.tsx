@@ -1,3 +1,4 @@
+import { payoffParts, recordedClaim } from './positionRules.ts'
 import type { State } from './management.ts'
 import { exact, pct } from './model.ts'
 import { healthTextAtOpen } from './ltv.ts'
@@ -8,6 +9,8 @@ export function LoanSummary({ s }: { s: State }) {
   const { p, loan, dates, at } = s
   if (!dates) return null
   const coin = (n?: bigint) => (n === undefined ? 'Unavailable' : exact(n) + ' ' + p.pair.coin)
+  const claim = recordedClaim(s.worth, loan, p.pair)
+  const charges = payoffParts(loan.principal, s.payoff, at, dates[2])
   const current = at > dates[3] ? 2 : at >= dates[2] ? 1 : 0
   return (
     <>
@@ -23,6 +26,12 @@ export function LoanSummary({ s }: { s: State }) {
           {p.borrower ? (
             current !== 2 && (
               <>
+                {charges && (
+                  <div>
+                    <dt>{charges.label}</dt>
+                    <dd>{coin(charges.amount)}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>Full repayment</dt>
                   <dd>{coin(s.payoff || undefined)}</dd>
@@ -33,7 +42,7 @@ export function LoanSummary({ s }: { s: State }) {
             <>
               <div>
                 <dt>
-                  Holder interest <Help topic="lending/records" />
+                  Interest earned before fees <Help topic="lending/records" />
                 </dt>
                 <dd>{coin(s.earned)}</dd>
               </div>
@@ -62,8 +71,38 @@ export function LoanSummary({ s }: { s: State }) {
             <dd>{loan.liquidationLtvBpsAtInit ? pct(loan.liquidationLtvBpsAtInit) : 'Unavailable'}</dd>
           </div>
         </dl>
-        {!p.borrower && <small>Interest and held payments are separate records. Final proceeds may differ.</small>}
+        {!p.borrower && (
+          <small>
+            Interest earned can include interest already held. The two amounts cannot be added to estimate proceeds.
+          </small>
+        )}
       </div>
+      {!p.borrower && (
+        <details>
+          <summary>Fees and earlier claims</summary>
+          <dl>
+            <div>
+              <dt>Fee on interest at opening</dt>
+              <dd>{loan.treasuryFeeBpsAtInit ? pct(loan.treasuryFeeBpsAtInit) : 'Unavailable'}</dd>
+            </div>
+            <div>
+              <dt>Earlier sellers owed first</dt>
+              <dd>{coin(s.worth?.sellerClaimsAhead)}</dd>
+            </div>
+            <div>
+              <dt>Advance owed</dt>
+              <dd>{coin(s.worth?.advanceOwed)}</dd>
+            </div>
+            <div>
+              <dt>Recorded claim</dt>
+              <dd>{claim ? (claim.symbol ? exact(claim.amount) + ' ' + claim.symbol : 'None') : 'Unavailable'}</dd>
+            </div>
+          </dl>
+          <small>
+            Past payments appear in the indexed wallet statement under Portfolio → Auto-lend. Indexing can lag.
+          </small>
+        </details>
+      )}
       <ol className="loanJourney" aria-label="Loan timeline">
         {['Term', at === dates[2] ? 'Due now' : 'Grace period', 'Grace ended'].map((x, i) => (
           <li key={x} aria-current={current === i ? 'step' : undefined}>

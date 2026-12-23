@@ -91,7 +91,7 @@ export function ReserveWithdraw({ borrowingId, kind, chain, own, meta, onClose }
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('reserve.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('reserve.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measureReserve(review, receipt.logs, diamond, account, words, copy) : []),

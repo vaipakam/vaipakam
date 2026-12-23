@@ -147,7 +147,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
       let n = 0;
       const say = (what: string) =>
         setStep(
-          format('accept.stepOf', {
+          format('flow.stepOf', {
             n: String(++n),
             total: String(total),
             what,
