@@ -38,6 +38,8 @@ describe('isExitWrite', () => {
       'claimAsLender',
       // #1209 — a past seller's interest claim.
       'claimAsSeller',
+      // #3744 — an offer amount kept for the offer token's holder.
+      'collectOfferRefund',
       // #2814 — the depositor's own unused extension reserve.
       'withdrawBorrowingReserve',
       // #3808 — stopping a queued gather of one's own loan.

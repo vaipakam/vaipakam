@@ -14,6 +14,7 @@ import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LibAcceptTestSigner} from "../helpers/LibAcceptTestSigner.sol";
 import {RefinancePayoffPermitHelper} from "../helpers/RefinancePayoffPermitHelper.sol";
 import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestTerms} from "../helpers/LibTestTerms.sol";
 
 /**
  * @title  RefinanceIlliquidLiveForkTest
@@ -78,6 +79,9 @@ contract RefinanceIlliquidLiveForkTest is Test {
         (address borrower, uint256 borrowerPk) = makeAddrAndKey("forkIlliquidBorrower");
         (address lenderA, uint256 lenderAPk) = makeAddrAndKey("forkIlliquidLenderA");
         (address lenderB, uint256 lenderBPk) = makeAddrAndKey("forkIlliquidLenderB");
+        LibTestTerms.accept(diamond, borrower);
+        LibTestTerms.accept(diamond, lenderA);
+        LibTestTerms.accept(diamond, lenderB);
         _armIlliquid(borrower);
         _armIlliquid(lenderA);
         _armIlliquid(lenderB);

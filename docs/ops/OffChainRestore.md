@@ -1749,6 +1749,7 @@ DELETE FROM basket_leg_stamps; \
 DELETE FROM lender_pair_wait_daily; \
 DELETE FROM auto_lend_share_daily; \
 DELETE FROM loan_principal_at_match; \
+DELETE FROM offer_refund_holds; \
 DELETE FROM offer_position_token; \
 DELETE FROM auto_lend_slot; \
 DELETE FROM lending_balance; \

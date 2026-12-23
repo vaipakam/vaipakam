@@ -21,6 +21,7 @@ import {ServiceCapacityFacet} from "../../src/facets/ServiceCapacityFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestTerms} from "../helpers/LibTestTerms.sol";
 import {LibTestTiming} from "../helpers/LibTestTiming.sol";
 import {LibTestCalmPair} from "../helpers/LibTestCalmPair.sol";
 
@@ -205,6 +206,9 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         flagged = makeAddr("forkPriorityFlaggedLender");
         plain = makeAddr("forkPriorityPlainLender");
         borrower = makeAddr("forkPriorityBorrower");
+        LibTestTerms.accept(diamond, flagged);
+        LibTestTerms.accept(diamond, plain);
+        LibTestTerms.accept(diamond, borrower);
         _openIntent(flagged);
         _openIntent(plain);
     }

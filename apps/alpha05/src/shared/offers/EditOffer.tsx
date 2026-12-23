@@ -4,7 +4,7 @@ import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy, type CopyKey } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { parseAmount } from '../post/postModel';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
@@ -314,7 +314,6 @@ function EditFlow({ id, chain, own, meta, terms, onChangeTerms, onClose }: EditO
       let n = 0;
       const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
-      let approved = false;
       let prior = 0n;
       let since: bigint | null = null;
       const pull = r.move?.kind === 'pull' ? r.move : null;
@@ -328,15 +327,12 @@ function EditFlow({ id, chain, own, meta, terms, onChangeTerms, onClose }: EditO
         if (steps.length !== r.approvalSteps) throw allowanceMoved(copy);
         if (steps.length > 0) {
           since = await approveExactly(io, asset, pull.amount, prior);
-          approved = true;
           approvalLeft.current = { token: asset, prior, amount: pull.amount, since };
         }
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved || !pull) throw new StatedRefusal({ code: 'OfferEditStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(pull.asset, prior, pull.amount, since);
-        throw new StatedRefusal({ code: 'OfferEditStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('OfferEditStopped', reason);
       };
       // The protocol's own verdict on this change, now.
       const dry = await askAfter(own, since, async (c, blockNumber) =>
@@ -349,10 +345,11 @@ function EditFlow({ id, chain, own, meta, terms, onChangeTerms, onClose }: EditO
         const args = await own.read((c) => modifyArgs(c, id, r.terms)).then((x) => x.value);
         return await sendWrite(config, { address: diamond, abi: OFFER_MUTATE, functionName: 'modifyOffer', args, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('repay.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('OfferEditStopped', e, (reason) => format('repay.stoppedAfterApproval', { reason }));
       }
     },
     // A sent change that did not take effect used none of the approval.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
