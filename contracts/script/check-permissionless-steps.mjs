@@ -95,6 +95,47 @@
  *                           says how. These rows are claims a reviewer audits;
  *                           extend the rules rather than add to them.
  *
+ * ── What a main network needs on ────────────────────────────────────────
+ *
+ * A "keeper" row a close-out or a promise to a user depends on also carries
+ * `launch: "required"` and a one-word `reason`:
+ *   "liveness"      without the pass a loan can stay open;
+ *   "cost"          close-outs go ahead, at a worse price or by fewer routes;
+ *   "promised"      the pass acts on what a user set, or pays or warns a
+ *                   user when it said it would: needed wherever that is
+ *                   offered. `feature` says where: a switch, or "always";
+ *   "screening"     sanctions screening runs on what the pass records;
+ *                   `feature` as for "promised";
+ *   "with-feature"  needed where `feature`, a switch, is on.
+ * A switch is written as a desired-state file writes it: a setter's signature,
+ * or `keeper.<name>` for one of `PLAN_OFFERS`, a true/false the file itself
+ * states because no contract holds it.
+ *
+ * Some flags arm a step that calls nothing anyone may call (it warns an owner,
+ * or acts under the owner's own grant), so no row exists for it. Those are
+ * under the ledger's `flags.required`: flag → `{reason, feature, parent, what}`.
+ * Every other on/off flag the keeper reads is under `flags.notRequired`, in
+ * groups of `{flags, why}`. So each flag is either on the list or has a
+ * written reason for not being on it: a new flag fails this check until
+ * somebody decides (`flagProblems`).
+ *
+ * A "gap" row whose step a feature needs carries `launch: "required"` and
+ * that `feature`: no keeper runs the step yet, so the deploy plan refuses a
+ * main network that turns the feature on (`launchGaps`).
+ *
+ * `launchFlags` turns all of it into the one list of flags the deploy plan
+ * requires of every main network (deploy-plan.mjs). No other list and no
+ * launch row for a single flag exists beside it.
+ *
+ * A flag that arms a step inside another pass does nothing while that pass's
+ * own flag is off. `stepParents` reads those pairs from the keeper's code
+ * (`subStepArmed` inside a pass `passIsArmed` gates), and a row with such a
+ * flag must name the pass's flag as `parent`.
+ *
+ * A pass that only reads sources, each behind a switch of its own, writes
+ * nothing with all of them off. `flags.needsOneOf` names those switches (flag
+ * → switches), and the deploy plan refuses the pass's flag without one.
+ *
  * The keeper-side checks need no compiler, so `--ledger-only` runs them alone
  * (the keeper's typecheck runs it); a keeper change that drops a call or
  * renames a pass or flag then fails there, not only in the contracts gate.
@@ -131,6 +172,16 @@ export const CLASSES = {
   init: ['why'],
   gated: ['gate'],
 };
+
+/** Why a main network needs a keeper flag on. */
+export const LAUNCH_REASONS = ['liveness', 'cost', 'promised', 'screening', 'with-feature'];
+
+/** The reasons that say where they apply, and those of them that may say "always". */
+const REASONS_WITH_FEATURE = ['promised', 'screening', 'with-feature'];
+const REASONS_ALWAYS = ['promised', 'screening'];
+
+/** What an app offers that no contract switch turns on: the plan file states each under `keeper`. */
+export const PLAN_OFFERS = ['lockByChat'];
 
 const MAX_DEPTH = 8;
 
@@ -536,6 +587,11 @@ export function readLedger(text) {
   return doc.steps;
 }
 
+/** The ledger's `flags`: keeper flags with no row of their own, and those not needed. */
+export function readFlags(text) {
+  return JSON.parse(text).flags ?? {};
+}
+
 /** Problems with the rows' own shape. Pure. */
 export function rowProblems(steps) {
   const problems = [];
@@ -547,8 +603,150 @@ export function rowProblems(steps) {
     }
     for (const f of need) if (row[f] === undefined || row[f] === '') problems.push(`${key}: class "${row.class}" needs \`${f}\``);
     for (const f of ['pr', 'issue']) if (row[f] !== undefined && !/^#\d+$/.test(String(row[f]))) problems.push(`${key}: \`${f}\` must read #<number>`);
+    problems.push(...launchProblems(key, row));
+  }
+  const byFlag = new Map();
+  for (const [key, row] of Object.entries(steps)) {
+    if (row?.launch === undefined || row.flag === undefined) continue;
+    const first = byFlag.get(row.flag);
+    if (!first) byFlag.set(row.flag, { key, row });
+    else if (first.row.reason !== row.reason || first.row.feature !== row.feature) {
+      problems.push(`${key}: ${row.flag} has another launch reason on ${first.key}; a flag has one`);
+    }
   }
   return problems;
+}
+
+/** Is `feature` a switch, written as a desired-state file writes it? */
+const isSwitch = (feature) => /^\w+\(.*\)$/.test(feature ?? '') || PLAN_OFFERS.some((o) => feature === `keeper.${o}`);
+
+/** Problems with one requirement's `reason` and `feature`. Pure. */
+function needProblems(at, { reason, feature }) {
+  const p = [];
+  if (!LAUNCH_REASONS.includes(reason)) p.push(`${at}: \`reason\` must be one of ${LAUNCH_REASONS.join(', ')}`);
+  const wants = REASONS_WITH_FEATURE.includes(reason);
+  const always = REASONS_ALWAYS.includes(reason);
+  if (wants !== (feature !== undefined)) p.push(`${at}: \`feature\` goes with the reasons ${REASONS_WITH_FEATURE.join(', ')}, and only with them`);
+  else if (wants && !isSwitch(feature) && !(always && feature === 'always')) {
+    p.push(`${at}: \`feature\` must be a setter's signature${always ? ', "always"' : ''} or one of ${PLAN_OFFERS.map((o) => `keeper.${o}`).join(', ')}`);
+  }
+  return p;
+}
+
+/** Problems with one row's launch fields. Pure. */
+function launchProblems(key, row) {
+  const p = [];
+  if (row.launch === undefined) {
+    for (const f of ['reason', 'feature']) if (row[f] !== undefined) p.push(`${key}: \`${f}\` belongs to a row with \`launch: "required"\``);
+    return p;
+  }
+  if (row.launch !== 'required') p.push(`${key}: \`launch\` must be "required" or absent`);
+  if (row.class === 'gap') {
+    if (row.reason !== undefined || !isSwitch(row.feature)) p.push(`${key}: a "gap" row required at launch names the switch of the \`feature\` that needs it, and no \`reason\``);
+    return p;
+  }
+  if (row.class !== 'keeper') p.push(`${key}: only a "keeper" or "gap" row can be required at launch`);
+  p.push(...needProblems(key, row));
+  return p;
+}
+
+/**
+ * The keeper flags a main network needs on, from the ledger: flag → `{reason,
+ * feature, step}`. The flag of the pass a required step sits in is required
+ * for the same reason, unless a row states one for it. Pure.
+ */
+export function launchFlags(steps, flags = {}) {
+  const own = [
+    ...Object.entries(steps).filter(([, row]) => row.launch === 'required' && row.class !== 'gap').map(([step, row]) => ({ step, ...row })),
+    ...Object.entries(flags.required ?? {}).map(([flag, row]) => ({ step: row.what, flag, ...row })),
+  ];
+  const out = new Map();
+  for (const { flag, reason, feature, step } of own) if (!out.has(flag)) out.set(flag, { reason, feature, step });
+  const stated = new Set(out.keys());
+  const anywhere = (feature) => feature === undefined || feature === 'always';
+  for (const { parent, reason, feature, step } of own) {
+    if (parent === undefined || stated.has(parent)) continue;
+    // Steps needed in different places: the pass is needed in the widest.
+    const first = out.get(parent);
+    if (!first || (!anywhere(first.feature) && anywhere(feature))) out.set(parent, { reason, feature, step });
+  }
+  return out;
+}
+
+/**
+ * The features a main network may not turn on yet, from the "gap" rows a
+ * feature needs: `{step, feature, issue}` each. Pure.
+ */
+export function launchGaps(steps) {
+  return Object.entries(steps)
+    .filter(([, row]) => row.launch === 'required' && row.class === 'gap')
+    .map(([step, { feature, issue }]) => ({ step, feature, issue }));
+}
+
+/**
+ * Problems with the ledger's `flags`: every on/off flag the keeper reads is
+ * required, through a row or here, or is listed here with why not. Pure.
+ *
+ * @param flags   the ledger's `flags`: `{required, needsOneOf, notRequired}`
+ * @param known   the keeper's configuration keys ({@link envKeys})
+ * @param parents {@link stepParents}
+ */
+export function flagProblems(steps, flags, known, parents) {
+  const problems = [];
+  for (const [f, row] of Object.entries(flags.required ?? {})) {
+    const at = `flags.required.${f}`;
+    problems.push(...needProblems(at, row));
+    if (typeof row.what !== 'string' || !row.what) problems.push(`${at}: \`what\` must say what the step does`);
+    if (row.parent !== parents.get(f)) problems.push(`${at}: \`parent\` must be ${parents.get(f) ?? 'absent'}, the flag of the pass this is a step of`);
+    if (Object.values(steps).some((s) => s.flag === f)) problems.push(`${at}: a row carries this flag; state its launch need there`);
+  }
+  const required = launchFlags(steps, flags);
+  const listed = new Set();
+  for (const { flags: group, why } of flags.notRequired ?? []) {
+    if (!Array.isArray(group) || !group.length || typeof why !== 'string' || why.length < 20) {
+      problems.push('flags.notRequired: each group needs `flags` and a `why` of at least 20 characters');
+      continue;
+    }
+    for (const f of group) {
+      if (listed.has(f)) problems.push(`flags.notRequired: ${f} is listed twice`);
+      if (required.has(f)) problems.push(`flags.notRequired: ${f} is required (${required.get(f).step})`);
+      listed.add(f);
+    }
+  }
+  for (const [f, switches] of Object.entries(flags.needsOneOf ?? {})) {
+    if (!Array.isArray(switches) || !switches.length) problems.push(`flags.needsOneOf.${f}: must list the switches it needs one of`);
+    for (const k of [f, ...(Array.isArray(switches) ? switches : [])]) if (!known.has(k)) problems.push(`flags.needsOneOf: ${k} is not a keeper configuration key (apps/keeper/src/env.ts PLAIN_VAR_KEYS)`);
+  }
+  const isFlag = (k) => k.endsWith('_ENABLED');
+  for (const f of known) if (isFlag(f) && !required.has(f) && !listed.has(f)) problems.push(`${f}: the keeper reads this flag and the ledger does not say whether a main network needs it — mark its row \`launch\`, or add it to \`flags\``);
+  for (const f of new Set([...listed, ...Object.keys(flags.required ?? {})])) if (!known.has(f)) problems.push(`flags: ${f} is not a keeper configuration key (apps/keeper/src/env.ts PLAIN_VAR_KEYS)`);
+  return problems;
+}
+
+/**
+ * Step flag → the flag of the pass it sits in, from the keeper's own code: a
+ * `subStepArmed(env, '<pass>', ..., '<STEP>')` in a file where
+ * `passIsArmed(env, '<pass>', '<PASS FLAG>')` gates the pass. A pass gated by
+ * the keeper's master flag alone gives its steps no parent. Pure.
+ */
+export function stepParents(keeperFiles) {
+  const out = new Map();
+  for (const { text } of keeperFiles) {
+    const code = stripComments(text);
+    const passFlag = new Map([...code.matchAll(/\bpassIsArmed\(\s*\w+,\s*'(\w+)',\s*'([A-Z0-9_]+)'/g)].map((m) => [m[1], m[2]]));
+    for (const m of code.matchAll(/\bsubStepArmed\(\s*\w+,\s*'(\w+)',\s*'[^']*',\s*'([A-Z0-9_]+)'/g)) {
+      if (passFlag.has(m[1])) out.set(m[2], passFlag.get(m[1]));
+    }
+  }
+  return out;
+}
+
+/** {@link launchFlags}, {@link launchGaps}, {@link stepParents} and the `needsOneOf` flags of this checkout. */
+export function keeperLaunchList() {
+  const text = readFileSync(LEDGER_FILE, 'utf8');
+  const steps = readLedger(text);
+  const flags = readFlags(text);
+  return { required: launchFlags(steps, flags), gaps: launchGaps(steps), parents: stepParents(sourceFiles(KEEPER_SRC)), needsOneOf: new Map(Object.entries(flags.needsOneOf ?? {})) };
 }
 
 /** Problems with the open set against the ledger. Pure. */
@@ -652,6 +850,7 @@ function sourceFiles(dir) {
 /** Problems with the rows' keeper references. `read(path)` returns a file's text or undefined. */
 export function keeperProblems(steps, { passes, flags, keeperFiles, read }) {
   const problems = [];
+  const parents = stepParents(keeperFiles);
   const backed = new Set(['keeper', 'keeper-pending', 'service']);
   for (const [key, row] of Object.entries(steps)) {
     const name = key.slice(key.indexOf('.') + 1, key.indexOf('('));
@@ -662,6 +861,9 @@ export function keeperProblems(steps, { passes, flags, keeperFiles, read }) {
     if (row.class === 'keeper' || row.class === 'service') {
       if (row.class === 'keeper') {
         if (!passes.has(row.pass)) problems.push(`${key}: pass "${row.pass}" is not in apps/keeper/src/passSchedule.ts`);
+        if (row.parent !== parents.get(row.flag)) {
+          problems.push(`${key}: ${parents.has(row.flag) ? `${row.flag} arms a step of a pass gated by ${parents.get(row.flag)}; name it as \`parent\`` : `\`parent\` ${row.parent} is not the flag of a pass ${row.flag} is a step of`}`);
+        }
         if (!flags.has(row.flag)) problems.push(`${key}: flag ${row.flag} is not a keeper configuration key (apps/keeper/src/env.ts PLAIN_VAR_KEYS)`);
       }
       const text = read(join(REPO_ROOT, row.evidence));
@@ -707,21 +909,20 @@ export function main(argv = process.argv.slice(2)) {
     }
   }
   let steps;
+  let flagRows;
   try {
-    steps = readLedger(readFileSync(LEDGER_FILE, 'utf8'));
+    const text = readFileSync(LEDGER_FILE, 'utf8');
+    steps = readLedger(text);
+    flagRows = readFlags(text);
   } catch (e) {
     console.error(`  ✗ ${e.message}`);
     return 1;
   }
   const problems = rowProblems(steps);
-  problems.push(
-    ...keeperProblems(steps, {
-      passes: passNames(readFileSync(PASS_SCHEDULE, 'utf8')),
-      flags: envKeys(readFileSync(KEEPER_ENV, 'utf8')),
-      keeperFiles: sourceFiles(KEEPER_SRC),
-      read: readIfPresent,
-    }),
-  );
+  const flags = envKeys(readFileSync(KEEPER_ENV, 'utf8'));
+  const keeperFiles = sourceFiles(KEEPER_SRC);
+  problems.push(...keeperProblems(steps, { passes: passNames(readFileSync(PASS_SCHEDULE, 'utf8')), flags, keeperFiles, read: readIfPresent }));
+  problems.push(...flagProblems(steps, flagRows, flags, stepParents(keeperFiles)));
   let summary = '';
   if (!ledgerOnly) {
     const { units, problems: buildProblems } = loadOneJobBuild(outDir);
