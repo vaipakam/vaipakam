@@ -23,9 +23,9 @@
  *   principal is confirmed, both legs are ERC-20, it is not a sale vehicle's
  *   bookkeeping loan, its term is one the slot accepts (at most the slot's
  *   longest), its amount is at least the slot's smallest fill, and its lender
- *   and borrower at opening were different wallets (read from that loan's
- *   opening parties on the loans row; a loan whose row does not hold them is
- *   counted and left out). Fewer than `MIN_COMPARABLE_LOANS` loans, or fewer
+ *   and borrower at opening were different wallets (`figureRules.ts`'s rule 2,
+ *   from the opening parties on the loans row; a loan whose row does not hold
+ *   them is counted and left out). Fewer than `MIN_COMPARABLE_LOANS` loans, or fewer
  *   than `MIN_COMPARABLE_BORROWERS` borrowers, states "not enough" and no
  *   figure at all.
  *
@@ -50,6 +50,7 @@
  * A basket slot (collateral asset zero) is not covered: its loans are backed
  * by several assets, so no pair's loans compare with them.
  */
+import { openingPartiesOf } from './figureRules';
 
 /** The look-back of both figures, in days. */
 export const SLOT_HISTORY_WINDOW_DAYS = 30;
@@ -277,13 +278,15 @@ export function compareRates(
   const excluded: ComparisonExclusions = { selfLoans: 0, belowMinimumFill: 0, partiesUnknown: 0 };
   const kept: Array<{ rate: number; principal: bigint; borrower: string }> = [];
   for (const c of candidates) {
-    if (!c.init_lender || !c.init_borrower) {
+    const lender = c.init_lender?.toLowerCase() ?? null;
+    const borrower = c.init_borrower?.toLowerCase() ?? null;
+    // Who counts as two parties is the public figures' one rule.
+    const parties = openingPartiesOf(lender, borrower);
+    if (borrower === null || parties === 'unknown') {
       excluded.partiesUnknown += 1;
       continue;
     }
-    const lender = c.init_lender.toLowerCase();
-    const borrower = c.init_borrower.toLowerCase();
-    if (lender === borrower) {
+    if (parties === 'one') {
       excluded.selfLoans += 1;
       continue;
     }
