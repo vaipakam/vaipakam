@@ -19,14 +19,6 @@
       "AdapterDataRequired",
       "AdapterIndexOutOfRange",
       "AssetPaused",
-      "BasketHolderSaleShort",
-      "BasketLegCountMismatch",
-      "BasketLegLowersHealth",
-      "BasketLegPriceDistrusted",
-      "BasketLegQuoteOutOfRange",
-      "BasketLegSaleFailed",
-      "BasketQuoteCount",
-      "BasketSaleNotDue",
       "CollateralNotInCallersVault",
       "GraceSaleDisabled",
       "GraceSaleNotAllowed",
@@ -69,7 +61,15 @@
       "VaultAssetUnpricedNeedsConsent"
     ],
     "exempt": {
+      "BasketHolderSaleShort": "A basket loan: full repayment from the wallet is not built for baskets yet (#4537), so the line would not be true.",
+      "BasketLegCountMismatch": "A basket loan: full repayment from the wallet is not built for baskets yet (#4537), so the line would not be true.",
+      "BasketLegLowersHealth": "A basket loan: full repayment from the wallet is not built for baskets yet (#4537), so the line would not be true.",
+      "BasketLegPriceDistrusted": "A basket loan: full repayment from the wallet is not built for baskets yet (#4537), so the line would not be true.",
+      "BasketLegQuoteOutOfRange": "A basket loan: full repayment from the wallet is not built for baskets yet (#4537), so the line would not be true.",
+      "BasketLegSaleFailed": "A basket loan: full repayment from the wallet is not built for baskets yet (#4537), so the line would not be true.",
       "BasketLoanRequired": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
+      "BasketQuoteCount": "A basket loan: full repayment from the wallet is not built for baskets yet (#4537), so the line would not be true.",
+      "BasketSaleNotDue": "A basket loan: full repayment from the wallet is not built for baskets yet (#4537), so the line would not be true.",
       "DeadlinePassed": "The step carried a missing or past time limit: sending it again is the remedy.",
       "DeadlineRequired": "The step carried a missing or past time limit: sending it again is the remedy.",
       "ERC721InvalidOwner": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
@@ -2410,7 +2410,7 @@
     },
     "IntentPending": {
       "actor": "user",
-      "message": "The borrower's own order on this loan, a grace-period sale or a swap to repay, is still open and blocks this step. Cancel the order first, then repay or try again. The loan's dates keep running meanwhile. A swap order can be cancelled once its end time has passed, or at once if the borrower position changed hands after it was placed. No order can be cancelled while the platform is paused, but that time is added to the loan's dates."
+      "message": "An order on this loan, a grace-period sale or a swap to repay, is still open and blocks this step. If it is the borrower's own order, cancel it before repaying. The loan's dates keep running meanwhile. A swap order can be cancelled once its end time has passed, or at once if the borrower position changed hands after it was placed. No order can be cancelled while the platform is paused, but that time is added to the loan's dates."
     }
   }
 }

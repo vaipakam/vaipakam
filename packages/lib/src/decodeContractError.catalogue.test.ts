@@ -106,7 +106,7 @@ describe('an error that stops one way of repaying says the wallet stays open', (
       expect(friendlyContractError({ name })).not.toContain(WALLET_LINE);
     }
     expect(friendlyContractError({ name: 'EnforcedPause' })).toMatch(/only the platform is paused/);
-    expect(friendlyContractError({ name: 'IntentPending' })).toMatch(/Cancel the order first, then repay/);
+    expect(friendlyContractError({ name: 'IntentPending' })).toMatch(/If it is the borrower.s own order, cancel it before repaying/);
   });
 
   it('is translated by its own key, once for every error', () => {
