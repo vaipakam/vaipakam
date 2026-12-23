@@ -95,6 +95,8 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   await visit('freshBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
   // Cross a whole-day boundary on an isolated deployment, then restore
   // the ordinary fixed-term flow and its original balances and approvals.
+  const before = [...(confirmations(borrower) ?? [])]
+  assert.ok(before.length, 'Borrower setup receipt missing')
   const branch = await call('evm_snapshot')
   try {
     const now=Number((await c.getBlock()).timestamp)
@@ -126,7 +128,14 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await cancelOrder(expired,borrower,bp,console.log,await inspectCancellation(expired,borrower,bp))
     assert.ok(!(await inventory(borrower,bp)).orders.some(o=>o.id===held.id))
     console.log('Verified due-by rollover, refusal and expired cancellation')
-  } finally { assert.ok(await call('evm_revert',[branch])) }
+  } finally {
+    assert.ok(await call('evm_revert',[branch]))
+    // The node snapshot cannot roll back the harness tab's receipt history.
+    // Restore the same pre-branch history so latest() still enforces its block.
+    const history = confirmations(borrower)!
+    history.splice(0,history.length,...before)
+    assert.ok(history[0].block <= (await c.getBlock()).number)
+  }
   const acceptance = await prepare({ ...t, lend: false, take }, borrower, bp)
   assert.ok(acceptance.review.stamp?.line && !acceptance.review.stop, acceptance.review.stop)
   // Use the actual acceptance builder with an Anvil wallet. The boundary
