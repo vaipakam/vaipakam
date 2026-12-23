@@ -369,7 +369,9 @@ admin can set and for each network, whether it is on or off and who decided:
 a row under `settings`, or an entry under `switches`. The plan and the
 readback refuse a file that leaves one out. Claim runs, grace-period sales,
 rate auctions and basket loans are off on purpose; each has a `settings` row
-that sets it off and reads it back. Turn one on by changing its row.
+that sets it off and reads it back. Turn one on by changing its row. The two
+switches that need an earned tier start off too and go on after the warm-up
+(section 7.6).
 
 **Rehearse first (#3891).** From `contracts/`, print the plan from the desired
 state and run it against local forks, with no key:
@@ -658,10 +660,14 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   `cast send $D 'grantRole(bytes32,address)' $(cast keccak KEEPER_ROLE) <keeper EOA> --private-key "$ADMIN_PRIVATE_KEY" --rpc-url "$<RPC_VAR>"`
   (`LibAccessControl.KEEPER_ROLE = keccak256("KEEPER_ROLE")`). Gates the mirror
   commitment report, the asset-tier relay and a `ClaimFacet` keeper path.
-- `WATCHER_ROLE` (gates `AdminFacet.autoPause`) and `NOTIF_BILLER_ROLE`
-  (`markNotifBilled`) to their bot keys — **granted on this deploy** (owner
-  decision, §12 item 6), the same `grantRole` call with
-  `$(cast keccak WATCHER_ROLE)` / `$(cast keccak NOTIF_BILLER_ROLE)`.
+- `NOTIF_BILLER_ROLE` (`markNotifBilled`) to its bot key — **granted on this
+  deploy** (owner decision, §12 item 6), the same `grantRole` call with
+  `$(cast keccak NOTIF_BILLER_ROLE)`.
+- `WATCHER_ROLE` (gates `AdminFacet.autoPause`) goes only to the auto-pause
+  watcher's own account, which may hold no other role (#4190,
+  KeeperMachine.md section 4c). The deploy waits for no such account: while
+  there is none, no bot gets the role, and the admin grants it later with the
+  same call.
 - Base: the remittance keeper = keeper wallet (precedent; setter name
   **UNVERIFIED** — see AdminConfigurableKnobsAndSwitches.md reward sections).
 - **`keeperAddress`** in each `contracts/deployments/<slug>/addresses.json`
@@ -966,6 +972,28 @@ records existed, passed at 08:00 UTC, and the keeper matched at 08:00:13 UTC.
 
 ---
 
+### 7.6 After the warm-up: the switches that need an earned tier
+
+A tier is earned by the keeper's hourly readings and never given by hand, so
+on a fresh network every asset starts with none. Two switches refuse loans on
+such an asset. They are off at the deploy and go on later, per network:
+
+- `ConfigFacet.setRiskAccessGateEnabled(true)`, the vault risk levels;
+- `ConfigFacet.setDepthTieredLtvEnabled(true)`, the loan limits by tier.
+
+1. **Keeper operator, at section 7.5:** arm the readings. They are the warm-up.
+2. **Keeper operator, each day:** read `getEffectiveLiquidityTier` for each
+   test asset. The loan limits need tier 1 or higher on every test asset,
+   and the price-impact census taken (`SlippageCensusGuide.md`). The risk
+   levels need every asset a default vault must be able to use to hold the
+   tier the default level asks for. An asset that never gets there on the
+   test markets is a finding to report, not a reason to skip the step.
+3. **Whoever runs the deploy:** in `deployments/testnets.desired.json`, move
+   the switch from `switches` to a `settings` row with the value `true`, in a
+   reviewed change.
+4. **The testnet admin (`ADMIN_ADDRESS`):** send that row's two commands, the
+   setting and its readback, as the plan prints them.
+
 ## 8. Verification and smoke tests
 
 1. `--phase verify` green on every chain (§3.10) + per-lane limiter reads
@@ -1190,12 +1218,12 @@ then take `main` at that point as the deploy's commit (§1.1).
    Recompute it at deploy time; if the file changed, stop and ask. Read
    `getCurrentTos()` before (expect 0) and after (expect 1 and the hash).
 6. **Keeper: arm the same passes as are armed now, plus the hourly price
-   checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `WATCHER_ROLE` and
-   `NOTIF_BILLER_ROLE`.** Before the deploy, record the flags currently set
+   checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `NOTIF_BILLER_ROLE`, and
+   `WATCHER_ROLE` only to the auto-pause watcher's own account (§5.2).** Before the deploy, record the flags currently set
    in the keeper machine's `/etc/vaipakam/keeper.env` (KeeperMachine.md), so
-   the same set is re-armed one at a time afterwards (§7.5). Grant the two
-   roles on every chain to the bot keys that run those services (§5.2); if
-   either service has no key of its own yet, ask which wallet before
+   the same set is re-armed one at a time afterwards (§7.5). Grant the
+   notification biller role on every chain to the bot key that runs that
+   service (§5.2); if it has no key of its own yet, ask which wallet before
    granting.
 7. **Sanctions delisting route: rewire it after all three chains exist, as
    last time** (§5.1), and re-record the standalone sanctions contracts in
