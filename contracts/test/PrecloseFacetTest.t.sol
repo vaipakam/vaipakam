@@ -163,6 +163,20 @@ contract PrecloseFacetTest is Test {
         // below sets an explicit accrued-rent window instead.
         ld.lastDeductTime = uint64(block.timestamp);
         TestMutatorFacet(address(diamond)).setLoan(loanId, ld);
+        _coverPrepayment(prepayAmt + bufferAmt);
+    }
+
+    /// @dev A rental's prepayment is in its renter's vault: these rows are
+    ///      written directly, so put the money there, for the renter of record
+    ///      and for the one a handover brings in.
+    function _coverPrepayment(uint256 amount) internal {
+        address[2] memory renters = [borrower, newBorrower];
+        for (uint256 i; i < 2; ++i) {
+            address v = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(renters[i]);
+            ERC20Mock(mockERC20).mint(v, amount);
+            uint256 had = VaultFactoryFacet(address(diamond)).getTrackedHolding(renters[i], mockERC20, 0);
+            TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(renters[i], mockERC20, had + amount);
+        }
     }
 
     function _setOfferAccepted(uint256 offerId) internal {
@@ -3348,6 +3362,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (fullPrepay * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;         // 1% treasury cut (deterministic split)
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         // Incoming offer: amount must equal the loan's per-day principal, and
         // its term must fit the loan's REMAINING maturity (line-697 check).
@@ -3513,6 +3528,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         // Full-remaining-term offer → no shortfall, no rent due.
         vm.prank(newBorrower);
@@ -3551,6 +3567,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
@@ -3606,6 +3623,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
@@ -3660,6 +3678,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
@@ -3710,6 +3729,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (fullPrepay * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
     }
 
     function _borrowerErc20Offer(uint256 amount, uint256 durationDays)
