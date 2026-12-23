@@ -12,7 +12,12 @@ const PAGE = 200;
 const MAX_PAGES = 100;
 
 export class IndexReadFailure extends StatedFailure {
-  constructor(message: string) {
+  /** `answered`: the indexer gave an answer, and it can't be used. False when
+   *  none came, so its other routes are not worth asking. */
+  constructor(
+    message: string,
+    readonly answered = true,
+  ) {
     super(message);
     this.name = 'IndexReadFailure';
   }
@@ -25,16 +30,20 @@ export function indexApi(origin: string, opts: { fetch?: typeof fetch; timeoutMs
   async function get(path: string, params: Record<string, string | number>): Promise<{ status: number; body: unknown }> {
     const url = new URL(path, origin);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+    // An answer is one that arrived whole: a body that stalls or breaks off
+    // is no answer, the same as a connection that never opened.
     let res: Response;
+    let text = '';
     try {
       res = await f(url, { signal: AbortSignal.timeout(timeoutMs) });
+      if (res.ok) text = await res.text();
     } catch {
-      throw new IndexReadFailure(`${path}: the indexer did not answer`);
+      throw new IndexReadFailure(`${path}: the indexer did not answer`, false);
     }
     if (res.status === 404) return { status: 404, body: null };
     if (!res.ok) throw new IndexReadFailure(`${path}: HTTP ${res.status}`);
     try {
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, body: JSON.parse(text) };
     } catch {
       throw new IndexReadFailure(`${path}: not JSON`);
     }

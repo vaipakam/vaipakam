@@ -2,12 +2,13 @@
  * One chain's check (#4430): pin a block, read both sides there, compare, and
  * carry the result into a status the next run reads back.
  */
-import { activityKey, compareActivityRow, chainBook, compareAutoLend, compareLoans, compareOffers, pairKey, type ChainLoanView } from './compare';
+import { activityKey, compareActivityRow, chainBook, compareAutoLend, compareLoans, compareOffers, isPair, pairKey, type ChainLoanView } from './compare';
 import { confirmed, track, type TrackedFinding } from './debounce';
 import { checkpointHours, OVERDUE_FLAGS, overdueFindings, pastGrace, type OverdueCounts } from './overdue';
+import { IndexReadFailure } from './indexApi';
 import { choosePin, type BlockTime, type Pin } from './pin';
 import { stateGone, statedText } from '@vaipakam/lib/nodeRpc';
-import type { ChainLoan, ChainReader, ChainSlot, Finding, IndexActivityRow, IndexApi, IndexChainHealth, IndexLoan } from './types';
+import type { ChainLoan, ChainReader, ChainSlot, Finding, IndexActivityRow, IndexApi, IndexChainHealth, IndexLendBook, IndexLoan } from './types';
 
 /** Activity rows read back from the index per run, and how many are checked. */
 export const ACTIVITY_WINDOW = 400;
@@ -256,15 +257,32 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
     }
     const slots: ChainSlot[] = [];
     for (const f of funded) slots.push(...(await i.chain.ownerAssetSlots(at, f.owner, f.lendingAsset)));
-    const book = chainBook(slots, funded);
+    const pairSlots = slots.filter((s) => isPair(pairKey(s.lendingAsset, s.collateralAsset)));
+    const basketSlots = slots.length - pairSlots.length;
+    // The lend book answers pairs only, so the index's record of these has no
+    // public answer to compare.
+    if (basketSlots > 0) unchecked.push(`Auto-lend: ${basketSlots} basket slot${basketSlots === 1 ? '' : 's'} (the lend book answers pairs only)`);
+    const book = chainBook(pairSlots, funded);
     // Pairs compared last run stay in: when a pair's last funded slot leaves
     // the chain's list, the index must show none for it either.
-    const pairs = new Set([...book.keys(), ...(i.previous?.autoLendPairs ?? [])]);
+    const pairs = new Set([...book.keys(), ...(i.previous?.autoLendPairs ?? []).filter(isPair)]);
     const carry: string[] = [];
     for (const pair of pairs) {
       const chainSide = book.get(pair) ?? { slots: [], balances: new Map<string, bigint>() };
       const [lending, collateral] = pair.split('/') as [string, string];
-      const answer = await i.index.lendBook(i.chainId, lending, collateral);
+      let answer: IndexLendBook | 'not-served';
+      try {
+        answer = await i.index.lendBook(i.chainId, lending, collateral);
+      } catch (e) {
+        // One pair's answer says nothing about the others. An indexer that
+        // gives no answer at all would be asked once per pair, so it ends the
+        // part instead.
+        if (!(e instanceof IndexReadFailure) || !e.answered) throw e;
+        findings.push({ key: `unchecked:${i.chainId}:Auto-lend:${pair}`, kind: 'unchecked', text: `Auto-lend ${pair} not checked: ${statedText(e)}` });
+        notCompared.push(`autolend:${i.chainId}:${pair}:`);
+        carry.push(pair);
+        continue;
+      }
       if (answer === 'not-served') {
         unchecked.push('Auto-lend: the indexer does not serve its lend book route');
         notCompared.push(`autolend:${i.chainId}:`);

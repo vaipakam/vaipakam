@@ -33,7 +33,10 @@ checked this run (and that is said, never read as agreement).
   capital, until neither side shows any. A pair the index shows that the
   chain never listed is not discovered: the indexer has no route listing its
   pairs. The count of active slots is not compared (the chain's list holds
-  only balances that can fund a fill), and the run says so.
+  only balances that can fund a fill), and the run says so. A basket slot
+  accepts several collateral assets and is no pair, so it is left out of the
+  pairs and counted as not compared. A pair the indexer refuses to answer is
+  reported as not checked by itself, and the other pairs are still compared.
 - **Activity**: a random sample of recent `/activity` rows checked against
   their transaction receipts (same block, same event, same values, and the
   log emitted by the Diamond, the position token or, for a vault event, the

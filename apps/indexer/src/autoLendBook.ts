@@ -40,6 +40,7 @@
  * its mark is written the book's reads answer that it is not ready, never a
  * thin book.
  */
+import { BASKET_SLOT_COLLATERAL } from '@vaipakam/lib/lendBookAnswer';
 import type { Env } from './env';
 import { LAST_EVENT_UPSERT_SET } from './lastEvent';
 import type { Cost } from './subrequestBudget';
@@ -107,9 +108,7 @@ export type BasketAssetRow = Position & {
  *  (cancel): the slots whose stored list the scan re-judges. */
 export type BasketSlotKeyRow = { owner: string; lendingAsset: string; slot: number };
 
-/** The collateral key a basket slot has on chain: the owner's basket slot on
- *  the lending asset, never a pair. */
-export const BASKET_SLOT_COLLATERAL = '0x0000000000000000000000000000000000000000';
+export { BASKET_SLOT_COLLATERAL };
 
 export interface BookRows {
   terms: SlotTermsRow[];
