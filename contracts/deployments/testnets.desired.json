@@ -274,8 +274,8 @@
       "chains": "all",
       "setter": "setPrepayListingEnabled(bool)",
       "getter": "getPrepayListingEnabled()(bool)",
-      "value": "true",
-      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "value": "false",
+      "source": "Off for this deploy until the fix to the close-out of a sale is in; an exception to the every-switch-on ruling, stated 2026-12-23 for every test network.",
       "_what": "Sales of collateral listed before the due date"
     },
     {
