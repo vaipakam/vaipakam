@@ -13,10 +13,11 @@
  * - a loan that is neither running nor in fallback: there is nothing to
  *   secure (a loan in fallback takes a top-up, which can cure it);
  * - a rental: it has no collateral leg;
- * - collateral the protocol does not price now (`readTopUpPriced`: a price
- *   for a loan opened on liquid collateral, the live check for any other).
- * Deliberately NOT held: the protocol pause and a paused asset (a borrower
- * can always lower their risk), a lender's sale listing, a refinance request and an offset.
+ * - a collateral asset governance has paused;
+ * - collateral the protocol does not price now: it takes a top-up only for
+ *   priced (liquid) collateral, read live, not from the loan's opening class.
+ * Deliberately NOT held: the protocol pause (a borrower can always lower
+ * their risk), a lender's sale listing, a refinance request and an offset.
  *
  * The amount itself (more than nothing, within the wallet's balance) is
  * checked where it is entered.
@@ -41,9 +42,11 @@ export interface AddCollateralInputs {
    *  (the position moved after it was placed); absent or null when no
    *  order is pending or it was not read. */
   swapOrderDead?: boolean | null;
-  /** Whether the protocol prices the collateral for a top-up now
-   *  (`readTopUpPriced`); null when unread. */
-  collateralPriced: boolean | null;
+  /** Whether governance has paused the collateral asset; null when unread. */
+  assetPaused: boolean | null;
+  /** Whether the protocol prices the collateral asset now (`checkLiquidity`
+   *  reads Liquid); null when unread. */
+  collateralLiquid: boolean | null;
 }
 
 export function addCollateralVerdict(i: AddCollateralInputs, payer: Hex, copy: Pick<CopyAccess, 'text'>, readAt: number): Verdict {
@@ -54,8 +57,9 @@ export function addCollateralVerdict(i: AddCollateralInputs, payer: Hex, copy: P
   if (i.borrowerHolder.toLowerCase() !== payer.toLowerCase()) return refuse('NotNFTOwner', text('addColl.notBorrower'));
   if (i.status !== STATUS_ACTIVE && i.status !== STATUS_FALLBACK_PENDING) return refuse('LoanNotActive', text('repay.notRunning'));
   if (i.assetType !== ASSET_ERC20) return refuse('RentalCollateralNotAllowed', text('addColl.rental'));
-  if (i.collateralPriced === null) return unknownVerdict(text('addColl.unread'));
-  if (!i.collateralPriced) return refuse('IlliquidAsset', text('addColl.illiquid'));
+  if (i.assetPaused === null || i.collateralLiquid === null) return unknownVerdict(text('addColl.unread'));
+  if (i.assetPaused) return refuse('AssetPaused', text('addColl.assetPaused'));
+  if (!i.collateralLiquid) return refuse('IlliquidAsset', text('addColl.illiquid'));
   return { ...OPEN, readAt, rail: 'own' };
 }
 

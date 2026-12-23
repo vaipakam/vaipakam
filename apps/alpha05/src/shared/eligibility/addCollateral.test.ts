@@ -5,7 +5,7 @@ const copy = { text: (k: string) => k } as never;
 const ME = '0x00000000000000000000000000000000000000aa' as const;
 const OTHER = '0x00000000000000000000000000000000000000bb' as const;
 
-const base: AddCollateralInputs = { status: 0, assetType: 0, borrowerHolder: ME, borrowerLock: 0, collateralPriced: true };
+const base: AddCollateralInputs = { status: 0, assetType: 0, borrowerHolder: ME, borrowerLock: 0, assetPaused: false, collateralLiquid: true };
 const verdict = (over: Partial<AddCollateralInputs>) => addCollateralVerdict({ ...base, ...over }, ME, copy, 1);
 const code = (over: Partial<AddCollateralInputs>) => verdict(over).refusals[0]?.code;
 
@@ -23,14 +23,16 @@ describe('addCollateralVerdict', () => {
     expect(code({ borrowerHolder: OTHER })).toBe('NotNFTOwner');
     expect(code({ status: 1 })).toBe('LoanNotActive');
     expect(code({ assetType: 1 })).toBe('RentalCollateralNotAllowed');
-    expect(code({ collateralPriced: false })).toBe('IlliquidAsset');
+    expect(code({ assetPaused: true, collateralLiquid: false })).toBe('AssetPaused');
+    expect(code({ collateralLiquid: false })).toBe('IlliquidAsset');
   });
   it('is unknown when an input is unread, never open', () => {
     expect(verdict({ borrowerHolder: null }).state).toBe('unknown');
     expect(verdict({ borrowerLock: null }).state).toBe('unknown');
-    expect(verdict({ collateralPriced: null }).state).toBe('unknown');
+    expect(verdict({ assetPaused: null }).state).toBe('unknown');
+    expect(verdict({ collateralLiquid: null }).state).toBe('unknown');
   });
-  it('is not held by an offset lock, the pause or a paused token (not inputs)', () => {
+  it('is not held by an offset lock or the pause (not an input)', () => {
     expect(verdict({ borrowerLock: 1 }).state).toBe('open');
   });
 });
