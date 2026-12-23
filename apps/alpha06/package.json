@@ -17,6 +17,7 @@
     "test:cache": "node --experimental-strip-types --test tests/forkCache.test.ts",
     "test:readiness": "node --experimental-strip-types scripts/readiness.mjs",
     "dashboard": "node --experimental-strip-types scripts/dashboard.mjs",
+    "test:panels": "node scripts/panelBudget.mjs",
     "test:recent": "node scripts/anvil.mjs --recent",
     "test:anvil": "node scripts/anvil.mjs",
     "test:browser": "npm run build && node scripts/anvil.mjs --browser",
