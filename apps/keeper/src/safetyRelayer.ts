@@ -312,6 +312,16 @@ async function markRow(
   return (r.meta?.changes ?? 0) > 0;
 }
 
+/** Rows taken on each network's Diamond since the relayer started: which of the
+ *  two lines the next row comes from. A restart costs one turn. */
+const rowsTaken = new Map<string, number>();
+const takenKey = (chain: Pick<RelayerChain, 'chainId' | 'diamond'>) => `${chain.chainId}:${chain.diamond.toLowerCase()}`;
+
+/** Forget whose turn it is (tests). */
+export function forgetRowsTaken(): void {
+  rowsTaken.clear();
+}
+
 /**
  * The rows this run works, in turn. Two lines share the page one for one:
  * rows no run has taken yet, oldest first, and rows an earlier run took and
@@ -337,10 +347,12 @@ async function queuePage(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<
   };
   const fresh = await line('updated_at <= received_at', 'id');
   const again = await line('updated_at > received_at', 'updated_at, id');
+  // The line whose turn it is goes first: a run that has time for one row
+  // only still alternates, because the count runs on between runs.
+  const lines = (rowsTaken.get(takenKey(chain)) ?? 0) % 2 === 0 ? [fresh, again] : [again, fresh];
   const page: QueueRow[] = [];
   for (let i = 0; i < Math.max(fresh.length, again.length); i += 1) {
-    if (i < fresh.length) page.push(fresh[i]);
-    if (i < again.length) page.push(again[i]);
+    for (const l of lines) if (i < l.length) page.push(l[i]);
   }
   return page.slice(0, QUEUE_PAGE);
 }
@@ -407,6 +419,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
   for (const row of await queuePage(deps, chain)) {
     if (sends >= MAX_SENDS_PER_RUN || deps.nowSec() - now >= TAKE_WINDOW_SEC) break;
     if (!(await takeRow(deps.db, chain.chainId, row.id, now))) continue;
+    rowsTaken.set(takenKey(chain), (rowsTaken.get(takenKey(chain)) ?? 0) + 1);
     const refuse = (reason: string) => markRow(deps.db, chain.chainId, row.id, 'queued', 'refused', reason, now);
 
     // 1. The row is the message's own.

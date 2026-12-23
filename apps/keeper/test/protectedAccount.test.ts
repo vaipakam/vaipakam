@@ -39,7 +39,7 @@ import type { KeeperContext } from '../src/keeper';
 import { pushOf, type Alert, type ChannelResult, type DeliveryOutcome } from '../src/alertDelivery';
 import { STEP_SENDS } from '../src/protectedAccount';
 import { AgentDiamondMismatch, AgentRequestFailed } from '../src/agentClient';
-import { ALERT_AHEAD_ITEM, ALERT_NEXT_ITEM, ALERT_PAGE, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
+import { ALERT_NEXT_ITEM, ALERT_PAGE, decodePlace, encodePlace, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
 import { renderTelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
 
 const CHAIN = 84532;
@@ -1180,7 +1180,7 @@ describe('the Telegram steps', () => {
     let r = await run(false, true);
     expect(r.alerts).toEqual({ sent: 0, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 0, copies: 0, copiesMissed: 0 });
     expect(sent).toEqual([]);
-    expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBeUndefined();
+    expect(decodePlace(cursors.rows.get(ALERT_NEXT_ITEM)).after, 'the cursor stays before it').toBeNull();
     d.borrowingUnreadable.clear();
     r = await run(false, true);
     expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 });
@@ -1617,17 +1617,66 @@ describe('the Telegram steps', () => {
     const first = await run(false, true);
     expect(first.alerts).toMatchObject({ sent: 2, retrying: 1 });
     expect(sent.map((a) => a.message.wallet)).toEqual([ALICE, BOB, BOB]);
-    expect(cursors.rows.has(ALERT_NEXT_ITEM), 'the cursor stays before the one that waits').toBe(false);
+    expect(decodePlace(cursors.rows.get(ALERT_NEXT_ITEM)), 'the cursor stays before the one that waits').toEqual({ after: null, ahead: [encodePos(ledger.rows[1]), encodePos(ledger.rows[3])] });
     sent = [];
     lock(BOB, BOB, 5);
     const second = await run(false, true);
     expect(second.alerts).toMatchObject({ sent: 3, retrying: 0 });
     expect(sent.map((a) => a.message.wallet), 'the one that waited comes after the others, its own order kept').toEqual([BOB, ALICE, ALICE]);
     expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[4]));
-    expect(cursors.rows.get(ALERT_AHEAD_ITEM)).toBe('');
     sent = [];
     await run(false, true);
     expect(sent).toEqual([]);
+  });
+
+  it("keeps one owner's alerts in order when a gather that names only its borrowing waits", async () => {
+    const at = NOW_SEC - 30;
+    d.borrowings.set(4n, ALICE);
+    for (const w of [ALICE, BOB]) store.chats.set(w, 'c');
+    const row = (kind: string, args: Record<string, unknown>, block: number) => ledger.rows.push({ kind, args, blockAt: at, block, log: 0, tx: `0x${block}` });
+    row('BorrowingGatherQueued', { borrowingId: '4', loanId: '11', setBy: SIGNER, effectiveAt: String(NOW_SEC + 3600) }, 1);
+    row('VaultLocked', { account: ALICE, by: ALICE }, 2);
+    row('VaultLocked', { account: BOB, by: BOB }, 3);
+    outcomes = [{ telegram: 'retry', push: 'off' }];
+    await run(false, true);
+    const told = () => sent.map((a) => [a.message.wallet, a.message.alert.kind]);
+    expect(told(), "ALICE's lock waits behind her gather, BOB's does not").toEqual([[ALICE, 'gather'], [BOB, 'locked']]);
+    sent = [];
+    await run(false, true);
+    expect(told()).toEqual([[ALICE, 'gather'], [ALICE, 'locked']]);
+  });
+
+  it('repeats only its own alert after a run whose place could not be recorded, never one an earlier run recorded', async () => {
+    const at = NOW_SEC - 30;
+    for (const w of [ALICE, BOB]) store.chats.set(w, 'c');
+    const lock = (account: Address, block: number) => ledger.rows.push({ kind: 'VaultLocked', args: { account, by: account }, blockAt: at, block, log: 0, tx: `0x${block}` });
+    lock(ALICE, 1);
+    lock(BOB, 2);
+    outcomes = [{ telegram: 'retry', push: 'off' }];
+    await run(false, true);
+    // The next run finishes the one that waited; its write is lost, as the
+    // store loses one: said in the log, not thrown.
+    const put = cursors.put;
+    cursors.put = async () => {};
+    sent = [];
+    await run(false, true);
+    expect(sent.map((a) => a.message.wallet)).toEqual([ALICE]);
+    cursors.put = put;
+    sent = [];
+    await run(false, true);
+    expect(sent.map((a) => a.message.wallet), "BOB's is still known as finished").toEqual([ALICE]);
+    sent = [];
+    await run(false, true);
+    expect(sent).toEqual([]);
+  });
+
+  it('reads back the place it wrote, and one written before it had two parts', () => {
+    const after = { block: 7, log: 2 };
+    for (const place of [{ after: null, ahead: [] }, { after, ahead: [] }, { after, ahead: ['9:0', '9:4'] }, { after: null, ahead: ['9:0'] }]) {
+      expect(decodePlace(encodePlace(place))).toEqual(place);
+    }
+    expect(decodePlace(encodePos(after))).toEqual({ after, ahead: [] });
+    expect(decodePlace(undefined)).toEqual({ after: null, ahead: [] });
   });
 
   it('stops the alerts after a few owners in a row wait, and gives the others the next run', async () => {

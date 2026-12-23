@@ -437,6 +437,22 @@ describe('the notices', () => {
     expect(new Set(n.sent.map((s) => `${s.loanId}:${s.role}`)).size).toBe(2 * loans);
   });
 
+  it('reaches every notice although none that goes can be recorded', async () => {
+    const d = new FakeDiamond();
+    const loans = MAX_NOTICES_PER_RUN;
+    for (let i = 1n; i <= BigInt(loans); i++) inFallback(d, i, 20 * DAY_SEC);
+    const store = new MemoryStore();
+    store.markSent = async () => {
+      throw new Error('store down');
+    };
+    const n = notifier();
+    for (let run = 0; run < 2; run += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { store, notify: n.notify }));
+    }
+    expect(new Set(n.sent.map((s) => `${s.loanId}:${s.role}`)).size).toBe(2 * loans);
+  });
+
   it.each([
     ['one window, runs 60 min 20 s apart', 1, 60 * 60_000 + 20_000],
     ['two windows, runs an hour apart', 2, 60 * 60_000],

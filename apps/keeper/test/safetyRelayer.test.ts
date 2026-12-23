@@ -10,7 +10,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { safetyStepDigest, safetyStepTypedData, safetyStepWire, type SafetyStep } from '@vaipakam/lib/safetyStep';
 import { disarmEpochFence } from '../src/epochFence';
 import { settleIndexer } from './helpers/epochFence';
-import { MAX_SENDS_PER_RUN, QUEUE_PAGE, STALE_SENDING_SEC, TAKE_WINDOW_SEC, readOutstanding, runSafetyRelayer, utcDay, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
+import { MAX_SENDS_PER_RUN, QUEUE_PAGE, STALE_SENDING_SEC, TAKE_WINDOW_SEC, readOutstanding, runSafetyRelayer, utcDay, forgetRowsTaken, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
 
 const SHARED =
   readFileSync(new URL('../../indexer/migrations/0143_safety_step_queue.sql', import.meta.url), 'utf8') +
@@ -162,6 +162,8 @@ function setup(limits: Partial<Record<string, unknown>> | null = {}) {
 beforeEach(() => disarmEpochFence());
 
 describe('the fee relayer (#4201)', () => {
+  beforeEach(() => forgetRowsTaken());
+
   it('writes nothing to the shared tables once the indexer has moved off its Diamond, and sends nothing', async () => {
     const s = setup();
     enqueue(s.shared.db, await signed(1n));
@@ -300,6 +302,26 @@ describe('the fee relayer (#4201)', () => {
     await s.run(chain, true, NOW + 180);
     expect(sent.length).toBe(1 + MAX_SENDS_PER_RUN);
     expect(s.queue().filter((r) => r.status === 'refused')).toEqual([]);
+  });
+
+  it('gives a row being tried again its turn even when each run has time for one row only', async () => {
+    const s = setup();
+    for (let i = 1; i <= 4; i += 1) enqueue(s.shared.db, await signed(BigInt(i)));
+    let clock = NOW;
+    const seen: bigint[] = [];
+    const { chain } = fakeChain();
+    chain.reader = {
+      ...chain.reader,
+      nonceUsed: async (_s, n) => {
+        seen.push(n);
+        clock += TAKE_WINDOW_SEC;
+        throw new Error('no answer');
+      },
+    };
+    for (let i = 0; i < 4; i += 1) {
+      await runSafetyRelayer({ db: s.shared.d1, keeperDb: s.priv.d1, chains: [chain], armed: true, holdLease: async () => true, nowSec: () => clock, log: () => {} });
+    }
+    expect(seen).toEqual([1n, 1n, 2n, 1n]);
   });
 
   it('expires a passed row the page does not reach', async () => {

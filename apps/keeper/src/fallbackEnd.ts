@@ -578,16 +578,19 @@ async function sendNotices(
     sent += 1;
     // eslint-disable-next-line no-await-in-loop
     const outcome = await deps.notify({ holder: holder as Address, role: s.role, loanId: s.d.p.loanId, stage: s.d.stage, endAt: s.d.p.endAt });
+    // Its turn is taken whatever comes of it, and stays taken until the notice
+    // is on record: a sent one that could not be recorded comes up again.
+    turns.tried(seatId(s));
     if (!delivered(outcome)) {
       if (worthRetrying(outcome)) report.noticesRetry += 1;
       else report.noticesNoChannel += 1;
-      turns.tried(seatId(s));
       continue;
     }
     report.noticesSent += 1;
     try {
       // eslint-disable-next-line no-await-in-loop
       await deps.store.markSent(key, rank, Math.floor(Date.now() / 1000));
+      turns.done(seatId(s));
     } catch (err) {
       report.unread.set('notice stamp', shortErr(err));
     }
