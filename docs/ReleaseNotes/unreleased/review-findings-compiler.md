@@ -1,4 +1,4 @@
-## Thread — The review findings report and the deploy-lag check run again (PR #PRNUM)
+## Thread — The review findings report and the deploy-lag check run again (PR #5126)
 
 Two scheduled checks stopped before they judged anything.
 
