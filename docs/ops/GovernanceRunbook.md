@@ -646,7 +646,7 @@ even for the gap between the deploy and the handover.
    the Timelock executed any call, since, re-run `handover-gate`). It
    broadcasts nothing. The requirements:
    - a treasury (`getTreasury()`, the current vault code's `TREASURY`, non-zero);
-   - a sanctions oracle that answers `isSanctioned`;
+   - a sanctions oracle that answers `isSanctioned` and `listedByOwnList`;
    - the declared WETH, an 18-decimal token contract, which the Diamond's
      own oracle prices from the ETH reference feed right now;
    - an enabled swap adapter that answers `adapterName()`;
@@ -1447,7 +1447,9 @@ Establish both by hand on the TARGET Diamond before scheduling anything:
   On a partial or stacked target, verify that the whole set was refreshed
   together (this is what `RefreshAllFacetsInPlace` exists for) rather than
   spot-checking a facet, and read the cap knob as well.
-  `RefreshChangedFacetsInPlace` (#2576) satisfies the same check on a testnet:
+  Both refresh scripts run on a local fork only; a live network gets a fresh
+  deploy, which installs the whole set (UpgradeSafety.md). There,
+  `RefreshChangedFacetsInPlace` (#2576) satisfies the same check:
   it refreshes every facet whose executable code differs from the build, which
   is every facet the inlined library reached, and then verifies that every
   routed selector runs this tree's code.
@@ -2509,7 +2511,8 @@ that day, an armed side whose reported liability is zero, a recycled-only side.
   `getUserSoonestRewardExpiry` are NEW selectors the complete refresh ADDS —
   the Claim Center countdown reads the view and shows an error, not a dark
   state, where it is unrouted) — carry one behaviour across
-  inlined library code and several self-call seams. `RefreshAllFacetsInPlace` is the vehicle: it
+  inlined library code and several self-call seams. A fresh deploy is the vehicle on a live
+  network, and `RefreshAllFacetsInPlace` on a local fork (UpgradeSafety.md): it
   refreshes all of them and removes retired selectors from the loupe. The expiry sweep reaches its transfer test by staticcall to
   `InteractionRewardsLensFacet.claimTransferable` on EVERY chain, mirror or
   not, so a sweep host refreshed without that selector routed reverts every

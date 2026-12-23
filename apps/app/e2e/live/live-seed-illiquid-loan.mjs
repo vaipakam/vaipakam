@@ -130,7 +130,7 @@ import {
   requestRecordMismatches,
   seedPlanSteps,
 } from './seedLoanExpected.mjs';
-import { createWritePlan } from './writePlan.mjs';
+import { consumedSends, createWritePlan } from './writePlan.mjs';
 import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { readWatchedConfig } from './watchedConfig.mjs';
 import { describeLifTerms, lifFeeOf, lifRatePercentText } from './initiationFeeRule.mjs';
@@ -715,7 +715,7 @@ function signingGateFor(role) {
 /** Every consumed tx step of `role`, mined and successful — or a stop. */
 async function minedSteps(role) {
   const out = [];
-  for (const s of PLAN.steps().filter((x) => x.role === role && x.kind === 'tx' && x.status === 'consumed')) {
+  for (const s of consumedSends(PLAN.steps(), role)) {
     if (!s.record.hash) stop(`${s.id} was allowed but no hash came back (${s.record.outcome}) — it may still have been broadcast`);
     const r = await pub.waitForTransactionReceipt({ hash: s.record.hash, timeout: 180_000 });
     if (r.status !== 'success') stop(`${s.id} ${s.record.hash} reverted at block ${r.blockNumber}`);
@@ -1068,7 +1068,7 @@ for (const s of PLAN.steps()) {
 let nonceEscape = false;
 let nonceUnknown = false;
 for (const [role, who] of [['borrower', BORROWER], ['lender', LENDER]]) {
-  const allowed = PLAN.steps().filter((s) => s.role === role && s.kind === 'tx' && s.status === 'consumed').length;
+  const allowed = consumedSends(PLAN.steps(), role).length;
   const r = await reconcileNonce(pub, who, pre.nonces[role]);
   if (r.kind === 'unknown') {
     nonceUnknown = true;

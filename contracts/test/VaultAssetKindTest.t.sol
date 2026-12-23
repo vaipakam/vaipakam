@@ -248,7 +248,7 @@ contract VaultAssetKindTest is SetupTest {
         list.setFlagged(acct, true);
         _refuseSends("");
         list.setFlagged(acct, false);
-        vm.mockCallRevert(address(list), abi.encodeWithSelector(list.isSanctioned.selector), "");
+        list.setRevertOnRead(true);
         bytes4 err = VaultCommitments.UnauthorizedNFTSender.selector;
         vm.prank(acct);
         vm.expectRevert(err);

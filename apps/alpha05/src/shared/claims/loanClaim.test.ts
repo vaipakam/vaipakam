@@ -92,13 +92,15 @@ describe('claimVerdict', () => {
     expect(code({ holder: B })).toBe('NotNFTOwner');
     expect(code({ claim: empty })).toBe('NothingToClaim');
   });
-  it('refuses a wallet the sanctions screen flags, after the pause, and never on an outage alone', () => {
+  it('refuses a wallet the protocol bars, after the pause, and never on an outage alone', () => {
     expect(code({ frozen: 'flagged' })).toBe('SanctionedAddress');
     expect(code({ frozen: 'flagged', paused: true })).toBe('EnforcedPause');
     expect(code({ frozen: 'flagged', status: 0 })).toBe('SanctionedAddress');
-    // The caller screen is fail-open in an outage: the dry run decides a
-    // party recorded on the loan.
-    expect(code({ frozen: 'outage' })).toBe('open');
+    // `outage` is a wallet flagged before while the screen cannot be read:
+    // the caller screen refuses it as a flagged one.
+    expect(code({ frozen: 'outage' })).toBe('SanctionedAddress');
+    // A wallet never flagged reads null in an outage, and claims.
+    expect(code({ frozen: null })).toBe('open');
     expect(code({ frozen: 'unknown' })).toBe('open');
   });
   it('withholds the action while an input is unread', () => {

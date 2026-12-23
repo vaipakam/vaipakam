@@ -37,8 +37,8 @@ import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatUtc, shortAddress } from '../ui/format';
-import { readLiveHolderOrNull } from '../positions/positionNft';
 import { offerState } from './myOffers';
+import { readOfferHolder } from './parties';
 import { OFFER_CANCEL, readOfferRouteDead, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
@@ -200,12 +200,7 @@ export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bi
   const state = views === null || views.length !== 1 ? 'unknown' : offerState(Number(views[0]!.state));
   // A cleared record reports id 0: the protocol no longer holds the offer.
   const live = offer !== null && offer.id === offerId ? { ...offer, rentalBufferBpsAtCreate: Number(offer.rentalBufferBpsAtCreate) } : null;
-  const payee =
-    live === null
-      ? null
-      : live.positionTokenId === 0n || live.refinanceTargetLoanId !== 0n
-        ? live.creator
-        : await readLiveHolderOrNull(c, diamond, live.positionTokenId, block.number);
+  const payee = live === null ? null : await readOfferHolder(c, diamond, live, block.number);
   const protection = payee === null ? null : await readProtection(c, diamond, payee, block.number);
   return { offer: live, state, linkedLoanId: linked, paused, payee, protection, chainNow: Number(block.timestamp), routeDead };
 }

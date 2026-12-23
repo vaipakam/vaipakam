@@ -13,6 +13,7 @@ import {
   readTopUpReview,
   reviewFund,
   runNowText,
+  sameBorrowingNow,
   topUpBlockers,
   topUpCall,
   topUpChanged,
@@ -414,6 +415,15 @@ function TopUpFlow({
         const after = await putBack(asset, prior, (r.choice as { amount: bigint }).amount, since);
         throw new StatedRefusal({ code: 'BasketTopUpStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
       };
+      // The step acts on the borrowing the review names, so the loan's place
+      // in it is asked again before the wallet signs or sends anything on it.
+      let sameBorrowing: boolean;
+      try {
+        sameBorrowing = (await own.read((c) => sameBorrowingNow(c, diamond, r))).value;
+      } catch (e) {
+        return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
+      }
+      if (!sameBorrowing) return stop(text('basketTopUp.borrowingMoved'));
       // Adding carries the owner's `Reserve` commitment (#3379 B3 part
       // 2c-3a): the wallet signs exactly the named token and amount, in its
       // vault's own domain, good until the deadline and once. It moves

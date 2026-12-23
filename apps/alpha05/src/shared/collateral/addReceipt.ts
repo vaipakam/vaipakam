@@ -12,6 +12,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { figured, type Receipt } from '../receipt/types';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatScaled, shortAddress } from '../ui/format';
+import { orderHold } from '../eligibility/repay';
 import { addPromptCount, inFallback, type AddReview } from './addReview';
 
 export function addReceipt(r: AddReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): Receipt {
@@ -44,8 +45,9 @@ export function addReceipt(r: AddReview, meta: TokenMetaMap | null, copy: Pick<C
 
   const consequences = [
     text('addColl.canLose'),
-    text('addColl.afterFigures'),
+    text(r.healthFactor === null || r.ltvBps === null ? 'addColl.figuresUnread' : 'addColl.afterFigures'),
     text('addColl.takeBackLimit'),
+    ...(orderHold(r) === 'taken-down' ? [text('addColl.orderTakenDown')] : []),
     ...(inFallback(r) ? [text('addColl.fallbackCure')] : []),
     text(r.paused === null ? 'addColl.pauseUnread' : r.paused ? 'addColl.pausedOpen' : 'addColl.pauseOpen'),
     ...(r.approvalSteps > 0 ? [text('addColl.approvalBack')] : []),

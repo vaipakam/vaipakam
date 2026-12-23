@@ -15,7 +15,7 @@
  */
 import { type Abi, type PublicClient } from 'viem';
 import { MatchPreviewFacetABI } from '@vaipakam/contracts/abis';
-import { readMatchSettings } from '../desk/matchBand';
+import { matchCodeOf, readMatchSettings } from '../desk/matchBand';
 import { answerOrNull } from '../reads/answer';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
 import type { StoredOffer } from './acceptTerms';
@@ -110,7 +110,7 @@ export async function readWhy(c: PublicClient, diamond: Hex, mineId: bigint, ids
         const [lenderId, borrowerId] = lend ? [mine.id, id] : [id, mine.id];
         const v = await answerOrNull(c.readContract({ address: diamond, abi: MATCH, functionName: 'previewMatch', args: [lenderId, borrowerId, sender, sender], ...at }));
         const r = v as { errorCode?: number | bigint; matchRateBps?: bigint } | null;
-        const code = r?.errorCode === undefined ? null : Number(r.errorCode);
+        const code = r?.errorCode === undefined ? null : await matchCodeOf(c, diamond, sender, Number(r.errorCode), block);
         return { rank, offer, state, code, matchRateBps: code === MATCH_CODE.ok ? (r?.matchRateBps ?? null) : null };
       } catch {
         unread += 1;

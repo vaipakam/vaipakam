@@ -24,6 +24,7 @@
  */
 import type { CopyAccess } from '../copy/useCopy';
 import { LOCK_SWAP_INTENT, STATUS_ACTIVE, swapOrderKey } from './repay';
+import { isBasketCollateral } from './singleCollateral';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -44,6 +45,8 @@ export interface TakeBackInputs {
   swapOrderDead?: boolean | null;
   /** Whether a refinance request stands for the loan; null when unread. */
   refinanceLive: boolean | null;
+  /** The loan's one collateral token; zero on a basket loan. */
+  collateralAsset: string;
   /** Whether the protocol prices the collateral token now; null when unread. */
   collateralLiquid: boolean | null;
   /** The protocol's most that can be taken back now; null when unread. */
@@ -60,6 +63,7 @@ export function takeBackVerdict(i: TakeBackInputs, caller: Hex, copy: Pick<CopyA
   if (i.borrowerHolder.toLowerCase() !== caller.toLowerCase()) return refuse('NotNFTOwner', text('takeBack.notBorrower'));
   if (i.status !== STATUS_ACTIVE) return refuse('LoanNotActive', text('takeBack.notRunning'));
   if (i.assetType !== ASSET_ERC20) return refuse('RentalCollateralNotAllowed', text('addColl.rental'));
+  if (isBasketCollateral(i.collateralAsset)) return refuse('BasketNotSupported', text('takeBack.basket'));
   if (i.collateralLiquid === null || i.maxWithdrawable === null) return unknownVerdict(text('takeBack.unread'));
   if (!i.collateralLiquid) return refuse('IlliquidAsset', text('takeBack.illiquid'));
   if (i.maxWithdrawable === 0n) return refuse('NothingToTakeBack', text('takeBack.nothing'));

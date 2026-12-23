@@ -142,7 +142,7 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **InstantMarketFacet** / **InstantFillFacet** | The instant market (#3656): `borrowInstant` (a borrower fills from several Auto-lend slots and lender offers in one transaction, each fill its own loan at its source's own price, a refusing source skipped and reported, reverting only below the stated least), the slot owner's instant-market consents (`setInstantSlot`, cleared by `LenderIntentFacet.setLenderIntent`), the master switch and fill bound, and the group label. `InstantFillFacet.fillInstant` is the `address(this)`-gated one-fill executor `borrowInstant` calls per source; it runs the match core through `OfferMatchFacet.matchCoreInternal` (matcher `address(0)` so no match share is paid; it inlined the core until #3635 A pushed it over EIP-170, and `OfferMatchIntentFacet.matchIntent` moved to the same host then). A slot fill runs the one slot rule in `LibIntentFill`, shared with `OfferMatchIntentFacet.matchIntent`. **The two must be refreshed together**, and with OfferMatchIntentFacet, OfferMatchFacet (the hosted match core: a fill refreshed without `matchCoreInternal(uint256,uint256,uint256,address)` reverts `FunctionDoesNotExist`) and OfferAcceptFeeFacet (the no-matcher fee split) |
 | **InstantTakeoverFacet** | The instant market's takeover at face value (#3656 §7): `takeoverInstant` hands an instant-market loan with interest by time from its lender to another lender's Auto-lend slot that gave the takeover consent. The slot must admit the loan as if it were opened now (rate, lifecycle terms, term, loan-to-value, health factor, exposure room). Its capital pays exactly the principal outstanding into the outgoing holder's vault, the position moves on the same loan record (`LibLoan.migrateLenderPosition`, so the outgoing holder's earned interest becomes a seller claim) and the borrower signs nothing. Its opening checks are the direct sale's (`SaleExitVerdictFacet.requireSaleExitOpen`, route Direct). It is its own facet because the position move reaches libraries whose inline assembly withholds the memory guard that `borrowInstant`'s frame needs. #3667 Part B: the same body is the sale of any ERC-20 loan with interest by time to a slot that BUYS existing loans (`sellToSlot`, consent `LenderCashOutFacet.setBuyingSlot`), at the price of `LibSlotSale` (par, or par less the slot's missed interest; never above par) in place of face value; anyone else may run either sale only under the holder's own per-loan sale instruction (`LenderCashOutFacet.setSaleInstruction`, `LibSaleInstruction`, #3790 K2): FaceValue to a consenting takeover slot, or AtPrice at EXACTLY the holder's price (never above par, and only to a slot whose own rule price is at least that). There is no keeper approval on either route any more. Its two previews, `previewTakeover` and `previewSellToSlot`, are on LenderCashOutFacet since the #3760 batch merge (EIP-170 room); they run this facet's `requireTakeoverAdmissible` / `requireSellToSlotAdmissible`. About 230 bytes of EIP-170 headroom. **Refreshed together with SaleExitVerdictFacet, LenderIntentFacet, InstantMarketFacet and LenderCashOutFacet** |
 | **CollateralConcentrationFacet** | The ONE host of the new-loan init-LTV cap and of collateral concentration (#3685): `newLoanInitLtvCapBps` (LoanFacet's admission gate and its snapshot, OfferPreviewFacet's match bounds, LibRiskMath's offer bounds and the offer book's logical ceiling all self-call it), the per-asset view `getConcentration`, the per-loan record `loanConcentrationAtInit`, and the bounded ADMIN settings. Concentration = value of the asset pledged under live collateral liens / the sale size its liquidity tier is measured at; at High the cap is the next lower tier's (lowest tier: its cap less a step), in both LTV regimes, and the views say whether that actually binds. **The cap is no longer computed inline anywhere**; read it here |
-| **CollateralLienFacet** | The four collateral-lien entries (`releaseCollateralLien`, `decrementCollateralLien`, `incrementCollateralLien`, `recreateCollateralLien`), split off `EncumbranceMutateFacet` in #3685 when the per-asset pledged total joined every lien change and that facet went over EIP-170. **They are NOT on EncumbranceMutateFacet any more.** LibEncumbrance stays the one writer of liens and of the pledged total. Since #3379 B3 it also hosts `rekeyCollateralLienOnRefinance` and `encumberLenderProceeds`, which RefinanceFacet self-calls (lien changes became vault calls and RefinanceFacet went over EIP-170), so **refresh RefinanceFacet with this facet**: a RefinanceFacet without these routes reverts `FunctionDoesNotExist` on every refinance. Since #2624 it also hosts `returnCollateralAndRelien`, which both swap-to-repay facets self-call to return a partial fill's unspent collateral to the borrower's vault and re-lien it (both facets sit at EIP-170), so **refresh SwapToRepayFacet and SwapToRepayPartialFacet with it too** |
+| **CollateralLienFacet** | The four collateral-lien entries (`releaseCollateralLien`, `decrementCollateralLien`, `incrementCollateralLien`, `recreateCollateralLien`), split off `EncumbranceMutateFacet` in #3685 when the per-asset pledged total joined every lien change and that facet went over EIP-170. **They are NOT on EncumbranceMutateFacet any more.** LibEncumbrance stays the one writer of liens and of the pledged total. Since #3379 B3 it also hosts `rekeyCollateralLienOnRefinance` (RefinanceFacet self-calls it), `reserveFinalClaim` (every write of a final lender claim, through `LibLenderSide`, reserves what the row names in the lender's vault, in any ERC-20) and `setRentLien` (`LibRentLien`: a rental's prepaid rent and buffer are liened in the renter's vault from the opening, fall with each rent payment, and what is left waits for the renter position's holder). `getLoanReservations(loanId)` reads all of them. The rule they keep: a vault's free balance is never more than what its owner put in or was paid (`getDepositoryHolding`). **Refresh with every facet that writes a lender claim or a rental's prepayment**: one refreshed without these routes reverts `FunctionDoesNotExist`; reaches a chain by fresh deploy. Since #2624 it also hosts `returnCollateralAndRelien`, which both swap-to-repay facets self-call to return a partial fill's unspent collateral to the borrower's vault and re-lien it (both facets sit at EIP-170), so **refresh SwapToRepayFacet and SwapToRepayPartialFacet with it too** |
 | **NotificationFeeFacet** | The paid-notification fee: `markNotifBilled` (`NOTIF_BILLER_ROLE`) and the wallet's own consent to it (`setNotificationFeeConsent` / `getNotificationFeeConsent`). Split off `LoanFacet` and `ProfileFacet` in #2769, when screening the payer pushed `LoanFacet` over EIP-170. **`markNotifBilled` is NOT on LoanFacet any more** |
 | **AutoExtendChargeFacet** | What an in-place extension (`AutoLifecycleFacet.extendLoanInPlace`) charges and where it goes: the closing window's interest and any late fee (lender side after seller claims, treasury share through the fee host) and the initiation fee for the added term, all drawn from the borrower-position holder's payment reserve first, then their other free balance. One `address(this)`-gated entry, `chargeExtension`, which the extension self-calls before it rewrites the row. Split off AutoLifecycleFacet when that facet passed EIP-170, along its decide / pay seam. **`ExtendChargeDrawn`, `ExtensionFeeCharged` and `ExtensionFeeAboveCap` are declared here now** (byte-identical, so topic hashes and the selector are unchanged), and no token moves in AutoLifecycleFacet's own code. **The two must be refreshed together**: an extension refreshed without the host reverts `FunctionDoesNotExist` |
 | **StandingInstructionFacet** | The borrower's standing instructions on a loan (#3681): the two per-loan reserves (`fundLoanReserve` / `withdrawLoanReserve`, kind 0 = the payment reserve, which the auto-extension also draws, kind 1 = the collateral reserve), `setStandingInstructions` / `clearStandingInstructions`, and the three permissionless executors `runCollateralTopUp`, `runInterestPayment` and `runDueRepayment`, each of which emits `StandingInstructionSkipped` with a reason instead of reverting when a run cannot go ahead. **`fundExtendReserve` / `withdrawExtendReserve` are NOT on AutoLifecycleFacet any more.** A reserve is the holder's own vault balance under a per-loan lien, never collateral. The interest payment books through `RepayPeriodicFacet.bookInterestPayment` (`LibInterestPayment`), the same booking the periodic forced sale uses, and the due repayment binds the holder (transient, `LibStandingInstructions.bindReserveRepayer`) and self-calls the ordinary `RepayFacet.repayLoan`, which self-calls back `payRepaymentFromReserve` here for the reserve-paid legs. A hand repayment's legs go the same way, to `SettlementLegFacet.payRepaymentLegs`: RepayFacet sizes the legs and moves none itself (it has no EIP-170 room); a due-date plan (auto-extend or auto-refinance) and repay-at-due are mutually exclusive |
@@ -305,6 +305,21 @@ runs half of it on old code:
   `FunctionDoesNotExist` on every signed match (a hard revert, never an
   unchecked slice). Reaches a chain by fresh deploy or
   `RefreshAllFacetsInPlace`.
+
+- **RateAuctionSettleFacet + RateAuctionFacet, and LenderIntentViewFacet +
+  LenderIntentFacet + BasketSlotFacet: the admission rules.** Whether a party
+  may commit to a rate auction is one rule,
+  `RateAuctionSettleFacet.requireAuctionParty`, which `RateAuctionFacet`'s
+  open, bid, improve and previews self-call. What a slot may name is one
+  rule, `LenderIntentViewFacet.requireSlotAdmitted`, which the pair-slot and
+  basket-slot setters self-call. A caller refreshed without its host reverts
+  `FunctionDoesNotExist` on that step (a hard revert, never an unchecked
+  one). Money set aside for an auction also asks
+  `RateAuctionSettleFacet.requireMayFundAuction` (the opening sanctions
+  screen, the account lock, the closing switch), alone when a borrower adds
+  collateral and inside `requireAuctionParty` otherwise; `_draw` is the one
+  funding step and every caller asks first. Reaches a chain by fresh
+  deploy or `RefreshAllFacetsInPlace`.
 
 - **SaleAdmissionFacet + RiskPreviewFacet + the sale hosts (#1649, #3843).**
   `saleAdmission` moved off RiskPreviewFacet with the two listing reads.
@@ -629,7 +644,9 @@ runs half of it on old code:
   a closing network leaves it open), and LenderIntentFacet's
   `recommitHeldToIntent` / `rollIntentLoan` ask
   `LibTerms.requireNetworkOpen` (the closing part only, inlined; they never
-  asked the Terms). **`requireCurrentTerms` is no longer the opening
+  asked the Terms), as does `RateAuctionSettleFacet.requireMayFundAuction`
+  (a borrower adding auction collateral is bound by its opening already).
+  **`requireCurrentTerms` is no longer the opening
   host and `termsBlocker` is gone** (renamed `openingBlocker`, with the
   closing state as its first return). A caller refreshed
   without the host reverts `FunctionDoesNotExist` on every opening step (a
@@ -711,6 +728,16 @@ runs half of it on old code:
   never blocks a close-out for a ledger reason: a loan with no slot origin is
   treated as held by no slot, and every subtraction saturates. Only the
   opening path (`onSlotFilled`) refuses a missing origin.
+
+**In-place refreshes run on local forks only (2026-12-22).** A live network,
+main or test, takes new contract code by a fresh deploy. Every script that
+changes deployed code in place opens with
+`InPlaceChange.requireLocal("<script>")` (`contracts/script/lib/InPlaceChange.sol`),
+which allows chain 31337 or a node carrying the local-node marker and refuses
+the rest, with no override; `redeploy-testnet-inplace.sh` asks the same in
+shell. `check-in-place-change.mjs` (predeploy step 1g1) refuses a new script
+that skips it. So the families above bind local forks, rehearsals and test
+Diamonds.
 
 How the #1566 slices reach a chain is settled (owner, 2026-10-07, decision O1 = A): **every
 chain that runs slices 2–3 gets a fresh deploy.** Nothing is upgraded in place
@@ -1209,7 +1236,7 @@ the script, so neither check runs. After one stops part-way, confirm from its
 broadcast journal that the chain runs only that partial change, re-anchor with
 `AnchorStorageLayoutRecord.s.sol` from the same commit, and run it again. Do
 not enable ffi or a `storage-layout/` read in `foundry.toml` (#2603). A new script that changes
-deployed code in place calls `StorageLayoutRecord.requireAppendOnly` and
+deployed code in place opens with `InPlaceChange.requireLocal` and calls `StorageLayoutRecord.requireAppendOnly` and
 `record` the same way.
 
 ## Conventions

@@ -12,6 +12,7 @@ import {SignedOfferFacet} from "./SignedOfferFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
 import {LibOfferMatchExecute} from "../libraries/LibOfferMatchExecute.sol";
+import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 
 /**
@@ -72,9 +73,10 @@ contract SignedOfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @param counterpartyOfferId The on-chain offer on the OTHER side.
     /// @param fillAmount          The principal this match fills (≤ remaining).
     /// @param auth                The offer's co-signer's authorization of this
-    ///                            slice (#3327), naming the counterparty offer's
-    ///                            creator as the taker; ignored when the offer
-    ///                            names no co-signer.
+    ///                            slice (#3327), naming as the taker the
+    ///                            counterparty offer's current holder (its
+    ///                            creator for a refinance request); ignored
+    ///                            when the offer names no co-signer.
     /// @return loanId             The initiated loan.
     function matchSignedOffer(
         LibSignedOffer.SignedOffer calldata o,
@@ -92,9 +94,11 @@ contract SignedOfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         // The signed-offer half (#3443 follow-up): vet, signature, fill ledger
         // and the slice's materialization, all on `SignedOfferFacet`, which
         // holds every other signed-offer check. The ledger is written there
-        // BEFORE the match below (CEI).
+        // BEFORE the match below (CEI). The taker is whoever takes the loan
+        // side the counterparty offer opens: that offer's holder
+        // ({LibOfferRefund.holder}).
         (bytes32 orderHash, uint256 sliceOfferId) =
-            _takeSlice(o, sig, set, s.offers[counterpartyOfferId].creator, fillAmount, auth);
+            _takeSlice(o, sig, set, LibOfferRefund.holder(s.offers[counterpartyOfferId]), fillAmount, auth);
         // Route the slice into the correct side-slot. executeMatch processes
         // the BORROWER offer via acceptOfferInternal and injects the LENDER as
         // the counterparty, so the slice goes in whichever slot matches its

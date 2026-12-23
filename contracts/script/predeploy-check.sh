@@ -52,6 +52,9 @@
 #       preview) is current. Read from the same AST artifacts as 1c.
 #   1g. Signer seam guard (#3891) — every operator script signs and starts a
 #       broadcast only through script/lib/Signers.sol.
+#   1g1. In-place change guard — every script entry that changes deployed code
+#       in place first asks script/lib/InPlaceChange.sol, which allows a local
+#       node or a local fork and refuses a live network.
 #
 #   2. Forge test suite:
 #        • default            — the deploy-sanity suite (test/deploy/*),
@@ -651,6 +654,24 @@ elif node "$SCRIPT_DIR/check-signer-seam.mjs"; then
 else
   echo "  ✗ signer seam guard failed — sign through script/lib/Signers.sol" >&2
   echo "    (see above), or exempt a test-actor script with its reason" >&2
+  FAIL=1
+fi
+
+# ── 1g1. In-place change guard ─────────────────────────────────────────
+# A live network, main or test, takes new contract code by a fresh deploy.
+# Every script that changes deployed code in place asks the one rule,
+# InPlaceChange.requireLocal, before anything else, so a new script cannot
+# leave it out. Parser AST only, like 1g.
+echo
+echo "[predeploy 1g1/4] in-place change guard"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-in-place-change.mjs"; then
+  : # the script prints its own line
+else
+  echo "  ✗ in-place change guard failed — open the entry with" >&2
+  echo "    InPlaceChange.requireLocal(\"<script>\") (see above)" >&2
   FAIL=1
 fi
 

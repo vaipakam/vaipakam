@@ -9,7 +9,7 @@ import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibBasketAcceptTerms} from "../libraries/LibBasketAcceptTerms.sol";
 import {LibBasketStage} from "../libraries/LibBasketStage.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
-import {LibUserVault} from "../libraries/LibUserVault.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
 import {IVaultCommitmentsOpen} from "../libraries/LibOfferCommitment.sol";
 import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
 import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
@@ -124,7 +124,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         //     vault earlier in this transaction (a smart account's batch), or
         //     be a contract wallet whose ERC-1271 answer approves the digest
         //     with an empty signature.
-        IVaultCommitmentsOpen(LibUserVault.getOrCreate(acceptor)).openCommitted(
+        IVaultCommitmentsOpen(LibFacet.getOrCreateVault(acceptor)).openCommitted(
             LibVaultCommitmentTypes.KIND_ACCEPT,
             LibAcceptTerms.commitmentTerms(terms),
             LibVaultLienTypes.NONE,
@@ -183,7 +183,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         // borrower acceptor's) holds the legs for the loan's basket
         // collateral lien, which opens under it later in this transaction,
         // as for a single acceptance (#4537 part B).
-        IVaultCommitmentsOpen(LibUserVault.getOrCreate(acceptor)).openCommitted(
+        IVaultCommitmentsOpen(LibFacet.getOrCreateVault(acceptor)).openCommitted(
             LibVaultCommitmentTypes.KIND_BASKET_ACCEPT,
             LibBasketAcceptTerms.commitmentTerms(basket),
             LibVaultLienTypes.NONE,
@@ -473,8 +473,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         // guard mirroring the offer-create gate. A rental offer created
         // BEFORE `vpfiToken` was configured (or while it was a different
         // address) could carry VPFI as its prepay asset and slip past
-        // the create-time gate. Rentals aren't liened (D-1), so a VPFI
-        // prepay pool would be drainable via `withdrawVPFIFromVault`.
+        // the create-time gate.
         // Refuse to bind such an offer into a loan.
         if (
             assetType != LibVaipakam.AssetType.ERC20 &&

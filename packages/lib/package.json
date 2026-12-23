@@ -219,6 +219,10 @@
       "types": "./src/goals.ts",
       "default": "./src/goals.ts"
     },
+    "./nodeRpc": {
+      "types": "./src/nodeRpc.ts",
+      "default": "./src/nodeRpc.ts"
+    },
     "./notificationProvenance": {
       "types": "./src/notificationProvenance.ts",
       "default": "./src/notificationProvenance.ts"
@@ -270,6 +274,10 @@
     "./tokenLabel": {
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"
+    },
+    "./graceRelay": {
+      "types": "./src/graceRelay.ts",
+      "default": "./src/graceRelay.ts"
     },
     "./graceSaleOrder": {
       "types": "./src/graceSaleOrder.ts",

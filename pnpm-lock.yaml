@@ -164,6 +164,9 @@ importers:
       '@vaipakam/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@vaipakam/lib':
+        specifier: workspace:*
+        version: link:../../packages/lib
       '@vaipakam/wallet-lists':
         specifier: workspace:*
         version: link:../../packages/wallet-lists
@@ -195,6 +198,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.3
         version: 19.2.3(@types/react@19.2.14)
+      '@vaipakam/anvil-harness':
+        specifier: workspace:*
+        version: link:../../packages/anvil-harness
       playwright:
         specifier: ^1.61.0
         version: 1.61.1

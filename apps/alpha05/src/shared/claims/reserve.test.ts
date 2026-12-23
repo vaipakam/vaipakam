@@ -56,8 +56,9 @@ describe('borrowing reserve rules', () => {
     expect(code(paused)).toBe('EnforcedPause');
     expect(paused.state !== 'open' && paused.switchClass).toBe('2');
     expect(code(reserveVerdict(row(), false, copy, 1, 'flagged'))).toBe('SanctionedAddress');
-    // The caller screen lets an outage through: the dry run decides.
-    expect(code(reserveVerdict(row(), false, copy, 1, 'outage'))).toBe('open');
+    // Flagged before, while the screen cannot be read: refused the same way.
+    expect(code(reserveVerdict(row(), false, copy, 1, 'outage'))).toBe('SanctionedAddress');
+    expect(code(reserveVerdict(row(), false, copy, 1, 'unknown'))).toBe('open');
     expect(code(reserveVerdict(row({ reserve: null }), false, copy, 1))).toBe('unknown');
     expect(code(reserveVerdict(row({ reserve: reserve(0n) }), false, copy, 1))).toBe('LoanReserveZeroAmount');
     // Open whatever its loans' states, and whoever owns the borrowing now.

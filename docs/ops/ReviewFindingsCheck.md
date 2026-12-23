@@ -98,9 +98,11 @@ Until that tool lands, there is no report, and the check refuses.
 
 ## Owner steps
 
-- Add the repository secret `REVIEW_REPO_TOKEN`, a read-only token on the
-  review repository, and the repository variable `REVIEW_REPO` with its
-  owner/name. Keep the token alive: an expired token stops every release
+- Add the secret `REVIEW_REPO_TOKEN`, a read-only token on the review
+  repository, to two environments: `main-only` (the scheduled report) and
+  `release-gate` (the release gate). Never add it at repository level
+  (ProjectProcedures §7.7). Add the repository variable `REVIEW_REPO` with
+  its owner/name. Keep the token alive: an expired token stops every release
   gate run and every mainnet broadcast.
 - For the mainnet deploy, export the same two values, plus
   `REVIEW_COVERAGE_JSON`, in the deploy shell.
