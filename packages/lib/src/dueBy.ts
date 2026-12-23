@@ -55,6 +55,31 @@ export function offerTermNow(o: TermFields, now: Clock = nowSeconds()): number {
   return Number(termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? 0), now));
 }
 
+/** Whether an offer of this side and asset can name a due date at all: only a
+ *  borrower's request for an ERC-20. Every other offer has none, without a
+ *  read. */
+export function canNameDueBy(o: { offerType: number; assetType: number }): boolean {
+  return o.offerType === 1 && o.assetType === 0;
+}
+
+/** An offer's due date as a surface knows it: `0n` for an offer that names a
+ *  term, the date for one that names a date, and `null` when it has not been
+ *  read. `null` is never "none": the offer's term is then unknown. */
+export type KnownDueBy = bigint | null;
+
+/** The due date of a row whose source may not carry it (`null` or absent
+ *  there means not read yet). */
+export function knownDueBy(o: { offerType: number; assetType: number; dueBy?: number | string | bigint | null }): KnownDueBy {
+  if (!canNameDueBy(o)) return 0n;
+  return o.dueBy === null || o.dueBy === undefined ? null : BigInt(o.dueBy);
+}
+
+/** {@link offerTermNow} for an offer whose date may be unread: `null` then,
+ *  so a surface says the term is unknown rather than show the stored one. */
+export function offerTermIfKnown(o: { durationDays: number | string | bigint; dueBy: KnownDueBy }, now: Clock = nowSeconds()): number | null {
+  return o.dueBy === null ? null : offerTermNow(o, now);
+}
+
 /** The first second at which a dated request's term (whole days left to
  *  `dueBy`) is one day shorter than it is at `now`; null when the term is
  *  already 0 (it never changes again) or the request carries no date. */

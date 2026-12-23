@@ -817,7 +817,7 @@
     },
     "SignedOfferTakerListAndTaker": {
       "actor": "user",
-      "message": "This signed offer names both one wallet and a list of wallets as who may take it. It can carry only one of the two, so it cannot be taken. Ask the maker to sign it again."
+      "message": "This signed offer names both one wallet and a list of wallets as who may take it, but no time when the list may start, so it cannot be taken. Ask the maker to sign it again with that time, or with only one of the two."
     },
     "SignedOfferListTimeWithoutBoth": {
       "actor": "user",
