@@ -29,6 +29,8 @@ import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {CollateralLienFacet} from "../src/facets/CollateralLienFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OutflowReason} from "../src/vault/VaultOutflowTypes.sol";
@@ -573,6 +575,39 @@ contract BasketAcceptTest is SetupTest {
         vm.prank(lender);
         vm.expectRevert(IVaipakamErrors.AcceptorMismatch.selector);
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @dev Accept a posted basket offer as `who` with the list flagging
+    ///      `who`, expecting the refusal that names it.
+    function _listedBasketAcceptRefused(address who, uint256 pk) internal {
+        uint256 offerId = _postLender();
+        LibBasketAcceptTerms.BasketAcceptTerms memory b;
+        b.terms = LibAcceptTestSigner.buildTerms(address(diamond), who, offerId, true, 0);
+        b.terms.maxLiqDiscountBps = 0;
+        b.legs = _twoLegs();
+        bytes memory sig = _sign(b, pk);
+        MockSanctionsList list = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
+        list.setFlagged(who, true);
+        vm.expectRevert(abi.encodeWithSelector(ProfileFacet.SanctionedAddress.selector, who));
+        vm.prank(who);
+        BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+    }
+
+    /// @notice A listed acceptor that has a vault is refused by name.
+    function test_listedAcceptorWithAVault_refusedByName() public {
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
+        _listedBasketAcceptRefused(borrower, borrowerPk);
+    }
+
+    /// @notice A listed acceptor with no vault gets the same refusal, and no
+    ///         vault is created for it.
+    function test_listedAcceptorWithoutAVault_refusedByName() public {
+        (address fresh, uint256 pk) = makeAddrAndKey("listed-basket-acceptor-no-vault");
+        assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(fresh), address(0), "the case needs no vault");
+        _listedBasketAcceptRefused(fresh, pk);
+        assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(fresh), address(0), "no vault for a listed wallet");
     }
 
     /// @notice The basket switch is asked at fill, not only at posting.

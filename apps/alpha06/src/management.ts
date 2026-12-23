@@ -1,3 +1,8 @@
+import worthAbi from '@vaipakam/contracts/abis/PositionWorthFacet.json'
+import { extensionChecks } from './extensionChecks.ts'
+import withdrawals from '@vaipakam/contracts/abis/PartialWithdrawalFacet.json'
+import { releaseBalance, releaseHealth } from './positionRules.ts'
+import { healthTextAtOpen, openingHealth } from './ltv.ts'
 import { localTime } from './waitTime.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import { requireTokens, legs } from './tokenChecks.ts'
@@ -28,6 +33,8 @@ import { networkId } from './chains.ts'
 import { assets, exact, parse, pct } from './model.ts'
 import { orderedSources, buyerLabel, buyer, phase, settlementAmount, listingWindow } from './positionRules.ts'
 const abi = [
+  ...worthAbi,
+  ...withdrawals,
   ...portfolioAbi,
   ...views,
   ...parseAbi(['error CancelCooldownActive()']),
@@ -58,11 +65,20 @@ type Instruction = [
   boolean,
   string,
 ]
-type Plan = { borrowerHolder: Address; rateBps: number; durationDays: bigint; newEnd: bigint; maxExtensionFee: bigint }
+type Worth = {
+  loanId: bigint
+  holder: Address
+  isLender: boolean
+  sellerClaimsAhead: bigint
+  advanceOwed: bigint
+  claimKnown: boolean
+  claimableNow: { asset: Address; amount: bigint }
+}
 type Split = [bigint, bigint, bigint, bigint, bigint, boolean, boolean]
 type Debt = [{ open: boolean; principalOwed: bigint; rateBps: number; slotOwner: Address }, bigint]
 export type Source = { kind: number; ref: string; slot: string }
 export type Intent =
+  | { kind: 'release'; amount: string }
   | { kind: 'setRule'; mode: number; price: string; earliest: bigint; end: bigint; consent: boolean }
   | { kind: 'clearRule' }
   | { kind: 'list'; rate: string; hours: string; consent: boolean }
@@ -103,25 +119,57 @@ export async function manage(p: Holding) {
   const active = loan.status === 0,
     fallback = loan.status === 4
   const optional = <T>(name: string, ...args: unknown[]) => read<T>(name, ...args).catch(() => undefined)
-  const [dates, window, options, listing, debt, finish, split, credits, instruction] = await Promise.all([
-    active ? read<bigint[]>('getLoanDeadlines', id) : undefined,
-    active ? optional<[bigint, bigint, Address]>('getAutoExtendWindow', id) : undefined,
-    active && !borrower ? optional<Options>('cashOptions', token, account, 0n) : undefined,
-    active && !borrower ? optional<bigint>('getLoanSaleOffer', id) : undefined,
-    !borrower ? optional<Debt>('getAdvance', id) : undefined,
-    fallback ? optional<[bigint, bigint, bigint, boolean]>('getFallbackEnd', id) : undefined,
-    fallback ? optional<Split>('getFallbackSnapshot', id) : undefined,
-    [2, 5].includes(loan.status) ? positionCredits(read, p).catch(() => undefined) : undefined,
-    active && !borrower ? optional<Instruction>('getSaleInstruction', id) : undefined,
+  const [ltv, payoff, earned, held, releasable] = await Promise.all([
+    active ? optional<bigint>('calculateLTV', id) : undefined,
+    active && borrower ? optional<bigint>('calculateRepaymentAmount', id) : undefined,
+    active && !borrower ? optional<[bigint, bigint]>('getInterestLedger', id) : undefined,
+    active && !borrower ? optional<[Address, bigint]>('getHeldForLender', id) : undefined,
+    active && borrower ? optional<bigint>('calculateMaxWithdrawable', id) : undefined,
   ])
+  const [dates, window, options, listing, debt, finish, split, credits, instruction, hf, principalHealth] =
+    await Promise.all([
+      active ? read<bigint[]>('getLoanDeadlines', id) : undefined,
+      active ? optional<[bigint, bigint, Address]>('getAutoExtendWindow', id) : undefined,
+      active && !borrower ? optional<Options>('cashOptions', token, account, 0n) : undefined,
+      active && !borrower ? optional<bigint>('getLoanSaleOffer', id) : undefined,
+      !borrower ? optional<Debt>('getAdvance', id) : undefined,
+      fallback ? optional<[bigint, bigint, bigint, boolean]>('getFallbackEnd', id) : undefined,
+      fallback ? optional<Split>('getFallbackSnapshot', id) : undefined,
+      [2, 5].includes(loan.status) ? positionCredits(read, p).catch(() => undefined) : undefined,
+      active && !borrower ? optional<Instruction>('getSaleInstruction', id) : undefined,
+      active ? optional<bigint>('calculateHealthFactor', id) : undefined,
+      active && borrower && loan.allowsPartialRepay
+        ? openingHealth(
+            read,
+            loan.principalAsset,
+            loan.principal,
+            loan.collateralAsset,
+            loan.collateralAmount,
+            loan.liquidationLtvBpsAtInit,
+          )
+        : undefined,
+    ])
   if (options) requireState(options.loanId === id && idOf(options.holder) === idOf(account))
   const stage = dates
     ? phase(at, dates[2], dates[3], window?.[0])
     : ['', 'Repaid', 'Defaulted', 'Settled', 'Fallback pending', 'Closed by matching'][loan.status]
-  const [extension, defaultable, bounds] = await Promise.all([
-    active && window && at >= window[0] && at <= window[1] ? optional<Plan>('extensionPlan', id, account) : undefined,
+  const [checks, defaultable, bounds, record] = await Promise.all([
+    active && window && at <= window[1]
+      ? extensionChecks(optional, id, account, at, loan.principalAsset, async () =>
+          borrower
+            ? account
+            : client.readContract({
+                address: deployments[networkId].positionNFT as Address,
+                abi: parseAbi(['function ownerOf(uint256) view returns (address)']),
+                functionName: 'ownerOf',
+                args: [loan.borrowerTokenId],
+                blockNumber: block,
+              }),
+        )
+      : undefined,
     stage === 'Grace ended' ? optional<boolean>('isLoanDefaultable', id) : undefined,
     listing ? optional<[boolean, bigint, bigint, bigint, bigint]>('getSaleListingBounds', id) : undefined,
+    active && !borrower ? optional<Worth>('positionWorth', token) : undefined,
   ])
   await guard()
   return {
@@ -132,6 +180,13 @@ export async function manage(p: Holding) {
     at,
     block,
     dates,
+    hf,
+    principalHealth,
+    releasable,
+    ltv,
+    payoff,
+    earned: earned?.[0],
+    held: held && (!held[1] || idOf(held[0]) === idOf(loan.principalAsset)) ? held[1] : undefined,
     window,
     options,
     listing,
@@ -141,7 +196,9 @@ export async function manage(p: Holding) {
     split,
     credits,
     stage,
-    extension,
+    checks,
+    extension: checks?.plan,
+    worth: record?.isLender && record.loanId === id && idOf(record.holder) === idOf(account) ? record : undefined,
     defaultable,
     instruction,
     read,
@@ -177,6 +234,23 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     return [{ adapterIdx, data: '0x' }]
   }
   switch (intent.kind) {
+    case 'release': {
+      const n = parse(intent.amount)
+      const left = releaseBalance(loan.collateralAmount, s.releasable, n)
+      if (!borrower || !s.dates || at > s.dates[3] || !left)
+        throw Error('Collateral release limit changed or unavailable.')
+      const health = releaseHealth(s.hf, loan.collateralAmount, left)
+      method = 'partialWithdrawCollateral'
+      args = [id, n]
+      title = 'Release collateral'
+      details = [
+        pledge(n) + ' from pledged collateral to your vault. A wallet withdrawal is separate.',
+        pledge(left) +
+          ' stays pledged. Debt and deadlines stay unchanged. Health falls and liquidation remains possible.',
+        'Estimated health · before → after: ' + healthTextAtOpen(health?.before) + ' → ' + healthTextAtOpen(health?.after),
+      ]
+      break
+    }
     case 'default': {
       requireState(s.defaultable)
       const plan = await read<{ sell: bigint; maxSell: bigint; debt: bigint; floor: bigint }>(
@@ -330,18 +404,11 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     }
     case 'advance': {
       requireState(!borrower && options?.borrowAgainstIt.open)
-      const { slotOwner, slot } = buyer(2, intent.source.ref, intent.source.slot)
       const amount = parse(intent.amount)
       requireState(amount > 0n)
-      const q = await read<{
-        amount: bigint
-        rateBps: bigint
-        received: bigint
-        fee: bigint
-        interestToGraceEnd: bigint
-        refusals: unknown[]
-      }>('previewAdvance', token, account, slotOwner, slot, amount)
-      if (q.refusals.length || q.amount !== amount || !q.received) throw Error('The slot cannot fund this advance.')
+      const q = await advanceQuote(s, intent.source, amount)
+      if (!q) throw Error('The slot cannot fund this advance.')
+      const { slotOwner, slot } = q
       method = 'takeAdvance'
       args = [token, slotOwner, slot, amount, q.rateBps, q.received, deadline]
       title = 'Take advance'
@@ -371,12 +438,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     case 'extend': {
       const plan = s.extension
       requireState(plan)
-      const [asset, reserved, free, now, throughGrace] = await read<[Address, bigint, bigint, bigint, bigint]>(
-        'getExtendFunding',
-        id,
-        plan.borrowerHolder,
-      )
-      requireState(idOf(asset) === idOf(loan.principalAsset))
+      const [, reserved, free, now, throughGrace] = s.checks!.funding!
       method = 'extendLoanInPlace'
       title = 'Extend loan'
       details = [
@@ -496,4 +558,18 @@ export async function submitManagement(r: Review, progress: Progress) {
     undefined,
     abi,
   )(next.method, next.args)
+}
+export async function advanceQuote(s: State, source: Source, amount: bigint) {
+  const { slotOwner, slot } = buyer(2, source.ref, source.slot)
+  const q = await s.read<{
+    amount: bigint
+    rateBps: bigint
+    received: bigint
+    fee: bigint
+    interestToGraceEnd: bigint
+    refusals: unknown[]
+  }>('previewAdvance', s.token, s.p.account, slotOwner, slot, amount)
+  return !q.refusals.length && amount > 0n && q.amount === amount && q.received > 0n
+    ? { ...q, slotOwner, slot }
+    : undefined
 }

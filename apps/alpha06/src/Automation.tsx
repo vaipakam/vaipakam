@@ -1,3 +1,6 @@
+import {extensionReason} from './extensionChecks.ts'
+import { refusal } from './waveRefusal.ts'
+import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
@@ -81,9 +84,9 @@ export function Automation({ source, close }: { source: Source; close: () => voi
         if (h) link(h)
       })
       say('Transaction confirmed. Check the updated settings below.')
-    } catch {
+    } catch (error) {
       say(
-        'Could not confirm. Check receipts and approvals before retrying. The wallet, loan or permitted action may have changed.',
+        refusal(error) ?? 'Could not confirm. Check receipts and approvals before retrying. The wallet, loan or permitted action may have changed.',
       )
     } finally {
       lock(false)
@@ -318,7 +321,6 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
                   }
                 : {
                     name: 'fundBorrowingReserve',
-                    args: [...scope(s), kind, amount],
                     deposit: { kind, amount },
                     label:
                       (allowance
@@ -334,7 +336,7 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
                       unit +
                       ' from your wallet to the ' +
                       (kind ? 'collateral' : 'payment') +
-                      ' reserve. Active rules can spend it immediately.',
+                      ' reserve. A separate vault signature authorizes this amount for this reserve. Active rules can spend it immediately.',
                   },
             )
           }
@@ -546,7 +548,7 @@ function Renewal({ s, review }: Props) {
               preview[1] +
               ' days'
             : preview
-              ? 'Your wallet cannot renew right now.'
+              ? extensionReason(preview[2]) ?? 'Renewal terms unavailable.'
               : 'Eligibility unavailable.'}
       </p>
       {funding && (
@@ -631,7 +633,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
     async function read() {
       let data: unknown
       try {
-        const response = await fetch(indexer + '/keeper/steps?chainId=' + networkId, {
+        const response = await indexed(networkId, indexer + '/keeper/steps?chainId=' + networkId, {
           cache: 'no-store',
           credentials: 'omit',
           referrerPolicy: 'no-referrer',

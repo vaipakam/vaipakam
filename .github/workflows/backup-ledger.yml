@@ -52,6 +52,8 @@ on:
     paths:
       - '.github/workflows/backup-ledger.yml'
       - 'ops/offchain-data-warm/scripts/backup-ledger*.mjs'
+      - 'ops/offchain-data-warm/scripts/ledger-setup.test.mjs'
+      - 'ops/offchain-data-warm/scripts/setup-backup-ledger.mjs'
       - 'ops/offchain-data-warm/scripts/lib/**'
       - 'ops/offchain-data-warm/src/tiers.ts'
       - 'ops/offchain-data-warm/src/limits.ts'
@@ -81,7 +83,7 @@ jobs:
         with:
           node-version: 22
       - working-directory: ops/offchain-data-warm
-        run: node --experimental-strip-types --test scripts/backup-ledger.test.mjs scripts/archive-format.test.mjs
+        run: node --experimental-strip-types --test scripts/backup-ledger.test.mjs scripts/ledger-setup.test.mjs scripts/archive-format.test.mjs
 
   watch:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

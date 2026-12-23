@@ -2025,9 +2025,9 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 
 ### 追加抵押品：检查哪些内容
 
-`addCollateral(loanId, amount)` 从调用者处把贷款自身抵押代币恰好 `amount` 拉入借款人的金库，提高 `collateralAmount` 和抵押留置，并发出带有新健康因子和 LTV 的 `CollateralAdded`。它会拒绝进行中的 swap-to-repay 承诺、不是 `ownerOf(borrowerTokenId)` 的调用者、既非 Active 也非 FallbackPending 的贷款、租赁、已暂停的抵押资产（`isAssetPaused`），以及 `checkLiquidity` 未报告为 Liquid 的抵押品。它不带 `whenNotPaused`。存入的是所记录的 `loan.borrower` 的金库：Active 贷款会先把已转让的头寸合并到持有人（`consolidateToHolder`），因此是持有人的金库；FallbackPending 贷款在被治愈前不会合并，因此审核会写明所记录的金库。追加的代币计入 `collateralAmount`，清算和违约会消耗它，审核会说明这一点。
+`addCollateral(loanId, amount)` 从调用者处把贷款自身抵押代币恰好 `amount` 拉入借款人的金库，提高 `collateralAmount` 和抵押留置，并发出带有新健康因子和 LTV 的 `CollateralAdded`。它会拒绝进行中的 swap-to-repay 承诺、不是 `ownerOf(borrowerTokenId)` 的调用者、既非 Active 也非 FallbackPending 的贷款、租赁，以及抵押品为 NFT 的贷款。它不需要价格：如果追加后无法读取健康因子或 LTV，`CollateralAdded` 会把两者都记为 0，表示未知。它不带 `whenNotPaused`，也不检查 `isAssetPaused`。存入的是所记录的 `loan.borrower` 的金库：Active 贷款会先把已转让的头寸合并到持有人（`consolidateToHolder`），因此是持有人的金库；FallbackPending 贷款在被治愈前不会合并，因此审核会写明所记录的金库。追加的代币计入 `collateralAmount`，清算和违约会消耗它，审核会说明这一点。
 
-应用读取这些输入，两项资产检查都按当前状态而非贷款开仓时的类别进行，试运行是协议的最终判断。没有视图会返回追加后的健康因子，因此审核界面显示当前的 `calculateHealthFactor` 和 `calculateLTV`，完成卡片从交易的 `CollateralAdded` 日志读取新数字。对于 FallbackPending 贷款，当新的健康因子达到贷款的最低值且 LTV 在其开仓上限之内时，追加会使其恢复；完成卡片会检查 `LoanCuredFromFallback`。等于或高于该数量的现有授权保持不变，因为拉取的恰好就是这个数量；较小的授权会提高到恰好这个数量，若追加未成功则恢复原值。
+应用按当前状态读取这些输入，试运行是协议的最终判断。没有视图会返回追加后的健康因子，因此审核界面显示当前的 `calculateHealthFactor` 和 `calculateLTV`，完成卡片从交易的 `CollateralAdded` 日志读取新数字。对于 FallbackPending 贷款，当新的健康因子达到贷款的最低值且 LTV 在其开仓上限之内时，追加会使其恢复；完成卡片会检查 `LoanCuredFromFallback`。等于或高于该数量的现有授权保持不变，因为拉取的恰好就是这个数量；较小的授权会提高到恰好这个数量，若追加未成功则恢复原值。
 
 <a id="take-back-collateral"></a>
 
@@ -2141,7 +2141,7 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 
 ### 报价页面
 
-`/offers/:id` 在同一区块读取 `OfferCancelFacet.getOffer(id)`、`MetricsFacet.getOfferState(id)` 和 `getOfferLinkedLoanId(id)`，经由已连接的钱包读取；连接钱包之前不读取任何内容。创建者为零表示记录已被删除（未成交任何部分即取消）或从未写入；协议不保存报价数量，因此页面不说明是哪一种。非零的关联贷款标记贷款出售（借款人报价）或抵销（出借人报价）；借款人报价的 `refinanceTargetLoanId` 标记再融资请求。接受时使用共享的 `acceptOffer` 流程（签名的 `AcceptTerms`、精确授权、试运行、实测结果），并使用独立的存储键；取消和清理使用共享的 `cancelOffer` 流程。租赁、NFT 抵押、贷款出售和抵销会链接到当前应用。对于读者发布的开放、普通、代币对代币报价，页面通过索引器的 `GET /offers/:id/nearest?chainId&limit=5` 获取交易对另一侧最接近的开放报价（先按利率差，再按期限差），在同一区块读取每一个报价和撮合开关，并对每个开放的配对调用 `OfferMatchFacet.previewMatch(lenderId, borrowerId, sender, sender)`。所述差距是预览对最接近报价返回的第一个 `MatchError`；返回 `Ok` 的配对被表述为现在可撮合，绝不表述为已撮合（#3623）。
+`/offers/:id` 在同一区块读取 `OfferCancelFacet.getOffer(id)`、`MetricsFacet.getOfferState(id)` 和 `getOfferLinkedLoanId(id)`，经由已连接的钱包读取；连接钱包之前不读取任何内容。创建者为零表示记录已被删除（未成交任何部分即取消）或从未写入；协议不保存报价数量，因此页面不说明是哪一种。非零的关联贷款标记贷款出售（借款人报价）或抵销（出借人报价）；借款人报价的 `refinanceTargetLoanId` 标记再融资请求。接受时使用共享的 `acceptOffer` 流程（签名的 `Accept`、精确授权、试运行、实测结果），并使用独立的存储键；取消和清理使用共享的 `cancelOffer` 流程。租赁、NFT 抵押、贷款出售和抵销会链接到当前应用。对于读者发布的开放、普通、代币对代币报价，页面通过索引器的 `GET /offers/:id/nearest?chainId&limit=5` 获取交易对另一侧最接近的开放报价（先按利率差，再按期限差），在同一区块读取每一个报价和撮合开关，并对每个开放的配对调用 `OfferMatchFacet.previewMatch(lenderId, borrowerId, sender, sender)`。所述差距是预览对最接近报价返回的第一个 `MatchError`；返回 `Ok` 的配对被表述为现在可撮合，绝不表述为已撮合（#3623）。
 
 <a id="offer-cancel"></a>
 
@@ -2209,7 +2209,7 @@ Keeper 部分在同一个区块读取 `getKeeperAccess`、`getApprovedKeepers`�
 
 ### 租用：租一个 NFT
 
-确认页用 `getOffer`（其 `rentalBufferBpsAtCreate`）读取挂单，用 `previewAccept` 读取协议的判定和日租金，只有挂单没有记录自己的缓冲金时才读取 `getRiskConfig`。总额是 `amount × durationDays` 加上该份额，按协议的方式向下取整，试运行证明两者一致。租用是带已签名 `AcceptTerms` 的 `acceptOffer`，其中把 NFT 列为已确认的非流动一侧，且没有抵押一侧；使用权在回执所在区块从所有者的金库中用 `vaultGetNFTUserOf` 读回，ERC-1155 则用 `vaultGetNFTQuantity`。
+确认页用 `getOffer`（其 `rentalBufferBpsAtCreate`）读取挂单，用 `previewAccept` 读取协议的判定和日租金，只有挂单没有记录自己的缓冲金时才读取 `getRiskConfig`。总额是 `amount × durationDays` 加上该份额，按协议的方式向下取整，试运行证明两者一致。租用是带已签名 `Accept` 的 `acceptOffer`，其中把 NFT 列为已确认的非流动一侧，且没有抵押一侧；使用权在回执所在区块从所有者的金库中用 `vaultGetNFTUserOf` 读回，ERC-1155 则用 `vaultGetNFTQuantity`。
 
 <a id="rent-risks"></a>
 
@@ -2245,7 +2245,7 @@ Keeper 部分在同一个区块读取 `getKeeperAccess`、`getApprovedKeepers`�
 
 ### 租用：接受租户的请求
 
-审核通过 `getOffer` 读取请求（其 `rentalBufferBpsAtCreate`），从 `previewAccept` 读取协议的判定，读取双方的风险设置，从 `getEffectiveGraceSeconds` 读取宽限期，从 `getTreasuryFeeBps` 读取协议份额，仅对没有记录缓冲金的请求读取 `getRiskConfig`。`previewAccept` 不检查谁持有该 NFT，因此应用通过 `ownerOf`、`getApproved` 和 `isApprovedForAll`（ERC-1155 则为 `balanceOf` 和 `isApprovedForAll`）读取。接受请求即带签名 `AcceptTerms` 的 `acceptOffer`：协议把 NFT 从所有者的钱包转入其金库，并把租户登记为使用者直至期限结束。结果从交易日志（由此请求开启的租用，以及 NFT 转入所有者金库的 `Transfer` 或 `TransferSingle`）和收据所在区块的 `vaultGetNFTUserOf` 读取。每个已结束的日子由 `autoDeductDaily(loanId)` 支付，协议未暂停时任何人都可以调用，付到持有所有者头寸 NFT 的人的金库；其余在结束时领取。
+审核通过 `getOffer` 读取请求（其 `rentalBufferBpsAtCreate`），从 `previewAccept` 读取协议的判定，读取双方的风险设置，从 `getEffectiveGraceSeconds` 读取宽限期，从 `getTreasuryFeeBps` 读取协议份额，仅对没有记录缓冲金的请求读取 `getRiskConfig`。`previewAccept` 不检查谁持有该 NFT，因此应用通过 `ownerOf`、`getApproved` 和 `isApprovedForAll`（ERC-1155 则为 `balanceOf` 和 `isApprovedForAll`）读取。接受请求即带签名 `Accept` 的 `acceptOffer`：协议把 NFT 从所有者的钱包转入其金库，并把租户登记为使用者直至期限结束。结果从交易日志（由此请求开启的租用，以及 NFT 转入所有者金库的 `Transfer` 或 `TransferSingle`）和收据所在区块的 `vaultGetNFTUserOf` 读取。每个已结束的日子由 `autoDeductDaily(loanId)` 支付，协议未暂停时任何人都可以调用，付到持有所有者头寸 NFT 的人的金库；其余在结束时领取。
 
 <a id="rent-take-risks"></a>
 

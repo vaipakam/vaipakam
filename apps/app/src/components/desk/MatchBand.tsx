@@ -35,7 +35,6 @@ import { copy } from '../../content/copy';
 import { useActiveChain } from '../../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../../contracts/diamond';
 import { usePartialFillEnabled } from '../../data/protocol';
-import { assertWalletNotSanctionedLive } from '../../data/sanctions';
 import { captureTxError } from '../../lib/errors';
 import { flowDisabled } from '../../lib/killSwitch';
 import { formatBpsAsPercent, formatTokenAmount } from '../../lib/format';
@@ -47,7 +46,8 @@ import {
   usePreviewMatchRiskBlock,
   type DeskLadder,
 } from '../../data/desk';
-import { beginFlow } from '../../chainOnly/walletReads';
+import { withApprovals, type ApprovalFlow } from '../../contracts/approvalFlow';
+import { checkOpeningStep } from '../../contracts/openingChecks';
 import { openingHoldText } from '../../contracts/openingRule';
 
 const text = copy.desk.match;
@@ -140,7 +140,21 @@ export function MatchBand({
       : null;
 
   async function execute() {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError: (next) =>
+          setErrorState((prev) => {
+            const was = prev !== null && prev.key === pairKey ? prev.message : null;
+            const message = typeof next === 'function' ? next(was) : next;
+            return message === null ? null : { key: pairKey, message };
+          }),
+        setBusy,
+      },
+      executeSteps,
+    );
+  }
+
+  async function executeSteps(flow: ApprovalFlow) {
     setBusy(true);
     setErrorState(null);
     try {
@@ -150,64 +164,71 @@ export function MatchBand({
       // The token rule is enforced at the write itself (`useDiamondWrite`
       // asks `openingRefusal`, re-reading both offers from the chain); the
       // band only shows its text in place of the button.
-      // 1) Screen the MATCHER live (Codex #1145 round-5 P2):
-      // `matchOffers` runs `LibVaipakam._assertNotSanctioned(msg.sender)`
-      // (OfferMatchFacet.sol:296 — the matcher is the LIF recipient), so
-      // a flagged wallet would pay gas into SanctionedAddress. Standard
-      // guard every write flow uses; fail-open on read errors — the
-      // contract still screens this path.
-      await assertWalletNotSanctionedLive(
+      // 1) What the contract refuses the match for, read live now and again
+      // right before the transaction, since the network fee card can be held
+      // open in between: the matcher, both offers' creators and current
+      // holders, and both offers' assets (`checkOpeningStep`), plus
+      // `matchableNow` below.
+      let matchAmount = 0n;
+      const matchableNow = async () => {
+        // Re-confirm matchability LIVE, right before the write (Codex
+        // #1145 round-5 P2): the rendered band rides a 30s-interval cache,
+        // so a partial fill / cancel / rate move since the last refetch
+        // could leave a stale Ok on screen and submit a doomed
+        // `matchOffers`. Direct reads (never the cached query), one
+        // round-trip: the contract's own `previewMatch` verdict plus the
+        // risk-gate mirror (`_executeMatch` enforces both — see the
+        // render-time comments), plus the `partialFill` KILL SWITCH
+        // (Codex #1145 round-6 P2): the rendered switch rides
+        // usePartialFillEnabled's 10-min staleTime, and `matchOffers` re-checks
+        // `s.protocolCfg.partialFillEnabled` at runtime — reverting
+        // `FunctionDisabled(3)` when governance switched it off
+        // (OfferMatchFacet.sol:184-188) — while `previewMatch` does NOT
+        // mirror that flag (OfferMatchFacet.sol:140-146 delegates to
+        // `LibOfferMatch.previewMatch`, which never reads it; only the
+        // intent preview does, LibOfferMatch.sol:734), so the preview
+        // recheck alone would wave a doomed write through. Same getter as
+        // usePartialFillEnabled's chain read (`getPartialFillEnabled`);
+        // an unreadable switch resolves `null` → abort (fail closed, the
+        // render-time posture). Non-Ok / blocked / flag-off /
+        // unreadable all abort BEFORE gas; the invalidations below
+        // re-sync the band with what the chain just said (it hides or
+        // re-renders on fresh data).
+        const [livePreview, liveRisk, livePartialFill] = await Promise.all([
+          readMatchPreviewLive(publicClient, walletChain.diamondAddress, pair!, address),
+          readMatchRiskBlockLive(publicClient, walletChain.diamondAddress, pair!),
+          (
+            publicClient.readContract({
+              address: walletChain.diamondAddress,
+              abi: DIAMOND_ABI_VIEM,
+              functionName: 'getPartialFillEnabled',
+            }) as Promise<boolean>
+          ).catch(() => null),
+        ]);
+        if (livePartialFill !== true) {
+          // Refetching the switch unmounts the band (the render gate
+          // above keys on it) — the honest end state for a kill-switch
+          // flip, with its own copy (a "book moved" message would lie).
+          void queryClient.invalidateQueries({ queryKey: ['partialFillEnabled'] });
+          throw new Error(text.matchingDisabled);
+        }
+        if (livePreview === null || livePreview.errorCode !== 0 || liveRisk !== 0) {
+          void queryClient.invalidateQueries({ queryKey: ['deskPreviewMatch'] });
+          void queryClient.invalidateQueries({ queryKey: ['deskBook'] });
+          throw new Error(text.noLongerMatchable);
+        }
+        matchAmount = livePreview.matchAmount;
+      };
+      await checkOpeningStep(flow, {
         publicClient,
-        walletChain.diamondAddress,
-        address,
-      );
-      // 2) Re-confirm matchability LIVE, right before the write (Codex
-      // #1145 round-5 P2): the rendered band rides a 30s-interval cache,
-      // so a partial fill / cancel / rate move since the last refetch
-      // could leave a stale Ok on screen and submit a doomed
-      // `matchOffers`. Direct reads (never the cached query), one
-      // round-trip: the contract's own `previewMatch` verdict plus the
-      // risk-gate mirror (`_executeMatch` enforces both — see the
-      // render-time comments), plus the `partialFill` KILL SWITCH
-      // (Codex #1145 round-6 P2): the rendered switch rides
-      // usePartialFillEnabled's 10-min staleTime, and `matchOffers` re-checks
-      // `s.protocolCfg.partialFillEnabled` at runtime — reverting
-      // `FunctionDisabled(3)` when governance switched it off
-      // (OfferMatchFacet.sol:184-188) — while `previewMatch` does NOT
-      // mirror that flag (OfferMatchFacet.sol:140-146 delegates to
-      // `LibOfferMatch.previewMatch`, which never reads it; only the
-      // intent preview does, LibOfferMatch.sol:734), so the preview
-      // recheck alone would wave a doomed write through. Same getter as
-      // usePartialFillEnabled's chain read (`getPartialFillEnabled`);
-      // an unreadable switch resolves `null` → abort (fail closed, the
-      // render-time posture). Non-Ok / blocked / flag-off /
-      // unreadable all abort BEFORE gas; the invalidations below
-      // re-sync the band with what the chain just said (it hides or
-      // re-renders on fresh data).
-      const [livePreview, liveRisk, livePartialFill] = await Promise.all([
-        readMatchPreviewLive(publicClient, walletChain.diamondAddress, pair!, address),
-        readMatchRiskBlockLive(publicClient, walletChain.diamondAddress, pair!),
-        (
-          publicClient.readContract({
-            address: walletChain.diamondAddress,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'getPartialFillEnabled',
-          }) as Promise<boolean>
-        ).catch(() => null),
-      ]);
-      if (livePartialFill !== true) {
-        // Refetching the switch unmounts the band (the render gate
-        // above keys on it) — the honest end state for a kill-switch
-        // flip, with its own copy (a "book moved" message would lie).
-        void queryClient.invalidateQueries({ queryKey: ['partialFillEnabled'] });
-        throw new Error(text.matchingDisabled);
-      }
-      if (livePreview === null || livePreview.errorCode !== 0 || liveRisk !== 0) {
-        void queryClient.invalidateQueries({ queryKey: ['deskPreviewMatch'] });
-        void queryClient.invalidateQueries({ queryKey: ['deskBook'] });
-        throw new Error(text.noLongerMatchable);
-      }
-      // 3) The write.
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        others: [{ offerId: BigInt(pair!.lenderOfferId) }, { offerId: BigInt(pair!.borrowerOfferId) }],
+        assets: [],
+        pulls: [],
+        also: matchableNow,
+      });
+      // 2) The write.
       // #4321 — the loan this match opens, for the network fee card: the
       // matched amount the live preview just read, in the lender offer's
       // lending asset (`lenderRow`, found above).
@@ -217,7 +238,7 @@ export function MatchBand({
         {
           loanStep: {
             loan: lenderRow
-              ? { asset: lenderRow.lendingAsset as `0x${string}`, amount: livePreview.matchAmount }
+              ? { asset: lenderRow.lendingAsset as `0x${string}`, amount: matchAmount }
               : null,
           },
         },

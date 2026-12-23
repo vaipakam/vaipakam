@@ -19,7 +19,7 @@ import { messageFeeVars } from './messageFees';
 import { armSigningGuard, signGuarded, MESSAGE_FEE_ALERT_INTERVAL_SEC, SIGNING_GUARD_ALERT_INTERVAL_SEC } from './signingGuard';
 import { sendOpsAlert } from './opsAlert';
 import { d1NonceReservations } from './privateNonce';
-import { PROVIDER_ALERT_INTERVAL_SEC, readClient, sendTransport, setProviderAlertSink } from './providers';
+import { sendTransport } from './providers';
 import { d1PrivateSendRecords } from './privateRebroadcast';
 import { privateRouteEvents, runPrivateRebroadcast } from './privateRouteOps';
 import {
@@ -217,17 +217,6 @@ export async function runKeeperTick(
     // eslint-disable-next-line no-console
     console.log(`[keeper] closed networks, not served: ${closed.join(', ')}`);
   }
-  // #4921 — a provider that refuses the keeper's credentials is an operator's
-  // to fix; and entries past the served ones are named, never silently unused.
-  setProviderAlertSink(async (chainId, position, line) => {
-    await sendOpsAlert(resolved, `provider-auth:${chainId}:${position}`, `Keeper network ${chainId}: ${line}`, PROVIDER_ALERT_INTERVAL_SEC, Math.floor(Date.now() / 1000), chainId);
-  });
-  const unserved = chains.filter((c) => c.providers.configured > c.providers.served);
-  if (unserved.length > 0) {
-    // eslint-disable-next-line no-console
-    console.log(`[keeper] providers not served yet: ${unserved.map((c) => `${c.name} uses the first ${c.providers.served} of ${c.providers.configured}`).join(', ')}`);
-  }
-
   // #2497 r10 — the keeper's own deployment epochs, before any pass reads its
   // private state: a chain whose Diamond changed has its keyed-by-chain rows
   // cleared, as the indexer clears its own. Fail closed — a pass must never act
@@ -321,7 +310,6 @@ export async function runKeeperTick(
       // or unusable sends nothing, so it has nothing to reconcile.
       const accounts = signingAccounts(key.account, resolveSenderPool(resolved));
       const byAddress = new Map(accounts.map((a) => [a.address, a]));
-      const own = readClient(network.providers);
       return runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), () =>
         reconcileAccounts([...byAddress.keys()], (address) => {
           const account = byAddress.get(address)!;
@@ -329,7 +317,7 @@ export async function runKeeperTick(
           return reconcileNetwork({
             chainId: network.id,
             address,
-            countReaders: countReadersFor(own, checkRpcs),
+            countReaders: countReadersFor(network.providers, checkRpcs),
             reservations,
             fillNonce: (nonce) =>
               fillWithCancel(

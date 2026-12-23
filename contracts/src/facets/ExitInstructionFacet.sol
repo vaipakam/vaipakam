@@ -560,7 +560,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         p.calm = CALM_NOT_READ;
         uint256 cap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         p.tolerance = st.toleranceBps > cap ? uint16(cap) : st.toleranceBps;
-        p.skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
+        p.skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder, false);
         // A per-asset pause (lending or collateral asset) is not a skip: the
         // exit is a pre-set repayment from collateral and opens nothing, so it
         // follows the manual swap-to-repay route, which that pause leaves open

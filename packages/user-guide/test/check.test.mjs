@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { checkGuides } from '../src/check.mjs';
+import { GUIDE_DIR } from '../src/paths.mjs';
 
 const section = (anchor, { statements, summary } = {}) =>
   `<a id="${anchor}"></a>\n\n### ${anchor}\n\n` +
@@ -97,4 +100,14 @@ test('an English section that is not a section in a translation is refused', () 
   const en = guide(section('s.a', { summary: 'Short.' }));
   const de = guide('<a id="s.a"></a>\n\n#### s.a\n\nBody.\n\n');
   assert.match(texts(run(en, de)), /Basic.de.md: #s.a is not a section here/);
+});
+
+test('a guide names what the wallet signs (`Accept`), never the call structure that carries it', () => {
+  const names = readdirSync(GUIDE_DIR).filter((f) => f.endsWith('.md'));
+  assert.ok(names.length > 0);
+  for (const name of names) {
+    const text = readFileSync(join(GUIDE_DIR, name), 'utf8');
+    assert.doesNotMatch(text, /AcceptTerms/, name);
+    if (name.startsWith('Advanced.')) assert.match(text, /`Accept`/, name);
+  }
 });
