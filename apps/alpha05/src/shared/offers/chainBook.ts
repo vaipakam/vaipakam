@@ -49,6 +49,8 @@ export interface ChainBook {
   unread: number;
   /** Open offers the walk did not reach (older than the ones read). */
   notRead: bigint;
+  /** The lowest offer number the walk reached; null when it reached none. */
+  oldestRead: bigint | null;
 }
 
 /** A stored offer as a book row. The two figures only the index keeps are
@@ -133,5 +135,5 @@ export async function readChainBook(c: PublicClient, diamond: Hex, cap = CHAIN_B
     else rows.push(r.row);
   }
   const reached = BigInt(wanted.length);
-  return { block, total, rows, heldBack, unread, notRead: total > reached ? total - reached : 0n };
+  return { block, total, rows, heldBack, unread, notRead: total > reached ? total - reached : 0n, oldestRead: wanted.at(-1) ?? null };
 }
