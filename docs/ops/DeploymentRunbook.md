@@ -418,9 +418,46 @@ window before anyone is invited.
    (`liquidityConfidence`) records with `recordReading` and then `callStep`.
    Those sends need `KEEPER_ENABLED` and `CONFIDENCE_READING_ENABLED`. Arm
    them as soon as the `contracts` phase has written the Diamond, so readings
-   count from hour 0; `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
-   only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` may be armed with it. See
+   count from hour 0. **Before that switch goes on, name every launch asset of
+   the network in `CONFIDENCE_EXTRA_ASSETS`**: a fresh network has no loan or
+   offer for the pass to find them from. A mainnet's desired-state file lists
+   them under `keeper.launchAssets`, and `script/deploy-plan.mjs` refuses the
+   file when it arms the readings on a network without that list; the plan
+   prints the whole setting to copy. After changing the list, run
+   `node packages/contracts/scripts/build-launch-assets.mjs` and commit the
+   copy it writes, which is what a service build reads. `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
+   only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` and
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` (read-only ops alerts) may be armed with it.
+   On a network whose pending transactions are public (every network but Base,
+   Arbitrum and OP Mainnet and their Sepolia networks), readings go only by a
+   private route (`PRIVATE_TX_RPCS`), never by a public one: without one the
+   pass skips the readings and alerts the ops chat. BNB Chain testnet is the
+   one exception (owner decision, PRC-528): no provider offers a private route
+   there, so its readings go in the open, and the keeper says so in its route
+   line at start-up and in each send's log. That exception is a fixed list in
+   the keeper's code, never a setting, and holds no main network. Ethereum
+   Sepolia stays strict: without a private route it takes no readings. See
    [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
+
+   **On a mainnet the keeper's readings go by private send, at varied times
+   within each hour** (#4454, a launch condition). Only the keeper's readings
+   decide an hour, and a reading sent through the public pending pool at a
+   fixed minute tells anyone when to move liquidity around it. So the
+   keeper's reading sends use a private route only, and when that route is
+   down the reading is skipped and ops is alerted; it never falls back to a
+   public send. On Base, Arbitrum and OP Mainnet the sequencer keeps pending
+   transactions unseen, so the ordinary send is the private route there; every
+   other mainnet needs `PRIVATE_TX_RPCS`. Each hour's readings go at times
+   drawn afresh within the hour, still at least the confirmation gap apart
+   (the keeper draws them itself; there is no setting). Before declaring
+   `private-varied`, confirm on the keeper machine that the no-private-route
+   alert is quiet for every mainnet in the set. The launch declares this
+   for the Governance Safe to review: set `KEEPER_READING_SEND=private-varied`
+   when running `Launch.s.sol` (`public` declares anything else; unset leaves
+   the launch check row "keeper readings sent privately" NOT CHECKED). A
+   mainnet launch refuses `public`. The same launch check also reports
+   "confidence read reach": the price band and probe slippage must keep a
+   0.05% pool's whole reach within one pool's read bound.
 2. **Wait for the first two steps.** For a deep asset (one that passes all
    three test sizes), the room grows as follows:
 
@@ -1111,12 +1148,43 @@ The deploy follows the list in three places:
   line carries the fee bounds and the probe counts; set
   `LAUNCH_CHECK_DETAIL=true` on an operator's own run for each probe's
   result.
+- **`basket-lowest-tier`** (`contracts/script/launch/launch-settings.json`,
+  #4829) is the lowest liquidity tier an asset may have to enter a basket.
+  `DeployDiamond` step 5i reads the row: a production chain leaves the
+  setting unset, which reads 3 (the deepest); a test network gets 1 (the
+  thinnest), written while the deployer still holds `ADMIN_ROLE`. The daily
+  launch check compares `getBasketLowestTier()` with the row
+  (`LAUNCH_CHECK_BASKET_TIER`).
+- **`basket-loans-complete`** (launch list, #4537) refuses a main network
+  until every step on an open basket loan works: full and partial repayment,
+  adding collateral by hand, partial withdrawal, preclose, the lender's
+  direct and listed sale, payments from the reserve (interest, and repaying
+  on the due date), and the public reads for the network, the wallet and the
+  position. It reads one bit for each from the Diamond's
+  `basketRoutesCarried()`; a Diamond without that read counts as none. Until
+  the row is on, do not turn on `setBasketsEnabled` on any network. The
+  testnet desired file writes it as `false`.
 - **A feature switched on beside flash lending needs a flash-reach review
   first.** A flash loan reaches every other feature in the same transaction,
   so on a main network every other row that is `on` must name its review in
   a non-empty `flashReach`, or the launch list is refused (the deploy, the
   handover gate and the daily check all stop). A feature that has no row yet
   gets one, with that review, before its switch goes on.
+- **Basket loans also wait for the keeper** (#4537), on every network, the
+  test networks included. The launch list reads the chain, so it can say that
+  the contract steps work but not that anyone runs them. Do not turn on
+  `setBasketsEnabled` on a network, in its settings file or by hand, until all
+  three hold there:
+  1. no basket row in `contracts/permissionless-steps.json` is a `gap`;
+  2. the passes those rows name are armed on the keeper machine for that
+     network ([`KeeperMachine.md`](KeeperMachine.md) §5);
+  3. `/keeper/steps?chainId=<id>` shows each basket step as `running` on that
+     network's Diamond, with no named reason beside it. A basket step missing
+     from the answer is not running.
+
+  If the keeper later stops servicing baskets on a network, turn the switch
+  off there. That stops new basket loans only; the open ones still need the
+  passes, so bring those back first.
 - **After the last deploy step**, `RecordLaunchList.s.sol` (read-only)
   writes the chain's `notInstalled` declaration into its `addresses.json`:
   every row the list expects `not-installed`, each proved on the chain
@@ -2749,8 +2817,9 @@ about the machine.
 ### 8a. Telegram bot
 
 1. Create the bot via [`@BotFather`](https://t.me/BotFather) with `/newbot`.
-   Use the handle `@VaipakamBot` for production. BotFather hands back
-   the bot's API token on creation — this is the only time it appears
+   `@VaipakamBot` is the **testnet** bot. Mainnet gets its own bot, with
+   its own handle and token; never reuse the testnet one. BotFather hands
+   back the bot's API token on creation — this is the only time it appears
    in plaintext.
 2. Create the token in the shared Secrets Store — the agent (which owns
    `/tg/webhook`) binds `TG_BOT_TOKEN` from it, so a per-Worker
@@ -2761,7 +2830,9 @@ about the machine.
        --name TG_BOT_TOKEN --scopes workers --remote
    # wrangler prompts for the value — paste the BotFather token.
    ```
-   `TG_BOT_USERNAME` is committed in `wrangler.jsonc` as a public var.
+   `TG_BOT_USERNAME` is committed in `apps/agent/wrangler.jsonc` as a public
+   var, today with the testnet handle. It must name the bot the token belongs
+   to, without the `@`: a mainnet agent's config names the mainnet bot.
 3. Register the webhook so Telegram pushes inbound DMs into the worker,
    **with its secret**. The agent refuses (401) every `/tg/webhook` request
    that does not carry the `X-Telegram-Bot-Api-Secret-Token` header Telegram

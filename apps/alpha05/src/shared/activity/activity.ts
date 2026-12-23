@@ -301,6 +301,7 @@ export const DETAIL_KINDS: ReadonlySet<string> = new Set([
   'Transfer',
   'NFTMinted',
   'LoanInitiatedDetails',
+  'LoanTermFromDueBy',
   'OfferCreatedDetails',
   'OfferCanceledDetails',
   'LoanSettlementBreakdown',

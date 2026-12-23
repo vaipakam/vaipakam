@@ -3,7 +3,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { LoanClaim, useLoanClaimHeld } from '../../shared/claims/LoanClaim';
 import { ClaimChoice } from '../../shared/claims/ClaimWithdraw';
 import type { ClaimMode } from '../../shared/claims/claimWithdraw';
-import { sideShown, type ClaimSide } from '../../shared/claims/loanClaim';
+import { sideShown, slicesOnly, type ClaimSide } from '../../shared/claims/loanClaim';
 import { useCopy } from '../../shared/copy/useCopy';
 import { claimVerdict } from '../../shared/eligibility/claim';
 import type { LoanView } from '../../shared/positions/loanView';
@@ -45,7 +45,11 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
 
   const sides = (['lender', 'borrower'] as const).filter((s) => {
     const holder = v.holders[s];
-    return sideShown(s, Number(v.loan.status)) && holder !== null && holder.toLowerCase() === own.account.toLowerCase();
+    // #4537 C4: a lender holder with basket shares a token refused still
+    // collects them after the loan has settled, through the retry.
+    const claim = v.claims[s];
+    const shown = sideShown(s, Number(v.loan.status)) || (claim !== null && slicesOnly(s, claim));
+    return shown && holder !== null && holder.toLowerCase() === own.account.toLowerCase();
   });
   if (active === null && sides.length === 0) return null;
 
@@ -84,8 +88,9 @@ function SideRow({
     copy,
     nowMs,
   );
-  if (verdict.state === 'open')
-    return <ClaimChoice testId={`loan-claim-open-${side}`} label={text(side === 'lender' ? 'loanClaim.actionLender' : 'loanClaim.actionBorrower')} onStart={onOpen} />;
+  const claim = v.claims[side];
+  const label = claim !== null && slicesOnly(side, claim) ? 'loanClaim.actionSlices' : side === 'lender' ? 'loanClaim.actionLender' : 'loanClaim.actionBorrower';
+  if (verdict.state === 'open') return <ClaimChoice testId={`loan-claim-open-${side}`} label={text(label)} onStart={onOpen} />;
   return (
     <p className={verdict.state === 'unknown' ? 'tier-a' : 'tier-b'} data-testid={`loan-claim-refusal-${side}`} data-code={verdict.refusals[0]?.code}>
       {verdict.state === 'unknown' ? text('loanClaim.unknown') : verdict.refusals[0]?.reason}

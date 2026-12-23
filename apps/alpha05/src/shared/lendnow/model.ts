@@ -20,6 +20,7 @@ import type { IntentVerdict } from '../autolend/whyIntent';
 import { verdictOk } from '../autolend/whyIntent';
 import type { PriceRisk } from '../whatIf/whatIf';
 import type { RiskNeed } from '../risk/riskAccess';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -260,7 +261,7 @@ export function passes(r: WaitingRequest, f: LendFilters): boolean {
     const ltv = bestLtvBps(r);
     if (ltv === null || ltv > f.maxLtvBps) return false;
   }
-  if (f.maxTermDays !== null && r.offer.durationDays > f.maxTermDays) return false;
+  if (f.maxTermDays !== null && BigInt(offerTermNow(r.offer)) > f.maxTermDays) return false;
   if (f.minRateBps !== null && bestRateBps(r) < f.minRateBps) return false;
   // A ranged request can be filled anywhere from its lower amount to its
   // upper one, so it stays listed while that range meets the lender's; each

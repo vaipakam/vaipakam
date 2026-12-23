@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {DiamondAccessControl} from "../libraries/LibAccessControl.sol";
@@ -374,10 +375,10 @@ contract NFTPrepayDutchListingFacet is
         }
         if (!loan.allowsPrepayListing) revert PrepayListingNotAllowed(loanId);
         if (
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC721 &&
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC1155
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC721 &&
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC1155
         ) {
-            revert UnsupportedCollateralForV1(loan.collateralAssetType);
+            revert UnsupportedCollateralForV1(LibLoanCollateral.assetType(loan));
         }
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
             revert UnsupportedPrincipalForV1(loan.assetType);

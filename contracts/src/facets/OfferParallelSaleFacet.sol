@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
@@ -536,9 +537,9 @@ contract OfferParallelSaleFacet is
 
         // ── Collateral / principal asset gates ────────────────────
         if (
-            offer.collateralAssetType != LibVaipakam.AssetType.ERC721 &&
-            offer.collateralAssetType != LibVaipakam.AssetType.ERC1155
-        ) revert UnsupportedCollateralForParallelSale(offer.collateralAssetType);
+            LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC721 &&
+            LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC1155
+        ) revert UnsupportedCollateralForParallelSale(LibLoanCollateral.assetType(offer));
         if (offer.assetType != LibVaipakam.AssetType.ERC20) {
             revert UnsupportedPrincipalForParallelSale(offer.assetType);
         }
@@ -730,7 +731,7 @@ contract OfferParallelSaleFacet is
             mode: PREPAY_MODE_PRE_LOAN_FIXED_PRICE,
             // #3205 part 2 — the order's offerer: the vault for an ERC-721,
             // the vault's escrow for this listing for an ERC-1155.
-            borrowerVault: _offererOf(loc.vaultAddr, offer.collateralAssetType, offerId),
+            borrowerVault: _offererOf(loc.vaultAddr, LibLoanCollateral.assetType(offer), offerId),
             borrowerWallet: offer.creator,
             // T-086 Round-8 Step 7 — collateral content pinned at
             // post-time. The parallel-sale lock guarantees these
@@ -750,10 +751,10 @@ contract OfferParallelSaleFacet is
             // below. For ERC721 the field's default of 1 still works
             // because `LibPrepayOrder._componentsOfferAtMemory`
             // ignores quantity in the ERC721 branch (hard-coded to 1).
-            collateralAsset: offer.collateralAsset,
-            collateralAssetType: uint8(offer.collateralAssetType),
-            collateralTokenId: offer.collateralTokenId,
-            collateralQuantity: offer.collateralQuantity
+            collateralAsset: LibLoanCollateral.asset(offer),
+            collateralAssetType: uint8(LibLoanCollateral.assetType(offer)),
+            collateralTokenId: LibLoanCollateral.tokenId(offer),
+            collateralQuantity: LibLoanCollateral.quantity(offer)
         });
 
         // Codex P1 round-1 #1 + Codex round-2 P1 #2 — argument order
@@ -777,7 +778,7 @@ contract OfferParallelSaleFacet is
         // authorizeOrder); an ERC-1155 lot moves into the vault's escrow for
         // this listing, the order's offerer and the only holder of the
         // conduit approval. Teardown brings it back.
-        if (offer.collateralAssetType == LibVaipakam.AssetType.ERC1155) _openEscrow(offer, offerId, loc.vaultAddr, loc.conduit);
+        if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC1155) _openEscrow(offer, offerId, loc.vaultAddr, loc.conduit);
     }
 
     /// @dev #3431 — build the offer-keyed listing order and have the vault
@@ -792,10 +793,10 @@ contract OfferParallelSaleFacet is
     ) private returns (bytes32) {
         return LibPrepayOrder.buildAndHashOfferMem(
             ctx,
-            offer.collateralAsset,
-            offer.collateralAssetType,
-            offer.collateralTokenId,
-            offer.collateralQuantity,
+            LibLoanCollateral.asset(offer),
+            LibLoanCollateral.assetType(offer),
+            LibLoanCollateral.tokenId(offer),
+            LibLoanCollateral.quantity(offer),
             LibPrepayOrder.offerLister(loc.vaultAddr, offerId),
             loc.executor,
             IListingExecutorRecorder(loc.executor).seaport(),
@@ -821,9 +822,9 @@ contract OfferParallelSaleFacet is
         LibListingEscrow.open(
             offer.creator,
             vault,
-            offer.collateralAsset,
-            offer.collateralTokenId,
-            offer.collateralQuantity,
+            LibLoanCollateral.asset(offer),
+            LibLoanCollateral.tokenId(offer),
+            LibLoanCollateral.quantity(offer),
             conduit,
             LibListingEscrow.key(true, offerId),
             offerId

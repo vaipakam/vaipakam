@@ -43,7 +43,7 @@ describe('the opening rule has one home (#4431 rule C)', () => {
     for (const f of sources(SRC)) {
       const rel = path.relative(SRC, f);
       const text = fs.readFileSync(f, 'utf8');
-      const code = text.split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+      const code = text.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n');
       if (!SEND.test(code)) continue;
       sendFiles += 1;
       if (rel in ENFORCED) continue;
@@ -57,17 +57,17 @@ describe('the opening rule has one home (#4431 rule C)', () => {
   });
 
   it('a step that asks for an approval or permit before an opening send asks the rule first', () => {
-    const APPROVAL = /\b(ensureAllowance|ensureNftApproval|ensurePermit2Approval|signRefinancePayoffPermit)\(|\bpermit2\.sign\(/;
-    const OPENING_SEND = /['"](createOffer|createOfferWithPermit|acceptOffer|acceptOfferWithPermit)['"]/;
+    const APPROVAL = /\b(ensureAllowance|ensureNftApproval|ensurePermit2Approval|signRefinancePayoffPermit|signOfferPostProof|signOfferPostPermitProof)\(|\bpermit2\.sign\(/;
+    const OPENING_SEND = /['"](createOffer|acceptOffer|acceptOfferWithPermit|acceptBasketOffer)['"]/;
     // The accept and create reviews re-screen at submit (assertTokenScreenLive,
     // which refuses in the copy); every other such step asks checkOpening.
-    const ASKS = /\bcheckOpening\(|\bassertTokenScreenLive\(|\buseAcceptTermsSigning\b/;
+    const ASKS = /\bcheckOpening\(|\bassertTokenScreenLive\(|\buseAcceptTermsSigning\b|\buseBasketAcceptSigning\b/;
     const bad: string[] = [];
     const matched: string[] = [];
     for (const f of sources(SRC)) {
       const rel = path.relative(SRC, f);
       if (!/^(components|pages)\//.test(rel)) continue;
-      const code = fs.readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+      const code = fs.readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n');
       if (!/\bwrite\(/.test(code) || !APPROVAL.test(code) || !OPENING_SEND.test(code)) continue;
       matched.push(rel);
       const firstApproval = code.search(APPROVAL);
@@ -79,6 +79,7 @@ describe('the opening rule has one home (#4431 rule C)', () => {
       'components/OfferFlow.tsx',
       'components/RefinanceFlow.tsx',
       'components/desk/OrderTicket.tsx',
+      'pages/BasketAccept.tsx',
       'pages/Rent.tsx',
     ]);
     expect(bad).toEqual([]);

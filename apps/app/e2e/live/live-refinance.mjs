@@ -52,7 +52,8 @@
 //   (A') ONE ORDERED WRITE PLAN (#2422 r3). Those expected objects are the
 //       steps of ONE plan for the whole drive, declared before the first
 //       write (refinancePlanSteps → writePlan.mjs), in the app's order:
-//         b-caps? → b-permit2-reset? → b-permit2-set? → b-create →
+//         b-caps? → b-permit2-reset? → b-permit2-set? →
+//         b-post-sign → b-create →
 //         b-permit → b-attach →
 //         l-sign → l-approve-reset? → l-approve-set? → l-accept
 //       (`?` = optional: the form skips caps that already cover the terms,
@@ -66,13 +67,13 @@
 //       an out-of-order request, a step the plan lacks, or anything after
 //       the plan is complete is refused, and the refusal latches the plan.
 //       The steps: caps; the borrower's Permit2 approval, bounded by the
-//       wallet's share of the payoff; the 26-field createOffer; the payoff
+//       wallet's share of the payoff; the createOffer; the payoff
 //       permit typed data (Permit2 domain, the principal token, the
 //       Diamond as spender, the request's last fillable moment as deadline,
 //       the RefinancePayoff(loan, request) witness) at EXACTLY the share
 //       the contract reports for that deadline; the attach call carrying
 //       exactly the signed permit; the lender's principal approvals; the
-//       34-field AcceptTerms (Full VPFI tariff OFF); and acceptOffer
+//       AcceptTerms (Full VPFI tariff OFF); and acceptOffer
 //       carrying EXACTLY the signed terms and signature. The borrower
 //       approves nothing to the Diamond on this route, and the lender
 //       accepting a borrower REQUEST never takes a Permit2 path. Nothing the
@@ -347,6 +348,7 @@ import {
   REQUEST_WINDOW_SEC,
 } from './refinanceExpected.mjs';
 import { createWritePlan } from './writePlan.mjs';
+import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { formatLedgerRow, ledgerRows, runTouchedSteps } from './touchedState.mjs';
 import { bracketOf, compareBorrowerReceipt, compareLenderReceipt } from './reviewTerms.mjs';
 import { expectedPostureFrom, postureCopyFrom } from './refinancePosture.mjs';
@@ -467,6 +469,17 @@ const eq = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 // ---------------------------------------------------------------------
 const DIAMOND = readDiamond();
 const DIAMOND_ABI = readDiamondAbi();
+/** The vault beacon's ABI (its `PROXY_INIT_CODE_HASH`), from the export. */
+const BEACON_ABI = (() => {
+  const file = path.join(REPO, 'packages/contracts/src/abis/VaultBeacon.json');
+  try {
+    const abi = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!Array.isArray(abi)) throw new Error('not an ABI array');
+    return abi;
+  } catch (err) {
+    blockedSync(`cannot read the vault beacon ABI\n  path: ${file}\n  ${err.message}`);
+  }
+})();
 const { pub } = clientsFor(CHAIN_ID);
 const BORROWER = addressOf('borrower');
 const LENDER = addressOf('lender');
@@ -1032,6 +1045,8 @@ function signingGateFor(role) {
     // Chain reads the borrower's permit steps are judged against, taken
     // BEFORE the judgement (which stays synchronous) and only from inputs
     // this run already holds — the anchor and the consumed createOffer.
+    if (role === 'borrower') await refreshBorrowerVaultOrSay();
+    if (role === 'lender') await refreshLenderVaultOrSay();
     if (role === 'borrower') await prepareBorrowerPermit();
     const v = judge(role, method, params);
     if (!v.ok) {
@@ -2035,6 +2050,56 @@ let REQUEST_ID = null;
 let BORROWER_ANCHOR = null;
 let LENDER_ANCHOR = null;
 const chainNow = async () => (await pub.getBlock({ blockTag: 'latest' })).timestamp;
+/**
+ * The borrower's vault (#3379 B3 part 2c): the OfferPost commitment is
+ * signed in its EIP-712 domain. The recorded vault, or for a borrower
+ * without one the address the post creates it at (`creatorVaultAddress`),
+ * which is fixed either way, so it is read once. Null until read, which
+ * refuses the signature step.
+ */
+/**
+ * The lender's vault (#3379 B3 part 2c-2): the accept is signed as the
+ * Accept commitment in its EIP-712 domain. Read the same way as the
+ * borrower's, once; null until read, which refuses the l-sign step.
+ */
+let LENDER_VAULT = null;
+async function refreshLenderVault() {
+  if (LENDER_VAULT) return;
+  LENDER_VAULT = await creatorVaultAddress({
+    pub,
+    diamond: DIAMOND,
+    diamondAbi: DIAMOND_ABI,
+    beaconAbi: BEACON_ABI,
+    owner: LENDER,
+  });
+}
+let BORROWER_VAULT = null;
+async function refreshBorrowerVault() {
+  if (BORROWER_VAULT) return;
+  BORROWER_VAULT = await creatorVaultAddress({
+    pub,
+    diamond: DIAMOND,
+    diamondAbi: DIAMOND_ABI,
+    beaconAbi: BEACON_ABI,
+    owner: BORROWER,
+  });
+}
+/** `refreshLenderVault`, a failed read said and left unjudgeable. */
+async function refreshLenderVaultOrSay() {
+  try {
+    await refreshLenderVault();
+  } catch (err) {
+    console.log(`info  the lender's vault could not be read: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0]}`);
+  }
+}
+/** `refreshBorrowerVault`, a failed read said and left unjudgeable. */
+async function refreshBorrowerVaultOrSay() {
+  try {
+    await refreshBorrowerVault();
+  } catch (err) {
+    console.log(`info  the borrower's vault could not be read: ${String(err?.shortMessage ?? err?.message ?? err).split('\n')[0]}`);
+  }
+}
 // The drive's ONE write plan, built here — before the first write — from
 // the loan and the typed terms. See `refinancePlanSteps` for the order and
 // what each step may carry.
@@ -2066,6 +2131,10 @@ PLAN = createWritePlan(
     signedPayoffPermit: () => planSteps().find((st) => st.id === 'b-permit' && st.status === 'consumed')?.record ?? null,
     requestId: () => REQUEST_ID,
     signedAcceptTerms: () => planSteps().find((st) => st.id === 'l-sign' && st.status === 'consumed')?.record ?? null,
+    // The vault proof (#3379 B3 part 2c).
+    borrowerVault: () => BORROWER_VAULT,
+    lenderVault: () => LENDER_VAULT,
+    signedOfferPost: () => planSteps().find((st) => st.id === 'b-post-sign' && st.status === 'consumed')?.record ?? null,
   }),
 );
 console.log(`pre   write plan: ${planSteps().map((st) => `${st.id}${st.optional ? '?' : ''}`).join(' → ')}`);

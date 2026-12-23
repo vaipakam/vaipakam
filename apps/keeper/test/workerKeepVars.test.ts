@@ -187,6 +187,17 @@ describe('worker configs preserve dashboard vars at the source (#1995)', () => {
       );
     });
 
+    it.each([
+      ['at the top level', '"vars": {"BOT": ""}', 'vars.BOT'],
+      ['as blanks only', '"vars": {"BOT": "  "}', 'vars.BOT'],
+      ['in a named environment', '"env": {"staging": {"vars": {"BOT": ""}}}', 'env.staging.vars.BOT'],
+    ])('rejects a var listed with an empty value %s: a deploy clears the dashboard', (_label, block, at) => {
+      withSeeded('apps/agent/wrangler.alt.jsonc', `{"name": "vaipakam-agent", "keep_vars": true, ${block}}\n`, (r) => {
+        expect(r.ok, `${at} was accepted with an empty value`).toBe(false);
+        expect(r.out).toContain(at);
+      });
+    });
+
     it('no config is reported merely for being absent from VAR_CARRYING_WORKERS', () => {
       // The advisory that used to do this is deleted (#2171 r7). It never
       // asserted the preservation property — it suggested adding a Worker to

@@ -1,6 +1,6 @@
 # ADR-0009: BSL-1.1 on the protocol, MIT on the public reference keeper bot
 
-**Status:** Accepted
+**Status:** Protocol half superseded by [ADR-0012](0012-busl-gpl-and-apache-integration-surface.md) (2026-12-13); the keeper bot half stands
 **Date:** 2026 (original choice when LICENSE was added; ADR backfilled 2026-05-20)
 
 ## Context

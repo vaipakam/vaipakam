@@ -210,7 +210,9 @@ test('a signed fill runs the token screen: a block or an outage holds it, a chan
     await expect(card).toContainText(/reports new findings since you reviewed it/, {
       timeout: 30_000,
     });
-    expect(taker.flags.typedDataRequests.AcceptTerms ?? 0).toBe(0);
+    // The accept is proven to the taker's own vault: one `Accept`
+    // commitment (#3379 B3 part 2c-2), not the Diamond's AcceptTerms.
+    expect(taker.flags.typedDataRequests.Accept ?? 0).toBe(0);
     expect(taker.flags.sentTransactions).toBe(txsBefore);
     // The card now discloses B, and consent given against A is void.
     await expect(card).toContainText(copy.tokenSecurity.gateWarn(LEG, WARN_B));
@@ -224,6 +226,6 @@ test('a signed fill runs the token screen: a block or an outage holds it, a chan
     await expect
       .poll(async () => signedFilledAmount(orderHash), { timeout: 120_000 })
       .toBe(parseEther('0.002'));
-    expect(taker.flags.typedDataRequests.AcceptTerms).toBe(1);
+    expect(taker.flags.typedDataRequests.Accept).toBe(1);
   });
 });

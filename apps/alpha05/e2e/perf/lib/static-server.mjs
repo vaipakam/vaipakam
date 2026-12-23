@@ -7,14 +7,20 @@
  * single-page fallback does. `vite preview` sends files uncompressed, which
  * on a slow network profile would measure bytes no visitor downloads.
  *
- *   node static-server.mjs <distDir> <port>
+ * It answers over HTTP/2, as the live host does (#4770). The build is split
+ * into about a hundred script files; over HTTP/1.1 a browser fetches six at
+ * a time and each group waits out the round trip again, a wait no visitor has.
+ * Browsers speak HTTP/2 only over TLS, so the setup makes a certificate for
+ * the run and the tier's browser is told to accept it.
+ *
+ *   node static-server.mjs <distDir> <port> <keyFile> <certFile>
  */
-import { createServer } from 'node:http';
+import { createSecureServer } from 'node:http2';
 import { readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const [distArg, portArg] = process.argv.slice(2);
+const [distArg, portArg, keyFile, certFile] = process.argv.slice(2);
 const dist = resolve(distArg ?? 'dist');
 const port = Number(portArg ?? 4176);
 
@@ -61,7 +67,7 @@ function resolveFile(urlPath) {
   return extname(rel) ? null : join(dist, 'index.html');
 }
 
-createServer((req, res) => {
+createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true }, (req, res) => {
   const file = resolveFile(req.url ?? '/');
   if (!file) {
     res.writeHead(404).end();
@@ -74,4 +80,4 @@ createServer((req, res) => {
   } else {
     res.writeHead(200, { ...headers, 'content-length': body.length }).end(body);
   }
-}).listen(port, '127.0.0.1', () => console.log(`serving ${dist} on http://127.0.0.1:${port}`));
+}).listen(port, '127.0.0.1', () => console.log(`serving ${dist} on https://127.0.0.1:${port}`));

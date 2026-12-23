@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
@@ -221,6 +222,10 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         LibAuth.requireBorrowerNftOwner(loan);
 
         if (enabled) {
+            // #4537 — a basket loan takes no auto-refinance: a refinance
+            // request carries one collateral, so the opt-in is refused by
+            // name rather than left to fail at the request.
+            if (LibLoanCollateral.isBasket(loan)) revert LibLoanCollateral.BasketNotSupported(msg.sig);
             // #3681 — one plan for the due date: refused while the holder's
             // "repay at the due date" standing instruction stands.
             if (LibStandingInstructions.repayAtDueLive(s, loan)) revert DueDatePlanExists(loanId);

@@ -77,7 +77,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     ///                  carries the acceptor's single fallback-terms consent +
     ///                  every loan-affecting field, bound against the
     ///                  materialized offer before any value moves.
-    /// @param acceptSig ECDSA / ERC-1271 signature over `terms`.
+    /// @param acceptSig The acceptor's vault-domain signature of its `Accept`
+    ///                  commitment to `terms` (`LibAcceptTerms.digestFor`).
     /// @param auth      The offer's co-signer's authorization of this fill
     ///                  (#3327); ignored when the offer names no co-signer.
     /// @return loanId   The initiated loan id.
@@ -101,7 +102,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
-        loanId = _routeAccept(offerId, terms.riskAndTermsConsent);
+        loanId = _routeAccept(offerId, terms);
         emit SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId);
     }
 
@@ -114,7 +115,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @param terms     The acceptor's EIP-712-signed `AcceptTerms` (#662) —
     ///                  acceptor consent + every loan-affecting field, bound
     ///                  against the materialized offer before any value moves.
-    /// @param acceptSig ECDSA / ERC-1271 signature over `terms`.
+    /// @param acceptSig The acceptor's vault-domain signature of its `Accept`
+    ///                  commitment to `terms` (`LibAcceptTerms.digestFor`).
     /// @param auth      The offer's co-signer's authorization of this fill
     ///                  (#3327); ignored when the offer names no co-signer.
     /// @return loanId   The initiated loan id.
@@ -138,7 +140,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
-        loanId = _routeAccept(offerId, terms.riskAndTermsConsent);
+        loanId = _routeAccept(offerId, terms);
         emit SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId);
     }
 
@@ -220,6 +222,29 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         nonce below it are cancelled (0 = none raised).
     function signedOfferCancelFloor(address signer) external view returns (uint256) {
         return LibVaipakam.storageSlot().signedOfferNonceFloor[signer];
+    }
+
+    /// @notice #4810 — the taker rule's one runtime host: whether `taker`
+    ///         (with `proof` of list membership) may take a signed offer with
+    ///         taker fields `r` now. Every fill route and the preview ask it
+    ///         through `LibSignedOffer.takerFailure`. A read; holds nothing.
+    function signedTakerVerdict(LibSignedOffer.TakerRule calldata r, address taker, bytes32[] calldata proof)
+        external
+        view
+        returns (LibSignedOffer.VetFailure)
+    {
+        return LibSignedOffer.takerRule(r, taker, proof);
+    }
+
+    /// @notice #4810 — reverts with the named error for the taker refusal
+    ///         `f` on taker fields `r`; returns only when `f` is not one.
+    ///         `LibSignedOffer.revertFor` asks it, so every route raises the
+    ///         same error.
+    function revertSignedTakerFailure(LibSignedOffer.TakerRule calldata r, address taker, LibSignedOffer.VetFailure f)
+        external
+        pure
+    {
+        LibSignedOffer.revertTakerRule(r, taker, f);
     }
 
     /// @notice The full EIP-712 digest the signer signs off-chain for `o`.
@@ -486,17 +511,17 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      `acceptOfferInternal` is gated `msg.sender == address(this)`; the
     ///      self-call satisfies it. `_acceptOffer` resolves the acceptor to
     ///      the taker (the original caller).
-    function _routeAccept(uint256 offerId, bool acceptorConsent)
+    function _routeAccept(uint256 offerId, LibAcceptTerms.AcceptTerms calldata terms)
         private
         returns (uint256 loanId)
     {
         // The caller is the taker: carried to the accept in its fill (#3851).
         bytes memory res = _selfCall(
             abi.encodeWithSelector(
-                OfferAcceptFacet.acceptOfferInternal.selector,
-                offerId,
-                acceptorConsent,
-                LibCarried.taken(msg.sender)
+                OfferAcceptFacet.acceptStoredInternal.selector,
+                offerId, // #3851 — the slice, read once by the accept
+                terms.riskAndTermsConsent,
+                LibCarried.acceptedBy(msg.sender, terms.minLiquidationLtvBps, terms.maxLiqDiscountBps)
             )
         );
         loanId = abi.decode(res, (uint256));

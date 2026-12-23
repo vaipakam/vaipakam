@@ -63,6 +63,15 @@ library LibAuth {
     ///         and a new one cannot be added outside the pause. The role is
     ///         checked first, so a non-keeper sees the role error whether or
     ///         not the pause is on.
+    /// @notice Whether `who` may act as the keeper now: it holds the role,
+    ///         the keeper pause is off, and it is not stopped (#4325). The
+    ///         confidence tier's readings ask it to tell the keeper's
+    ///         readings from anyone else's (#4083 W9, PRC-528).
+    function isActiveKeeper(address who) internal view returns (bool) {
+        return LibAccessControl.hasRole(LibAccessControl.KEEPER_ROLE, who) && !LibVaipakam.cfgKeepersPaused()
+            && !LibVaipakam.keeperStopped(who);
+    }
+
     function requireActiveKeeper() internal view {
         LibAccessControl.checkRole(LibAccessControl.KEEPER_ROLE, msg.sender);
         if (LibVaipakam.cfgKeepersPaused()) revert IVaipakamErrors.KeepersPaused();

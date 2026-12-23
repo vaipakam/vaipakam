@@ -1,0 +1,14 @@
+-- When a signed order ended on chain (#4944 r7): the block time of the event
+-- that filled it, cancelled it, burned its nonce or raised the floor above it.
+--
+-- `updated_at` is when the indexer processed that event. While indexing lags
+-- the two differ, and a reserved order cancelled before it opened to everyone
+-- then read as one that had been in the market. The lender waiting-time figure
+-- compares this column with the order's other chain times instead.
+--
+-- NULL while the order is active. NULL on an ended order means the time is not
+-- known, never "just now": only the release before this one ends an order
+-- without it, and it does so only in the older shape no figure counts.
+--
+-- Additive: one nullable column no earlier code names.
+ALTER TABLE signed_offers ADD COLUMN ended_at INTEGER;

@@ -1833,15 +1833,17 @@ Every rule in force can be read, with the time it was signed.
 ### VLT-169 · rule
 
 **Who:** the holder of a borrower position, or the holder's manager.
-**When:** loans for that holder are opened in one transaction, by any route.
+**When:** their own steps open loans for that holder in one transaction, by any route.
 
-Those loans may join one group (VLT-129) in that same transaction: the group the transaction
-opened for the holder, or else a fresh group.
+Those loans may join one group (VLT-129) in that same transaction: the group their own steps
+opened in it for the holder, or else a fresh group.
 They never join a group opened before that transaction, and the group copies no settings,
 reserve or funds from another.
-If any of them cannot join, none joins and the step is refused, with its reason.
+A loan or a group that anyone else's step opens for the holder in that transaction stays out.
+If any of the holder's own loans cannot join, none joins and the step is refused, with its reason.
 
-- **Tests owed:** the defaults for a rule, with an accept and an instant fill in one transaction.
+- **Tests owed:** the defaults for a rule, with an accept and an instant fill in one transaction,
+  and another party's fill of the holder's offer in the same transaction, which stays out.
 
 ### VLT-177 · refusal
 

@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -110,7 +111,7 @@ contract SignedOfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         loanId = LibOfferMatchExecute.executeMatch(
             signedIsLender ? sliceOfferId : counterpartyOfferId,
             signedIsLender ? counterpartyOfferId : sliceOfferId,
-            signedIsLender ? 0 : s.offers[sliceOfferId].collateralAmount
+            signedIsLender ? 0 : LibLoanCollateral.amount(s.offers[sliceOfferId])
         );
         // #1219 — one fill, charged after the match (a refused charge reverts the
         // fill whole) to the actor the route names for the matcher.

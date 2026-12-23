@@ -2,6 +2,7 @@
   "name": "@vaipakam/claude-jobs",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "Runs the repository's own Claude API jobs (translations, the daily release-notes intro) under a per-run spend cap. One client, one price table, one spend ledger: every request is priced before it is sent and refused if its worst case would pass the cap, and every request's real cost is written to a JSON-lines spend log the workflow shows in its summary. Requests go one by one or through the Message Batches API at half price. Reads ANTHROPIC_API_KEY from the environment and never prints it.",
   "exports": {

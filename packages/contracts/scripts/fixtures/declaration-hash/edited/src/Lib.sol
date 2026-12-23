@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity 0.8.29;
+
+library LibX {
+    function f(uint256 x) internal pure returns (uint256) {
+        return x + 8;
+    }
+}
+
+library LibY {
+    function f(uint256 x) internal pure returns (uint256) {
+        return x + 9;
+    }
+}
+
+library LibBound {
+    function capped(uint256 x) internal pure returns (uint256) {
+        return x > 100 ? 99 : x;
+    }
+}
+
+library LibLoop {
+    function even(uint256 x) internal pure returns (bool) {
+        return x == 0 || odd(x - 1);
+    }
+
+    function odd(uint256 x) internal pure returns (bool) {
+        return x > 0 && even(x - 1);
+    }
+}
+
+library LibStore {
+    struct Row {
+        uint256 id;
+    }
+
+    struct Big {
+        // the first
+        uint256 a;
+        uint256 b; // beside b
+        mapping(uint256 => Row) rows;
+        /// @dev about d
+        uint128 d;
+        uint256 e;
+    }
+}

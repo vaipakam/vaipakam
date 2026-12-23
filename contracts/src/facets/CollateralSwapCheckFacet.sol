@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
@@ -116,6 +118,10 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         uint256 hfFloor;
         uint256 slotMaxLtvBps;
         bytes refusal;
+        /// #4475 — the liquidation line and the discount the new collateral
+        /// would record, for the holder's bound on {CollateralSwapFacet.swapCollateral}.
+        uint256 liquidationLtvBpsAfter;
+        uint256 liqDiscountBpsAfter;
     }
 
     // ─── The slot's consent ──────────────────────────────────────────
@@ -131,6 +137,7 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         nonReentrant
         whenNotPaused
     {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
             // Giving the consent widens what the slot commits: strict screen.
@@ -211,7 +218,7 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         uint256 ltv = RiskFacet(address(this)).calculateLTV(loanId);
         if (ltv > slotMaxLtvBps) revert SwapInLtvAboveSlot(ltv, slotMaxLtvBps);
-        LibNewLoanRisk.requireAdmissible(loanId, LibVaipakam.storageSlot().loans[loanId].collateralAsset);
+        LibNewLoanRisk.requireAdmissible(loanId, LibLoanCollateral.asset(LibVaipakam.storageSlot().loans[loanId]));
     }
 
     /// @notice The oracle's expected output for `amount` of `fromAsset` in
@@ -246,8 +253,8 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         p.hfFloor = LibVaipakam.admissionHealthFactorFloor();
-        if (loan.collateralAmount != 0 && newAsset != address(0) && newAsset != loan.collateralAsset) {
-            try this.expectedSwapOut(loan.collateralAsset, newAsset, loan.collateralAmount) returns (
+        if (LibLoanCollateral.amount(loan) != 0 && newAsset != address(0) && newAsset != LibLoanCollateral.asset(loan)) {
+            try this.expectedSwapOut(LibLoanCollateral.asset(loan), newAsset, LibLoanCollateral.amount(loan)) returns (
                 uint256 e, uint256 l
             ) {
                 (p.expectedOut, p.minOut) = (e, l);
@@ -256,7 +263,7 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         try CollateralSwapFacet(address(this)).simulateSwapCollateral(loanId, caller, newAsset, slot, p.expectedOut) {}
         catch (bytes memory r) {
             if (r.length >= 4 && bytes4(r) == CollateralSwapFacet.CollateralSwapSimulated.selector) {
-                (p.ltvBpsAfter, p.hfAfter, p.capBps, p.slotMaxLtvBps, p.refusal) = _decodeSimulated(r);
+                _decodeSimulated(r, p);
                 // #4211 — the run moves no collateral, so it never meets the
                 // vault outflow's holder-step guard, which the step meets
                 // when the collateral leaves the vault (after the open
@@ -277,18 +284,18 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
     function _requireShape(LibVaipakam.Loan storage loan, uint256 loanId) private view {
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20
-                || loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+                || LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
                 || loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
                 || loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert CollateralSwapLoanShape(loanId);
         LibFacet.requireAssetNotPaused(loan.principalAsset);
-        LibFacet.requireAssetNotPaused(loan.collateralAsset);
+        LibFacet.requireAssetNotPaused(LibLoanCollateral.asset(loan));
     }
 
     /// @dev The new asset: a different ERC-20 from both legs, not paused, and
     ///      priced as liquid now (the liquidity read origination takes).
     function _requireNewAsset(LibVaipakam.Loan storage loan, address newAsset) private view {
-        if (newAsset == address(0) || newAsset == loan.collateralAsset || newAsset == loan.principalAsset) {
+        if (newAsset == address(0) || newAsset == LibLoanCollateral.asset(loan) || newAsset == loan.principalAsset) {
             revert CollateralSwapAssetRefused(newAsset);
         }
         LibFacet.requireAssetNotPaused(newAsset);
@@ -380,15 +387,12 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
     }
 
     /// @dev Strip the selector and read the run's findings.
-    function _decodeSimulated(bytes memory r)
-        private
-        pure
-        returns (uint256 ltv, uint256 hf, uint256 cap, uint256 slotMax, bytes memory refusal)
-    {
+    function _decodeSimulated(bytes memory r, SwapCollateralPreview memory p) private pure {
         bytes memory body = new bytes(r.length - 4);
         for (uint256 i; i < body.length; ++i) {
             body[i] = r[i + 4];
         }
-        (, ltv, hf, cap, slotMax, refusal) = abi.decode(body, (uint256, uint256, uint256, uint256, uint256, bytes));
+        (, p.ltvBpsAfter, p.hfAfter, p.capBps, p.slotMaxLtvBps, p.refusal, p.liquidationLtvBpsAfter, p.liqDiscountBpsAfter)
+        = abi.decode(body, (uint256, uint256, uint256, uint256, uint256, bytes, uint256, uint256));
     }
 }
