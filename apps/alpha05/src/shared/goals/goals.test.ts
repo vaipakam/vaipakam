@@ -55,12 +55,16 @@ describe('readGoalAnswer', () => {
     expect(readGoalAnswer(save, 409, { error: 'too-many-goals', limit: 20 })).toEqual({ ok: false, problem: 'too-many-goals', status: 409, limit: 20 });
     expect(readGoalAnswer(save, 429, { error: 'changes-spent' })).toMatchObject({ problem: 'changes-spent', limit: null });
     expect(readGoalAnswer({ kind: 'delete', goalId: 1, requestKey: K }, 404, { error: 'goal-not-found' })).toMatchObject({ problem: 'not-found' });
+    expect(readGoalAnswer(save, 409, { error: 'request-superseded' })).toMatchObject({ problem: 'superseded' });
     expect(readGoalAnswer(save, 401, null)).toMatchObject({ problem: 'refused' });
   });
   it('reads a list strictly', () => {
     const g = goal({});
-    expect(readGoalAnswer({ kind: 'list', requestKey: K }, 200, { goals: [g], limits: { maxPerWallet: 20 } })).toEqual({ ok: true, kind: 'list', goals: [g], maxGoals: 20 });
-    expect(readGoalAnswer({ kind: 'list', requestKey: K }, 200, { goals: [{ ...g, id: 0 }] })).toMatchObject({ ok: false, problem: 'other' });
+    expect(readGoalAnswer({ kind: 'list', requestKey: K }, 200, { goals: [g], scope: 'wallet', limits: { maxPerWallet: 20 } })).toEqual({ ok: true, kind: 'list', goals: [g], maxGoals: 20, scope: 'wallet' });
+    expect(readGoalAnswer({ kind: 'list', requestKey: K }, 200, { goals: [], scope: 'chain' })).toEqual({ ok: true, kind: 'list', goals: [], maxGoals: null, scope: 'chain' });
+    // Whose goals it lists is not said, so it is not read as the whole.
+    expect(readGoalAnswer({ kind: 'list', requestKey: K }, 200, { goals: [g] })).toMatchObject({ ok: false, problem: 'other' });
+    expect(readGoalAnswer({ kind: 'list', requestKey: K }, 200, { goals: [{ ...g, id: 0 }], scope: 'wallet' })).toMatchObject({ ok: false, problem: 'other' });
   });
 });
 

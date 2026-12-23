@@ -63,12 +63,12 @@ export interface Goal extends GoalInput {
   updatedAt: number;
 }
 
-export type GoalProblem = 'used' | 'refused' | 'verify-down' | 'chain-not-served' | 'not-found' | 'too-many-goals' | 'changes-spent' | 'other';
+export type GoalProblem = 'used' | 'superseded' | 'refused' | 'verify-down' | 'chain-not-served' | 'not-found' | 'too-many-goals' | 'changes-spent' | 'other';
 
 export type GoalAnswer =
   | { ok: true; kind: 'save'; id: number }
   | { ok: true; kind: 'delete' }
-  | { ok: true; kind: 'list'; goals: Goal[]; maxGoals: number | null }
+  | { ok: true; kind: 'list'; goals: Goal[]; maxGoals: number | null; scope: 'wallet' | 'chain' }
   | { ok: false; problem: GoalProblem; status: number; limit: number | null };
 
 const posInt = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0;
@@ -91,15 +91,18 @@ export function readGoalAnswer(action: GoalAction, status: number, data: Record<
   if (status >= 200 && status < 300 && data) {
     if (action.kind === 'save' && data.ok === true && posInt(data.id)) return { ok: true, kind: 'save', id: data.id };
     if (action.kind === 'delete' && data.ok === true) return { ok: true, kind: 'delete' };
-    if (action.kind === 'list' && Array.isArray(data.goals)) {
+    // A contract wallet's signature proves it on one network, so its list
+    // covers that network only; an answer that does not say is not read.
+    if (action.kind === 'list' && (data.scope === 'wallet' || data.scope === 'chain') && Array.isArray(data.goals)) {
       const goals = data.goals.map(parseGoal);
       if (goals.some((g) => g === null)) return fail('other');
       const lim = data.limits as Record<string, unknown> | undefined;
-      return { ok: true, kind: 'list', goals: goals as Goal[], maxGoals: posInt(lim?.maxPerWallet) ? (lim.maxPerWallet as number) : null };
+      return { ok: true, kind: 'list', goals: goals as Goal[], maxGoals: posInt(lim?.maxPerWallet) ? (lim.maxPerWallet as number) : null, scope: data.scope };
     }
     return fail('other');
   }
   if (status === 409 && error === 'request-already-used') return fail('used');
+  if (status === 409 && error === 'request-superseded') return fail('superseded');
   if (status === 503 && error === 'verification-unavailable') return fail('verify-down');
   if (status === 400 && error === 'chain-not-served') return fail('chain-not-served');
   if (status === 404 && error === 'goal-not-found') return fail('not-found');

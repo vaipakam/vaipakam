@@ -44,16 +44,19 @@ describe('readWatchAnswer', () => {
     expect(readWatchAnswer(watch, 409, { error: 'wallet-holds-a-position' })).toMatchObject({ problem: 'holds-a-position' });
     expect(readWatchAnswer(unwatch, 404, { error: 'not-watching' })).toMatchObject({ problem: 'not-watching' });
     expect(readWatchAnswer(watch, 409, { error: 'request-already-used' })).toMatchObject({ problem: 'used' });
+    expect(readWatchAnswer(watch, 409, { error: 'request-superseded' })).toMatchObject({ problem: 'superseded' });
     expect(readWatchAnswer(watch, 500, null)).toMatchObject({ problem: 'other', status: 500 });
   });
   it('reads a list strictly', () => {
-    expect(readWatchAnswer(list, 200, { loans: [{ chainId: 1, loanId: 7, watchedAt: 5 }], limits: { maxLoansPerWallet: 10 } })).toEqual({
+    expect(readWatchAnswer(list, 200, { loans: [{ chainId: 1, loanId: 7, watchedAt: 5 }], scope: 'wallet', limits: { maxLoansPerWallet: 10 } })).toEqual({
       ok: true,
       kind: 'list',
       loans: [{ chainId: 1, loanId: 7n, watchedAt: 5 }],
       maxLoans: 10,
+      scope: 'wallet',
     });
-    expect(readWatchAnswer(list, 200, { loans: [{ chainId: 1 }] })).toMatchObject({ ok: false, problem: 'other' });
+    expect(readWatchAnswer(list, 200, { loans: [] })).toMatchObject({ ok: false, problem: 'other' });
+    expect(readWatchAnswer(list, 200, { loans: [{ chainId: 1 }], scope: 'wallet' })).toMatchObject({ ok: false, problem: 'other' });
   });
 });
 
@@ -62,6 +65,7 @@ describe('what this browser knows', () => {
     expect(knownAfter(watch, { ok: true, kind: 'watch', already: true, telegramLinked: true }, 9)).toEqual({ state: 'watching', at: 9 });
     expect(knownAfter(unwatch, { ok: false, problem: 'not-watching', status: 404, limit: null }, 9)).toEqual({ state: 'stopped', at: 9 });
     expect(knownAfter(watch, { ok: false, problem: 'busy' as never, status: 429, limit: null }, 9)).toBeNull();
+    expect(knownAfter(unwatch, { ok: false, problem: 'superseded', status: 409, limit: null }, 9)).toBeNull();
     expect(knownAfter(watch, { ok: false, problem: 'used', status: 409, limit: null }, 9)).toBeNull();
   });
   it('keeps a record per network, wallet and loan', () => {

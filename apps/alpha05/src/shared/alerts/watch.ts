@@ -53,6 +53,9 @@ export function watchBody(action: WatchAction, wallet: Hex, chainId: number, iss
 export type WatchProblem =
   /** The signed request was already accepted once: sign again. */
   | 'used'
+  /** A request signed later was already applied to this loan's watch, so
+   *  this one changed nothing: sign again. */
+  | 'superseded'
   /** The signature did not prove the wallet, or the request was too old. */
   | 'refused'
   /** The service could not check a smart account's signature right now. */
@@ -81,7 +84,7 @@ export interface WatchedEntry {
 export type WatchAnswer =
   | { ok: true; kind: 'watch'; already: boolean; telegramLinked: boolean }
   | { ok: true; kind: 'unwatch' }
-  | { ok: true; kind: 'list'; loans: WatchedEntry[]; maxLoans: number | null }
+  | { ok: true; kind: 'list'; loans: WatchedEntry[]; maxLoans: number | null; scope: 'wallet' | 'chain' }
   | { ok: false; problem: WatchProblem; status: number; limit: number | null };
 
 function posInt(x: unknown): x is number {
@@ -106,15 +109,18 @@ export function readWatchAnswer(action: WatchAction, status: number, data: Recor
       return { ok: true, kind: 'watch', already: data.already === true, telegramLinked: data.telegramLinked };
     }
     if (action.kind === 'unwatch' && data.ok === true && data.watching === false) return { ok: true, kind: 'unwatch' };
-    if (action.kind === 'list' && Array.isArray(data.loans)) {
+    // A contract wallet's signature proves it on one network, so its list
+    // covers that network only; an answer that does not say is not read.
+    if (action.kind === 'list' && (data.scope === 'wallet' || data.scope === 'chain') && Array.isArray(data.loans)) {
       const loans = data.loans.map(parseEntry);
       if (loans.some((l) => l === null)) return fail('other');
       const lim = data.limits as Record<string, unknown> | undefined;
-      return { ok: true, kind: 'list', loans: loans as WatchedEntry[], maxLoans: posInt(lim?.maxLoansPerWallet) ? (lim.maxLoansPerWallet as number) : null };
+      return { ok: true, kind: 'list', loans: loans as WatchedEntry[], maxLoans: posInt(lim?.maxLoansPerWallet) ? (lim.maxLoansPerWallet as number) : null, scope: data.scope };
     }
     return fail('other');
   }
   if (status === 409 && error === 'request-already-used') return fail('used');
+  if (status === 409 && error === 'request-superseded') return fail('superseded');
   if (status === 503 && error === 'verification-unavailable') return fail('verify-down');
   if (status === 503 && error === 'loan-unreadable') return fail('loan-unreadable');
   if (status === 400 && error === 'chain-not-served') return fail('chain-not-served');

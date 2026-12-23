@@ -136,6 +136,8 @@ function RunLine({ run }: { run: Run }) {
     switch (a.problem) {
       case 'used':
         return text('watch.used');
+      case 'superseded':
+        return text('watch.superseded');
       case 'refused':
         return text('watch.refused');
       case 'verify-down':
