@@ -94,8 +94,11 @@ What the mainnet host adds:
       testnet Cloudflare tokens may stay where they are. Mainnet deploy and
       admin actions are signed by the multisig, never by a key on a desktop
       ([`MainnetMultisigSetup.md`](MainnetMultisigSetup.md)).
-- [ ] **A fresh signer for the push channel, held only by the agent.** An
-      owner step, before launch. The channel's owner adds a newly made key as
+- [ ] **Only if push is turned on: a fresh signer for the push channel, held
+      only by the agent.** Push alerts are off at launch, so this is no launch
+      condition; `PUSH_CHANNEL_PK` and `PUSH_CHANNEL_ADDRESS` are then set
+      nowhere. An owner step, before the first push is sent. The channel's
+      owner adds a newly made key as
       its delegate and removes the present one; the new key goes into the
       agent's Secrets Store and into no env file. `PUSH_CHANNEL_ADDRESS` names
       the channel, and the owner key itself is kept offline. If the present
@@ -139,7 +142,7 @@ logs no failure for that credential.
 | User bot token (`TG_BOT_TOKEN`) | agent (the keeper sends through the agent since #1722) | Secrets Store | 12 months | not yet recorded | BotFather `/revoke`, set the new token in the Secrets Store, redeploy the agent, then re-register the webhook with the secret derived from the new token; full procedure in [`IncidentRunbook.md`](IncidentRunbook.md) §4 "Execute — Telegram bot rotation" |
 | Keeper-to-agent route token (`KEEPER_AGENT_TOKEN`) | keeper, agent | Secrets Store, host env file | 12 months, and on exposure | not yet recorded | one fresh value written to the Secrets Store and the keeper's env file together, then redeploy the agent and restart the keeper; between the two the keeper's Telegram alerts and LOCK step are refused (401) and its run lines say so. A leaked token can send only the protocol's own alert wording to linked chats, and report LOCK outcomes for requests the agent holds (#1722) |
 | Ops bot token (`TG_OPS_BOT_TOKEN`) | keeper, agent, mesh watcher, backups | Secrets Store, host env file | 12 months | not yet recorded | BotFather `/revoke`, then set the new token in EVERY consumer: the Secrets Store, the per-Worker secrets of `apps/agent` (support-ticket alerts) and `ops/offchain-data-warm`, the mesh watcher, and the keeper's env file followed by a keeper restart; see [`OffChainRestore.md`](OffChainRestore.md) §1 step 6 |
-| Push channel key (`PUSH_CHANNEL_PK`) | keeper, agent | Secrets Store, host env file | on exposure | not yet recorded | a signer swap only when `PUSH_CHANNEL_ADDRESS` is set on both senders and the exposed key is a DELEGATE of that channel, with the owner key held separately and not exposed; then add the new delegate and remove the old. An exposed owner key, or an unset `PUSH_CHANNEL_ADDRESS`, means a new staked channel and moving subscribers: [`IncidentRunbook.md`](IncidentRunbook.md) §4 |
+| Push channel key (`PUSH_CHANNEL_PK`) | keeper, agent; only while push is on (off at launch) | Secrets Store, host env file | on exposure | not yet recorded | a signer swap only when `PUSH_CHANNEL_ADDRESS` is set on both senders and the exposed key is a DELEGATE of that channel, with the owner key held separately and not exposed; then add the new delegate and remove the old. An exposed owner key, or an unset `PUSH_CHANNEL_ADDRESS`, means a new staked channel and moving subscribers: [`IncidentRunbook.md`](IncidentRunbook.md) §4 |
 | Sanctions adder key | sanctions adder | its host env file | on exposure | not yet recorded | grant the new key the adder role, revoke the old |
 | Sanctions delister key | sanctions delister | its host env file | on exposure | not yet recorded | as the adder |
 | RPC provider keys (`RPC_*`, `RPC_PROXY_*`) | each service | Secrets Store, host env file | 12 months | not yet recorded | provider console, per service |

@@ -2853,6 +2853,17 @@ about the machine.
 
 ### 8b. Push Protocol channel
 
+**Not a launch condition.** Push alerts are off from the fresh testnet deploy
+on, and at launch: no `PUSH_CHANNEL_PK` and no `PUSH_CHANNEL_ADDRESS` is set,
+the rail then reports itself off, and the alerts card says so. No launch or
+preflight step waits for the channel or its key. The steps below are for
+turning push on, and then the channel gets a fresh signer first
+([`MainnetOpsBaseline.md`](MainnetOpsBaseline.md) §2).
+
+The agent's `wrangler.jsonc` names `PUSH_CHANNEL_PK` as a Secrets Store
+binding. On an account whose store has no such secret, leave that binding out
+before you publish the agent.
+
 1. **One-time channel creation.** Connect a fresh dedicated EOA at
    <https://app.push.org/>, fund it with 50 PUSH (the staking deposit;
    refundable on channel deletion), and create the Vaipakam channel
