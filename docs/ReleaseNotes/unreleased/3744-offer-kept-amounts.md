@@ -1,4 +1,4 @@
-## Thread — Amounts an offer keeps for its token's holder can be found and collected (PR #TBD)
+## Thread — Amounts an offer keeps for its token's holder can be found and collected (PR #5156)
 
 An open offer belongs to whoever holds the offer's position token. When a step someone else started, such as clearing an expired offer, returns part of the offer's money or collateral and that holder can't be paid right then, the protocol keeps the amount for the token. It stays in the vault of the wallet that made the offer, set apart from that wallet's own balance, until the token's holder collects it.
 
