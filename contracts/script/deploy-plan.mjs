@@ -6,7 +6,13 @@
  *   check <desired.json>
  *       Validates the desired-state file: known chain slugs, exactly one
  *       canonical chain, every keeper flag one the keeper reads, every setting
- *       complete, the Terms version published by the site.
+ *       complete, the Terms version published by the site. A main network
+ *       must also arm every keeper flag permissionless-steps.json marks
+ *       `launch: "required"`, and no network may arm a step without the flag
+ *       of the pass it sits in.
+ *
+ *   launch-flags
+ *       Prints that list of required keeper flags, each with its reason.
  *
  *   plan <desired.json> [--anchor <unix>|today] [--env-file <path>]
  *       Prints the ordered plan `script/rehearse.sh --plan` executes and the
@@ -32,6 +38,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PLAN_OFFERS, keeperLaunchList } from './check-permissionless-steps.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const CONTRACTS_DIR = join(HERE, '..');
@@ -59,6 +66,8 @@ export const CHAINS = {
 /** The source of a testnet setting copied from the deployment being replaced (design ruling 2026-11-22, item 6b). */
 export const CARRIED = 'carried from the deployment being replaced, not an owner decision';
 const ROLE_RE = /^[A-Z][A-Z0-9_]*_ROLE$/;
+/** The auto-pause watcher's role (#4190). Its account may hold no other. */
+export const WATCHER_ROLE = 'WATCHER_ROLE';
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const SIG_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\(([a-z0-9,\[\]]|\([a-z0-9,\[\]]+\))*\)$/; // #4423: a tuple-list parameter, such as (uint256,uint256)[]
 const GETTER_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\([a-z0-9,\[\]]*\)\([a-z0-9,\[\]()]+\)$/;
@@ -244,8 +253,27 @@ export function keeperExtraAssets(d, slugs) {
   return [...new Set(entries)];
 }
 
+/** Whether the file turns `setter`, a switch, on for `chain`. Pure. */
+export function turnedOn(d, setter, chain) {
+  const row = (d.settings ?? []).find((s) => s.setter === setter && settingChains(s, d).includes(chain));
+  const e = d.switches?.[setter];
+  const expect = row ? settingExpect(row) : e && switchChains(e, d).includes(chain) ? e.expect : undefined;
+  return expect?.[0] === 'true';
+}
+
+/**
+ * Whether what a required keeper flag serves is offered on `chain`: `feature`
+ * as a ledger row writes it (check-permissionless-steps.mjs), absent when the
+ * flag serves every loan.
+ */
+export function offered(d, feature, chain) {
+  if (feature === undefined || feature === 'always') return true;
+  const own = PLAN_OFFERS.find((o) => feature === `keeper.${o}`);
+  return own ? d.keeper?.[own] === true : turnedOn(d, feature, chain);
+}
+
 /** Problems with a desired-state file, as strings. Pure over its inputs. */
-export function validate(d, { flags, terms, getters, switches }) {
+export function validate(d, { flags, terms, getters, switches, launch = keeperLaunchList() }) {
   const p = [];
   if (!d || typeof d !== 'object') return ['not a JSON object'];
   if (!['testnet', 'mainnet'].includes(d.network)) p.push(`network must be testnet or mainnet`);
@@ -277,6 +305,8 @@ export function validate(d, { flags, terms, getters, switches }) {
     if (!ADDR_RE.test(holder?.address ?? '')) p.push(`roles.bots.${name}: address missing or malformed`);
     if (!Array.isArray(holder?.roles) || !holder.roles.length || holder.roles.some((x) => !ROLE_RE.test(x))) {
       p.push(`roles.bots.${name}: roles must be a list of *_ROLE names`);
+    } else if (holder.roles.includes(WATCHER_ROLE) && holder.roles.length > 1) {
+      p.push(`roles.bots.${name}: the account holding ${WATCHER_ROLE} may hold no other role (the auto-pause watcher sends nothing otherwise)`);
     }
   }
   if (d.records?.keeperAddress !== undefined && !Object.prototype.hasOwnProperty.call(roles.bots ?? {}, d.records.keeperAddress)) {
@@ -356,6 +386,12 @@ export function validate(d, { flags, terms, getters, switches }) {
   for (const [s, l] of lists.slice(1)) {
     if (l !== lists[0][1]) p.push(`keeper.armed.${s}: differs from ${lists[0][0]}'s list; a flag is set once per machine, for every network`);
   }
+  // What the apps offer that no contract switch turns on: a main network says
+  // yes or no to each, so a keeper step behind one is never left out unseen.
+  for (const o of PLAN_OFFERS) {
+    const v = d.keeper?.[o];
+    if (typeof v !== 'boolean' && (v !== undefined || d.network === 'mainnet')) p.push(`keeper.${o}: must be true or false; it says whether the apps offer this`);
+  }
   const extra = d.keeper?.confidenceExtraAssets;
   if (extra !== undefined && (!Array.isArray(extra) || !extra.length || extra.some((x) => !/^[A-Za-z][A-Za-z0-9]*$/.test(x)))) {
     p.push('keeper.confidenceExtraAssets must list testnetMocks names from addresses.json');
@@ -364,6 +400,22 @@ export function validate(d, { flags, terms, getters, switches }) {
     if (!slugs.includes(s)) p.push(`keeper.armed: ${s} is not one of the file's chains`);
     for (const f of list ?? []) if (!flags.has(f)) p.push(`keeper.armed.${s}: ${f} is not a flag the keeper reads (apps/keeper/src/env.ts)`);
     if ((list ?? []).length && !(list ?? []).includes('KEEPER_ENABLED')) p.push(`keeper.armed.${s}: KEEPER_ENABLED is needed for any pass to run`);
+    for (const f of list ?? []) {
+      const parent = launch.parents.get(f);
+      if (parent && !list.includes(parent)) p.push(`keeper.armed.${s}: ${f} arms a step of a pass that ${parent} gates, so it does nothing without ${parent}`);
+      const oneOf = launch.needsOneOf?.get(f);
+      if (oneOf && !oneOf.some((x) => list.includes(x))) p.push(`keeper.armed.${s}: ${f} writes nothing without one of ${oneOf.join(', ')}`);
+    }
+    // One list for every main network: a pass with nothing to do there stays idle.
+    if (d.network === 'mainnet') {
+      for (const [f, { reason, feature, step }] of launch.required) {
+        if (!offered(d, feature, s)) continue;
+        if (!(list ?? []).includes(f)) p.push(`keeper.armed.${s}: ${f} is required on a main network (${reason}: ${step})`);
+      }
+      for (const { step, feature, issue } of launch.gaps ?? []) {
+        if (offered(d, feature, s)) p.push(`${feature}: on for ${s}, and no keeper runs ${step} yet (${issue}); a main network keeps it off until one does`);
+      }
+    }
   }
   p.push(...launchAssetProblems(d));
 
@@ -661,8 +713,16 @@ export function readDesired(path) {
 
 export function main(argv = process.argv.slice(2), { now = () => Math.floor(Date.now() / 1000), env = process.env } = {}) {
   const [cmdName, file, ...rest] = argv;
+  if (cmdName === 'launch-flags') {
+    const { required, gaps } = keeperLaunchList();
+    console.log('KEEPER_ENABLED turns the keeper on; each flag below is needed on every main network:');
+    for (const [f, { reason, feature, step }] of required) console.log(`  ${f}  ${reason}${feature && feature !== 'always' ? `, while ${feature} is on` : ''}  (${step})`);
+    console.log('Switches a main network keeps off, because no keeper runs a step they need yet:');
+    for (const f of new Set(gaps.map((g) => g.feature))) console.log(`  ${f}  (${[...new Set(gaps.filter((g) => g.feature === f).map((g) => g.issue))].join(', ')})`);
+    return 0;
+  }
   if (!['check', 'plan'].includes(cmdName) || !file) {
-    console.error('usage: deploy-plan.mjs check <desired.json> | plan <desired.json> [--anchor <unix>|today] [--env-file <path>]');
+    console.error('usage: deploy-plan.mjs launch-flags | check <desired.json> | plan <desired.json> [--anchor <unix>|today] [--env-file <path>]');
     return 2;
   }
   let d;
