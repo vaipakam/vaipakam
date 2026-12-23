@@ -77,7 +77,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
       i === 1 ? assets.mWETH : assets.mUSDC,
       parseAbi(['function mint(address,uint256)']),
     )
-    if (i < 2) await visit(i ? 'freshBorrow' : 'freshLend', { account, provider, pair })
+    if (i === 0) await visit('freshLend', { account, provider, pair })
   }
   const [lender, borrower] = accounts
   const [lp, bp] = wallets
@@ -91,6 +91,8 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   const offers = (await recentOffers(borrower, bp, pair, [])).snapshot.orders
   const take = [...offers.values()].find((o) => o?.owner.toLowerCase() === lender.toLowerCase())
   assert.ok(take)
+  // Review the confirmed offer from the local chain before accepting it.
+  await visit('freshBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
   const acceptance = await prepare({ ...t, lend: false, take }, borrower, bp)
   assert.ok(acceptance.review.stamp?.line && !acceptance.review.stop, acceptance.review.stop)
   // Use the actual acceptance builder with an Anvil wallet. The boundary
