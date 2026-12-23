@@ -9,11 +9,12 @@
  *     the card cannot offer more than the contract will release, and a
  *     balance the protocol keeps in the vault for a loan, offer or claim is
  *     never offered;
- *   - with protection on, a withdrawal is QUEUED and the card says so
- *     before the user signs, with the delay, rather than implying the asset
- *     arrives now. Until the protection state is read the withdraw button
- *     stays off, and the result line is taken from the receipt (paid now
- *     or queued), never assumed;
+ *   - where a withdrawal goes and how long it waits (the account's own
+ *     delay, the platform's withdrawal limit, the emergency exit and its
+ *     recovery address) is one rule, `data/ownWithdrawal.ts`. The card says
+ *     the answer before the user signs, reads it again just before sending,
+ *     keeps the withdraw button off while a part of it is unread, and takes
+ *     the result line from the receipt, never assumed;
  *   - for an account the wallet manages after a replacement retired it
  *     (`account` prop), the card is withdraw-only: it reads that account
  *     and pays the connected wallet, its controller;
@@ -54,7 +55,7 @@ import { ensureAllowance } from '../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { ensureNftApproval, ensureNftTokenApproval } from '../contracts/nft';
 import { captureTxError } from '../lib/errors';
-import { formatExactSpan, parseExactUnits, shortAddress } from '../lib/format';
+import { parseExactUnits, shortAddress } from '../lib/format';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { assertErc20BalanceLive } from '../contracts/preflights';
 import { recoverHref } from '../lib/recoverPrefill';
@@ -62,7 +63,9 @@ import { assetLabel } from '../lib/recoverAsset';
 import { DisownUntracked } from './DisownUntracked';
 import { FirstDepositProtectionOffer } from './ProtectionOffer';
 import { offerProtectionAtDeposit } from '../data/protectionPrompt';
-import { ASSET_KIND, ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount, type AssetKind } from '../data/protectedAccount';
+import { ASSET_KIND, ownFundingVerdict, type AssetKind } from '../data/protectedAccount';
+import { useOwnWithdrawal, withdrawalOutcome, withdrawalSendable } from '../data/ownWithdrawal';
+import { withdrawalDoneText, withdrawalNotes, withdrawalRefusalText } from '../lib/withdrawalText';
 import { beginFlow } from '../chainOnly/walletReads';
 
 const NFT_HOLDING_ABI = [
@@ -123,7 +126,6 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   const { data: walletClient } = useWalletClient();
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
-  const protection = useProtectedAccount(account);
   const d = copy.depository;
 
   const [kind, setKind] = useState<AssetKind>(ASSET_KIND.ERC20);
@@ -197,38 +199,27 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         ? 'invalid'
         : parseExactUnits(amount, dec);
   const amt = typeof parsed === 'bigint' && parsed > 0n ? parsed : null;
-  // Protection must be KNOWN before a withdrawal is offered: while it is
-  // loading or its read failed, the card cannot say whether the withdrawal
-  // pays now or queues behind the delay.
+  // Offered from FRESH reads only: a balance whose last refresh failed is not
+  // offered (React Query keeps the old figure beside the error).
+  const balanceFresh = free.data !== undefined && !free.isError;
+  // One rule for where this withdrawal goes and whether it can be sent now
+  // (`data/ownWithdrawal.ts`), asked about exactly what is typed, once it is an
+  // amount this vault could release (the same field also takes a deposit).
+  const { protection, plan, confirm } = useOwnWithdrawal(
+    tokenAddr && idOk && amt !== null && balanceFresh && amt <= free.data!.free ? { kind, asset: tokenAddr, amount: amt } : null,
+    account,
+  );
   const record = protection.data && !protection.isError && !protection.data.recordFailed ? protection.data.record : undefined;
   const protectionKnown = record !== undefined && record !== null;
   const protectedOn = record?.enabled === true;
-  const delaySec = record?.delaySeconds ?? 0;
-  // The escape route: after a long admin pause an unprotected owner takes
-  // what is theirs to their own wallet through its own entry point (the
-  // ordinary withdrawal stays paused for them). A protected account's
-  // withdrawal keeps queueing through the ordinary route.
-  const escape = !managed && protectionKnown && !protectedOn && protection.data?.escapeOpen === true;
-  // An unprotected owner's route depends on the escape read: open means
-  // the escape entry point, closed means the ordinary withdrawal. An unread
-  // escape state is neither, so no route is offered until it is read.
-  const escapeKnown = managed || protectedOn || typeof protection.data?.escapeOpen === 'boolean';
+  const refusal = withdrawalRefusalText(plan);
   const ready = Boolean(address && tokenAddr && idOk && amt !== null && !busy);
-  // One verdict for whether a withdrawal can succeed now, from FRESH reads
-  // only: a balance whose last refresh failed is not offered (React Query
-  // keeps the old figure beside the error), and a locked account queues
-  // nothing, so neither is a withdrawal the card may start.
-  const balanceFresh = free.data !== undefined && !free.isError;
   // The connected wallet's own account was moved to a new wallet: the
   // contract refuses this wallet's deposits and withdrawals, so neither is
   // offered, and the card names the wallet that manages the account now.
   const funding = ownFundingVerdict(protection.data, protection.isError);
   const retiredSelf = !managed && funding.kind === 'retired';
-  // The one withdrawal rule (the contract's): a locked or retired account,
-  // or a full queue, is refused, so no such withdrawal is offered.
-  const withdrawal = ownWithdrawalVerdict(protection.data, protection.isError, managed);
-  const canWithdraw =
-    ready && protectionKnown && escapeKnown && withdrawal.kind === 'open' && balanceFresh && amt !== null && amt <= free.data!.free;
+  const canWithdraw = ready && withdrawalSendable(plan) && balanceFresh && amt !== null && amt <= free.data!.free;
   // A deposit is offered only once protection is read, so the card can say
   // whose the deposited asset becomes.
   const canDeposit = ready && protectionKnown && !retiredSelf;
@@ -254,6 +245,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ['depository'] }),
           queryClient.invalidateQueries({ queryKey: ['protectedAccount'] }),
+          queryClient.invalidateQueries({ queryKey: ['withdrawLimit'] }),
           queryClient.invalidateQueries({ queryKey: ['vaultAssets'] }),
         ]);
       }
@@ -296,17 +288,15 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
   async function withdraw(): Promise<string> {
     const flow = beginFlow();
     if (!address || !owner || !tokenAddr || amt === null) throw new Error(copy.errors.walletConnectFirst);
-    if (escape) {
-      await write(flow, 'escapeWithdraw', [kind, tokenAddr, id, amt]);
-      return d.withdrawDone;
+    const sent = await confirm();
+    if ('viaEscape' in sent && sent.viaEscape) {
+      const { receipt } = await write(flow, 'escapeWithdraw', [kind, tokenAddr, id, amt]);
+      return withdrawalDoneText(withdrawalOutcome(receipt.logs, owner, address, sent));
     }
     // Paid to the connected wallet: the owner, or the controller of a
     // retired account (always an allowed recipient).
     const { receipt } = await write(flow, 'withdrawFromVault', [owner, kind, tokenAddr, id, amt, address]);
-    // The receipt says what happened: paid now, queued behind the delay, or
-    // held in the vault. One reading for every withdrawal surface.
-    const outcome = payoutOutcome(receipt.logs, owner).kind;
-    return outcome === 'held' ? d.withdrawHeld : outcome === 'queued' ? d.withdrawQueued : d.withdrawDone;
+    return withdrawalDoneText(withdrawalOutcome(receipt.logs, owner, address, sent));
   }
 
   const freeText =
@@ -417,15 +407,19 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
           decimals={dec}
         />
       ) : null}
-      {escape ? <p className="banner banner-warn">{d.escapeNote}</p> : null}
-      {protectedOn ? <p>{d.queuedNote(formatExactSpan(delaySec))}</p> : null}
-      {protectedOn && record?.requireCosign ? <p>{d.cosignNote}</p> : null}
-      {/* One note per refusal of the withdrawal rule, so a withdrawal that is
-          not offered always says why (a retired wallet's note is above). */}
-      {withdrawal.kind === 'locked' ? <p className="banner banner-warn">{d.lockedNote}</p> : null}
-      {withdrawal.kind === 'queueFull' ? <p className="banner banner-warn">{d.queueFullNote}</p> : null}
-      {withdrawal.kind === 'unread' && !protection.isLoading ? <p className="muted">{d.protectionUnknown}</p> : null}
-      {protectionKnown && !escapeKnown ? <p className="muted">{d.escapeUnknown}</p> : null}
+      {/* What the withdrawal does before it is signed; and one note per
+          refusal, so a withdrawal that is not offered always says why (a
+          retired wallet's note is above). */}
+      {withdrawalNotes(plan).map((note) => (
+        <p key={note} data-testid="withdrawal-note">
+          {note}
+        </p>
+      ))}
+      {plan.kind !== 'retired' && refusal !== null ? (
+        <p className={plan.kind === 'unread' ? 'muted' : 'banner banner-warn'} data-testid="withdrawal-refusal">
+          {refusal}
+        </p>
+      ) : null}
       {/* #4064: the deposit that creates the vault carries the protection
           offer, once protection is read as off. */}
       {!managed && !retiredSelf && protectionKnown && offerProtectionAtDeposit({ isFirstDeposit: firstDeposit, protectionOn: protectedOn }) ? (
@@ -438,7 +432,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
           </button>
         ) : null}
         <button type="button" className="btn btn-secondary" disabled={!canWithdraw} onClick={() => run(withdraw)}>
-          {protectedOn ? d.withdrawQueue : d.withdraw}
+          {plan.kind === 'queued' ? d.withdrawQueue : plan.kind === 'recovery' ? d.withdrawRecovery : d.withdraw}
         </button>
       </div>
       {error ? (

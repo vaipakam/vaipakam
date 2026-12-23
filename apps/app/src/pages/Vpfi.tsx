@@ -23,8 +23,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData } from 'viem';
 import { getDeployment, isNotInstalled, PLATFORM_TOKEN_AND_TRANSPORT } from '@vaipakam/contracts/deployments';
 import { copy } from '../content/copy';
-import { ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAccount } from '../data/protectedAccount';
-import { formatExactSpan, shortAddress } from '../lib/format';
+import { ASSET_KIND, ownFundingVerdict } from '../data/protectedAccount';
+import { useOwnWithdrawal, withdrawalOutcome, withdrawalSendable } from '../data/ownWithdrawal';
+import { withdrawalDoneText, withdrawalReceives, withdrawalRefusalText } from '../lib/withdrawalText';
+import { shortAddress } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useLatestAttempt } from '../lib/useLatestAttempt';
 import { assertWalletNotSanctionedLive, useSanctionsCheck } from '../data/sanctions';
@@ -73,40 +75,6 @@ export function Vpfi() {
   const { setOpen } = useWalletModal();
   const vpfi = useVpfi();
   const { write } = useDiamondWrite();
-  // Protected account mode decides what a withdrawal does: paid now, or
-  // queued behind the account's delay. It must be READ before a withdrawal
-  // is offered, and a locked or replaced account cannot withdraw here.
-  const protection = useProtectedAccount(address ?? undefined);
-  const protRecord =
-    protection.data && !protection.isError && !protection.data.recordFailed ? protection.data.record : undefined;
-  const protOn = protRecord?.enabled === true;
-  // One rule for whether this withdrawal can be sent now (the contract's):
-  // a locked or retired account, or a full queue, is refused before sending.
-  const withdrawal = ownWithdrawalVerdict(protection.data, protection.isError);
-  const withdrawRefusal =
-    !address || protection.isLoading
-      ? null
-      : withdrawal.kind === 'unread'
-        ? copy.vpfi.withdrawProtectionUnknown
-        : withdrawal.kind === 'queueFull'
-          ? copy.vpfi.withdrawQueueFull
-          : withdrawal.kind === 'locked' || withdrawal.kind === 'retired'
-            ? copy.vpfi.withdrawProtectionBlocked
-            : null;
-  const withdrawReady = withdrawal.kind === 'open';
-  // A deposit reads the same funding rule as the depository card: a wallet
-  // whose account was moved to a new wallet cannot fund it (the contract
-  // refuses), so neither the deposit nor its approval is offered.
-  const funding = ownFundingVerdict(protection.data, protection.isError);
-  const depositRefusal =
-    !address || protection.isLoading
-      ? null
-      : funding.kind === 'unread'
-        ? copy.vpfi.depositProtectionUnknown
-        : funding.kind === 'retired'
-          ? copy.vpfi.depositRetired(shortAddress(funding.controller))
-          : null;
-  const depositReady = funding.kind === 'open';
   const permit2 = usePermit2Signing();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
@@ -162,6 +130,30 @@ export function Vpfi() {
     return exactUnitsOrNull(amount, VPFI_DECIMALS);
   }, [amount]);
 
+  // One rule for where this withdrawal goes and whether it can be sent now
+  // (`data/ownWithdrawal.ts`), asked about exactly what is typed. Deposits read
+  // the same protection answer.
+  const { protection, plan, confirm } = useOwnWithdrawal(
+    action === 'withdraw' && snapshot?.token && amountWei
+      ? { kind: ASSET_KIND.ERC20, asset: snapshot.token, amount: amountWei }
+      : null,
+  );
+  const withdrawRefusal = address ? withdrawalRefusalText(plan) : null;
+  const withdrawReady = withdrawalSendable(plan);
+  // A deposit reads the same funding rule as the depository card: a wallet
+  // whose account was moved to a new wallet cannot fund it (the contract
+  // refuses), so neither the deposit nor its approval is offered.
+  const funding = ownFundingVerdict(protection.data, protection.isError);
+  const depositRefusal =
+    !address || protection.isLoading
+      ? null
+      : funding.kind === 'unread'
+        ? copy.vpfi.depositProtectionUnknown
+        : funding.kind === 'retired'
+          ? copy.vpfi.depositRetired(shortAddress(funding.controller))
+          : null;
+  const depositReady = funding.kind === 'open';
+
   // Withdrawals above the FREE balance revert (encumbered VPFI backs
   // active loans) — the Max button and over-max check must use free.
   const maxWei =
@@ -185,18 +177,14 @@ export function Vpfi() {
     }
     if (!withdrawReady) return null;
     return {
-      youReceive: protOn
-        ? `${copy.vpfi.withdrawQueuedYouReceive(amtStr, formatExactSpan(protRecord?.delaySeconds ?? 0))}${
-            protRecord?.requireCosign ? ` ${copy.vpfi.withdrawQueuedCosign}` : ''
-          }`
-        : copy.vpfi.withdrawYouReceive(amtStr),
+      youReceive: withdrawalReceives(plan, amtStr),
       youLock: copy.vpfi.nothing,
       youMayOwe: copy.vpfi.nothing,
       youCanLose: `${copy.vpfi.receiptWithdraw.youCanLoseLead} ${copy.vpfi.withdrawWarning}`,
       fees: copy.vpfi.receiptWithdraw.fees,
       whenThisEnds: copy.vpfi.receiptWithdraw.whenThisEnds,
     };
-  }, [action, amountWei, overMax, withdrawReady, protOn, protRecord]);
+  }, [action, amountWei, overMax, withdrawReady, plan]);
 
   // #1028 item 2 — advisory pre-sign dry run of the exact vault
   // action calldata. Deposits approve first, so the zero-allowance
@@ -218,6 +206,9 @@ export function Vpfi() {
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
+    // A withdrawal can take a place in the queue and use the limit's room.
+    void queryClient.invalidateQueries({ queryKey: ['protectedAccount'] });
+    void queryClient.invalidateQueries({ queryKey: ['withdrawLimit'] });
   }
 
   async function runVaultAction() {
@@ -342,18 +333,10 @@ export function Vpfi() {
         setDone(copy.vpfi.depositDone);
       } else {
         setPhase('submitting');
-        if (!withdrawReady) throw new Error(withdrawRefusal ?? copy.vpfi.withdrawProtectionUnknown);
+        const sent = await confirm();
         const { receipt: txReceipt } = await write(flow, 'withdrawVPFIFromVault', [amountWei]);
-        // The receipt says what happened: paid now, queued behind the delay,
-        // or held in the vault; never assume the wallet was paid.
-        const outcome = payoutOutcome(txReceipt.logs, address).kind;
-        setDone(
-          outcome === 'held'
-            ? copy.vpfi.withdrawHeldDone
-            : outcome === 'queued'
-              ? copy.vpfi.withdrawQueuedDone
-              : copy.vpfi.withdrawDone,
-        );
+        // The receipt says what happened; the wallet is never assumed paid.
+        setDone(withdrawalDoneText(withdrawalOutcome(txReceipt.logs, address, address, sent)));
       }
       setAmount('');
       setReviewing(false);
