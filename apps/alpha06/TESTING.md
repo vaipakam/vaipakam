@@ -410,7 +410,7 @@ Do not publish until the final event definitions, fresh addresses, token identit
 
 ### Combined Wave 9 rehearsal
 
-Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 48 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
+Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 52 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
 
 ### Deployment dashboard
 
@@ -453,3 +453,9 @@ A zero or missing threshold for pledged ERC-20 collateral stops review before si
 Run npm run test:markets for deadline validation, remaining whole days on an unchanged snapshot, expiry and unknown data. Portfolio uses one ownership block for open and expired requests. A dated or unverified request cannot seed a replacement.
 
 In a fresh Anvil deployment, post a Due by request through the browser. Confirm the cutoff, exact approved amount and positive liquidation line. At the last permitted second before expiry a fill still needs a whole day. An expiry inside the waiting period blocks review. Due on retains its same-day window and Fixed term retains its original day count.
+
+### Public Due by orders
+
+Run npm test for datedOrder and openings. Check rollover, missing dates, expiry equality, unsupported roles, offer age, and receipt association against exported event definitions. Run npm run test:date-sources for the read-only calendar comparison.
+
+Run npm run test:fresh with a new ALPHA06_CAPTURE_DIR. In freshBorrow inspect the UTC deadline, last funding time and estimated maturity before posting. In the separate cross-day scenario, post a four-day request, read it back from the borrower's vault inventory, advance Anvil and refuse the stale four-day review. In freshDated the lender must see three days in Orders, review, sign and confirm a loan with the actual scheduled maturity from the same receipt. Capture the book, review and receipt at 390 and 1366 in both themes. Revert each browser snapshot, expire the original request and verify cancellation from the borrower's inventory. This tests local contracts with controlled feed data. Verify public indexing and live deployment support separately.

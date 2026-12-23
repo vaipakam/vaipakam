@@ -285,6 +285,12 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   ])
   if (offer && take) {
     const o = offer
+    if (take.dueBy) {
+      if (!lend || trade.refinance || trade.route || trade.deadline ||
+          BigInt(take.dueBy) !== o.dueBy || BigInt(take.expiry) !== o.expiresAt)
+        throw Error('The request deadline changed. Close this review and check the order again.')
+      checkWindow(take.dueBy,take.expiry,days,block.timestamp)
+    }
     if (
       o.id !== BigInt(take.id) ||
       o.accepted ||
@@ -299,14 +305,13 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       o.allowsPrepayListing ||
       o.refinanceTargetLoanId !== (trade.refinance ?? 0n) ||
       o.linkKind ||
-      // A due date shortens the term at every fill. The shown days would be wrong.
-      o.dueBy ||
+      o.dueBy !== BigInt(take.dueBy ?? 0) ||
       o.lendingAsset.toLowerCase() !== assets[pair.coin].toLowerCase() ||
       o.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
       (lend ? o.amount : o.amountMax) !== amount ||
       o.collateralAmount !== collateral ||
       (lend ? o.interestRateBpsMax : o.interestRateBps) !== BigInt(rate) ||
-      o.durationDays !== BigInt(days) ||
+      (!take.dueBy && o.durationDays !== BigInt(days)) ||
       o.allowsPartialRepay !== take.partial ||
       o.useFullTermInterest === take.pro ||
       (o.expiresAt !== 0n && o.expiresAt <= block.timestamp) ||
@@ -568,6 +573,7 @@ export async function execute(
   progress: (s: string, hash?: Hex) => void,
   revoke = false,
   acknowledge = false,
+  onOpening?: (logs: TransactionReceipt['logs'])=>void,
 ) {
   const { trade, account, provider, stake, token } = r
   if (trade.route?.atomic) throw Error('Use the all-or-nothing review.')
@@ -607,15 +613,23 @@ export async function execute(
     return postOffer(account, provider, progress, post(trade, r.time, acknowledge, r.stamp), deadline, {}, check)
   const args = await signAcceptance(r, offer, deadline, progress)
   await check()
-  return send('acceptOffer', args)
+  return sender(account,provider,progress,false,onOpening)('acceptOffer', args)
 }
 
 export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
   const { account, provider, trade } = r
   const { client, wallet, guard } = clients(provider, account)
   const acknowledge = r.band.outside
+  if (offer.dueBy) {
+    const take=trade.take
+    if (signedKey || !trade.lend || !take?.dueBy || offer.id!==BigInt(take.id) ||
+        BigInt(take.dueBy)!==offer.dueBy || BigInt(take.expiry)!==offer.expiresAt)
+      throw Error('Dated terms unavailable. Review the request again.')
+    checkWindow(take.dueBy,take.expiry,trade.days,(await client.getBlock({blockTag:'latest'})).timestamp)
+  }
   const values: Record<string, unknown> = {
     ...offer,
+    durationDays: offer.dueBy ? BigInt(trade.days) : offer.durationDays,
     acceptor: account,
     offerCreator: offer.creator,
     offerKey: signedKey ?? keccak256(toHex(offer.id, { size: 32 })),

@@ -99,7 +99,8 @@ export async function visit(
           creator: o.owner,
           status: 'active',
           makerTerms: { state: 'current' },
-          offerType: 0,
+          offerType: o.lender === false ? 1 : 0,
+          dueBy: o.dueBy ?? 0,
           amount: String(o.direct),
           amountMax: String(o.direct),
           amountFilled: '0',
@@ -268,6 +269,10 @@ export async function visit(
       await click(lend?'One-time':'Set rate',ticket)
       await ticket.locator('.draftRisk').getByText(/Opening cap/).waitFor()
       await fill('100','0.08','5')
+      if (!lend) {
+        await btn('Due by',ticket).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-form')
+      }
       const writesBeforeComparison = walletWrites
       if (!lend) await ticket.locator('.compareTerm').click()
       const sources = page.locator('#date-sources')
@@ -533,6 +538,28 @@ export async function visit(
         await see(/Loan #\d+ opened at/)
         assert.equal(tx.length,2)
         await width()
+      },
+      async freshDated(){
+        await link('orders')
+        await page.getByPlaceholder('Pair, #ID or address').fill('#'+orders[0].id)
+        const row=page.locator('.order').filter({hasText:'Borrower #'+orders[0].id})
+        await row.getByText(/3 days if filled now/).waitFor({timeout:15000})
+        await row.scrollIntoViewIfNeeded()
+        await width()
+        await captureFresh('-book')
+        await click('Lend',row)
+        await btn('Confirm loan',dialog).or(btn('Recheck',dialog)).first().waitFor()
+        assert.ok(await btn('Confirm loan',dialog).isVisible(),await dialog.innerText())
+        await dialog.getByText('Funding closes',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-review')
+        await agree('Confirm loan')
+        await dialog.getByText(/Loan transaction confirmed|Check receipts before retrying/).first().waitFor({timeout:30000})
+        assert.match(await dialog.innerText(),/Loan #\d+ · 3 days · Due /)
+        await width()
+        await dialog.getByText(/3 days · Due /).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-receipt')
+        assert.equal(tx.length,2)
       },
       freshBorrow:()=>freshReview(false),
       freshLend:()=>freshReview(true),

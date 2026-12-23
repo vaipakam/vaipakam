@@ -2,6 +2,17 @@ import type {Language} from './language.ts'
 
 // Match only reviewed app wording. Never translate user data or interpolate a revert.
 export const messages = {
+  "The signed terms no longer match. The repayment term can change before funding. Close this review and check the order again.": {
+    es: "Las condiciones firmadas ya no coinciden. El plazo puede cambiar antes de la financiación. Cierra esta revisión y vuelve a comprobar la orden.",
+    fr: "Les conditions signées ne correspondent plus. La durée peut changer avant le financement. Fermez cet aperçu et vérifiez à nouveau l’ordre.",
+    de: "Die signierten Bedingungen stimmen nicht mehr überein. Die Laufzeit kann sich vor der Finanzierung ändern. Schließe diese Ansicht und prüfe den Auftrag erneut.",
+    ta: "கையொப்பமிட்ட நிபந்தனைகள் இப்போது பொருந்தவில்லை. நிதி கிடைக்கும் முன் கடன் காலம் மாறலாம். இந்தத் திரையை மூடி ஆணையை மீண்டும் சரிபார்க்கவும்.",
+    hi: "हस्ताक्षरित शर्तें अब मेल नहीं खातीं। धन मिलने से पहले चुकौती की अवधि बदल सकती है। यह समीक्षा बंद करके ऑर्डर फिर से जाँचें।",
+    zh: "签署的条款已不再匹配。放款前还款期限可能会变化。请关闭此页面并重新核对订单。",
+    ja: "署名した条件が一致しなくなりました。融資前に返済期間が変わる場合があります。この画面を閉じて注文を再確認してください。",
+    ko: "서명한 조건이 더 이상 일치하지 않습니다. 자금 지급 전에 상환 기간이 달라질 수 있습니다. 이 화면을 닫고 주문을 다시 확인하세요.",
+    ar: "لم تعد الشروط الموقّعة متطابقة. قد تتغير مدة السداد قبل التمويل. أغلق هذه المراجعة وتحقق من الطلب مجددًا.",
+  },
   "The vault authorization expired. A new review and signature are required.": {
     es: "La autorización de la bóveda venció. Se requieren una nueva revisión y firma.",
     fr: "L’autorisation du coffre a expiré. Une nouvelle vérification et une signature sont requises.",

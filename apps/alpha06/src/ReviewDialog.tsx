@@ -1,3 +1,4 @@
+import {datedOpening} from './openings.ts'
 import {fillTerm,utcStamp} from './datedOrder.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
@@ -59,6 +60,7 @@ export function ReviewDialog({
     [done, finish] = useState(false),
     [hash, tx] = useState<Hex>(),
     [ok, agree] = useState(false)
+  const [actual, setActual] = useState<ReturnType<typeof datedOpening>>()
   const [opened, markOpened] = useState(false)
   const [ack, acknowledge] = useState(false)
   const [recordedUntil, record] = useState<bigint>()
@@ -114,6 +116,11 @@ export function ReviewDialog({
         },
         revoke,
         ack,
+        logs=>{
+          if(take?.dueBy) try {
+            setActual(datedOpening(logs,diamond,account,BigInt(take.id),BigInt(take.dueBy),BigInt(days)))
+          } catch { setActual(undefined) }
+        },
       )
       if (!revoke && !data.setup && take) markOpened(true)
       tx(result)
@@ -154,6 +161,9 @@ export function ReviewDialog({
     >
       <p data-review-attempt={attempt}>{network.name} · {short(account)}</p>
       <Identity pair={pair} /><Help topic="borrowing/loan-to-value"/>
+      {opened && take?.dueBy && <p role="status">{actual
+        ? 'Loan #'+actual.loanId+' · '+actual.days+' days · Due '+utcStamp(Number(actual.due))
+        : 'Loan confirmed. Deadline unavailable in this receipt. See Portfolio.'}</p>}
       {opened && !lend && <OpenedLoans account={account} hash={hash}/>}
       {data && !done && (
         <>

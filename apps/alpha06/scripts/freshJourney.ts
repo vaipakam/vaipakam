@@ -11,7 +11,7 @@ import { assets, pairs } from '../src/model.ts'
 import * as privateLoan from '../src/privateOffer.ts'
 import { snapshot, submit } from '../src/automationData.ts'
 import {
-  diamond,
+  diamond, post, cancelOrder, inspectCancellation,
   inspect,
   pay,
   prepare,
@@ -93,6 +93,40 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.ok(take)
   // Review the confirmed offer from the local chain before accepting it.
   await visit('freshBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
+  // Cross a whole-day boundary on an isolated deployment, then restore
+  // the ordinary fixed-term flow and its original balances and approvals.
+  const branch = await call('evm_snapshot')
+  try {
+    const now=Number((await c.getBlock()).timestamp)
+    const dueBy=(Math.floor(now/86400)+5)*86400-1
+    const deadline={dueBy,expiry:dueBy-86400}
+    const request={...t,lend:false,limit:true,days:4,deadline}
+    const initial=(await prepare(request,borrower,bp)).review
+    assert.ok(!initial.stop && !initial.setup,initial.stop||initial.setup)
+    const params=post(request,initial.time,initial.band.outside,initial.stamp)
+    assert.equal(params.durationDays,0n)
+    assert.equal(params.dueBy,BigInt(dueBy))
+    await execute(initial,console.log,false,initial.band.outside)
+    const held=(await inventory(borrower,bp)).orders.find(o=>o.dueBy===dueBy)
+    assert.ok(held && held.term==='dated' && !held.expired)
+    const active=async()=> (await recentOffers(lender,lp,pair,[])).snapshot.orders.get(held.id)!
+    const early=await active()
+    assert.equal(early.days,4)
+    await call('evm_setNextBlockTimestamp',[dueBy-3*86400-3600])
+    await call('evm_mine')
+    await refresh()
+    await assert.rejects(prepare({...t,days:4,take:early},lender,lp),/window or term changed/)
+    const live=await active()
+    assert.equal(live.days,3)
+    await visit('freshDated',{account:lender,provider:lp,pair},{orders:[live]})
+    await call('evm_setNextBlockTimestamp',[deadline.expiry])
+    await call('evm_mine')
+    const expired=(await inventory(borrower,bp)).orders.find(o=>o.id===held.id)
+    assert.ok(expired?.expired && expired.term==='dated')
+    await cancelOrder(expired,borrower,bp,console.log,await inspectCancellation(expired,borrower,bp))
+    assert.ok(!(await inventory(borrower,bp)).orders.some(o=>o.id===held.id))
+    console.log('Verified due-by rollover, refusal and expired cancellation')
+  } finally { assert.ok(await call('evm_revert',[branch])) }
   const acceptance = await prepare({ ...t, lend: false, take }, borrower, bp)
   assert.ok(acceptance.review.stamp?.line && !acceptance.review.stop, acceptance.review.stop)
   // Use the actual acceptance builder with an Anvil wallet. The boundary
