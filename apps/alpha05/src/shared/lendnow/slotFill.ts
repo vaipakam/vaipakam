@@ -17,7 +17,7 @@ import { resolveTermAt, type TermResolvedOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import { interestAtDue, refinancePayoff, BPS } from '../offers/model';
 import { readOffer, readTreasuryFeeBps } from '../offers/reads';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { INTENT_VIEW } from '../autolend/autoLend';
 import type { MyAutoLend } from '../autolend/myAutoLend';
 import { MY_AUTOLEND_LIMIT } from '../autolend/myAutoLend';
@@ -101,7 +101,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
     const oldLoan = refinancePayoff(offer);
     const [verdict, classes, refinanceCover] = await Promise.all([
       slot ? previewSlotFill(c, diamond, account, account, slot, offerId, fill, b).catch(() => null) : Promise.resolve(null),
-      Promise.all([readAssetClass(c, diamond, offer.lendingAsset, b), readAssetClass(c, diamond, offer.collateralAsset, b)]).then(
+      Promise.all([readOpeningClass(c, diamond, offer.lendingAsset, b), readOpeningClass(c, diamond, offer.collateralAsset, b)]).then(
         (r) => r as readonly [AssetClass, AssetClass],
         () => null,
       ),

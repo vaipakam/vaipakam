@@ -118,6 +118,9 @@ describe('run it yourself part 2: the review', () => {
     const b = review(read({ plan: plan({ topUps: [{ ...topUps[0]!, amount: 5n }] }) }));
     expect(standingChanged(a, b, copy)).toBe('runYourself.planChanged');
     expect(standingChanged(a, a, copy)).toBeNull();
+    // The same amount of another token, or of another borrower's, is another step.
+    const other = '0x00000000000000000000000000000000000000ee' as Hex;
+    for (const over of [{ collateralAsset: other }, { owner: other }]) expect(standingChanged(a, review(read({ plan: plan({ topUps, ...over }) })), copy)).toBe('runYourself.planChanged');
     expect(standingBlockers(review(read({ plan: plan({ topUps }) }), 'unread'), copy)).toEqual(['runYourself.dryRunUnread']);
     expect(standingBlockers(review(read({ plan: plan({ topUps }) })), copy)).toEqual([]);
   });

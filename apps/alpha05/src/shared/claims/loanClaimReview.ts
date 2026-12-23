@@ -106,20 +106,23 @@ type Read = <T>(abi: Abi, functionName: string, args: readonly unknown[]) => Pro
 
 /**
  * #4537 C4 — a basket close-out in kind's record for one side, or null when
- * the loan carries none. A refused read (a Diamond without these reads, or a
- * loan that is not a basket) is no record; a failed source throws, so the
- * rail tries the next one. Shares recorded whose amounts could not be read
- * are `'unread'`, never zero.
+ * the loan carries none (both reads answer empty for a loan that is not a
+ * basket). A record the chain refused to answer is `'unread'`, never "none":
+ * the side's claim is then unread as a whole. Shares recorded whose amounts
+ * could not be read keep the record, with their amounts `'unread'`, never
+ * zero. A failed source throws, so the rail tries the next one.
  */
-async function readBasketClaim(read: Read, loanId: bigint, side: ClaimSide): Promise<BasketClaim | null> {
+async function readBasketClaim(read: Read, loanId: bigint, side: ClaimSide): Promise<BasketClaim | null | 'unread'> {
   const restRead = await read<readonly [readonly Hex[], readonly bigint[]]>(BASKET_IN_KIND, 'getBasketRestHeld', [loanId]);
   const rest: BasketAmount[] = restRead === null ? [] : restRead[0].map((asset, i) => ({ asset, amount: restRead[1][i] ?? 0n }));
   if (side === 'borrower') {
+    if (restRead === null) return 'unread';
     const heldRest = rest.filter((r) => r.amount > 0n);
     return heldRest.length === 0 ? null : { slicesRecorded: false, slices: [], heldRest };
   }
   const recorded = await read<boolean>(BASKET_IN_KIND, 'basketSlicesRecorded', [loanId]);
-  if (recorded !== true) return null;
+  if (recorded === null) return 'unread';
+  if (!recorded) return null;
   const collateral = await read<readonly [number, readonly { asset: Hex; amount: bigint }[]]>(BASKET, 'getLoanCollateral', [loanId]);
   const slices = collateral === null || restRead === null ? 'unread' : slicesFromLegs(collateral[1], rest);
   return { slicesRecorded: true, slices, heldRest: [] };
@@ -145,7 +148,7 @@ export async function readSideClaim(
     lender ? null : read<{ asset: Hex; amount: bigint; released: boolean }>(METRICS, 'getLoanCollateralLien', [loanId]),
     loan && mayCarryBasketRecord(side, loan) ? readBasketClaim(read, loanId, side) : null,
   ]);
-  if (row === null || (!lender && (surplus === null || lien === null))) return null;
+  if (row === null || basket === 'unread' || (!lender && (surplus === null || lien === null))) return null;
   const [asset, amount, claimed, assetType, tokenId, quantity, heldForLender, hasRentalNftReturn] = row;
   return {
     asset,

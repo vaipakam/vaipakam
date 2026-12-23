@@ -7,7 +7,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { quantityMoved, tokenMoved } from '../nft/nft';
@@ -122,7 +122,6 @@ export function ListForRent({ draft, chain, own, meta, terms, onEdit, onClose }:
       // 1. The approval, read again first so a change since the review stops
       //    before any prompt: the one ERC-721 token, or, for an ERC-1155
       //    token, the operator approval for this listing alone.
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run is asked at or after it.
       let approvedAt: bigint | null = null;
       if (d.standard === 'erc721') {
@@ -135,7 +134,6 @@ export function ListForRent({ draft, chain, own, meta, terms, onEdit, onClose }:
           const since = await ap.approve(now.approved);
           approvedAt = since;
           approvalLeft.current = { token: d.nft, tokenId: d.tokenId, prior: now.approved, since };
-          putItBack = () => ap.putBack(now.approved, since);
         }
       } else {
         const ap = operator(d.nft, d.tokenId, say);
@@ -146,18 +144,12 @@ export function ListForRent({ draft, chain, own, meta, terms, onEdit, onClose }:
           const since = await ap.grant();
           approvedAt = since;
           grantLeft.current = { token: d.nft, tokenId: d.tokenId, since };
-          putItBack = () => {
-            grantLeft.current = null;
-            return ap.revoke(since);
-          };
         }
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'ListingStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'ListingStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('ListingStopped', reason);
       };
 
       // The deadline (#3412) is read from the chain's clock now, so the
@@ -193,9 +185,10 @@ export function ListForRent({ draft, chain, own, meta, terms, onEdit, onClose }:
       try {
         return await sendWrite(config, { address: diamond, abi: CREATE_ABI, functionName: 'createOffer', args, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('rentList.stoppedAfterApproval', { reason: listRefusal(e, copy) }));
+        throw stoppedSend('ListingStopped', e, () => format('rentList.stoppedAfterApproval', { reason: listRefusal(e, copy) }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

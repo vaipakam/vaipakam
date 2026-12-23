@@ -36,6 +36,7 @@
  *       GET  /offers/by-creator/:address     GET /loans/:loanId
  *       GET  /loans/by-lender/:address   GET /loans/by-borrower/:address
  *       GET  /loans/rate-candles  GET  /loans/by-participant
+ *       GET  /loans/slot-history
  *       GET  /activity            GET  /claimables/:address
  *       GET  /rewards/claimed      GET  /terms/:address
  *       GET  /claim-candidates/:address   GET /config/:chainId
@@ -99,6 +100,7 @@ import {
 } from './lenderWaitRoutes';
 import { handleLendBook, handleLendBookPreflight } from './lendBookRoute';
 import { handleAssetDepth } from './assetDepthRoute';
+import { handleSlotHistory } from './slotHistoryRoute';
 import { handleAutoLendShare, refreshAutoLendShare, AUTO_LEND_SHARE_D1_PER_CHAIN } from './autoLendShare';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
@@ -887,6 +889,10 @@ const worker = {
         if (url.pathname === '/loans/rate-candles') {
           // Rate Desk phase 2 (#1130) — per-market executed-rate OHLC series.
           return handleLoansRateCandles(req, resolved);
+        }
+        if (url.pathname === '/loans/slot-history') {
+          // One Auto-lend slot's history card (slotHistoryRoute.ts).
+          return handleSlotHistory(req, resolved);
         }
         if (url.pathname === '/loans/by-participant') {
           // Rate Desk phase 2 (#1130) — historical-participation view (History

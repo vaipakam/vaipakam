@@ -5,7 +5,7 @@ import { signTypedDataFor } from '../tx/walletGuard';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { useMode } from '../../app/ModeContext';
@@ -186,7 +186,6 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       //    ending (shared/tx/operatorApproval). Each is read again first, so
       //    a change since the review stops before any prompt, and a stop
       //    puts back exactly what the wallet had right before.
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run below is asked at or
       // after it, so a node that has not seen it cannot refuse the post.
       let approvedAt: bigint | null = null;
@@ -200,7 +199,6 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
           const since = await ap.approve(now.approved);
           approvedAt = since;
           approvalLeft.current = { kind: 'erc721', token: collateral, tokenId: h.tokenId, prior: now.approved, since };
-          putItBack = () => ap.putBack(now.approved, since);
         }
       } else if (h.kind === 'erc1155') {
         const ap = operator(collateral, h.tokenId, say);
@@ -211,10 +209,6 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
           const since = await ap.grant();
           approvedAt = since;
           holdGrant({ token: collateral, tokenId: h.tokenId, since });
-          putItBack = () => {
-            holdGrant(null);
-            return ap.revoke(since);
-          };
         }
       } else {
         // An ERC-20 stake: the collateral for a request, the amount for an offer.
@@ -228,15 +222,12 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
           const since = await approveExactly(io, token, lock, prior);
           approvedAt = since;
           approvalLeft.current = { kind: 'erc20', token, prior, amount: lock, since };
-          putItBack = () => putBack(token, prior, lock, since);
         }
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'RequestStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'RequestStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('RequestStopped', reason);
       };
 
       // The deadline (#3412) is read from the chain's clock now, so the
@@ -278,9 +269,10 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format(k.stoppedAfterApproval, { reason: refusalFromError(e).reason }));
+        throw stoppedSend('RequestStopped', e, (reason) => format(k.stoppedAfterApproval, { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

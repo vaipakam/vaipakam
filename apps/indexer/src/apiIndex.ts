@@ -57,6 +57,7 @@ const API_INDEX = {
     { method: 'GET', path: '/loans/recent', description: 'Recently initiated loans.' },
     { method: 'GET', path: '/loans/timeseries', description: 'Historical loan-activity series.' },
     { method: 'GET', path: '/loans/rate-candles', description: 'Executed-rate OHLC series per market.' },
+    { method: 'GET', path: '/loans/slot-history', description: "One Auto-lend slot on one pair (?owner=0x…&lendingAsset=0x…&collateralAsset=0x…&slot=0): its terms, the share of time the money behind it was out on loan, and the rates of comparable past loans. A figure that can't be read is stated as unavailable with its reason. Past loans, not a forecast. Rate-limited per IP." },
     { method: 'GET', path: '/rates/curve', description: "One lending asset's rate curve at 7, 30, 90, 180 and 365 days (?asset=0x…): the outside-source term average and the platform's own repaid loans as a weighted quartile band, side by side and labelled apart, with every setting the own figures were built under. Observed averages only, never advice, a forecast or an offer. Rate-limited per IP." },
     { method: 'GET', path: '/rates/curve/history', description: "One curve point's daily history (?asset=0x…&days=30&range=90d), both halves. Rate-limited per IP." },
     { method: 'GET', path: '/loans/by-lender/{address}', description: 'Loans where a wallet holds the lender position.' },

@@ -59,12 +59,6 @@ export interface TrackedTxOptions {
    *  receipt: that transaction changed nothing, so nothing the chain shows
    *  afterwards (another transaction's work) can be read as its outcome. */
   measure: (receipt: TransactionReceipt, at: AnchoredReader) => Promise<readonly LegOutcome[]>;
-  /** Undo what `send` left standing before the submitted call (an approval
-   *  the call would have used), run by the tracker whenever that call did
-   *  NOT take effect: the receipt reverted, or the wallet cancelled or
-   *  replaced the transaction. Resolves with a leg saying what was put back
-   *  or why it was not, or null when nothing was left standing. One seam,
-   *  so no ending of the transaction can skip the clean-up. */
   /** What EARLIER transactions of the same action changed, for an action
    *  sent as several transactions of which this is the one the tracker
    *  follows (Codex #3489 r19). Read on every ending, the reverted one
@@ -73,6 +67,19 @@ export interface TrackedTxOptions {
    *  report a partly done action as one that changed nothing. Absent or
    *  empty for a one-transaction action. */
   landedBefore?: () => Promise<readonly LegOutcome[]>;
+  /** Whether an approval `send` made for its call stands now. Read when the
+   *  wallet does not say whether it sent the call, the one ending that puts
+   *  nothing back: only then does the page say an approval was left. A flow
+   *  that asks for no approval leaves it out. */
+  approvalStands?: () => boolean;
+  /** Undo what `send` left standing before its call (an approval the call
+   *  would have used), run by the tracker whenever that call did NOT take
+   *  effect: `send` stopped before it, the wallet declined it, the receipt
+   *  reverted, or the wallet cancelled or replaced the transaction. Never
+   *  run while the call may have been sent without a hash: it may still use
+   *  the approval. Resolves with a leg saying what was put back or why it was
+   *  not, or null when nothing was left standing. One seam, so no ending of
+   *  the transaction can skip the clean-up; `send` puts nothing back itself. */
   unwind?: () => Promise<LegOutcome | null>;
   /** Take back what `send` granted for the call alone (an ERC-1155
    *  operator approval, which covers the whole collection and which no
@@ -241,6 +248,8 @@ export function useTrackedTx(opts: TrackedTxOptions): TrackedTx {
         apply,
         save: (f) => store.update(key, (e) => ({ ...e, frozen: f, note: null })),
         send: opts.send,
+        cleanUp: () => cleanUpAfterNoEffect(opts),
+        approvalStands: opts.approvalStands,
         precheck: async () => {
           await requireAccountCode(config, opts.chainId, opts.account);
           await requireKnownDelegationFor(config, opts.chainId, opts.account);

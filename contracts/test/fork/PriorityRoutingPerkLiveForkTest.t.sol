@@ -21,6 +21,9 @@ import {ServiceCapacityFacet} from "../../src/facets/ServiceCapacityFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestTerms} from "../helpers/LibTestTerms.sol";
+import {LibTestTiming} from "../helpers/LibTestTiming.sol";
+import {LibTestCalmPair} from "../helpers/LibTestCalmPair.sol";
 
 /**
  * @title  PriorityRoutingPerkLiveForkTest
@@ -61,7 +64,7 @@ contract PriorityRoutingPerkLiveForkTest is Test {
     uint256 internal constant ARMING_PRICE = 2e18; // owner decision 2026-10-19: 2 VPFI per credit
     uint8 internal constant SOLVER = uint8(LibVaipakam.ServiceCapacityRole.Solver);
 
-    uint256 internal constant PRINCIPAL = 0.01 ether; // WETH
+    uint256 internal constant PRINCIPAL = 1 ether; // WETH; a tenth of it clears the $100 smallest intent fill
     uint256 internal constant RATE_BPS = 1000;
     uint32 internal constant DURATION_DAYS = 30;
     uint16 internal constant MAX_INIT_LTV_BPS = 5000;
@@ -117,6 +120,11 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         uint256 cp2 = _postBorrowerOffer();
         uint256 cp3 = _postBorrowerOffer();
         uint256 cp4 = _postBorrowerOffer();
+        // Every offer is posted before the solver's bucket is exhausted, so the one
+        // wait for the newest terms cannot refill it between the steps below.
+        LibTestTiming.waitOutTermsAge(diamond, cp4);
+        // A slot fills only a pair with the last two hourly prices on record.
+        LibTestCalmPair.checkpoint(diamond, weth, collateral);
 
         // 1. Covered: the fresh solver's bucket holds at least one action, so the
         //    opted-in, credit-backed fill is charged to the solver and NO credit
@@ -198,6 +206,9 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         flagged = makeAddr("forkPriorityFlaggedLender");
         plain = makeAddr("forkPriorityPlainLender");
         borrower = makeAddr("forkPriorityBorrower");
+        LibTestTerms.accept(diamond, flagged);
+        LibTestTerms.accept(diamond, plain);
+        LibTestTerms.accept(diamond, borrower);
         _openIntent(flagged);
         _openIntent(plain);
     }
@@ -253,6 +264,7 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         IERC20(weth).approve(diamond, fund);
         vm.prank(lender);
         LibTestOfferPost.addLendingBalance(address(diamond), weth, fund);
+        LibTestTiming.waitOutIntentAge(diamond, lender, weth, collateral);
     }
 
     function _postBorrowerOffer() internal returns (uint256 offerId) {

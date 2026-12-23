@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BasketTopUpRead } from '@vaipakam/lib/basketTopUpRead';
-import { runNowText, sameBorrowingNow, type TopUpChoice } from './review';
+import { boundsText, runNowText, sameBorrowingNow, topUpReceipt, type TopUpChoice, type TopUpReview } from './review';
 
 type Hex = `0x${string}`;
 const LEG = '0x0000000000000000000000000000000000000003' as Hex;
@@ -51,5 +51,33 @@ describe('basket top-up: the borrowing a step acts on', () => {
 
   it('is never assumed when the chain cannot be read', async () => {
     await expect(sameBorrowingNow(chain(new Error('down')), LEG, on(7n))).rejects.toThrow('down');
+  });
+});
+
+describe('basket top-up: the levels a step states', () => {
+  const trigger = 1_209_000_000_000_000_000n;
+  const target = 1_359_000_000_000_000_001n;
+  const words = { amount: (_a: Hex, v: bigint, exact: boolean) => `${v}${exact ? ' exact' : ''}`, symbol: () => 'LEG' };
+  const review = (choice: TopUpChoice) =>
+    ({
+      loanId: 7n,
+      choice,
+      read: read({ facts: { borrowingId: 1n, reserveLeg: LEG, reserved: 0n, triggerHf: trigger, targetHf: target } } as unknown as Partial<BasketTopUpRead>),
+      approvalSteps: 1,
+      readAt: 1,
+    }) as unknown as TopUpReview;
+  const values = (choice: TopUpChoice) => topUpReceipt(review(choice), words, copy).rows.map((r) => (r.value.kind === 'text' ? String(r.value.text) : ''));
+
+  it('are every digit the wallet signs, and every digit set before', () => {
+    const arm: TopUpChoice = { action: 'arm', trigger, target };
+    expect(values(arm)).toEqual(expect.arrayContaining(['1.209', '1.359000000000000001']));
+    expect(topUpReceipt(review(arm), words, copy).consequences.join()).toContain('"trigger":"1.209","target":"1.359000000000000001"');
+    expect(values({ action: 'clear' }).join()).toContain('"trigger":"1.209","target":"1.359000000000000001"');
+  });
+
+  it('are named exactly in a bound they cross, and the approval names the exact amount', () => {
+    const b = { triggerMinHf: trigger, triggerMaxHf: target, minMarginHf: 5n * 10n ** 15n, targetMaxHf: 2n * 10n ** 18n } as never;
+    expect(boundsText('triggerLow', b, copy)).toContain('"min":"1.209","max":"1.359000000000000001","margin":"0.005","targetMax":"2"');
+    expect(values({ action: 'fund', amount: 5n }).join()).toContain('"amount":"5 exact"');
   });
 });

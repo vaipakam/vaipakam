@@ -34,7 +34,7 @@ const KNOWN = [
 ];
 const refusal = (code: string) => ({ code, reason: `why ${code}`, reopensAt: null, remedy: null });
 
-const facts = (over: Partial<ClaimRunFacts> = {}): ClaimRunFacts => ({ enabled: true, consent: { holder: null, inForce: false }, ...over });
+const facts = (over: Partial<ClaimRunFacts> = {}): ClaimRunFacts => ({ enabled: true, consent: { holder: null, inForce: false }, manager: HOLDER, ...over });
 const loan = (over: Partial<ClaimRunLoan> = {}): ClaimRunLoan => ({ side: 'lender', status: 1, holderNow: HOLDER, open: true, ...over });
 const allowedFacts = (over: Partial<ClaimRunFacts> = {}) => facts({ consent: { holder: HOLDER, inForce: true }, ...over });
 const review = (over: Partial<ClaimRunReview> = {}): ClaimRunReview => ({
@@ -44,6 +44,7 @@ const review = (over: Partial<ClaimRunReview> = {}): ClaimRunReview => ({
   action: 'allow',
   facts: facts(),
   holder: HOLDER,
+  managed: null,
   dryRun: null,
   known: KNOWN,
   readAt: 1,
@@ -82,16 +83,33 @@ describe('claim run: the calls', () => {
 
 describe('claim run: what the card offers', () => {
   it('offers the holder the allowance on a running or repaid loan', () => {
-    expect(claimRunState(facts(), loan({ status: 0 }), HOLDER)).toEqual({ kind: 'allowable', lapsed: false });
-    expect(claimRunState(facts(), loan(), HOLDER)).toEqual({ kind: 'allowable', lapsed: false });
+    expect(claimRunState(facts(), loan({ status: 0 }), HOLDER)).toEqual({ kind: 'allowable', lapsed: false, managed: null });
+    expect(claimRunState(facts(), loan(), HOLDER)).toEqual({ kind: 'allowable', lapsed: false, managed: null });
+  });
+  it('gives the holder’s choice to the wallet that manages the account, and only to it', () => {
+    const managed = { manager: OTHER };
+    expect(claimRunState(facts(managed), loan(), OTHER)).toEqual({ kind: 'allowable', lapsed: false, managed: HOLDER });
+    expect(claimRunState(allowedFacts({ ...managed, enabled: false }), loan(), OTHER)).toEqual({ kind: 'allowed', off: true, managed: HOLDER });
+    // The replaced wallet can no longer choose, and like anyone may run it.
+    expect(claimRunState(facts(managed), loan(), HOLDER).kind).toBe('none');
+    expect(claimRunState(allowedFacts(managed), loan(), HOLDER)).toEqual({ kind: 'runnable', holder: HOLDER });
+    expect(claimRunState(facts({ manager: null }), loan(), HOLDER).kind).toBe('unread');
+    expect(claimRunState(allowedFacts({ manager: null }), loan(), OTHER)).toEqual({ kind: 'runnable', holder: HOLDER });
+  });
+  it('names the account a manager acts for in both steps', () => {
+    for (const action of ['allow', 'withdraw'] as const) {
+      const r = claimRunReceipt(review({ action, managed: HOLDER }), short, copy);
+      expect(r.rows[0]).toEqual({ label: 'claimRun.rowHolder', value: { kind: 'text', text: 'AA' }, binding: false });
+      expect(r.consequences.at(-1)).toContain('claimRun.managedNote');
+    }
   });
   it('says the switch is off to the holder rather than hiding it', () => {
-    expect(claimRunState(facts({ enabled: false }), loan(), HOLDER)).toEqual({ kind: 'off' });
-    expect(claimRunState(allowedFacts({ enabled: false }), loan(), HOLDER)).toEqual({ kind: 'allowed', off: true });
+    expect(claimRunState(facts({ enabled: false }), loan(), HOLDER)).toEqual({ kind: 'off', managed: null });
+    expect(claimRunState(allowedFacts({ enabled: false }), loan(), HOLDER)).toEqual({ kind: 'allowed', off: true, managed: null });
   });
   it('offers withdrawing an allowance in force, and allowing again after it lapsed', () => {
-    expect(claimRunState(allowedFacts(), loan(), HOLDER)).toEqual({ kind: 'allowed', off: false });
-    expect(claimRunState(facts({ consent: { holder: HOLDER, inForce: false } }), loan(), HOLDER)).toEqual({ kind: 'allowable', lapsed: true });
+    expect(claimRunState(allowedFacts(), loan(), HOLDER)).toEqual({ kind: 'allowed', off: false, managed: null });
+    expect(claimRunState(facts({ consent: { holder: HOLDER, inForce: false } }), loan(), HOLDER)).toEqual({ kind: 'allowable', lapsed: true, managed: null });
   });
   it('offers nothing on a default, a liquidation or a fallback, nor on a side already collected', () => {
     for (const status of [2, 3, 4, 5]) expect(claimRunState(allowedFacts(), loan({ status }), HOLDER).kind).toBe('none');
@@ -197,17 +215,18 @@ describe('claim run: facts read', () => {
       readContract: async ({ functionName }: { functionName: string }) => {
         const e = fail(functionName);
         if (e) throw e;
-        return functionName === 'claimRunEnabled' ? true : [HOLDER, true];
+        return functionName === 'claimRunEnabled' ? true : functionName === 'protectionManagerOf' ? OTHER : [HOLDER, true];
       },
     }) as never;
   it('says a read the contract refused unread', async () => {
     const revert = new ContractFunctionRevertedError({ abi: CLAIM, functionName: 'claimRunEnabled', data: '0x' });
-    expect(await readClaimRunFacts(client((fn) => (fn === 'claimRunEnabled' ? revert : null)), DIAMOND, 7n, 'lender')).toEqual({
+    expect(await readClaimRunFacts(client((fn) => (fn === 'claimRunEnabled' ? revert : null)), DIAMOND, 7n, 'lender', HOLDER)).toEqual({
       enabled: null,
       consent: { holder: HOLDER, inForce: true },
+      manager: OTHER,
     });
   });
   it('throws a source that failed, so the own rail tries its next source', async () => {
-    await expect(readClaimRunFacts(client((fn) => (fn === 'getClaimRunConsent' ? new Error('timeout') : null)), DIAMOND, 7n, 'lender')).rejects.toThrow('timeout');
+    await expect(readClaimRunFacts(client((fn) => (fn === 'getClaimRunConsent' ? new Error('timeout') : null)), DIAMOND, 7n, 'lender', HOLDER)).rejects.toThrow('timeout');
   });
 });

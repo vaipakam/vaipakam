@@ -422,9 +422,21 @@ export function ActionFlow({
       return (
         <div className="action-flow" data-phase="failed">
           {senderNote}
-          <Notice tone="danger" tier="A">
-            {format('flow.notSent', { reason: phase.message })}
-          </Notice>
+          {phase.maybeSent ? (
+            <Notice tone="warn" tier="A">
+              {phase.message}
+              {phase.approvalLeft ? ` ${text('flow.approvalLeft')}` : null}
+            </Notice>
+          ) : (
+            <Notice tone="danger" tier="A">
+              {format('flow.notSent', { reason: phase.message })}
+            </Notice>
+          )}
+          {(phase.unwound ?? []).map((leg) => (
+            <Notice key={leg.label} tone={leg.status === 'done' ? 'ok' : 'warn'} tier="A">
+              {leg.status === 'done' ? leg.label : `${leg.label}: ${leg.reason}`}
+            </Notice>
+          ))}
           {recover}
           <p className="actions">
             <button type="button" className="btn" onClick={close}>

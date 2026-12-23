@@ -6,9 +6,11 @@
 //    freshness stamp reads a real block and a real age, and the posture
 //    control lets a spec put the index into `stale` (cursor half an hour
 //    behind), `down` (503), `other-diamond` (an index describing a
-//    protocol contract this build does not bind to) or `schema-pending`
-//    (the indexer's schema gate has stopped its scans) — the states
-//    RB-RAILS says the stamp must tell apart;
+//    protocol contract this build does not bind to), `schema-pending`
+//    (the indexer's schema gate has stopped its scans), `rebuilding` or
+//    `behind` (its records are being rebuilt, or are many blocks behind,
+//    #3733) or `replay-unsaid` (it states neither) — the states RB-RAILS
+//    says the stamp must tell apart;
 //  - the indexer's `GET /health/keeper?chainId=` (#4582): an empty report,
 //    the indexer's answer for a chain whose keeper has written no row, so
 //    every keeper pass reads unknown. Refused with 503 while the posture is
@@ -564,7 +566,7 @@ async function notifications(url, address) {
  *  confirmed; set by a spec through `/__stub/unplaced`. */
 let unplaced = { count: 0, capped: false };
 
-/** @type {'live' | 'stale' | 'down' | 'other-diamond' | 'schema-pending'} */
+/** @type {'live' | 'stale' | 'down' | 'other-diamond' | 'schema-pending' | 'rebuilding' | 'behind' | 'replay-unsaid'} */
 let posture = 'live';
 /** What `/assets/rankings` answers, per token chain id: a spec sets a
  *  stored list, or `down` for a 503. Unset, no list is stored, as on the
@@ -718,6 +720,22 @@ async function anvil(method, params = []) {
   return body.result;
 }
 
+/** How many blocks behind the `rebuilding` and `behind` postures say. */
+const LAG_BLOCKS = 48_000;
+
+function replayStatement(head, now) {
+  const lagging = posture === 'rebuilding' || posture === 'behind';
+  return {
+    replaying: posture === 'rebuilding',
+    reason: posture === 'rebuilding' ? 'deployment' : null,
+    cursorBlock: head,
+    safeHead: lagging ? head + LAG_BLOCKS : head,
+    safeHeadObservedAt: now,
+    lagBlocks: lagging ? LAG_BLOCKS : 0,
+    caughtUpWithinBlocks: 2000,
+  };
+}
+
 async function ingestHealth() {
   const head = Number(await anvil('eth_blockNumber'));
   const now = Math.floor(Date.now() / 1000);
@@ -738,6 +756,9 @@ async function ingestHealth() {
         lastBlock: head,
         scannedAt,
         ageSeconds: now - scannedAt,
+        // #3733: the real Worker states this per chain; `replay-unsaid`
+        // answers as an indexer that does not.
+        ...(posture === 'replay-unsaid' ? {} : { replay: replayStatement(head, now) }),
       },
     ],
     configured: { chains: [CHAIN_ID], basis: 'e2e stand-in: the fixture chain' },
@@ -1046,7 +1067,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/__stub/index-posture' && req.method === 'POST') {
       const { posture: next } = JSON.parse(await readBody(req));
-      if (!['live', 'stale', 'down', 'other-diamond', 'schema-pending'].includes(next)) {
+      if (!['live', 'stale', 'down', 'other-diamond', 'schema-pending', 'rebuilding', 'behind', 'replay-unsaid'].includes(next)) {
         json(res, 400, { error: `unknown posture ${String(next)}` });
         return;
       }

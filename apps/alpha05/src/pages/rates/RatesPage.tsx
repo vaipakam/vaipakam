@@ -29,6 +29,7 @@ import { worldKey } from '../../shared/reads/identityKey';
 import { assetName, readTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { IndexerUnavailable } from '../../shared/reads/world/indexerClient';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
+import { IndexNote } from '../../shared/ui/IndexNote';
 import { FormField } from '../../shared/ui/FormField';
 import { Icon } from '../../shared/ui/Icon';
 import { formatAge, formatUtc, formatUtcDate } from '../../shared/ui/format';
@@ -141,6 +142,7 @@ export function RatesPage() {
       onPickTerm={setTerm}
       onPickRange={setRange}
       onRetry={() => void curve.refetch()}
+      note={<IndexNote chainId={chain.chainId} />}
     />
   );
 }
@@ -172,6 +174,7 @@ export function RatesView({
   onPickTerm,
   onPickRange,
   onRetry,
+  note,
 }: {
   chain: SupportedChain;
   asset: Hex | null;
@@ -187,6 +190,8 @@ export function RatesView({
   onPickTerm: (days: number | null) => void;
   onPickRange: (range: HistoryRange) => void;
   onRetry: () => void;
+  /** #3733: said beside the platform's own loans while the index rebuilds. */
+  note?: ReactNode;
 }) {
   const { text, format } = useCopy();
   const name = asset ? assetName(asset, meta) : '';
@@ -229,7 +234,7 @@ export function RatesView({
         </div>
         <div className="rates-halves">
           <ReferenceHalf reference={reference} nowSec={nowSec} />
-          <div className="rates-half">{own}</div>
+          <div className="rates-half">{note}{own}</div>
         </div>
         <details className="rates-how" data-testid="rates-how">
           <summary><Icon meaning="why" size={18} /> {text('rates.howTitle')}</summary>
