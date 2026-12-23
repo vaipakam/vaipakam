@@ -60,10 +60,10 @@ interface LoanActionsProps {
  *  the page states for it, since every other is already said above. */
 const PARTIAL_ONLY = new Set(['PartialRepayNotAllowed', 'RefinanceRequestLive', 'OffsetLive']);
 /** Refusals of a top-up the page states: those no repayment shares. */
-const ADD_ONLY = new Set(['AssetPaused', 'IlliquidAsset']);
+const ADD_ONLY = new Set(['IlliquidAsset']);
 /** Refusals of a withdrawal the page states, unless an action above already
  *  named the same hold. */
-const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceRequestOpen', 'IlliquidAsset']);
+const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceRequestOpen', 'AssetPaused', 'IlliquidAsset']);
 export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanActionsProps) {
   const copy = useCopy();
   const { text } = copy;
@@ -151,8 +151,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       assetType: l.assetType,
       borrowerHolder: v.holders.borrower,
       borrowerLock: v.borrowerLock,
-      assetPaused: v.collateralPaused,
-      collateralLiquid: v.collateralLiquidNow,
+      collateralPriced: v.topUpPriced,
     },
     own.account,
     copy,
@@ -166,6 +165,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       borrowerHolder: v.holders.borrower,
       borrowerLock: v.borrowerLock,
       refinanceLive: v.refinanceLive,
+      assetsPaused: v.assetsPaused,
       collateralLiquid: v.collateralLiquidNow,
       maxWithdrawable: v.maxWithdrawable,
     },

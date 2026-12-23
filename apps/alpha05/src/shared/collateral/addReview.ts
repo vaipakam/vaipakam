@@ -14,7 +14,7 @@
  * after, from the transaction's log.
  */
 import { erc20Abi, type Abi, type PublicClient } from 'viem';
-import { AdminFacetABI, LoanFacetABI, OracleFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
+import { AdminFacetABI, LoanFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
@@ -22,6 +22,7 @@ import { addCollateralVerdict, checkTopUp, type TopUpCheck } from '../eligibilit
 import { STATUS_FALLBACK_PENDING } from '../eligibility/repay';
 import type { Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
+import { readTopUpPriced } from './loanTokens';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { allowanceSteps } from '../tx/approval';
 import { answerOrNull } from '../reads/answer';
@@ -30,10 +31,7 @@ type Hex = `0x${string}`;
 
 const LOAN = LoanFacetABI as Abi;
 const ADMIN = AdminFacetABI as Abi;
-const ORACLE = OracleFacetABI as Abi;
 const RISK = RiskFacetABI as Abi;
-/** `LibVaipakam.LiquidityStatus.Liquid`. */
-const LIQUID = 0;
 
 export interface AddReview {
   /** The wallet and network the review was read under (RB-REVIEW). */
@@ -46,8 +44,7 @@ export interface AddReview {
   /** #4245 — whether the pending swap-to-repay order can no longer fill;
    *  null when none is pending or unread. */
   swapOrderDead: boolean | null;
-  assetPaused: boolean | null;
-  collateralLiquid: boolean | null;
+  collateralPriced: boolean | null;
   /** 1e18-scaled, as the protocol computes it; null when unread. */
   healthFactor: bigint | null;
   ltvBps: bigint | null;
@@ -70,18 +67,17 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
   const facts = await r(async (c) => {
     const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId] })) as LoanDetails;
     const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => answerOrNull(c.readContract({ address: diamond, abi, functionName, args }) as Promise<T>);
-    const [borrowerHolder, borrowerRoute, assetPaused, liquidity, healthFactor, ltvBps, paused] = await Promise.all([
+    const [borrowerHolder, borrowerRoute, collateralPriced, healthFactor, ltvBps, paused] = await Promise.all([
       // #3205: through the position-NFT door (the PositionNFT); a retired
       // token has no holder.
       readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
       readBorrowerRoute(c, diamond, loan.borrowerTokenId),
-      read<boolean>(ADMIN, 'isAssetPaused', [loan.collateralAsset]),
-      read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then((v) => (v === null ? null : Number(v))),
+      readTopUpPriced(c, diamond, loan),
       read<bigint>(RISK, 'calculateHealthFactor', [loanId]),
       read<bigint>(RISK, 'calculateLTV', [loanId]),
       read<boolean>(ADMIN, 'paused'),
     ]);
-    return { loan, borrowerHolder, borrowerLock: borrowerRoute.lock, swapOrderDead: borrowerRoute.swapOrderDead, assetPaused, collateralLiquid: liquidity === null ? null : liquidity === LIQUID, healthFactor, ltvBps, paused };
+    return { loan, borrowerHolder, borrowerLock: borrowerRoute.lock, swapOrderDead: borrowerRoute.swapOrderDead, collateralPriced, healthFactor, ltvBps, paused };
   });
   const { loan } = facts;
   const asset = loan.collateralAsset;
@@ -103,8 +99,7 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
       borrowerHolder: facts.borrowerHolder,
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
-      assetPaused: facts.assetPaused,
-      collateralLiquid: facts.collateralLiquid,
+      collateralPriced: facts.collateralPriced,
     },
     account,
     copy,
@@ -118,8 +113,7 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
     borrowerHolder: facts.borrowerHolder,
     borrowerLock: facts.borrowerLock,
     swapOrderDead: facts.swapOrderDead,
-    assetPaused: facts.assetPaused,
-    collateralLiquid: facts.collateralLiquid,
+    collateralPriced: facts.collateralPriced,
     healthFactor: facts.healthFactor,
     ltvBps: facts.ltvBps,
     paused: facts.paused,

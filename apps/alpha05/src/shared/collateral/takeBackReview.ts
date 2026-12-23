@@ -23,6 +23,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import { checkTakeBack, takeBackVerdict, type TakeBackCheck } from '../eligibility/takeBack';
 import type { Refusal, Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
+import { readAssetsPaused } from './loanTokens';
 import { readProtection, type PayoutRoute, type Protection } from '../protection/payout';
 import { readVault } from '../offers/reads';
 
@@ -54,6 +55,7 @@ export interface TakeBackReview {
   swapOrderDead: boolean | null;
   paused: boolean | null;
   refinanceLive: boolean | null;
+  assetsPaused: boolean | null;
   collateralLiquid: boolean | null;
   maxWithdrawable: bigint | null;
   healthFactor: bigint | null;
@@ -90,13 +92,14 @@ export async function readTakeBackReview(
     .read(async (c: PublicClient) => {
       const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId] })) as LoanDetails;
       const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => answerOrNull(c.readContract({ address: diamond, abi, functionName, args }) as Promise<T>);
-      const [borrowerHolder, borrowerRoute, paused, refinance, liquidity, maxWithdrawable, healthFactor, ltvBps, protectedAccount, vault] = await Promise.all([
+      const [borrowerHolder, borrowerRoute, paused, refinance, assetsPaused, liquidity, maxWithdrawable, healthFactor, ltvBps, protectedAccount, vault] = await Promise.all([
         // #3205: through the position-NFT door (the PositionNFT); a retired
         // token has no holder.
         readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
         readBorrowerRoute(c, diamond, loan.borrowerTokenId),
         read<boolean>(ADMIN, 'paused'),
         read<readonly [bigint, boolean]>(REFINANCE, 'getRefinanceRequest', [loanId]),
+        readAssetsPaused(c, diamond, loan),
         read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then((v) => (v === null ? null : Number(v))),
         read<bigint>(WITHDRAW, 'calculateMaxWithdrawable', [loanId]),
         read<bigint>(RISK, 'calculateHealthFactor', [loanId]),
@@ -111,6 +114,7 @@ export async function readTakeBackReview(
         swapOrderDead: borrowerRoute.swapOrderDead,
         paused,
         refinanceLive: refinance ? refinance[1] : null,
+        assetsPaused,
         collateralLiquid: liquidity === null ? null : liquidity === LIQUID,
         maxWithdrawable,
         healthFactor,
@@ -130,6 +134,7 @@ export async function readTakeBackReview(
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
       refinanceLive: facts.refinanceLive,
+      assetsPaused: facts.assetsPaused,
       collateralLiquid: facts.collateralLiquid,
       maxWithdrawable: facts.maxWithdrawable,
     },

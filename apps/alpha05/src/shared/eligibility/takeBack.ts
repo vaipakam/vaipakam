@@ -13,6 +13,8 @@
  * - a loan that is not running (a loan in fallback included: its collateral
  *   is held for the close-out);
  * - a rental: it has no collateral leg;
+ * - either of the loan's tokens paused by governance: no backing may leave
+ *   an open loan while a reading that sizes it may be wrong;
  * - collateral the protocol does not price now: the limit is a price check;
  * - nothing above the loan's limits: the protocol's own most that can be
  *   taken back now is zero.
@@ -44,6 +46,9 @@ export interface TakeBackInputs {
   swapOrderDead?: boolean | null;
   /** Whether a refinance request stands for the loan; null when unread. */
   refinanceLive: boolean | null;
+  /** Whether governance has paused either of the loan's tokens; null when
+   *  unread. */
+  assetsPaused: boolean | null;
   /** Whether the protocol prices the collateral token now; null when unread. */
   collateralLiquid: boolean | null;
   /** The protocol's most that can be taken back now; null when unread. */
@@ -60,7 +65,8 @@ export function takeBackVerdict(i: TakeBackInputs, caller: Hex, copy: Pick<CopyA
   if (i.borrowerHolder.toLowerCase() !== caller.toLowerCase()) return refuse('NotNFTOwner', text('takeBack.notBorrower'));
   if (i.status !== STATUS_ACTIVE) return refuse('LoanNotActive', text('takeBack.notRunning'));
   if (i.assetType !== ASSET_ERC20) return refuse('RentalCollateralNotAllowed', text('addColl.rental'));
-  if (i.collateralLiquid === null || i.maxWithdrawable === null) return unknownVerdict(text('takeBack.unread'));
+  if (i.assetsPaused === null || i.collateralLiquid === null || i.maxWithdrawable === null) return unknownVerdict(text('takeBack.unread'));
+  if (i.assetsPaused) return refuse('AssetPaused', text('takeBack.assetPaused'));
   if (!i.collateralLiquid) return refuse('IlliquidAsset', text('takeBack.illiquid'));
   if (i.maxWithdrawable === 0n) return refuse('NothingToTakeBack', text('takeBack.nothing'));
   return { ...OPEN, readAt, rail: 'own' };
