@@ -12,12 +12,12 @@ const view = (l: ChainLoan, lenderHolder: string | null = LENDER, borrowerHolder
 describe('loans', () => {
   it('finds nothing when the index matches the chain', () => {
     const l = chainLoan(1);
-    expect(compareLoans({ chainId: C, chainOpen: [view(l)], indexActive: [indexLoan(l)], indexById: new Map(), chainById: new Map() })).toEqual([]);
+    expect(compareLoans({ chainId: C, chainOpen: [view(l)], indexActive: [indexLoan(l)], indexById: new Map(), chainById: new Map(), chainListedNoRecord: [] })).toEqual([]);
   });
 
   it('reports a loan open on the chain that the index does not have', () => {
     const l = chainLoan(4);
-    const f = compareLoans({ chainId: C, chainOpen: [view(l)], indexActive: [], indexById: new Map([[4, null]]), chainById: new Map() });
+    const f = compareLoans({ chainId: C, chainOpen: [view(l)], indexActive: [], indexById: new Map([[4, null]]), chainById: new Map(), chainListedNoRecord: [] });
     expect(f.map((x) => x.key)).toEqual([`loan:${C}:4:missing`]);
   });
 
@@ -29,7 +29,7 @@ describe('loans', () => {
       chainOpen: [view(fallback)],
       indexActive: [indexLoan(fallback), indexLoan(repaid)],
       indexById: new Map(),
-      chainById: new Map([[3, repaid]]),
+      chainById: new Map([[3, repaid]]), chainListedNoRecord: [],
     });
     expect(f.map((x) => [x.key, x.text])).toEqual([
       [`loan:${C}:2:status`, 'loan 2: the chain says FallbackPending, the index says active'],
@@ -49,20 +49,20 @@ describe('loans', () => {
       chainOpen: [view(l, '0x9999999999999999999999999999999999999999')],
       indexActive: [indexLoan(l, { principal: '999' })],
       indexById: new Map(),
-      chainById: new Map(),
+      chainById: new Map(), chainListedNoRecord: [],
     });
     expect(f.map((x) => x.key)).toEqual([`loan:${C}:5:principal`, `loan:${C}:5:lender-holder`]);
   });
 
   it('compares holders without regard to letter case', () => {
     const l = chainLoan(6);
-    const f = compareLoans({ chainId: C, chainOpen: [view(l, LENDER.toUpperCase().replace('0X', '0x'))], indexActive: [indexLoan(l)], indexById: new Map(), chainById: new Map() });
+    const f = compareLoans({ chainId: C, chainOpen: [view(l, LENDER.toUpperCase().replace('0X', '0x'))], indexActive: [indexLoan(l)], indexById: new Map(), chainById: new Map(), chainListedNoRecord: [] });
     expect(f).toEqual([]);
   });
 
   it('reports an index loan the chain has never had', () => {
     const ghost = indexLoan(chainLoan(9));
-    const f = compareLoans({ chainId: C, chainOpen: [], indexActive: [ghost], indexById: new Map(), chainById: new Map([[9, chainLoan(0, { id: 0n })]]) });
+    const f = compareLoans({ chainId: C, chainOpen: [], indexActive: [ghost], indexById: new Map(), chainById: new Map([[9, null]]), chainListedNoRecord: [] });
     expect(f.map((x) => x.key)).toEqual([`loan:${C}:9:not-on-chain`]);
   });
 });

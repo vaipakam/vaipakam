@@ -332,7 +332,7 @@ contract InstantFillFacet {
         uint256 usable = LibReadyBalance.spendableViaHost(borrower, collateralAsset);
         if (usable > free) usable = free;
         uint256 fromVault = usable >= need ? need : usable;
-        LibDepositoryLedger.spend(borrower, collateralAsset, 0, fromVault);
+        LibDepositoryLedger.debit(borrower, collateralAsset, 0, fromVault);
         LibReadyBalance.spendViaHost(borrower, collateralAsset, fromVault);
         if (fromVault == need) return 0;
         fromWallet = need - fromVault;

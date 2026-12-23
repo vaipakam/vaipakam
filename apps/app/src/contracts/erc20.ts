@@ -16,7 +16,7 @@ import { ownerHasPendingTx, settled } from './ownReceipt';
 import { assertFiguresReadThroughWallet, isStaleFlow, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { flowApprovalSettled, noteFlowApproval, noteStandingApproval } from '../chainOnly/standingApprovals';
-import { holdApproval, type ApprovalFlow } from './approvalFlow';
+import { holdApproval, type ApprovalFlow, runStepCheck } from './approvalFlow';
 import { readNotBefore } from './readNotBefore';
 
 export interface TokenMeta {
@@ -224,7 +224,14 @@ export async function ensureAllowance(
     putBack: () => record.unwind({ flow, publicClient, walletClient, owner, spender }),
     lastMinedBlock: record.lastMinedBlock,
   });
-  return raiseAllowance({ ...opts, ...record.hooks(token) });
+  return raiseAllowance({
+    ...opts,
+    ...record.hooks(token),
+    beforeEachApprove: async () => {
+      await runStepCheck(flow);
+      await opts.beforeEachApprove?.();
+    },
+  });
 }
 
 type RaiseAllowance = Parameters<typeof ensureAllowanceInFlow>[0];

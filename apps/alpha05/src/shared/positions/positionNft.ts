@@ -14,7 +14,7 @@ import {
   readPositionOwner,
   type PositionNftSurface,
 } from '@vaipakam/lib/positionNft';
-import { zeroAddress } from 'viem';
+import { parseAbi, zeroAddress } from 'viem';
 import { NFT_ABI } from '../nft/nft';
 import { answerOrNull } from '../reads/answer';
 
@@ -72,23 +72,53 @@ export function positionRouteDeadCallFor(diamond: string, tokenId: bigint, reaso
  *  the order can no longer fill because the position moved after it was
  *  placed (`swapOrderDead`, #4245). Each null when the contract gave no
  *  answer; `swapOrderDead` is also null when no order is pending. A failed
- *  source throws, as every read on the own rail does. */
+ *  source throws, as every read on the own rail does. `orderByAnyone` says
+ *  the pending order is one anyone may post in the grace period (#3334),
+ *  which a repayment or added collateral takes down; null when no order is
+ *  pending or it was not read. */
 export interface BorrowerRoute {
   lock: number | null;
   swapOrderDead: boolean | null;
+  orderByAnyone: boolean | null;
 }
 
 export async function readBorrowerRoute(
   client: { readContract: (args: any) => Promise<unknown> },
   diamond: string,
   tokenId: bigint,
+  loanId: bigint,
   blockNumber?: bigint,
 ): Promise<BorrowerRoute> {
   const raw = await answerOrNull(client.readContract({ ...positionRouteCallFor(diamond, tokenId), blockNumber }));
   const lock = raw === null ? null : Number(raw);
-  if (lock !== POSITION_ROUTE.SwapToRepayIntent) return { lock, swapOrderDead: null };
-  const dead = await answerOrNull(client.readContract({ ...positionRouteDeadCallFor(diamond, tokenId, lock), blockNumber }) as Promise<boolean>);
-  return { lock, swapOrderDead: dead };
+  if (lock !== POSITION_ROUTE.SwapToRepayIntent) return { lock, swapOrderDead: null, orderByAnyone: null };
+  const [dead, orderByAnyone] = await Promise.all([
+    answerOrNull(client.readContract({ ...positionRouteDeadCallFor(diamond, tokenId, lock), blockNumber }) as Promise<boolean>),
+    readOrderByAnyone(client, diamond, loanId, blockNumber),
+  ]);
+  return { lock, swapOrderDead: dead, orderByAnyone };
+}
+
+/** `GraceSaleQuoteFacet.getGraceSale`, written out so the page does not carry
+ *  that facet's whole ABI; a test holds it to the exported one. */
+export const GRACE_SALE_ABI = parseAbi([
+  'struct GraceSaleView { bool live; bool byAnyone; bytes32 orderHash; uint256 lot; uint64 startTime; uint64 endTime; uint256 startPrice; uint256 minPrice; uint256 floorNow; uint256 priceNow; uint256 guardedBound; uint8 route; uint8 sizing; address namedTaker; bool namedTakerRefused; }',
+  'function getGraceSale(uint256 loanId) view returns (GraceSaleView v)',
+]);
+
+/** Whether the loan's pending order was posted by anyone in its grace
+ *  period, as opposed to by the holder; null when it could not be read. */
+export async function readOrderByAnyone(
+  client: { readContract: (args: any) => Promise<unknown> },
+  diamond: string,
+  loanId: bigint,
+  blockNumber?: bigint,
+): Promise<boolean | null> {
+  const v = (await answerOrNull(client.readContract({ address: diamond, abi: GRACE_SALE_ABI, functionName: 'getGraceSale', args: [loanId], blockNumber }))) as {
+    live: boolean;
+    byAnyone: boolean;
+  } | null;
+  return v === null ? null : v.live && v.byAnyone;
 }
 
 /** #3721 — the address `tokenId` is approved for transfer to (`getApproved`

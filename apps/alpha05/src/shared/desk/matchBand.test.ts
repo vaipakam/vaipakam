@@ -58,6 +58,7 @@ function row(over: Record<string, unknown> = {}): BookRow {
     interestRateBpsMax: 500,
     collateralAmount: '5000',
     durationDays: 30,
+    dueBy: 0,
     prepayAsset: ZERO,
     expiresAt: 0,
     isSaleVehicle: false,

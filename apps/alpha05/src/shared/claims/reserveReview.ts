@@ -20,7 +20,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal, Verdict } from '../eligibility/types';
 import { freedInVault, OWN_RELEASE, readProtection, type PayoutRoute, type Protection } from '../protection/payout';
 import { freedLeg, routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
-import { frozenRefusal, frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
 import type { LegOutcome } from '../tx/outcome';
@@ -133,8 +133,6 @@ export function reserveChanged(a: ReserveReview, b: ReserveReview, copy: Pick<Co
 export function reserveBlockers(r: ReserveReview, copy: Copy): string[] {
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
   if (r.dryRun === 'unread') return [copy.text('reserve.dryRunUnread')];
-  // A sanctions refusal is said in the frozen-proceeds words (RB-FROZEN).
-  if (r.dryRun !== null && isFrozenRefusal(r.dryRun)) return [frozenRefusal(r.dryRun.code === 'SanctionsOracleUnavailable' ? 'outage' : 'flagged', copy).reason];
   if (r.dryRun !== null && r.dryRun.code === 'NotAccountManager') return [copy.text('reserve.notManager')];
   if (r.dryRun !== null) return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
   return [];

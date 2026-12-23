@@ -58,9 +58,8 @@ vi.mock('../chain/useActiveChain', () => ({
 }));
 vi.mock('./sanctions', async (real) => ({
   ...(await real<object>()),
-  useSanctionsCheck: () => ({ ready: true, flagged: false }),
+  useSanctionsCheck: () => ({ barred: false, barRead: true, barReady: true, opening: 'clean', openingReady: true, reasons: [] }),
   useRecipientBarCheck: () => ({ ready: true, barred: false }),
-  assertWalletNotSanctionedLive: async () => {},
   assertRecipientNotBarredLive: async () => {},
 }));
 vi.mock('./rewards', async (real) => ({

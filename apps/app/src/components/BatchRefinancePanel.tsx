@@ -38,7 +38,7 @@ import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { ensureAllowance, useTokenMeta } from '../contracts/erc20';
-import { type ApprovalFlow, approvalsUnused, endApprovals, lastApprovalBlock, withApprovals } from '../contracts/approvalFlow';
+import { type ApprovalFlow, approvalsUnused, endApprovals, endStepCheck, lastApprovalBlock, withApprovals } from '../contracts/approvalFlow';
 import {
   ensurePermit2Approval,
   permitNeeded,
@@ -46,7 +46,7 @@ import {
   signRefinancePayoffPermit,
   type SignedPayoffPermit,
 } from '../contracts/refinancePayoffPermit';
-import { assertErc20BalanceLive } from '../contracts/preflights';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import { creatorVaultAddress, signOfferPostProof, type VaultProof } from '../contracts/offerPostProof';
 import { captureTxError, isPositiveDecimal } from '../lib/errors';
@@ -305,6 +305,8 @@ export function BatchRefinancePanel({
       plansById: Map<number, ReadyPlan>,
     ): Promise<void> {
       if (!ctx || !walletClient || !walletChain || !address) return;
+      // The requests are posted; their payoff permits complete them.
+      endStepCheck(flow);
       // #3042 — a request whose wallet share is zero needs no permit (and
       // the contract refuses one for zero): it stays plainly `posted`.
       const needsPermit = (o: RefinanceBatchOutcome): boolean => {
@@ -377,14 +379,16 @@ export function BatchRefinancePanel({
       // The wallet must be able to fund every acceptance's spare amount,
       // and one approval covers every request's largest payoff.
       setStage({ kind: 'sending', step: 'approving' });
+      // Read live now, and before every later prompt until the requests are
+      // posted.
+      await checkOpeningStep(flow, {
+        publicClient: ctx.publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        assets: [...reviewed.values()].flatMap((p) => [p.liveLoan.principalAsset, p.liveLoan.collateralAsset]),
+        pulls: totals.map((t) => ({ token: t.token, amount: t.topUp, symbol: meta.data?.symbol })),
+      });
       for (const t of totals) {
-        await assertErc20BalanceLive({
-          publicClient: ctx.publicClient,
-          token: t.token,
-          owner: address,
-          amount: t.topUp,
-          symbol: meta.data?.symbol,
-        });
         if (permitRoute) {
           await ensurePermit2Approval({ flow,
             publicClient: ctx.publicClient,

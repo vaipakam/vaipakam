@@ -27,7 +27,7 @@ import { formatBps, formatScaled, shortAddress } from '../ui/format';
 import { allowanceFigure } from '../repay/approvalCap';
 import { addReceipt } from './addReceipt';
 import { addBlockers, addChanged, addPromptCount, inFallback, readAddReview, type AddReview } from './addReview';
-import { collateralAdded, curedFromFallback } from './collateralLog';
+import { collateralAdded, curedFromFallback, figuresKnown } from './collateralLog';
 
 type Hex = `0x${string}`;
 
@@ -251,7 +251,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
           : { status: 'not-done', label, reason: format('addColl.addedOther', { amount: exact(asset, added.newCollateralAmount), expected: exact(asset, expected) }) },
       );
       legs.push(
-        added.newHf === 0n
+        !figuresKnown(added)
           ? { status: 'unknown', label: text('addColl.rowHfNow'), reason: text('addColl.hfAfterNone') }
           : { status: 'done', label: format('addColl.legHf', { hf: formatScaled(added.newHf), ltv: formatBps(added.newLtv) }) },
       );

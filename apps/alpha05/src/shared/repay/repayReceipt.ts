@@ -11,7 +11,7 @@ import { assetAmount } from '../positions/assetAmount';
 import { positionTokenText, type ReadNetwork } from '../positions/positionTokenText';
 import { formatUtc } from '../ui/format';
 import { allowanceFigure, approvalRowText, lateConfirmationLines } from './approvalCap';
-import { STATUS_FALLBACK_PENDING } from '../eligibility/repay';
+import { orderHold, STATUS_FALLBACK_PENDING } from '../eligibility/repay';
 import { paysAsBorrower, promptCount, putBackPromptCount, type RepayReview } from './repayReview';
 
 type Hex = `0x${string}`;
@@ -78,6 +78,7 @@ export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | 
         ? [format('repay.loseThirdPartyHolder', { holder: r.borrowerHolder, id: borrowerToken })]
         : [format('repay.loseThirdParty', { id: borrowerToken })]),
     ...(loan.status === STATUS_FALLBACK_PENDING ? [text('repay.cure')] : []),
+    ...(orderHold(r) === 'taken-down' ? [text('repay.orderTakenDown')] : []),
     ...(r.refinance === null ? [text('repay.refinanceUnread')] : r.refinance.live ? [format('repay.refinanceStays', { id: r.refinance.offerId.toString() })] : []),
     ...(r.balance >= r.payoff.now && r.balance < r.payoff.atBy ? [figured((x) => format('repay.loseBalance', { amount: tokenAmount(r.balance, asset, meta, format, x) }))] : []),
   ];
