@@ -1,3 +1,4 @@
+import { Notice } from './Notice.tsx'
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
 import { FundFlow } from './FundFlow.tsx'
@@ -481,7 +482,7 @@ export default function Private({
       )}
       {message && (
         <p role="status" className="privStatus">
-          {message}
+          <Notice text={message}/>
         </p>
       )}
       {incoming && !received && message === unavailable && (

@@ -422,3 +422,7 @@ After npm run build, run npm run test:panels. Check that the market, order creat
 ### Keyboard and reduced motion
 
 Run npm run test:keyboard after building. Check the skip button with Tab and Enter, Settings with Escape and focus return, the dialog close target, and guide width in both themes and viewport sizes.
+
+### Conditional translations
+
+Check all vault authorization and extension refusals in English and nine translations. No translation changes the selector, the input to a review, or a transaction. Wallet-supplied strings without an exact catalogue match stay unchanged. Check receipt status and amounts in right-to-left mode.

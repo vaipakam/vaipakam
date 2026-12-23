@@ -1,3 +1,4 @@
+import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
@@ -370,7 +371,7 @@ export function ReviewDialog({
       )}
       {message && (
         <p role="status">
-          {done && <CheckCircle2 />} {message}
+          {done && <CheckCircle2 />} <Notice text={message}/>
         </p>
       )}
       {done && recordedUntil ? <UnlockTime at={recordedUntil} /> : null}
@@ -384,7 +385,7 @@ export function ReviewDialog({
           Review next loan
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><Notice text={error}/></p>}
       {!busy && (error || data?.stop || done) && (
         <button onClick={done && !data?.setup && !resetNeeded ? close : reset}>
           {done && !data?.setup && !resetNeeded ? 'Close' : 'Recheck'}
