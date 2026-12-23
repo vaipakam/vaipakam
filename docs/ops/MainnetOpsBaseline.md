@@ -105,6 +105,15 @@ What the mainnet host adds:
       Environments, looks at "Deployment branches and tags" of each one and
       keeps a dated screenshot as the proof. "No restriction" on any of them
       means this line is not met. Look again after adding an environment.
+- [ ] **No secret stands at repository level.** Every secret a workflow reads
+      belongs to the environment its job names (the table in
+      [`ProjectProcedures.md`](../procedures/ProjectProcedures.md) §7.7), so a
+      branch's copy of a workflow gets none. GitHub gives each run its own
+      `GITHUB_TOKEN`; nobody stores that one. No workflow can list the
+      secrets, so the owner opens Settings → Secrets and variables → Actions
+      and keeps a dated screenshot showing "Repository secrets" empty. Any
+      entry there means this line is not met. Look again after adding a
+      secret.
 - [ ] **Every scheduled check has worked at least once.** Each workflow that
       reports through `alert-issue.yml` (find them with
       `grep -l alert-issue.yml .github/workflows/*.yml`) has finished one run
