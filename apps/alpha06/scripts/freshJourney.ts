@@ -187,8 +187,12 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     const tip = BigInt((await call('eth_blockNumber')) as string)
     assert.ok(await call('evm_revert', [stamp]))
     // Keep subsequent reads above any receipt recorded inside the isolated branch.
-    const delta = tip - BigInt((await call('eth_blockNumber')) as string)
-    if (delta) await call('anvil_mine', [toHex(delta), '0x1'])
+    // Keep each local mining request bounded. Retrying a timed-out write could mine twice.
+    const restored = BigInt((await call('eth_blockNumber')) as string)
+    for (let left = tip - restored; left > 0n; left -= 16n) {
+      await call('anvil_mine', [toHex(left < 16n ? left : 16n), '0x1'])
+    }
+    assert.equal(BigInt((await call('eth_blockNumber')) as string), tip)
   }
   const state = await snapshot(loan)
   await submit(

@@ -415,3 +415,7 @@ Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Requi
 ### Deployment dashboard
 
 Run npm run --silent dashboard > /tmp/alpha06.html. Each network uses a separate block for contract reads. Verify the address and block time, seven selectors, feature switches, previous two hourly records, index agreement and recent network scans. Missing evidence is Unknown. The dashboard cannot determine contract version from selectors or replace a test transaction and manual notification check.
+
+### Interrupted transactions
+
+Activity → My activity → Submitted in this tab. Reload after submission. Check the original receipt on the matching wallet and chain. A rejection before submission saves nothing. Missing, mismatched or replaced receipts must stay unverified. Clearing this tab's list must not affect the wallet or remove existing duplicate-submission guards. No automatic signing or retry.

@@ -1,3 +1,4 @@
+import { submitted } from "./receiptRecovery.ts"
 import { networkId } from './chains.ts'
 import { erc721Abi, parseAbi, parseEventLogs, isAddressEqual, type Hex } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
@@ -82,6 +83,7 @@ export async function submitClaims(review: Review, progress: Progress, onCredit?
   await guard()
   progress('Confirm in your wallet')
   const hash = await wallet.writeContract(next.request)
+  submitted(networkId, diamond, account, diamond, hash)
   progress('Waiting for confirmation…', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (
