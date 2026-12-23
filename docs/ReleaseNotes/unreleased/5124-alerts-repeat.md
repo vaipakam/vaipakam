@@ -6,4 +6,6 @@ The alert job now announces an unchanged condition again. A check that cannot ru
 
 The mainnet operations checklist gains a line: every scheduled check must have worked at least once before launch. A check that has never read anything counts as a failed setup.
 
+The checklist also asks the owner to confirm, with a dated screenshot, that every GitHub environment has the branch rule the procedures list for it, and that list now names every environment and secret in use.
+
 Closes #5124.

@@ -97,6 +97,14 @@ What the mainnet host adds:
 - [ ] **CI holds no production secret** beyond what its workflow needs, set
       as an environment secret behind a protected environment where GitHub
       allows it.
+- [ ] **Each environment's branch rule is set on GitHub** as
+      [`ProjectProcedures.md`](../procedures/ProjectProcedures.md) §7.7 lists
+      it: `main-only`, `site-production` and `alpha06-release` admit `main`
+      only, and `release-gate` admits only the release branches and tags. No
+      workflow can read this setting, so the owner opens Settings →
+      Environments, looks at "Deployment branches and tags" of each one and
+      keeps a dated screenshot as the proof. "No restriction" on any of them
+      means this line is not met. Look again after adding an environment.
 - [ ] **Every scheduled check has worked at least once.** Each workflow that
       reports through `alert-issue.yml` (find them with
       `grep -l alert-issue.yml .github/workflows/*.yml`) has finished one run
