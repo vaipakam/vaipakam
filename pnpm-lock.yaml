@@ -58,6 +58,9 @@ importers:
       '@vaipakam/lib':
         specifier: workspace:*
         version: link:../../packages/lib
+      '@vaipakam/user-guide':
+        specifier: workspace:*
+        version: link:../../packages/user-guide
       '@vaipakam/wallet-lists':
         specifier: workspace:*
         version: link:../../packages/wallet-lists
@@ -73,6 +76,9 @@ importers:
       lightweight-charts:
         specifier: ^5
         version: 5.2.0
+      mdast-util-from-markdown:
+        specifier: ^2.0.3
+        version: 2.0.3
       ox:
         specifier: 0.14.20
         version: 0.14.20(typescript@6.0.3)(zod@4.4.3)
@@ -104,6 +110,9 @@ importers:
       '@playwright/test':
         specifier: ^1.49.0
         version: 1.61.1
+      '@types/mdast':
+        specifier: ^4.0.4
+        version: 4.0.4
       '@types/node':
         specifier: ^22
         version: 22.19.18

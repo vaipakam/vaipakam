@@ -305,6 +305,24 @@ describe('lender wait against the migrated schema', () => {
     expect(a.windows[1]).toMatchObject({ state: 'history-incomplete', posted: 0, medianSec: null });
   });
 
+  it('gives basket offers no pair, and refuses a read of one', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = seeded(now);
+    cursor(h, now);
+    const ZERO = addr(0);
+    // Every seeded book offer again, as baskets on the same lending asset.
+    h.db.exec(`INSERT INTO offers (chain_id, offer_id, creator, offer_type, lending_asset, collateral_asset,
+         asset_type, collateral_asset_type, amount, interest_rate_bps, collateral_amount, duration_days,
+         first_seen_block, first_seen_at, updated_at, created_at, is_sale_vehicle, refinance_target_loan_id)
+       SELECT chain_id, offer_id + 1000, creator, 0, lending_asset, '${ZERO}', 0, 0, amount, interest_rate_bps, '0', duration_days,
+         first_seen_block, first_seen_at, updated_at, created_at, 0, 0 FROM offers WHERE offer_id <= 10`);
+    expect(await pass(h, now)).toEqual({ rows: 2 });
+    expect(h.db.prepare('SELECT DISTINCT collateral_asset AS c FROM lender_pair_wait_daily').all()).toEqual([{ c: WETH }]);
+    const res = await read(h, `lendingAsset=${USDC}&collateralAsset=${ZERO}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'basket-not-a-pair' });
+  });
+
   it('holds the whole history on a Diamond the indexer adopted by a reset within the retention', async () => {
     const now = Math.floor(Date.now() / 1000);
     const h = seeded(now);

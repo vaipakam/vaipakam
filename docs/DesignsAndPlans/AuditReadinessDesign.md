@@ -215,6 +215,13 @@ Owner decisions:
 
 Paid notifications and priority routing (3 files, 188 lines) are the only later feature.
 
+_Added 2026-12-22, a correction to the table and not a new decision._ Two features reached main on 6 December 2026, after the lines of section 4.2 were counted, and no table named them. Both are on at a mainnet's launch (#3824), so both are in the first pass:
+
+- **The advance against a lender position** (`LenderCashOutDesign.md`, #3760): about 1,110 lines, in `LenderAdvanceFacet`, `LenderSideFacet`, `LibLenderSide` and `LibAdvance`. The slot's own loan-to-value limit and the takeover of an advance (#4530) come on top.
+- **The Auto-lend slot that buys loans, and the holder's sale instruction** (`SecondaryDebtMarketDesign.md`, #3667 and #3790): about 450 lines, in `LenderCashOutFacet`, `LibSlotSale` and `LibSaleInstruction`. The sale itself runs in the takeover's file, which is counted already.
+
+With them phase 1 is about 76,500 to 80,500 lines. The phase manifest (#4111) gives the final count of every feature. The scope goes to the audit firm only with those figures.
+
 **The grace-period sale.** Collateral below the top tier or without a price, and NFT collateral, may be sold in the grace period before a default. The sale is never below a floor: what the lender and the treasury are owed at the fill, late fee included, plus the listing buffer. It runs only under a loan term both parties agree in the offer, preset on for such collateral and never forced. ERC-20 collateral is sold through the limit-order route of repay with collateral; NFT collateral through the existing collateral listing. The borrower position's holder may offer it at any time until grace end. Anyone may offer the whole lot at the floor, but only inside grace. Every order ends before grace end. A sale is a repayment, and unsold collateral goes to the lender in kind, as before. The sale has its own switch: on at testnets, and on at mainnet after a live testnet rehearsal, the rule the limit-order intents carry.
 
 **What holds the three new kinds of risk.** Collateral without a price, collateral below the top tier and NFT collateral with an outside marketplace's callbacks fail the third test of section 4.3. Each is held instead by:

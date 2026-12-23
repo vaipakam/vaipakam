@@ -73,6 +73,11 @@ import { shortAddress } from '../lib/format';
 import { StandingApprovalNotice } from './StandingApprovalNotice';
 import { clearStandingApproval, flowSettled, standingApprovals } from './standingApprovals';
 import { beginFlow, readAgain, setWalletReadSource } from './walletReads';
+import type { ApprovalFlow } from '../contracts/approvalFlow';
+
+/** A step on its own, outside `withApprovals`: these tests judge the record
+ *  the read-again keeps, not the step's own end. */
+const approvalStep = () => beginFlow() as ApprovalFlow;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -130,7 +135,7 @@ describe('NFT approvals a stopped step left behind (#4730)', () => {
   const c = copy.chainOnlyCopy;
 
   it('a single-token approval is recorded, shown and removed with approve(0x0, id)', async () => {
-    const flow = beginFlow();
+    const flow = approvalStep();
     await ensureNftTokenApproval({
       flow,
       publicClient,
@@ -157,7 +162,7 @@ describe('NFT approvals a stopped step left behind (#4730)', () => {
   });
 
   it('an operator approval is recorded, shown and removed with setApprovalForAll(false)', async () => {
-    const flow = beginFlow();
+    const flow = approvalStep();
     await ensureNftApproval({ flow, publicClient, walletClient, contract: NFT, owner: ACCOUNT, operator: DIAMOND });
     expect(chain.state.operator).toBe(true);
     readAgain();
@@ -174,7 +179,7 @@ describe('NFT approvals a stopped step left behind (#4730)', () => {
   });
 
   it('an approval no longer in force says so and offers only Dismiss', async () => {
-    const flow = beginFlow();
+    const flow = approvalStep();
     await ensureNftTokenApproval({
       flow,
       publicClient,
@@ -197,7 +202,7 @@ describe('NFT approvals a stopped step left behind (#4730)', () => {
   });
 
   it('a receipt elsewhere re-reads the row, so a pending approval that settles is not shown stale (#4772)', async () => {
-    const flow = beginFlow();
+    const flow = approvalStep();
     await ensureNftTokenApproval({
       flow,
       publicClient,
@@ -224,7 +229,7 @@ describe('NFT approvals a stopped step left behind (#4730)', () => {
   });
 
   it('a step whose write settled leaves nothing behind', async () => {
-    const flow = beginFlow();
+    const flow = approvalStep();
     await ensureNftTokenApproval({
       flow,
       publicClient,
@@ -242,7 +247,7 @@ describe('NFT approvals a stopped step left behind (#4730)', () => {
   it('skips the send when the token is already approved to the spender', async () => {
     chain.state.approved = DIAMOND;
     await ensureNftTokenApproval({
-      flow: beginFlow(),
+      flow: approvalStep(),
       publicClient,
       walletClient,
       contract: NFT,

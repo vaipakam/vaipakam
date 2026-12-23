@@ -4901,10 +4901,14 @@ export async function refreshStubOffers(
   // Book shows; a terminal row with an unread tag stays NULL, which the API
   // serves as unknown. A deleted offer never reaches this clause: its cancel
   // takes it out of 'active'.
+  // #4734 — and an ACTIVE offer whose due date or shortest term is unread
+  // (migrations 0163 and 0165 add both as NULL), by the same rule: until both
+  // are read, the discovery reads can't tell when a dated request stops being
+  // takeable. The next read writes both and the row leaves the set.
   const stale = await env.DB.prepare(
     `SELECT offer_id FROM offers
      WHERE chain_id = ? AND (is_stub = 1 OR collateral_range_stale = 1
-            OR (status = 'active' AND refinance_target_loan_id IS NULL))
+            OR (status = 'active' AND (refinance_target_loan_id IS NULL OR due_by IS NULL OR min_term_days IS NULL)))
      ORDER BY (offer_id > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?), -1)) DESC, offer_id ASC
      LIMIT ?`,
   )
@@ -4982,14 +4986,17 @@ async function refreshOfferDetails(
     // #2382 r4 — and a fill of 0 where none is recorded: the protocol deletes
     // an offer's struct only on a ZERO-fill cancel, so 0 is what it consumed,
     // and recording it keeps the row from being re-selected for an unread fill.
-    // #4944 r5 — and for a row still marked active, the refinance tag: an offer
-    // the chain does not have targets no loan, and a NULL would re-select it
+    // #4944 r5 — and for a row still marked active, the refinance tag, the due
+    // date and the shortest term: an offer the chain does not have targets no
+    // loan and names no date, and a NULL in any of them would re-select it
     // every turn and take the budget the loans behind this lane need.
     await env.DB.prepare(
       `UPDATE offers SET is_stub = 0,
               collateral_amount_filled = COALESCE(collateral_amount_filled, '0'),
               collateral_range_stale = 0,
               refinance_target_loan_id = CASE WHEN status = 'active' THEN COALESCE(refinance_target_loan_id, 0) ELSE refinance_target_loan_id END,
+              due_by = CASE WHEN status = 'active' THEN COALESCE(due_by, 0) ELSE due_by END,
+              min_term_days = CASE WHEN status = 'active' THEN COALESCE(min_term_days, 1) ELSE min_term_days END,
               updated_at = ?,
               ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
@@ -6352,6 +6359,7 @@ export async function processLoanLogs(
             Number(det.collateralAssetType ?? 0),
             String((det.principalAsset as string | undefined) ?? '0x0000000000000000000000000000000000000000').toLowerCase(),
             String((det.collateralAsset as string | undefined) ?? '0x0000000000000000000000000000000000000000').toLowerCase(),
+            // stored-term: a loan's own term, not an offer's.
             Number(det.durationDays ?? 0n),
             String((det.tokenId as bigint | undefined) ?? 0n),
             String((det.collateralTokenId as bigint | undefined) ?? 0n),
@@ -6376,6 +6384,7 @@ export async function processLoanLogs(
             // are history, not state.
             principal,
             Number(det.interestRateBps ?? 0n),
+            // stored-term: a loan's own term, not an offer's.
             Number(det.durationDays ?? 0n),
             Number(log.blockNumber),
             blockAt,

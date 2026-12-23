@@ -304,7 +304,7 @@ export function decideForcedClose(input) {
   if (input.pairPrice === undefined) return 'unknown';
   if (input.pairPrice === 'unpriced') return 'ready-unpriced-fallback';
   if (input.pairPrice === 'distrusted') return 'blocked-price-distrusted';
-  if (input.ltvCollapsed === undefined) return 'unknown';
+  if (input.ltvCollapsed === undefined) return 'value-unread';
   if (input.ltvCollapsed) return 'ready-in-kind';
   return 'ready-needs-route';
 }

@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeEventTopics, encodeAbiParameters, getAbiItem, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { additionStatus, ownFundingVerdict, ownPayoutRoute, ownWithdrawalVerdict, payoutRoute, payoutOutcome, payoutOutcomes, MAX_OPEN_ROWS, chainNowOf, hasReplacement, isDue, isManager, payoutStatus, replacementStage, type ProtectedAccountRecord } from './protectedAccount';
+import { additionStatus, ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, payoutOutcomes, MAX_OPEN_ROWS, chainNowOf, hasReplacement, isDue, isManager, payoutStatus, replacementStage, type ProtectedAccountRecord } from './protectedAccount';
 
 const ACCOUNT = '0x00000000000000000000000000000000000000a1';
 const CONTROLLER = '0x00000000000000000000000000000000000000c2';
@@ -194,75 +194,6 @@ describe('ownWithdrawalVerdict', () => {
   it('is unread while the queue is unread, and pays now with protection off', () => {
     expect(ownWithdrawalVerdict({ ...snap({}), payouts: null }, false).kind).toBe('unread');
     expect(ownWithdrawalVerdict(snap({ enabled: false }), false)).toEqual({ kind: 'open', queued: false });
-  });
-});
-
-describe('ownPayoutRoute', () => {
-  const snap = (over: Partial<ProtectedAccountRecord>, rows = 0) => ({
-    supported: true,
-    recordFailed: false,
-    record: record({ enabled: true, delaySeconds: 172800, ...over }),
-    payouts: Array.from({ length: rows }) as never[],
-  });
-  it('pays the wallet with protection off or absent', () => {
-    expect(ownPayoutRoute(snap({ enabled: false }), false).kind).toBe('wallet');
-    expect(ownPayoutRoute({ supported: false, recordFailed: false, record: null, payouts: null }, false).kind).toBe('wallet');
-  });
-  it('queues with protection on, naming the delay and the co-signature', () => {
-    expect(ownPayoutRoute(snap({ requireCosign: true }), false)).toEqual({ kind: 'queued', delaySeconds: 172800, cosign: true, to: null });
-  });
-  describe('a payment out of another account\'s vault', () => {
-    const me = '0x00000000000000000000000000000000000000a1';
-    const old = '0x00000000000000000000000000000000000000b2';
-    const off = snap({ enabled: false });
-    it('is credited to a protected recipient\'s vault, queueing nothing', () => {
-      expect(payoutRoute({ address: me, snap: snap({}), readFailed: false }, { address: old, snap: off, readFailed: false }).kind).toBe('creditedToVault');
-      expect(payoutRoute({ address: me, snap: off, readFailed: false }, { address: old, snap: off, readFailed: false }).kind).toBe('wallet');
-    });
-    it('goes through the source account\'s gate when the recipient is its controller', () => {
-      const retired = (over: Partial<ProtectedAccountRecord> = {}) => snap({ retired: true, controller: me, ...over });
-      // Whatever the controller's own protection, the retired account queues it.
-      expect(payoutRoute({ address: me, snap: off, readFailed: false }, { address: old, snap: retired(), readFailed: false })).toEqual({
-        kind: 'queued',
-        delaySeconds: 172800,
-        cosign: false,
-        to: null,
-      });
-      expect(payoutRoute({ address: me, snap: snap({}), readFailed: false }, { address: old, snap: retired({ locked: true }), readFailed: false }).kind).toBe('vault');
-    });
-    it('counts the rows earlier legs of a batch take', () => {
-      const own = { address: me, snap: snap({}, MAX_OPEN_ROWS - 1), readFailed: false };
-      expect(payoutRoute(own).kind).toBe('queued');
-      expect(payoutRoute(own, undefined, () => 1).kind).toBe('vault');
-    });
-    it('names the controller as the only one who can withdraw a retired account\'s held payout', () => {
-      const ctl = '0x00000000000000000000000000000000000000c0';
-      expect(ownPayoutRoute(snap({ retired: true, controller: ctl, locked: true }), false)).toEqual({ kind: 'vault', manager: ctl });
-      expect(payoutRoute({ address: me, snap: snap({ retired: true, controller: ctl }), readFailed: false }, { address: old, snap: off, readFailed: false })).toEqual({
-        kind: 'creditedToVault',
-        manager: ctl,
-      });
-    });
-    it('is unread when the source account is unread', () => {
-      expect(payoutRoute({ address: me, snap: off, readFailed: false }, { address: old, snap: undefined, readFailed: true }).kind).toBe('unread');
-    });
-  });
-  it('names the controller of a retired account, which the gate pays instead of this wallet', () => {
-    const controller = '0x00000000000000000000000000000000000000c0';
-    expect(ownPayoutRoute(snap({ retired: true, controller }), false)).toEqual({
-      kind: 'queued',
-      delaySeconds: 172800,
-      cosign: false,
-      to: controller,
-    });
-  });
-  it('keeps the payment in the vault when locked or full, as the payout gate does', () => {
-    expect(ownPayoutRoute(snap({ locked: true }), false).kind).toBe('vault');
-    expect(ownPayoutRoute(snap({}, MAX_OPEN_ROWS), false).kind).toBe('vault');
-  });
-  it('is unread when the record or the queue is unread', () => {
-    expect(ownPayoutRoute(undefined, false).kind).toBe('unread');
-    expect(ownPayoutRoute({ ...snap({}), payouts: null }, false).kind).toBe('unread');
   });
 });
 

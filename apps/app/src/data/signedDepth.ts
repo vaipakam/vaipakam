@@ -23,7 +23,8 @@
  *  - `partial`     — the service answered but some signed depth may be
  *                    missing: a side overflowed its cap (`truncated`), or
  *                    the service did not report whether it did (an older
- *                    deploy). Nothing positive is claimed about what WAS
+ *                    deploy), or it served orders this release can't
+ *                    read (`unreadable`). Nothing positive is claimed about what WAS
  *                    included: the cap keeps the best-priced rows per side,
  *                    but more than the cap can share the best rate, and a
  *                    kept row can expire locally before the next poll while
@@ -46,7 +47,7 @@ export type SignedDepth =
 
 export function signedDepthOf(
   q: {
-    data: { truncated: boolean | null; awaitingReplay?: number } | null | undefined;
+    data: { truncated: boolean | null; awaitingReplay?: number; unreadable?: number } | null | undefined;
     isError: boolean;
   },
   /** Whether this deployment has an offer-book service origin at all. */
@@ -56,5 +57,5 @@ export function signedDepthOf(
   if (q.isError || q.data === null) return 'unavailable';
   if (q.data === undefined) return 'loading';
   if ((q.data.awaitingReplay ?? 0) > 0) return 'rebuilding';
-  return q.data.truncated === false ? 'complete' : 'partial';
+  return q.data.truncated === false && (q.data.unreadable ?? 0) === 0 ? 'complete' : 'partial';
 }

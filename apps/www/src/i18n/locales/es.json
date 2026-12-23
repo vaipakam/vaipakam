@@ -306,7 +306,7 @@
       "basics-custody": {
         "q": "¿Quién tiene realmente mi dinero mientras un préstamo está activo?",
         "a1": "Nadie más que tú. Tus activos esperan en tu propio vault, un contrato inteligente que pertenece a tu billetera, y nunca se mezclan con los fondos de otros usuarios. Solo tú puedes retirar de él. La plataforma mueve lo que contiene solo según los préstamos y ofertas que aceptas, y cualquier cambio en el código del vault se anuncia al menos 7 días antes de aplicarse.",
-        "a2": "El código fuente de los contratos es público, y se requieren auditorías de terceros antes del despliegue en mainnet. En una emergencia, el equipo puede pausar los puntos de entrada del protocolo para impedir nuevos cambios de estado hasta que se restablezca la operación normal. Una pausa, la protección de la cuenta o el límite de retiro pueden retrasar un retiro."
+        "a2": "El código fuente de los contratos es público, y se requieren auditorías de terceros antes del despliegue en mainnet. En una emergencia, el equipo puede pausar el protocolo. Durante una pausa, los préstamos nuevos, los reclamos y los retiros ordinarios esperan, mientras que reembolsar un préstamo desde tu wallet y añadir garantía siguen abiertos. Una pausa, la protección de la cuenta o el límite de retiro pueden retrasar un retiro."
       },
       "basics-vpfi-intro": {
         "q": "¿Qué es VPFI y necesito tenerlo para usar la app?",

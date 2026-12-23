@@ -1,3 +1,0 @@
-# Token decimals read with a range check everywhere (#4497)
-
-A token or price feed whose `decimals()` answer was too large to be a decimals count made some reads stop with an error the caller could not catch: the metrics token view, the fee entitlement and activity reward valuations, and the VPFI discount quote. These reads now go through the same checked reader as the price and liquidity checks. An answer that cannot be a decimals count, a short answer and a failed call are all read the same way as a token whose decimals cannot be read: the metrics view falls back to 18, and the valuations treat the amount as not valued.

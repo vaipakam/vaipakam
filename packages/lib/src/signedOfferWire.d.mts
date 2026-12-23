@@ -131,6 +131,8 @@ export interface SignedOfferColumns {
 }
 
 export function canonicalOrderJson(order: SignedOrderWire): string;
+/** Why a served order is not one this release can read; null when it is. */
+export function signedOrderProblem(value: unknown): string | null;
 export function parseStoredOrderJson(json: unknown): { order: SignedOrderWire } | { error: string };
 export function signedOfferColumns(order: SignedOrderWire): SignedOfferColumns;
 export function signedOfferPublicFrom(order: SignedOrderWire): number | null;

@@ -4,10 +4,11 @@
  *
  * An asset's confidence tier is earned on the chain (`ConfidenceTierFacet`):
  * readings that anyone may record, hourly verdicts, steps that anyone may
- * call. This pass, every minute, for each asset it covers (every ERC-20 an
- * active loan, an open offer or an active Auto-lend slot lends or takes as
- * collateral, and any asset named in `CONFIDENCE_EXTRA_ASSETS`), does what
- * `tierEvidence.ts` sets out:
+ * call. This pass, every minute, for each asset it covers, in this order: the
+ * assets named in `CONFIDENCE_EXTRA_ASSETS`, those an active loan lends or
+ * holds as collateral, then those only an open offer or a funded Auto-lend
+ * slot names (at most MAX_BOOK_ASSETS at once, by turns long enough to earn a
+ * step). For each it does what `tierEvidence.ts` sets out:
  *   - records two readings an hour, at minutes drawn at random for that
  *     hour, the second at least the confirmation gap after the first landed
  *     (PRC-528, PRM-116), and calls any step the chain says is due
@@ -54,7 +55,7 @@ import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
 import { reportSendError } from './submissionQueue';
 import { readCutoffMs, runIndex, RUN_DEADLINE_MARGIN_MS } from './runWindow';
-import { pagedWalk, rotate } from './rotate';
+import { pagedWalk, pickBatch, rotate } from './rotate';
 import { getChainConfigs } from './env';
 import { gateOf, openingHead, sendChecked, withAttempt, type Attemptable } from './attempt';
 import { buildKeeperContext, describeFlagValue, isKeeperEnabled, type KeeperContext } from './keeper';
@@ -137,6 +138,12 @@ const MAX_ASSETS_PER_TICK = 24;
 const DETAIL_CHUNK = MAX_ASSETS_PER_TICK;
 /** Hard cap on submissions (readings, steps, holds) per chain per tick. */
 const MAX_SUBMITS_PER_TICK = 8;
+
+/** The most assets at once, per chain, that are covered only because an open
+ *  offer or a funded Auto-lend slot names them. Anyone can put an asset there
+ *  at little cost, so their number bounds what the pass spends on them, and
+ *  they come after the named assets and the loans' (see {@link bookTurn}). */
+export const MAX_BOOK_ASSETS = 12;
 
 /** `LibVaipakam.AssetType.ERC20` / `LoanStatus.Active`. */
 const ASSET_TYPE_ERC20 = 0;
@@ -660,6 +667,8 @@ export function resetHourReadings(): void {
   hourReadings.clear();
   noVerdictSettled.clear();
   privateRouteAlertCleared.clear();
+  bookTurns.clear();
+  firstStepSeen.clear();
 }
 
 /** Each (chain, asset)'s last hour whose no-verdict alert is settled: the
@@ -690,13 +699,29 @@ export function extraConfidenceAssets(raw: string | undefined, chainId: number):
   return { assets, refused };
 }
 
+/** A well-formed, non-zero address. */
+function realAsset(a: string): a is Address {
+  return /^0x[0-9a-fA-F]{40}$/.test(a) && a.toLowerCase() !== zeroAddress;
+}
+
+/** The assets named in `CONFIDENCE_EXTRA_ASSETS` for `chainId`; an entry of
+ *  neither shape is counted in the log. */
+function namedAssets(env: Env, chainId: number): Address[] {
+  const { assets, refused } = extraConfidenceAssets(env.CONFIDENCE_EXTRA_ASSETS, chainId);
+  if (refused.length > 0) {
+    console.error(
+      `[keeper] liq-confidence CONFIDENCE_EXTRA_ASSETS: ${refused.length} entr${refused.length === 1 ? 'y is' : 'ies are'} neither 0xaddress nor chainId:0xaddress and not read`,
+    );
+  }
+  return assets.filter(realAsset);
+}
+
 /** The ERC-20 assets, lent and taken as collateral, of the chain's open offers
- *  and active Auto-lend slots (the indexer's record), and the assets named in
- *  `CONFIDENCE_EXTRA_ASSETS`: with the active loans' assets, every asset the
- *  pass covers. An asset must be read before its first loan, since a tier is
- *  earned over days. Offers and slots are read apart, so one that fails leaves
- *  the other's assets covered. */
-export async function bookAndAskedAssets(env: Env, chainId: number): Promise<Address[]> {
+ *  and of its active Auto-lend slots whose owner's lending balance covers the
+ *  slot's smallest fill (the indexer's record). An asset must be read before
+ *  its first loan, since a tier is earned over days. Offers and slots are read
+ *  apart, so one that fails leaves the other's assets covered. */
+export async function bookAssets(env: Env, chainId: number): Promise<Address[]> {
   const out: string[] = [];
   const add = async (what: string, sql: string): Promise<void> => {
     try {
@@ -714,26 +739,83 @@ export async function bookAndAskedAssets(env: Env, chainId: number): Promise<Add
      SELECT lending_asset AS asset FROM offers
        WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0 AND asset_type = 0`,
   );
-  // A basket slot's own collateral column is the zero address, dropped below;
-  // the assets it accepts are its rows in basket_slot_assets.
+  // Amounts are whole-number strings with no leading zero, so the longer is
+  // the larger and equal lengths compare as text. A basket slot's own
+  // collateral column is the zero address, dropped below; the assets it
+  // accepts are its rows in basket_slot_assets.
   await add(
     'Auto-lend slots',
-    `SELECT lending_asset AS asset FROM auto_lend_slot WHERE chain_id = ?1 AND active = 1
+    `WITH funded AS (
+       SELECT s.owner, s.lending_asset, s.collateral_asset, s.slot FROM auto_lend_slot s
+         JOIN lending_balance b ON b.chain_id = s.chain_id AND b.owner = s.owner AND b.lending_asset = s.lending_asset
+         WHERE s.chain_id = ?1 AND s.active = 1 AND b.balance != '0'
+           AND (LENGTH(b.balance) > LENGTH(COALESCE(s.min_fill, '0'))
+             OR (LENGTH(b.balance) = LENGTH(COALESCE(s.min_fill, '0')) AND b.balance >= COALESCE(s.min_fill, '0')))
+     )
+     SELECT lending_asset AS asset FROM funded
      UNION
-     SELECT collateral_asset AS asset FROM auto_lend_slot WHERE chain_id = ?1 AND active = 1
+     SELECT collateral_asset AS asset FROM funded
      UNION
      SELECT a.asset AS asset FROM basket_slot_assets a
-       JOIN auto_lend_slot s ON s.chain_id = a.chain_id AND s.owner = a.owner
-         AND s.lending_asset = a.lending_asset AND s.slot = a.slot AND s.collateral_asset = '${zeroAddress}'
-       WHERE a.chain_id = ?1 AND s.active = 1`,
+       JOIN funded f ON f.owner = a.owner AND f.lending_asset = a.lending_asset AND f.slot = a.slot
+         AND f.collateral_asset = '${zeroAddress}'
+       WHERE a.chain_id = ?1`,
   );
-  const extra = extraConfidenceAssets(env.CONFIDENCE_EXTRA_ASSETS, chainId);
-  if (extra.refused.length > 0) {
-    console.error(
-      `[keeper] liq-confidence CONFIDENCE_EXTRA_ASSETS: ${extra.refused.length} entr${extra.refused.length === 1 ? 'y is' : 'ies are'} neither 0xaddress nor chainId:0xaddress and not read`,
-    );
+  return out.filter(realAsset);
+}
+
+/** The time at depth of a first step when the chain's setting did not read
+ *  (PRM-064's default). */
+const DEFAULT_FIRST_STEP_HOURS = 24;
+
+/** How long one turn of the book's assets lasts: twice the time at depth, the
+ *  window a step's clearing hours must all fall in (PRC-521). A shorter turn
+ *  would spread an asset's readings too thin for it ever to earn a step. */
+export function bookTurnHours(chainId: number, firstStepHours: number | null): number {
+  if (firstStepHours !== null && firstStepHours > 0) firstStepSeen.set(chainId, firstStepHours);
+  return 2 * (firstStepSeen.get(chainId) ?? DEFAULT_FIRST_STEP_HOURS);
+}
+
+/** Each chain's time at depth as last read, so a run that cannot read it does
+ *  not start another turn. */
+const firstStepSeen = new Map<number, number>();
+
+/** Each chain's book assets of this turn (lower-case keys), and the hour they
+ *  were last checked against the book. */
+const bookTurns = new Map<number, { turn: number; hour: number; taken: Set<string> }>();
+
+/**
+ * Which of `candidates`, the assets only the book names, are covered now: at
+ * most MAX_BOOK_ASSETS distinct ones, each for a whole turn of `turnHours`
+ * ({@link bookTurnHours}), then the next ones along the list. An asset that
+ * leaves the book keeps its place until the hour ends, so that a book that
+ * changes minute by minute cannot widen what an hour spends; one that arrives
+ * takes a free place if there is one.
+ */
+export function bookTurn(
+  chainId: number,
+  candidates: readonly Address[],
+  nowMs: number,
+  turnHours: number,
+): { covered: Address[]; waiting: number } {
+  const hour = Math.floor(nowMs / 3_600_000);
+  const turn = Math.floor(hour / turnHours);
+  const sorted = [...candidates].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1));
+  let t = bookTurns.get(chainId);
+  if (t === undefined || t.turn !== turn) {
+    bookTurns.set(chainId, (t = { turn, hour, taken: new Set() }));
+  } else if (t.hour !== hour) {
+    const onBook = new Set(sorted.map((a) => a.toLowerCase()));
+    for (const k of t.taken) if (!onBook.has(k)) t.taken.delete(k);
+    t.hour = hour;
   }
-  return [...out, ...extra.assets].filter((a): a is Address => /^0x[0-9a-fA-F]{40}$/.test(a) && a.toLowerCase() !== zeroAddress);
+  const { picked, deferred } = pickBatch(sorted, turn, MAX_BOOK_ASSETS);
+  for (const a of [...picked, ...deferred]) {
+    if (t.taken.size >= MAX_BOOK_ASSETS) break;
+    t.taken.add(a.toLowerCase());
+  }
+  const covered = sorted.filter((a) => t.taken.has(a.toLowerCase()));
+  return { covered, waiting: sorted.length - covered.length };
 }
 
 async function runRelayForChain(
@@ -831,14 +913,48 @@ async function runRelayForChain(
   if (unread > 0) {
     console.warn(`[keeper] liq-confidence chain=${chain.name} ${unread} active loan(s) did not answer; an asset only they name is not read this run`);
   }
+  // Three groups, in this order on every run, each from a start that moves
+  // each run (#2572 r5, rule 2), so a run the deadline or the submit cap cuts
+  // short leaves out the book's assets first, and a different end of a group
+  // each time.
   const seen = new Set<string>();
-  const assets: Address[] = [];
-  for (const a of [...loanAssets, ...(await bookAndAskedAssets(env, chain.id))]) {
-    const k = a.toLowerCase();
-    if (seen.has(k)) continue;
-    seen.add(k);
-    assets.push(a);
+  const fresh = (list: readonly Address[]): Address[] =>
+    list.filter((a) => {
+      const k = a.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  const named = fresh(namedAssets(env, chain.id));
+  const loans = fresh(loanAssets);
+  // The chain's confidence settings, asked once a run; null when unread.
+  let tierConfig: Promise<{ firstStepHours: number; lossHours: number } | null> | undefined;
+  const tierConfigOnce = () =>
+    (tierConfig ??= client
+      .readContract({ address: diamond, abi: RELAY_ABI, functionName: 'getConfidenceTierConfig' })
+      .then(
+        (c) => {
+          const { firstStepHours, lossHours } = c as { firstStepHours: number; lossHours: number };
+          return { firstStepHours: Number(firstStepHours), lossHours: Number(lossHours) };
+        },
+        () => null,
+      ));
+  const bookList = fresh(await bookAssets(env, chain.id));
+  // The turn's length matters only when the book has more than one turn holds.
+  // It is asked before anything is read or sent for the named and the loans'
+  // assets, so it stops at the read cutoff like the discovery above.
+  const firstStepHours =
+    bookList.length > MAX_BOOK_ASSETS
+      ? await settleBy(tierConfigOnce().then((c) => c?.firstStepHours ?? null), readCutoffMs(deadlineMs), () => null)
+      : null;
+  const turnHours = bookTurnHours(chain.id, firstStepHours);
+  const book = bookTurn(chain.id, bookList, Date.now(), turnHours);
+  if (book.waiting > 0) {
+    console.log(
+      `[keeper] liq-confidence chain=${chain.name} ${book.waiting} asset(s) named only by an offer or a slot wait for a later turn (${MAX_BOOK_ASSETS} at once, ${turnHours} hours a turn)`,
+    );
   }
+  const assets = [named, loans, book.covered].flatMap((group) => rotate(group, run));
   if (assets.length === 0) return;
 
   // One cache for this chain's whole tick — see the TickCache note. It dies
@@ -872,11 +988,6 @@ async function runRelayForChain(
 
   // #4450: the no-verdict alert, beside the asset loop in the alert queue.
   const noVerdictArmed = flagOn(env.CONFIDENCE_NO_VERDICT_ALERT_ENABLED);
-  let lossHours: Promise<number | null> | undefined;
-  const lossHoursOnce = () =>
-    (lossHours ??= client
-      .readContract({ address: diamond, abi: RELAY_ABI, functionName: 'getConfidenceTierConfig' })
-      .then((c) => Number((c as { lossHours: number | bigint }).lossHours), () => null));
   const noVerdict = (asset: Address, held: number, heldClearedUntil: number, nowSec: number): void => {
     const settledKey = `${chain.id}:${asset.toLowerCase()}`;
     const lastEnded = Math.floor(nowSec / 3600) - 1;
@@ -886,7 +997,7 @@ async function runRelayForChain(
         alertsLeft += 1;
         return;
       }
-      const loss = await settleBy(lossHoursOnce(), alertStopMs(deadlineMs), () => null);
+      const loss = await settleBy(tierConfigOnce().then((c) => c?.lossHours ?? null), alertStopMs(deadlineMs), () => null);
       if (loss === null) {
         console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} no-verdict alert: the loss hours could not be read; next run`);
         return;
@@ -919,9 +1030,7 @@ async function runRelayForChain(
     });
   };
 
-  // From a start that moves each run (#2572 r5, rule 2): the deadline below
-  // would otherwise cut the same assets off every run.
-  for (const asset of rotate(assets, run)) {
+  for (const asset of assets) {
     if (Date.now() >= deadlineMs) {
       console.log(`[keeper] liq-confidence chain=${chain.name} run deadline reached; remaining assets left for the next run`);
       break;

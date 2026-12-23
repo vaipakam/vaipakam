@@ -103,6 +103,23 @@ folded in. It means the same wherever the text sits, the name is already
 part of the code, and the declaration it names has a hash and a review of
 its own.
 
+Five details the rule leaves open are settled as the tool applies them:
+
+- **`super.f` and `this.f`** are folded in, as the function they reach in
+  the carrying contract, because neither word says which contract that is.
+  `this.f` is an external call, so what answers it may be the getter of a
+  public variable that overrides the function: the variable is folded in.
+- **A bound function** (`x.f()` through a `using` binding) folds in the
+  function it resolves to, and so does an operator a binding defines.
+- **A contract, interface or library used as a type, a base or in `new`**
+  folds in its header (name, kind and bases), never its body, which is
+  reviewed as declarations of its own. A base given constructor arguments
+  also folds in that constructor.
+- **A library an import renamed** (`T.f`) folds in the library's header,
+  because the text no longer says which library it is.
+- **Declarations that reach each other in a circle** are hashed as one
+  group: each member's hash covers the group's code and its own.
+
 So the same text in two contracts is one covered item only when the
 modifiers, types, constants and inherited functions behind it are the same
 too. An upgrade-authorisation function written identically in two
@@ -242,7 +259,15 @@ part inside the limit), and the ledger holds it as its parts:
   to one field changes the whole declaration's hash, and with it every
   part's standing, because a storage layout is read as one thing.
 - Its cross review is the closing read of the whole (section 3.6), by one
-  reader, which looks for what the parts cannot show each other.
+  reader, which looks for what the parts cannot show each other. Its mark is
+  recorded on the whole struct, never on a part, and the reader is none of
+  the threads that read a part first.
+
+Each part takes as many fields as the limit in force allows, and its entry
+records which fields it held. A mark therefore stands for those fields, not
+for a part number: it stays when the size limit moves and the struct is cut
+elsewhere, and it goes when the struct is edited. The report counts the
+parts at the limit in force.
 
 Only a declaration with members can be cut this way. A function longer
 than the limit is not cut: it is a finding, and it is split in the code.
@@ -598,6 +623,26 @@ them and is never edited by hand, so the two cannot disagree.
 **A ledger entry is checked, not trusted.** The tool that writes an entry
 recomputes the hashes from the reviewed head, and a check in CI refuses an
 entry whose hash matches no declaration in the tree at the commit it names.
+It also refuses a mark that names a contract which does not carry the code
+there, and a part that is not a run of its struct's fields.
+
+**How that is checked without a build for each commit.** The hash needs the
+compiler to resolve names, and nothing else. Asked for the syntax tree
+alone, the compiler resolves every name and generates no code, which takes
+about half a minute for the whole tree where a build takes far longer. The
+check takes the sources, the libraries and the remappings of the named
+commit out of git into a temporary folder, reads that tree, and compares.
+Commits with the same sources share one reading, an empty ledger needs none,
+and the working tree is used only when it is unchanged and has the same
+sources as the commit. Nothing is cached between runs.
+
+*Alternatives considered.* Recording the hash and checking it only when that
+commit happens to be built was rejected: the check would then usually take
+the ledger's word. One kept build for each pinned review commit was
+rejected: it is a store that has to be trusted and kept, to save half a
+minute. Checking only the entries a change adds was rejected for the same
+reason, and stays open if the ledger ever names so many different source
+trees that the time matters.
 
 ## 5. Where fixes go
 
