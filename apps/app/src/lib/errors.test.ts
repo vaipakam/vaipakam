@@ -32,7 +32,7 @@ describe('submitErrorText — localized contract errors', () => {
   });
 
   it('serves the lib English by default (no locale override present)', () => {
-    expect(submitErrorText(MAX_LENDING_REVERT)).toMatch(/collateral is too low/i);
+    expect(submitErrorText(MAX_LENDING_REVERT)).toMatch(/above what this collateral can back/i);
   });
 
   it('lets a locale bundle override the message by its stable key', async () => {
@@ -47,7 +47,7 @@ describe('submitErrorText — localized contract errors', () => {
     expect(untranslated).toMatch(/allow partial repayment/i);
 
     await i18n.changeLanguage('en');
-    expect(submitErrorText(MAX_LENDING_REVERT)).toMatch(/collateral is too low/i);
+    expect(submitErrorText(MAX_LENDING_REVERT)).toMatch(/above what this collateral can back/i);
   });
 
   // #4507 — the two confidence-step refusals say how often the tier is checked.
