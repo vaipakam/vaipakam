@@ -411,3 +411,7 @@ Do not publish until the final event definitions, fresh addresses, token identit
 ### Combined Wave 9 rehearsal
 
 Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 48 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
+
+### Deployment dashboard
+
+Run npm run --silent dashboard > /tmp/alpha06.html. Each network uses a separate block for contract reads. Verify the address and block time, seven selectors, feature switches, previous two hourly records, index agreement and recent network scans. Missing evidence is Unknown. The dashboard cannot determine contract version from selectors or replace a test transaction and manual notification check.
