@@ -1,0 +1,72 @@
+# Scratch branch only, never merged: runs named suites on one exact commit
+# under the default profile. The per-PR CI does not run these suites.
+name: Wave 9 targeted suites
+on:
+  push:
+    branches: ['claude/w9-targeted-suites-*']
+permissions:
+  contents: read
+jobs:
+  suite:
+    name: ${{ matrix.suites }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        suites:
+          - 'AcceptRangedOfferTest,AddCollateralFacetTest,AggregatorAdapterTest,BasketAcceptTest,BasketExitTest'
+          - 'BasketFlaggedBorrowerTest,BasketInKindTest,BasketLiquidationTest,BasketOpenStepTest,BasketSaleTest'
+          - 'BasketSignedOfferTest,ClaimFacetTest,CollateralConsolidation,CollateralSwapTest,DefaultedFacetTest'
+          - 'DueByRequestTest,EarlyWithdrawalFacetTest,ExitInstructionTest,FallbackCureTest,FallbackCustodyTest'
+          - 'FallbackDatedEndTest,FallbackPartialLegCureTest,FallbackPricedSplitTest,FeeEntitlementFacetTest,FeeSlicesTest'
+          - 'FinalClaimWaitsForHeldRecordsTest,FlashLoanTest,ForcedSalePeriodicTest,ForcedSaleTerminalTest,GlobalPauseLoanClockTest'
+          - 'GraceSaleTest,InstantMarketTest,InstantTakeoverTest,IntegratorShareTest,InteractionRewardsCoverageTest'
+          - 'InternalMatchAutoDispatch,InternalMatchExecution,InternalMatchLiquidationGates,InternalMatchOwedRecord,InternalMatchTopUpUnwind'
+          - 'LenderAdvanceTest,LenderIntentCapital,LenderIntentLendUntilTest,LenderIntentMatch,LenderIntentSlotsTest'
+          - 'LenderSlotSaleTest,LendingBalanceTest,LendingWaitingSinceTest,LoanHoldReadsTest,MatchOffersScaffoldTest'
+          - 'MeasuredDeliveryTest,NFTPrepayAutoListFacetTest,NFTPrepayListingAtomicFacetTest,NFTPrepayListingFacetTest,NetworkClosingTest'
+          - 'NotificationFeeTest,OfferFacetTest,OfferFillHolderTest,OfferHolderRightsTest,OfferModificationTest'
+          - 'OfferParallelSaleFacetTest,OutflowLimitTest,ParkEveryLenderLegTest,PauseGatingTest,PayoutDestinationRuleTest'
+          - 'PerSecondInterestTest,PeriodicInterestCadenceTest,PeriodicInterestSettleTest,PlatformFlaggedRefusalTest,PokeMyTierTest'
+          - 'PrecloseFacetTest,PreviewAcceptTest,PriorityRoutingPerkTest,ProtectedVaultTest,RateAuctionHoldTest'
+          - 'RateAuctionTest,RateLinkTest,RatePricedLendingAssetTest,ReadyBalanceTest,RecoveryClawbackTest'
+          - 'ReferralShareTest,RefinanceFacetTest,RentalBufferSnapshotTest,RepayFacetTest,RewardClaimHorizonTest'
+          - 'RewardSanctionsForfeitTest,RewardStagingTest,RiskFacetTest,SanctionsActiveLenderFreezeTest,SanctionsFailClosedTransferTest'
+          - 'SanctionsFrozenClaimantReleaseTest,SanctionsGateGuardrailTest,SanctionsOracle,SellerInterestClaimTest,ServiceCapacityArmingTest'
+          - 'ServiceCapacityDepositTest,SignedCollectionOfferTest,SignedOfferBook,SignedOfferMatcher,StandingInstructionTest'
+          - 'SwapToRepayFacetTest,T092AutoLifecycleIntegrationTest,TakeoverOfferTest,TierExclusionTest,VPFIDiscountFacetTest'
+          - 'VaipakamNFTFacetTest,VaultAssetKindTest,VaultAssetRepayTest,VaultCreationInAPauseTest,VaultOutflowPolicyTest'
+          - 'VaultOwedFiguresTest,VaultRepayTest,Vpfi592LenderProceedsTest,WorkflowComplianceAndRejection,deploy/ConfigureSanctionsClearanceTest'
+          - 'deploy/ConfigureSanctionsOracleTest,deploy/ExportedFacetParityTest,deploy/FacetSizeLimitTest,deploy/LaunchFlashTest,deploy/LaunchTest'
+          - 'deploy/SanctionsClearanceReportTest,deploy/SanctionsDelistingTimelockTest,deploy/SanctionsListTest,deploy/SelectorCoverageTest,deploy/TestnetSanctionsOracleStandInTest'
+          - 'deploy/TestnetSanctionsOverlayDiamondTest,deploy/TestnetSanctionsOverlayTest,fork/SanctionsClearanceLiveForkTest,invariants/OwnMoney.invariant,invariants/VaultSolvency.invariant'
+          - 'scenarios/Scenario1_ERC20LendingLifecycle,scenarios/Scenario2_NFTRentalLending,seaport/CollateralListingExecutorTest,BasketSlotTest,deploy/InPlaceChangeTest'
+          - 'deploy/LaunchListTest'
+    env:
+      FOUNDRY_PROFILE: default
+      SUITES: ${{ matrix.suites }}
+      TESTED: 190de974a25874a49566a226a0618efa50d16ce1
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: 190de974a25874a49566a226a0618efa50d16ce1
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6
+      - name: Run the suites on the exact commit
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$TESTED" ]
+          IFS=, read -ra names <<< "$SUITES"
+          for n in "${names[@]}"; do ls "test/$n.t.sol"; done
+          if [ "${#names[@]}" -gt 1 ]; then glob="test/{$SUITES}.t.sol"; else glob="test/$SUITES.t.sol"; fi
+          forge test --match-path "$glob" | tee run.log
+          ran=$(grep -c '^Ran [0-9]* tests\? for ' run.log)
+          [ "$ran" -ge "${#names[@]}" ]
