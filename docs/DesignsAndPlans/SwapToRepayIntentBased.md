@@ -553,6 +553,13 @@ address itself, NOT a separate `ALLOWANCE_TARGET` like 0x v2 uses) to the new
      doesn't do a transfer round-trip / symmetry probe. A
      fee-on-transfer principal token CAN pass Liquid today.
 
+     > **Superseded by #4572.** The token lists below are removed: they
+     > conflicted with the no-asset-gating rule (PLT-123), and the route
+     > measures every amount it moves (the lot at the fill's pre-hook, the
+     > proceeds at its post-hook against the floor, each payout leg), with
+     > fee-on-transfer and rebasing tokens tested through commit, fill and
+     > settlement. The paragraph is kept as the record of the old design.
+
      v1.1 closes this with a **token allowlist** the admin maintains:
      `cfgIntentAllowedPrincipalTokens[token] => bool` (and the
      mirrored `cfgIntentAllowedCollateralTokens[token]` — both

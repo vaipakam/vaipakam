@@ -17,6 +17,14 @@
  * comparison with the review; the claimant, as that match's matcher, is paid
  * a reward in the principal token of each loan the match paid, stated and
  * measured with the rest.
+ *
+ * #4537 C4 — a basket closed in kind: the lender's shares are measured from
+ * what the claim (or the retry, `claimBasketSlices`) recorded handing over
+ * (`BasketSliceHandedOver`), each share a token refused is stated as still
+ * recorded (`BasketSliceKept`) with where to collect it, and the rest held
+ * for the borrower's side from what the borrower's claim released
+ * (`BasketRestReleased`). A reviewed share the transaction recorded nothing
+ * for is stated as not done.
  */
 import type { Log } from 'viem';
 import type { CopyAccess } from '../copy/useCopy';
@@ -26,7 +34,7 @@ import type { AnchoredReader } from '../tx/anchored';
 import { payoutOutcomes, vaultCredit, type PayoutOutcome, type Protection } from '../protection/payout';
 import { payoutLegs, routedLeg } from '../protection/payoutCopy';
 import type { LegOutcome } from '../tx/outcome';
-import { claimRecorded, loanSettled, matchedInTx, nftArrived, surplusPaid } from './claimLog';
+import { basketRestReleased, basketSliceOutcome, claimRecorded, loanSettled, matchedInTx, nftArrived, surplusPaid } from './claimLog';
 import { ASSET_ERC20, type ClaimLane } from './loanClaim';
 import { laneLabel } from './loanClaimReceipt';
 import type { LoanClaimReview } from './loanClaimReview';
@@ -75,6 +83,95 @@ export function claimOutcomes(logs: readonly Log[], diamond: Hex, account: Hex, 
   return [...(credit ? [credit] : []), ...payoutOutcomes(logs, diamond, account, asset, tokenId)];
 }
 
+/** Token totals a claim should have paid, keyed by token. */
+type TokenTotals = Map<string, { asset: Hex; amount: bigint }>;
+
+function addToken(byToken: TokenTotals, asset: Hex, amount: bigint): void {
+  const k = asset.toLowerCase();
+  byToken.set(k, { asset: byToken.get(k)?.asset ?? asset, amount: (byToken.get(k)?.amount ?? 0n) + amount });
+}
+
+/**
+ * #4537 C4 — the basket payouts of this transaction: each lender share handed
+ * over and each rest released is added to the token totals at the amount the
+ * record moved (the vault credit is then measured against it), each share a
+ * token refused is a leg saying it stays recorded, and a reviewed basket
+ * payout the transaction recorded nothing for is a leg saying so.
+ */
+function basketLegs(r: LoanClaimReview, logs: readonly Log[], diamond: Hex, byToken: TokenTotals, t: OutcomeText): LegOutcome[] {
+  const { text, format } = t.copy;
+  const legs: LegOutcome[] = [];
+  const slicesReviewed = r.lanes.some((l) => l.kind === 'basketSlice') || (r.claim !== null && r.claim.basket?.slicesRecorded === true);
+  if (r.side === 'lender' && slicesReviewed) {
+    const { handedOver, kept } = basketSliceOutcome(logs, diamond, r.loanId);
+    if (handedOver.length === 0 && kept.length === 0)
+      legs.push({ status: 'not-done', label: text('loanClaim.legSlices'), reason: text('loanClaim.slicesNone') });
+    for (const h of handedOver) addToken(byToken, h.asset, h.amount);
+    for (const k of kept)
+      legs.push({ status: 'not-done', label: format('loanClaim.legSliceKept', { amount: t.amount(k.asset, k.amount) }), reason: text('loanClaim.sliceKept') });
+  }
+  const rest = r.lanes.filter((l) => l.kind === 'basketRest');
+  if (r.side === 'borrower' && rest.length > 0) {
+    const released = basketRestReleased(logs, diamond, r.loanId);
+    for (const m of released) addToken(byToken, m.asset, m.amount);
+    for (const l of rest)
+      if (!released.some((m) => m.asset.toLowerCase() === l.asset.toLowerCase()))
+        legs.push({ status: 'not-done', label: laneLabel('basketRest', r.side, t.copy), reason: text('loanClaim.restNotReleased') });
+  }
+  return legs;
+}
+
+/** Each token's measured delivery against what it should have come to. */
+function tokenLegs(
+  r: LoanClaimReview,
+  logs: readonly Log[],
+  diamond: Hex,
+  account: Hex,
+  vault: ClaimantVault,
+  byToken: TokenTotals,
+  matched: boolean,
+  t: OutcomeText,
+): LegOutcome[] {
+  const { text, format } = t.copy;
+  const legs: LegOutcome[] = [];
+  for (const { asset, amount: reviewed } of byToken.values()) {
+    if (vault === null) {
+      if (reviewed > 0n) legs.push({ status: 'unknown', label: format('payout.legCredit', { what: t.amount(asset, reviewed) }), reason: text('payout.vaultUnread') });
+      continue;
+    }
+    const outcomes = claimOutcomes(logs, diamond, account, vault, asset, [r.loanId]);
+    const wallet = moved(logs, asset, null, account);
+    const delivered = outcomes.reduce((total, o) => total + o.amount, wallet);
+    if (reviewed === 0n && delivered === 0n) continue;
+    legs.push(
+      ...payoutLegs(
+        {
+          outcomes,
+          wallet,
+          expected: matched && delivered > 0n ? delivered : reviewed,
+          protection: r.protection,
+          what: (v) => t.amount(asset, v),
+          exact: (v) => t.exact(asset, v),
+          walletLeg: (what) => format('loanClaim.legArrived', { amount: what }),
+          walletOther: (got, want) => format('loanClaim.arrivedOther', { amount: got, expected: want }),
+          none: (what) => format('payout.legCredit', { what }),
+        },
+        t.copy,
+      ),
+    );
+  }
+  return legs;
+}
+
+/** #4537 C4 — the retry's outcome: no claim record (the claim already ran),
+ *  only the basket shares it handed over or a token refused again. */
+function measureSliceRetry(r: LoanClaimReview, logs: readonly Log[], diamond: Hex, account: Hex, vault: ClaimantVault, t: OutcomeText): LegOutcome[] {
+  const byToken: TokenTotals = new Map();
+  const legs = basketLegs(r, logs, diamond, byToken, t);
+  legs.push(...tokenLegs(r, logs, diamond, account, vault, byToken, false, t));
+  return legs;
+}
+
 export function measureLoanClaim(
   r: LoanClaimReview,
   logs: readonly Log[],
@@ -84,6 +181,7 @@ export function measureLoanClaim(
   t: OutcomeText,
   incentives: readonly PaidIncentive[] = [],
 ): LegOutcome[] {
+  if (r.call === 'claimBasketSlices') return measureSliceRetry(r, logs, diamond, account, vault, t);
   const { text, format } = t.copy;
   const legs: LegOutcome[] = [];
   const record = claimRecorded(logs, diamond, r.loanId, r.side);
@@ -128,13 +226,14 @@ export function measureLoanClaim(
   if (surplus && surplusPaid(logs, diamond, r.loanId) === null)
     legs.push({ status: 'not-done', label: laneLabel('surplus', r.side, t.copy), reason: text('loanClaim.surplusNotPaid') });
 
-  // Tokens, grouped: the claim row and held funds can share one.
-  const byToken = new Map<string, { asset: Hex; amount: bigint }>();
+  // Tokens, grouped: the claim row and held funds can share one. A basket's
+  // shares and rest are added at what the transaction recorded moving.
+  const byToken: TokenTotals = new Map();
   for (const l of lanes) {
-    if (l.assetType !== ASSET_ERC20 || l.amount === 0n) continue;
-    const k = l.asset.toLowerCase();
-    byToken.set(k, { asset: l.asset, amount: (byToken.get(k)?.amount ?? 0n) + l.amount });
+    if (l.assetType !== ASSET_ERC20 || l.amount === 0n || l.kind === 'basketSlice' || l.kind === 'basketRest') continue;
+    addToken(byToken, l.asset, l.amount);
   }
+  legs.push(...basketLegs(r, logs, diamond, byToken, t));
   // The matcher's reward a claim-time match paid the claimant: stated, and
   // its token measured with the rest (the collateral token's too), so it is
   // never dropped.
@@ -144,8 +243,7 @@ export function measureLoanClaim(
       continue;
     }
     legs.push({ status: 'done', label: format('loanClaim.legIncentive', { amount: t.amount(i.asset, i.amount) }) });
-    const k = i.asset.toLowerCase();
-    byToken.set(k, { asset: byToken.get(k)?.asset ?? i.asset, amount: (byToken.get(k)?.amount ?? 0n) + i.amount });
+    addToken(byToken, i.asset, i.amount);
   }
   // A match can pay the loan's own tokens whatever the review named (the
   // match's proceeds come in the principal token through the funds held for
@@ -154,32 +252,7 @@ export function measureLoanClaim(
   // left out.
   if (matched && Number(r.loan.assetType) === ASSET_ERC20)
     for (const asset of [r.loan.principalAsset, r.loan.collateralAsset]) if (!byToken.has(asset.toLowerCase())) byToken.set(asset.toLowerCase(), { asset, amount: 0n });
-  for (const { asset, amount: reviewed } of byToken.values()) {
-    if (vault === null) {
-      if (reviewed > 0n) legs.push({ status: 'unknown', label: format('payout.legCredit', { what: t.amount(asset, reviewed) }), reason: text('payout.vaultUnread') });
-      continue;
-    }
-    const outcomes = claimOutcomes(logs, diamond, account, vault, asset, [r.loanId]);
-    const wallet = moved(logs, asset, null, account);
-    const delivered = outcomes.reduce((total, o) => total + o.amount, wallet);
-    if (reviewed === 0n && delivered === 0n) continue;
-    legs.push(
-      ...payoutLegs(
-        {
-          outcomes,
-          wallet,
-          expected: matched && delivered > 0n ? delivered : reviewed,
-          protection: r.protection,
-          what: (v) => t.amount(asset, v),
-          exact: (v) => t.exact(asset, v),
-          walletLeg: (what) => format('loanClaim.legArrived', { amount: what }),
-          walletOther: (got, want) => format('loanClaim.arrivedOther', { amount: got, expected: want }),
-          none: (what) => format('payout.legCredit', { what }),
-        },
-        t.copy,
-      ),
-    );
-  }
+  legs.push(...tokenLegs(r, logs, diamond, account, vault, byToken, matched, t));
 
   for (const l of lanes) {
     if (l.assetType === ASSET_ERC20) continue;

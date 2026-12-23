@@ -35,6 +35,7 @@ import {
   TreasuryParkFacetABI,
   VPFIDiscountFacetABI,
 } from '@vaipakam/contracts/abis';
+import { TOP_UP_RUN_EVENTS, topUpRunMoved } from '@vaipakam/lib/basketTopUpRead';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -464,17 +465,26 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
   const names =
     r.step === 'payments'
       ? ['InterestPaidFromReserve', 'DueRepaymentRun', 'StandingInstructionSkipped', 'StandingInstructionAttemptFailed']
-      : ['CollateralTopUpRun', 'StandingInstructionSkipped', 'StandingInstructionAttemptFailed'];
+      : [...TOP_UP_RUN_EVENTS, 'StandingInstructionSkipped', 'StandingInstructionAttemptFailed'];
   const evs = parseEventLogs({ abi: STANDING, logs: own, strict: false }).filter((e) => names.includes(e.eventName)) as unknown as Parsed[];
   const legs: LegOutcome[] = [];
   for (const e of evs) {
     const id = String(e.args.loanId);
+    // A top-up run, on one asset or one leg of a basket, read through the
+    // one shared rule; a basket leg's asset is the event's own.
+    const run = topUpRunMoved(e.eventName, e.args);
+    if (run !== null) {
+      const asset = (run.asset ?? p?.collateralAsset ?? null) as Hex | null;
+      legs.push({
+        status: 'done',
+        label: asset === null ? format('runYourself.legTopUpAssetUnread', { id }) : format('runYourself.legTopUp', { id, amount: amount(asset, run.amount) }),
+      });
+      continue;
+    }
     if (e.eventName === 'InterestPaidFromReserve' && p)
       legs.push({ status: 'done', label: format('runYourself.legInterest', { id, amount: amount(p.paymentAsset, BigInt(e.args.amount as bigint)) }) });
     else if (e.eventName === 'DueRepaymentRun' && p)
       legs.push({ status: 'done', label: format('runYourself.legRepayment', { id, amount: amount(p.paymentAsset, BigInt(e.args.amount as bigint)) }) });
-    else if (e.eventName === 'CollateralTopUpRun' && p)
-      legs.push({ status: 'done', label: format('runYourself.legTopUp', { id, amount: amount(p.collateralAsset, BigInt(e.args.amount as bigint)) }) });
     else if (e.eventName === 'StandingInstructionSkipped') {
       const missing = BigInt((e.args.missing as bigint | undefined) ?? 0n);
       const short = p && missing > 0n ? amount(p.paymentAsset, missing) : null;

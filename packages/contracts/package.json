@@ -2,6 +2,7 @@
   "name": "@vaipakam/contracts",
   "private": true,
   "version": "0.0.1",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Per-facet ABI JSONs + per-chain deployments + typed loaders. Single source of truth consumed by every app in the monorepo (apps/app, apps/www, apps/agent, apps/keeper, apps/indexer). Mirrored from contracts/ via the export scripts in contracts/script/.",
   "scripts": {
@@ -35,6 +36,10 @@
     "./ccip-selectors": {
       "types": "./src/ccipSelectors.ts",
       "default": "./src/ccipSelectors.ts"
+    },
+    "./launch-assets": {
+      "types": "./src/launchAssets.ts",
+      "default": "./src/launchAssets.ts"
     },
     "./error-catalogue": {
       "types": "./src/errorCatalogue.ts",

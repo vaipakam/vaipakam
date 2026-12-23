@@ -1,4 +1,5 @@
 import type { IndexedOffer, RecentLoansPage } from '../data/indexer';
+import { offerTermNow } from './dueBy';
 
 export type MarketplaceSide = 'lender' | 'borrower';
 
@@ -39,7 +40,7 @@ export function marketplaceOffers(
     marketplaceRemaining(offer) > 0n &&
     offer.lendingAsset.toLowerCase() === selection.lendingAsset.toLowerCase() &&
     offer.collateralAsset.toLowerCase() === selection.collateralAsset.toLowerCase() &&
-    (selection.durationDays === null || offer.durationDays === selection.durationDays) &&
+    (selection.durationDays === null || offerTermNow(offer, now) === selection.durationDays) &&
     (selection.minimumAmount == null ||
       marketplaceRemaining(offer) >= selection.minimumAmount) &&
     (!offer.expiresAt || offer.expiresAt > now)

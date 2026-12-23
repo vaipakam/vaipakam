@@ -13,6 +13,7 @@ import {NetworkWindDown} from "./lib/NetworkWindDown.sol";
 import {LaunchPriceSources} from "./lib/LaunchPriceSources.sol";
 import {LaunchFlash, ILaunchFlashDiamond} from "./lib/LaunchFlash.sol";
 import {LaunchSettings} from "./lib/LaunchSettings.sol";
+import {LaunchGrace} from "./lib/LaunchGrace.sol";
 import {LaunchAddressPlan} from "./lib/LaunchAddressPlan.sol";
 import {LibPositionTokenId} from "../src/libraries/LibPositionTokenId.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
@@ -44,6 +45,7 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
  *        LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
  *        LAUNCH_CHECK_PRICE_SOURCES=<summary>|ok|differs|unknown
  *        LAUNCH_CHECK_FLASH=<summary>|ok|differs|unknown
+ *        LAUNCH_CHECK_GRACE=<what was read>|ok|differs|unknown   (#4423, see {_grace})
  *        LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365, see {_addressPlan})
  *        LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365, see {_tokenIds})
  *        LAUNCH_CHECK_TIER=<asset>: measured <m>, confidence <c>, effective <e>
@@ -55,7 +57,9 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
  *      `out/`); the verdict line here covers the rows, the topology and
  *      the network's wind-down state (#3858), the price guard's secondary
  *      sources (#3937, see {_priceSources}), flash lending's fee bounds and
- *      probes where the list expects it on (#3937, see {_flash}),
+ *      probes where the list expects it on (#3937, see {_flash}), the
+ *      grace schedule (#4423, see {_grace}), the lowest tier allowed in a
+ *      basket (#4829, see {_basketTier}),
  *      and the workflow adds the pause comparison to it.
  *      The row lines carry the row id and two states only. What was read is
  *      printed only when `LAUNCH_CHECK_DETAIL=true` (see {_detail}), never in
@@ -93,23 +97,27 @@ contract LaunchCheck is HandoverGate {
         (string memory network, string memory networkStatus) = _network(json, diamond, topology);
         (string memory sources, string memory sourcesStatus) = _priceSources(json, diamond);
         (string memory flash, string memory flashStatus) = _flash(listJson, json, path, diamond, production);
+        (string memory grace, string memory graceStatus) = _grace(diamond, production);
+        (string memory basketTier, string memory basketTierStatus) = _basketTier(diamond, production);
 
         (string memory plan, string memory planStatus) = _addressPlan(json);
         (string memory ids, string memory idsStatus) = _tokenIds(diamond);
 
         Verdict v = rowsDiffer || _eq(topology, "differences") || _eq(networkStatus, "differs")
-                || _eq(sourcesStatus, "differs") || _eq(flashStatus, "differs")
-                || _eq(planStatus, "differs") || _eq(idsStatus, "differs")
+                || _eq(sourcesStatus, "differs") || _eq(flashStatus, "differs") || _eq(graceStatus, "differs")
+                || _eq(basketTierStatus, "differs") || _eq(planStatus, "differs") || _eq(idsStatus, "differs")
             ? Verdict.Differences
             : rowsUnknown || _eq(topology, "unknown") || _eq(networkStatus, "unknown")
-                || _eq(sourcesStatus, "unknown") || _eq(flashStatus, "unknown")
-                || _eq(planStatus, "unknown") || _eq(idsStatus, "unknown")
+                || _eq(sourcesStatus, "unknown") || _eq(flashStatus, "unknown") || _eq(graceStatus, "unknown")
+                || _eq(basketTierStatus, "unknown") || _eq(planStatus, "unknown") || _eq(idsStatus, "unknown")
                 ? Verdict.Unknown
                 : Verdict.Pass;
         console.log(string.concat("LAUNCH_CHECK_TOPOLOGY=", topology));
         console.log(string.concat("LAUNCH_CHECK_NETWORK=", network, "|", networkStatus));
         console.log(string.concat("LAUNCH_CHECK_PRICE_SOURCES=", sources, "|", sourcesStatus));
         console.log(string.concat("LAUNCH_CHECK_FLASH=", flash, "|", flashStatus));
+        console.log(string.concat("LAUNCH_CHECK_GRACE=", grace, "|", graceStatus));
+        console.log(string.concat("LAUNCH_CHECK_BASKET_TIER=", basketTier, "|", basketTierStatus));
         console.log(string.concat("LAUNCH_CHECK_ADDRESS_PLAN=", plan, "|", planStatus));
         console.log(string.concat("LAUNCH_CHECK_TOKEN_IDS=", ids, "|", idsStatus));
         _pauses(json, diamond);
@@ -414,6 +422,40 @@ contract LaunchCheck is HandoverGate {
     ///      probe's detail is printed only with `LAUNCH_CHECK_DETAIL=true`.
     ///      Unknown when the bounds cannot be read or a probe could not be
     ///      set up; never a pass.
+    /// @dev The grace schedule (#4423): the six rows and the grace a 1-, 6-
+    ///      and 7-day loan gets, against the launch settings' rows for the
+    ///      class. Owner decision 2026-12-13: under 7 days, 6 hours. The deploy
+    ///      does not set it, so a network still on the compiled 1-hour default
+    ///      differs until the owner step (mainnet) or the desired-state step
+    ///      (testnets) has run.
+    function _grace(address diamond, bool production) internal view returns (string memory line, string memory status) {
+        (uint256[] memory maxDays, uint256[] memory graceSeconds) =
+            LaunchSettings.graceSchedule(LaunchSettings.load(), production);
+        LaunchGrace.Outcome o;
+        (o, line) = LaunchGrace.check(diamond, maxDays, graceSeconds);
+        status = o == LaunchGrace.Outcome.Holds ? "ok" : o == LaunchGrace.Outcome.Differs ? "differs" : "unknown";
+    }
+
+    /// @dev The lowest liquidity tier allowed in a basket (#4829, PRM-133),
+    ///      against the launch settings' row for the class: the deepest (3)
+    ///      on a production chain, the thinnest (1) on a test network. A
+    ///      Diamond that does not route the getter is unknown, never a pass.
+    function _basketTier(address diamond, bool production)
+        internal
+        view
+        returns (string memory line, string memory status)
+    {
+        uint8 expected = LaunchSettings.basketLowestTier(LaunchSettings.load(), production);
+        (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeWithSignature("getBasketLowestTier()"));
+        if (!ok || ret.length != 32) return ("basket lowest tier not read", "unknown");
+        uint256 tier = abi.decode(ret, (uint256));
+        if (tier == expected) return (string.concat("basket lowest tier ", vm.toString(tier), " (holds)"), "ok");
+        return (
+            string.concat("basket lowest tier ", vm.toString(tier), ", expected ", vm.toString(uint256(expected))),
+            "differs"
+        );
+    }
+
     function _flash(string memory listJson, string memory json, string memory path, address diamond, bool production)
         internal
         returns (string memory line, string memory status)

@@ -37,7 +37,8 @@ export type DueByError = 'empty' | 'invalid' | 'soon' | 'high';
 export type DueByPlan =
   | {
       ok: true;
-      /** The term the request stores, in whole days. */
+      /** The term the request stores, in whole days
+       *  (term-at-fill: resolved from the date at the plan's clock). */
       durationDays: number;
       /** The end of the date: the latest moment any part is due. */
       dueBy: bigint;
@@ -77,12 +78,15 @@ export function dueByPlan(date: string, nowSeconds: bigint, maxDays: number): Du
  *  (the term counts from the take, and a take must come before the expiry).
  *  It recovers the date a request was posted "due by"; it is not a loan's
  *  deadline, which the protocol moves on by any paused time (the copy says
- *  so). None for a request that never lapses. */
-export function latestDue(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>): bigint | null {
+ *  so). A request that carries its own date (the contract's `dueBy`) is due
+ *  by that date, whatever its stored term says. None for a request that has
+ *  no date and never lapses. */
+export function latestDue(o: Pick<StoredOffer, 'expiresAt' | 'durationDays' | 'dueBy'>): bigint | null {
+  if (o.dueBy !== 0n) return o.dueBy;
   if (o.expiresAt === 0n) return null;
   // The request's own posted window, not a loan deadline: see above.
   // eslint-disable-next-line no-restricted-syntax
-  return o.expiresAt + o.durationDays * DAY;
+  return o.expiresAt + o.durationDays * DAY; // stored-term: an undated request's stored term is its term
 }
 
 /** Every time zone's offset is a whole number of quarter hours, so the last
@@ -104,7 +108,7 @@ const QUARTER_HOUR = 900n;
  * chose. When the reader's zone differs from the poster's, that day ends
  * earlier than the original cutoff and `shifted` says so.
  */
-export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays'>): { date: string; cutoff: bigint; shifted: boolean } | null {
+export function postedDueDate(o: Pick<StoredOffer, 'expiresAt' | 'durationDays' | 'dueBy'>): { date: string; cutoff: bigint; shifted: boolean } | null {
   const due = latestDue(o);
   if (due === null || due % QUARTER_HOUR !== QUARTER_HOUR - 1n) return null;
   const p = (n: number) => String(n).padStart(2, '0');

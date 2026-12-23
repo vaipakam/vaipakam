@@ -10,7 +10,7 @@ const OTHER = '0x00000000000000000000000000000000000000bb' as Hex;
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => `${k}${v ? JSON.stringify(v) : ''}` } as never;
 const amount = (v: bigint) => `${v}`;
 
-const gate = (over: Partial<RunGate> = {}): RunGate => ({ block: 1n, quoteAccepted: true, saleDue: true, dryRun: null, ending: 'sale', defaulted: true, bonus: 5n, handlingFee: 3n, recovery: { owed: 100n, recovered: 100n, lenderPaid: 98n, cleared: 100n }, periodEnd: null, ...over });
+const gate = (over: Partial<RunGate> = {}): RunGate => ({ block: 1n, quoteAccepted: true, saleDue: true, dryRun: null, ending: 'sale', defaulted: true, bonus: 5n, handlingFee: 3n, recovery: { owed: 100n, recovered: 100n, lenderPaid: 98n, cleared: 100n }, periodEnd: null, senderBar: null, ...over });
 const review = (over: Partial<RunReview> = {}, g: Partial<RunGate> = {}): RunReview => ({
   identity: '1:0xaa',
   step: 'default',
@@ -47,6 +47,10 @@ describe('run it yourself: the caller bonus', () => {
 describe('run it yourself: what stops the send', () => {
   it('a clean default dry run that ends in a sale is ready', () => {
     expect(runBlockers(review(), copy)).toEqual([]);
+  });
+  it('a wallet the protocol refuses as the sender is told so first, whatever else the review read', () => {
+    expect(runBlockers(review({}, { senderBar: 'flagged' }), copy)).toEqual(['runYourself.senderFlagged']);
+    expect(runBlockers(review({}, { senderBar: 'outage', dryRun: 'unread' }), copy)).toEqual(['runYourself.senderOutage']);
   });
   it('an unreadable dry run offers no send and says why', () => {
     expect(runBlockers(review({}, { dryRun: 'unread' }), copy)).toEqual(['runYourself.dryRunUnread']);

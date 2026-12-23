@@ -25,6 +25,7 @@ import {
   type SlotRequest,
   type WhyIntent,
 } from './whyIntent';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -103,7 +104,7 @@ export function WhyIntentPanel({ intent, chain, own }: { intent: IntentSummary; 
                       <li key={r.offer.id.toString()}>
                         <Link to={`/offers/${r.offer.id.toString()}`}>{format('offerPage.title', { id: r.offer.id.toString() })}</Link>
                         {': '}
-                        {rangeOf(r.offer)}% · {format('offerPage.days', { days: r.offer.durationDays.toString() })} · <RowVerdict r={r} intent={i} />
+                        {rangeOf(r.offer)}% · {format('offerPage.days', { days: BigInt(offerTermNow(r.offer)).toString() })} · <RowVerdict r={r} intent={i} />
                       </li>
                     ))}
                   </ul>

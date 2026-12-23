@@ -230,6 +230,18 @@ contract LaunchMockTimelock {
     function executedCalls() external pure returns (uint64) {
         return 0;
     }
+
+    address[] internal urgentApprovers;
+
+    /// @dev #4273 — the accounts the stand-in reports as holding the urgent
+    ///      approver role (none by default, as a handed-over Timelock).
+    function setUrgentApprovers(address[] calldata a) external {
+        urgentApprovers = a;
+    }
+
+    function getUrgentApprovers() external view returns (address[] memory) {
+        return urgentApprovers;
+    }
 }
 
 /// @dev A burn/mint mirror VPFI stand-in: its mint authority and its
@@ -590,6 +602,8 @@ contract LaunchTest is Test {
         // Unconfigured: the declaration a deployment with no reward stack
         // makes (#2920).
         d.rewardRole = LibLaunchReadiness.RewardRoleIntent.None;
+        // #4454: the operator declares the keeper's private, varied sends.
+        d.keeperSend = LibLaunchReadiness.KeeperSendIntent.PrivateVaried;
     }
 
     function _epoch() internal view returns (uint64) {
@@ -2763,6 +2777,55 @@ contract LaunchTest is Test {
         _gate().assertReady(diamond, d, _h());
     }
 
+    // ─── #4454: confidence read reach + keeper send route ────────────
+
+    /// @dev The default band and probe slippage keep a 0.05% pool's reach
+    ///      inside one pool's read bound, and the row says the figure.
+    function test_ReadReach_DefaultsAreMet() public {
+        _configure();
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertEq(c[15].label, "confidence read reach");
+        assertTrue(c[15].checkable && c[15].met);
+        assertEq(c[15].detail, "0.05% tier reach 79 reads, ceiling 192");
+    }
+
+    /// @dev A Diamond whose settings put the reach past the ceiling (set
+    ///      by a mocked read here: the setters refuse it) is NOT MET.
+    function test_ReadReach_PastCeilingIsNotMet() public {
+        _configure();
+        vm.mockCall(
+            diamond,
+            abi.encodeWithSignature("getDepthTierConfigBundle()"),
+            abi.encode(true, uint256(1000), uint256(1800), uint256(1000), 0, 0, 0, 0, 0, 0, 0)
+        );
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[15].checkable);
+        assertFalse(c[15].met);
+        assertEq(c[15].detail, "0.05% tier reach 331 reads, ceiling 192");
+    }
+
+    /// @dev The keeper send route: undeclared is NOT CHECKED, public is NOT
+    ///      MET on a mainnet and met on a testnet, private is met.
+    function test_KeeperSend_DeclarationDecides() public {
+        _configure();
+        LibLaunchReadiness.Declared memory d = _d(address(0));
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, d);
+        assertEq(c[16].label, "keeper readings sent privately");
+        assertTrue(c[16].checkable && c[16].met);
+        d.keeperSend = LibLaunchReadiness.KeeperSendIntent.Undeclared;
+        c = _gate().checks(diamond, d);
+        assertFalse(c[16].checkable);
+        assertEq(c[16].detail, "keeper send route not declared");
+        d.keeperSend = LibLaunchReadiness.KeeperSendIntent.Public;
+        vm.chainId(1);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[16].checkable);
+        assertFalse(c[16].met);
+        vm.chainId(84532);
+        c = _gate().checks(diamond, d);
+        assertTrue(c[16].met);
+    }
+
     // ─── #3971: reward custody is active ─────────────────────────────
 
     /// @dev #3971 — a Diamond that keeps no reward custody (Unconfigured,
@@ -2770,7 +2833,7 @@ contract LaunchTest is Test {
     function test_RewardCustody_DoesNotApplyWithoutAReward() public {
         _configure();
         LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
-        assertEq(c.length, 14);
+        assertEq(c.length, 17);
         assertEq(c[13].label, "reward custody is active");
         assertTrue(c[13].checkable && c[13].met);
         assertEq(c[13].detail, "does not apply: the reward role is Unconfigured, which keeps no reward custody");
@@ -2827,6 +2890,101 @@ contract LaunchTest is Test {
         c = _gate().checks(diamond, _d(address(0)));
         assertTrue(c[13].met);
         assertEq(c[13].detail, "the Mirror chain's reward custody is active");
+    }
+    // ─── #4273: the Timelock's urgent route is off ───────────────────
+
+    function _urgentTimelock(address holder) internal returns (address timelock) {
+        LaunchMockTimelock t = new LaunchMockTimelock();
+        if (holder != address(0)) {
+            address[] memory h = new address[](1);
+            h[0] = holder;
+            t.setUrgentApprovers(h);
+        }
+        timelock = address(t);
+        _handOverUnpause(timelock);
+    }
+
+    /// @dev Before the handover the owner is the deploy key: no Timelock,
+    ///      so no urgent route exists (the handover checks govern ownership).
+    function test_UrgentRoute_MetBeforeHandover() public {
+        _configure();
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertEq(c.length, 17);
+        assertEq(c[14].label, "the Timelock's urgent route is off");
+        assertTrue(c[14].checkable && c[14].met);
+        assertEq(c[14].detail, "owner has no code: no urgent route");
+    }
+
+    /// @dev An owner contract that does not report its urgent approvers is
+    ///      not answered, never read as "none".
+    function test_UrgentRoute_NotCheckedWhenOwnerCannotReport() public {
+        vm.chainId(8453);
+        _configure();
+        _handOverUnpause(address(new LaunchCodeStub()));
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertFalse(c[14].checkable);
+        assertEq(c[14].detail, "getUrgentApprovers() unreadable");
+    }
+
+    /// @dev No holder: met on a production chain.
+    function test_UrgentRoute_MetWithNoHolder() public {
+        vm.chainId(8453);
+        _configure();
+        _urgentTimelock(address(0));
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[14].checkable && c[14].met);
+        assertEq(c[14].detail, "0 urgent approver(s)");
+    }
+
+    /// @dev A holder the launch's exception does not name: NOT MET on a
+    ///      production chain, and the production launch refuses.
+    function test_UrgentRoute_UndeclaredHolderNotMetOnProduction() public {
+        vm.chainId(8453);
+        _configure();
+        address holder = makeAddr("urgentApprover");
+        address timelock = _urgentTimelock(holder);
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[14].checkable);
+        assertFalse(c[14].met);
+        assertEq(
+            c[14].detail,
+            string.concat(
+                vm.toLowercase(vm.toString(holder)),
+                " is an urgent approver not in urgent-approver-exception.json: revoke it"
+            )
+        );
+        LibLaunchReadiness.Declared memory d = _d(_registryWithLane());
+        vm.expectRevert(
+            bytes(
+                "Launch: a production Diamond is unpaused only when every readiness check is met (NOT MET and NOT CHECKED both refuse)"
+            )
+        );
+        launcher.launch(diamond, d, timelock, admin, ADMIN_KEY);
+    }
+
+    /// @dev A holder the owner's exception names: met, and the detail
+    ///      names it.
+    function test_UrgentRoute_DeclaredHolderMetAndNamed() public {
+        vm.chainId(8453);
+        _configure();
+        address holder = makeAddr("urgentApprover");
+        _urgentTimelock(holder);
+        LibLaunchReadiness.Declared memory d = _d(address(0));
+        d.urgentApprovers = new address[](1);
+        d.urgentApprovers[0] = holder;
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, d);
+        assertTrue(c[14].checkable && c[14].met);
+        assertEq(c[14].detail, "1 urgent approver(s), all in the exception");
+    }
+
+    /// @dev A testnet may run the urgent route.
+    function test_UrgentRoute_TestnetMetWithHolder() public {
+        vm.chainId(84532);
+        _configure();
+        _urgentTimelock(makeAddr("urgentApprover"));
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[14].checkable && c[14].met);
+        assertEq(c[14].detail, "1 urgent approver(s)");
     }
 
 }

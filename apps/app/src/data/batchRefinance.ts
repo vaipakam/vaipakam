@@ -11,6 +11,7 @@
  */
 import { parseEventLogs, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import type { VaultProof } from '@vaipakam/lib/offerPostCommitment';
 import { copy } from '../content/copy';
 import { submitErrorText } from '../lib/errors';
 import { LOAN_STATUS_ACTIVE, readLoanLive } from '../contracts/loanLive';
@@ -56,8 +57,17 @@ export function chunkRefinanceLoans<T>(loans: readonly T[]): T[][] {
 export function refinanceSendCalls(
   plans: readonly RefinanceRequestReady[],
   validUntil: bigint,
+  /** Each request's commitment proof, by loan id (#3379 B3 part 2c),
+   *  signed with `validUntil` as its deadline. */
+  proofs: ReadonlyMap<number, VaultProof>,
 ): { functionName: string; args: readonly unknown[] }[] {
-  return plans.flatMap((plan) => refinanceCalls(plan, validUntil));
+  return plans.flatMap((plan) => refinanceCalls(plan, validUntil, proofFor(proofs, plan.loanId)));
+}
+
+function proofFor(proofs: ReadonlyMap<number, VaultProof>, loanId: number): VaultProof {
+  const proof = proofs.get(loanId);
+  if (!proof) throw new Error(`No signed commitment for loan #${loanId}'s request.`);
+  return proof;
 }
 
 /**
@@ -114,6 +124,8 @@ export async function readBackRequests(
   /** The deadline the send's requests carried (#3412), so the "why would it
    *  fail" read asks about the call that was actually made. */
   validUntil: bigint,
+  /** The commitment proofs the send's requests carried, by loan id. */
+  proofs: ReadonlyMap<number, VaultProof>,
 ): Promise<RefinanceBatchOutcome[]> {
   const posted =
     'block' in mined ? requestsInLogs(mined.logs, ctx.diamond, ctx.holder) : new Map();
@@ -136,7 +148,7 @@ export async function readBackRequests(
             address: ctx.diamond,
             abi: DIAMOND_ABI_VIEM,
             functionName: 'createOffer',
-            args: [plan.payload, validUntil],
+            args: [plan.payload, validUntil, proofFor(proofs, loanId)],
             blockNumber: block,
           });
           return { loanId, kind: 'open', reason: copy.batchRefinance.skippedRetry };

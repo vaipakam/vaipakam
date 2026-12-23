@@ -8,20 +8,21 @@
  * in the same block can move the loan on.
  */
 import { erc721Abi, parseAbi, parseEventLogs, type Abi, type Log } from 'viem';
-import { ClaimFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
+import { BasketInKindFacetABI, ClaimFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
 import { ASSET_ERC721, type ClaimSide } from './loanClaim';
 
 type Hex = `0x${string}`;
 
 const CLAIM = ClaimFacetABI as Abi;
 const MATCH = RiskMatchLiquidationFacetABI as Abi;
+const IN_KIND = BasketInKindFacetABI as Abi;
 const ERC1155_TRANSFER = parseAbi(['event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)']);
 
 type Args = Record<string, bigint | number | string | boolean | undefined>;
 
-function claimEvents(logs: readonly Log[], diamond: Hex, loanId: bigint, eventName: string): Args[] {
+function claimEvents(logs: readonly Log[], diamond: Hex, loanId: bigint, eventName: string, abi: Abi = CLAIM): Args[] {
   const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
-  const events = parseEventLogs({ abi: CLAIM, logs: [...own], eventName, strict: false }) as unknown as { args: Args }[];
+  const events = parseEventLogs({ abi, logs: [...own], eventName, strict: false }) as unknown as { args: Args }[];
   return events.map((e) => e.args).filter((a) => a.loanId === loanId);
 }
 
@@ -44,6 +45,38 @@ export function surplusPaid(logs: readonly Log[], diamond: Hex, loanId: bigint):
   const hit = claimEvents(logs, diamond, loanId, 'BorrowerSurplusClaimed').at(-1);
   if (!hit || hit.amount === undefined) return null;
   return { asset: String(hit.asset) as Hex, amount: BigInt(hit.amount as bigint) };
+}
+
+/** One leg's amount a basket close-out event names: `amount` is what the
+ *  record moved, `arrived` what reached the holder's vault (zero for a
+ *  share a token kept, which moved nothing). */
+export interface BasketMove {
+  asset: Hex;
+  amount: bigint;
+  arrived: bigint;
+}
+
+function basketMoves(logs: readonly Log[], diamond: Hex, loanId: bigint, eventName: string): BasketMove[] {
+  return claimEvents(logs, diamond, loanId, eventName, IN_KIND)
+    .filter((a) => a.amount !== undefined && typeof a.asset === 'string')
+    .map((a) => {
+      const amount = BigInt(a.amount as bigint);
+      return { asset: String(a.asset) as Hex, amount, arrived: a.arrived === undefined ? 0n : BigInt(a.arrived as bigint) };
+    });
+}
+
+/** #4537 C4 — what this transaction did with a basket's lender shares: each
+ *  one handed over to the holder's vault (`BasketSliceHandedOver`, with what
+ *  arrived) and each one a token refused, which stays recorded
+ *  (`BasketSliceKept`). */
+export function basketSliceOutcome(logs: readonly Log[], diamond: Hex, loanId: bigint): { handedOver: BasketMove[]; kept: BasketMove[] } {
+  return { handedOver: basketMoves(logs, diamond, loanId, 'BasketSliceHandedOver'), kept: basketMoves(logs, diamond, loanId, 'BasketSliceKept') };
+}
+
+/** #4537 C4 — each rest held for the borrower's side this transaction
+ *  released to the holder's vault (`BasketRestReleased`). */
+export function basketRestReleased(logs: readonly Log[], diamond: Hex, loanId: bigint): BasketMove[] {
+  return basketMoves(logs, diamond, loanId, 'BasketRestReleased');
 }
 
 /** Whether this transaction settled the loan. */

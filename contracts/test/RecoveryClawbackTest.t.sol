@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {VaultRecovery} from "../src/vault/VaultRecovery.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
@@ -21,6 +22,8 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
@@ -254,6 +257,28 @@ contract RecoveryClawbackTest is SetupTest {
         (,, bool recovered) = _recovery();
         assertTrue(locked, "locked");
         assertTrue(recovered, "recovered");
+    }
+
+    /// PLT-060: a clawback would pay a flagged recovery address, so it is
+    ///         refused naming that address, and nothing changed: the free
+    ///         balance stays in the vault and the account is neither locked
+    ///         nor recovered.
+    /// @custom:spec PLT-060 functional flagged-recovery-address
+    function test_PLT060_flaggedRecoveryAddress_clawbackRefused_nothingChanged() public {
+        _protectWithRec();
+        _deposit(acct, 100 ether);
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(rec, true);
+
+        bytes memory data = abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(acct)));
+        _expectProtectRevert(acct, data, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, rec));
+
+        assertEq(tok.balanceOf(rec), 0, "nothing reached the flagged address");
+        assertEq(tok.balanceOf(address(vault)), 100 ether, "the balance stays in the vault");
+        (,, bool recovered) = _recovery();
+        assertFalse(recovered, "the account is not recovered");
     }
 
     function test_aSignerClawsBackUnderAThiefsLock() public {
@@ -1386,10 +1411,10 @@ contract RecoveryClawbackTest is SetupTest {
         ERC1155Mock n1155 = ERC1155Mock(deployCode("ERC1155Mock.sol:ERC1155Mock"));
         n1155.mint(who, 7, 5);
         vm.prank(who);
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
         n721.safeTransferFrom(who, address(vault), id);
         vm.prank(who);
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
         n1155.safeTransferFrom(who, address(vault), 7, 5, "");
         assertEq(n721.ownerOf(id), who, "the ERC-721 stays with the sender");
         assertEq(n1155.balanceOf(who, 7), 5, "the ERC-1155 lot stays with the sender");

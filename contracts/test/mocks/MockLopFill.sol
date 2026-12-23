@@ -7,6 +7,7 @@ import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrd
 import {IPreInteraction} from "@1inch/limit-order-protocol/contracts/interfaces/IPreInteraction.sol";
 import {IPostInteraction} from "@1inch/limit-order-protocol/contracts/interfaces/IPostInteraction.sol";
 import {ITakerInteraction} from "@1inch/limit-order-protocol/contracts/interfaces/ITakerInteraction.sol";
+import {IAmountGetter} from "@1inch/limit-order-protocol/contracts/interfaces/IAmountGetter.sol";
 import {ExtensionLib} from "@1inch/limit-order-protocol/contracts/libraries/ExtensionLib.sol";
 import {MakerTraits, MakerTraitsLib} from "@1inch/limit-order-protocol/contracts/libraries/MakerTraitsLib.sol";
 import {Address as LopAddress, AddressLib} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
@@ -53,8 +54,10 @@ interface IWethLike {
  *         `bitInvalidatorForOrder` (which shifts the nonce itself, as `checkSlot` does) to see a fill.
  *
  *         Deliberate narrowings, each refused with {MockLopUnsupported} rather than silently skipped:
- *         predicates, amount getters, asset suffixes, permit2 and the epoch manager -- the Diamond's
- *         commit gate forbids all of them for its own orders. The taker's `TakerTraits`/`args`
+ *         predicates, asset suffixes, permit2 and the epoch manager -- the Diamond's commit gate
+ *         forbids all of them for its own orders. Amount getters are modelled (#3334: the
+ *         grace-period sale prices its fill through one): in this making-amount mode only the
+ *         taking-amount getter is ever asked, as in the LOP. The taker's `TakerTraits`/`args`
  *         packing is replaced by explicit `target`/`extension`/`interaction` parameters, in the LOP's
  *         making-amount mode with no threshold; the maker-side WETH unwrap (a taker-trait option) is
  *         therefore not modelled.
@@ -265,7 +268,7 @@ contract MockLopFill {
         _validateOrder(order, extension);
 
         makingAmount = amount < remainingMakingAmount ? amount : remainingMakingAmount;
-        takingAmount = _linearTakingAmount(order.makingAmount, order.takingAmount, makingAmount);
+        takingAmount = _takingAmountFor(order, extension, orderHash, makingAmount, remainingMakingAmount);
         if (!order.makerTraits.allowPartialFills() && makingAmount != order.makingAmount) {
             revert PartialFillNotAllowed();
         }
@@ -336,9 +339,6 @@ contract MockLopFill {
         }
         if (extension.length > 0) {
             if (extension.predicate().length > 0) revert MockLopUnsupported("predicate");
-            if (extension.makingAmountData().length > 0 || extension.takingAmountData().length > 0) {
-                revert MockLopUnsupported("amountGetter");
-            }
             if (extension.makerAssetSuffix().length > 0 || extension.takerAssetSuffix().length > 0) {
                 revert MockLopUnsupported("assetSuffix");
             }
@@ -488,6 +488,22 @@ contract MockLopFill {
     function _receiverOf(IOrderMixin.Order calldata order) private pure returns (address) {
         address receiver = order.receiver.get();
         return receiver != address(0) ? receiver : order.maker.get();
+    }
+
+    /// @dev `OrderLib.calculateTakingAmount`: the extension's taking-amount getter when it names
+    ///      one (#3334: the grace-period sale's falling price), else the linear proportion.
+    function _takingAmountFor(
+        IOrderMixin.Order calldata order,
+        bytes calldata extension,
+        bytes32 orderHash,
+        uint256 makingAmount,
+        uint256 remainingMakingAmount
+    ) private view returns (uint256) {
+        bytes calldata data = ExtensionLib.takingAmountData(extension);
+        if (data.length == 0) return _linearTakingAmount(order.makingAmount, order.takingAmount, makingAmount);
+        return IAmountGetter(address(bytes20(data))).getTakingAmount(
+            order, extension, orderHash, msg.sender, makingAmount, remainingMakingAmount, data[20:]
+        );
     }
 
     /// @dev `AmountCalculatorLib.getTakingAmount`: the linear proportion, rounded up.

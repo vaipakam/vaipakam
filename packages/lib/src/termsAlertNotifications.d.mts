@@ -46,6 +46,19 @@ export interface TermsAlertNotifRow {
   dataJson: string;
 }
 
+/** One asset of a basket (#4537). A key the event sets to "none" is absent. */
+export interface BasketLegTerms {
+  asset: string;
+  /** What is pledged, a decimal string. */
+  amount?: string;
+  /** The share of its value the asset counts at, as the loan opened. */
+  capBps?: number;
+  /** The lender's own cap on that share. */
+  lenderCapBps?: number;
+  /** The lowest liquidation line the borrower accepts for it. */
+  minLineBps?: number;
+}
+
 /** The terms bag a `loan_matched` row carries. Amounts are decimal strings. */
 export interface LoanOpenedTermsData {
   principal?: string;
@@ -70,11 +83,15 @@ export interface LoanOpenedTermsData {
   linkKind?: number;
   linkMarginBps?: number;
   warnings?: number;
+  /** A basket loan's assets; `collateralNotStated` when they are not at hand. */
+  collateralLegs?: BasketLegTerms[];
+  collateralNotStated?: true;
 }
 
 export declare function loanOpenedTermsData(
   initiatedArgs: Record<string, unknown> | null | undefined,
   detailsArgs: Record<string, unknown> | null | undefined,
+  legsArgs?: Record<string, unknown> | null,
 ): LoanOpenedTermsData | null;
 
 export declare function planTermsAlertNotifications(

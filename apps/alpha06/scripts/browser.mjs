@@ -406,6 +406,30 @@ export async function visit(
         await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
         assert.equal(tx.length,1)
       },
+      async freshClaim() {
+        await click(/Review all claims/)
+        await click('Withdraw later', dialog)
+        await click('Review transaction', dialog)
+        await btn('Claim to vault', dialog).waitFor()
+        await captureFresh('-review')
+        await click('Claim to vault', dialog)
+        await see(/Claim confirmed/, dialog)
+        assert.equal(tx.length, 1)
+        const shortcut = btn(/^Review withdrawal /, dialog)
+        assert.ok(await shortcut.evaluate(el => el.scrollWidth <= el.clientWidth &&
+          Array.from(el.children).every(child => child.scrollWidth <= child.clientWidth)))
+        await captureFresh('-confirmed')
+        await shortcut.click()
+        await btn('Confirm withdrawal', dialog).waitFor()
+        await width()
+        await captureFresh('-withdrawal')
+        assert.equal(tx.length, 1)
+        reject = 'eth_sendTransaction'
+        await click('Confirm withdrawal', dialog)
+        await see(/Unable to continue/, dialog)
+        assert.equal(tx.length, 1)
+        await onPosted()
+      },
       async freshRelease(){
         await click('Manage borrowing',loanRow())
         await btn('Release limits',dialog).press('Enter')
@@ -419,6 +443,7 @@ export async function visit(
         await captureFresh('-draft')
         await click('Review collateral release')
         await btn('Release collateral',dialog).waitFor()
+        await see(/Estimated health · before → after: [0-9.]+ → [0-9.]+/, dialog)
         await captureFresh('-review')
         await click('Release collateral',dialog)
         await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
@@ -1083,11 +1108,13 @@ export async function visit(
         await see(/Estimated payout/, dialog)
         await see(/Available to claim/, dialog)
         await click('Review withdrawal or collateral options')
-        await click('Withdraw', dialog)
-        await see(/Remember this destination/, dialog)
+        await click('Withdraw later', dialog)
+        await see(/Remember this choice/, dialog)
         await click('Review transaction')
-        await click('Claim and withdraw')
+        await click('Claim to vault')
         await see(/Claim confirmed/)
+        await click(/^Review withdrawal /, dialog)
+        await btn('Confirm withdrawal', dialog).waitFor()
         assert.equal(tx.length, 1)
       },
       async post() {

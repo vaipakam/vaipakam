@@ -49,8 +49,8 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-071 | K | TA "3.2 What is never checked" | a84484a4df342ca5 |
 | PLT-072 | K | TA "3.2", "A run of a standing instruction", and "3.1", "A refused fill does not cancel anything". Owner ruling 2026-11-20. | e7ed2e105a3c51ba |
 | PLT-080 | K | `docs/DesignsAndPlans/PriceGuardDesign.md`. PR "A Distrusted Price Refuses The Close-Out; It Never Gives The Lender Everything" (owner decision 2026-10-22) | 1bad4ed4dc829725 |
-| PLT-090 | C | Kept: PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. Changed: no late fee for time after the due date inside any outage and its recovery window, where it said the latest. Raised by #4404; the owner approved the text on 2026-12-10, 08:14 UTC. | f4e5a0af7efd6d9a |
-| PLT-091 | C | Kept: the same paragraph of #3410: the due date, the interest and a periodic deadline are not moved; only the latest outage moves an end of grace; a late fee leaves out every outage after the due date (#4404). Changed: the platform keeps its own record of outages from its deployment on, which anyone may bring up to date, and time neither record reaches counts as an outage for at most PRM-106. Raised by #4455; the owner approved on 2026-12-13, 07:31 UTC. | d85dd9c492e15748 |
+| PLT-090 | C | Kept: PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. Changed: no late fee for time after the due date inside any outage and its recovery window, where it said the latest. Raised by #4404; the owner approved the text on 2026-12-10, 08:14 UTC. Changed: episodes of an unreadable state that touch share one cap. The owner approved the text on 2026-12-23, 02:35 UTC. | 18ac0e3e05703bd4 |
+| PLT-091 | C | Kept: the same paragraph of #3410: the due date, the interest and a periodic deadline are not moved; only the latest outage moves an end of grace; a late fee leaves out every outage after the due date (#4404). Changed: the platform keeps its own record of outages from its deployment on, which anyone may bring up to date, and time neither record reaches counts as an outage for at most PRM-106. Raised by #4455; the owner approved on 2026-12-13, 07:31 UTC. Changed: the end of a missed period's grace moves like any other end of grace, and only a period's payment date stays; outages whose windows touch count as one. The owner approved the text on 2026-12-23, 02:35 UTC. | 0132823425b950d6 |
 | PLT-100 | N | New. Raised by mistakes VLT-M13, PLT-M01. Approved by the owner on 2026-11-22, 09:17 UTC. | 25bc07ffdec6a7dc |
 | PLT-101 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 69a275ed34d08d81 |
 | PLT-102 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 751c493b45e45da6 |
@@ -140,6 +140,12 @@ owner's confirmation. Each was read for conflict before it was entered.
   an obligation handover at the new borrower's offered rate, or a floating loan's reset inside the
   cap and floor agreed at opening. A reset is never a due date and adds no charge. PRM-128 to
   PRM-130 hold its figures. The owner approved on 2026-12-15, 01:19 UTC.
+- PLT-090 gives episodes of an unreadable state that touch one cap together, so the time a lender
+  waits stays bounded. The name of PRM-106 says so too. PLT-091 lets the end of a missed period's
+  grace move with an outage, as every other end of grace does, since no sale can settle that period
+  while no price is vouched for. The period's payment date, the due date and the interest stay.
+  Outages whose windows touch count as one. The owner approved both texts on 2026-12-23,
+  02:35 UTC.
 
 ## Mistakes answered
 

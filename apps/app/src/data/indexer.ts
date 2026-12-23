@@ -10,12 +10,13 @@
 
 import type { ProtocolKnobKey } from '@vaipakam/lib/protocolKnobs';
 import type { SignedOrderWire } from '../lib/signedOffer';
-import type { SignedOfferPlacement } from '@vaipakam/lib/signedOfferWire';
+import { signedOrderProblem, type SignedOfferPlacement } from '@vaipakam/lib/signedOfferWire';
 import { indexerOrigin, indexerWsOrigin as wsOriginOf } from '../lib/endpoints';
 import { probeIndexerRead, type IndexerReadOutcome } from '../lib/readProbe';
 import { referenceOf, serviceFetch } from '../lib/serviceRequest';
 import { readRequestReference } from '@vaipakam/lib/requestReference';
 import type { IndexerFailureSink } from '../lib/failedRead';
+import type { CollateralLegsJson } from './basketLegs';
 import { offChainFetch } from '../lib/offChainNetwork';
 
 const TIMEOUT_MS = 4_000;
@@ -157,6 +158,10 @@ export interface IndexedOffer {
    *  as the floor". */
   collateralAmountMax?: string | null;
   collateralAmountFilled?: string | null;
+  /** #4537 — a basket offer's collateral legs. `null` = single collateral
+   *  (the columns above state it); absent = an older indexer build or a
+   *  chain-read row. See `data/basketLegs.ts`. */
+  collateralLegs?: CollateralLegsJson;
   durationDays: number;
   positionTokenId: string;
   prepayAsset: string;
@@ -187,6 +192,12 @@ export interface IndexedOffer {
    *  refinance; 0 = not a refinance request. `null` / absent = UNKNOWN (a row
    *  the indexer has not read, or an older worker), never "not a refinance". */
   refinanceTargetLoanId?: number | null;
+  /** #4734 (migration 0163) — the date (unix seconds) a borrower request
+   *  must be repaid by, or 0 when it names a term. On a dated request
+   *  `durationDays` is the term as of creation or the latest fill; read the
+   *  term now with `offerTermNow`. `null` / absent = UNKNOWN (not read yet,
+   *  or an older worker). */
+  dueBy?: number | null;
   /** #3205 (migration 0085) — for an offer bound to a loan position (a
    *  lender-sale listing, an offset offer, a refinance request): which flow
    *  it is, the side it binds and whether that side's position NFT moved
@@ -214,6 +225,26 @@ export interface IndexedLoanFlows {
   swapToRepayIntent?: { positionMovedSinceOpened?: boolean | null };
   /** The open offers bound to the loan's positions. */
   positionFlows?: (IndexedPositionFlow & { offerId: number; status: string })[];
+  /** #3334 — the loan's live grace-period sale order and the agent's record
+   *  of handing it to the order relay. Absent on an older worker, null when
+   *  the indexer holds no live order; `relay` null when nothing was sent.
+   *  Both read as UNKNOWN, never as "shown to buyers". */
+  graceSale?: IndexedGraceSale | null;
+}
+
+/** #3334 — see {@link IndexedLoanFlows.graceSale}. */
+export interface IndexedGraceSale {
+  orderHash: string;
+  poster: string;
+  byAnyone: boolean;
+  endTime: number;
+  relay: {
+    status: string;
+    attempts: number;
+    lastAttemptAt: number | null;
+    acknowledgedAt: number | null;
+    lastError: string | null;
+  } | null;
 }
 
 export function fetchLoanFlows(chainId: number, loanId: number): Promise<IndexedLoanFlows | null> {
@@ -926,13 +957,16 @@ export interface SignedOffersBook {
    *  (listed, flagged `replayPending`, in a signer-scoped read). Optional
    *  so an older Worker still parses. */
   awaitingReplay?: number;
+  /** How many rows of the answer were left out because this release can't
+   *  read their order ({@link fetchSignedOffers} counts them). */
+  unreadable: number;
 }
 
 /** The ACTIVE, unexpired signed book for one (pair, tenor) market. All
  *  three market params are REQUIRED by the route (an unscoped signed
  *  book has no consumer). `null` = unavailable, same contract as every
  *  other fetch here. */
-export function fetchSignedOffers(
+export async function fetchSignedOffers(
   chainId: number,
   market: {
     lendingAsset: string;
@@ -952,7 +986,13 @@ export function fetchSignedOffers(
     durationDays: String(market.durationDays),
   });
   if (signer) params.set('signer', signer.toLowerCase());
-  return getJson<SignedOffersBook>(`/signed-offers?${params}`);
+  const book = await getJson<Omit<SignedOffersBook, 'unreadable'>>(`/signed-offers?${params}`);
+  if (book === null || !Array.isArray(book.offers)) return null;
+  // The one place served orders enter the app: a row whose order is of
+  // another shape (a service from another release) is left out here and
+  // counted, so no later reader meets a missing field.
+  const offers = book.offers.filter((r) => r !== null && typeof r === 'object' && signedOrderProblem(r.order) === null);
+  return { ...book, offers, unreadable: book.offers.length - offers.length };
 }
 
 /** POST /signed-offers outcome, keeping the three cases the ticket's
@@ -1252,7 +1292,14 @@ export interface ProtocolKnobValues {
   serviceCapacityEnabled?: boolean;
   keeperRewardEnabled?: boolean;
   prepayListingEnabled?: boolean;
+  /** #4537 — whether basket offers (2-3 collateral legs) may be posted. */
+  basketsEnabled?: boolean;
+  /** #4829 — the lowest liquidity tier an asset may have to be named in a
+   *  basket, `'1'` (thinnest) to `'3'` (deepest); unset reads `'3'`. */
+  basketLowestTier?: string;
   prepayListingBufferBps?: string;
+  /** #4736 — whether a side's collection may be run by another. */
+  claimRunEnabled?: boolean;
   /** Rewards and recycling: the platform margin in bps, the claim horizon
    *  in days (`'0'`: off, the deploy default) and the current lapse
    *  schedule version (`'0'`: none set). */

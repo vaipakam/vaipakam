@@ -9,11 +9,13 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title OfferFillModeTest
 /// @notice #125 — coverage for the new `FillMode` flavour of an offer
@@ -78,13 +80,16 @@ contract OfferFillModeTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
     function _create(LibVaipakam.CreateOfferParams memory p) internal returns (uint256) {
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), oid_); // #3443
         return oid_;
     }
@@ -123,10 +128,13 @@ contract OfferFillModeTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(borrower);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), oid_); // #3443
         return oid_;
     }
@@ -145,7 +153,7 @@ contract OfferFillModeTest is SetupTest {
         // amount != amountMax under AON must revert.
         vm.prank(lender);
         vm.expectRevert(LibOfferShape.AonRequiresSingleValueAmount.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _lenderParams(LibVaipakam.FillMode.Aon, 1000 ether, 1500 ether, 0),
             type(uint64).max
         );
@@ -174,7 +182,7 @@ contract OfferFillModeTest is SetupTest {
         // expiresAt == 0 under IOC must revert.
         vm.prank(lender);
         vm.expectRevert(OfferCreateFacet.IocRequiresExpiry.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _lenderParams(LibVaipakam.FillMode.Ioc, 1000 ether, 1000 ether, 0),
             type(uint64).max
         );
@@ -241,7 +249,7 @@ contract OfferFillModeTest is SetupTest {
         uint256 lenderId = _create(_lenderParams(LibVaipakam.FillMode.Aon, 1000 ether, 1000 ether, 0));
         uint256 borrowerId = _createBorrower(LibVaipakam.FillMode.Partial, 1000 ether, 1000 ether);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
         // AON on lender + partial on borrower both targeting 1000:
         // overlap exists at exactly 1000, so the match is legal. The
         // AON check sees matchAmount == L.amount = 1000 → passes.
@@ -259,7 +267,7 @@ contract OfferFillModeTest is SetupTest {
         uint256 lenderId = _create(_lenderParams(LibVaipakam.FillMode.Aon, 1000 ether, 1000 ether, 0));
         uint256 borrowerId = _createBorrower(LibVaipakam.FillMode.Aon, 1000 ether, 1000 ether);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
         assertEq(uint256(r.errorCode), uint256(LibOfferMatch.MatchError.Ok), "both-AON ok");
         assertEq(r.matchAmount, 1000 ether, "full single-shot");
     }
@@ -275,7 +283,7 @@ contract OfferFillModeTest is SetupTest {
         uint256 lenderId = _create(_lenderParams(LibVaipakam.FillMode.Aon, 1000 ether, 1000 ether, 0));
         uint256 borrowerId = _createBorrower(LibVaipakam.FillMode.Partial, 2000 ether, 2000 ether);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
         assertEq(
             uint256(r.errorCode),
             uint256(LibOfferMatch.MatchError.AmountNoOverlap),

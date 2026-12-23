@@ -1,0 +1,11 @@
+-- #4734 — a borrower request may name the date it must be repaid by in
+-- place of a term ("Due by"). The protocol then keeps in `durationDays` the
+-- term as of creation or the latest fill; the term a fill binds is the whole
+-- days left to the date at that fill. Consumers need the date to state it
+-- and to compute the term at fill.
+--
+--   offers.due_by  the request's due date (unix seconds); 0 = the offer
+--                  names a term. NULL = not read yet (a row written before
+--                  this column existed, or a stub): the routes serve it as
+--                  unknown, never as 0, and the detail heal fills it.
+ALTER TABLE offers ADD COLUMN due_by INTEGER;

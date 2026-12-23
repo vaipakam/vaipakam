@@ -56,6 +56,10 @@ fs_permissions = [
   # artifacts (`out/<Facet>.sol/<Facet>.json`) to introspect each
   # facet's `methodIdentifiers`. Read-only — the build artifact tree.
   { access = "read", path = "./out/" },
+  # #4537 A2 — test/BasketValueTest reads the basket value vectors that the
+  # off-chain twin's test (packages/lib/src/basketValue.test.ts) reads too.
+  # Read-only.
+  { access = "read", path = "./test/vectors/" },
   # #2394 — test/deploy/ExportedFacetParityTest reads the combined-ABI
   # facet manifest to hold it equal to the Diamond's facet set. Read-only,
   # and this one file only.

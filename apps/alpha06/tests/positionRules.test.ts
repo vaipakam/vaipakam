@@ -4,6 +4,7 @@ import {
   buyer,
   installment,
   releaseBalance,
+  releaseHealth,
   orderedSources,
   instructionTimes,
   phase,
@@ -159,4 +160,10 @@ test('claim follows the recorded asset and never assumes unknown amounts are zer
   assert.equal(show('0xbb', 0n, false), undefined)
   assert.equal(show(zeroAddress), undefined)
   assert.deepEqual(show(zeroAddress, 0n), { amount: 0n, symbol: '' })
+})
+
+test('collateral release compares health at the same prices and leaves unknowns unquoted', () => {
+  assert.deepEqual(releaseHealth(2n * 10n ** 18n, 100n, 75n), { before: 2n * 10n ** 18n, after: 15n * 10n ** 17n })
+  for (const hf of [undefined, 0n, (1n << 256n) - 1n]) assert.equal(releaseHealth(hf, 100n, 75n), undefined)
+  assert.equal(releaseHealth(1n, 0n, 0n), undefined)
 })
