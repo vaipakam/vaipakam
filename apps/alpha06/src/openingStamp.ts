@@ -14,23 +14,27 @@ type Party = { lend: boolean; pair: { collectible?: unknown } }
 export const noBound = { minLiquidationLtvBps: 0, maxLiqDiscountBps: 10000 }
 export const bindsStamp = ({ lend, pair }: Party) => !lend && !pair.collectible
 
+function checked(stamp?: Stamp): Stamp {
+  if (!stamp || !Number.isInteger(stamp.line) || stamp.line <= 0 || stamp.line > 10000 ||
+      !Number.isInteger(stamp.discount) || stamp.discount < 0 || stamp.discount > 10000)
+    throw Error('Liquidation terms unavailable. Review again.')
+  return stamp
+}
 export function signedBound(party: Party, stamp?: Stamp) {
   if (!bindsStamp(party)) return noBound
-  if (!stamp) throw Error('Liquidation terms unavailable. Review again.')
-  return { minLiquidationLtvBps: stamp.line, maxLiqDiscountBps: stamp.discount }
+  const { line, discount } = checked(stamp)
+  return { minLiquidationLtvBps: line, maxLiqDiscountBps: discount }
 }
 export async function readStamp(
   read: (functionName: string, ...args: unknown[]) => Promise<unknown>,
   collateral: Address,
 ): Promise<Stamp> {
   const [line, discount] = (await read('getOpeningStamp', collateral)) as [number, number]
-  if (!Number.isInteger(line) || !Number.isInteger(discount) || line < 0 || line > 10000 || discount < 0 || discount > 10000 || (!line && discount))
-    throw Error('Liquidation terms unavailable. Review again.')
-  return { line, discount }
+  return checked({ line, discount })
 }
 const pct = (bps: number) => (bps / 100).toFixed(2) + '%'
 export function stampText({ line, discount }: Stamp) {
-  if (!line) return 'No liquidation threshold was reported. Other settlement rules may apply.'
+  if (!line) return 'Liquidation terms unavailable. Review again.'
   return (
     'Minimum liquidation threshold · ' +
     pct(line) +

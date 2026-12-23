@@ -89,3 +89,14 @@ test('An expired request needs a verified fixed term before it can seed another 
   assert.equal(expiredTerm(order, { ...detail, id: 43n }), 'unknown')
   assert.equal(expiredTerm(order), 'unknown')
 })
+
+import {readStamp} from '../src/openingStamp.ts'
+test('no ERC-20 borrower signature with zero, fractional or invalid liquidation terms',async()=>{
+ const borrower={lend:false,pair:{}}
+ for(const [line,discount] of [[0,0],[0,300],[1.2,0],[-1,1],[10001,0],[8000,10001],[8000,-1],[8000,NaN]]) {
+   await assert.rejects(readStamp(async()=>[line,discount],'0x00'),/Liquidation terms/)
+   assert.throws(()=>signedBound(borrower,{line,discount}),/Liquidation terms/)
+ }
+ assert.equal(signedBound(borrower,{line:1,discount:0}).minLiquidationLtvBps,1)
+ assert.equal(signedBound({lend:false,pair:{collectible:true}}).minLiquidationLtvBps,0)
+})

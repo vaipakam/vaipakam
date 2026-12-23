@@ -430,3 +430,7 @@ Check all vault authorization and extension refusals in English and nine transla
 ### Release evidence
 
 Run npm run rehearse in a clean Alpha06 checkout after installing the locked workspace dependencies and Foundry. Use ALPHA06_REPORT_DIR outside the checkout for persistent evidence. Open index.html in the new folder. The default rehearsal uses local accounts, mocked services and Anvil. ALPHA06_NETWORK_REPORT=1 adds an optional read-only testnet snapshot. A passing local report cannot authorise deployment. Missing checkpoints, a changed checkout or a failed command prevent a passing report.
+
+### Missing liquidation threshold
+
+A zero or missing threshold for pledged ERC-20 collateral stops review before signing, even if the discount is zero. Recheck the bounds during construction. A positive threshold with zero discount remains valid. NFT collateral and rental exceptions are unchanged.
