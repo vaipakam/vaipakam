@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeFunctionData, erc20Abi, toFunctionSelector, type Hex } from 'viem';
-import { bundlerRoutes } from './bundler';
+import { PASSKEY_ENTRY_POINT, PASSKEY_RELAY_ROUTES, checkRelayCall } from '@vaipakam/lib/passkeyRelayPolicy';
+import { bundlerRoutes, rpcUserOperation } from './bundler';
 import { DeclinedInApp, NoConfirmation, setConfirmer, type MessageRequest } from './confirm';
 import { withOperationSlot } from './slot';
 import { AccountNotVerified, createPasskeyProvider, PasskeyRefusal, readableText } from './provider';
@@ -9,7 +10,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { assertOperationCall, assertOwnerChangeCall, clientDataFields, operationCallData, ownerChangeCallData, RefusedOperation } from './safeOp';
 import { cosigner, decodeUserHandle, encodeUserHandle, expectedOwners, expectedThreshold, packMultiSend } from './safeSetup';
 import { addedOn, readPending, readRecord, recordOf, withAdded, writePending, writeRecord } from './store';
-import { CALL_OVERHEAD, DEFAULT_GAS, callGasLimitFor } from './operation';
+import { CALL_OVERHEAD, DEFAULT_GAS, callGasLimitFor, relayedCallGasLimit, relayedFeeCaps } from './operation';
 import { operationExecution, USER_OPERATION_EVENT } from './tracker';
 import { describeCall } from '../../shared/passkey/describeCall';
 import { ContractsMissing, deployDraft, passkeyControls, recoveryCandidateRefusal } from '../../shared/passkey/setup';
@@ -93,6 +94,14 @@ describe('relay routes', () => {
   it('has no route when none is configured', () => {
     expect(bundlerRoutes(84532, undefined, 'https://rpc.example', false)).toEqual([]);
   });
+  it('sends what the proxy’s relay route forwards: its EntryPoint, its route names, its operation shape (#4216)', () => {
+    expect(PASSKEY_ENTRY_POINT).toBe(PINNED.entryPoint.address);
+    expect(bundlerRoutes(84532, PASSKEY_RELAY_ROUTES.join(','), 'https://rpc.example', false)).toHaveLength(PASSKEY_RELAY_ROUTES.length);
+    const op = { sender: A, nonce: 0n, factory: null, factoryData: null, callData: '0x' as Hex, callGasLimit: 1n, verificationGasLimit: 1n, preVerificationGas: 1n, maxFeePerGas: 1n, maxPriorityFeePerGas: 0n, signature: '0x01' as Hex };
+    for (const o of [op, { ...op, factory: B, factoryData: '0x02' as Hex }]) {
+      expect(checkRelayCall('eth_sendUserOperation', [rpcUserOperation(o), PINNED.entryPoint.address])).toEqual({ ok: true });
+    }
+  });
 });
 
 describe('the device’s record', () => {
@@ -165,6 +174,21 @@ describe('the signed execution limit', () => {
     expect(callGasLimitFor(undefined)).toBe(DEFAULT_GAS.call);
     expect(callGasLimitFor(100_000n)).toBe(DEFAULT_GAS.call);
     expect(callGasLimitFor(7_000_000n)).toBe(7_000_000n + CALL_OVERHEAD);
+  });
+  it('follows a relay’s estimate, never below the step’s own need and never at the flat default', () => {
+    expect(relayedCallGasLimit(200_000n, 100_000n)).toBe(240_000n);
+    expect(relayedCallGasLimit(50_000n, 100_000n)).toBe(100_000n + CALL_OVERHEAD);
+    expect(relayedCallGasLimit(20_000n, undefined)).toBe(CALL_OVERHEAD);
+  });
+});
+
+describe('the fee caps of a step a relay sends', () => {
+  it('leave room over the current base fee and the suggested tip', () => {
+    expect(relayedFeeCaps({ maxFeePerGas: 124n, maxPriorityFeePerGas: 4n }, 100n)).toEqual({ maxFeePerGas: 155n, maxPriorityFeePerGas: 5n });
+  });
+  it('are never below the network’s own suggestion, and work with no base fee', () => {
+    expect(relayedFeeCaps({ maxFeePerGas: 304n, maxPriorityFeePerGas: 4n }, 100n)).toEqual({ maxFeePerGas: 305n, maxPriorityFeePerGas: 5n });
+    expect(relayedFeeCaps({ maxFeePerGas: 0n, maxPriorityFeePerGas: 0n }, null)).toEqual({ maxFeePerGas: 0n, maxPriorityFeePerGas: 0n });
   });
 });
 

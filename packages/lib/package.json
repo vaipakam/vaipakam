@@ -387,6 +387,10 @@
       "types": "./src/originAllowList.ts",
       "default": "./src/originAllowList.ts"
     },
+    "./passkeyRelayPolicy": {
+      "types": "./src/passkeyRelayPolicy.ts",
+      "default": "./src/passkeyRelayPolicy.ts"
+    },
     "./rpcProxyPolicy": {
       "types": "./src/rpcProxyPolicy.ts",
       "default": "./src/rpcProxyPolicy.ts"
