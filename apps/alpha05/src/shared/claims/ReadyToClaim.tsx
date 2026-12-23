@@ -115,7 +115,7 @@ export function useReadySum(claims: OwnRead<LoanClaimRows>, frozen: FrozenState 
       copy,
       nowMs,
     );
-    return { lanes: r.lanes, state: readyState(r, v.state === 'open' || v.state === 'unknown' ? v.state : 'closed') };
+    return { lanes: r.lanes, state: readyState(r, v.state === 'open' || v.state === 'unknown' ? v.state : 'closed', account) };
   });
   return readyToClaim(inputs);
 }

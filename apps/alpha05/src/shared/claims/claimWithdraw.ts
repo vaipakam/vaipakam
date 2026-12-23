@@ -172,9 +172,12 @@ export interface ReadyInput {
 /** How the total reads one payout whose claim's rule gave `verdict`: a claim
  *  that could not be read, or an open one with lender shares of a basket
  *  whose amounts could not be read, is unknown, so the total says it is
- *  incomplete; a lender's open claim on a loan in fallback is contingent. */
-export function readyState(r: Pick<LoanClaimRow, 'side' | 'loan' | 'claim'>, verdict: 'open' | 'closed' | 'unknown'): ReadyInput['state'] {
+ *  incomplete; a lender's open claim on a loan in fallback is contingent.
+ *  The total is what goes into `account`'s own vault, so a payout another
+ *  account holds never counts, even one `account` manages. */
+export function readyState(r: Pick<LoanClaimRow, 'side' | 'loan' | 'claim' | 'holder'>, verdict: 'open' | 'closed' | 'unknown', account: Hex): ReadyInput['state'] {
   if (r.loan === null || r.claim === null) return 'unknown';
+  if (r.holder !== null && r.holder.toLowerCase() !== account.toLowerCase()) return 'closed';
   if (verdict !== 'open') return verdict;
   if (slicesUnread(r.side, r.claim)) return 'unknown';
   return r.side === 'lender' && isFallback(Number(r.loan.status)) ? 'contingent' : 'open';
