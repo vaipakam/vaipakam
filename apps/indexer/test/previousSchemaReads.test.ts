@@ -58,6 +58,7 @@ const READS = [
   `/loans/by-borrower/${WALLET}?chainId=${CHAIN}`,
   `/loans/by-current-holder/${WALLET}?chainId=${CHAIN}`,
   `/loans/1?chainId=${CHAIN}`,
+  `/offers/kept-amounts/${WALLET}?chainId=${CHAIN}`,
   `/rates/curve?chainId=${CHAIN}&asset=${LEND}`,
   `/lenders/auto-lend-share?chainId=${CHAIN}&lendingAsset=${LEND}`,
   `/lenders/wait?chainId=${CHAIN}&${PAIR}`,
@@ -83,6 +84,7 @@ const NEEDS: Partial<Record<(typeof READS)[number], string>> = {
   [`/market/lend-book?chainId=${CHAIN}&${PAIR}`]: '0165',
   [`/market/asset-depth?chainId=${CHAIN}&${PAIR}`]: '0165',
   [`/statements/${WALLET}/lender-share?chainId=${CHAIN}&${PERIOD}`]: '0165',
+  [`/offers/kept-amounts/${WALLET}?chainId=${CHAIN}`]: '0169',
 };
 
 const OPEN = { limit: async () => ({ success: true }) };

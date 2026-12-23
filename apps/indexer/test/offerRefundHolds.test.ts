@@ -1,0 +1,143 @@
+/** #3744 — the offer amounts kept for an offer token's holder: recorded from
+ *  the contract's events, followed as the token moves, listed until collected. */
+import { readFileSync, readdirSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { handleOfferKeptAmounts, recordOfferRefundHolds, KEPT_AMOUNTS_CAP } from '../src/offerRefundHolds';
+import type { Env } from '../src/env';
+import { createSqliteD1 } from './helpers/sqliteD1';
+
+const DIR = new URL('../migrations/', import.meta.url);
+const DDL = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort().map((f) => readFileSync(new URL(f, DIR), 'utf8'));
+const CHAIN = 84532;
+const HOLDER = '0x00000000000000000000000000000000000000A1';
+const BUYER = '0x00000000000000000000000000000000000000B2';
+const COIN = '0x00000000000000000000000000000000000000c3';
+const NFT = '0x00000000000000000000000000000000000000d4';
+const ZERO = '0x0000000000000000000000000000000000000000';
+
+function harness() {
+  const h = createSqliteD1(DDL);
+  const env = { DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+  return { ...h, env };
+}
+type H = ReturnType<typeof harness>;
+
+function seedOffer(h: H, offerId: number, over: { lending?: string; type?: number; tokenId?: string; stub?: number } = {}) {
+  h.db
+    .prepare(
+      `INSERT INTO offers (chain_id, offer_id, creator, offer_type, lending_asset, collateral_asset, asset_type,
+         collateral_asset_type, token_id, amount, interest_rate_bps, collateral_amount, duration_days,
+         first_seen_block, first_seen_at, updated_at, status, is_stub)
+       VALUES (?, ?, ?, 0, ?, '0xcc', ?, 0, ?, '1', 1, '1', 1, 1, 1, 1, 'cancelled', ?)`,
+    )
+    .run(CHAIN, offerId, HOLDER, over.lending ?? COIN, over.type ?? 0, over.tokenId ?? '0', over.stub ?? 0);
+}
+
+const ev = (eventName: string, args: Record<string, unknown>, block: number, logIndex = 0) => ({
+  eventName, args, blockNumber: BigInt(block), logIndex,
+});
+const held = (block: number, over: Record<string, unknown> = {}, logIndex = 0) =>
+  ev('OfferRefundHeld', { offerId: 5n, positionToken: 9n, holder: HOLDER, asset: COIN, tokenId: 0n, amount: 700n, ...over }, block, logIndex);
+const collected = (block: number, over: Record<string, unknown> = {}) =>
+  ev('OfferRefundCollected', { positionToken: 9n, holder: HOLDER, asset: COIN, tokenId: 0n, amount: 700n, ...over }, block);
+const moved = (from: string, to: string, block: number, logIndex = 0) => ev('Transfer', { from, to, tokenId: 9n }, block, logIndex);
+
+const record = (h: H, ...logs: ReturnType<typeof ev>[]) =>
+  recordOfferRefundHolds(h.d1, CHAIN, logs, new Map(logs.map((l) => [l.blockNumber, 1_000 + Number(l.blockNumber)])));
+
+async function kept(h: H, who: string) {
+  const res = await handleOfferKeptAmounts(new Request(`https://idx/offers/kept-amounts/${who}?chainId=${CHAIN}`), h.env, who);
+  expect(res.status).toBe(200);
+  return (await res.json()) as { kept: Record<string, unknown>[]; truncated: boolean };
+}
+
+describe('offer amounts kept for the token holder', () => {
+  it('reads the names the contract declares', () => {
+    const inputs = (n: string) =>
+      (DIAMOND_ABI_VIEM as { type: string; name?: string; inputs?: { name: string }[] }[])
+        .find((e) => e.type === 'event' && e.name === n)!.inputs!.map((i) => i.name);
+    expect(inputs('OfferRefundHeld')).toEqual(['offerId', 'positionToken', 'holder', 'asset', 'tokenId', 'amount']);
+    expect(inputs('OfferRefundCollected')).toEqual(['positionToken', 'holder', 'asset', 'tokenId', 'amount']);
+  });
+
+  it('lists one line per collect call, adding up what was kept at different times', async () => {
+    const h = harness();
+    seedOffer(h, 5);
+    await record(h, held(10), held(12, { amount: 300n }));
+    expect(await kept(h, HOLDER)).toMatchObject({
+      truncated: false,
+      kept: [{ positionTokenId: '9', offerId: 5, assetKind: 0, asset: COIN, tokenId: '0', amount: '1000', heldSince: 1_010 }],
+    });
+  });
+
+  it('drops a line once it is collected, and lists what is kept after that', async () => {
+    const h = harness();
+    seedOffer(h, 5);
+    await record(h, held(10), collected(11));
+    expect((await kept(h, HOLDER)).kept).toEqual([]);
+    await record(h, held(12, { amount: 40n }));
+    expect((await kept(h, HOLDER)).kept).toMatchObject([{ amount: '40', heldSince: 1_012 }]);
+  });
+
+  it('a collection of one asset leaves the others kept', async () => {
+    const h = harness();
+    seedOffer(h, 5);
+    await record(h, held(10), held(10, { asset: NFT, tokenId: 3n, amount: 1n }, 1), collected(11));
+    expect((await kept(h, HOLDER)).kept).toMatchObject([{ asset: NFT, tokenId: '3' }]);
+  });
+
+  it('follows the token to its new holder, after its retirement too', async () => {
+    const h = harness();
+    seedOffer(h, 5);
+    await record(h, held(10), ev('PositionRetired', { tokenId: 9n }, 10, 1), moved(HOLDER, BUYER, 11));
+    expect((await kept(h, HOLDER)).kept).toEqual([]);
+    expect((await kept(h, BUYER)).kept).toHaveLength(1);
+  });
+
+  it('changes nothing when blocks are recorded again', async () => {
+    const h = harness();
+    seedOffer(h, 5);
+    const logs = [held(10), moved(HOLDER, BUYER, 11), moved(BUYER, HOLDER, 12), held(13)];
+    await record(h, ...logs);
+    await record(h, moved(HOLDER, BUYER, 11));
+    await record(h, ...logs);
+    expect((await kept(h, HOLDER)).kept).toMatchObject([{ amount: '1400' }]);
+    expect((await kept(h, BUYER)).kept).toEqual([]);
+  });
+
+  it('ignores a coin transfer and a mint', async () => {
+    const h = harness();
+    seedOffer(h, 5);
+    await record(h, held(10), ev('Transfer', { from: HOLDER, to: BUYER, value: 9n }, 11), moved(ZERO, BUYER, 12));
+    expect((await kept(h, HOLDER)).kept).toHaveLength(1);
+  });
+
+  it('states the kind of an NFT the offer lent, and not known without its offer', async () => {
+    const h = harness();
+    seedOffer(h, 5, { lending: NFT, type: 1, tokenId: '3' });
+    await record(
+      h,
+      held(10, { asset: NFT, tokenId: 3n, amount: 1n }),
+      held(10, { asset: COIN }, 1),
+      held(10, { offerId: 6n, positionToken: 10n }, 2),
+    );
+    expect((await kept(h, HOLDER)).kept.map((k) => k.assetKind)).toEqual([1, 0, null]);
+    // The offer's row arrives later: the kind is then known.
+    seedOffer(h, 6);
+    expect((await kept(h, HOLDER)).kept.map((k) => k.assetKind)).toEqual([1, 0, 0]);
+  });
+
+  it('says when the list is cut short, and never answers a failed read as empty', async () => {
+    const h = harness();
+    await record(h, ...Array.from({ length: KEPT_AMOUNTS_CAP + 1 }, (_, i) => held(10, { positionToken: BigInt(i + 1) }, i)));
+    const all = await kept(h, HOLDER);
+    expect(all.truncated).toBe(true);
+    expect(all.kept).toHaveLength(KEPT_AMOUNTS_CAP);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.db.exec('DROP TABLE offer_refund_holds');
+    const res = await handleOfferKeptAmounts(new Request(`https://idx/x?chainId=${CHAIN}`), h.env, HOLDER);
+    expect(res.status).toBe(500);
+    vi.restoreAllMocks();
+  });
+});

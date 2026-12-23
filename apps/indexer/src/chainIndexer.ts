@@ -63,6 +63,7 @@ import { ORPHAN_MOVE_COST, orphanMoveAffords, withdrawOrphanLoan } from './loanO
 // see the module for why the copy it replaced was a defect (#2190 round 3).
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { recordLoanLifecycle } from './loanLifecycleGuard';
+import { recordOfferRefundHolds } from './offerRefundHolds';
 import {
   RENTAL_SEED_CURSOR_KIND,
   RENTAL_SEED_PASS_COST,
@@ -3062,6 +3063,9 @@ async function runChainPass(
     // comings-into-force and each wallet's acceptances. Its own two tables
     // only; the book's marks are folded from them at read time.
     await recordTermsLogs(env.DB, chainId, logs, blockTimestamps);
+    // #3744 — offer amounts kept for an offer token's holder, their
+    // collections, and the holder as the token moves. Its own table only.
+    await recordOfferRefundHolds(env.DB, chainId, logs, blockTimestamps);
     // #3882 — the rental rights table, folded from VaultRentalUpdated alone.
     // Its own table only; a later update replaces a row, an older one never.
     await recordRentalRights(env.DB, chainId, logs, Math.floor(Date.now() / 1000));

@@ -1,0 +1,11 @@
+## Thread — Amounts an offer keeps for its token's holder can be found and collected (PR #TBD)
+
+An open offer belongs to whoever holds the offer's position token. When a step someone else started, such as clearing an expired offer, returns part of the offer's money or collateral and that holder can't be paid right then, the protocol keeps the amount for the token. It stays in the vault of the wallet that made the offer, set apart from that wallet's own balance, until the token's holder collects it.
+
+The indexer now records each kept amount and serves the list for one holder: the offer, the position token, the asset, the amount and since when. The list follows the token: whoever holds it now is the one who sees the amount, also after the offer has closed. A line leaves the list when it is collected.
+
+The main app's Claims page shows these amounts, each with a Collect step. Collecting moves the amount from the offer maker's vault into the holder's own vault, as free balance. Nothing is paid to a wallet; the ordinary withdrawal does that.
+
+The figure on the page is the contract's own, read when the page opens and again before signing. If it can't be read, the page says so and offers no button.
+
+For an account that was moved to a new wallet, the wallet that manages it sees and collects the account's amounts, and they go to that account's vault.
