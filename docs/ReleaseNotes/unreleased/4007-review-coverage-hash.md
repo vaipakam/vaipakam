@@ -7,6 +7,10 @@ function therefore asks for a new review of the code that relies on it, and
 of no other. A comment changes nothing, and code moved to another file keeps
 its review.
 
+Interfaces, copied upstream code and the linked libraries have no review of
+their own. An edit to one of them asks for a new review of the code that uses
+it. A reader's mark is refused unless it names the thread that read.
+
 Inherited code that behaves differently in two contracts is reviewed once
 for each. Each mark names the contract it was made in, and the report lists
 every other place the same code sits.
