@@ -72,6 +72,8 @@ test('the launch waits for the armed day read from the chain, not a fixed distan
   assert.ok(!lines.includes('clock +86400'));
 });
 
+const graceRow = (d) => d.settings.findIndex((x) => x.setter.startsWith('setGraceBuckets'));
+
 test('validation refuses the mistakes the file invites', () => {
   const cases = [
     [(d) => { d.chains['arb-sepolia'].role = 'canonical'; }, /exactly one canonical/],
@@ -91,6 +93,9 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.network = 'mainnet'; d.settings[0].source = CARRIED; }, /a carried row is refused/],
     [(d) => { d.settings[4].expect = []; }, /needs value, or args and expect/],
     [(d) => { d.settings[4].args[1] = '1,2'; }, /each value must be one plain word/],
+    [(d) => { d.settings[graceRow(d)].args[0] = []; }, /a list argument needs items/],
+    [(d) => { d.settings[graceRow(d)].args[0][1] = ['30', '1;2']; }, /each value must be one plain word/],
+    [(d) => { d.settings[graceRow(d)].reads = [{ getterArgs: ['6'] }]; }, /reads/],
     [(d) => { d.priorDiamonds.openState = 'keep'; }, /priorDiamonds.openState must be "orphan"/],
     [(d) => { d.priorDiamonds._why = ' '; }, /priorDiamonds._why must record the owner decision/],
   ];
@@ -169,6 +174,18 @@ test('a setting with several arguments is sent whole and read back by its first 
   assert.match(lines[3], /cut -d' ' -f1-4 \| tr 'A-F' 'a-f'\)" = "60000000000000000000 16666666666666667 10000000000000000000000 1000000000000000000"$/);
 });
 
+test('the grace schedule is sent as one list and read back at 1, 6 and 7 days on every testnet (#4423)', () => {
+  const lines = plan().split('\n');
+  for (const c of ['base-sepolia', 'arb-sepolia', 'bnb-testnet']) {
+    const mine = lines.filter((l) => l.startsWith(`cmd ${c} `) && /GraceBuckets|getEffectiveGraceSeconds/.test(l));
+    assert.equal(mine.length, 4, c);
+    assert.match(mine[0], /'setGraceBuckets\(\(uint256,uint256\)\[\]\)' '\[\(7,21600\),\(30,86400\),\(90,259200\),\(180,604800\),\(365,1209600\),\(0,2592000\)\]'/);
+    assert.match(mine[1], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 1 --rpc-url.*= "21600"$/);
+    assert.match(mine[2], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 6 --rpc-url.*= "21600"$/);
+    assert.match(mine[3], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 7 --rpc-url.*= "86400"$/);
+  }
+});
+
 test('the service capacity escrow is bound and recorded before the settings switch the channel on', () => {
   const lines = plan().split('\n');
   const bind = lines.findIndex((l) => l.startsWith('cmd bnb-testnet ') && l.includes('BindServiceCapacityEscrow.s.sol --rpc-url'));
@@ -210,6 +227,36 @@ test('a manual step without a command is printed as manual, one with a command a
 
 test('the keeper arming list is printed per chain', () => {
   assert.match(plan(), /# {3}arb-sepolia: KEEPER_ENABLED GRACE_DEFAULT_ENABLED/);
+});
+
+test('a mainnet names its launch assets before confidence readings are armed', () => {
+  const A = `0x${'a1'.repeat(20)}`;
+  const about = (d) => validate(d, ctx).filter((x) => x.includes('launchAssets'));
+  const at = (network, keeper) => {
+    const d = real();
+    d.network = network;
+    d.keeper.armed['base-sepolia'] = ['KEEPER_ENABLED', 'CONFIDENCE_READING_ENABLED'];
+    d.keeper.armed['arb-sepolia'] = d.keeper.armed['bnb-testnet'] = [];
+    return Object.assign(d, { keeper: { ...d.keeper, ...keeper } });
+  };
+  assert.match(about(at('mainnet', {})).join(), /base-sepolia: CONFIDENCE_READING_ENABLED needs every launch asset/);
+  assert.equal(about(at('mainnet', { launchAssets: { 'arb-sepolia': [A] } })).length, 1, 'another chain\'s list does not count');
+  assert.deepEqual(about(at('mainnet', { launchAssets: { 'base-sepolia': [A] } })), []);
+  assert.deepEqual(about(at('testnet', {})), []);
+  for (const list of [[], 'x', ['0x12'], [`0x${'0'.repeat(40)}`]]) assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': list } })).join(), /must be a list of asset addresses/);
+  assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': [A, A.toUpperCase().replace('0X', '0x')] } })).join(), /listed twice/);
+  assert.match(about(at('mainnet', { launchAssets: { mars: [A] } })).join(), /mars is not one of/);
+
+  // One keeper setting serves every chain: the plan prints it whole, and the
+  // keeper's own reading of it (split on commas, exact addresses) finds each
+  // asset, one on two chains named once.
+  const [B, C] = ['b2', 'c3'].map((x) => `0x${x.repeat(20)}`);
+  const text = plan(at('testnet', { launchAssets: { 'base-sepolia': [A, B], 'arb-sepolia': [B, C] } }));
+  assert.match(text, new RegExp(`base-sepolia \\(84532\\): ${A},${B}\\n`));
+  const values = [...text.matchAll(/CONFIDENCE_EXTRA_ASSETS=(.*)/g)].map((m) => m[1]);
+  assert.equal(values.length, 1);
+  assert.deepEqual(values[0].split(',').map((a) => a.trim()).filter((a) => /^0x[0-9a-fA-F]{40}$/.test(a)).sort(), [A, B, C]);
+  assert.doesNotMatch(plan(), /CONFIDENCE_EXTRA_ASSETS/);
 });
 
 test('the plan names the desired file and its hash, so the plan digest covers it', () => {

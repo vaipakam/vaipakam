@@ -250,15 +250,15 @@ least 5 minutes before one could.
 standby taking a lapsed lease, or a runner re-claiming its own after a
 lapse), each network is marked pending in the private database
 (`keeper_nonce_takeover`). Before anything is signed there, the new holder
-reads the key's mined and pending nonce counts from at least two RPCs (the
-network's own and its entries in the `NONCE_CHECK_RPCS` secret, `<chainId>=<https
+reads the key's mined and pending nonce counts from at least two providers
+of different companies (each of the network's own and its entries in the `NONCE_CHECK_RPCS` secret, `<chainId>=<https
 URL>` entries), keeps the highest of each, clears the nonce-record rows below
 the mined count, and fills every nonce from the pending count up to the
 highest recorded one with a zero-value transfer to itself. A nonce the old
 holder's transaction still holds is refused as a replacement or replaced; both
 leave the record consistent. Until a network is done, every signature there is
 refused and an ops alert says why; a restart mid-takeover finds it still
-pending. A takeover on a network with fewer than two answering RPCs does not
+pending. A takeover on a network where fewer than two companies answer does not
 run, so set `NONCE_CHECK_RPCS` on every keeper machine. Every receipt wait
 refuses a replacement's receipt, so a pass never reads a cancelled send as
 landed.
@@ -367,10 +367,42 @@ a commit. The template documents each line. In short:
 - **Secrets:** `KEEPER_PRIVATE_KEY`, each served chain's `RPC_*`,
   `KEEPER_AGENT_TOKEN`, `PUSH_CHANNEL_PK` and the aggregator keys.
 - **Chain providers (#4921):** an `RPC_*` setting may name several providers in
-  order, separated by commas or spaces. Only the first is used until #4921 is
-  finished; each tick logs which networks have further entries waiting. When a
-  provider refuses the keeper's credentials (HTTP 401 or 403) an ops alert
-  names the network and the provider's position, never its URL.
+  order, separated by commas or spaces. The first is used while it answers.
+  One that faults (no answer, a rate limit, a block that stopped moving) is
+  passed over for a minute, one that refuses the keeper's credentials (HTTP
+  401 or 403) for longer, and the next one serves meanwhile. Use providers
+  from different companies: two addresses at one company fail together, and
+  where two must agree they count as one.
+  Before a provider's first answer counts, the keeper asks it which network it
+  serves. One that names another network, or an entry that is not an http(s)
+  URL, is not used.
+  Event scans take the newest block and the events up to it from one provider,
+  so a provider that is behind never makes a scan skip events.
+  The ops chat is told at once of refused credentials, a provider of another
+  network or an unusable entry, and of a provider that
+  has kept failing for 5 minutes when the network has another one (with a
+  single provider the passes already say what they could not read). A standing
+  fault is repeated every 6 hours, also when it changes meanwhile, and its end
+  is said once. These messages,
+  the machine's status row and `--status` name the network and the provider's
+  position in the list, never its URL. They need no database: what was said,
+  and which provider answered last, is kept in `providers.json` in the
+  chain-only state directory.
+  A signed transaction a provider does not answer goes on to the next one as
+  the same bytes, never signed again. Before the keeper picks a nonce, a
+  provider that lacks one of its earlier sends is handed that send first, so
+  its lower count is never taken as a free nonce. That includes a provider
+  that did not answer when it was first given the send. If a send never lands,
+  its nonce is held for a minute from the last provider that answered for it,
+  then reused. When a send older than that minute has to be handed over, the
+  sends waiting behind it are put off to the next run and logged as
+  "deferred".
+  A loan, an offer or a day the keeper acts on is judged and sent on one
+  provider, from its first read to the signature. If that provider faults on
+  the way, the keeper starts that one over on the next provider, once, while
+  the run still has time to read; otherwise the next run takes it. A provider
+  that then answers from an older block than it gave at the start is treated
+  as faulted, so the last check never sees less than the first read did.
 - **Owner Telegram (#1722):** `AGENT_ORIGIN` (the agent's https origin) and
   `KEEPER_AGENT_TOKEN`, the bearer of the agent's keeper routes. The keeper
   holds no user bot token and no chat id: every owner Telegram alert and
@@ -566,9 +598,10 @@ ON CONFLICT (chain_id, diamond) DO UPDATE SET \
 
 **Turning it on** (each step needs the owner's OK):
 
-1. Create a fresh account for the relayer and fund it only with what it may
-   spend on fees.
-2. Write `/etc/vaipakam/safety-relayer.env` from the template (root, mode
+1. Create a fresh account for the relayer on the machine that will run it,
+   with bot `safety-relayer` (§4f; it shows only the address), and fund it
+   only with what it may spend on fees.
+2. Complete `/etc/vaipakam/safety-relayer.env` from the template (root, mode
    600), with the database settings and the RPCs of the networks to serve.
 3. Set the limits row for each network.
 4. `systemctl enable --now vaipakam-safety-relayer`, and confirm in
@@ -624,9 +657,15 @@ writes nothing to the shared database.
    is explained by the template: the Diamond moves the adapter only onto the
    adapter template it names, and that template's publication is judged as
    its own change. A change without such a
-   step pauses once a later block confirms it, and, where
-   `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint reads
-   the same code. When the code matches its record again, the clearance is
+   step pauses once a later block confirms it, and, where the network's
+   `RPC_*` setting names two providers from different companies, once both
+   read the same code at the same block. If either does not answer, nothing is
+   decided and the signal says so. With one provider its word alone counts;
+   the watcher's start lines say which holds for each network. The watcher
+   asks both providers for such a read every 5 minutes, so one that stopped
+   answering is known before a change needs it. It tells the ops chat of a
+   failing provider as the keeper does, under its own name, and keeps what it
+   said in `/var/lib/vaipakam-auto-pause`. When the code matches its record again, the clearance is
    posted.
    The watcher keeps the last block and fingerprint it verified, and after a
    restart scans for change transactions only from that block. A network with
@@ -700,12 +739,18 @@ transaction in `keeper_auto_pause_send`.
 
 **Turning it on** (each step needs the owner's OK):
 
-1. Create a fresh account for the watcher, grant it `WATCHER_ROLE` on each
+1. Create a fresh account for the watcher on the machine that will run it,
+   with bot `auto-pause` (§4f). It writes the key into the env file and shows
+   only the address.
+   Then grant that address `WATCHER_ROLE` on each
    network's Diamond (through the Timelock where it owns the roles), and fund
    it with what one pause send costs.
-2. Write `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
-   with the database settings, the RPCs and, where there is one, a second
-   endpoint per network.
+2. Complete `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
+   with the database settings and the RPCs, with a second provider in each
+   network's list where there is one. The former `AUTO_PAUSE_SECOND_RPC_*`
+   settings are retired: the watcher refuses to start while one is set, so
+   move that provider into the list and remove the setting. It also refuses an
+   entry that is not an http(s) URL, naming the network and its position.
 3. `systemctl enable --now vaipakam-auto-pause`, and confirm in
    `journalctl -u vaipakam-auto-pause` that it reports itself not armed, the
    settings, and no key refusal on any network.
@@ -741,8 +786,8 @@ migration 0024). The public `/health/keeper` stays posture and build only.
   Every 5 minutes it confirms the schemas, reads the lease (it never claims
   or renews it), checks the key derives to the address the holder recorded,
   asks each network's RPC for its chain id, checks it has an RPC for every
-  network the keeper ran on in the last hour and that at least two of the
-  RPCs a takeover reads nonces from answer for each network (its own and its
+  network the keeper ran on in the last hour and that at least two companies
+  among the providers a takeover reads nonces from answer for each network (its own and its
   `NONCE_CHECK_RPCS` entries; fewer and the takeover would sign nothing there),
   that the indexer has settled on the Diamond this build names for each
   network (else a takeover would decline every tick),
@@ -876,6 +921,40 @@ stop the unit on the machine instead.
 progress ends on the next tick, and the journal is still uploaded once the
 databases answer.
 
+## 4f. Making a bot's account on its machine
+
+The auto-pause watcher (§4c) and the fee relayer (§4b) each sign with an
+account of their own, made on the machine that uses it by
+[`bot-key.mjs`](../../apps/keeper/host/deploy/bot-key.mjs). The key goes into
+that bot's env file and is never shown; only the address is. The script never
+replaces a key, and starts and arms nothing.
+
+It runs as root and makes a key, so run only the reviewed copy: from a full
+commit sha, never `main`, checked against the SHA-256 the review gave. Take
+the checksum from the operators' channel, never from the place the file was
+downloaded from, and never pipe a download into `sudo`.
+
+```bash
+COMMIT=<full commit sha>
+SHA256=<checksum from the review>
+BOT=<auto-pause or safety-relayer>
+curl -fsSL -o bot-key.mjs "https://raw.githubusercontent.com/vaipakam/vaipakam/$COMMIT/apps/keeper/host/deploy/bot-key.mjs"
+sudo install -d -m 700 -o root -g root /root/bot-key
+sudo install -m 600 -o root -g root bot-key.mjs /root/bot-key/bot-key.mjs
+echo "$SHA256  /root/bot-key/bot-key.mjs" | sudo sha256sum -c - \
+  && sudo /usr/local/bin/node /root/bot-key/bot-key.mjs create "$BOT" \
+  && sudo /usr/local/bin/node /root/bot-key/bot-key.mjs address "$BOT"
+```
+
+The check reads the root-owned copy, the one that then runs. It must say
+`OK`, and the last two lines must be the same address. Pass on only that
+address, never the env file. When the check fails, nothing runs: stop and
+report it.
+
+A run that is cut off half way leaves `/etc/vaipakam/.<bot>.env.new`, and later
+runs refuse while it is there. That is safe. Remove that one file by hand, and
+only once no run is active; never open it, because it can hold the key.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -932,7 +1011,10 @@ journalctl -u vaipakam-keeper -f
 3. **Per-pass flags** are each the owner's decision: `GRACE_DEFAULT_ENABLED`
    (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment
-   re-commit step, #3629), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
+   re-commit step, #3629), `BASKET_MATCH_ENABLED` (the matcher's basket
+   match step, #4537 part D), `BASKET_SLOT_FILL_ENABLED` (the matcher's basket
+   slot fill step, #4537 A3d-2), `MATCH_BUNDLE_ENABLED` (the matcher's bundled
+   send, several matches to a transaction, #4540), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
    loan extension, #3934 K3), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
    `REWARD_REMIT_ACK_ENABLED` (`remitAck`; its own flag since #3100, so
    disarming remits for the pre-deploy drain leaves the acks running), `REWARD_COMMIT_ENABLED` (`commitmentReport`),
@@ -953,11 +1035,12 @@ journalctl -u vaipakam-keeper -f
    `TIER_EXCLUSION_REFRESH_ENABLED`, its reward-entry index compaction step
    `REWARD_INDEX_COMPACT_ENABLED`, its sanctions-flag refresh step
    `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
-   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399); none
-   of them has a cadence of its own),
+   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399), and
+   its collection run step `CLAIM_RUN_ENABLED` (#4738); none of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
+   `GRACE_SALE_ENABLED` (`graceSale`, every minute),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
    alerts `PROTECTED_ALERTS_ENABLED`. Since #3379 Stage B2 protected mode is
@@ -965,9 +1048,10 @@ journalctl -u vaipakam-keeper -f
    the vault's own permissionless finalizers, which apply the Diamond's side
    of an unlock, a switch-off or a replacement in the same transaction (no
    separate `applyProtection` is sent), and its Telegram LOCK goes through the vault
-   (`lockVaultFor`). Until the indexer reads the vault's events (Stage B4)
-   it finalizes only the vault changes a ledger row names, and the lock and
-   proposed-replacement alerts do not fire),
+   (`lockVaultFor`). The vault announces its own changes, and the indexer
+   records them (`/health/ingest`, `vaultEvents`): on a network whose node
+   refuses that read, no change is finalized and no lock or replacement alert
+   goes out),
    `STANDIN_REFRESH_ENABLED` (`sanctionsStandInRefresh`, hourly at :21; the
    keeper must also be named the stand-in's refresher),
    `POSITION_UPKEEP_ENABLED` (`positionUpkeep`, hourly at :36: the daily
@@ -1010,6 +1094,9 @@ journalctl -u vaipakam-keeper -f
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`
    arming its `finishFallbackInKind` sends for loans past that end,
+   `AUTOMATION_NOTICE_ENABLED` (inside `preGraceWatcher`, every 15 minutes:
+   tells a borrower once when an automatic step they set has not run as the
+   repayment steps open, and once at the due date; read-only, #4425),
    `ASSET_RANKINGS_ENABLED` (`assetRankings`, hourly at :56: once a UTC day
    per source and mainnet chain, writes the top 500 tokens by market-cap rank
    from two public market-data sources to the shared `asset_ranking` table
@@ -1022,10 +1109,19 @@ journalctl -u vaipakam-keeper -f
    a step) and `LIQUIDITY_TIER_ENABLED` (its `holdTier` sends, which can only
    lower a proven tier). **Arm `CONFIDENCE_READING_ENABLED` at every fresh
    deploy as soon as the Diamond exists, not at launch**, so readings count
-   from hour 0. Lending is announced only once each launch asset holds its first two
+   from hour 0. The pass reads the assets named in `CONFIDENCE_EXTRA_ASSETS` first,
+   then those on loans, then at most 12 at once that only an offer or a funded
+   Auto-lend slot names, by turns of twice the time a first step takes (48 hours
+   by default). A fresh Diamond has none of the last two, so
+   set the list at the same time to every asset that should start earning its
+   tier, lent ones included, and keep every asset the platform relies on in it
+   (`chainId:0xaddress` entries, comma separated; an entry with no chain id
+   applies to every chain). Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
    lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
-   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,
+   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`, and its alert for hours with
+   no verdict on a held step (as many in a row as a loss needs, #4450) is
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED`,
    `REWARD_STAGING_UPKEEP_ENABLED` (`rewardStagingUpkeep`, hourly at :51:
    moves held reward claim days on to payment; its unwind step also needs
    `REWARD_STAGING_UNWIND_ENABLED`), and

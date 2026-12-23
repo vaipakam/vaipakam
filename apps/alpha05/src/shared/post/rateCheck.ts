@@ -61,6 +61,7 @@ export async function readRecentRates(indexer: IndexerClient, chainId: number, l
     !scope ||
     String(scope.lendingAsset).toLowerCase() !== l ||
     String(scope.collateralAsset).toLowerCase() !== c ||
+    // stored-term: the term asked for, echoed by the index.
     Number(scope.durationDays) !== Number(durationDays) ||
     scope.excludeSaleVehicles !== true
   ) {

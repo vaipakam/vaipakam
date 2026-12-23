@@ -6,23 +6,32 @@
  * ask to sign, built from the drive's own intent (the limits it types, the
  * reserve it adds) and the chain's facts, never from what the page sends:
  *
- *   borrower  setAutoExtendBorrowerCaps(0, loanId, true, 0, maxRate, latestEnd, …)
+ *   borrower  setAutoExtendBorrowerCaps(borrowing or loan, true, 0, maxRate, latestEnd, …)
  *   lender    setAutoExtendLenderCaps(loanId, true, minRate, MAX_INTEREST_BPS, latestEnd)
- *   borrower  approve(Diamond, 0)?  approve(Diamond, exactly amount)?  fundBorrowingReserve(0, loanId, 0, amount)
+ *   borrower  approve(Diamond, 0)?  approve(Diamond, exactly amount)?  sign Reserve  fundBorrowingReserve(borrowing or loan, 0, amount, proof)
  *   borrower  withdrawBorrowingReserve(borrower, borrowingId, 0, amount)
  *
  * #3808 — the borrower's limits and the reserve are the loan's BORROWING's
  * (a group of one owner's loans sharing reserves and standing instructions).
- * The app names the borrowing through the loan (borrowing 0), which uses the
- * borrowing the loan counts in or opens one for it, so the borrowing a
- * withdrawal names is known only once the first deposit is mined: the drive
- * passes it as a getter.
+ * The app names the borrowing its review shows, and the loan only while it
+ * counts in none: `borrowingTarget`, the library rule the app itself uses, so
+ * this module is loaded through `importWithLib`. The first step, the
+ * borrower's limits, opens a borrowing for a loan that counts in none, so every
+ * later step names that one. The drive passes the borrowing as a getter: null
+ * while unread (nothing is judged), 0 for none, else its id.
  *
  * The caps mirror the app's `capsArgs` (src/data/autoExtend.ts): the side a
  * party does not bound is left open, 0 below and the protocol's maximum
  * above. The approvals mirror erc20.ts `ensureAllowance`: none when the
  * allowance already covers the deposit, a reset to 0 only for a smaller
  * leftover, then exactly the deposit.
+ *
+ * #3379 B3 part 2c-3a — a reserve is set aside only under the holder's own
+ * `Reserve` commitment, signed in the holder's vault's EIP-712 domain right
+ * before the deposit (`signReserveProof`): its header names the reserve's
+ * asset and the amount (token id 0), then the borrowing or the loan as the
+ * call names it and the kind. The deposit carries `proof` = { SIG, that
+ * nonce, that deadline, that signature }.
  *
  * The text helpers mirror the app's own formatting (src/lib/format.ts) and
  * fill the en catalogue's templates, so the drive compares what the page
@@ -31,35 +40,108 @@
  * Pure; `autoExtendExpected.test.mjs` pins it.
  */
 import { formatUnits } from 'viem';
-import { approvalBetween, expectedApproveCall, expectedTx } from './refinanceExpected.mjs';
-import { is } from './expectedPayload.mjs';
+import { borrowingTarget } from '@vaipakam/lib/borrowingTarget';
+import { TX_DEADLINE_SEC, approvalBetween, expectedApproveCall, expectedTx } from './refinanceExpected.mjs';
+import { is, optional } from './expectedPayload.mjs';
+import { VAULT_HEADER_FIELDS, proofFromSigned } from './offerPostExpected.mjs';
+
+/** The `Reserve` commitment's members (LibVaultCommitmentTypes.RESERVE_TYPE),
+ *  header first. `autoExtendExpected.test.mjs` pins them to the contract. */
+export const RESERVE_TYPES = {
+  Reserve: [
+    ...VAULT_HEADER_FIELDS,
+    { name: 'borrowingId', type: 'uint256' },
+    { name: 'loanId', type: 'uint256' },
+    { name: 'reserveKind', type: 'uint8' },
+  ],
+};
+
+/** The `(borrowingId, loanId)` pair a step names, or null while the drive has
+ *  not read the loan's borrowing. `borrowingId` is the drive's getter. */
+function targetOf(borrowingId, loanId) {
+  const b = borrowingId();
+  if (b == null) return null;
+  const [named, loan] = borrowingTarget(BigInt(b), BigInt(loanId));
+  return { borrowingId: named, loanId: loan };
+}
+
+/** The transaction deadline the app signs: read from chain time at the send
+ *  (`readTxValidUntil`, TX_DEADLINE_SEC ahead). Judged against the local
+ *  clock with ten minutes' slack either way, since the drive reads no anchor
+ *  for the deposit. */
+const SEND_DEADLINE = is(`the transaction deadline (about ${TX_DEADLINE_SEC}s ahead)`, (v) => {
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const x = BigInt(v);
+  return x >= now + TX_DEADLINE_SEC - 600n && x <= now + TX_DEADLINE_SEC + 600n;
+});
+
+/**
+ * The whole `eth_signTypedData_v4` request for one deposit's `Reserve`
+ * commitment, in the holder's vault's domain. `vault()` is the holder's
+ * vault read by the drive (null while unknown: the step matches nothing).
+ */
+export function expectedReserveTypedData({ chainId, vault, signer, asset, loanId, borrowingId, amount, deadline = SEND_DEADLINE }) {
+  const v = vault();
+  const target = targetOf(borrowingId, loanId);
+  if (v == null || target == null) return null;
+  return {
+    signer,
+    typedData: {
+      domain: { name: 'Vaipakam Vault', version: '1', chainId, verifyingContract: v },
+      types: {
+        EIP712Domain: optional([
+          { name: 'name', type: 'string' },
+          { name: 'version', type: 'string' },
+          { name: 'chainId', type: 'uint256' },
+          { name: 'verifyingContract', type: 'address' },
+        ]),
+        ...RESERVE_TYPES,
+      },
+      primaryType: 'Reserve',
+      message: {
+        nonce: is('a fresh random nonce above zero', (x) => BigInt(x) > 0n),
+        deadline,
+        setAsideAsset: asset,
+        setAsideTokenId: 0n,
+        setAsideAmount: amount,
+        ...target,
+        reserveKind: 0,
+      },
+    },
+  };
+}
 
 /** src/lib/offerSchema.ts MAX_INTEREST_BPS — the lender's open upper bound. */
 export const MAX_INTEREST_BPS = 10_000;
 
-/** The setter call the app sends for one side's limits (`capsArgs`). */
-export function expectedCapsCall({ side, loanId, rateBps, latestEnd }) {
+/** The setter call the app sends for one side's limits (`capsArgs`); null for
+ *  the borrower's while the loan's borrowing is unread. `maxExtensionFee`, on
+ *  the borrower's side, is `quoteExtensionFee`'s fee for that end. */
+export function expectedCapsCall({ side, loanId, borrowingId, rateBps, latestEnd, maxExtensionFee }) {
   if (side !== 'borrower' && side !== 'lender') throw new Error(`not a side: ${side}`);
+  const target = side === 'borrower' ? targetOf(borrowingId, loanId) : { loanId: BigInt(loanId) };
+  if (target == null) return null;
   return {
     functionName: side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps',
     args: {
-      ...(side === 'borrower' ? { borrowingId: 0n } : {}),
-      loanId: BigInt(loanId),
+      ...target,
       enabled: true,
       minRateBps: side === 'borrower' ? 0 : rateBps,
       maxRateBps: side === 'borrower' ? rateBps : MAX_INTEREST_BPS,
       maxNewExpiry: BigInt(latestEnd),
+      ...(side === 'borrower' ? { maxExtensionFee } : {}),
     },
   };
 }
 
 /** The caps a getter must return after that call, from `setter`. */
-export function capsMismatches({ side, rateBps, latestEnd, setter }, caps) {
+export function capsMismatches({ side, rateBps, latestEnd, maxExtensionFee, setter }, caps) {
   const want = {
     enabled: true,
     minRateBps: side === 'borrower' ? 0 : rateBps,
     maxRateBps: side === 'borrower' ? rateBps : MAX_INTEREST_BPS,
     maxNewExpiry: BigInt(latestEnd),
+    ...(side === 'borrower' ? { maxExtensionFee } : {}),
     setter: String(setter).toLowerCase(),
   };
   const got = {
@@ -67,6 +149,7 @@ export function capsMismatches({ side, rateBps, latestEnd, setter }, caps) {
     minRateBps: Number(caps?.minRateBps),
     maxRateBps: Number(caps?.maxRateBps),
     maxNewExpiry: BigInt(caps?.maxNewExpiry ?? -1),
+    maxExtensionFee: BigInt(caps?.maxExtensionFee ?? -1),
     setter: String(caps?.setter).toLowerCase(),
   };
   return Object.keys(want)
@@ -75,10 +158,12 @@ export function capsMismatches({ side, rateBps, latestEnd, setter }, caps) {
 }
 
 /**
- * One reserve deposit's steps: the optional approval pair, then the deposit.
- * `suffix` keeps a second deposit's ids distinct from the first's.
+ * One reserve deposit's steps: the optional approval pair, the `Reserve`
+ * commitment's signature, then the deposit carrying it. `suffix` keeps a
+ * second deposit's ids distinct from the first's. `vault()` is the holder's
+ * vault; `signed(id)` the consumed sign step's record (null until signed).
  */
-export function fundSteps({ suffix = '', borrower, diamond, asset, loanId, amount, chainId }) {
+export function fundSteps({ suffix = '', borrower, diamond, asset, loanId, borrowingId, amount, chainId, vault, signed, deadline }) {
   const tx = (to, call) => expectedTx({ from: borrower, to, call, chainId });
   const why = 'the reserve deposit';
   return [
@@ -100,22 +185,35 @@ export function fundSteps({ suffix = '', borrower, diamond, asset, loanId, amoun
       expected: tx(asset, { functionName: 'approve', args: { spender: diamond, amount: approvalBetween(amount, amount, why) } }),
     },
     {
+      id: `b-reserve-sign${suffix}`,
+      role: 'borrower',
+      kind: 'typed',
+      purpose: `sign the Reserve commitment for ${amount} on loan ${loanId} in the borrower's vault domain`,
+      expected: () => expectedReserveTypedData({ chainId, vault, signer: borrower, asset, loanId, borrowingId, amount, deadline }),
+    },
+    {
       id: `b-fund${suffix}`,
       role: 'borrower',
       kind: 'tx',
-      purpose: `fundBorrowingReserve(0, ${loanId}, 0, ${amount})`,
-      expected: tx(diamond, { functionName: 'fundBorrowingReserve', args: { borrowingId: 0n, loanId: BigInt(loanId), kind: 0, amount } }),
+      purpose: `fundBorrowingReserve(<the loan's borrowing>, 0, ${amount}) with exactly the signed commitment`,
+      expected: () => {
+        const proof = proofFromSigned(signed(`b-reserve-sign${suffix}`));
+        const target = targetOf(borrowingId, loanId);
+        if (proof == null || target == null) return null;
+        return tx(diamond, {
+          functionName: 'fundBorrowingReserve',
+          args: { ...target, kind: 0, amount, proof },
+        });
+      },
     },
   ];
 }
 
-/** The borrowing a withdrawal must name: `borrowingId` is the id, or a
- *  getter for one learnt during the drive (null until known, which refuses
- *  every withdrawal). */
+/** The borrowing a withdrawal must name, from the drive's getter: none until
+ *  one is known, which refuses every withdrawal. */
 function borrowingMatcher(borrowingId) {
-  const at = () => (typeof borrowingId === 'function' ? borrowingId() : borrowingId);
   return is('the borrowing the deposit funded', (v) => {
-    const want = at();
+    const want = borrowingId();
     return want != null && BigInt(want) > 0n && BigInt(v) === BigInt(want);
   });
 }
@@ -140,15 +238,32 @@ export function withdrawStep({ suffix = '', borrower, diamond, borrowingId, amou
 }
 
 /** The drive's whole plan, in order. */
-export function autoExtendPlanSteps({ borrower, lender, diamond, asset, loanId, borrowingId, amount, chainId, borrowerCaps, lenderCaps }) {
+export function autoExtendPlanSteps({
+  borrower,
+  lender,
+  diamond,
+  asset,
+  loanId,
+  borrowingId,
+  amount,
+  chainId,
+  borrowerCaps,
+  lenderCaps,
+  vault,
+  signed,
+  deadline,
+}) {
   const capsStep = (side, who, caps) => ({
     id: side === 'borrower' ? 'b-caps' : 'l-caps',
     role: side,
     kind: 'tx',
     purpose: `${side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps'}(${loanId}, …) — the ${side}'s limits`,
-    expected: expectedTx({ from: who, to: diamond, call: expectedCapsCall({ side, loanId, ...caps }), chainId }),
+    expected: () => {
+      const call = expectedCapsCall({ side, loanId, borrowingId, ...caps });
+      return call && expectedTx({ from: who, to: diamond, call, chainId });
+    },
   });
-  const common = { borrower, diamond, loanId, borrowingId, amount, chainId };
+  const common = { borrower, diamond, loanId, borrowingId, amount, chainId, vault, signed, deadline };
   return [
     capsStep('borrower', borrower, borrowerCaps),
     capsStep('lender', lender, lenderCaps),

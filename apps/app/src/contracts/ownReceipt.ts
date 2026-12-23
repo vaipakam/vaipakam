@@ -188,3 +188,39 @@ export async function settleFailedSend(
     return { pending: true };
   }
 }
+
+/**
+ * True when this wallet has a transaction IN FLIGHT.
+ *
+ * An allowance read answers from mined state, so it cannot see an
+ * approve another tab has submitted but that has not landed yet. Read
+ * "the allowance is still ours", queue a restore behind that pending
+ * transaction, and the other grant mines first — our restore overwrites
+ * it at the next nonce, which is the clobber this function exists to
+ * prevent, just displaced by one block (#1529 review).
+ *
+ * The signal is coarse on purpose: it cannot tell an unrelated pending
+ * transaction from a competing approve, so an unrelated one also
+ * abstains. That direction is the right one to be wrong in. Abstaining
+ * leaves the allowance where this flow last put it — and on the
+ * zero-first path that is zero, which every spender reads as "no
+ * permission" and the user can re-approve. Proceeding instead risks
+ * silently re-granting spending authority over a decision someone else
+ * has already made.
+ *
+ * Our own transactions never trip it: each approve here is awaited to
+ * its receipt, so by the time this runs it is mined state, not pending.
+ */
+export async function ownerHasPendingTx(publicClient: PublicClient, owner: `0x${string}`): Promise<boolean> {
+  try {
+    const [pending, mined] = await Promise.all([
+      publicClient.getTransactionCount({ address: owner, blockTag: 'pending' }),
+      publicClient.getTransactionCount({ address: owner, blockTag: 'latest' }),
+    ]);
+    return pending !== mined;
+  } catch {
+    // Cannot tell — treat as in-flight and abstain. An unwind is a
+    // best-effort courtesy; guessing wrong costs someone their grant.
+    return true;
+  }
+}

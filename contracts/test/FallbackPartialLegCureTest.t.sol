@@ -26,6 +26,7 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {defaultQuote, liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  FallbackPartialLegCureTest
@@ -1040,10 +1041,13 @@ contract FallbackPartialLegCureTest is CustodyInvariantBase {
             useFullTermInterest: plFullTerm,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(lender_);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower_, borrowerPk_, offerId);
         _plSetRisk(loanId, PL_HF_HEALTHY, PL_LTV_HEALTHY);
         assertEq(uint8(_plStatus(loanId)), uint8(LibVaipakam.LoanStatus.Active), "fixture-live: the loan opened Active");

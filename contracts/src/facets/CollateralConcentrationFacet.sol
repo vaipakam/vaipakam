@@ -2,13 +2,16 @@
 pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
 
@@ -275,13 +278,13 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        address asset = loan.collateralAsset;
+        address asset = LibLoanCollateral.asset(loan);
         // One tier read serves both the limit and the cap.
         Tiers memory t = _tiers(asset, false);
         // PRC-533 — only a priced loan (both assets recorded liquid) is
         // asked the limit; its lien is the only kind the total counts.
         uint256 added = LibVaipakam.loanPriced(loan)
-            ? _added(s, loan.offerId, asset, loan.collateralAmount)
+            ? _added(s, loan.offerId, asset, LibLoanCollateral.amount(loan))
             : 0;
         if (added != 0) {
             // #4399 (PRC-636) — a short total is read as at its limit.
@@ -336,6 +339,11 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///         in a new asset.
     /// @dev    Reverts on an unreadable price, as loan opening does.
     function requireExposureRoom(address asset, uint256 amount) external view {
+        _requireExposureRoom(asset, amount);
+    }
+
+    /// @dev {requireExposureRoom}'s rule, shared with {requireHandoverAdmitted}.
+    function _requireExposureRoom(address asset, uint256 amount) private view {
         if (amount == 0) return;
         if (LibPledgeRecord.isShort(asset)) revert IVaipakamErrors.PledgeRecordShort(asset);
         Exposure memory e = _exposure(asset, _tiers(asset, false), true);
@@ -466,6 +474,118 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         return (c.capBps, c.tier, c.level, c.loweredCapBinds);
     }
 
+    /// @notice #4475 — the liquidation line and the liquidation discount a
+    ///         loan on `collateralAsset` would stamp at opening now, read by
+    ///         the stamp's own rule ({LibCollateralStamp}). A borrower's bound
+    ///         is set against these: the loan opens only if its stamp is at or
+    ///         above the bound's line and at or below its discount. For a
+    ///         liquid collateral only: collateral that is not liquid stamps
+    ///         neither, and meets any bound.
+    /// @return liquidationLtvBps The liquidation line it would stamp.
+    /// @return liqDiscountBps    The discount it would stamp; 0 when the
+    ///                           discounted route would be closed for it.
+    function getOpeningStamp(address collateralAsset)
+        external
+        view
+        returns (uint16 liquidationLtvBps, uint16 liqDiscountBps)
+    {
+        return _openingStamp(collateralAsset);
+    }
+
+    /// @notice #4164 (PRC-540, PRC-541) / #4475 — the obligation handover's
+    ///         admission of an incoming borrower onto loan `loanId`, pledging
+    ///         `collateralAmount` under the bound (`minLine`, `maxDiscount`)
+    ///         their offer carries. Reverts `OpeningStampBelowBound` when the
+    ///         loan's recorded stamp is outside that bound (the handover
+    ///         stamps nothing, so the incoming borrower takes the stamp the
+    ///         loan records), then, on a priced loan whose new pledge is the
+    ///         larger, `PledgeRecordShort` or `ExposureLimitReached` unless
+    ///         the whole new pledge fits under the collateral's exposure
+    ///         limit (the handover has already released the old lien).
+    /// @dev    A view: it only refuses. `PrecloseFacet.transferObligationViaOffer`
+    ///         asks it before it rewrites the loan's borrower and collateral.
+    function requireHandoverAdmitted(uint256 loanId, uint256 collateralAmount, uint16 minLine, uint16 maxDiscount)
+        external
+        view
+    {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibCollateralStamp.requireInsideBound(loan, LibCollateralStamp.Bound(minLine, maxDiscount));
+        if (LibVaipakam.loanPriced(loan) && collateralAmount > LibLoanCollateral.amount(loan)) {
+            _requireExposureRoom(LibLoanCollateral.asset(loan), collateralAmount);
+        }
+    }
+
+    /// @notice #4475 — whether loan creation would refuse a loan opened now
+    ///         from stored offer `offerId` because the collateral's opening
+    ///         stamp falls outside the bound the offer carries
+    ///         ({LibCollateralStamp.OpeningStampBelowBound}). Only a borrower's
+    ///         own offer carries a bound loan creation reads; a lender-sale
+    ///         vehicle carries none, and collateral that is not liquid stamps
+    ///         nothing, so both answer false. The accept, match and
+    ///         standing-intent previews ask it, so a fill the bound would
+    ///         refuse is reported before anything is signed.
+    function openingStampOutsideBound(uint256 offerId) external view returns (bool) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Offer storage o = s.offers[offerId];
+        if (o.offerType != LibVaipakam.OfferType.Borrower || s.saleOfferToLoanId[offerId] != 0) return false;
+        return _outside(LibLoanCollateral.asset(o), o.assetType, o.minLiquidationLtvBps, o.maxLiqDiscountBps);
+    }
+
+    /// @notice #4475 — the same check on a borrower's terms that are not
+    ///         stored (a signed order the accept preview reads from its
+    ///         values): whether a loan lending an `assetType` asset against
+    ///         `collateralAsset` would stamp outside (`minLine`,
+    ///         `maxDiscount`). The caller decides that the terms are a
+    ///         borrower's and not a sale vehicle's.
+    function openingStampOutsideBoundOf(
+        address collateralAsset,
+        LibVaipakam.AssetType assetType,
+        uint16 minLine,
+        uint16 maxDiscount
+    ) external view returns (bool) {
+        return _outside(collateralAsset, assetType, minLine, maxDiscount);
+    }
+
+    /// @notice #4475 — refuses, with {LibCollateralStamp.OpeningStampBelowBound}
+    ///         and the figures on both sides, when a loan opened now against
+    ///         `collateralAsset` (an ERC-20) would record a liquidation line
+    ///         below `minLine` or a liquidation discount above `maxDiscount`.
+    ///         Collateral that is not liquid records neither and meets any
+    ///         bound.
+    /// @dev    A view: it only refuses. `RateAuctionFacet` asks it at the
+    ///         open, each bid and each improvement, before anything is held.
+    function requireOpeningStampInside(address collateralAsset, uint16 minLine, uint16 maxDiscount) external view {
+        if (!_outside(collateralAsset, LibVaipakam.AssetType.ERC20, minLine, maxDiscount)) return;
+        (uint16 line, uint16 discount) = _openingStamp(collateralAsset);
+        revert LibCollateralStamp.OpeningStampBelowBound(line, minLine, discount, maxDiscount);
+    }
+
+    /// @dev #4475 — loan creation's own liquidity read for the collateral,
+    ///      then the stamp's own rule against the bound.
+    function _outside(address collateralAsset, LibVaipakam.AssetType assetType, uint16 minLine, uint16 maxDiscount)
+        private
+        view
+        returns (bool)
+    {
+        if (
+            assetType != LibVaipakam.AssetType.ERC20
+                || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
+        ) return false;
+        (uint16 line, uint16 discount) = _openingStamp(collateralAsset);
+        return line < minLine || discount > maxDiscount;
+    }
+
+    /// @dev #4475 — the stamp's own rule, read without writing.
+    function _openingStamp(address collateralAsset)
+        private
+        view
+        returns (uint16 liquidationLtvBps, uint16 liqDiscountBps)
+    {
+        liquidationLtvBps = LibCollateralStamp.liquidationLtvBps(collateralAsset);
+        uint8 tier = LibCollateralStamp.liqDiscountTier(collateralAsset);
+        if (tier != 0) liqDiscountBps = uint16(LibVaipakam.effectiveTierLiqDiscountBps(tier));
+    }
+
     /// @notice The concentration level `loanId`'s collateral had when the
     ///         loan opened (`CONCENTRATION_NORMAL` / `_CAUTION` / `_HIGH`).
     ///         Caution or High makes the loan ineligible for the shortfall
@@ -565,8 +685,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         if (replaced == 0) return amount;
         LibVaipakam.Loan storage old = s.loans[replaced];
         // The replaced loan frees room only where its lien was counted.
-        if (old.collateralAsset != asset || !LibVaipakam.loanPriced(old)) return amount;
-        return amount > old.collateralAmount ? amount - old.collateralAmount : 0;
+        if (LibLoanCollateral.asset(old) != asset || !LibVaipakam.loanPriced(old)) return amount;
+        return amount > LibLoanCollateral.amount(old) ? amount - LibLoanCollateral.amount(old) : 0;
     }
 
     /// @dev `asset`'s exposure now, from its tiers `t`. The limit is
@@ -607,8 +727,13 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     }
 
     /// @dev The ERC-20 `asset` amount loan `id`'s live collateral lien holds
-    ///      (PRC-630), or 0.
+    ///      (PRC-630), or 0. #4537 part B — a basket loan's lien holds each
+    ///      leg in its own asset, so its leg in `asset` counts.
     function _liveLien(LibVaipakam.Storage storage s, uint256 id, address asset) private view returns (uint256) {
+        if (s.loanBasketLien[id].user != address(0)) {
+            if (!LibVaipakam.loanPriced(s.loans[id])) return 0;
+            return LibEncumbrance.basketLienOf(id, asset);
+        }
         LibVaipakam.Encumbrance storage l = s.loanCollateralLien[id];
         // PRC-637 counts the liens PRC-630 names: a priced loan's ERC-20 lien.
         if (l.released || l.asset != asset || l.assetType != LibVaipakam.AssetType.ERC20) return 0;

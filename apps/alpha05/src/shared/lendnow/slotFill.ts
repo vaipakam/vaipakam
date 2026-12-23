@@ -13,7 +13,7 @@ import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { LoanFacetABI, OfferMatchIntentFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
-import type { StoredOffer } from '../offers/acceptTerms';
+import { resolveTermAt, type TermResolvedOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import { interestAtDue, refinancePayoff, BPS } from '../offers/model';
 import { readOffer, readTreasuryFeeBps } from '../offers/reads';
@@ -42,7 +42,11 @@ export interface SlotFillReview {
   /** The wallet and network it was read under (`reviewIdentity`). */
   identity: string;
   offerId: bigint;
-  offer: StoredOffer;
+  /** The request, its term resolved at this read's block time (#4734): a
+   *  due-by request's whole days left to its date then, which every figure
+   *  and the re-check compare, never a term worked out again later at the
+   *  device's clock (Codex #4884 r6). */
+  offer: TermResolvedOffer;
   /** The setting, as the protocol lists it at the read; null when it is no
    *  longer listed (stopped, or past what one read covers). */
   slot: IntentSummary | null;
@@ -103,7 +107,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
       ),
       oldLoan === null ? Promise.resolve(null) : readRefinanceCover(c, diamond, oldLoan, offerId, block.number),
     ]);
-    return { offer, slot, fill, verdict, fee, lif, classes, refinanceCover, block: block.number };
+    return { offer: resolveTermAt(offer, block.timestamp), slot, fill, verdict, fee, lif, classes, refinanceCover, block: block.number };
   });
   return {
     identity,
@@ -163,7 +167,7 @@ function lockedCollateral(r: SlotFillReview): bigint | null {
 }
 
 /** The request's terms the review states, as one comparable string. */
-function lifecycleKey(o: StoredOffer): string {
+function lifecycleKey(o: TermResolvedOffer): string {
   return [
     o.durationDays,
     o.useFullTermInterest,

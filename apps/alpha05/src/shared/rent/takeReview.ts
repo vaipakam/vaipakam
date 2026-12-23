@@ -40,6 +40,7 @@ import type { TokenMetaMap } from '../reads/tokens';
 import { shortAddress } from '../ui/format';
 import { isRental, rentalCost, type RentalCost } from './rental';
 import { readListingBufferBps, readTodayBufferBps } from './rentReads';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -93,7 +94,7 @@ export class NotARequest extends Error {
  *  review's figures: the request's daily fee (the preview reports it as the
  *  amount) for its term, and the buffer the request recorded. */
 export function takeCost(r: Pick<TakeReview, 'preview' | 'offer' | 'requestBufferBps' | 'todayBufferBps'>): RentalCost {
-  return rentalCost(r.preview.effectivePrincipal, r.offer.durationDays, r.requestBufferBps, r.todayBufferBps);
+  return rentalCost(r.preview.effectivePrincipal, BigInt(offerTermNow(r.offer)), r.requestBufferBps, r.todayBufferBps);
 }
 
 export async function readTakeReview(own: OwnStateClient, diamond: Hex, offerId: bigint, identity: string): Promise<TakeReview> {
@@ -113,7 +114,7 @@ export async function readTakeReview(own: OwnStateClient, diamond: Hex, offerId:
         : r<Erc721State>((c) => readErc721(c, offer.lendingAsset, offer.tokenId, account, diamond)),
       r<AssetClass>((c) => readAssetClass(c, diamond, offer.lendingAsset)),
       r<AssetClass>((c) => readAssetClass(c, diamond, offer.prepayAsset)),
-      r<bigint>((c) => readGraceSeconds(c, diamond, offer.durationDays)),
+      r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(offerTermNow(offer)))),
       r<bigint>((c) => readListingBufferBps(c, diamond, offerId)),
       r<bigint>((c) => readTodayBufferBps(c, diamond)),
       // Today's share: stated as such, so a failed read is said, not guessed.

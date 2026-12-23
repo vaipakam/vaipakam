@@ -51,6 +51,7 @@ import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { ensureNftApproval, ensureNftTokenApproval } from '../contracts/nft';
 import { captureTxError } from '../lib/errors';
 import { formatExactSpan, parseExactUnits, shortAddress } from '../lib/format';
@@ -263,8 +264,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
     }
   }
 
-  async function deposit(): Promise<string> {
-    const flow = beginFlow();
+  async function deposit(flow: ApprovalFlow): Promise<string> {
     if (!publicClient || !walletClient || !walletChain || !address || !tokenAddr || amt === null) {
       throw new Error(copy.errors.walletConnectFirst);
     }
@@ -433,7 +433,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
       ) : null}
       <div className="cluster">
         {!managed ? (
-          <button type="button" className="btn btn-primary" disabled={!canDeposit} onClick={() => run(deposit)}>
+          <button type="button" className="btn btn-primary" disabled={!canDeposit} onClick={() => void withApprovals({ setError, setBusy }, (flow) => run(() => deposit(flow)))}>
             {d.deposit}
           </button>
         ) : null}

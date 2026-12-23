@@ -16,6 +16,7 @@ import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { fundBorrowingReserveSigned } from '@vaipakam/anvil-harness/vaultFunding';
 
 type Hex = `0x${string}`;
 type ReserveView = { paymentReserve: bigint };
@@ -36,7 +37,7 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
   await sc.write('borrower', WETH, erc20Abi, 'approve', [sc.diamond, reserve]);
   // The payment reserve is the reserve of kind 0 (#3681); naming the loan
   // and no borrowing opens one for it.
-  await sc.diamondWrite('borrower', 'fundBorrowingReserve', [0n, loanId, 0, reserve]);
+  await fundBorrowingReserveSigned(sc, 'borrower', { asset: WETH, amount: reserve, borrowingId: 0n, loanId, kind: 0 });
   const borrowingId = await sc.read<bigint>('borrowingOf', [loanId]);
   expect(borrowingId).toBeGreaterThan(0n);
   const b = borrowingId.toString();
@@ -47,7 +48,7 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
   await connectWallet(page);
   // Every kind of payout Claims lists is on the page: nothing points elsewhere.
   await expect(page.getByTestId('claims-not-yet')).toHaveCount(0);
-  const section = page.getByRole('region', { name: 'Extension reserves' });
+  const section = page.getByRole('region', { name: 'Borrowing reserves' });
   const row = section.locator(`[data-reserve-row="${b}"]`);
   await expect(row.getByTestId(`reserve-amount-${b}`)).toContainText('0.05 WETH', { timeout: 60_000 });
   await expect(row).toContainText(`Borrowing #${b}`);
@@ -69,7 +70,7 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
 
   const flow = row.getByTestId(`reserve-panel-${b}`);
   const receipt = flow.locator('.receipt');
-  await expect(receipt).toContainText(`Take back your reserve for borrowing #${b}`, { timeout: 60_000 });
+  await expect(receipt).toContainText(`Take back your payment reserve for borrowing #${b}`, { timeout: 60_000 });
   await expect(receipt).toContainText('Reserved in your vault for this borrowing');
   await expect(receipt).not.toContainText('no longer has this reserve to draw on');
   await expect(receipt).toContainText('Wallet prompts: 1');

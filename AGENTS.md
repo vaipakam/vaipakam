@@ -106,6 +106,48 @@ The round-15 root scout in `CLAUDE.md`'s Codex policy stays as the backstop
 for a review loop that slipped past this; the aim is that a design never
 needs it.
 
+## Every step has an answer: new kinds of position
+
+A design that adds a kind of position, or a new form of one (a loan backed by
+several assets, a collection offer, an auction's loan), carries an **action
+table**. Why: basket loans reached their wave review with seven steps missing.
+Each review had looked for steps that were unsafe. A step that only refuses is
+safe, so nobody reported it.
+
+The table has one row for every step anyone can take on that kind of position,
+and one for every public read that shows it:
+
+| Step or read | Answer | Built by, or why refused | Keeper pass, or why none |
+| --- | --- | --- | --- |
+| ... | carried / refused in this version / does not apply | the part that builds it, and the test that walks it; or the reason, and what the person is told | for a step anyone may call: the pass that calls it, or the reason none is needed; for a read or a person's own step: n/a |
+
+1. **List from the code, never from memory.** Start from the exported ABI:
+   every open state-changing function and every view that takes or lists the
+   position. Where the kind is refused through one error,
+   `packages/contracts/src/errorRaisers.json` already names every entry that
+   can raise it. That list does not show a step that accepts the position and
+   can never act, so read the setters too.
+2. **Reads count.** One position of the new kind must not make a read over
+   many positions fail, and its token's picture, summary and worth must work.
+3. **A setting that can never run on the new kind is refused when it is set.**
+4. **Every step anyone may call has someone to call it.** The table names the
+   keeper pass for each one, and the row in
+   `contracts/permissionless-steps.json` says the same. A `gap` row there is
+   an open row here. A pass that walks every position, or collects assets from
+   them, handles the new kind or skips it by name; a read that fails on one
+   position is not a skip. The contracts cannot show any of this: basket loans
+   had liquidation, default and the interest sale built, and no pass that
+   started them.
+5. **The feature's switch waits for the table.** It stays off on every network,
+   the test networks included, until each carried row the switch covers is
+   built, a test has taken a real position of that kind through it to the
+   end, and the keeper passes the table names are armed on that network.
+
+**A review checks the table in both directions**: a step that works and should
+not, and a step the table carries that refuses. A row the code has and the
+table lacks is a finding, and so is a step anyone may call with no keeper
+answer.
+
 ## The specification — what a review checks a change against
 
 The platform's intended behaviour is stated in `docs/CanonicalSpec/`, one
@@ -255,7 +297,11 @@ Equivalent to `review adversarial` plus:
 - propose at least one alternative approach the doc didn't consider;
 - check the doc's "Root check" (see "Root fix first" above): a root the doc
   missed, a downstream path its list leaves out, or a path fix where the
-  root could take the change.
+  root could take the change;
+- check the doc's action table where it adds a kind of position (see "Every
+  step has an answer" above): a step or read the code has and the table
+  lacks, a refused step with no reason, or a step anyone may call with no
+  keeper answer.
 
 Use this on doc-only PRs to `docs/DesignsAndPlans/` — the pattern is to
 open a design proposal as its own PR, get a clean adversarial pass on the

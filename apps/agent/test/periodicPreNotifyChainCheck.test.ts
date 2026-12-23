@@ -114,10 +114,8 @@ const PRE_MESSAGE_SUBREQUESTS =
  * What one loan actually spends HERE: a subscriber lookup per counterparty,
  * four sends, and the checkpoint stamp.
  *
- * The suite's stub always finds a subscriber row, so the legacy fallback
- * lookup never fires — which is why this is seven while the RESERVATION is
- * nine. They differ on purpose: a loan is only STARTED when its worst case
- * fits, so one already begun always finishes.
+ * The same as the reservation: a loan is only STARTED when all of it fits, so
+ * one already begun always finishes.
  */
 const TYPICAL_SUBREQUESTS_PER_LOAN = 2 + MAX_SENDS_PER_LOAN + 1;
 
@@ -485,6 +483,9 @@ async function atMinute(minute: number, extra: Record<string, unknown> = {}) {
  *  subscriber, answered from `subscriberFor`'s `tg_chat_id`. Set
  *  `tgStateThrows` to make the read fail. */
 let tgStateThrows = false;
+/** The wallet whose settings row cannot be read, and how often it was tried. */
+let settingsReadFailsFor: string | null = null;
+let settingsReadFailures = 0;
 function tgStateFake() {
   const stub = {
     async chatsOf(pairs: { wallet: string; chainId: number }[]) {
@@ -565,6 +566,10 @@ function env(extra: Record<string, unknown> = {}) {
             }
             if (cursorReadFails) throw new Error('D1_ERROR: cursor unavailable');
             return indexedBlock === null ? null : { last_block: indexedBlock };
+          }
+          if (isSubscriberLookup && settingsReadFailsFor === String(params[1] ?? '')) {
+            settingsReadFailures += 1;
+            throw new Error('D1_ERROR: transient');
           }
           return isSubscriberLookup ? subscriberFor(String(params[1] ?? '')) : null;
         },
@@ -771,6 +776,8 @@ beforeEach(() => {
   marks.clear();
   passes.clear();
   tgStateThrows = false;
+  settingsReadFailsFor = null;
+  settingsReadFailures = 0;
   d1Batches.length = 0;
   markThrows = false;
   passThrows = false;
@@ -2519,7 +2526,8 @@ describe('the invocation spends a bounded allowance, nearest deadline first', ()
     // needs (its opening reads, one loan's sends, AND its probe). The two
     // behind it are then inadmissible — and the question this pins is whether
     // they nonetheless burn a probe each on the way to being refused.
-    const lead = Array.from({ length: 7 }, (_, k) =>
+    // One loan fewer than a tick fits, so something is left, but not enough.
+    const lead = Array.from({ length: LOANS_PER_TICK - 1 }, (_, k) =>
       periodicLoan(600 - k, NOW - 29 * DAY + k * 60),
     );
     loanRowsByChain = {
@@ -2614,6 +2622,21 @@ describe('the invocation spends a bounded allowance, nearest deadline first', ()
     expect(stamped).toEqual([]);
     expect(said).toContain('deferred by the service');
   });
+
+  it.each(['borrower', 'lender'] as const)(
+    'sends nothing for a loan whose %s settings could not be read, and stamps nothing',
+    async (unread) => {
+      const lender = `0x${'5'.repeat(40)}`;
+      const borrower = `0x${'6'.repeat(40)}`;
+      loanRows = [{ ...dueLoan, lender, borrower }];
+      settingsReadFailsFor = unread === 'borrower' ? borrower : lender;
+      const { stamped, said } = await run();
+      expect(sends.length).toBe(0);
+      expect(stamped).toEqual([]);
+      expect(settingsReadFailures).toBe(1); // no second read that could answer with a default
+      expect(said).toContain('1 with reminder settings unread');
+    },
+  );
 
   it('keeps a DEFERRED party retryable when the other merely has no route', async () => {
     // #2213 r28 `4016565753` (P1). The old gate counted "subscribed with no

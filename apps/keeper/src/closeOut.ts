@@ -65,7 +65,7 @@ import {
   LoanFacetABI,
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
-import { isRevert } from '@vaipakam/lib/contractRevert';
+import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
 import {
   FORCED_SALE_KIND,
@@ -89,6 +89,8 @@ import { keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { PastRunDeadline, readPhaseClient } from './batchRead';
 import { boundedCall } from './passReader';
 import { positionNftForDiamond } from './positionNft';
+import { gateOf, openingHead, withAttempt } from './attempt';
+import type { KeeperContext } from './keeper';
 
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
 const LOUPE_ABI: Abi = DiamondLoupeFacetABI as Abi;
@@ -139,7 +141,7 @@ export const READS_PAST_CUTOFF = 'reads-past-cutoff (the run reached its read cu
 
 /**
  * An attempt's read phase, stopped at `cutoff` (`runWindow.ts` rule 3): every
- * read before the send, the gate's included, either finishes by then or is
+ * read before the send, the opening head and the gate's included, either finishes by then or is
  * abandoned, and the attempt sends nothing, so a slow RPC cannot use the time
  * the send needs. The judge reads only through `reads`, which refuses any
  * request past the cutoff, so a judge abandoned there and then let go on by
@@ -152,7 +154,11 @@ export async function readsBy<T>(
   judge: (reads: PublicClient) => Promise<T | Skipped>,
 ): Promise<T | Skipped> {
   try {
-    return await boundedCall(cutoff, 'the attempt\'s reads', () => judge(readPhaseClient(client, cutoff)));
+    return await boundedCall(cutoff, 'the attempt\'s reads', async () => {
+      const reads = readPhaseClient(client, cutoff);
+      await openingHead(reads);
+      return judge(reads);
+    });
   } catch (err) {
     if (err instanceof PastRunDeadline) return { kind: 'skipped', reason: READS_PAST_CUTOFF };
     throw err;
@@ -171,11 +177,13 @@ export interface GraceDefaultDeps {
   /** When the attempt's reads stop (`runWindow.ts` rule 3): the run deadline
    *  less the send reserve (`readCutoffMs`). */
   readCutoff: number;
+  /** The client and wallet over an attempt's client (`attempt.ts`). */
+  over?: KeeperContext['over'];
   /** Builds the try-list for a sale of `sellAmount` of the loan's
-   *  collateral, making no request (RPC or quote) at or after `cutoff`, the
-   *  attempt's read cutoff. The `in-kind` role never calls it: it sends an
+   *  collateral, reading through `reads` (the attempt's client) and making no
+   *  request (RPC or quote) at or after `cutoff`, its read cutoff. The `in-kind` role never calls it: it sends an
    *  empty list by definition. */
-  buildRoute: (loan: GraceLoan, sellAmount: bigint, cutoff: number) => Promise<ServerOrchestrationResult>;
+  buildRoute: (loan: GraceLoan, sellAmount: bigint, cutoff: number, reads: PublicClient) => Promise<ServerOrchestrationResult>;
 }
 
 /** The grace-default pass's attempt: {@link attemptCloseOut} as `grace`. */
@@ -189,11 +197,15 @@ export function attemptGraceDefault(
 /** One loan: interlock, route, preview, final gate, submit. Never sends
  *  when any step cannot establish its answer, and reads nothing past the
  *  run's read cutoff. */
-export async function attemptCloseOut(
+export function attemptCloseOut(
   deps: GraceDefaultDeps,
   loanId: bigint,
   role: CloseOutRole,
 ): Promise<GraceDefaultOutcome> {
+  return withAttempt(deps, { cutoffMs: deps.readCutoff }, (on) => closeOutOn(on, loanId, role));
+}
+
+async function closeOutOn(deps: GraceDefaultDeps, loanId: bigint, role: CloseOutRole): Promise<GraceDefaultOutcome> {
   const judged = await readsBy(deps.readCutoff, deps.client, (reads) => judgeCloseOut(deps, reads, loanId, role));
   if (judged.kind === 'skipped') return judged;
   const { data, preview, calls, sellAmount } = judged;
@@ -270,7 +282,7 @@ async function judgeCloseOut(
     if (quoted !== null) {
       planSells = true;
       sellAmount = quoted;
-      const route = await deps.buildRoute(loan, sellAmount, deps.readCutoff);
+      const route = await deps.buildRoute(loan, sellAmount, deps.readCutoff, client);
       calls = route.calls;
       if (route.failed.length > 0) routeNote = ` (failed: ${route.failed.join(',')})`;
     }
@@ -289,14 +301,15 @@ async function judgeCloseOut(
   //
   // An empty list still previews: a liquid loan reverts, an illiquid or
   // collapsed one takes the in-kind branch, and only the chain knows which.
-  const gateBlock = await client.getBlockNumber({ cacheTime: 0 });
+  const gate = gateOf(client);
+  const gateBlock = await gate.getBlockNumber({ cacheTime: 0 });
   const [lateHf, lateSale, live, detail, latePlan] = await Promise.all([
-    hfStanding(client, diamond, loanId, gateBlock),
-    saleVerdict(client, diamond, loanId, loan.lenderTokenId, keeper, gateBlock),
-    readLoan(client, diamond, loanId, gateBlock),
-    previewCloseOutDetail({ client, diamond, account: keeper, loanId, sellAmount, calls, blockNumber: gateBlock }),
+    hfStanding(gate, diamond, loanId, gateBlock),
+    saleVerdict(gate, diamond, loanId, loan.lenderTokenId, keeper, gateBlock),
+    readLoan(gate, diamond, loanId, gateBlock),
+    previewCloseOutDetail({ client: gate, diamond, account: keeper, loanId, sellAmount, calls, blockNumber: gateBlock }),
     readsPlan
-      ? readForcedSalePlan({ client, diamond, loanId, kind: FORCED_SALE_KIND.TimeBasedDefault, blockNumber: gateBlock })
+      ? readForcedSalePlan({ client: gate, diamond, loanId, kind: FORCED_SALE_KIND.TimeBasedDefault, blockNumber: gateBlock })
       : Promise.resolve(null),
   ]);
   if (typeof lateHf === 'object') return { kind: 'skipped', reason: `gate:hf-unread:${lateHf.unread}` };
@@ -340,9 +353,9 @@ async function judgeCloseOut(
 }
 
 /** Null when the loan is this role's to close; otherwise the reason not to. */
-function ownerVerdict(role: CloseOutRole, hf: 'above' | 'under-water'): string | null {
+function ownerVerdict(role: CloseOutRole, hf: 'above' | 'under-water' | 'none'): string | null {
   if (role === 'grace') return hf === 'under-water' ? LEFT_TO_LIQUIDATOR : null;
-  return hf === 'above' ? LEFT_TO_GRACE_DEFAULT : null;
+  return hf === 'under-water' ? null : LEFT_TO_GRACE_DEFAULT;
 }
 
 /** Null when the preview shows an ending this role may send; otherwise the
@@ -419,11 +432,17 @@ async function saleVerdict(
   }
 }
 
-/** Where the loan stands against the liquidator's line. Illiquid
- *  collateral has no health factor — the read reverts, and the liquidator
- *  skips such loans too, so a revert reads as above the line. A read that
- *  got no answer is said as such and never guessed. */
-export type HfStanding = 'above' | 'under-water' | { unread: string };
+/** Where the loan stands against the liquidator's line.
+ *
+ *  `none`: the loan has no health factor, so no liquidation can take it and
+ *  the due-date passes may. That is a loan whose assets were not priced when
+ *  it opened, or one with no collateral of its own.
+ *
+ *  Every other refusal is `unread`: a price the contract does not vouch for
+ *  now (stale, diverging, waiting for a cross-check, or no feed, which only a
+ *  loan priced when it opened and whose feed was removed since answers) says nothing about which
+ *  side of the line the loan is on, so it is never taken as healthy. */
+export type HfStanding = 'above' | 'under-water' | 'none' | { unread: string };
 
 export async function hfStanding(
   client: PublicClient,
@@ -441,7 +460,7 @@ export async function hfStanding(
     })) as bigint;
     return hf < HF_LIQUIDATION_THRESHOLD ? 'under-water' : 'above';
   } catch (err) {
-    if (isRevert(err)) return 'above';
+    if (hasNoHealthFactorByDesign(classifyHfReadFailure(err))) return 'none';
     return { unread: describeFailure(err) };
   }
 }

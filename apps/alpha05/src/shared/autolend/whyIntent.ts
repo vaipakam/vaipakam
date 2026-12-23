@@ -22,6 +22,7 @@ import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerCl
 import type { StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import { readOffer, readOfferState, INTENT_PREVIEW, type OfferState } from '../offers/reads';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -64,6 +65,8 @@ export const INTENT_ERRORS = [
   'PairUnpriced',
   'RetiredDailyLimit',
   'TakeoverOffer',
+  // #4734 — a due-by request with less than one whole day left.
+  'DueByTooClose',
 ] as const;
 export type IntentErrorName = (typeof INTENT_ERRORS)[number];
 
@@ -255,7 +258,7 @@ export type WhyIntent =
 /** The gap a verdict names, with its figures from the slot and the request. */
 export function intentGapOf(slot: Pick<IntentSummary, 'minRateBps' | 'maxDurationDays'>, request: StoredOffer, v: IntentVerdict): IntentGap {
   if (v.intentError !== INTENT_CODE.ok) {
-    if (v.intentError === INTENT_CODE.durationTooLong) return { kind: 'term', theirs: request.durationDays, mine: slot.maxDurationDays };
+    if (v.intentError === INTENT_CODE.durationTooLong) return { kind: 'term', theirs: BigInt(offerTermNow(request)), mine: slot.maxDurationDays };
     return { kind: 'intent', code: v.intentError };
   }
   if (v.matchError !== INTENT_MATCH_CODE.ok) {
@@ -316,6 +319,7 @@ const INTENT_REFUSAL: Record<IntentErrorName, CopyKey | null> = {
   PairUnpriced: 'whyIntent.intentUnpriced',
   RetiredDailyLimit: null,
   TakeoverOffer: 'whyIntent.intentTakeover',
+  DueByTooClose: 'whyIntent.intentDueByClose',
 };
 
 /** A slot-level refusal in words; an ordinal this build cannot name is

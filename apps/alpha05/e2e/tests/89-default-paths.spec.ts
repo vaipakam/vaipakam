@@ -54,7 +54,7 @@ test('the Lend form opens on Auto-lend with its choices pre-selected, each off w
   // Interest by time is pre-selected.
   await expect(page.getByTestId('autolend-prorata')).toBeChecked();
   // Renewal is not built yet: a line, not a switch (#3763).
-  await expect(page.getByTestId('autolend-renewal')).toHaveCount(0);
+  await expect(preset.getByTestId('autolend-renewal')).toHaveCount(0);
   await expect(page.getByTestId('autolend-renewal-hint')).toContainText('Not available yet');
   // The instant market's switch is off on this network: each consent is off and says so.
   for (const k of ['fills', 'takeover']) {
@@ -76,6 +76,7 @@ test('the Lend form opens on Auto-lend with its choices pre-selected, each off w
 
   // The review states each choice as the batch carries it.
   await page.getByTestId('autolend-amount').fill('0.5');
+  await page.getByTestId('autolend-renewCeiling').fill('0');
   await page.getByTestId('autolend-rate').fill('5');
   await page.getByTestId('autolend-ltv').fill('50');
   await page.getByTestId('autolend-days').fill('30');

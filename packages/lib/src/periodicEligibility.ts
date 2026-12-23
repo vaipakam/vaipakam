@@ -13,21 +13,12 @@
  * The quarantine half now lives beside the table it describes, in
  * `apps/indexer/src/loanQuarantine.ts`. Nothing imports both.
  */
+import { CADENCE_INTERVAL_DAYS } from './cadenceTerm.mjs';
 
-/** Cadence enum value → interval in days. Mirrors `LibVaipakam.intervalDays`. */
+/** Cadence enum value → interval in days; 0 with none, or for a value this
+ *  build does not know. */
 export function periodicIntervalDays(cadence: number): number {
-  switch (cadence) {
-    case 1:
-      return 30;
-    case 2:
-      return 90;
-    case 3:
-      return 180;
-    case 4:
-      return 365;
-    default:
-      return 0;
-  }
+  return CADENCE_INTERVAL_DAYS[cadence] ?? 0;
 }
 
 /** The fields of the chain's loan record this rule reads. */
