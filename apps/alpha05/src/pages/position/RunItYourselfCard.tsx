@@ -144,9 +144,9 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: Omit<RunItYourselfCar
     review,
     read: (before) => read(before.identity, before),
     sameSubject,
-    changed: (before, next) => runChanged(before, next, copy) !== null,
+    changed: (before, next) => runChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

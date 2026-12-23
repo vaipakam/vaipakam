@@ -129,9 +129,9 @@ export function CancelOffer({ id, chain, own, onClose }: CancelOfferProps) {
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.offerId === b.offerId,
-    changed: (before, next) => cancelChanged(before, next, copy) !== null,
+    changed: (before, next) => cancelChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -116,7 +116,9 @@ describe('run it yourself part 2: the review', () => {
   it('says when what the step moves changed, and blocks on an unread or refused dry run', () => {
     const a = review(read({ plan: plan({ topUps }) }));
     const b = review(read({ plan: plan({ topUps: [{ ...topUps[0]!, amount: 5n }] }) }));
-    expect(standingChanged(a, b, copy)).toBe('runYourself.planChanged');
+    // The amount follows the price; another loan in the plan is another step.
+    expect(standingChanged(a, b, copy)).toBeNull();
+    expect(standingChanged(a, review(read({ plan: plan({ topUps: [...topUps, { ...topUps[0]!, loanId: 8n }] }) })), copy)).toBe('runYourself.planChanged');
     expect(standingChanged(a, a, copy)).toBeNull();
     // The same amount of another token, or of another borrower's, is another step.
     const other = '0x00000000000000000000000000000000000000ee' as Hex;

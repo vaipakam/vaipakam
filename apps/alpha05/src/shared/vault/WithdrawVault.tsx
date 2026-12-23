@@ -344,9 +344,9 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
     review,
     read: (before) => read(before.draft, before.identity),
     sameSubject: (a, b) => sameDraft(a.draft, b.draft),
-    changed: (before, next) => withdrawChanged(before, next, copy) !== null,
+    changed: (before, next) => withdrawChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

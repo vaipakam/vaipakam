@@ -84,9 +84,9 @@ export function CreateVault({ chain, own, onClose }: { chain: SupportedChain; ow
     review,
     read: (before) => read(before.identity),
     sameSubject: () => true,
-    changed: (before, next) => createVaultChanged(before, next, copy) !== null,
+    changed: (before, next) => createVaultChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

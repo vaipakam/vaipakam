@@ -343,9 +343,9 @@ function ClaimAllFlow({ chain, own, payouts, picked, meta, onClose }: FlowProps)
     review,
     read: (before) => read(before.identity, before.picked),
     sameSubject: (a, b) => a.picked.join('|') === b.picked.join('|'),
-    changed: (before, next) => claimAllChanged(before, next, copy) !== null,
+    changed: (before, next) => claimAllChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

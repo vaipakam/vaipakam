@@ -252,9 +252,9 @@ function TakeBackFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClos
     review,
     read: (before) => readTakeBackReview(own, diamond, before.loanId, before.amount, before.identity, copy),
     sameSubject: (a, b) => a.loanId === b.loanId && a.amount === b.amount,
-    changed: (before, next) => takeBackChanged(before, next, copy) !== null,
+    changed: (before, next) => takeBackChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -961,9 +961,9 @@ function DepositFlow({
       readDepositReview(own, diamond, before.draft, before.identity),
     sameSubject: (a, b) => sameDraft(a.draft, b.draft),
     changed: (before, next) =>
-      depositChanged(before, next, copy, route) !== null,
+      depositChanged(before, next, copy, route),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

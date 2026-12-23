@@ -365,14 +365,16 @@ export async function readStandingReview(own: OwnStateClient, diamond: Hex, loan
   return { identity, step, read, dryRun, readAt: Date.now() };
 }
 
-/** What the step would move, of which token and for whom, as a comparable
- *  string: an equal amount of another token is another step. */
+/** What the step would do, in which token, on which loans and for whom, as a
+ *  comparable string. A top-up's or payment's amount is left out: it moves
+ *  with prices and time, the protocol works it out as it runs, and
+ *  the borrowing's own reserve is the most it can take. */
 function planKey(step: StandingStep, r: StandingRead): string {
   if (step === 'deduct') return `${r.rental?.dueAt ?? 'none'}:${r.rental?.dayFee ?? ''}:${r.rental?.asset.toLowerCase() ?? ''}`;
   const p = r.plan;
   if (p === null) return 'none';
   const asset = step === 'payments' ? p.paymentAsset : p.collateralAsset;
-  const items = step === 'payments' ? p.payments.map((x) => `${x.loanId}/${x.kind}/${x.amount}`) : p.topUps.map((t) => `${t.loanId}/${t.amount}`);
+  const items = step === 'payments' ? p.payments.map((x) => `${x.loanId}/${x.kind}`) : p.topUps.map((t) => t.loanId.toString());
   return `${p.borrowingId}:${p.owner.toLowerCase()}:${asset.toLowerCase()}:${items.join(',')}`;
 }
 

@@ -103,6 +103,8 @@ export interface TrackedTx {
   note: string | null;
   /** What stands until the submitted call settles (`TrackedTxOptions.held`). */
   held: string | null;
+  /** What a refresh changed in the review, not acknowledged yet. */
+  moved: string | null;
   /** From `idle`, `measured`, `failed` or `superseded`: start a review. */
   review: () => void;
   /** From `review`: freeze what was confirmed, sign, submit, wait, measure.
@@ -127,7 +129,7 @@ export function useTrackedTx(opts: TrackedTxOptions): TrackedTx {
   const apply = useCallback(
     (event: TxEvent) => {
       const next = transition(store.get(key).phase, event);
-      store.update(key, (e) => (next.kind === 'idle' ? { ...e, phase: next, frozen: null, submission: null, note: null } : { ...e, phase: next }));
+      store.update(key, (e) => (next.kind === 'idle' ? { ...e, phase: next, frozen: null, submission: null, note: null, moved: null } : { ...e, phase: next, moved: null }));
       return next;
     },
     [store, key],
@@ -293,7 +295,7 @@ export function useTrackedTx(opts: TrackedTxOptions): TrackedTx {
     await track(current.phase.hash, ctx, current.phase.viaAccount === true);
   }, [apply, store, key, track, config, text]);
 
-  return { key, phase: entry.phase, frozen: entry.frozen, note: entry.note, held: entry.submission?.held ?? null, review, run, resume, reset };
+  return { key, phase: entry.phase, frozen: entry.frozen, note: entry.note, held: entry.submission?.held ?? null, moved: entry.moved, review, run, resume, reset };
 }
 
 /** The outcome of the earlier transactions of a multi-transaction action

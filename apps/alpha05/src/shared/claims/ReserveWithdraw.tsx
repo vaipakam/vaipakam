@@ -126,9 +126,9 @@ export function ReserveWithdraw({ borrowingId, kind, managed = null, chain, own,
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.borrowingId === b.borrowingId && a.kind === b.kind,
-    changed: (before, next) => reserveChanged(before, next, copy) !== null,
+    changed: (before, next) => reserveChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

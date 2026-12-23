@@ -112,9 +112,9 @@ export function ReadyActionFlow({ chain, own, storeKey, choice, onClose }: Props
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => sameChoice(a.choice, b.choice) && a.facts.account.toLowerCase() === b.facts.account.toLowerCase(),
-    changed: (before, next) => readyChanged(before, next, copy) !== null,
+    changed: (before, next) => readyChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

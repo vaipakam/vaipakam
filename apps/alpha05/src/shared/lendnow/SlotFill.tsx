@@ -14,7 +14,7 @@ import type { TxPhase } from '../tx/outcome';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
-import { MATCH_INTENT, measureSlotFill, readSlotFillReview, slotFillBlockers, slotFillChanged, slotFillReceipt, type SlotFillReview, type SlotFillWords } from './slotFill';
+import { MATCH_INTENT, measureSlotFill, readSlotFillReview, slotFillBlockers, slotFillChanged, slotFillReceipt, slotFillTermsChanged, type SlotFillReview, type SlotFillWords } from './slotFill';
 
 type Hex = `0x${string}`;
 
@@ -96,9 +96,9 @@ export function SlotFill({ flowKey, offerId, collateral, slot, chain, own, onClo
     review,
     read: (before) => read(before.identity),
     sameSubject: same,
-    changed: (before, next) => slotFillChanged(before, next, copy) !== null,
+    changed: (before, next) => slotFillTermsChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

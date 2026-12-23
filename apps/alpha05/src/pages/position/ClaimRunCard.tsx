@@ -240,9 +240,9 @@ function RunFlow({
     review,
     read: (before) => read(before.identity),
     sameSubject,
-    changed: (before, next) => claimRunChanged(before, next, copy) !== null,
+    changed: (before, next) => claimRunChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -230,9 +230,9 @@ function GuardActionFlow({ id, chain, own, bps, onClose }: FlowProps) {
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.bps === b.bps && a.facts.offerId === b.facts.offerId,
-    changed: (before, next) => guardChanged(before, next, copy) !== null,
+    changed: (before, next) => guardChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

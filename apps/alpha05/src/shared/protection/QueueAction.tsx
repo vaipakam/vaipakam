@@ -121,9 +121,9 @@ export function QueuePayoutAction({ account, id, action, chain, own, meta, onClo
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.id === b.id && a.action === b.action,
-    changed: (before, next) => queueChanged(before, next, copy) !== null,
+    changed: (before, next) => queueChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);
