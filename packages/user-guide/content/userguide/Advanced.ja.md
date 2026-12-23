@@ -2410,7 +2410,7 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 ### オファーのページ
 
-`/offers/:id` は1つのブロックで `OfferCancelFacet.getOffer(id)`、`MetricsFacet.getOfferState(id)`、`getOfferLinkedLoanId(id)` を読みます。接続したウォレット経由で読み、ウォレットを接続する前は何も読みません。作成者がゼロなら、記録が削除された（何も成立せずに取り消された）か、書かれたことがないかのどちらかです。プロトコルはオファー数を保持しないため、ページはどちらかを述べません。ゼロ以外の紐付きローンはローン売却（借り手のオファー）またはオフセット（貸し手のオファー）を示し、借り手のオファーの `refinanceTargetLoanId` は借り換えリクエストを示します。受けるときは共有の `acceptOffer` フロー（署名済み `AcceptTerms`、正確な承認、ドライラン、計測結果）を専用のストアキーで実行し、取り消しと片付けは共有の `cancelOffer` フローで行います。レンタル、NFT担保、ローン売却、オフセットは現在のアプリにリンクします。読者が出した公開・通常・トークン対トークンのオファーについて、ページはインデクサーの `GET /offers/:id/nearest?chainId&limit=5` にペアの反対側で最も近い公開オファー（まず金利の差、次に期間の差）を尋ね、それぞれとマッチングのスイッチを同じブロックで読み、公開されている各ペアについて `OfferMatchFacet.previewMatch(lenderId, borrowerId, sender, sender)` を問い合わせます。示される差は最も近いものに対するプレビューの最初の `MatchError` で、`Ok` を返すペアは今マッチ可能と示され、マッチ済みとは示されません（#3623）。
+`/offers/:id` は1つのブロックで `OfferCancelFacet.getOffer(id)`、`MetricsFacet.getOfferState(id)`、`getOfferLinkedLoanId(id)` を読みます。接続したウォレット経由で読み、ウォレットを接続する前は何も読みません。作成者がゼロなら、記録が削除された（何も成立せずに取り消された）か、書かれたことがないかのどちらかです。プロトコルはオファー数を保持しないため、ページはどちらかを述べません。ゼロ以外の紐付きローンはローン売却（借り手のオファー）またはオフセット（貸し手のオファー）を示し、借り手のオファーの `refinanceTargetLoanId` は借り換えリクエストを示します。受けるときは共有の `acceptOffer` フロー（署名済み `Accept`、正確な承認、ドライラン、計測結果）を専用のストアキーで実行し、取り消しと片付けは共有の `cancelOffer` フローで行います。レンタル、NFT担保、ローン売却、オフセットは現在のアプリにリンクします。読者が出した公開・通常・トークン対トークンのオファーについて、ページはインデクサーの `GET /offers/:id/nearest?chainId&limit=5` にペアの反対側で最も近い公開オファー（まず金利の差、次に期間の差）を尋ね、それぞれとマッチングのスイッチを同じブロックで読み、公開されている各ペアについて `OfferMatchFacet.previewMatch(lenderId, borrowerId, sender, sender)` を問い合わせます。示される差は最も近いものに対するプレビューの最初の `MatchError` で、`Ok` を返すペアは今マッチ可能と示され、マッチ済みとは示されません（#3623）。
 
 <a id="offer-cancel"></a>
 
@@ -2478,7 +2478,7 @@ Vaipakam はウォレットを作成も保管もしません。必要なのは�
 
 ### レンタル：NFTを借りる
 
-確認画面は出品を `getOffer`（その `rentalBufferBpsAtCreate`）で、プロトコルの判定と日額料金を `previewAccept` で読み、自分のバッファを記録していない出品に限り `getRiskConfig` を読みます。合計は `amount × durationDays` にその割合を足し、プロトコルと同じく切り捨てたもので、試行が両者の一致を確かめます。レンタルは `acceptOffer` で、署名済みの `AcceptTerms` がNFTを承認済みの非流動側として示し、担保側はありません。利用権は受領ブロックで所有者のボールトから `vaultGetNFTUserOf`（ERC-1155 なら `vaultGetNFTQuantity`）で読み戻します。
+確認画面は出品を `getOffer`（その `rentalBufferBpsAtCreate`）で、プロトコルの判定と日額料金を `previewAccept` で読み、自分のバッファを記録していない出品に限り `getRiskConfig` を読みます。合計は `amount × durationDays` にその割合を足し、プロトコルと同じく切り捨てたもので、試行が両者の一致を確かめます。レンタルは `acceptOffer` で、署名済みの `Accept` がNFTを承認済みの非流動側として示し、担保側はありません。利用権は受領ブロックで所有者のボールトから `vaultGetNFTUserOf`（ERC-1155 なら `vaultGetNFTQuantity`）で読み戻します。
 
 <a id="rent-risks"></a>
 
@@ -2514,7 +2514,7 @@ Vaipakam はウォレットを作成も保管もしません。必要なのは�
 
 ### レンタル：借り手の希望を受ける
 
-確認画面は希望を `getOffer`（その `rentalBufferBpsAtCreate`）で、プロトコルの判定を `previewAccept` から、双方のリスク設定、猶予期間を `getEffectiveGraceSeconds` から、プロトコルの取り分を `getTreasuryFeeBps` から読み、バッファを記録していない希望に限り `getRiskConfig` を読みます。`previewAccept` は誰がNFTを持っているかを確かめないため、アプリが `ownerOf`、`getApproved`、`isApprovedForAll`（ERC-1155 では `balanceOf` と `isApprovedForAll`）で読みます。受けることは署名済みの `AcceptTerms` を伴う `acceptOffer` です。プロトコルはNFTを所有者のウォレットから所有者のボールトへ移し、期間の終わりまで借り手を利用者として記録します。結果はトランザクションのログ（この希望から開かれたレンタルと、所有者のボールトへのNFTの `Transfer` または `TransferSingle`）と、レシートのブロックでの `vaultGetNFTUserOf` から読みます。終わった日の分は `autoDeductDaily(loanId)` が支払い、プロトコルが一時停止していない間は誰でも呼び出せます。支払い先は所有者ポジションNFTの保有者のボールトで、残りは終了時に請求します。
+確認画面は希望を `getOffer`（その `rentalBufferBpsAtCreate`）で、プロトコルの判定を `previewAccept` から、双方のリスク設定、猶予期間を `getEffectiveGraceSeconds` から、プロトコルの取り分を `getTreasuryFeeBps` から読み、バッファを記録していない希望に限り `getRiskConfig` を読みます。`previewAccept` は誰がNFTを持っているかを確かめないため、アプリが `ownerOf`、`getApproved`、`isApprovedForAll`（ERC-1155 では `balanceOf` と `isApprovedForAll`）で読みます。受けることは署名済みの `Accept` を伴う `acceptOffer` です。プロトコルはNFTを所有者のウォレットから所有者のボールトへ移し、期間の終わりまで借り手を利用者として記録します。結果はトランザクションのログ（この希望から開かれたレンタルと、所有者のボールトへのNFTの `Transfer` または `TransferSingle`）と、レシートのブロックでの `vaultGetNFTUserOf` から読みます。終わった日の分は `autoDeductDaily(loanId)` が支払い、プロトコルが一時停止していない間は誰でも呼び出せます。支払い先は所有者ポジションNFTの保有者のボールトで、残りは終了時に請求します。
 
 <a id="rent-take-risks"></a>
 
