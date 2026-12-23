@@ -7,3 +7,13 @@ test('both participants must complete grace and post-grace in each viewport and 
   assert.throws(()=>verifyCases(requiredCases.filter((key:string)=>!key.startsWith('freshClaim-lender-'))))
   assert.throws(()=>verifyCases(requiredCases.slice(1)))
 })
+
+import {evidence} from '../scripts/releaseReport.mjs'
+test('a completed browser matrix cannot stand in for transaction evidence',()=>{
+ const log=requiredCases.map((key:string)=>'Rehearsal passed '+key).join('\n')
+ assert.throws(()=>evidence(log),/Missing evidence/)
+ const partial = log + '\nPost, accept and both positions verified\nVerified collateral release to borrower vault'
+ assert.throws(()=>evidence(partial),/claim retained after refused withdrawal/)
+ assert.throws(()=>evidence(partial+'\nVerified claim retained after refused withdrawal'),/separate claim and withdrawal receipts/)
+ assert.throws(()=>evidence('Instant borrowing confirmed'),/Incomplete rehearsal/)
+})
