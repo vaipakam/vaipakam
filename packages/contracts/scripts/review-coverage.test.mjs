@@ -761,6 +761,20 @@ test('parts: the cross review is one closing read of the whole, never put togeth
   assert.match(p([k, { ...fixed, fixThread: 'X1' }], read(3, 5, 'T2'), closing(BIG)), /cross review was made by the thread that wrote the fix/, 'a fix in any part counts against the read of the whole');
 });
 
+test('parts: a writer named on any entry of the same fields reads none of them', () => {
+  const said = (...entries) => lp({ entries: Object.fromEntries(entries) }, () => BEFORE).join('\n');
+  const wrote = ([k, e], thread) => [k, { ...e, fixThread: thread }];
+  const by = ([k, e], key, thread) => [k, { ...e, [key]: thread }];
+  const reads = [['firstReaderThread', /first security read was made by the thread that wrote the fix/], ['secondReaderThread', /second security read was made by the thread that wrote the fix/]];
+  for (const [key, refused] of reads) {
+    assert.match(said(wrote(closing(BIG), 'w'), by(part(BIG, 1, 2, ONCE), key, 'w')), refused, `${key}: the writer on the whole, the read on a part`);
+    assert.match(said(wrote(part(BIG, 1, 3, ONCE), 'w'), by(part(BIG, 3, 5, ONCE), key, 'w')), refused, `${key}: two parts that share a field`);
+    const whole = [BIG.hash, { ...part(BIG, 1, 2, ONCE)[1], of: undefined, fields: undefined, [key]: 'w' }];
+    assert.match(said(wrote(part(BIG, 1, 2, ONCE), 'w'), whole), refused, `${key}: the writer on a part, the read of the whole`);
+    assert.doesNotMatch(said(wrote(part(BIG, 1, 2, ONCE), 'w'), by(part(BIG, 3, 5, ONCE), key, 'w')), /wrote the fix/, `${key}: other fields are another piece of code`);
+  }
+});
+
 test('parts: marks outlive a change of the size limit', () => {
   const entries = Object.fromEntries([part(BIG, 1, 2, ONCE), part(BIG, 3, 5, ONCE), closing(BIG)]);
   const marks = marksReader(entries);

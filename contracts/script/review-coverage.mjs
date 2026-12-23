@@ -482,7 +482,8 @@ export function printReport(r, log = console.log) {
  * entry's hash must be one a declaration has at the commit it names, in the
  * contract each mark names; `declsAt(commit)` returns that tree's declarations
  * (or throws when the commit cannot be read). A first or a
- * second security read whose thread wrote the fix under review is refused. So
+ * second security read whose thread wrote the fix under review is refused,
+ * whichever entry of the same fields names the writer. So
  * is a second read by the thread that made the first of the same code, one
  * that carries no date of its own, any made before a planted-fault run caught
  * in full is recorded, and one made since the last such run while the latest
@@ -493,22 +494,21 @@ export function printReport(r, log = console.log) {
 export function ledgerProblems(ledger, declsAt) {
   const problems = [];
   const entries = ledger?.entries ?? {};
-  const readers = new Map(); // declaration hash → the threads that read it, or a part of it
-  const fixers = new Map(); // declaration hash → the threads that wrote a fix under review in it, or in a part of it
+  // The one rule for who worked on the code an entry holds. A struct's marks can sit on
+  // its own entry and on its parts' entries, so the threads are those named by the entry
+  // itself and by every entry of the same declaration whose fields overlap it.
+  const byDeclaration = new Map(); // declaration hash → its own entry and its parts' entries
   for (const [hash, e] of Object.entries(entries)) {
     const whole = e.of ?? hash;
-    if (!readers.has(whole)) readers.set(whole, new Set());
-    for (const t of [e.firstReaderThread, e.secondReaderThread]) if (t) readers.get(whole).add(t);
-    if (!fixers.has(whole)) fixers.set(whole, new Set());
-    if (e.fixThread) fixers.get(whole).add(e.fixThread);
+    if (!byDeclaration.has(whole)) byDeclaration.set(whole, []);
+    byDeclaration.get(whole).push(e);
   }
-  // The threads that made the first security read of the code an entry holds: its own,
-  // and that of any entry of the same declaration whose fields overlap it.
-  const firstReaders = (hash, e) => {
-    const [first, last] = Array.isArray(e.fields) ? e.fields : [1, Infinity];
-    return Object.entries(entries)
-      .filter(([h, x]) => (x.of ?? h) === (e.of ?? hash) && x.firstRead && (!Array.isArray(x.fields) || (x.fields[0] <= last && first <= x.fields[1])))
-      .map(([, x]) => x.firstReaderThread);
+  const workedOn = (hash, e) => {
+    const span = (x) => (Array.isArray(x.fields) ? x.fields : [1, Infinity]);
+    const [first, last] = span(e);
+    const same = byDeclaration.get(e.of ?? hash).filter((x) => span(x)[0] <= last && first <= span(x)[1]);
+    const threads = (...keys) => new Set(same.flatMap((x) => keys.map((k) => x[k])).filter(Boolean));
+    return { wrote: threads('fixThread'), readFirst: threads('firstReaderThread'), read: threads('firstReaderThread', 'secondReaderThread') };
   };
   const cache = new Map();
   const planted = ledger?.plantedRuns ?? [];
@@ -526,26 +526,27 @@ export function ledgerProblems(ledger, declsAt) {
     }
     if (!MARKS.some((m) => e[m])) problems.push(`entry ${hash.slice(0, 12)}: carries no mark`);
     for (const k of Object.keys(e)) if (![...MARKS, 'commit', 'firstReaderThread', 'secondReaderThread', 'secondReadBy', 'fixThread', 'crossReviewThread', 'secondReadAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
+    const { wrote, readFirst, read } = workedOn(hash, e);
     if (e.firstRead && !e.firstReaderThread) problems.push(`entry ${hash.slice(0, 12)}: a first security read names no thread`);
     if (e.secondReadBy !== undefined && e.secondReadBy !== OUTSIDE_REVIEWER) problems.push(`entry ${hash.slice(0, 12)}: secondReadBy is only ever ${OUTSIDE_REVIEWER}`);
     if (e.secondRead && Boolean(e.secondReaderThread) === (e.secondReadBy === OUTSIDE_REVIEWER)) {
       problems.push(`entry ${hash.slice(0, 12)}: a second security read names the thread that made it, or the outside reviewer's finished security pass, and never both`);
     }
-    if (e.secondRead && e.secondReaderThread && firstReaders(hash, e).includes(e.secondReaderThread)) {
+    if (e.secondRead && readFirst.has(e.secondReaderThread)) {
       problems.push(`entry ${hash.slice(0, 12)}: the second security read was made by the thread that made the first`);
     }
-    if (e.secondRead && e.secondReaderThread && e.secondReaderThread === e.fixThread) {
+    if (e.secondRead && wrote.has(e.secondReaderThread)) {
       problems.push(`entry ${hash.slice(0, 12)}: the second security read was made by the thread that wrote the fix under review`);
     }
     if (e.crossReview && !e.crossReviewThread) problems.push(`entry ${hash.slice(0, 12)}: a cross-review mark names no thread`);
     if (e.crossReview && e.of !== undefined) problems.push(`entry ${hash.slice(0, 12)}: a cross-review mark on a part: the closing read is of the whole struct, so its mark goes on the struct's own entry`);
-    if (e.crossReview && e.crossReviewThread && readers.get(e.of ?? hash).has(e.crossReviewThread)) {
+    if (e.crossReview && read.has(e.crossReviewThread)) {
       problems.push(`entry ${hash.slice(0, 12)}: the cross review was made by a thread that read the same code in its first review`);
     }
-    if (e.firstRead && e.firstReaderThread && e.fixThread && e.firstReaderThread === e.fixThread) {
+    if (e.firstRead && wrote.has(e.firstReaderThread)) {
       problems.push(`entry ${hash.slice(0, 12)}: the first security read was made by the thread that wrote the fix under review`);
     }
-    if (e.crossReview && e.crossReviewThread && fixers.get(e.of ?? hash).has(e.crossReviewThread)) {
+    if (e.crossReview && wrote.has(e.crossReviewThread)) {
       problems.push(`entry ${hash.slice(0, 12)}: the cross review was made by the thread that wrote the fix under review`);
     }
     if (e.secondRead && instant(e.secondReadAt) === null) {
