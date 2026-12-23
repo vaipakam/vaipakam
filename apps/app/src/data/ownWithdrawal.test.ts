@@ -101,19 +101,15 @@ describe('where the account\'s own withdrawal goes', () => {
     expect(what(on({}, { payouts: null }), false, CLEAR)).toBe('protection');
     expect(what(on({}, { escapeOpen: null }), false, CLEAR)).toBe('escape');
     expect(what(snap({ escapeOpen: true, recovery: null }), false, { kind: 'notAsked' })).toBe('recovery');
-    expect(what(snap(), false, { kind: 'failed' })).toBe('limit');
+    // With protection on too: its own delay is only the shortest wait.
+    for (const s of [snap(), on()]) expect(what(s, false, { kind: 'failed' })).toBe('limit');
   });
   it('is only checking while a read is still running', () => {
-    for (const p of [ownWithdrawalPlan(undefined, false, CLEAR), ownWithdrawalPlan(snap(), false, { kind: 'checking' })]) {
+    for (const p of [ownWithdrawalPlan(undefined, false, CLEAR), ownWithdrawalPlan(snap(), false, { kind: 'checking' }), ownWithdrawalPlan(on(), false, { kind: 'checking' })]) {
       expect(p.kind).toBe('checking');
       expect(withdrawalSendable(p)).toBe(false);
       expect(withdrawalRefusalText(p)).toBeNull();
     }
-  });
-  it('still queues a protected account when only the limit is unread, and says so', () => {
-    const p = ownWithdrawalPlan(on(), false, { kind: 'failed' });
-    expect(p).toMatchObject({ kind: 'queued', delaySeconds: 2 * DAY, limit: 'unread' });
-    expect(withdrawalNotes(p)).toContain(copy.withdrawal.limitMaybe);
   });
   it('sees a change of destination, wait or route, and no change in the same answer', () => {
     const p = ownWithdrawalPlan(on(), false, CLEAR);

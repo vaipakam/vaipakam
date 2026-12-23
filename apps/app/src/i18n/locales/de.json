@@ -4513,7 +4513,6 @@
       "recovery": "Die Plattform ist pausiert und ihr Notausgang ist offen. Bis die Pause endet, geht eine Abhebung sofort an die Wiederherstellungsadresse dieses Kontos, {{address}}, und nicht an Ihre Wallet.",
       "queued": "Der Schutz ist aktiv, daher wartet eine Abhebung {{delay}}, bevor sie an deine Wallet ausgezahlt wird. Du oder deine Wiederherstellungs-Unterzeichner können sie in der Zwischenzeit abbrechen.",
       "limitLonger": "Das Auszahlungslimit der Plattform gilt ebenfalls. Seine Wartezeit ist länger als Ihre eigene, daher wartet diese Abhebung so lange.",
-      "limitMaybe": "Wir konnten das Auszahlungslimit der Plattform nicht prüfen. Falls es gilt und seine Wartezeit länger ist als Ihre eigene, wartet diese Abhebung länger.",
       "cosign": "Dieses Konto verlangt außerdem, dass ein Wiederherstellungs-Unterzeichner jede Auszahlung mitzeichnet: Nach der Wartezeit wird sie erst ausgezahlt, wenn ein Unterzeichner mitgezeichnet hat.",
       "limited": "Das Auszahlungslimit der Plattform gilt, daher wartet der gesamte Betrag {{delay}} in der Warteschlange Ihres Kontos, und nichts davon wird jetzt ausgezahlt. Nach der Wartezeit kann er an Ihre Wallet freigegeben werden. Eine Freigabe kann einen Teil auszahlen, solange das Limit wenig Spielraum hat; der Rest bleibt eingereiht. Sie können die Abhebung in der Zwischenzeit abbrechen.",
       "toWallet": "{{amount}} zurück in Ihrer Wallet.",

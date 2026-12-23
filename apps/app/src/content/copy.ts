@@ -3725,7 +3725,6 @@ const copySource = {
     ),
     queued: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
     limitLonger: 'The platform’s withdrawal limit applies too. Its wait is longer than your own delay, so that is how long this waits.',
-    limitMaybe: 'We couldn’t check the platform’s withdrawal limit. If it applies and its wait is longer than your own delay, this waits longer.',
     cosign: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
     limited: tmpl(
       'The platform’s withdrawal limit applies, so the whole amount waits {{delay}} in your account’s queue and none of it is paid now. After the wait it can be released to your wallet. A release can pay part of it while the limit has little room, and the rest stays queued. You can cancel it meanwhile.',

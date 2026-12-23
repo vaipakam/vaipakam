@@ -4513,7 +4513,6 @@
       "recovery": "La plateforme est en pause et sa sortie d’urgence est ouverte. Jusqu’à la fin de la pause, un retrait est versé immédiatement à l’adresse de récupération de ce compte, {{address}}, et non à votre portefeuille.",
       "queued": "La protection est active : un retrait attend donc {{delay}} avant d’être versé à votre portefeuille. Vous ou vos signataires de récupération pouvez l’annuler entre-temps.",
       "limitLonger": "La limite de retrait de la plateforme s’applique aussi. Son attente est plus longue que votre propre délai : c’est donc la durée d’attente de ce retrait.",
-      "limitMaybe": "Nous n’avons pas pu vérifier la limite de retrait de la plateforme. Si elle s’applique et que son attente est plus longue que votre propre délai, ce retrait attend plus longtemps.",
       "cosign": "Ce compte exige aussi qu’un signataire de récupération cosigne chaque paiement : après le délai, il n’est versé qu’une fois cosigné par un signataire.",
       "limited": "La limite de retrait de la plateforme s’applique : le montant entier attend {{delay}} dans la file de votre compte et rien n’est versé maintenant. Après l’attente, il peut être libéré vers votre portefeuille. Une libération peut en verser une partie tant que la limite laisse peu de marge, et le reste demeure en file. Vous pouvez l’annuler entre-temps.",
       "toWallet": "{{amount}} de retour dans votre wallet.",

@@ -4513,7 +4513,6 @@
       "recovery": "La plataforma está en pausa y su salida de emergencia está abierta. Hasta que termine la pausa, un retiro paga de inmediato a la dirección de recuperación de esta cuenta, {{address}}, y no a tu billetera.",
       "queued": "La protección está activada, así que un retiro espera {{delay}} antes de pagarse a tu billetera. Tú o tus firmantes de recuperación pueden cancelarlo mientras tanto.",
       "limitLonger": "También se aplica el límite de retiro de la plataforma. Su espera es más larga que tu propio plazo, así que eso es lo que espera este retiro.",
-      "limitMaybe": "No pudimos comprobar el límite de retiro de la plataforma. Si se aplica y su espera es más larga que tu propio plazo, este retiro espera más.",
       "cosign": "Esta cuenta también exige que un firmante de recuperación cofirme cada pago: tras la espera, solo se paga cuando un firmante lo ha cofirmado.",
       "limited": "Se aplica el límite de retiro de la plataforma, así que el importe completo espera {{delay}} en la cola de tu cuenta y ahora no se paga nada. Después de la espera se puede liberar a tu billetera. Una liberación puede pagar una parte mientras el límite tenga poco margen, y el resto sigue en cola. Puedes cancelarlo mientras tanto.",
       "toWallet": "{{amount}} de vuelta en tu wallet.",

@@ -4,7 +4,7 @@ A withdrawal over the platform's withdrawal limit waits in the account's payout 
 
 During a long pause, once the emergency exit is open, a withdrawal pays the account's recovery address if one is in force. The app names that address and says it is paid instead of the wallet. An account with protection on and no recovery address can't queue a new payout until the pause ends, and the app says that too.
 
-If the app can't read one of these facts, it names the one that is missing. It keeps the withdrawal off when that fact decides whether the money is paid now. Just before sending, it reads everything again, and sends nothing if the answer is no longer the one shown.
+If the app can't read one of these facts, it names the one that is missing and keeps the withdrawal off until it can. Just before sending, it reads everything again, and sends nothing if the answer is no longer the one shown.
 
 After the transaction, the app says what the withdrawal's own record says: paid to the wallet, queued, or paid to the recovery address.
 

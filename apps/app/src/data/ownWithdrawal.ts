@@ -15,7 +15,8 @@
  *   a recovery address in force is paid in place of the wallet, and nothing new
  *   can be queued, so a protected account without one has to wait.
  *
- * An answer that could not be read is its own case, never the wallet case.
+ * A part that could not be read is its own case and nothing is sent on it: the
+ * user is told neither a destination nor a wait the app has not read.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { parseEventLogs, type Log, type PublicClient } from 'viem';
@@ -61,7 +62,7 @@ export type OwnWithdrawalPlan =
       /** What makes it wait: the account's protection, or only the limit. */
       by: 'protection' | 'limit';
       /** For a protected account: what the limit adds to its own delay. */
-      limit: 'none' | 'longer' | 'unread';
+      limit: 'none' | 'longer';
       cosign: boolean;
     };
 
@@ -106,11 +107,11 @@ export function ownWithdrawalPlan(
     return protectedMode ? { kind: 'pausedQueue' } : { kind: 'wallet', viaEscape: true };
   }
 
-  if (!protectedMode) {
-    if (limit.kind === 'checking') return { kind: 'checking' };
-    if (limit.kind === 'failed') return { kind: 'unread', what: 'limit' };
-    if (limit.kind !== 'waits') return { kind: 'wallet', viaEscape: false };
-  } else if (r!.locked) return { kind: 'locked' };
+  if (protectedMode && r!.locked) return { kind: 'locked' };
+  // The limit can add to either answer, so no answer is given without it.
+  if (limit.kind === 'checking') return { kind: 'checking' };
+  if (limit.kind === 'failed') return { kind: 'unread', what: 'limit' };
+  if (!protectedMode && limit.kind !== 'waits') return { kind: 'wallet', viaEscape: false };
 
   // From here the withdrawal takes a place in the queue.
   if (snap.supported && snap.payouts === null) return { kind: 'unread', what: 'protection' };
@@ -121,7 +122,7 @@ export function ownWithdrawalPlan(
     kind: 'queued',
     delaySeconds: Math.max(own, wait),
     by: protectedMode ? 'protection' : 'limit',
-    limit: !protectedMode ? 'none' : limit.kind === 'failed' ? 'unread' : wait > own ? 'longer' : 'none',
+    limit: protectedMode && wait > own ? 'longer' : 'none',
     cosign: protectedMode && r!.requireCosign,
   };
 }

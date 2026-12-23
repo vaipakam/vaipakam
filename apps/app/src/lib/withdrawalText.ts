@@ -39,7 +39,7 @@ export function withdrawalNotes(plan: OwnWithdrawalPlan): string[] {
       if (plan.by === 'limit') return [w.limited(formatExactSpan(plan.delaySeconds))];
       return [
         w.queued(formatExactSpan(plan.delaySeconds)),
-        ...(plan.limit === 'longer' ? [w.limitLonger] : plan.limit === 'unread' ? [w.limitMaybe] : []),
+        ...(plan.limit === 'longer' ? [w.limitLonger] : []),
         ...(plan.cosign ? [w.cosign] : []),
       ];
     default:
