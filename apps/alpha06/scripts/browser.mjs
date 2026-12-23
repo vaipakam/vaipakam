@@ -61,6 +61,7 @@ export async function visit(
     let offline = stage === 'welcome',
       reject = false
     const tx = []
+    let walletWrites = 0
     const ageSelector = toFunctionSelector('getMinTermsAgeSec()')
     let refuseAgeRead = false, refusedReads = 0, recoveredReads = 0
     let reportTime = now
@@ -137,6 +138,7 @@ export async function visit(
       if (method === 'eth_requestAccounts') requests++
       if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [account]
       if (method === 'eth_sendTransaction' || method === 'eth_signTypedData_v4') {
+        walletWrites++
         assert.equal((params[0].from ?? params[0]).toLowerCase(), account.toLowerCase())
         if (reject === method) {
           reject = false
@@ -319,6 +321,21 @@ export async function visit(
       await agree('Confirm order')
       await page.getByText(/Order posted\./).first().waitFor()
       assert.equal(tx.length,2)
+      if (lend) {
+        const writes = walletWrites
+        await page.evaluate(()=>{location.hash='#/activity/mine'})
+        await page.reload()
+        const history = page.locator('details').filter({hasText:'Submitted in this tab'}).first()
+        await history.locator('summary').click({timeout:15000})
+        assert.equal(await history.locator('a').count(),0)
+        const entry = history.locator('.inboxToolbar').filter({hasText:tx[1].slice(0,8)})
+        await entry.getByRole('button',{name:'Check receipt'}).click()
+        await entry.getByText(/Transaction confirmed/).waitFor({timeout:10000})
+        assert.ok((await entry.locator('a').getAttribute('href')).endsWith('/tx/'+tx[1]))
+        await history.getByRole('button',{name:'Clear this tab’s list'}).click()
+        await history.waitFor({state:'hidden'})
+        assert.equal(walletWrites,writes)
+      }
     }
     const scenarios = {
       async freshSlotSale(){
