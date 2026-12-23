@@ -71,7 +71,7 @@ export interface AgentRequest {
  *  code as received by the bot; `next` forces the next answer on one path. */
 export async function controlAgent(control: {
   reset?: true;
-  push?: 'available' | 'agent-only' | 'unavailable' | 'down';
+  push?: 'available' | 'agent-only' | 'unavailable' | 'not-offered' | 'down';
   billed?: number[];
   handshake?: string;
   next?: { path: string; status: number; body: Record<string, unknown> };

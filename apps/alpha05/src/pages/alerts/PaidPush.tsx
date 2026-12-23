@@ -26,7 +26,7 @@ import {
 } from '../../shared/alerts/paidPush';
 import { usePushStatus } from '../../shared/alerts/usePushStatus';
 import { selectorOf, useCapabilities } from '../../shared/capability/CapabilityContext';
-import { useCopy } from '../../shared/copy/useCopy';
+import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
@@ -43,6 +43,13 @@ import { formatUtc } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 
 type Hex = `0x${string}`;
+
+const BILLING_LINE: Record<Billing, CopyKey> = {
+  charges: 'paidPush.billingCharges',
+  free: 'paidPush.billingFree',
+  'not-offered': 'paidPush.billingNotOffered',
+  unknown: 'paidPush.billingUnknown',
+};
 
 /** The store key the consent flow keeps its state under. */
 const CONSENT_KEY = 'alerts.paidPush';
@@ -64,6 +71,9 @@ export function PaidPush({ chain, account }: { chain: SupportedChain; account: H
   const diamond = chain.diamondAddress as Hex;
   const push = usePushStatus();
   const billing: Billing = billingOn(push.current, chain.chainId);
+  // While push alerts are not offered the card says so and shows neither the
+  // fee nor the agreement, only what is stored and its withdrawal.
+  const offered = billing !== 'not-offered';
   const { caps } = useCapabilities();
   const routing = consentRouting(caps?.routedSelectors ?? null, selectorOf(CONSENT_SIGNATURE), selectorOf(BILL_SIGNATURE));
   const read = useOwnRead(['alerts', 'paidPush', diamond], (c) => readPaidPush(c, diamond, account), { enabled: routing === 'consent' });
@@ -103,7 +113,7 @@ export function PaidPush({ chain, account }: { chain: SupportedChain; account: H
   return (
     <section className="home-section alert-channels" aria-labelledby="paid-push" data-testid="paid-push">
       <h2 id="paid-push">{text('paidPush.title')}</h2>
-      <p className="tier-b">{text('paidPush.lead')}</p>
+      {offered && <p className="tier-b">{text('paidPush.lead')}</p>}
       <div className="card alert-channel">
         {routing === 'checking' && <p className="tier-b">{text('paidPush.routingChecking')}</p>}
         {routing === 'no-consent-bills' && (
@@ -119,7 +129,7 @@ export function PaidPush({ chain, account }: { chain: SupportedChain; account: H
         {routing === 'consent' && (
           <>
             <p className={billing === 'unknown' ? 'tier-a' : 'tier-b'} data-testid="paid-push-billing" data-billing={billing}>
-              {format(billing === 'charges' ? 'paidPush.billingCharges' : billing === 'free' ? 'paidPush.billingFree' : 'paidPush.billingUnknown', { chain: chain.name })}
+              {format(BILLING_LINE[billing], { chain: chain.name })}
             </p>
             {data === null && read.state === 'failed' && (
               <Notice tone="warn" tier="A">
@@ -132,10 +142,14 @@ export function PaidPush({ chain, account }: { chain: SupportedChain; account: H
             {data === null && read.state !== 'failed' && <p className="tier-b">{format('paidPush.checking', { chain: chain.name })}</p>}
             {data !== null && (
               <>
-                <p className="tier-b" data-testid="paid-push-fee">
-                  {format('paidPush.fee', { fee: vpfi(data.fee), chain: chain.name })}
-                </p>
-                <p className="tier-a">{text('paidPush.feeHow')}</p>
+                {offered && (
+                  <>
+                    <p className="tier-b" data-testid="paid-push-fee">
+                      {format('paidPush.fee', { fee: vpfi(data.fee), chain: chain.name })}
+                    </p>
+                    <p className="tier-a">{text('paidPush.feeHow')}</p>
+                  </>
+                )}
                 {data.cap === 0n ? (
                   <p className="tier-b" data-testid="paid-push-consent" data-cap="0">
                     {format('paidPush.none', { chain: chain.name })}
@@ -149,15 +163,15 @@ export function PaidPush({ chain, account }: { chain: SupportedChain; account: H
                     <p className="tier-a">{text('paidPush.rise')}</p>
                   </div>
                 )}
-                {data.freeVpfi === null && <p className="tier-a">{text('paidPush.freeUnread')}</p>}
-                {data.freeVpfi !== null && data.freeVpfi < data.fee && (data.cap > 0n || billing === 'charges') && (
+                {offered && data.freeVpfi === null && <p className="tier-a">{text('paidPush.freeUnread')}</p>}
+                {offered && data.freeVpfi !== null && data.freeVpfi < data.fee && (data.cap > 0n || billing === 'charges') && (
                   <p className="tier-a" data-testid="paid-push-low">
                     {format('paidPush.lowVpfi', { free: vpfi(data.freeVpfi) })}
                   </p>
                 )}
-                {data.frozen === 'flagged' && <p className="tier-a">{text('paidPush.problem_flagged')}</p>}
+                {offered && data.frozen === 'flagged' && <p className="tier-a">{text('paidPush.problem_flagged')}</p>}
                 {read.readAt !== null && <p className="tier-b muted">{format('paidPush.readAt', { time: formatUtc(Math.floor(read.readAt / 1000)) })}</p>}
-                {termsGate.session && own && (
+                {offered && termsGate.session && own && (
                   <TermsPrompt
                     asker={text('paidPush.askerAgree')}
                     gate={termsGate}
@@ -228,7 +242,7 @@ export function PaidPush({ chain, account }: { chain: SupportedChain; account: H
             )}
           </>
         )}
-        <WhyLink summaryKey="paidPush.whySummary" detailKey="paidPush.why" />
+        {offered && <WhyLink summaryKey="paidPush.whySummary" detailKey="paidPush.why" />}
       </div>
     </section>
   );

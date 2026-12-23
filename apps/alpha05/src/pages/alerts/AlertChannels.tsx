@@ -3,7 +3,7 @@ import { useMode } from '../../app/ModeContext';
 import { SUPPORTED_CHAINS, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { AGENT } from '../../shared/alerts/agentClient';
-import { bandsProblem, DEFAULT_BANDS, parseBand, pushChannelUrl, type AlertAction, type Bands } from '../../shared/alerts/alerts';
+import { bandsProblem, DEFAULT_BANDS, parseBand, pushChannelUrl, pushNotOffered, type AlertAction, type Bands } from '../../shared/alerts/alerts';
 import { type KnownAlerts } from '../../shared/alerts/known';
 import { pendingExpiresAt, PENDING_MAX_AGE_S, type PendingAlert } from '../../shared/alerts/pendingRequest';
 import { useKnown } from '../../shared/alerts/useKnown';
@@ -249,7 +249,12 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
             <p className="tier-b">{text('alertChannels.pushOff')}</p>
           </>
         )}
-        {pushNow?.kind === 'unavailable' && (
+        {pushNotOffered(pushNow) && (
+          <p className="tier-b" data-testid="alert-push-not-offered">
+            {text('alertChannels.pushNotOffered')}
+          </p>
+        )}
+        {pushNow?.kind === 'unavailable' && !pushNotOffered(pushNow) && (
           <>
             <p className="tier-b" data-testid="alert-push-unavailable" data-reason={pushNow.reason}>
               {text('alertChannels.pushUnavailable')} {pushReason(pushNow.reason, copy)}

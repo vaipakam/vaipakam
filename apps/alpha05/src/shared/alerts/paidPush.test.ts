@@ -17,6 +17,13 @@ describe('billing and routing', () => {
     expect(billingOn(push, 97)).toBe('free');
     expect(billingOn(null, 84532)).toBe('unknown');
   });
+  it('bills nowhere while push alerts are not offered, whatever networks the answer lists', () => {
+    const push: PushStatus = { kind: 'unavailable', reason: 'not-offered', rail: null, scope: 'service', billedChainIds: [84532] };
+    expect(billingOn(push, 84532)).toBe('not-offered');
+    expect(billingOn({ ...push, reason: 'signer-unset' }, 84532)).toBe('charges');
+    expect(consentProblem({ kind: 'agree', cap: VPFI }, facts(), 'not-offered')).toBe('not-offered');
+    expect(consentProblem({ kind: 'withdraw' }, facts({ cap: VPFI }), 'not-offered')).toBeNull();
+  });
   it('tells a deployment with no consent record whether it can still bill', () => {
     expect(consentRouting(null, '0x01', '0x02')).toBe('checking');
     expect(consentRouting(new Set(['0x01', '0x02']), '0x01', '0x02')).toBe('consent');
