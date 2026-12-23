@@ -73,6 +73,9 @@ export interface RepayAllPart {
   maturity: bigint | null;
   borrowerLock: number | null;
   swapOrderDead: boolean | null;
+  /** Whether the pending order is one anyone posted in the grace period,
+   *  which the repayment takes down; null when none is pending or unread. */
+  orderByAnyone: boolean | null;
   /** The loan's refinance request, as the single repayment reads it. */
   refinance: { offerId: bigint; live: boolean } | null;
   /** The protocol's payoff figure now, and at the review's shared moment. */
@@ -221,6 +224,7 @@ function partOf(loanId: bigint, f: LoanFacts, now: bigint, atBy: bigint, chainNo
       chainNow,
       borrowerLock: f.borrowerLock,
       swapOrderDead: f.swapOrderDead,
+      orderByAnyone: f.orderByAnyone,
     },
     account,
     copy,
@@ -235,6 +239,7 @@ function partOf(loanId: bigint, f: LoanFacts, now: bigint, atBy: bigint, chainNo
     maturity: f.maturity,
     borrowerLock: f.borrowerLock,
     swapOrderDead: f.swapOrderDead,
+    orderByAnyone: f.orderByAnyone,
     refinance: f.refinance,
     now,
     atBy,
@@ -391,6 +396,7 @@ export function repayAllChanged(a: RepayAllReview, b: RepayAllReview, copy: Pick
       x.borrowerHolder !== y.borrowerHolder ||
       x.borrowerLock !== y.borrowerLock ||
       x.swapOrderDead !== y.swapOrderDead ||
+      x.orderByAnyone !== y.orderByAnyone ||
       x.graceEnd !== y.graceEnd ||
       x.maturity !== y.maturity ||
       x.refinance?.offerId !== y.refinance?.offerId ||

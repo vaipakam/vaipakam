@@ -127,7 +127,7 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi, functionName, args: [loanId], account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: mode === 'withdraw' ? '2' : '1', what: text('loanClaim.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: mode === 'withdraw' ? '2' : '1', what: text('loanClaim.stepSend') }));
       return sendWrite(config, { address: diamond, abi, functionName, args: [loanId], chainId: chain.chainId, account });
     },
     measure: async (receipt, at) => {

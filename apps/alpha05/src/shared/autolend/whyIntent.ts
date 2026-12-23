@@ -18,6 +18,7 @@
 import type { PublicClient } from 'viem';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { answerOrNull } from '../reads/answer';
+import { screenOutage } from '../sanctions/posture';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
 import type { StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
@@ -72,6 +73,9 @@ export type IntentErrorName = (typeof INTENT_ERRORS)[number];
 
 /** `LibOfferMatch.IntentError` ordinals this module names a figure for. */
 export const INTENT_CODE = { ok: INTENT_ERRORS.indexOf('Ok'), durationTooLong: INTENT_ERRORS.indexOf('DurationTooLong') } as const;
+/** The app's own code beside the protocol's: `Sanctioned` where the opening
+ *  screen can't be read and no wallet in the fill is flagged. */
+export const INTENT_SCREEN_UNAVAILABLE = -1;
 /** `LibOfferMatch.MatchError` ordinals this module names a figure for. */
 export const INTENT_MATCH_CODE = { ok: 0, rate: 5 } as const;
 
@@ -190,8 +194,11 @@ export async function previewSlotFill(
     }),
   )) as { intentError?: number; matchError?: number; riskBlock?: number; matchRateBps?: bigint; matchAmount?: bigint; reqCollateral?: bigint; spendsPriorityCredit?: boolean } | null;
   if (r === null || r.intentError === undefined) return null;
+  const said = Number(r.intentError);
+  // One code answers for a flagged wallet and for a screen that can't be read.
+  const outage = INTENT_ERRORS[said] === 'Sanctioned' && (await screenOutage(c, diamond, [solver, slot.owner], at?.blockNumber));
   return {
-    intentError: Number(r.intentError),
+    intentError: outage ? INTENT_SCREEN_UNAVAILABLE : said,
     matchError: Number(r.matchError ?? 0),
     riskBlock: Number(r.riskBlock ?? 0),
     matchRateBps: r.matchRateBps ?? 0n,
@@ -325,6 +332,7 @@ const INTENT_REFUSAL: Record<IntentErrorName, CopyKey | null> = {
 /** A slot-level refusal in words; an ordinal this build cannot name is
  *  stated by its number. */
 export function intentRefusalText(code: number, copy: Pick<CopyAccess, 'text' | 'format'>): string {
+  if (code === INTENT_SCREEN_UNAVAILABLE) return copy.text('whyIntent.intentScreenUnavailable');
   const name = INTENT_ERRORS[code];
   const key = name === undefined ? null : INTENT_REFUSAL[name];
   return key !== null ? copy.text(key) : copy.format('whyIntent.intentOther', { code: String(code) });

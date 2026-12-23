@@ -32,7 +32,7 @@ import type { Refusal, Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { readProtection, type PayoutRoute, type Protection } from '../protection/payout';
 import { routeChanged } from '../protection/payoutCopy';
-import { frozenRefusal, frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { frozenState, isFrozenRefusal, readSanctionsPosture, recordedRefusal, type FrozenState } from '../sanctions/posture';
 import { askThrough } from '../tx/simulate';
 import { matchIncentives } from './claimLog';
 import type { PaidIncentive } from './claimOutcome';
@@ -273,10 +273,10 @@ export function loanClaimBlockers(r: LoanClaimReview, copy: Pick<CopyAccess, 'te
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
   if (r.dryRun === 'unread') return [copy.text('loanClaim.dryRunUnread')];
   // A sanctions refusal from the dry run is a party the protocol recorded on
-  // this side (the app's own rule already refused a flagged caller), or a
+  // this side (the app's own rule already refused a barred caller), or a
   // fail-closed release waiting for the screen; said in the frozen-proceeds
   // words (RB-FROZEN).
-  if (r.dryRun !== null && isFrozenRefusal(r.dryRun)) return [frozenRefusal(r.dryRun.code === 'SanctionsOracleUnavailable' ? 'outage' : 'recorded', copy).reason];
+  if (r.dryRun !== null && isFrozenRefusal(r.dryRun)) return [recordedRefusal(r.dryRun, copy).reason];
   if (r.dryRun !== null) return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
 }

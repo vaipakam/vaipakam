@@ -5,7 +5,7 @@ import { GRACE_RELAY_STATUSES, gracePostureBlock, graceWillRetry } from '@vaipak
 import { copy } from '../content/copy';
 import { renderMarkup } from '../components/analytics/staticMarkup';
 import { graceOrderSending, graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceOrderSending, type GraceSaleOrder } from './graceSale';
-import { LiveOrder, relayBlockLine, checkOwnOrder, localDateTimeToSeconds, ownOrderReceipt, reviewStands } from '../components/GraceSaleCard';
+import { LiveOrder, relayBlockLine, checkOwnOrder, localDateTimeToSeconds, ownOrderReceipt, reviewStands, anyoneOrderReceipt } from '../components/GraceSaleCard';
 
 const HASH = '0x' + 'ab'.repeat(32);
 
@@ -240,6 +240,21 @@ describe('LiveOrder: what the card says about a locked holder’s order', () => 
     expect(r.text).not.toContain(copy.graceSale.anyBuyerLine);
   });
 
+  it('says what a recorded order means for a repayment, also once no buyer can fill it', () => {
+    const at = (o: Partial<GraceSaleOrder>, now: number) =>
+      renderMarkup(
+        createElement(LiveOrder, {
+          order: { ...order([]), ...o }, mine: false, poster: null, viewer: null, sending: confirmed,
+          now, principalMeta: meta, collateralMeta: meta,
+        }),
+      ).textOf('grace-sale-cure');
+    const moved = { fill: { blocks: ['moved' as const], unknownChecks: [] } };
+    for (const [o, now] of [[{}, 10], [{}, 200], [moved, 10]] as const) {
+      expect(at(o, now)).toBe(copy.graceSale.repayHeld);
+      expect(at({ ...o, byAnyone: true }, now)).toBe(copy.graceSale.clearedByRepay);
+    }
+  });
+
   it('still reads as open to any buyer with no block', () => {
     const r = card([]);
     expect(r.text).toContain(copy.graceSale.liveTitle);
@@ -252,5 +267,23 @@ describe('LiveOrder: what the card says about a locked holder’s order', () => 
     const off = card([], { ...failed, block: 'retry_off', retried: false });
     expect(off.textOf('grace-sale-relay-block')).toBe(copy.graceSale.relayRetryOff);
     expect(off.text).not.toContain(copy.graceSale.shownRetried);
+  });
+});
+
+describe('anyoneOrderReceipt: who reviews the order anyone may post', () => {
+  const p = { decimals: 0, symbol: 'P' };
+  const c = { decimals: 0, symbol: 'C' };
+  const of = (viewer: 'holder' | 'other' | 'unknown', startPrice = 0n) =>
+    anyoneOrderReceipt(viewer, { lot: 70n, startPrice }, 1_800_000_000, p as never, c as never);
+
+  it('says only the gas is at risk to a wallet known not to hold the position', () => {
+    expect(of('other').youCanLose).toBe(copy.graceSale.anyoneReceipt.youCanLose);
+    for (const v of ['holder', 'unknown'] as const) {
+      expect(of(v).youCanLose).not.toContain(copy.graceSale.anyoneReceipt.youCanLose);
+      expect(of(v).youLock).toContain('70 C');
+      expect(of(v).youCanLose).toContain(copy.graceSale.planStartFloor);
+      expect(of(v).youCanLose).toContain(copy.graceSale.atDefault);
+      expect(of(v, 90n).youCanLose).toContain(copy.graceSale.planStart('90 P'));
+    }
   });
 });

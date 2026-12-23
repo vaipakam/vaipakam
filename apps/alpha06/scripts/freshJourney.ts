@@ -1,0 +1,366 @@
+import { previewClaims, submitClaims } from '../src/claimBatch.ts'
+import { createWalletClient, encodeFunctionData } from 'viem'
+import { balances, estimate, move } from '../src/funds.ts'
+import { manage } from '../src/management.ts'
+import { confirmations } from '../src/confirmations.ts'
+import { availability, permission, changePermission, quoteInstant, executeInstant } from '../src/instant.ts'
+import { automatic, previewAuto, sendAuto } from '../src/automatic.ts'
+import assert from 'node:assert/strict'
+import { createPublicClient, http, parseEther, parseAbi, toHex, type Address, type EIP1193Provider } from 'viem'
+import { assets, pairs } from '../src/model.ts'
+import * as privateLoan from '../src/privateOffer.ts'
+import { snapshot, submit } from '../src/automationData.ts'
+import {
+  diamond,
+  inspect,
+  pay,
+  prepare,
+  execute, signAcceptance,
+  inventory,
+  recentOffers,
+  walletTerms,
+  signTerms,
+  marketAccess,
+  enableAccess,
+  sender,
+} from '../src/protocol.ts'
+import { exerciseLifecycle, type Visit } from './direct.ts'
+export async function run(url: string, deployed: Address, refresh: () => Promise<void>, visit: Visit) {
+  assert.equal(url, 'http://127.0.0.1:8547')
+  assert.equal(deployed.toLowerCase(), diamond.toLowerCase())
+  const c = createPublicClient({ transport: http(url, { retryCount: 0 }) })
+  const call = (method: string, params: unknown[] = []) => c.request({ method, params } as never)
+  assert.match(String(await call('web3_clientVersion')), /anvil/i)
+  assert.equal(await c.getChainId(), 84532)
+  const accounts = (await call('eth_accounts')) as Address[]
+  const pair = pairs.find((p) => p.id === 'mUSDC-mWETH')!
+  const wallets: EIP1193Provider[] = []
+  const forAccount = (account: Address) =>
+    ({
+      request: async ({ method, params }: any) => {
+        if (method === 'eth_accounts') return [account]
+        if (method === 'eth_sendTransaction') {
+          assert.equal(params[0].from.toLowerCase(), account.toLowerCase())
+          if (params[0].chainId !== undefined) assert.equal(Number(params[0].chainId), 84532)
+          assert.equal(await c.getChainId(), 84532)
+        }
+        if (method === 'eth_sendTransaction' && !params[0].gas)
+          params[0].gas = toHex((BigInt(await call('eth_estimateGas', params)) * 12n) / 10n + 20000n)
+        return call(method, params)
+      },
+    }) as EIP1193Provider
+  for (const [i, account] of accounts.slice(0, 3).entries()) {
+    // The harness changes chain ID after deploying. Anvil's unlocked
+    // transaction signer still uses 31337. Use local node dispatch for
+    // these disposable accounts only, retaining typed wallet signatures.
+    await call('anvil_impersonateAccount', [account])
+    const provider = forAccount(account)
+    wallets.push(provider)
+    const terms = await walletTerms(account, provider)
+    assert.equal(terms.kind, 'required')
+    await signTerms(terms, console.log)
+    for (let n = 0; n < 8; n++) {
+      const step = await marketAccess(pair, account, provider)
+      if (step.access.unlock) {
+        await call('evm_setNextBlockTimestamp', [Number(step.access.unlock) + 1])
+        await call('evm_mine')
+        await refresh()
+      } else if (step.access.setup) await enableAccess(step, console.log)
+      else {
+        assert.ok(!step.access.stop, step.access.stop)
+        break
+      }
+    }
+    await sender(account, provider, console.log)(
+      'mint',
+      [account, parseEther('500')],
+      i === 1 ? assets.mWETH : assets.mUSDC,
+      parseAbi(['function mint(address,uint256)']),
+    )
+    if (i < 2) await visit(i ? 'freshBorrow' : 'freshLend', { account, provider, pair })
+  }
+  const [lender, borrower] = accounts
+  const [lp, bp] = wallets
+  const amount = parseEther('100')
+  const t = { pair, lend: true, amount, collateral: parseEther('0.08'), days: 3, rate: 500 }
+  const { review } = await prepare(t, lender, lp)
+  assert.ok(!review.stop && !review.setup, review.stop || review.setup)
+  await execute(review, console.log, false, review.band.outside)
+  await call('anvil_mine', ['0x3', '0xa'])
+  await refresh()
+  const offers = (await recentOffers(borrower, bp, pair, [])).snapshot.orders
+  const take = [...offers.values()].find((o) => o?.owner.toLowerCase() === lender.toLowerCase())
+  assert.ok(take)
+  const acceptance = await prepare({ ...t, lend: false, take }, borrower, bp)
+  assert.ok(acceptance.review.stamp?.line && !acceptance.review.stop, acceptance.review.stop)
+  // Use the actual acceptance builder with an Anvil wallet. The boundary
+  // signatures are never broadcast. The live fixture terms are executed below.
+  assert.ok(acceptance.offer)
+  const deadline = (await c.getBlock()).timestamp + 600n
+  let prompts = 0
+  const observed = {request: async (payload: any) => {
+    if (payload.method.startsWith('eth_sign') || payload.method==='eth_sendTransaction') prompts++
+    return bp.request(payload)
+  }} as EIP1193Provider
+  const reviewAt = (line:number) => ({...acceptance.review, provider:observed, stamp:{line,discount:0}})
+  await assert.rejects(signAcceptance(reviewAt(0), acceptance.offer, deadline, console.log), /Liquidation terms unavailable/)
+  assert.equal(prompts,0)
+  const line=acceptance.review.stamp.line
+  const [,message] = await signAcceptance(reviewAt(line), acceptance.offer, deadline, console.log)
+  assert.equal(prompts,1)
+  assert.equal((message as Record<string, unknown>).minLiquidationLtvBps,line)
+  assert.equal((message as Record<string, unknown>).maxLiqDiscountBps,0)
+  await execute(acceptance.review, console.log, false, acceptance.review.band.outside)
+  const opening = (kind: number) => {
+    const row = confirmations(borrower)?.[0]?.opened[0]
+    assert.ok(row?.sourceRef, 'Missing companion event')
+    assert.equal(row.sourceKind, kind)
+    assert.equal(row.lender.toLowerCase(), lender.toLowerCase())
+    return row
+  }
+  assert.equal(BigInt(opening(0).sourceRef!), BigInt(take.id))
+  const [loan] = (await inventory(borrower, bp)).loans
+  assert.ok(loan.borrower && loan.principal === amount)
+  assert.ok((await inventory(lender, lp)).loans.some((l) => l.id === loan.id && !l.borrower))
+  console.log('Post, accept and both positions verified')
+  await sender(borrower, bp, console.log)(
+    'mint',
+    [borrower, amount],
+    assets.mUSDC,
+    parseAbi(['function mint(address,uint256)']),
+  )
+  await visit('freshPosition', { account: borrower, provider: bp, pair }, { id: loan.id })
+  const borrowerSession = { account: borrower, provider: bp, pair }
+  const lenderSession = { account: lender, provider: lp, pair }
+  await visit('freshLenderManage', lenderSession, { id: loan.id })
+  const free = async () => (await balances(borrower, bp)).tokens.find((t) => t.coin === pair.pledge)!.free
+  const prior = await free()
+  const pledged = (await manage(loan)).loan.collateralAmount
+  await visit('freshRelease', borrowerSession, {
+    id: loan.id,
+    onPosted: async () => {
+      const current = await manage(loan)
+      const amountReleased = parseEther('0.001')
+      assert.equal(current.loan.collateralAmount, pledged - amountReleased)
+      assert.equal(current.loan.principal, amount)
+      assert.equal(await free(), prior + amountReleased)
+      console.log('Verified collateral release to borrower vault')
+    },
+  })
+  assert.ok(loan.due)
+  const deadlines = await c.readContract({
+    address: diamond,
+    abi: parseAbi(['function getLoanDeadlines(uint256) view returns(uint256,uint256,uint256,uint256)']),
+    functionName: 'getLoanDeadlines',
+    args: [BigInt(loan.id)],
+  })
+  for (const timestamp of [deadlines[2] + 1n, deadlines[3] + 1n]) {
+    const restore = await call('evm_snapshot')
+    try {
+      await call('evm_setNextBlockTimestamp', [Number(timestamp)])
+      await call('evm_mine')
+      await refresh()
+      const step = timestamp > deadlines[3] ? 'freshAfterGrace' : 'freshDeadlines'
+      await visit(step, borrowerSession, { id: loan.id })
+      await visit(step, lenderSession, { id: loan.id, other: borrower })
+    } finally {
+      assert.ok(await call('evm_revert', [restore]))
+    }
+  }
+  async function priceHistory() {
+    const latest = await c.getBlock()
+    await call('evm_setNextBlockTimestamp', [Number((latest.timestamp / 3600n + 1n) * 3600n)])
+    await call('evm_mine')
+    await refresh()
+    for (let n = 0; n < 2; n++) {
+      await sender(lender, lp, console.log)(
+        'checkpointHourlyPrices',
+        [[assets.mUSDC, assets.mWETH]],
+        diamond,
+        parseAbi(['function checkpointHourlyPrices(address[])']),
+      )
+      await call('evm_increaseTime', [3600])
+      await call('evm_mine')
+      await refresh()
+    }
+  }
+  const stamp = await call('evm_snapshot')
+  try {
+    await priceHistory()
+    const buyer = { account: accounts[2], provider: wallets[2], pair }
+    await exerciseLifecycle(
+      borrowerSession,
+      lenderSession,
+      buyer,
+      loan.id,
+      async (account) => {
+        await call('anvil_impersonateAccount', [account])
+        return { account, provider: forAccount(account), pair }
+      },
+      async () => {},
+      visit,
+    )
+  } finally {
+    const tip = BigInt((await call('eth_blockNumber')) as string)
+    assert.ok(await call('evm_revert', [stamp]))
+    // Keep subsequent reads above any receipt recorded inside the isolated branch.
+    // Keep each local mining request bounded. Retrying a timed-out write could mine twice.
+    const restored = BigInt((await call('eth_blockNumber')) as string)
+    for (let left = tip - restored; left > 0n; left -= 16n) {
+      await call('anvil_mine', [toHex(left < 16n ? left : 16n), '0x1'])
+    }
+    assert.equal(BigInt((await call('eth_blockNumber')) as string), tip)
+  }
+  const state = await snapshot(loan)
+  await submit(
+    state,
+    { name: 'fundBorrowingReserve', deposit: { kind: 1, amount: 1n }, label: 'Test collateral reserve' },
+    console.log,
+  )
+  assert.equal((await snapshot(loan)).reserve?.collateralReserve, 1n)
+  console.log('Reserve confirmed')
+  await privateLoan.depositGap(t, lender, lp, amount, console.log)
+  const invite = async () =>
+    privateLoan.decode(await privateLoan.signPrivate(await privateLoan.draft(t, lender, borrower, lp, 1)), bp)
+  const first = await invite()
+  await privateLoan.cancel(first.offer, lender, lp, console.log)
+  await assert.rejects(privateLoan.check(first.offer, borrower, bp, first.signature), /Filled or cancelled/)
+  const second = await invite()
+  await privateLoan.fill(await privateLoan.check(second.offer, borrower, bp, second.signature), console.log)
+  assert.equal((await inventory(borrower, bp)).loans.length, 2)
+  // Signed fills currently accept a stored offer and report its ID.
+  assert.ok(BigInt(opening(0).sourceRef!) > 0n)
+  console.log('Private cancellation and fill verified')
+  const key = { account: lender, provider: lp, coin: 'mUSDC' as const }
+  const funds = { kind: 'Add funds' as const, amount }
+  for (let i = 0; i < 2; i++) {
+    const balance = await automatic(key)
+    const preview = await previewAuto(balance, funds)
+    await sendAuto(balance, funds, preview, console.log)
+    if (!preview.token) break
+  }
+  assert.equal((await automatic(key)).available, amount)
+  console.log('Lending balance confirmed')
+  const source = { account: lender, provider: lp, pair }
+  assert.equal(await availability(source), undefined)
+  const balance = await automatic(key)
+  const action = {
+    kind: 'Create rule' as const,
+    plan: {
+      pair,
+      continuous: false,
+      cap: amount,
+      min: amount,
+      ltv: 4500,
+      days: 3,
+      rate: 550,
+      until: balance.timestamp + 864000n,
+    },
+  }
+  await sendAuto(balance, action, await previewAuto(balance, action), console.log)
+  const [rule] = (await automatic(key)).rules
+  await changePermission(source, await permission(source, rule.slot), console.log)
+  await priceHistory()
+  await visit('freshInstant', { account: borrower, provider: bp, pair })
+  const quote = await quoteInstant(
+    { account: borrower, provider: bp, pair },
+    { pair, amount, collateral: t.collateral, days: 3, apr: 600 },
+  )
+  const instant = await executeInstant(quote, quote.unusual, console.log)
+  assert.equal(BigInt(opening(2).sourceRef!), BigInt(rule.slot))
+  assert.equal(instant.amount, amount)
+  assert.equal(instant.rateBps, 550n)
+  assert.equal((await automatic(key)).rules[0].livePrincipal, amount)
+  console.log('Instant borrowing confirmed')
+  // The original wallet mint covers only principal. Fund interest on Anvil too.
+  await sender(borrower, bp, console.log)(
+    'mint',
+    [borrower, parseEther('1')],
+    assets.mUSDC,
+    parseAbi(['function mint(address,uint256)']),
+  )
+  await pay(await inspect(loan), console.log, () => {})
+  const pending = async () => (await inventory(lender, lp)).loans.find((l) => l.id === loan.id && !l.borrower)
+  const row = await pending()
+  assert.ok(row?.pending && row.credits?.length === 1)
+  const credit = row.credits[0]
+  const assetsNow = async () => (await balances(lender, lp)).tokens.find((t) => t.coin === credit.coin)!
+  const before = await assetsNow()
+  const claimFunds = { ...credit, account: lender, provider: lp }
+  const checkClaim = async () => {
+    const credited = await assetsNow()
+    assert.equal(credited.free, before.free + credit.amount)
+    assert.equal(credited.wallet, before.wallet)
+    assert.ok(!(await pending())?.pending)
+  }
+  await visit('freshClaim', lenderSession, { id: loan.id, onPosted: checkClaim })
+  await call('anvil_mine', ['0x4'])
+  const reviewed = await previewClaims([row], 'wallet')
+  assert.equal(reviewed.request.args[0].length, 1)
+  const receipts: string[] = []
+  const progress = (_message: string, hash?: string) => {
+    if (hash) receipts.push(hash)
+  }
+  await submitClaims(reviewed, progress, (credits) => assert.deepEqual(credits, [credit]))
+  assert.equal(receipts.length, 1)
+  await checkClaim()
+  // Refuse the second transaction under protection, then restore the claimed state.
+  const locked = await call('evm_snapshot')
+  try {
+    const vault = await c.readContract({
+      address: diamond,
+      abi: parseAbi(['function getUserVaultAddress(address) view returns (address)']),
+      functionName: 'getUserVaultAddress',
+      args: [lender],
+    })
+    const recovery = accounts[5]
+    const expiry = (await c.getBlock()).timestamp + 3600n
+    const wallet = createWalletClient({ account: recovery, transport: http(url) })
+    const sig = await wallet.signTypedData({
+      domain: { name: 'Vaipakam Vault', version: '1', chainId: 84532, verifyingContract: vault },
+      types: {
+        RecoveryProof: [
+          { name: 'account', type: 'address' },
+          { name: 'diamond', type: 'address' },
+          { name: 'nonce', type: 'uint256' },
+          { name: 'expiry', type: 'uint64' },
+        ],
+      },
+      primaryType: 'RecoveryProof',
+      message: { account: lender, diamond, nonce: 0n, expiry },
+    })
+    const owner = [lender, 0n, '0x'] as const
+    const protection = parseAbi([
+      'function requestRecoveryAddress(address,(address,uint64,bytes),(address,uint64,bytes))',
+      'function enable(uint32,(address,uint64,bytes))',
+      'function lock((address,uint64,bytes))',
+    ])
+    for (const data of [
+      encodeFunctionData({
+        abi: protection,
+        functionName: 'requestRecoveryAddress',
+        args: [recovery, owner, [recovery, expiry, sig]],
+      }),
+      encodeFunctionData({ abi: protection, functionName: 'enable', args: [172800, owner] }),
+      encodeFunctionData({ abi: protection, functionName: 'lock', args: [owner] }),
+    ])
+      await sender(lender, lp, console.log)(
+        'protect',
+        [data],
+        vault,
+        parseAbi(['function protect(bytes) returns (bytes)']),
+      )
+    await assert.rejects(estimate(claimFunds))
+    await checkClaim()
+    console.log('Verified claim retained after refused withdrawal')
+  } finally {
+    assert.ok(await call('evm_revert', [locked]))
+    await call('anvil_mine', ['0xa'])
+  }
+  await move(claimFunds, await estimate(claimFunds), progress)
+  assert.equal(receipts.length, 2)
+  assert.notEqual(receipts[0], receipts[1])
+  assert.equal((await assetsNow()).wallet, before.wallet + credit.amount)
+  assert.equal((await assetsNow()).free, before.free)
+  console.log('Verified separate claim and withdrawal receipts')
+}

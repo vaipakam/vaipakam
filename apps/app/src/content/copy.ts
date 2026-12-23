@@ -1684,6 +1684,7 @@ const copySource = {
 
   checks: {
     sanctionsChecking: 'Checking compliance status…',
+    sanctionsUnread: 'We couldn’t check compliance status just now. Checking again shortly.',
     walletConnected: 'Wallet connected',
     supportedChain: 'On a supported network',
     balanceSufficient: tmpl(`Enough {{asset}} in your wallet`, ['asset']),
@@ -3671,9 +3672,6 @@ const copySource = {
       ['controller'],
     ),
     rawUnitsNote: 'This token doesn’t report its decimal places, so amounts here are in its smallest raw units.',
-    escapeNote: 'The protocol has been paused for longer than its emergency-exit period, so the emergency exit is open: your withdrawal goes straight to your own wallet.',
-    protectionUnknown: 'We couldn’t read the protection settings or the queue of waiting payouts, so withdrawing is off until we can tell whether a withdrawal pays now, waits or is refused.',
-    escapeUnknown: 'We couldn’t check whether the emergency exit is open, so withdrawing is off until we can tell which route pays you.',
     untrackedNote: 'Part of this asset reached your vault outside the app, so it can’t be withdrawn yet.',
     untrackedLink: 'Add it to your vault',
     untrackedRetiredNote:
@@ -3707,19 +3705,51 @@ const copySource = {
     // Sent, but the receipt could not be read: it may be recorded already.
     disownUnconfirmed:
       'The disowning was sent, but we couldn’t read its result. It may already be recorded, or may still be. Check the transaction before disowning again; a second disowning only adds a second record.',
-    queuedNote: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
-    cosignNote: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
-    lockedNote: 'This account is locked, so nothing can be withdrawn until it is unlocked.',
     deposit: 'Add to vault',
     withdraw: 'Withdraw to my wallet',
     withdrawQueue: 'Queue withdrawal to my wallet',
+    withdrawRecovery: 'Withdraw to the recovery address',
     depositDone: 'Added. It can take a moment to show in your vault.',
-    withdrawDone: 'Withdrawn to your wallet.',
-    withdrawQueued: 'Withdrawal queued. Find it under Vault protection, with its request code.',
-    withdrawHeld: 'The account is locked or its queue is full, so nothing was paid: the amount stayed in your vault. Withdraw it again once the account can queue a payout.',
-    queueFullNote: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
     nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to add.',
   },
+  // Where the account's own withdrawal goes, said the same way on every step
+  // that takes an asset out of the vault to a wallet (`lib/withdrawalText.ts`).
+  withdrawal: {
+    protectionUnknown: 'We couldn’t read the protection settings or the queue of waiting payouts, so withdrawing is off until we can tell whether a withdrawal pays now, waits or is refused.',
+    escapeUnknown: 'We couldn’t check whether the emergency exit is open, so withdrawing is off until we can tell which route pays you.',
+    recoveryUnknown: 'The emergency exit is open, but we couldn’t read whether this account has a recovery address, which would be paid instead of your wallet. Withdrawing is off until we can tell.',
+    limitUnknown: 'We couldn’t check the platform’s withdrawal limit, so withdrawing is off until we can tell whether this pays now or waits.',
+    retired: tmpl(
+      'This wallet’s account was moved to {{controller}}. Only that wallet can withdraw from it now.',
+      ['controller'],
+    ),
+    locked: 'This account is locked, so nothing can be withdrawn until it is unlocked.',
+    queueFull: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
+    pausedQueue: 'The platform is paused, so no new payout can be queued. With protection on and no recovery address in force, this account can withdraw again when the pause ends.',
+    escape: 'The protocol has been paused for longer than its emergency-exit period, so the emergency exit is open: your withdrawal goes straight to your own wallet.',
+    recovery: tmpl(
+      'The platform is paused and its emergency exit is open. Until the pause ends, a withdrawal pays this account’s recovery address, {{address}}, at once, and not your wallet.',
+      ['address'],
+    ),
+    queued: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
+    limitLonger: 'The platform’s withdrawal limit applies too. Its wait is longer than your own delay, so that is how long this waits.',
+    cosign: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
+    limited: tmpl(
+      'The platform’s withdrawal limit applies, so the whole amount waits {{delay}} in your account’s queue and none of it is paid now. After the wait it can be released to your wallet. A release can pay part of it while the limit has little room, and the rest stays queued. You can cancel it meanwhile.',
+      ['delay'],
+    ),
+    toWallet: tmpl('{{amount}} back in your wallet.', ['amount']),
+    toQueue: tmpl('{{amount}}, queued for your wallet.', ['amount']),
+    toRecovery: tmpl('{{amount}}, paid to this account’s recovery address, not your wallet.', ['amount']),
+    changed: 'Where this withdrawal goes, or how long it waits, is no longer what was shown, or couldn’t be read again. Nothing was sent. Check it and try again.',
+    batchVpfi: 'About the VPFI withdrawal in this batch:',
+    batchVpfiSkipped: 'The VPFI withdrawal in this batch did not go through, so that VPFI is still in your vault.',
+    done: 'Withdrawn to your wallet.',
+    doneQueued: 'Withdrawal queued. Find it under Vault protection, with its request code.',
+    doneUnread: 'The withdrawal went through, but we couldn’t read its record. Check your vault, and Vault protection for a queued payout.',
+    doneRecovery: tmpl('Withdrawn to this account’s recovery address, {{address}}.', ['address']),
+  },
+
 
   // #4064 — the protection offer on a vault's first deposit, and the one
   // later reminder on /vault. Facts only: protection is a choice (VLT-460),
@@ -3729,7 +3759,7 @@ const copySource = {
   protectOffer: {
     title: 'Protect this account?',
     lead: 'This is the first time you add to your vault. Protection is your choice: you can switch it on now, later, or never.',
-    off: 'As things are, what you add can be withdrawn to your wallet or used at once.',
+    off: 'As things are, what you add can be used at once, and withdrawn to your wallet at once. Only a withdrawal over the platform’s withdrawal limit waits.',
     on: 'With protection on, what you add would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
     // VLT-460 / VLT-470: what the wait does not cover (positions).
     positions:
@@ -3753,15 +3783,8 @@ const copySource = {
     loading: 'Reading your protection settings…',
     vaultLink: 'Vault protection',
     claimPaysVault: 'A loan claim pays into your vault as free balance, not to your wallet. Withdraw it from your vault to move it to your wallet. With vault protection on, that withdrawal waits your delay.',
-    batchVpfiQueued: tmpl('Protection is on, so the VPFI withdrawal in this batch waits {{delay}} in your account’s queue before it reaches your wallet. Find it on the Vault protection page.', ['delay']),
-    payoutRouteCosign: 'A recovery signer must also co-sign it.',
     payoutRouteRewardsToVault: 'Protection is on, so interaction rewards in this batch are credited to your vault rather than your wallet. They do not queue.',
-    payoutOutcomeQueuedTo: tmpl('The payment is queued in the account and, because the account was moved to a new wallet, is paid to {{controller}} after the delay, not to this wallet.', ['controller']),
-    payoutOutcomeQueued: 'The payment is queued in your account and reaches your wallet after the delay. Follow it on the Vault protection page.',
     payoutRouteCreditedManaged: tmpl('This account was moved to a new wallet, so what this pays is credited to its vault rather than this wallet. Only {{manager}}, which now manages the account, can withdraw it.', ['manager']),
-    payoutOutcomeHeldManaged: tmpl('The payment stayed in this account’s vault. The account was moved to a new wallet, so only {{manager}}, which now manages it, can withdraw it.', ['manager']),
-    payoutOutcomeHeld: 'Your account is locked or its queue is full, so the payment stayed in your vault. Withdraw it from there once the account can queue a payout.',
-    payoutOutcomeInVault: 'Protection is on, so the payment went into your vault, not your wallet. Withdraw it through the delay.',
     vaultCardBody: 'Delay payouts to your wallet, add recovery signers, and lock your vault in an emergency.',
     statusOn: 'Protection is on',
     statusOff: 'Protection is off',
@@ -5068,7 +5091,10 @@ const copySource = {
     namedBuyerLine: tmpl('Only {{buyer}} may buy.', ['buyer']),
     anyBuyerLine: 'Any buyer may buy.',
     namedBuyerRefused: 'The named buyer cannot buy now, so this order cannot fill. Cancel it and post another.',
-    repayHeld: 'While your own order is open, repaying this loan is refused. Cancel the order first to repay.',
+    // The holder's own order holds back every repayment and cure for as long
+    // as it is recorded, whether or not a buyer can still fill it.
+    repayHeld:
+      'Until this order is taken down, also after it ends, repaying this loan in full or in part, paying its interest and adding collateral are refused. The borrower position’s holder can take it down at any time.',
     clearedByRepay: 'A repayment, an interest payment or added collateral takes this order down.',
     shownLabel: 'Shown to buyers:',
     shownYes: 'yes, the order relay confirmed it.',
@@ -5132,11 +5158,11 @@ const copySource = {
     postReceipt: {
       youReceiveAnyone: tmpl('Anyone may buy. If someone fills it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['end', 'start', 'min']),
       youReceiveNamed: tmpl('Only {{buyer}} may buy. If they fill it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['buyer', 'end', 'start', 'min']),
-      youLock: tmpl('{{lot}} of your collateral, offered until the order ends or you cancel it. Repaying is refused while it is open.', ['lot']),
+      youLock: tmpl('{{lot}} of your collateral, offered until the order ends or you cancel it. Until you take the order down, also after it ends, repaying, paying interest and adding collateral are refused.', ['lot']),
       youMayOwe: 'Only network gas for this one transaction.',
       youCanLose: 'The collateral sold, at the price a buyer pays. If nothing sells by the end of the grace period, the loan can be closed out as a default.',
       fees: 'The platform fee on interest, taken from the buyer’s payment as at a repayment.',
-      whenThisEnds: tmpl('When a buyer fills it, when you cancel it, or at {{end}}.', ['end']),
+      whenThisEnds: tmpl('When a buyer fills it or when you cancel it. No buyer can fill it after {{end}}, and it stays recorded until you take it down.', ['end']),
     },
     // The order anyone may post.
     anyoneTitle: 'Post the order anyone may post',
@@ -5167,6 +5193,19 @@ const copySource = {
       youCanLose: 'Only the gas.',
       fees: 'None.',
       whenThisEnds: 'When a buyer fills it, when the loan is repaid or cured, or just before the grace period ends.',
+    },
+    // The same order reviewed by the borrower position's holder, whose
+    // collateral it offers, and by a wallet whose holding was not read.
+    anyoneReceiptHolder: {
+      youReceive: 'Posting is unpaid. A buyer’s payment repays the loan, and what is left after the lender and the fee is held for your position.',
+      youLock: tmpl('{{lot}} of your collateral, offered from your vault. The network sets the amount again when the order is posted.', ['lot']),
+      youCanLose: 'The collateral sold, at the price a buyer pays.',
+      whenThisEnds: 'When a buyer fills it, when you cancel it, when the loan is repaid or cured, or just before the grace period ends.',
+    },
+    anyoneReceiptUnknown: {
+      youReceive: 'Posting is unpaid. A buyer’s payment repays the loan, and what is left after the lender and the fee is held for the borrower position.',
+      youLock: tmpl('{{lot}} of the borrower’s collateral, offered from the borrower’s vault. The network sets the amount again when the order is posted. Whether you hold the borrower position could not be read; if you do, this is your collateral.', ['lot']),
+      youCanLose: 'The gas and, if you hold the borrower position, the collateral sold, at the price a buyer pays.',
     },
     posted: 'Order posted on the network. The order above says whether buyers are shown it.',
     cancelled: 'Order cancelled.',
@@ -5452,6 +5491,8 @@ const copySource = {
         rentalClosed: 'Rental closed. Any refundable buffer is ready — claim it from the Claim Center.',
         repaid: 'Repayment confirmed. Your collateral is ready — claim it below or from the Claim Center.',
         collateralAdded: 'Collateral added — the loan is safer now.',
+        collateralAddedHealthUnknown:
+          'Collateral added. This loan’s health factor and loan-to-value aren’t known right now, because the protocol has no usable price for its assets.',
         collateralWithdrawn: 'Collateral taken back — it’s in your vault now as free balance.',
         partialRepaid: 'Partial repayment confirmed — you now owe less.',
       },
@@ -5505,11 +5546,14 @@ const copySource = {
         confirm: 'Confirm — add collateral',
         receiveFallbackCure: 'A chance to bring the loan back to health — ONLY if this top-up restores the required health level (see the warning above).',
         receiveSafer: 'Nothing now — a safer loan (liquidation moves further away).',
+        receiveMoreCollateral: 'Nothing now — the loan holds more collateral.',
         oweNothingMore: 'Nothing more — this doesn’t change what you owe.',
         loseFallback: 'The added amount joins the collateral at stake — if the top-up doesn’t fully cure, the lender can still claim it all.',
         loseNormal: 'The added amount joins the existing collateral — it’s at stake the same way if the loan defaults.',
         endsImmediately: 'The top-up applies immediately.',
-        fallbackWarn: 'This loan is in a failed-liquidation state. Adding collateral only brings it back to Active if the top-up restores the required health level — otherwise the lender can still claim, and the added collateral is at stake too. Repaying in full always cures. If unsure, repay instead.',
+        healthUnknown:
+          'This loan’s health factor and loan-to-value aren’t known right now, because the protocol has no usable price for its assets. The collateral is added all the same.',
+        fallbackWarn: 'This loan is in a failed-liquidation state. Adding collateral only brings it back to Active if the top-up restores the required health level — otherwise the lender can still claim, and the added collateral is at stake too. While the protocol has no usable price for its assets, a top-up is added but can’t bring the loan back. Repaying in full always cures. If unsure, repay instead.',
       },
       // #3721 — a position token you hold that carries a transfer approval.
       approval: {
@@ -7344,17 +7388,6 @@ const copySource = {
       '{{amt}} moves from your wallet into your Vaipakam Vault.',
       ['amt'],
     ),
-    withdrawYouReceive: tmpl('{{amt}} back in your wallet.', ['amt']),
-    withdrawQueuedYouReceive: tmpl(
-      '{{amt}} queued for your wallet. Protection is on, so it is paid after {{delay}}, and you or a signer can cancel it meanwhile.',
-      ['amt', 'delay'],
-    ),
-    withdrawQueuedCosign: 'It also needs a signer’s co-signature before it can be released.',
-    withdrawQueuedDone: 'Withdrawal queued. It is paid to your wallet once the delay passes; follow it on the Protection page.',
-    withdrawHeldDone: 'Nothing was paid: the account is locked or its queue is full, so the VPFI stayed in your vault. Withdraw it again once the account can queue a payout.',
-    withdrawQueueFull: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
-    withdrawProtectionUnknown: 'We couldn’t read this account’s protection settings, so withdrawing is off until we can tell whether it pays now or waits.',
-    withdrawProtectionBlocked: 'This account is locked or was moved to a new wallet, so VPFI can’t be withdrawn from here. Manage it on the Protection page.',
     depositProtectionUnknown: 'We couldn’t read this account’s protection settings, so adding to it is off until we can tell whether this wallet may fund it.',
     depositRetired: tmpl(
       'This account was moved to a new wallet, so this wallet can’t add to it. It is now managed by {{controller}}.',
@@ -7374,7 +7407,7 @@ const copySource = {
       youReceive: 'Nothing now — a growing fee discount on eligible loans over time.',
       youCanLose: 'Nothing — free VPFI in your vault stays withdrawable.',
       fees: 'No Vaipakam fee for adding VPFI to your vault.',
-      whenThisEnds: 'Withdraw your free VPFI whenever you like.',
+      whenThisEnds: 'You can ask to withdraw your free VPFI at any time. It is paid at once, unless your protection delay or the platform’s withdrawal limit makes it wait.',
     },
     receiptWithdraw: {
       youCanLoseLead: 'Future fee discounts —',
@@ -7382,7 +7415,6 @@ const copySource = {
       whenThisEnds: 'Immediately — your remaining balance keeps earning discount history.',
     },
     depositDone: 'VPFI added. Your discount history starts building from now.',
-    withdrawDone: 'Withdrawal confirmed. The VPFI is back in your wallet.',
     optOutSyncFailed: 'Your opt-out is saved on this network, but syncing it to other networks didn’t go through — it will sync with your next VPFI action, or try toggling again.',
     educationTitle: 'How the discount works',
     // UX3-003 — the discount is three separate checks (CLAUDE.md "VPFI Fee
@@ -7683,6 +7715,10 @@ const copySource = {
       'The transaction didn’t go through. Nothing was taken beyond network gas. Please try again.',
     sanctionsBlocked:
       'This wallet is flagged by Vaipakam’s sanctions screen, so new positions and payouts are blocked. Nothing was sent. Repaying and closing existing positions stays open.',
+    openingBlocked:
+      'This wallet is flagged by Vaipakam’s sanctions screen, so new positions are blocked. Nothing was sent. Repaying and closing existing positions stays open.',
+    openingScreenUnavailable:
+      'Vaipakam’s sanctions screen can’t be read right now, and no new position can be opened until it can. Nothing was sent. Repaying and closing existing positions stays open. Please try again later.',
     sanctionsCheckRetry:
       'We couldn’t run the compliance check just now — nothing was sent. Please try again in a moment.',
     checkRetry:
@@ -7691,8 +7727,8 @@ const copySource = {
       'One of this deal’s assets is temporarily paused by the protocol, so this action can’t go through right now. Nothing was sent — please try again later.',
     positionMoved:
       'This position is no longer held by the connected wallet (it may have been transferred or already claimed). Nothing was sent — refresh to see the current state.',
-    collateralNotPriced:
-      'This loan’s collateral isn’t currently priced by the protocol, so collateral top-ups aren’t available for it. Nothing was sent.',
+    collateralTokenChanged:
+      'This loan’s collateral token changed while the page was open. Nothing was sent. Check the figures and enter the amount again.',
     pastGrace:
       'This loan is past its due date and grace window, so repayment is closed on the blockchain — the default process applies now. Nothing was sent.',
     loanAlreadySettled:
@@ -8522,6 +8558,12 @@ const copySource = {
     // once; only the recourse below depends on which list flagged it.
     line3:
       'Repaying your loans stays open so your counterparties can be made whole. This wallet can’t close out an overdue loan or run an exit instruction, though any other wallet can, and claims and payouts to it are blocked while it is flagged.',
+    // Shown instead of line3 when only the opening screen flags the wallet.
+    line3OpeningOnly:
+      'Everything else stays open to this wallet: repaying and closing loans, claiming, and withdrawing from your vault.',
+    // Shown instead of either while the wider restriction has not been read.
+    line3BarUnread:
+      'Repaying your loans stays open. Whether claims and withdrawals are open to this wallet could not be read yet; the contract decides when you try.',
     // #2439 — the recourse names why the wallet is flagged: a test network's
     // own test list, the list it extends, the list a deployment screens
     // against, or the sender the wallet declared during token recovery. No
@@ -8645,7 +8687,7 @@ const copySource = {
     // Health badge tooltip (extracted from LoanRow.tsx).
     healthTitle: tmpl('Health {{ratio}} — 1.00 is the liquidation line', ['ratio']),
     notPriced:
-      'This loan’s assets aren’t priced by the protocol, so there is no automatic liquidation — the collateral transfers as-is on default.',
+      'Health factor and loan-to-value aren’t known: the protocol has no usable price for this loan’s assets right now. While that holds, the loan can’t be liquidated for its health.',
     healthy: 'Healthy',
     watch: 'Watch closely',
     danger: 'Close to liquidation',
@@ -8686,7 +8728,7 @@ const copySource = {
     liquidationPriceNone:
       'None at today’s amount owed: no collateral price brings this loan to the liquidation line.',
     liquidationPriceNotPriced:
-      'None: the protocol doesn’t price this loan’s assets, so no price move triggers a liquidation.',
+      'Not known: the protocol has no usable price for this loan’s assets right now. While that holds, no price move triggers a liquidation.',
     liquidationPriceUnknown:
       'Unknown: the collateral’s price could not be read just now, so no figure is shown.',
     liquidationPriceTokenUnknown:

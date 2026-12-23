@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
@@ -49,7 +50,7 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
         termDays: String(days),
       })
       try {
-        const response = await fetch(indexer + '/market/lend-book?' + query, {
+        const response = await indexed(networkId, indexer + '/market/lend-book?' + query, {
           signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
         })
         if (!response.ok) throw Error()

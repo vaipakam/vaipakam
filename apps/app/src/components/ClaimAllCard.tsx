@@ -47,15 +47,10 @@ import {
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
 import { captureTxError } from '../lib/errors';
-import { formatExactSpan } from '../lib/format';
-import {
-  ownWithdrawalVerdict,
-  payoutOutcomes,
-  useProtectedAccount,
-  vaultManagerLookup,
-  type RouteAccount,
-} from '../data/protectedAccount';
-import { payoutOutcomesText, positionPayoutText } from '../lib/payoutRouteText';
+import { ASSET_KIND, vaultManagerLookup, type RouteAccount } from '../data/protectedAccount';
+import { positionPayoutText } from '../lib/payoutRouteText';
+import { withdrawalDoneText, withdrawalNotes, withdrawalRefusalText } from '../lib/withdrawalText';
+import { useOwnWithdrawal, withdrawalOutcome, withdrawalSendable, type WithdrawalOutcome } from '../data/ownWithdrawal';
 import { AssetType } from '../lib/types';
 import {
   useVisibleWindow,
@@ -63,6 +58,12 @@ import {
   LIST_WINDOW_PAGE,
 } from '../lib/visibleWindow';
 import { beginFlow } from '../chainOnly/walletReads';
+
+/** What the batch's VPFI withdrawal did: a leg with no record of its own was
+ *  skipped, since the batch lets each leg fail alone. */
+function vpfiOutcomeText(outcome: WithdrawalOutcome | null): string {
+  return outcome === null ? copy.withdrawal.batchVpfiSkipped : `${copy.withdrawal.batchVpfi} ${withdrawalDoneText(outcome)}`;
+}
 
 export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   const { address, walletChain, onSupportedChain, readChain } = useActiveChain();
@@ -79,15 +80,17 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   const sanctions = useRecipientBarCheck();
   const sanctionsClear = sanctions.ready && !sanctions.barred;
 
-  // Protected account mode: where what this batch pays lands, and whether
-  // its vault-VPFI leg (a withdrawal) can be sent at all; the contract
-  // refuses that leg for a locked account or a full queue, which would
-  // revert the whole batch.
-  const protection = useProtectedAccount(address ?? undefined);
+  // Where the batch's vault-VPFI leg goes and whether it can be sent at all:
+  // the one rule every withdrawal reads. No other leg leaves a vault for a
+  // wallet, so none of them changes what the platform's withdrawal limit
+  // answers for this one.
+  const vpfiFree = !vpfi.isError && vpfi.data?.token ? vpfi.data.freeBalance : 0n;
+  const { protection, plan: vpfiPlan, confirm } = useOwnWithdrawal(
+    vpfiFree > 0n ? { kind: ASSET_KIND.ERC20, asset: vpfi.data!.token!, amount: vpfiFree } : null,
+  );
   const me: RouteAccount = { address: address ?? undefined, snap: protection.data, readFailed: protection.isError };
   const managerOf = vaultManagerLookup([me], address);
   const holderManager = address ? managerOf(address) : null;
-  const vpfiWithdrawal = ownWithdrawalVerdict(protection.data, protection.isError);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcomeNote, setOutcomeNote] = useState<string | null>(null);
@@ -204,17 +207,12 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   const claimsToVaultNote =
     selectedKinds.has('loan-lender') || selectedKinds.has('loan-borrower') ? positionPayoutText(holderManager) : null;
   const record = protection.isError ? null : (protection.data?.record ?? null);
-  const vpfiQueuedNote =
-    selectedKinds.has('vpfi-vault') && vpfiWithdrawal.kind === 'open' && vpfiWithdrawal.queued && record
-      ? `${copy.protection.batchVpfiQueued(formatExactSpan(record.delaySeconds))}${
-          record.requireCosign ? ` ${copy.protection.payoutRouteCosign}` : ''
-        }`
-      : null;
+  const vpfiNotes = selectedKinds.has('vpfi-vault') ? withdrawalNotes(vpfiPlan) : [];
   const rewardsToVaultNote =
     selectedKinds.has('rewards') && record?.enabled ? copy.protection.payoutRouteRewardsToVault : null;
   const tooMany = selectedCount > MAX_CLAIM_ALL;
-  const vpfiLegBlocked = selectedKeys.some((k) => items.find((i) => i.key === k)?.kind === 'vpfi-vault') &&
-    vpfiWithdrawal.kind !== 'open';
+  const vpfiLegBlocked = selectedKinds.has('vpfi-vault') && !withdrawalSendable(vpfiPlan);
+  const vpfiRefusal = vpfiLegBlocked ? withdrawalRefusalText(vpfiPlan) : null;
   const canSubmit =
     !busy &&
     onSupportedChain &&
@@ -247,6 +245,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       await assertRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
       const chosen = items.filter((i) => isSelected(i.key));
       if (chosen.length === 0) return;
+      const vpfiSent = chosen.some((leg) => leg.kind === 'vpfi-vault') ? await confirm() : null;
       const calls = encodeClaimAllCalls(chosen);
       const { receipt } = await write(flow, 'multicall', [calls]);
       // A loan claim paid the position holder's vault. The VPFI withdrawal's
@@ -254,9 +253,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       // queued, or held in the vault.
       const outcomeText = [
         chosen.some((leg) => leg.loan) ? positionPayoutText(holderManager) : null,
-        chosen.some((leg) => leg.kind === 'vpfi-vault')
-          ? payoutOutcomesText(payoutOutcomes(receipt.logs, address), address, managerOf)
-          : null,
+        vpfiSent ? vpfiOutcomeText(withdrawalOutcome(receipt.logs, address, address, vpfiSent)) : null,
       ]
         .filter(Boolean)
         .join(' ');
@@ -270,6 +267,8 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
       void queryClient.invalidateQueries({ queryKey: ['interactionRewards'] });
       void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
+      void queryClient.invalidateQueries({ queryKey: ['protectedAccount'] });
+      void queryClient.invalidateQueries({ queryKey: ['withdrawLimit'] });
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -308,9 +307,9 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
           {claimsToVaultNote}
         </p>
       ) : null}
-      {vpfiQueuedNote ? (
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }} data-testid="batch-vpfi-queued">
-          {vpfiQueuedNote}
+      {vpfiNotes.length > 0 ? (
+        <p className="muted" style={{ marginTop: 0, fontSize: 13 }} data-testid="batch-vpfi-withdrawal">
+          {[copy.withdrawal.batchVpfi, ...vpfiNotes].join(' ')}
         </p>
       ) : null}
       {rewardsToVaultNote ? (
@@ -318,13 +317,9 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
           {rewardsToVaultNote}
         </p>
       ) : null}
-      {vpfiLegBlocked ? (
+      {vpfiRefusal ? (
         <p className="muted" role="status" style={{ marginTop: 0, fontSize: 13 }}>
-          {vpfiWithdrawal.kind === 'queueFull'
-            ? copy.vpfi.withdrawQueueFull
-            : vpfiWithdrawal.kind === 'unread'
-              ? copy.vpfi.withdrawProtectionUnknown
-              : copy.vpfi.withdrawProtectionBlocked}
+          {`${copy.withdrawal.batchVpfi} ${vpfiRefusal}`}
         </p>
       ) : null}
 
