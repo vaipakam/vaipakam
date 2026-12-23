@@ -325,7 +325,7 @@ export function excludedReason(d) {
  * file's bytes.
  */
 export function unitDeclarations(units, read) {
-  const hashesFor = declarationHashes(units, read);
+  const hashesFor = declarationHashes(units, read, excludedReason);
   return units
     .filter((u) => u.absolutePath?.startsWith('src/'))
     .sort((a, b) => (a.absolutePath < b.absolutePath ? -1 : 1))
@@ -476,6 +476,7 @@ export function ledgerProblems(ledger, declsAt) {
     }
     if (!MARKS.some((m) => e[m])) problems.push(`entry ${hash.slice(0, 12)}: carries no mark`);
     for (const k of Object.keys(e)) if (![...MARKS, 'commit', 'readerThread', 'fixThread', 'crossReviewThread', 'recordedAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
+    if (e.reader && !e.readerThread) problems.push(`entry ${hash.slice(0, 12)}: a reader mark names no thread`);
     if (e.crossReview && !e.crossReviewThread) problems.push(`entry ${hash.slice(0, 12)}: a cross-review mark names no thread`);
     if (e.crossReview && e.of !== undefined) problems.push(`entry ${hash.slice(0, 12)}: a cross-review mark on a part: the closing read is of the whole struct, so its mark goes on the struct's own entry`);
     if (e.crossReview && e.crossReviewThread && readers.get(e.of ?? hash).has(e.crossReviewThread)) {

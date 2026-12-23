@@ -14,6 +14,7 @@ import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibRentLien} from "../libraries/LibRentLien.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
@@ -282,9 +283,8 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
             }
         }
 
-        // #569 D-1 (2026-06-13) — NFT rentals carry no collateral lien
-        // (D-2 forbids VPFI as a rental prepay asset, so the prepay pool
-        // has no side-door drain to protect against). No decrement here.
+        // The day's rent leaves the rental's lien before it leaves the vault.
+        LibRentLien.set(loanId, loan.prepayAmount + loan.bufferAmount - dayFee);
 
         // #3629 — the daily rental fee moves from the renter's prepay vault
         // into the STORED `loan.lender`'s vault, held for the lender position

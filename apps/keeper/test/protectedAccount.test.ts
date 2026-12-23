@@ -30,7 +30,7 @@ import {
   stepOrder,
   type ProtectedAccount,
 } from '../src/protectedAccount';
-import { VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { encodePos, type EventLedger, type LedgerPos, type LedgerRow } from '../src/eventLedger';
 import { SEND_RESERVE_MS } from '../src/runWindow';
 import { memoryScanCursors } from '../src/scanCursors';
@@ -98,6 +98,8 @@ interface Payout {
   /** The asset kind and token id the record keeps (ERC-20 and 0 unless set). */
   kind?: number;
   tokenId?: bigint;
+  /** What the withdrawal limit has room for now; the whole amount unless set. */
+  room?: bigint;
 }
 
 /** #3379 B2 — each account's vault, where its protected record lives. */
@@ -349,6 +351,12 @@ class FakeDiamond {
         if (this.needsCosign(p) && !p.cosigned) throw revert('CosignRequired', [a[0]]);
         if (p.recipient === FLAGGED) throw revert('SanctionedAddress', [FLAGGED]);
         return () => {
+          if (p.room !== undefined && p.room < p.amount) {
+            const amount = p.room;
+            p.amount -= amount;
+            this.lastLogs = [logOf('PayoutPartlyReleased', { account: p.user, id: a[0], asset: ASSET, amount, delivered: amount - 1n, remaining: p.amount, recipient: p.recipient })];
+            return;
+          }
           p.state = 2;
           this.lastLogs = [logOf('PayoutReleased', { account: p.user, id: a[0], asset: ASSET, amount: p.amount, delivered: p.amount - 1n, recipient: p.recipient })];
         };
@@ -433,10 +441,20 @@ class FakeDiamond {
   }
 }
 
+/** Every event of the Diamond and of the vault's protection, with its fields. */
+const LEDGER_FIELDS = new Map(
+  ([...DIAMOND_ABI_VIEM, ...VaultProtectionABI] as Abi).flatMap((e) => (e.type === 'event' ? [[e.name, new Set(e.inputs.map((x) => x.name))] as const] : [])),
+);
+
 class FakeLedger implements EventLedger {
   rows: LedgerRow[] = [];
 
   add(kind: string, args: Record<string, unknown>, block?: number): void {
+    // A row carries only the event's own fields, by their own names: a row the
+    // chain could not write proves nothing about what the pass reads.
+    const fields = LEDGER_FIELDS.get(kind);
+    if (!fields) throw new Error(`no event ${kind} in the ABIs`);
+    for (const f of Object.keys(args)) if (!fields.has(f)) throw new Error(`${kind} has no field ${f}`);
     const n = block ?? this.rows.length + 1;
     this.rows.push({ kind, args, blockAt: n, block: n, log: 0, tx: '0x' });
   }
@@ -454,15 +472,30 @@ class FakeLedger implements EventLedger {
 describe('changeOf', () => {
   it('reads each kind of announced change, and nothing from a row it cannot read', () => {
     const row = (kind: string, args: Record<string, unknown>): LedgerRow => ({ kind, args, blockAt: 1, block: 1, log: 0, tx: '0x' });
-    expect(changeOf(row('SettingChangeRequested', { account: ALICE, kind: 5, value: '0', effectiveAt: '10' }))).toEqual({ t: 'setting', account: ALICE, kind: 5, at: 10n });
-    expect(changeOf(row('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: '12' }))).toEqual({ t: 'allow', account: ALICE, other: DEST, at: 12n });
+    expect(changeOf(row('ProtectionSettingRequested', { account: ALICE, action: 4, value: '0', at: '10' }))).toEqual({ t: 'setting', account: ALICE, kind: 5, at: 10n });
+    expect(changeOf(row('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: '12' }))).toEqual({ t: 'allow', account: ALICE, other: DEST, at: 12n });
     expect(changeOf(row('ReplacementScheduled', { account: ALICE, nominee: BOB, readyAt: '13' }))).toEqual({ t: 'replace', account: ALICE, other: BOB, at: 13n });
     expect(changeOf(row('SettingChangeRequested', { account: ALICE, kind: 9, effectiveAt: '10' })), 'an unknown setting').toBeNull();
-    expect(changeOf(row('SignerAddRequested', { account: 'nope', signer: SIGNER, effectiveAt: '1' }))).toBeNull();
+    expect(changeOf(row('SignerAddRequested', { account: 'nope', signer: SIGNER, readyAt: '1' }))).toBeNull();
   });
 
   it('names the same events the step reads', () => {
-    expect([...CHANGE_EVENTS].sort()).toEqual(['AllowlistAddRequested', 'ReplacementScheduled', 'SettingChangeRequested', 'SignerAddRequested', 'SignerRemoveRequested']);
+    expect([...CHANGE_EVENTS].sort()).toEqual(['AllowlistAddRequested', 'ProtectionSettingRequested', 'ReplacementScheduled', 'SettingChangeRequested', 'SignerAddRequested', 'SignerRemoveRequested']);
+  });
+
+  it('reads the time and the subject of every request from fields its event has', () => {
+    // One value per field, by the event's own ABI: a renamed field reads as no change.
+    const value: Record<string, unknown> = { account: ALICE, by: ALICE, destination: DEST, signer: SIGNER, nominee: BOB, action: '4', kind: '4', value: '0', at: '10', readyAt: '10', effectiveAt: '10' };
+    for (const kind of CHANGE_EVENTS) {
+      const args = Object.fromEntries([...LEDGER_FIELDS.get(kind)!].map((f) => [f, value[f]]));
+      expect(changeOf({ kind, args, blockAt: 1, block: 1, log: 0, tx: '0x' }), kind).toMatchObject({ account: ALICE, at: 10n });
+    }
+  });
+
+  it('reads each setting the vault holds, and none it applies at once', () => {
+    const of = (action: number) => changeOf({ kind: 'ProtectionSettingRequested', args: { account: ALICE, action, value: '0', at: '10', by: ALICE }, blockAt: 1, block: 1, log: 0, tx: '0x' });
+    expect([2, 3, 4].map((a) => (of(a) as { kind: number } | null)?.kind)).toEqual([2, 1, 5]);
+    expect(of(1), 'switching the mode on waits for nothing').toBeNull();
   });
 });
 
@@ -529,6 +562,15 @@ describe('a run', () => {
       d.sent = [];
       expect((await run()).released.map((x) => x.id)).toEqual([3n]);
       expect(cursors.rows.get(PAYOUT_FLOOR_ITEM)).toBe(encodePos(ledger.rows[2]));
+    });
+
+    it('states what a part payment delivered and what stays queued, and pays the rest later', async () => {
+      queuePayout(1n, { room: 40n });
+      const first = await run();
+      expect(first.released).toEqual([{ id: 1n, delivered: 39n, remaining: 60n }]);
+      expect(describeReport(first)).toContain('payouts-released=1(delivered 39, 60 still queued)');
+      d.payouts.get(1n)!.room = undefined;
+      expect((await run()).released).toEqual([{ id: 1n, delivered: 59n }]);
     });
 
     it("reads the rows' records and their accounts in one batch, so the accounts never wait for the records", async () => {
@@ -711,8 +753,8 @@ describe('a run', () => {
     it("applies an account's due vault settings in one call, an unlock included, whose platform side lands with it (#3379 B2, #3489 r12)", async () => {
       d.accounts.set(ALICE, account({ locked: true, pendingUnlockAt: NOW - 5n }));
       d.accounts.set(BOB, account({ pendingDelayAt: NOW - 5n, pendingCosignOffAt: NOW - 1n }));
-      ledger.add('SettingChangeRequested', { account: ALICE, kind: 5, value: '0', effectiveAt: String(NOW - 5n) });
-      ledger.add('SettingChangeRequested', { account: BOB, kind: 2, value: '7200', effectiveAt: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: ALICE, action: 4, value: '0', at: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: BOB, action: 2, value: '7200', at: String(NOW - 5n) });
       ledger.add('SettingChangeRequested', { account: BOB, kind: 4, value: '0', effectiveAt: String(NOW - 1n) });
       ledger.add('SettingChangeRequested', { account: BOB, kind: 3, value: '0', effectiveAt: String(NOW - 1n) });
       const r = await run();
@@ -734,9 +776,9 @@ describe('a run', () => {
       d.accounts.set(BOB, account({ pendingDisableAt: NOW - 5n, pendingDelayAt: NOW - 5n }));
       d.openRows.add(ALICE);
       d.openRows.add(BOB);
-      ledger.add('SettingChangeRequested', { account: ALICE, kind: 1, value: '0', effectiveAt: String(NOW - 5n) });
-      ledger.add('SettingChangeRequested', { account: BOB, kind: 1, value: '0', effectiveAt: String(NOW - 5n) });
-      ledger.add('SettingChangeRequested', { account: BOB, kind: 2, value: '7200', effectiveAt: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: ALICE, action: 3, value: '0', at: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: BOB, action: 3, value: '0', at: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: BOB, action: 2, value: '7200', at: String(NOW - 5n) });
       const r = await run();
       // Bob's call lands and applies only the lowered delay, which its
       // receipt reports; Alice's is refused. Both switch-offs wait.
@@ -763,8 +805,8 @@ describe('a run', () => {
     it('treats a change whose pending time moved on as finished, and sends nothing for it', async () => {
       // Cancelled and asked again: the chain holds a later time than the row.
       d.allowPending.set(`${ALICE}:${DEST}`, NOW + 100n);
-      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: String(NOW - 100n) });
-      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: String(NOW + 100n) });
+      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: String(NOW - 100n) });
+      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: String(NOW + 100n) });
       const r = await run();
       expect(fns()).toEqual([]);
       expect(r.waiting.get('change-not-due')).toBe(1);
@@ -774,13 +816,13 @@ describe('a run', () => {
     it('waits on a locked account, an expired allowlist addition, an unaccepted or expired signer addition, and a replacement short of its approvals', async () => {
       d.accounts.set(BOB, account({ locked: true }));
       d.allowPending.set(`${ALICE}:${DEST}`, NOW - 3601n);
-      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: String(NOW - 3601n) });
+      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: String(NOW - 3601n) });
       d.allowPending.set(`${BOB}:${DEST}`, NOW - 1n);
-      ledger.add('AllowlistAddRequested', { account: BOB, destination: DEST, effectiveAt: String(NOW - 1n) });
+      ledger.add('AllowlistAddRequested', { account: BOB, destination: DEST, readyAt: String(NOW - 1n) });
       d.signerChanges.set(`${ALICE}:${SIGNER}`, { addAt: NOW - 1n, accepted: false, removeAt: 0n });
-      ledger.add('SignerAddRequested', { account: ALICE, signer: SIGNER, effectiveAt: String(NOW - 1n) });
+      ledger.add('SignerAddRequested', { account: ALICE, signer: SIGNER, readyAt: String(NOW - 1n) });
       d.signerChanges.set(`${ALICE}:${DEST}`, { addAt: NOW - 3601n, accepted: true, removeAt: 0n });
-      ledger.add('SignerAddRequested', { account: ALICE, signer: DEST, effectiveAt: String(NOW - 3601n) });
+      ledger.add('SignerAddRequested', { account: ALICE, signer: DEST, readyAt: String(NOW - 3601n) });
       d.replacements.set(ALICE, { nominee: BOB, proposedBy: SIGNER, readyAt: NOW - 1n, approvals: 1n, threshold: 2n });
       ledger.add('ReplacementScheduled', { account: ALICE, nominee: BOB, readyAt: String(NOW - 1n) });
       const r = await run();
@@ -796,11 +838,11 @@ describe('a run', () => {
 
     it('finalizes a matured allowlist addition, an accepted signer, a signer removal and a manager-led replacement', async () => {
       d.allowPending.set(`${ALICE}:${DEST}`, NOW - 1n);
-      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: String(NOW - 1n) });
+      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: String(NOW - 1n) });
       d.signerChanges.set(`${ALICE}:${SIGNER}`, { addAt: NOW - 1n, accepted: true, removeAt: 0n });
-      ledger.add('SignerAddRequested', { account: ALICE, signer: SIGNER, effectiveAt: String(NOW - 1n) });
+      ledger.add('SignerAddRequested', { account: ALICE, signer: SIGNER, readyAt: String(NOW - 1n) });
       d.signerChanges.set(`${BOB}:${SIGNER}`, { addAt: 0n, accepted: false, removeAt: NOW - 1n });
-      ledger.add('SignerRemoveRequested', { account: BOB, signer: SIGNER, effectiveAt: String(NOW - 1n) });
+      ledger.add('SignerRemoveRequested', { account: BOB, signer: SIGNER, readyAt: String(NOW - 1n) });
       d.replacements.set(BOB, { nominee: DEST, proposedBy: BOB, readyAt: NOW - 1n, approvals: 0n, threshold: 2n });
       ledger.add('ReplacementScheduled', { account: BOB, nominee: DEST, readyAt: String(NOW - 1n) });
       const r = await run();
@@ -1002,7 +1044,7 @@ describe('the Telegram steps', () => {
   it('locks an already-locked account again, so a pending unlock cannot mature in the same run', async () => {
     d.lockGranted.add(BOB);
     d.accounts.set(BOB, account({ locked: true, pendingUnlockAt: NOW - 5n }));
-    ledger.add('SettingChangeRequested', { account: BOB, kind: 5, value: '0', effectiveAt: String(NOW - 5n) });
+    ledger.add('ProtectionSettingRequested', { account: BOB, action: 4, value: '0', at: String(NOW - 5n) });
     store.requests = [request(1, BOB)];
     const r = await run(true, false);
     expect(r.locks!.map((l) => l.outcome)).toEqual(['locked-again']);

@@ -222,7 +222,7 @@
     ],
     "outputs": [
       {
-        "name": "",
+        "name": "row",
         "type": "tuple",
         "internalType": "struct LibVaipakam.PendingPayout",
         "components": [

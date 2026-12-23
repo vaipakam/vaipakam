@@ -428,7 +428,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
         {showCurrent && error && (
           <p role="alert">
-            {network.name} · Market data could not refresh. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
+            {network.name} · Market data could not refresh. The index may be catching up with this deployment. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
             <button onClick={refresh}>Retry</button>
           </p>
         )}

@@ -1794,8 +1794,6 @@ contract FeeEntitlementFacetTest is SetupTest {
         // restores chain state but NOT mocks, so setting them here keeps both
         // replays on identical plumbing without a `clearMockedCalls` (which is
         // GLOBAL and would take out the shared oracle mocks with it).
-        deal(mockERC20, address(diamond), 5_000 ether);
-        MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(address(diamond),
             abi.encodeWithSelector(VaultFactoryFacet.vaultSetRentalUser.selector),
             abi.encode(true));
@@ -1861,13 +1859,8 @@ contract FeeEntitlementFacetTest is SetupTest {
         assertEq(baseTreasury - heldTreasury, heldClaim - baseClaim,
             "every wei the treasury gave up reached the lender's prepay claim");
 
-        // FUNDED, not merely recorded (Codex #1957 r9 P2). Everything above
-        // compares CLAIM ROWS and treasury balances, so omitting or underfunding
-        // `LibSanctionedLock.depositLocked` leaves them all green while the
-        // prepay stays at the Diamond and `claimAsLender` cannot withdraw
-        // `heldClaim` later. The fixture's selector-wide `vaultWithdrawERC20`
-        // mock does NOT hide this: `depositLocked` moves the tokens with a
-        // direct `safeTransfer`, so the vault delta is real and observable.
+        // FUNDED, not merely recorded: the rent moves from the renter's vault
+        // to the stored lender's, and nothing in this fixture stubs that move.
         //
         // Keyed on the STORED lender: the rental leg pays `loan.lender` (the
         // deposit has a `lenderClaims` row behind it, unlike the partial path),

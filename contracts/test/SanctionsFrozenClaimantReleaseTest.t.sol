@@ -83,9 +83,10 @@ contract SanctionsFrozenClaimantReleaseTest is SetupTest {
 
         m.setRevertOnRead(true); // outage
 
-        // The gate stamps the registered claimant then fail-closes on the fresh marker.
+        // A wallet confirmed flagged earlier is refused by name while the list
+        // cannot be read.
         vm.prank(frozenParty);
-        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, frozenParty));
         ClaimFacet(address(diamond)).claimAsLender(LOAN_ID);
     }
 

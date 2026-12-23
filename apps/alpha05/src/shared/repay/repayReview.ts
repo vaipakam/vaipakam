@@ -53,6 +53,9 @@ export interface RepayReview {
   /** #4245 — whether the pending swap-to-repay order can no longer fill;
    *  null when none is pending or unread. */
   swapOrderDead: boolean | null;
+  /** Whether the pending order is one anyone posted in the grace period,
+   *  which the repayment takes down; null when none is pending or unread. */
+  orderByAnyone: boolean | null;
   /** The refinance request recorded for this loan: its offer id (0n when
    *  none was ever recorded) and whether it still stands by the protocol's
    *  own rule (`getRefinanceRequest`'s `live`: not cancelled, taken,
@@ -85,7 +88,7 @@ export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigin
     loan.status === STATUS_FALLBACK_PENDING
       ? null
       : answerOrNull(c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], blockNumber }) as Promise<readonly [bigint, bigint, bigint, bigint]>),
-    readBorrowerRoute(c, diamond, loan.borrowerTokenId, blockNumber),
+    readBorrowerRoute(c, diamond, loan.borrowerTokenId, loanId, blockNumber),
     answerOrNull(c.readContract({ address: diamond, abi: REFINANCE, functionName: 'getRefinanceRequest', args: [loanId], blockNumber }) as Promise<readonly [bigint, boolean]>),
   ]);
   return {
@@ -96,6 +99,7 @@ export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigin
     maturity: dates ? dates[2] : null,
     borrowerLock: borrowerRoute.lock,
     swapOrderDead: borrowerRoute.swapOrderDead,
+    orderByAnyone: borrowerRoute.orderByAnyone,
     refinance: refinance ? { offerId: refinance[0], live: refinance[1] } : null,
   };
 }
@@ -151,6 +155,7 @@ export async function readRepayReview(
       chainNow: payoff.chainNow,
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
+      orderByAnyone: facts.orderByAnyone,
     },
     account,
     copy,
@@ -166,6 +171,7 @@ export async function readRepayReview(
     maturity: facts.maturity,
     borrowerLock: facts.borrowerLock,
     swapOrderDead: facts.swapOrderDead,
+    orderByAnyone: facts.orderByAnyone,
     refinance: facts.refinance,
     payoff,
     capped,
@@ -211,6 +217,7 @@ export function changedBetween(a: RepayReview, b: RepayReview, copy: Pick<CopyAc
     a.borrowerHolder !== b.borrowerHolder ||
     a.borrowerLock !== b.borrowerLock ||
     a.swapOrderDead !== b.swapOrderDead ||
+    a.orderByAnyone !== b.orderByAnyone ||
     a.graceEnd !== b.graceEnd ||
     a.maturity !== b.maturity ||
     a.refinance?.offerId !== b.refinance?.offerId ||

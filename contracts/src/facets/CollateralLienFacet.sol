@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -18,7 +19,8 @@ import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
  * @author Vaipakam Developer Team
  * @notice The cross-facet entries that change a loan's collateral lien:
  *         release, decrement, increment, re-create and the refinance carry,
- *         plus the lender-proceeds reservation RefinanceFacet makes. Each lien change also
+ *         plus the reservation of a lender's final claim and the rent lien of
+ *         a rental, and the read of all of them. Each collateral lien change also
  *         moves the platform-wide pledged total of the collateral asset
  *         (#3685), which {CollateralConcentrationFacet} reads.
  * @dev    Split off `EncumbranceMutateFacet` in #3685, along the lien /
@@ -72,11 +74,16 @@ contract CollateralLienFacet is IBasketLienHost {
         _;
     }
 
-    /// @notice Release a loan's collateral lien in full. Idempotent
+    /// @notice Release a loan's collateral lien in full, or a rental's lien on
+    ///         its prepaid rent. Idempotent
     ///         (already-released or empty rows are no-ops). See
     ///         {LibEncumbrance.releaseCollateralLien}.
     function releaseCollateralLien(uint256 loanId) external onlyDiamondInternal {
         LibEncumbrance.releaseCollateralLien(loanId);
+        // A rental's lien is on its prepaid rent: it ends where a loan's
+        // collateral lien does (a default, a handover, the borrower's claim).
+        LibVaipakam.RentLien storage r = LibVaipakam.storageSlot().rentLien[loanId];
+        if (r.amount != 0) LibEncumbrance.setRentLien(loanId, r.user, r.asset, 0);
     }
 
     /// @notice Decrement an active lien by `consumed` (a partial liquidation
@@ -160,15 +167,62 @@ contract CollateralLienFacet is IBasketLienHost {
         );
     }
 
-    /// @notice Reserve a terminal loan's lender proceeds under a lien until the
-    ///         holder claims. See {LibEncumbrance.encumberLenderProceeds}.
-    /// @dev    #3379 B3 — hosted here for the same reason as
-    ///         {rekeyCollateralLienOnRefinance}.
-    function encumberLenderProceeds(uint256 loanId, address lender, address asset, uint256 amount)
+    /// @notice Set the lien on rental `loanId`'s prepaid rent and buffer to
+    ///         `amount`, in the stored borrower's vault. The one host
+    ///         `LibRentLien` self-calls. See {LibEncumbrance.setRentLien}.
+    function setRentLien(uint256 loanId, uint256 amount) external onlyDiamondInternal {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibEncumbrance.setRentLien(loanId, loan.borrower, loan.prepayAsset, amount);
+    }
+
+    /// @notice What loan `loanId` holds under a lien for its two sides, each
+    ///         with the asset it is in. Zero where nothing is held.
+    ///         The lender side's sits in the stored lender's vault and the
+    ///         borrower side's in the stored borrower's: neither vault's owner
+    ///         can spend it. The borrower's pledged collateral is not here: it
+    ///         has its own lien record.
+    /// @return heldForLender     Paid while the loan is open, waiting for the
+    ///                           lender position's holder.
+    /// @return heldAsset         Its asset.
+    /// @return finalClaim        The lender side's final claim, once its money
+    ///                           is in the lender's vault.
+    /// @return finalAsset        Its asset.
+    /// @return borrowerProceeds  A close-out's surplus, waiting for the
+    ///                           borrower position's holder.
+    /// @return borrowerAsset     Its asset.
+    /// @return rent              A rental's unspent prepaid rent and buffer.
+    /// @return rentAsset         Its asset.
+    function getLoanReservations(uint256 loanId)
         external
-        onlyDiamondInternal
+        view
+        returns (
+            uint256 heldForLender,
+            address heldAsset,
+            uint256 finalClaim,
+            address finalAsset,
+            uint256 borrowerProceeds,
+            address borrowerAsset,
+            uint256 rent,
+            address rentAsset
+        )
     {
-        LibEncumbrance.encumberLenderProceeds(loanId, lender, asset, amount);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        heldForLender = s.heldForLenderEncumbered[loanId];
+        heldAsset = s.heldForLenderEncumberedAsset[loanId];
+        finalClaim = s.lenderProceedsEncumbered[loanId];
+        finalAsset = s.lenderProceedsEncumberedAsset[loanId];
+        borrowerProceeds = s.borrowerProceedsEncumbered[loanId];
+        borrowerAsset = s.borrowerProceedsEncumberedAsset[loanId];
+        rent = s.rentLien[loanId].amount;
+        rentAsset = s.rentLien[loanId].asset;
+    }
+
+    /// @notice Set the reservation on a loan's final lender claim to what the
+    ///         claim row now names, when that money is in the stored lender's
+    ///         vault. The one host `LibLenderSide` self-calls each time it
+    ///         writes the row. See {LibLenderSide.applyFinalReservation}.
+    function reserveFinalClaim(uint256 loanId, uint256 kept, bool settled) external onlyDiamondInternal {
+        LibLenderSide.applyFinalReservation(LibVaipakam.storageSlot(), loanId, kept, settled);
     }
 
     // ─── #4537 part B: a basket loan's lien ─────────────────────────────
