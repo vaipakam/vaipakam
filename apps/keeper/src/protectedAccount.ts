@@ -37,9 +37,9 @@
 //      nothing is sent for a locked account except what an unlock itself
 //      needs.
 //
-//      B2 limit, stated: the vault, not the Diamond, now emits the `*Requested` / `Scheduled`
-//      events below, which the indexer's ledger does not carry: until it
-//      does (B4), only the Diamond's co-sign switch-off is nominated.
+//      The vault announces its own changes; the indexer records those events
+//      from the account's recorded vault only (`vaultEventScan.ts`), so the
+//      ledger nominates them beside the Diamond's.
 //
 // The work is nominated by the indexer's event ledger: `PayoutQueued` for
 // step 1, the `*Requested` / `Scheduled` events
@@ -211,22 +211,14 @@ const ROW_QUEUED = 1;
 /** A row the chain does not hold reads as state 0 (never queued). */
 const ROW_NONE = 0;
 
-/** `ProtectedAccountFacet.CHANGE_*` → the `ProtectedAccount` field that holds
- *  when that change matures. #3379 B2: only the co-sign switch-off (4) is
- *  still the Diamond's; the switch-off (1), a lowered delay (2) and an unlock
- *  (5) are the vault's (`vault.protectionPending()`). */
-export const SETTING_FIELD: Readonly<Record<number, keyof ProtectedAccount>> = {
-  1: 'pendingDisableAt',
-  2: 'pendingDelayAt',
-  // 3 (NFT protection off) retired by #3205: NFT protection is the
-  // PositionNFT's holder lock.
-  4: 'pendingCosignOffAt',
-  5: 'pendingUnlockAt',
-  // 6 (unpin) retired by #3204: a pin change waits at the VaultBeacon, and
-  // its keeper pass is #3282.
-};
+/** The setting kinds of this pass, numbered as `ProtectedAccountFacet.CHANGE_*`
+ *  first numbered them: 1 the switch-off, 2 a lowered delay, 4 the co-sign
+ *  switch-off, 5 an unlock (3 and 6 are retired, #3205 and #3204). Only 4 is
+ *  still the Diamond's (#3379 B2). */
 /** The setting kinds the vault holds. */
 const VAULT_SETTINGS: ReadonlySet<number> = new Set([1, 2, 5]);
+/** The vault's `SETTINGS_*` action of each of them, as its events name it. */
+const VAULT_SETTING_ACTION: Readonly<Record<number, number>> = { 1: 3, 2: 2, 5: 4 };
 /** The co-sign switch-off, the one setting still the Diamond's. */
 const CHANGE_COSIGN_OFF = 4;
 const SETTING_NAME: Readonly<Record<number, string>> = {
@@ -239,8 +231,11 @@ const SETTING_NAME: Readonly<Record<number, string>> = {
 const CHANGE_DISABLE = 1;
 
 export const PAYOUT_EVENT = 'PayoutQueued';
+/** The requests that name a change this pass may finish: the Diamond's own
+ *  (`SettingChangeRequested`, the co-sign switch-off) and the vault's. */
 export const CHANGE_EVENTS = [
   'SettingChangeRequested',
+  'ProtectionSettingRequested',
   'AllowlistAddRequested',
   'SignerAddRequested',
   'SignerRemoveRequested',
@@ -571,13 +566,19 @@ export function changeOf(row: LedgerRow): Change | null {
     case 'SettingChangeRequested': {
       const kind = Number(row.args.kind);
       const at = uint(row.args.effectiveAt);
-      return SETTING_FIELD[kind] !== undefined && at !== null ? { t: 'setting', account, kind, at } : null;
+      return kind === CHANGE_COSIGN_OFF && at !== null ? { t: 'setting', account, kind, at } : null;
+    }
+    case 'ProtectionSettingRequested': {
+      const action = Number(row.args.action);
+      const kind = [...VAULT_SETTINGS].find((k) => VAULT_SETTING_ACTION[k] === action);
+      const at = uint(row.args.at);
+      return kind !== undefined && at !== null ? { t: 'setting', account, kind, at } : null;
     }
     case 'AllowlistAddRequested':
     case 'SignerAddRequested':
     case 'SignerRemoveRequested': {
       const other = lower(row.kind === 'AllowlistAddRequested' ? row.args.destination : row.args.signer);
-      const at = uint(row.args.effectiveAt);
+      const at = uint(row.args.readyAt);
       if (other === null || at === null) return null;
       const t = row.kind === 'AllowlistAddRequested' ? 'allow' : row.kind === 'SignerAddRequested' ? 'signerAdd' : 'signerRemove';
       return { t, account, other, at };
@@ -1155,8 +1156,6 @@ export function pendingAt(c: Change, s: ChangeState): bigint | null {
 /** A receipt log, as far as the decoding here reads it. */
 type ReceiptLog = { address: string; topics: readonly string[]; data?: string };
 
-/** The vault's `SETTINGS_*` action of each vault-held setting kind. */
-const VAULT_SETTING_ACTION: Readonly<Record<number, number>> = { 2: 2, 5: 4 };
 
 /** Whether the receipt's logs carry the event that APPLYING `c` emits. The
  *  co-sign switch-off is the Diamond's: `SettingChangeApplied` for the

@@ -1022,9 +1022,10 @@ journalctl -u vaipakam-keeper -f
    the vault's own permissionless finalizers, which apply the Diamond's side
    of an unlock, a switch-off or a replacement in the same transaction (no
    separate `applyProtection` is sent), and its Telegram LOCK goes through the vault
-   (`lockVaultFor`). Until the indexer reads the vault's events (Stage B4)
-   it finalizes only the vault changes a ledger row names, and the lock and
-   proposed-replacement alerts do not fire),
+   (`lockVaultFor`). The vault announces its own changes, and the indexer
+   records them (`/health/ingest`, `vaultEvents`): on a network whose node
+   refuses that read, no change is finalized and no lock or replacement alert
+   goes out),
    `STANDIN_REFRESH_ENABLED` (`sanctionsStandInRefresh`, hourly at :21; the
    keeper must also be named the stand-in's refresher),
    `POSITION_UPKEEP_ENABLED` (`positionUpkeep`, hourly at :36: the daily
