@@ -21,3 +21,23 @@ test('unverified dates and unsupported vehicles never use stored dated days',()=
  }
  assert.equal(quote({...order,dueBy:0},101)?.days,90)
 })
+
+import {dueWindow,checkWindow} from '../src/datedOrder.ts'
+import {post} from '../src/protocol.ts'
+import {pairs} from '../src/model.ts'
+
+test('dated posts name only the date and never extend the funding window',()=>{
+ const deadline=dueWindow('2028-02-29')!
+ const now=BigInt(deadline.dueBy-3*86400)
+ const trade={deadline,pair:pairs[0],amount:100n,collateral:10n,rate:500,days:3,limit:true,lend:false}
+ const stamp={line:7500,discount:0}
+ const params=post(trade,now,false,stamp)
+ assert.equal(params.durationDays,0n)
+ assert.equal(params.dueBy,BigInt(deadline.dueBy))
+ assert.equal(params.expiresAt,params.dueBy-86400n)
+ assert.equal(dueWindow('2027-02-29'),undefined)
+ assert.throws(()=>post({...trade,lend:true},now,false,stamp))
+ assert.throws(()=>post(trade,now+1n,false,stamp))
+ assert.throws(()=>checkWindow(deadline.dueBy,deadline.expiry,1,BigInt(deadline.expiry-60),60n))
+ assert.equal(post({...trade,deadline:undefined},now,false,stamp).durationDays,3n)
+})

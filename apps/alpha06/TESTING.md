@@ -451,3 +451,5 @@ A zero or missing threshold for pledged ERC-20 collateral stops review before si
 ### Due by orders
 
 Run npm run test:markets for deadline validation, remaining whole days on an unchanged snapshot, expiry and unknown data. Portfolio uses one ownership block for open and expired requests. A dated or unverified request cannot seed a replacement.
+
+In a fresh Anvil deployment, post a Due by request through the browser. Confirm the cutoff, exact approved amount and positive liquidation line. At the last permitted second before expiry a fill still needs a whole day. An expiry inside the waiting period blocks review. Due on retains its same-day window and Fixed term retains its original day count.

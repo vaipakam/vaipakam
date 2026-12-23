@@ -27,3 +27,16 @@ export function currentOrders(rows: Quote[], now = Date.now()/1000): Quote[] {
     return days > 0 && days <= 365 ? [{...row,days}] : []
   })
 }
+
+export function dueWindow(date: string) {
+  const end = Date.parse(date + 'T23:59:59Z') / 1000
+  if (!Number.isSafeInteger(end) || end <= 86400 || utcStamp(end).slice(0,10) !== date) return
+  return { dueBy:end, expiry:end-86400 }
+}
+
+export function checkWindow(dueBy:number, expiry:number, days:number, now:bigint, age=0n) {
+  if (!supportedDate({offerType:1,assetType:0,collateralAssetType:0,expiresAt:expiry,dueBy}) ||
+    !dueBy || BigInt(expiry) <= now + age || days < 1 || days > 365 ||
+    fillTerm(dueBy,Number(now)).termDays !== days)
+    throw Error('The funding window or term changed. Close this review and check the date again.')
+}

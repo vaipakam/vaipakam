@@ -1,3 +1,4 @@
+import {fillTerm,utcStamp} from './datedOrder.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
@@ -63,6 +64,8 @@ export function ReviewDialog({
   const [recordedUntil, record] = useState<bigint>()
   const [attempt, retry] = useState(0)
   const { pair, amount, collateral, days, rate, take, lend } = trade
+  const deadline = trade.deadline?.dueBy ?? take?.dueBy
+  const expiry = trade.deadline?.expiry ?? take?.expiry
   useEffect(() => {
     let live = true
     const provider = selectedProvider
@@ -236,10 +239,13 @@ export function ReviewDialog({
                 trade.limit ? (lend ? 'Minimum APR · max term' : 'Maximum APR · term') : 'Annual rate · term',
                 pct(rate) + ' · ' + days + ' days',
               ],
-              [
-                trade.schedule ? 'Scheduled due date (UTC)' : 'Due if funded today (UTC)',
-                trade.schedule?.due ?? utcDate(Number(data.time) * 1000, days),
-              ],
+              ...(deadline && expiry ? [
+                ['Due by',utcStamp(deadline)],
+                ['Funding closes',utcStamp(expiry)],
+                ['Due if filled at review time',utcStamp(Number(data.time)+days*86400)],
+                ['Term changes or funding ends',utcStamp(Math.min(expiry,Number(fillTerm(deadline,Number(data.time)).changesAt)))],
+              ] : [[trade.schedule ? 'Scheduled due date (UTC)' : 'Due if funded today (UTC)',
+                trade.schedule?.due ?? utcDate(Number(data.time)*1000,days)]]),
               ['Borrower opening fee', approx(fee) + ' ' + pair.coin],
               [
                 trade.refinance ? 'Applied toward payoff (estimate)' : 'Borrower receives in vault',
@@ -312,7 +318,11 @@ export function ReviewDialog({
             </p>
           ) : (
             <p>
-              {take
+              {deadline
+                ? (take ? 'Your signature binds the current whole days and deadline. If the term changes, a new review is required.'
+                   : 'Posting locks collateral. Each fill uses the whole days left at funding. Later fills can have shorter terms, different fees and earlier repayments. Cancel unfilled amounts in Portfolio to release collateral.') +
+                  ' A network pause or an agreed extension can move repayment later.'
+                : take
                 ? 'Signing binds these terms for up to ten minutes.'
                 : trade.schedule
                   ? 'Funding must arrive before ' +

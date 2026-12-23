@@ -331,6 +331,11 @@ export async function visit(
       const disclosure=dialog.getByText(lend?/One wallet signature/:/Minimum liquidation threshold/)
       await disclosure.evaluate(element=>element.scrollIntoView({block:'center'}))
       await captureFresh('-terms')
+      if (!lend) {
+        const closes=dialog.getByText('Funding closes',{exact:true})
+        await closes.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-due-by')
+      }
       await agree('Confirm order')
       await page.getByText(/Order posted\./).first().waitFor()
       assert.equal(tx.length,2)

@@ -1,3 +1,4 @@
+import {checkWindow} from './datedOrder.ts'
 import { submitted } from './receiptRecovery.ts'
 import { networkId as submissionNetwork } from './chains.ts'
 import {openingHealth} from "./ltv.ts"
@@ -82,6 +83,7 @@ import { assets, exact, names, pairs, symbol, type Pair, type Quote } from './mo
 export const diamond = deployments[networkId].diamond as Address
 export const explorer = network.blockExplorers.default.url+''
 export type Trade = {
+  deadline?: {dueBy:number; expiry:number}
   schedule?: Schedule
   route?: { orders: Quote[]; index: number; atomic?: boolean }
   minimum?: bigint
@@ -126,6 +128,7 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...parseAbi(['function openingSanctionsStatus(address who) view returns (uint8)']),
   ...riskPreview,
   ...valuation,
   ...payoffAbi,
@@ -230,6 +233,20 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const { pair, lend, amount, collateral, take, rate, days } = trade
+  if (trade.deadline || take?.dueBy) {
+    const eligibility = await read<number>('openingSanctionsStatus',account).catch(()=>undefined)
+    if (eligibility !== 0) throw Error(eligibility === 1
+      ? 'This wallet cannot open a position.' : 'Opening eligibility unavailable on this network.')
+  }
+  if (trade.deadline) {
+    const [age,config] = await Promise.all([
+      read<bigint>('getMinTermsAgeSec'),read<unknown[]>('getProtocolConfigBundle')
+    ])
+    const max = config.at(-1)
+    if (typeof max !== 'bigint' || BigInt(days) > max)
+      throw Error('The requested term exceeds the network limit or the limit is unavailable.')
+    checkWindow(trade.deadline.dueBy,trade.deadline.expiry,days,block.timestamp,age)
+  }
   if (trade.schedule) {
     if (
       lend ||
@@ -489,12 +506,17 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
 }
 export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: Stamp) {
   const { pair, lend, days } = trade
+  if (trade.deadline) {
+    if (lend || trade.take || trade.refinance || trade.schedule || !trade.limit || pair.collectible || trade.route)
+      throw Error('Due by is available only for public token borrow requests.')
+    checkWindow(trade.deadline.dueBy,trade.deadline.expiry,days,time)
+  }
   return {
     offerType: lend ? 0 : 1,
     lendingAsset: assets[pair.coin],
     ...orderBounds(trade),
     collateralAsset: assets[pair.pledge],
-    durationDays: BigInt(days),
+    durationDays: trade.deadline ? 0n : BigInt(days),
     assetType: 0,
     tokenId: 0n,
     quantity: 1n,
@@ -505,7 +527,7 @@ export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: St
     collateralQuantity: 0n,
     allowsPartialRepay: true,
     periodicInterestCadence: 0,
-    expiresAt: trade.schedule?.cutoff ?? time + 604800n,
+    expiresAt: trade.deadline ? BigInt(trade.deadline.expiry) : trade.schedule?.cutoff ?? time + 604800n,
     allowsPrepayListing: false,
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
@@ -516,7 +538,7 @@ export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: St
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: acknowledge,
     ...signedBound(trade, stamp),
-    dueBy: 0n,
+    dueBy: BigInt(trade.deadline?.dueBy ?? 0),
   }
 }
 // The creator signs the whole order and what it sets aside. Every post goes
