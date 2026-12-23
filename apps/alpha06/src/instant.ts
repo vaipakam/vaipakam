@@ -1,3 +1,5 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
 import {openingHealth} from "./ltv.ts"
 import { readStamp } from './openingStamp.ts'
 import { requireTokens, legs } from './tokenChecks.ts'
@@ -661,6 +663,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   record.assertClear()
   progress('Confirm instant borrowing in your wallet. ' + executionFee(estimate, price))
   const hash = await wallet.writeContract({ ...request, nonce })
+  submitted(submissionNetwork, diamond, account, diamond, hash)
   record.save({ hash, nonce })
   progress('Waiting for confirmation', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })

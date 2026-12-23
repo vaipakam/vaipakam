@@ -1,3 +1,5 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
 import {networkId} from './chains.ts'
 import {
   erc721Abi,
@@ -137,6 +139,7 @@ export async function submitClaims(review: Review, progress: Progress) {
   await guard()
   progress('Confirm in your wallet')
   const hash = await wallet.writeContract(next.request)
+  submitted(submissionNetwork, diamond, account, diamond, hash)
   progress('Waiting for confirmation…', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (

@@ -1,3 +1,5 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
 import { lendingBalanceArgs, lendingBalanceCommitment, NO_RENEWAL } from '@vaipakam/lib/vaultFundingCommitment'
 import { signCommitment } from './vaultCommitment.ts'
 import { requireTokens } from './tokenChecks.ts'
@@ -437,6 +439,7 @@ export async function sendAuto(
   await guard()
   progress('Confirm in your wallet')
   const hash = await wallet.writeContract(request)
+  submitted(submissionNetwork, diamond, d.account, request.address, hash)
   progress('Waiting for confirmation', hash)
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (receipt.transactionHash !== hash) return 'Wallet transaction replaced. Check the replacement before retrying.'

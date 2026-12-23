@@ -1,3 +1,4 @@
+import { Recovery } from './Recovery.tsx'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {chains, networkId, type Network} from './chains.ts'
@@ -91,6 +92,7 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
   return (
     <>
 
+      {chain === networkId && <Recovery key={account} account={account} />}
       <section className="panel portfolioPanel inbox">
         <div className="inboxToolbar">
           <strong>Wallet activity <Badge id={chain}/><Help topic="settings/activity"/></strong>
