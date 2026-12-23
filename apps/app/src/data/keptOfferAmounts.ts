@@ -224,6 +224,22 @@ export async function readKeptAmounts(
   };
 }
 
+/**
+ * The accounts to ask for beside the wallet, from the read of the accounts it
+ * manages. `undefined` = not read yet. `null` = the last read failed: what an
+ * earlier one found may lack an account moved to this wallet since, so it is
+ * not used.
+ */
+export function managedToAsk(
+  managed: Pick<ReturnType<typeof useRetiredAccountsOf>, 'data' | 'isError' | 'fetchStatus'>,
+): readonly Address[] | null | undefined {
+  if (managed.isError) return null;
+  // Off a supported network the managed accounts are not read at all, and no
+  // step can be taken there: the wallet's own list stands alone.
+  if (managed.data === undefined && managed.fetchStatus === 'idle') return [];
+  return managed.data;
+}
+
 /** What is kept for the connected wallet and the accounts it manages, as far
  *  back as `steps` goes. `null` = it could not be checked. */
 export function useKeptOfferAmounts(steps = 1) {
@@ -233,18 +249,21 @@ export function useKeptOfferAmounts(steps = 1) {
   const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   const managed = useRetiredAccountsOf();
-  // Off a supported network the managed accounts are not read at all, and no
-  // step can be taken there: the wallet's own list stands alone.
-  const accounts = managed.fetchStatus === 'idle' && managed.data === undefined && !managed.isError ? [] : managed.data;
+  const accounts = managedToAsk(managed);
   return useQuery({
-    queryKey: ['keptOfferAmounts', readChain.chainId, address?.toLowerCase(), managed.isError, accounts?.join(','), steps],
-    enabled: Boolean(address) && Boolean(client) && (accounts !== undefined || managed.isError),
+    queryKey: ['keptOfferAmounts', readChain.chainId, address?.toLowerCase(), accounts === null, accounts?.join(','), steps],
+    enabled: Boolean(address) && Boolean(client) && accounts !== undefined,
     refetchInterval: signalAware(REFRESH_MS),
     // Asking for more lines keeps the ones shown; another wallet or network
     // starts a new card, which never shows them.
     placeholderData: steps > 1 ? keepPreviousData : undefined,
     queryFn: async (): Promise<KeptOfferAmounts | null> => {
-      if (!address || !client || accounts === undefined) return null;
+      if (!address || !client || !accounts) {
+        // Nothing else repeats a failed read of the managed accounts. Once it
+        // works, the key above changes and the list is read.
+        if (accounts === null) await managed.refetch();
+        return null;
+      }
       return readKeptAmounts(
         { client: client as PublicClient, diamond: readChain.diamondAddress as Address, wallet: address as Address },
         readChain.chainId,

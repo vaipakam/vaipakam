@@ -13,7 +13,7 @@ vi.mock('./assetTrust', () => ({ isListedToken: (_c: number, a: string) => a ===
 vi.mock('../contracts/positionNft', () => ({ POSITION_NFT_ABI: [], positionNftForDiamond: () => ({ nft: '0xnft' }) }));
 
 import { copy } from '../content/copy';
-import { KEPT_LINES_STEP, readKeptAmounts, type KeepPart, type KeptCtx } from './keptOfferAmounts';
+import { KEPT_LINES_STEP, managedToAsk, readKeptAmounts, type KeepPart, type KeptCtx } from './keptOfferAmounts';
 
 const A = `0x${'aa'.repeat(20)}` as Address;
 const B = `0x${'bb'.repeat(20)}` as Address;
@@ -159,4 +159,13 @@ it('keeps what was read when an older part fails, and says there is more', async
   const out = await readKeptAmounts(ctx, 1, [A], 2);
   expect(out).toMatchObject({ truncated: true });
   expect(out!.rows).toHaveLength(1);
+});
+
+it('does not trust an earlier list of managed accounts once a later read of it fails', () => {
+  expect(managedToAsk({ data: [A], isError: false, fetchStatus: 'idle' })).toEqual([A]);
+  expect(managedToAsk({ data: [A], isError: true, fetchStatus: 'idle' })).toBeNull();
+  expect(managedToAsk({ data: undefined, isError: true, fetchStatus: 'idle' })).toBeNull();
+  expect(managedToAsk({ data: undefined, isError: false, fetchStatus: 'fetching' })).toBeUndefined();
+  // Not read off a supported network: the wallet's own list stands alone.
+  expect(managedToAsk({ data: undefined, isError: false, fetchStatus: 'idle' })).toEqual([]);
 });

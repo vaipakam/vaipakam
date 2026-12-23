@@ -3,6 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { pruneOldCancelledOffers } from '../src/cancelledOfferRetention';
 import { handleOfferKeptAmounts, recordOfferRefundHolds, KEPT_AMOUNTS_PAGE } from '../src/offerRefundHolds';
 import type { Env } from '../src/env';
 import { createSqliteD1 } from './helpers/sqliteD1';
@@ -79,6 +80,21 @@ describe('offer amounts kept for the token holder', () => {
     expect((await kept(h, HOLDER)).kept).toEqual([]);
     await record(h, held(12, { amount: 40n }));
     expect((await kept(h, HOLDER)).kept).toMatchObject([{ amount: '40', heldSince: 1_012 }]);
+  });
+
+  it('an old cancelled offer keeps its row, and so the asset kind, until the amount is collected', async () => {
+    const h = harness();
+    seedOffer(h, 5, { lending: NFT, type: 1, tokenId: '3' });
+    seedOffer(h, 6);
+    h.db.prepare('UPDATE offers SET cancelled_at = 1, created_at = 1').run();
+    await record(h, held(10, { asset: NFT, tokenId: 3n, amount: 1n }));
+    const offers = () => h.db.prepare('SELECT offer_id FROM offers').all().map((o) => (o as { offer_id: number }).offer_id);
+    await pruneOldCancelledOffers(h.env);
+    expect(offers()).toEqual([5]);
+    expect((await kept(h, HOLDER)).kept).toMatchObject([{ asset: NFT, assetKind: 1 }]);
+    await record(h, collected(11, { asset: NFT, tokenId: 3n, amount: 1n }));
+    await pruneOldCancelledOffers(h.env);
+    expect(offers()).toEqual([]);
   });
 
   it('a collection of one asset leaves the others kept', async () => {
