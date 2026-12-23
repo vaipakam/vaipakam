@@ -28,7 +28,7 @@ import { allowanceSteps } from '../tx/approval';
 import { putBackPrompts } from './approvalCap';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { readPayoff, readPayoffAt, type Payoff } from './payoff';
-import { PAYOFF_MIN_LEAD_SECONDS, readLoanFacts } from './repayReview';
+import { dateSooner, PAYOFF_MIN_LEAD_SECONDS, readLoanFacts } from './repayReview';
 import { answerOrNull } from '../reads/answer';
 
 type Hex = `0x${string}`;
@@ -215,23 +215,22 @@ export async function readPartialReview(
  *  full repayment's `STATED_LOAN_FIELDS`. */
 export const PARTIAL_STATED_LOAN_FIELDS = ['status', 'principal', 'principalAsset', 'useFullTermInterest', 'allowsPartialRepay'] as const satisfies readonly (keyof LoanDetails)[];
 
-/** What a re-read found changed, in words, or null. The interest figures
- *  now are not compared (they grow by the second); the figure at the kept
- *  moment is. */
+/** What a re-read found changed, in words, or null. The rules are the
+ *  full repayment's (`changedBetween`): interest now, a date that moves later
+ *  and the lender side's holder are restated, not asked again. */
 export function partialChanged(a: PartialReview, b: PartialReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
-  if (PARTIAL_STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k]) || a.floor !== b.floor || a.maturity !== b.maturity) return text('repay.changedLoan');
+  if (PARTIAL_STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k]) || a.floor !== b.floor || dateSooner(a.maturity, b.maturity)) return text('repay.changedLoan');
   if (
-    a.lenderHolder !== b.lenderHolder ||
     a.borrowerHolder !== b.borrowerHolder ||
     a.borrowerLock !== b.borrowerLock ||
     a.swapOrderDead !== b.swapOrderDead ||
     a.orderByAnyone !== b.orderByAnyone ||
-    a.graceEnd !== b.graceEnd ||
+    dateSooner(a.graceEnd, b.graceEnd) ||
     a.refinanceLive !== b.refinanceLive
   )
     return text('repay.changedHolders');
-  if (a.payoff.by !== b.payoff.by || a.interestBy !== b.interestBy) return text('repay.changedPayoff');
+  if (b.payoff.by < a.payoff.by || b.interestBy > a.interestBy) return text('repay.changedPayoff');
   if (a.period?.periodEndAt !== b.period?.periodEndAt || a.period?.paid !== b.period?.paid || a.period?.expected !== b.period?.expected) return text('partial.changedPeriod');
   if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || partialFunds(a) !== partialFunds(b)) return text('repay.changedFunds');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');

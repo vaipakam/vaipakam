@@ -130,6 +130,24 @@ describe('a review that changes while it is open', () => {
     expect(moved()).toContain('The payee');
   });
 
+  it('asks nothing for a change that was taken back', async () => {
+    await block({ payee: NEW, readAt: 2 });
+    await block({ payee: OLD, readAt: 3 });
+    expect(moved()).toBeNull();
+    await press();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps asking while the change stands, block after block', async () => {
+    for (let n = 2; n < 5; n++) await block({ payee: NEW, readAt: n });
+    expect(moved()).toContain('The payee');
+    await press();
+    for (let n = 5; n < 8; n++) await block({ payee: NEW, readAt: n });
+    expect(moved()).toBeNull();
+    await press();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('forgets the change with the review it was about', async () => {
     await block({ payee: NEW, readAt: 2 });
     await act(async () => store.setValue('t:review', null));

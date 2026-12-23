@@ -264,7 +264,7 @@ function MatchOffers({
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => pairKey(a.pair) === pairKey(b.pair),
-    changed: (before, next) => matchChanged(before, next, copy),
+    changed: (before, next) => matchChanged(before, next, copy, false),
     setReview,
     tx,
   });

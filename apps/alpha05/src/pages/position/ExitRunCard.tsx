@@ -165,8 +165,8 @@ function ExitFlow({ loanId, form, chain, own, meta, onClose }: { loanId: bigint;
         throw new StatedRefusal({ code: 'ExitRunStopped', reason, reopensAt: null, remedy: null });
       };
       // Read the preview again right before sending: a run no longer due,
-      // or due for another amount than the route was quoted for, is said
-      // and nothing is sent.
+      // is said
+      // and nothing is sent; a new amount takes a new route in the same read.
       const fresh = await read(review.identity, review);
       const moved = exitChanged(review, fresh, copy);
       if (moved !== null) return stop(moved);

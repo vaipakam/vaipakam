@@ -76,7 +76,10 @@ describe('minimumPart', () => {
 describe('partialChanged', () => {
   it('reopens on any loan field the receipt states, the due date included', () => {
     expect(partialChanged(review, { ...review, loan: { ...review.loan, useFullTermInterest: true } }, copy)).toBe('repay.changedLoan');
-    expect(partialChanged(review, { ...review, maturity: 9_500n }, copy)).toBe('repay.changedLoan');
+    expect(partialChanged(review, { ...review, maturity: review.maturity! - 1n }, copy)).toBe('repay.changedLoan');
+    // A pause moving the dates, a cheaper figure and a new lender-side holder ask nothing.
+    expect(partialChanged(review, { ...review, maturity: review.maturity! + 1n, interestBy: review.interestBy - 1n, lenderHolder: null }, copy)).toBeNull();
+    expect(partialChanged(review, { ...review, interestBy: review.interestBy + 1n }, copy)).toBe('repay.changedPayoff');
     expect(partialChanged(review, { ...review, allowance: review.allowance + 1n }, copy)).toBe('repay.changedFunds');
     expect(partialChanged(review, review, copy)).toBeNull();
   });

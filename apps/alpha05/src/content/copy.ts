@@ -2947,7 +2947,6 @@ export const copy = {
     dryRunRefused: A('The protocol’s own check refused this: {{reason}}'),
     changedMode: B('Your account’s protected mode'),
     changedDue: B('The changes that are due'),
-    changedRows: B('Your queued payouts'),
     changedBounds: B('The protocol’s delay limits'),
     stepEnable: B('turn on protected mode.'),
     stepLock: B('lock your account.'),

@@ -84,6 +84,9 @@ export function useReviewRefresh<R extends { readAt: number }>(o: ReviewRefresh<
     if (none && trackerKey !== undefined) takeMoved(store, trackerKey);
   }, [none, trackerKey, store]);
 
+  // The review the reader last saw or acknowledged. A later read is compared
+  // with it, so a figure that moves and comes back asks nothing.
+  const seen = useRef<R | null>(null);
   const refreshing = useRef(false);
   useEffect(() => {
     if (!o.active || head.data === undefined || refreshing.current || o.review === null) return;
@@ -93,7 +96,9 @@ export function useReviewRefresh<R extends { readAt: number }>(o: ReviewRefresh<
       .then(
         (next) => {
           if (!mounted.current || !activeNow.current) return;
-          const what = o.changed(before, next);
+          const waiting = o.tx !== undefined && store.get(o.tx.key).moved !== null;
+          if (!waiting || seen.current === null || !o.sameSubject(seen.current, before)) seen.current = before;
+          const what = o.changed(seen.current, next);
           const changed = what !== null && what !== false;
           let replaced = false;
           o.setReview((current) => {
@@ -102,7 +107,11 @@ export function useReviewRefresh<R extends { readAt: number }>(o: ReviewRefresh<
             // An unchanged read keeps the time the reader last saw new figures.
             return changed ? next : { ...next, readAt: before.readAt };
           });
-          if (!replaced || !changed) return;
+          if (!replaced) return;
+          if (!changed) {
+            if (waiting && o.tx) takeMoved(store, o.tx.key);
+            return;
+          }
           if (o.tx && typeof what === 'string') markMoved(store, o.tx.key, what);
           o.onChanged?.();
         },
