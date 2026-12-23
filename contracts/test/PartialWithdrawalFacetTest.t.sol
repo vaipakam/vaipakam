@@ -5,6 +5,8 @@ pragma solidity ^0.8.29;
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
+import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
+import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
@@ -61,6 +63,7 @@ import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWit
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title PartialWithdrawalFacetTest
@@ -250,9 +253,10 @@ contract PartialWithdrawalFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+        cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
+        cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
-        ); // #3734, #3635 A
+        )); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
@@ -300,7 +304,7 @@ contract PartialWithdrawalFacetTest is Test {
         vm.prank(borrower); ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -332,7 +336,10 @@ contract PartialWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

@@ -29,6 +29,7 @@ const facts: SaleFacts = {
   graceEnd: 200,
   pastDue: false,
   sellerClaimsAhead: 0n,
+  graceSeconds: 7n * 86_400n,
   pauseCredit: 0n,
   sellerEarnedNow: 3n,
   heldNow: 0n,
@@ -133,6 +134,8 @@ describe('readSaleFacts', () => {
             return [3n, 0n, 0, []];
           case 'getLoanDeadlines':
             return deadlines;
+          case 'getEffectiveGraceSeconds':
+            return 50n;
           case 'ownerOf':
             return HOLDER;
           case 'isPositionRetired':
@@ -151,6 +154,13 @@ describe('readSaleFacts', () => {
     expect(f.dueAt).toBe(100);
     expect(f.graceEnd).toBe(200);
     expect(f.pauseCredit).toBe(5n);
+  });
+  it('reads the grace period for the loan\'s own term, not the grace end less the due date (#3525)', async () => {
+    // The clock's grace end sits 100 s after the due date, as after an
+    // outage move; the loan's grace period is still the configured 50 s.
+    const f = await readSaleFacts(client([90n, 5n, 100n, 200n], 100n, 200n), LIVE, 9n);
+    expect(f.graceSeconds).toBe(50n);
+    expect(asked.some((a) => a.functionName === 'getEffectiveGraceSeconds')).toBe(true);
   });
   it('refuses when the position read could not read the loan clock (Codex #4440 r7)', async () => {
     await expect(readSaleFacts(client([90n, 5n, 100n, 200n], 0n, 0n), LIVE, 9n)).rejects.toThrow('loan clock');

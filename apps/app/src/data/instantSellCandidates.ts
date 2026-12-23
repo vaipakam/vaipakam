@@ -31,6 +31,7 @@ import {
 } from '../contracts/loanLive';
 import type { IndexedLoan, IndexedOffer } from './indexer';
 import type { InstantSellCandidates } from './lenderExitRows';
+import { offerTermNow } from '../lib/dueBy';
 
 export interface InstantSellInput {
   /** `useActiveOffers().data`: undefined = loading, null = unavailable. */
@@ -100,7 +101,7 @@ export function instantSellCandidatesOf(
       // and the amount must equal the principal EXACTLY (the offer is
       // consumed whole; an over-funded one is refused, not refunded).
       if (remainingExposureSecs <= 0n) return false;
-      if (BigInt(o.durationDays) * 86_400n < remainingExposureSecs) return false;
+      if (BigInt(offerTermNow(o)) * 86_400n < remainingExposureSecs) return false;
       if (BigInt(o.collateralAmount) > live.collateralAmount) return false;
       if (amount !== live.principal) return false;
       // Expired offers are refused at accept.

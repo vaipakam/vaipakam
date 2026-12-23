@@ -29,6 +29,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {CUSTODY_INTENT_CANCEL_GRACE} from "./invariants/CustodyHandler.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {CallbackERC20} from "./mocks/CallbackERC20.sol";
+import {OddCallbackERC20} from "./mocks/OddCallbackERC20.sol";
 import {MockLopFill} from "./mocks/MockLopFill.sol";
 import {LibLopDomain} from "../src/libraries/LibLopDomain.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
@@ -602,6 +603,166 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     }
 
     // ============================================================================================
+    //  I22 - I27 -- fee-on-transfer and rebasing tokens, by measurement (#4572)
+    // ============================================================================================
+    //
+    // The route keeps no admin token list. A token that moves other than asked is caught where the
+    // route measures: the vault's drop at the post-hook (the lot), the principal that reached the
+    // Diamond (the proceeds against the taking amount and the live floor), and each payout leg (the
+    // lender's and the treasury's, measured by their own hosts). Each cell opens the loan on a
+    // plain token, then gives the token its odd behaviour, so only the commit, the fill and the
+    // settlement meet it.
+
+    /// @notice I22. Fee-on-transfer collateral whose fee falls on the receiver: the commit is
+    ///         accepted with no list, the fill takes exactly the lot out of the vault (the taker
+    ///         bears the fee on what it receives) and the settlement closes the loan.
+    /// @dev    Kills: a token list put back on the commit; a lot booked from what the taker
+    ///         received rather than from what left the vault.
+    function test_I22_feeOnTransferCollateral_receiverPays_commitsAndSettles() public {
+        uint256 loanId = _openWeth(++_seed);
+        _makeOdd(weth).setFee(100, false);
+        _commitOn(loanId);
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        address vault = _vaultOf(loanId);
+        uint256 vaultBefore = IERC20(weth).balanceOf(vault);
+
+        _fill(r, "");
+
+        assertEq(IERC20(weth).balanceOf(vault), vaultBefore - r.makerAmount, "the vault is down by exactly the lot");
+        assertEq(IERC20(weth).balanceOf(taker), r.makerAmount - r.makerAmount / 100, "the taker bore the fee");
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "the fill closed the loan");
+    }
+
+    /// @notice I23. Fee-on-transfer collateral whose fee falls on the sender: the vault would lose
+    ///         more than the lot, so the fill reverts by name and the commit stays cancellable with
+    ///         nothing moved.
+    /// @dev    Kills: the post-hook's vault-drop check dropped (the vault's tracked balance would
+    ///         then overstate what it holds by the fee).
+    function test_I23_feeOnTransferCollateral_senderPays_revertsTheFill() public {
+        uint256 loanId = _openWeth(++_seed);
+        _makeOdd(weth).setFee(100, true);
+        _commitOn(loanId);
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        address vault = _vaultOf(loanId);
+        uint256 vaultBefore = IERC20(weth).balanceOf(vault);
+        uint256 lienBefore = _lien(loanId);
+
+        _fund(r.takerAmount);
+        vm.prank(taker);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibSwapToRepayIntentSettlement.IntentCollateralFeeOnTransferUnsupported.selector,
+                r.makerAmount + r.makerAmount / 100,
+                r.makerAmount
+            )
+        );
+        lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
+
+        assertEq(IERC20(weth).balanceOf(vault), vaultBefore, "nothing left the vault");
+        assertEq(_lien(loanId), lienBefore, "the lien is whole");
+        _cancelAfterDeadline(loanId, r);
+        assertEq(IERC20(weth).balanceOf(vault), vaultBefore, "the cancel moves nothing either");
+    }
+
+    /// @notice I24. Fee-on-transfer principal: the Diamond receives less than the taking amount, so
+    ///         the fill reverts by name before any payout leg, and the loan stays open.
+    /// @dev    Kills: the delivered-equals-taking check dropped (the settlement would then pay the
+    ///         legs from a sum smaller than the order states).
+    function test_I24_feeOnTransferPrincipal_revertsTheFill_beforeAnyPayout() public {
+        uint256 loanId = _openWeth(++_seed);
+        _makeOdd(usdc).setFee(100, false);
+        _commitOn(loanId);
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        address vault = _vaultOf(loanId);
+        uint256 vaultBefore = IERC20(weth).balanceOf(vault);
+
+        _fund(r.takerAmount);
+        vm.prank(taker);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibSwapToRepayIntentSettlement.IntentDeliveredMismatch.selector,
+                r.takerAmount - r.takerAmount / 100,
+                r.takerAmount
+            )
+        );
+        lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
+
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "nothing settled");
+        assertEq(IERC20(weth).balanceOf(vault), vaultBefore, "nothing left the vault");
+    }
+
+    /// @notice I25. Rebasing collateral that grew between the commit and the fill: the fill takes
+    ///         exactly the lot, the settlement closes the loan, and the growth stays in the vault.
+    /// @dev    Kills: a lot or drop measured against the commit-time balance instead of the
+    ///         pre-hook's snapshot.
+    function test_I25_rebasingCollateral_growthBeforeTheFill_settlesOnTheLot() public {
+        uint256 loanId = _openWeth(++_seed);
+        OddCallbackERC20 odd = _makeOdd(weth);
+        _commitOn(loanId);
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        address vault = _vaultOf(loanId);
+        odd.rebase(vault, int256(5e18));
+        uint256 vaultBefore = IERC20(weth).balanceOf(vault);
+
+        _fill(r, "");
+
+        assertEq(IERC20(weth).balanceOf(vault), vaultBefore - r.makerAmount, "the vault is down by exactly the lot");
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "the fill closed the loan");
+    }
+
+    /// @notice I26. Rebasing collateral that shrinks during the fill (here one wei off the vault while
+    ///         the LOP moves the lot): the vault drop no longer equals the lot, so the fill reverts
+    ///         by name and the commit stays cancellable.
+    /// @dev    Kills: the post-hook's vault-drop check dropped.
+    function test_I26_rebasingCollateral_shrinkDuringTheFill_revertsTheFill() public {
+        uint256 loanId = _openWeth(++_seed);
+        OddCallbackERC20 odd = _makeOdd(weth);
+        _commitOn(loanId);
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        address vault = _vaultOf(loanId);
+        uint256 vaultBefore = IERC20(weth).balanceOf(vault);
+        odd.arm(vault, taker, address(odd), address(0), abi.encodeCall(OddCallbackERC20.rebase, (vault, int256(-1))));
+
+        _fund(r.takerAmount);
+        vm.prank(taker);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibSwapToRepayIntentSettlement.IntentCollateralFeeOnTransferUnsupported.selector,
+                r.makerAmount + 1,
+                r.makerAmount
+            )
+        );
+        lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
+
+        assertEq(IERC20(weth).balanceOf(vault), vaultBefore, "nothing left the vault");
+        _cancelAfterDeadline(loanId, r);
+    }
+
+    /// @notice I27. Rebasing principal that grows on the Diamond during the fill: the principal that
+    ///         reached the Diamond is not the taking amount, so the fill reverts by name and no leg
+    ///         is paid from the growth.
+    /// @dev    Kills: the settlement funded from the Diamond's balance rather than the measured
+    ///         delivery.
+    function test_I27_rebasingPrincipal_growthDuringTheFill_revertsTheFill() public {
+        uint256 loanId = _openWeth(++_seed);
+        OddCallbackERC20 odd = _makeOdd(usdc);
+        _commitOn(loanId);
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        odd.arm(taker, address(diamond), address(odd), address(0), abi.encodeCall(OddCallbackERC20.rebase, (address(diamond), int256(1))));
+
+        _fund(r.takerAmount);
+        vm.prank(taker);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibSwapToRepayIntentSettlement.IntentDeliveredMismatch.selector, r.takerAmount + 1, r.takerAmount
+            )
+        );
+        lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
+
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "nothing settled");
+    }
+
+    // ============================================================================================
     //  I7 / I8 -- a flagged borrower blocks neither way out
     // ============================================================================================
 
@@ -1087,6 +1248,23 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
         // The open may move the clock a few seconds; step a day on from
         // where it left off, which is `nowTs` plus that drift.
         vm.warp(vm.getBlockTimestamp() + 1 days);
+    }
+
+    /// @dev Etches {OddCallbackERC20} over a harness token (it keeps every balance) and returns it,
+    ///      still behaving as a plain token until the cell sets a fee or rebases.
+    function _makeOdd(address token) internal returns (OddCallbackERC20 odd) {
+        uint256 marker = IERC20(token).totalSupply();
+        vm.etch(token, address(new OddCallbackERC20()).code);
+        odd = OddCallbackERC20(token);
+        assertEq(odd.totalSupply(), marker, "fixture-live: the etched token kept its balances");
+        assertEq(odd.feeBps(), 0, "fixture-live: the etched token starts fee-free");
+    }
+
+    /// @dev The commit's borrower cancels it once its deadline has passed.
+    function _cancelAfterDeadline(uint256 loanId, SwapToRepayIntentFacet.FusionOrderRead memory r) internal {
+        vm.warp(r.deadline + 1);
+        vm.prank(LoanFacet(address(diamond)).getLoanDetails(loanId).borrower);
+        SwapToRepayIntentFacet(address(diamond)).cancelSwapToRepayIntent(loanId);
     }
 
     /// @dev The whole fill as the taker: fund exactly the taking amount, then fill through the LOP.

@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
@@ -779,7 +780,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         // by name, before the first one, unless it is sure of its budget.
         LibPriceGuard.requireSelfReadGas();
         (bool priced, LibFallback.Rate memory r) =
-            LibFallback.tryOracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+            LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
         (a.inKindRateNum, a.inKindRateDen) = priced ? (r.num, r.den) : (0, 0);
         a.inKindRateRead = true;
     }

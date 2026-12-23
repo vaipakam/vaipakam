@@ -144,6 +144,22 @@ describe('how each loan closed', () => {
     });
   });
 
+  it('classifies a basket loan by its own closing events (#4537)', async () => {
+    const { loan, event, read } = db();
+    // Both full repayment kinds; the position moved on after each close.
+    const moved: [string, number][] = [[ME, T0], [OTHER, T0 + 20 * DAY]];
+    loan(1, { holders: moved }); event(1, 'BasketRepaySettled', T0 + 6 * DAY, { kind: 4 });
+    loan(2, { holders: moved }); event(2, 'BasketRepaySettled', T0 + 6 * DAY, { kind: 6 });
+    loan(3, { status: 'defaulted', holders: moved }); event(3, 'BasketLiquidated', T0 + 8 * DAY);
+    loan(4, { status: 'defaulted' }); event(4, 'BasketDefaulted', T0 + 40 * DAY);
+    // A part repayment leaves the loan open.
+    loan(5, { status: 'active' }); event(5, 'BasketRepaySettled', T0 + 6 * DAY, { kind: 5 });
+    expect((await read()).loans).toMatchObject({
+      closed: 4, repaidBySale: 2, liquidated: 1, defaulted: 1, unclassified: 0, openNow: 1,
+    });
+    expect((await read(OTHER)).loans).toMatchObject({ closed: 0 });
+  });
+
   it('counts a refinanced loan once, as refinanced, not also as repaid', async () => {
     const { loan, event, read } = db();
     loan(1);
@@ -237,6 +253,22 @@ describe('Codex #3906 round 1', () => {
     event(1, 'PeriodicInterestSettled', T0 + 20 * DAY, {}, '0xs2');
     event(1, 'PeriodicInterestSettled', T0 + 30 * DAY);
     expect((await read()).interestPeriods).toEqual({ closedWithoutSale: 1, paidBySale: 2, collectedBySale: 0 });
+  });
+
+  it('counts the periods a basket sale paid or collected (#4537)', async () => {
+    const { loan, event, read } = db();
+    loan(1, { status: 'active' });
+    for (const [tx, kind, args] of [
+      ['0xb1', 'BasketReduced', {}],
+      ['0xb2', 'BasketRepaySettled', { kind: 5 }],
+      ['0xb3', 'BasketRepaySettled', { kind: 7 }],
+    ] as const) {
+      event(1, kind, T0 + 10 * DAY, args, tx);
+      event(1, 'PeriodicInterestSettled', T0 + 10 * DAY, {}, tx);
+    }
+    event(1, 'BasketPeriodicInterestSettled', T0 + 20 * DAY);
+    event(1, 'PeriodicInterestSettled', T0 + 30 * DAY);
+    expect((await read()).interestPeriods).toEqual({ closedWithoutSale: 1, paidBySale: 3, collectedBySale: 1 });
   });
 
   it('reads the interest statements by their payload, since they are stored with no loan', async () => {

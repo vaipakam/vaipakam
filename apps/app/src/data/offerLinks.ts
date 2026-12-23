@@ -13,8 +13,13 @@
  */
 import { AssetType } from '../lib/types';
 import type { IndexedOffer } from './indexer';
+import { offerBasketShape } from './basketLegs';
 
-type OfferRouting = Pick<IndexedOffer, 'offerId' | 'chainId' | 'offerType' | 'assetType'>;
+type OfferRouting = Pick<IndexedOffer, 'offerId' | 'chainId' | 'offerType' | 'assetType'> &
+  Partial<Pick<IndexedOffer, 'collateralLegs'>>;
+
+/** The basket accept screen's route (#4537). */
+export const BASKET_ACCEPT_PATH = '/basket-accept';
 
 /** An NFT rental listing: an owner's lending offer whose asset is not an
  *  ERC-20. Its price lives in the prepay asset, not in a loan rate. */
@@ -22,10 +27,14 @@ export function isRentalListing(offer: Pick<IndexedOffer, 'offerType' | 'assetTy
   return offer.assetType !== AssetType.ERC20 && offer.offerType === 0;
 }
 
-/** The flow that takes `offer`: a rental listing is rented, a lending offer
- *  is borrowed against, a borrow request is lent into. */
+/** The flow that takes `offer`: a rental listing is rented, a basket offer
+ *  (#4537) is taken on the basket screen, whichever side posted it, a
+ *  lending offer is borrowed against, a borrow request is lent into. */
 export function offerAcceptPath(offer: OfferRouting): string {
   const query = `?offer=${offer.offerId}&chain=${offer.chainId}`;
   if (isRentalListing(offer)) return `/rent${query}`;
+  if (offerBasketShape({ collateralLegs: offer.collateralLegs }).kind === 'basket') {
+    return `${BASKET_ACCEPT_PATH}${query}`;
+  }
   return offer.offerType === 0 ? `/borrow${query}` : `/lend${query}`;
 }

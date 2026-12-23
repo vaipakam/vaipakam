@@ -6,6 +6,7 @@
 import type { Address, PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
+import { formatDateTime } from '../lib/format';
 import { isMissingSelectorError } from '../contracts/preflights';
 import type { SignedTakerRefusal } from '../lib/signedOffer';
 
@@ -30,16 +31,29 @@ export async function readSignedOfferCancelFloor(
   }
 }
 
-/** The plain-language reason a taker cannot fill the order. */
-export function signedTakerRefusalMessage(refusal: SignedTakerRefusal): string {
+/** The plain-language reason a taker cannot fill the order. `order` gives
+ *  the time a staged order opens to everyone (#4810). */
+export function signedTakerRefusalMessage(
+  refusal: SignedTakerRefusal,
+  order?: { openToAllAt: string },
+): string {
+  const t = copy.desk.signed;
   switch (refusal) {
+    case 'takerRule':
+      return t.takerRuleMalformed;
+    case 'notYetOpen':
+      return order === undefined
+        ? t.reservedForChosenTakers
+        : t.opensToAllAt(formatDateTime(Number(order.openToAllAt)));
+    case 'listOnly':
+      return t.reservedForChosenTakers;
     case 'taker':
-      return copy.desk.signed.reservedForOtherTaker;
+      return t.reservedForOtherTaker;
     case 'coSigner':
-      return copy.desk.signed.needsCoSigner;
+      return t.needsCoSigner;
     case 'feeAboveCap':
-      return copy.desk.signed.feeAboveCap;
+      return t.feeAboveCap;
     case 'cancelled':
-      return copy.desk.signed.gone;
+      return t.gone;
   }
 }

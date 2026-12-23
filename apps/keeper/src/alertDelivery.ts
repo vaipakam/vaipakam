@@ -114,12 +114,21 @@ export interface DeliveryOutcome {
   push: ChannelResult;
 }
 
-/** At least one channel accepted the alert. */
+/**
+ * At least one channel accepted the alert. The one test for recording a notice
+ * as sent: a record written on anything else ends the notice for someone who
+ * never got it. An alert no channel took leaves no such record and is sent
+ * again while it still holds, which repeats nothing, since nobody has it; one
+ * that a channel took is never sent again for the sake of the other channel.
+ */
 export function delivered(o: DeliveryOutcome): boolean {
   return o.telegram === 'sent' || o.push === 'sent';
 }
 
-/** No channel accepted it, and one may on another try. */
+/** No channel accepted it, and one may on another try as things stand (the
+ *  others need the owner to link a chat or subscribe, or a setting here). It
+ *  says WHY an alert was not delivered, for a report or for a feed that must
+ *  not wait on an owner nobody can reach; never whether it was sent. */
 export function worthRetrying(o: DeliveryOutcome): boolean {
   return !delivered(o) && (o.telegram === 'retry' || o.push === 'retry');
 }

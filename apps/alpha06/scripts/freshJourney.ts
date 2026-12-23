@@ -32,9 +32,18 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   const pair = pairs.find((p) => p.id === 'mUSDC-mWETH')!
   const wallets: EIP1193Provider[] = []
   for (const [i, account] of accounts.slice(0, 2).entries()) {
+    // The harness changes chain ID after deploying. Anvil's unlocked
+    // transaction signer still uses 31337. Use local node dispatch for
+    // these disposable accounts only, retaining typed wallet signatures.
+    await call('anvil_impersonateAccount', [account])
     const provider = {
       request: async ({ method, params }: any) => {
         if (method === 'eth_accounts') return [account]
+        if (method === 'eth_sendTransaction') {
+          assert.equal(params[0].from.toLowerCase(), account.toLowerCase())
+          if (params[0].chainId !== undefined) assert.equal(Number(params[0].chainId), 84532)
+          assert.equal(await c.getChainId(), 84532)
+        }
         if (method === 'eth_sendTransaction' && !params[0].gas)
           params[0].gas = toHex((BigInt(await call('eth_estimateGas', params)) * 12n) / 10n + 20000n)
         return call(method, params)

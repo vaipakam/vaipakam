@@ -93,6 +93,9 @@
  *   POST /keeper/lock/poll|pending|handled  — keeper → LOCK requests (#1722;
  *                                             KEEPER_AGENT_TOKEN, keeperRoutes.ts)
  *   POST /keeper/alerts                     — keeper → owner alerts as data
+ *   POST /keeper/intent/posted              — keeper → a grace-period sale order
+ *                                             it posted, for the order relay
+ *                                             (#3334, graceSaleRelay.ts)
  *   POST /view-links                        — owner → create a read-only
  *                                             link (signed, #4207)
  *   POST /view-links/list|withdraw          — owner → list or withdraw links
@@ -182,6 +185,7 @@ import { stateStub } from './telegramState/object';
 import type { LinkStatus } from './telegramState/store';
 import { verifyOnChain, type ChainSigChecker } from './walletSigVerify';
 import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
+import { handleGraceRelayPosture, handOffGraceOrder, relayDeps, runGraceSaleRelay } from './graceSaleRelay';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
@@ -213,7 +217,7 @@ import {
 } from './linkAuth';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
-import { AGENT_TICK_CADENCE_MINUTES, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
+import { AGENT_TICK_CADENCE_MINUTES, graceRelayPassAt, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
 import { newAlertBudget, take as takeBudget, type AlertBudget } from './ownerAlertBudget';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
@@ -288,7 +292,12 @@ const worker = {
     // #3434 — the owner alert passes have minutes of their own
     // (`tickCadence.ts`), so each has a whole invocation's allowance.
     const ownerPass = ownerAlertPassAt(controller.scheduledTime);
-    if (!ownerPass && !isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+    // #3334 — the grace relay pass has a minute of its own too.
+    const relayPass = graceRelayPassAt(controller.scheduledTime);
+    if (!ownerPass && !relayPass && !isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+      return;
+    }
+    if (relayPass && !isArmed(env.GRACE_SALE_RELAY_ENABLED)) {
       return;
     }
     // A pass that is not armed costs its minute nothing: not even the
@@ -313,6 +322,19 @@ const worker = {
     if (schema.state !== 'current') {
       // eslint-disable-next-line no-console
       console.warn(schemaDeclineNotice(WORKER_NAME, 'this tick', schema));
+      return;
+    }
+    if (relayPass) {
+      // The grace-period sale relay pass: every open grace order, whoever
+      // posted it, is handed to the order relay until acknowledged or ended
+      // (`graceSaleRelay.ts`). Ships dark: armed only by
+      // GRACE_SALE_RELAY_ENABLED = "true" (checked above).
+      ctx.waitUntil(
+        runGraceSaleRelay(relayDeps(resolved)).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error('[agent] runGraceSaleRelay pass failed:', redactedError(err));
+        }),
+      );
       return;
     }
     if (ownerPass) {
@@ -541,6 +563,12 @@ const worker = {
     // that spends no key.
     if (url.pathname === '/quote/readiness' && req.method === 'GET') {
       return handleQuoteReadiness(resolved, resolveAllowedOrigin(req, resolved));
+    }
+    // #3334 — whether this service sends grace-period sale orders to the
+    // order relay on its own, for the app's "shown to buyers" line. Same
+    // CORS handling as the reads above; spends nothing.
+    if (url.pathname === '/intent/grace/relay-posture' && req.method === 'GET') {
+      return handleGraceRelayPosture(resolved, resolveAllowedOrigin(req, resolved));
     }
     // #2251 — whether Push can be sent, read by the app before it offers the
     // opt-in; both senders' rails when the keeper's is known (#2667).
@@ -1354,6 +1382,7 @@ function keeperRouteDeps(env: Env): KeeperRouteDeps {
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     now: () => Math.floor(Date.now() / 1000),
+    graceRelay: (r) => handOffGraceOrder(env, r),
   };
 }
 

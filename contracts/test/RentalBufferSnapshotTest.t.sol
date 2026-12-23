@@ -13,6 +13,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title RentalBufferSnapshotTest
@@ -53,7 +54,7 @@ contract RentalBufferSnapshotTest is SetupTest {
         uint256 totalPrepay5 = rental + buffer5;       // 73.5e
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _lenderRentalParams(dailyFee, duration, totalPrepay5),
             type(uint64).max
         );
@@ -92,7 +93,7 @@ contract RentalBufferSnapshotTest is SetupTest {
 
         uint256 borrowerBefore = IERC20(mockERC20).balanceOf(borrower);
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _borrowerRentalParams(dailyFee, duration, 1),
             type(uint64).max
         );
@@ -130,7 +131,7 @@ contract RentalBufferSnapshotTest is SetupTest {
         uint256 duration = 5;
 
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _borrowerRentalParams(10 ether, duration, 2),
             type(uint64).max
         );
@@ -204,7 +205,10 @@ contract RentalBufferSnapshotTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -244,7 +248,10 @@ contract RentalBufferSnapshotTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 }

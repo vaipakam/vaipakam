@@ -80,6 +80,7 @@ export function mapLoanStructToRow(
     collateralAssetType: Number(d.collateralAssetType),
     lendingAsset: String(d.principalAsset),
     collateralAsset: String(d.collateralAsset),
+    // stored-term: a loan's own term, not an offer's.
     durationDays: Number(d.durationDays),
     tokenId: String(d.tokenId),
     collateralTokenId: String(d.collateralTokenId),

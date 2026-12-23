@@ -39,6 +39,7 @@ import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {periodicQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title StandingInstructionTest
 /// @notice #3681 — the borrowing reserve and the three standing
@@ -92,7 +93,7 @@ contract StandingInstructionTest is SetupTest {
 
     function _createMonthlyLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -124,7 +125,10 @@ contract StandingInstructionTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -136,7 +140,7 @@ contract StandingInstructionTest is SetupTest {
         ERC20Mock(asset).mint(who, amount);
         vm.startPrank(who);
         IERC20(asset).approve(address(diamond), amount);
-        _si().fundBorrowingReserve(B, 0, kind, amount);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), B, 0, kind, amount);
         vm.stopPrank();
     }
 
@@ -247,19 +251,19 @@ contract StandingInstructionTest is SetupTest {
         vm.startPrank(lender);
         IERC20(mockERC20).approve(address(diamond), 1 ether);
         vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingNotOwner.selector, B, lender));
-        _si().fundBorrowingReserve(B, 0, PAYMENT, 1 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), B, 0, PAYMENT, 1 ether);
         vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingNotOwner.selector, B, lender));
-        _si().fundBorrowingReserve(0, LOAN, PAYMENT, 1 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, LOAN, PAYMENT, 1 ether);
         vm.stopPrank();
         vm.prank(borrower);
         vm.expectRevert(StandingInstructionFacet.LoanReserveZeroAmount.selector);
-        _si().fundBorrowingReserve(B, 0, PAYMENT, 0);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), B, 0, PAYMENT, 0);
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(LibEncumbrance.LoanReserveKindUnknown.selector, uint8(7)));
-        _si().fundBorrowingReserve(B, 0, 7, 1 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), B, 0, 7, 1 ether);
         vm.prank(borrower);
         vm.expectRevert(LibBorrowing.BorrowingOrLoanRequired.selector);
-        _si().fundBorrowingReserve(B, LOAN, PAYMENT, 1 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), B, LOAN, PAYMENT, 1 ether);
     }
 
     function test_reserve_isNotCollateral_andSurvivesRepayment() public {

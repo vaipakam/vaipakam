@@ -51,7 +51,7 @@ library LibIntegrator {
         if (e.status == LibVaipakam.IntegratorStatus.None) return (0, Refusal.NotRegistered);
         if (e.status == LibVaipakam.IntegratorStatus.Suspended) return (0, Refusal.Suspended);
         if (s.integratorOfAddress[borrower] == integrator) return (0, Refusal.BorrowerIsIntegrator);
-        if (LibVaipakam.isSanctionedAddress(integrator) || LibVaipakam.isSanctionedAddress(e.payout)) {
+        if (LibVaipakam.isRecipientBarred(integrator) || LibVaipakam.isRecipientBarred(e.payout)) {
             return (0, Refusal.Flagged);
         }
         return (rateOf(e), Refusal.None);
