@@ -50,7 +50,7 @@ export function scheduleRows(r: PostReview, meta: TokenMetaMap | null, copy: Pic
     // period is settled, so the request does not bind it.
     row(
       'request.rowPeriodGrace',
-      r.periodGraceSeconds !== null ? format('accept.grace', { span: formatSpan(Number(r.periodGraceSeconds)) }) : text('request.periodGraceUnread'),
+      r.periodGraceSeconds !== null ? format('request.periodGrace', { span: formatSpan(Number(r.periodGraceSeconds)) }) : text('request.periodGraceUnread'),
       false,
     ),
     ...(advanced

@@ -16,7 +16,7 @@
  */
 import type { PairIdStruct } from '../abi/contractStructs';
 import { decodeErrorResult, type Abi, type AbiItem, type PublicClient } from 'viem';
-import { ConfigFacetABI, OfferCreateFacetABI, RiskAccessFacetABI, RiskPreviewFacetABI } from '@vaipakam/contracts/abis';
+import { ConfigFacetABI, DIAMOND_ABI_VIEM, RiskAccessFacetABI, RiskPreviewFacetABI } from '@vaipakam/contracts/abis';
 import { extractRevertData } from '@vaipakam/lib/revertData';
 
 type Hex = `0x${string}`;
@@ -81,7 +81,7 @@ export function needFromRefusal(code: string): RiskNeed | null {
 /** The three refusals the risk gate raises, each naming the wallet it
  *  refused first; taken from the compiled ABI, never hand-typed. */
 const RISK_REFUSAL_NAMES = new Set(['RiskTierTooLow', 'IlliquidPairNotConsented', 'MidTierPairNotAcknowledged']);
-const RISK_REFUSALS = (OfferCreateFacetABI as readonly AbiItem[]).filter((e) => e.type === 'error' && RISK_REFUSAL_NAMES.has(e.name)) as Abi;
+const RISK_REFUSALS = (DIAMOND_ABI_VIEM as readonly AbiItem[]).filter((e) => e.type === 'error' && RISK_REFUSAL_NAMES.has(e.name)) as Abi;
 
 /**
  * The wallet a risk refusal names, decoded from the revert's own bytes: one

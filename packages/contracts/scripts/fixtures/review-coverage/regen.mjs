@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Regenerates ast.json, the PARSER output (stopAfter: parsing) the review
+ * Regenerates ast.json, the resolved compiler output the review
  * coverage tool's tests read, from the .sol files beside it. The tool reads
- * solc's parse tree, so its tests must too.
+ * solc's resolved tree, so its tests must too.
  *
  *   node packages/contracts/scripts/fixtures/review-coverage/regen.mjs <path-to-solc-0.8.29>
  */
@@ -18,7 +18,7 @@ const files = ['src/Original.sol', 'src/Moved.sol', 'src/Edited.sol', 'src/Comme
 const input = {
   language: 'Solidity',
   sources: Object.fromEntries(files.map((f) => [f, { content: readFileSync(join(HERE, f), 'utf8') }])),
-  settings: { stopAfter: 'parsing', outputSelection: { '*': { '': ['ast'] } } },
+  settings: { outputSelection: { '*': { '': ['ast'] } } },
 };
 const out = JSON.parse(execFileSync(solc, ['--standard-json'], { input: JSON.stringify(input) }));
 const errors = (out.errors ?? []).filter((e) => e.severity === 'error');

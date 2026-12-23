@@ -2,6 +2,7 @@
  *  validation error and the payload builder refuses it, never rounds. */
 import { describe, expect, it } from 'vitest';
 import {
+  NO_STAMP_BOUND,
   OfferAmountError,
   initialOfferForm,
   toCreateOfferPayload,
@@ -46,16 +47,26 @@ describe('toCreateOfferPayload — exact scaling (#2390)', () => {
     const p = toCreateOfferPayload(form({ amount: '2.5', collateralAmount: '3' }), {
       lending: 6,
       collateral: 18,
-    });
+    }, {}, NO_STAMP_BOUND);
     expect(p.amountMax).toBe(2_500_000n);
     expect(p.collateralAmount).toBe(3n * 10n ** 18n);
   });
   it('refuses rather than rounds a too-precise amount', () => {
     expect(() =>
-      toCreateOfferPayload(form({ amount: '0.0000009' }), { lending: 6, collateral: 18 }),
+      toCreateOfferPayload(form({ amount: '0.0000009' }), { lending: 6, collateral: 18 }, {}, NO_STAMP_BOUND),
     ).toThrow(OfferAmountError);
     expect(() =>
-      toCreateOfferPayload(form({ collateralAmount: '0.6' }), { lending: 6, collateral: 0 }),
+      toCreateOfferPayload(form({ collateralAmount: '0.6' }), { lending: 6, collateral: 0 }, {}, NO_STAMP_BOUND),
     ).toThrow(OfferAmountError);
+  });
+  it('carries the stamp bound it is given (#4475)', () => {
+    const p = toCreateOfferPayload(
+      form({ amount: '1', collateralAmount: '1' }),
+      { lending: 6, collateral: 18 },
+      {},
+      { minLiquidationLtvBps: 8_500, maxLiqDiscountBps: 500 },
+    );
+    expect(p.minLiquidationLtvBps).toBe(8_500);
+    expect(p.maxLiqDiscountBps).toBe(500);
   });
 });

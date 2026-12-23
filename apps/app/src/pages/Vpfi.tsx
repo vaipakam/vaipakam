@@ -38,11 +38,12 @@ import { SimulationPreview } from '../components/SimulationPreview';
 import { AmountPrecisionHint } from '../components/AmountPrecisionHint';
 import type { TxSimInput } from '../contracts/useTxSimulation';
 import { ensureAllowance } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
   disablePermit2ForSession,
   usePermit2Signing,
 } from '../contracts/usePermit2Signing';
-import { readAllowance } from '../lib/submitProgress';
+import { permit2RouteOpen } from '../lib/submitProgress';
 import {
   exactAmountString,
   exactUnitsOrNull,
@@ -220,7 +221,10 @@ export function Vpfi() {
   }
 
   async function runVaultAction() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy: (on) => setPhase(on ? 'pending' : null) }, runVaultActionSteps);
+  }
+
+  async function runVaultActionSteps(flow: ApprovalFlow) {
     // #1028 — kill switch: deposits only (opening exposure). The
     // withdraw path is a close-out and is structurally unkillable.
     if (action === 'deposit' && flowDisabled('vpfi-deposit')) {
@@ -274,27 +278,15 @@ export function Vpfi() {
         // call categorically reverts).
         let deposited = false;
         if (permit2.canSign) {
-          const [cur, permit2Cur] = await Promise.all([
-            readAllowance({
-              publicClient,
-              token: snapshot.token,
-              owner: address,
-              spender: walletChain.diamondAddress,
-            }),
-            readAllowance({
-              publicClient,
-              token: snapshot.token,
-              owner: address,
-              spender: permit2.permit2Address,
-            }),
-          ]);
-          // Zero-only (not merely short): a non-zero-but-short
-          // allowance routes classic so its zero-first reset clears
-          // the stale approval instead of leaving it standing.
-          const freshApprovalNeeded = cur === undefined || cur === 0n;
-          const permit2Funded =
-            permit2Cur !== undefined && permit2Cur >= amountWei;
-          if (freshApprovalNeeded && permit2Funded) {
+          const viaPermit2 = await permit2RouteOpen({
+            publicClient,
+            token: snapshot.token,
+            owner: address,
+            spender: walletChain.diamondAddress,
+            permit2: permit2.permit2Address,
+            amount: amountWei,
+          });
+          if (viaPermit2) {
             // Phase 1 — the permit signature: any failure is
             // pre-transaction, fall to classic unconditionally.
             setPhase('permitting');

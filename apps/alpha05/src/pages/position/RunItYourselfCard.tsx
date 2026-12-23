@@ -8,6 +8,8 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { tokenAmount, type TokenMetaMap } from '../../shared/reads/tokens';
 import type { DueRun } from '../../shared/runYourself/due';
 import { measureRun, readRunLoanAfter, readRunReview, runBlockers, runCall, runChanged, runReceipt, type RunLoan, type RunReview } from '../../shared/runYourself/review';
+import type { FrozenState } from '../../shared/sanctions/posture';
+import { senderBar, senderBarText } from '../../shared/runYourself/sender';
 import { OVERDUE_MARGIN_SEC } from '../../shared/runYourself/steps';
 import { sendWrite } from '../../shared/tx/send';
 import { askThrough } from '../../shared/tx/simulate';
@@ -39,6 +41,8 @@ interface RunItYourselfCardProps {
   chain: SupportedChain;
   own: OwnStateClient;
   meta: TokenMetaMap | null;
+  /** The reader's own standing with the sanctions screen, when read. */
+  frozen: FrozenState | undefined;
 }
 
 /**
@@ -48,17 +52,27 @@ interface RunItYourselfCardProps {
  * ends and what it pays its caller, and offers no send while any of that is
  * unread.
  */
-export function RunItYourselfCard({ loan, due, chain, own, meta }: RunItYourselfCardProps) {
-  const { text, format } = useCopy();
+export function RunItYourselfCard({ loan, due, chain, own, meta, frozen }: RunItYourselfCardProps) {
+  const copy = useCopy();
+  const { text, format } = copy;
+  const bar = senderBar(frozen);
+  const overdue = due.step === 'default' ? (bar === null ? 'runYourself.overdueDefault' : 'runYourself.overdueDefaultBarred') : bar === null ? 'runYourself.overdueSettle' : 'runYourself.overdueSettleBarred';
   const [open, setOpen] = useStoredValue<DueRun>(`${runKey(loan.id)}:open`);
   return (
     <section className="home-section position-facts" aria-labelledby="position-run-yourself" data-testid="position-run-yourself" data-step={due.step}>
       <h2 id="position-run-yourself">{text('runYourself.sectionTitle')}</h2>
       <p className="tier-a" data-testid="run-yourself-overdue">
-        {text(due.step === 'default' ? 'runYourself.overdueDefault' : 'runYourself.overdueSettle')}
+        {text(overdue)}
       </p>
+      {bar !== null && (
+        <div data-testid="run-yourself-barred" data-bar={bar}>
+          <Notice tone="warn" tier="A">
+            {senderBarText(bar, copy)}
+          </Notice>
+        </div>
+      )}
       <p className="tier-a">{format('runYourself.runnerNote', { margin: formatSpan(Number(OVERDUE_MARGIN_SEC)) })}</p>
-      {open === null && (
+      {open === null && bar === null && (
         <button type="button" className="btn" data-testid="run-yourself-open" onClick={() => setOpen(due)}>
           {text('runYourself.reviewButton')}
         </button>
@@ -72,7 +86,7 @@ export function RunItYourselfCard({ loan, due, chain, own, meta }: RunItYourself
 /** The run: reviewed, sent only after the protocol's dry run passes, and
  *  measured from the transaction's own record. Nothing leaves the wallet
  *  but gas. */
-function RunFlow({ loan, due, chain, own, meta, onClose }: RunItYourselfCardProps & { onClose: () => void }) {
+function RunFlow({ loan, due, chain, own, meta, onClose }: Omit<RunItYourselfCardProps, 'frozen'> & { onClose: () => void }) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();

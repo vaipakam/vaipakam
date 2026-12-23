@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 
 /**
  * @title LibMetricsTypes
@@ -54,6 +55,9 @@ library LibMetricsTypes {
         uint256 collateralAmount;
         uint256 collateralTokenId;
         uint256 collateralQuantity;
+        /// @dev #4537 — Basket: the five collateral fields above are empty and
+        ///      the assets are read from `BasketFacet.getOfferCollateral`.
+        LibVaipakam.CollateralKind collateralKind;
     }
 
     struct LoanSummary {
@@ -80,6 +84,9 @@ library LibMetricsTypes {
         // gauge colours each open loan against the floor IT was admitted under
         // (not a stale 1.5) after a governance retune. uint64 holds ≫ 2e18.
         uint64 minHealthFactorAtInit;
+        /// @dev #4537 — Basket: the four collateral fields above are empty and
+        ///      the assets are read from `BasketFacet.getLoanCollateral`.
+        LibVaipakam.CollateralKind collateralKind;
     }
 
     /// @dev #625 WI-2a / #3811 — one slot row of `LenderIntentViewFacet`'s feeds
@@ -216,9 +223,29 @@ library LibMetricsTypes {
         });
     }
 
+    /// @notice #4537 — an offer's collateral for a batched row: its one
+    ///         collateral, or empty with kind Basket for a basket offer. A
+    ///         batched read never refuses a whole page for one basket row; the
+    ///         row states its kind and its assets are read from BasketFacet.
+    function collateralOf(LibVaipakam.Offer storage o)
+        internal view returns (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k)
+    {
+        if (LibLoanCollateral.isBasket(o)) return (c, LibVaipakam.CollateralKind.Basket);
+        c = LibLoanCollateral.single(o);
+    }
+
+    /// @notice As {collateralOf}, for a loan.
+    function collateralOf(LibVaipakam.Loan storage l)
+        internal view returns (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k)
+    {
+        if (LibLoanCollateral.isBasket(l)) return (c, LibVaipakam.CollateralKind.Basket);
+        c = LibLoanCollateral.single(l);
+    }
+
     function toOfferSummary(LibVaipakam.Offer storage o)
         internal view returns (OfferSummary memory s)
     {
+        (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k) = collateralOf(o);
         s = OfferSummary({
             id: o.id, offerType: o.offerType, accepted: o.accepted,
             createdAt: o.createdAt, expiresAt: o.expiresAt,
@@ -226,26 +253,29 @@ library LibMetricsTypes {
             amount: o.amount, amountMax: o.amountMax,
             interestRateBps: o.interestRateBps, interestRateBpsMax: o.interestRateBpsMax,
             durationDays: o.durationDays, tokenId: o.tokenId, amountFilled: o.amountFilled,
-            collateralAsset: o.collateralAsset, collateralAssetType: o.collateralAssetType,
-            collateralAmount: o.collateralAmount, collateralTokenId: o.collateralTokenId,
-            collateralQuantity: o.collateralQuantity
+            collateralAsset: c.asset, collateralAssetType: c.assetType,
+            collateralAmount: c.amount, collateralTokenId: c.tokenId,
+            collateralQuantity: c.quantity,
+            collateralKind: k
         });
     }
 
     function toLoanSummary(LibVaipakam.Loan storage l)
         internal view returns (LoanSummary memory s)
     {
+        (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k) = collateralOf(l);
         s = LoanSummary({
             id: l.id, offerId: l.offerId, principal: l.principal,
             principalAsset: l.principalAsset, assetType: l.assetType, tokenId: l.tokenId,
             interestRateBps: l.interestRateBps, durationDays: l.durationDays,
             startTime: l.startTime, status: l.status,
-            collateralAsset: l.collateralAsset, collateralAmount: l.collateralAmount,
-            collateralAssetType: l.collateralAssetType, collateralTokenId: l.collateralTokenId,
+            collateralAsset: c.asset, collateralAmount: c.amount,
+            collateralAssetType: c.assetType, collateralTokenId: c.tokenId,
             lenderTokenId: l.lenderTokenId, borrowerTokenId: l.borrowerTokenId,
             allowsPartialRepay: l.allowsPartialRepay,
             liquidationLtvBpsAtInit: l.liquidationLtvBpsAtInit,
-            minHealthFactorAtInit: l.minHealthFactorAtInit
+            minHealthFactorAtInit: l.minHealthFactorAtInit,
+            collateralKind: k
         });
     }
 
@@ -328,6 +358,9 @@ library LibMetricsTypes {
         LibVaipakam.FillMode fillMode;
         // --- the reason this view exists ---
         OfferState state;
+        /// @dev #4537 — Basket: the five collateral fields above are empty and
+        ///      the assets are read from `BasketFacet.getOfferCollateral`.
+        LibVaipakam.CollateralKind collateralKind;
     }
 
     /// @notice #1025 — one element of `getLoansBatch`. The lean {LoanSummary}
@@ -348,6 +381,7 @@ library LibMetricsTypes {
     function toOfferView(LibVaipakam.Offer storage o, OfferState st)
         internal view returns (OfferView memory v)
     {
+        (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k) = collateralOf(o);
         v = OfferView({
             id: o.id, offerType: o.offerType, accepted: o.accepted,
             createdAt: o.createdAt, expiresAt: o.expiresAt,
@@ -355,9 +389,9 @@ library LibMetricsTypes {
             amount: o.amount, amountMax: o.amountMax,
             interestRateBps: o.interestRateBps, interestRateBpsMax: o.interestRateBpsMax,
             durationDays: o.durationDays, tokenId: o.tokenId, amountFilled: o.amountFilled,
-            collateralAsset: o.collateralAsset, collateralAssetType: o.collateralAssetType,
-            collateralAmount: o.collateralAmount, collateralTokenId: o.collateralTokenId,
-            collateralQuantity: o.collateralQuantity,
+            collateralAsset: c.asset, collateralAssetType: c.assetType,
+            collateralAmount: c.amount, collateralTokenId: c.tokenId,
+            collateralQuantity: c.quantity,
             creator: o.creator,
             principalLiquidity: o.principalLiquidity,
             collateralLiquidity: o.collateralLiquidity,
@@ -368,7 +402,8 @@ library LibMetricsTypes {
             creatorRiskAndTermsConsent: o.creatorRiskAndTermsConsent,
             allowsPartialRepay: o.allowsPartialRepay,
             fillMode: o.fillMode,
-            state: st
+            state: st,
+            collateralKind: k
         });
     }
 

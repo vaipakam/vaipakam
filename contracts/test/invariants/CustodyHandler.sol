@@ -32,6 +32,7 @@ import {MockSanctionsList} from "../mocks/MockSanctionsList.sol";
 import {LibFallbackCustody} from "../../src/libraries/LibFallbackCustody.sol";
 import {defaultQuote, liquidationQuote} from "../helpers/ForcedSaleQuote.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /// @dev The intent cancel grace the harness configures and the handler waits out on the
 ///      permissionless expired-cancel path. One constant, read by both, so they cannot disagree.
@@ -931,10 +932,13 @@ contract CustodyHandler is Test {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(lender_);
-        try OfferCreateFacet(diamond).createOffer(p, type(uint64).max) returns (uint256 id) {
+        try LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max) returns (uint256 id) {
             return (true, id);
         } catch (bytes memory err) {
             _noteRevert("openLoan.create", err);

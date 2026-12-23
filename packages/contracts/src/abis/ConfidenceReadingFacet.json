@@ -1,0 +1,61 @@
+[
+  {
+    "type": "function",
+    "name": "readPools",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "slots",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "marks",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "tier",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "tierAtMost",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "liveTier",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "pools",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "stopped",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "unread",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "lead",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  }
+]

@@ -223,6 +223,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # The coverage tools resolve every name the contracts use, so the two
+      # libraries kept as submodules have to be here (#4007).
+      - name: Linked contract libraries
+        run: git submodule update --init --depth 1 contracts/lib/limit-order-protocol contracts/lib/solidity-utils
       # setup-node v4 caches only when given `cache:`, which this step is not,
       # and the job installs no packages: nothing is restored from a cache.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]
@@ -231,6 +235,7 @@ jobs:
       # The coverage report comes from the coverage tooling's JSON command
       # (contracts/script/review-coverage.mjs). Until that tool lands there is
       # no report, and the check refuses with "coverage report not available".
+      - uses: ./.github/actions/setup-solc # digest-pinned, no cache
       - name: Coverage report
         run: |
           if [ -f contracts/script/review-coverage.mjs ]; then
@@ -284,6 +289,22 @@ jobs:
         run: |
           echo "regression-shard: $SHARDS"
           [ "$SHARDS" = success ]
+
+      # The license map holds on every release ref (#4447). On a v* tag the
+      # root LICENSE's Change Date must also be the tagged commit's UTC day
+      # plus four years: each released version carries its own date.
+      - name: Licenses (Change Date = release day + 4 years on a tag)
+        working-directory: .
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [[ "$REF" == refs/tags/v* ]]; then
+            day="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d HEAD)"
+            echo "release day (tagged commit, UTC): $day"
+            node licensing/check-licenses.mjs --base HEAD --release-day "$day"
+          else
+            node licensing/check-licenses.mjs --base HEAD
+          fi
 
       # Skipped only on a pull request, which cannot reach the release-gate
       # environment (#3541); every other run must pass it.

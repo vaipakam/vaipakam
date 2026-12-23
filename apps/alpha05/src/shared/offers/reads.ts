@@ -14,6 +14,7 @@ import {
   OfferCancelFacetABI,
   OfferBookFacetABI,
   OfferPreviewFacetABI,
+  CadenceAdmissionFacetABI,
   OracleFacetABI,
   RiskAccessFacetABI,
   RiskPreviewFacetABI,
@@ -33,6 +34,10 @@ export const READY_BALANCE = ReadyBalanceFacetABI as Abi;
 export const OFFER_CANCEL = OfferCancelFacetABI as Abi;
 export const OFFER_BOOK = OfferBookFacetABI as Abi;
 export const OFFER_PREVIEW = OfferPreviewFacetABI as Abi;
+/** #4475 — the cadence rule's host: its refusals (`CadenceNotAllowed`,
+ *  `PeriodicInterestDisabled`, ...) are declared here, not on the preview
+ *  facet, so the preview's collected revert data decodes against this ABI. */
+export const CADENCE_ADMISSION = CadenceAdmissionFacetABI as Abi;
 export const ORACLE = OracleFacetABI as Abi;
 export const RISK_ACCESS = RiskAccessFacetABI as Abi;
 export const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
@@ -68,6 +73,12 @@ const SIGNED_ONLY: ReadonlySet<AcceptErrorName> = new Set<AcceptErrorName>([
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** Codes this build reads with `previewAccept` and that call never reports:
@@ -88,6 +99,12 @@ const NOT_FROM_PREVIEW_ACCEPT: ReadonlySet<AcceptErrorName> = new Set<AcceptErro
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** The refusal as the page states it: a code the preview that was read
@@ -134,6 +151,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     collateralAmountMax: (raw.collateralAmountMax as bigint) === 0n ? (raw.collateralAmount as bigint) : (raw.collateralAmountMax as bigint),
     collateralAmountFilled: raw.collateralAmountFilled as bigint,
     durationDays: raw.durationDays as bigint,
+    dueBy: BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
     tokenId: raw.tokenId as bigint,
     collateralTokenId: raw.collateralTokenId as bigint,
     quantity: raw.quantity as bigint,
@@ -178,6 +196,10 @@ export async function readOffer(client: PublicClient, diamond: Hex, offerId: big
   })) as Raw;
   return storedOfferFrom(raw);
 }
+
+/** #4734 — the due date of each listed offer, for the lists built on the
+ *  dashboard view, which does not carry it: the one read every app makes. */
+export { readOfferDueBys } from '@vaipakam/lib/offerDueByRead';
 
 export async function readOfferState(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<OfferState> {
   const s = Number(
@@ -392,6 +414,8 @@ export async function readPairOfferIds(client: PublicClient, diamond: Hex, lendi
   return { ids: rankings.map((r) => r.id), total };
 }
 
+// stored-term: the protocol's ranking carries no date. Its readers keep only
+// lender offers, which are never dated, before they read the term.
 export interface PairRanking {
   id: bigint;
   offerType: number;

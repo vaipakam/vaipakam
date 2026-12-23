@@ -35,6 +35,12 @@ import { SelectMenu } from '../components/SelectMenu';
 import { useActiveChain } from '../chain/useActiveChain';
 import { getSupportedChain } from '../chain/chains';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import {
+  PREVIEW_PROOF,
+  creatorVaultAddress,
+  offerStake,
+  signOfferPostProof,
+} from '../contracts/offerPostProof';
 import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
 import { SimulationPreview } from '../components/SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
@@ -49,7 +55,9 @@ import {
 } from '../contracts/acceptReview';
 import { LifecycleTermsList } from '../components/LifecycleTermsList';
 import { ensureAllowance, isAddressLike, useTokenBalance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
+  permit2RouteOpen,
   makeStepper,
   plannedApprovePrompts,
   readAllowance,
@@ -87,6 +95,7 @@ import {
   initialOfferForm,
   toCreateOfferPayload,
   validateOfferForm,
+  NO_STAMP_BOUND,
   type OfferFormState,
 } from '../lib/offerSchema';
 import { AssetType } from '../lib/types';
@@ -108,7 +117,7 @@ import { StepNav } from '../components/StepNav';
 import { useEligibility } from '../components/useEligibility';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { FailedReadNote } from '../components/ServiceReference';
-import { beginFlow } from '../chainOnly/walletReads';
+import { offerTermNow } from '../lib/dueBy';
 
 type Path = 'own' | 'want' | null;
 
@@ -292,11 +301,19 @@ function ListNftFlow() {
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [toCreateOfferPayload(form, {}), PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the owner's real
+          // vault proof, signed at submit (#3379 B3 part 2c).
+          args: [
+            toCreateOfferPayload(form, {}, {}, NO_STAMP_BOUND),
+            PREVIEW_VALID_UNTIL,
+            PREVIEW_PROOF,
+          ],
         }),
         value: 0n,
         allowNftApprovalRevert: true,
+        // A stand-in signer at the owner's address answers the placeholder
+        // proof, so the dry run reaches every later check.
+        standInCreatorSignature: true,
       };
     } catch {
       return null;
@@ -348,7 +365,19 @@ function ListNftFlow() {
     !busy;
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError,
+        setBusy: (on) => {
+          submitLockRef.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -370,7 +399,8 @@ function ListNftFlow() {
       owner: address,
       operator: walletChain.diamondAddress,
     });
-    const stepper = makeStepper(alreadyApproved === true ? 1 : 2, setProgress);
+    // The listing is signed too (the owner's commitment, #3379 B3 part 2c).
+    const stepper = makeStepper(alreadyApproved === true ? 2 : 3, setProgress);
     try {
       // The checklist's sanctions item is a CACHED read — re-screen
       // the wallet live before setApprovalForAll can mine.
@@ -431,8 +461,14 @@ function ListNftFlow() {
       // #4431 rule C — the opening rule before the collection approval, so
       // the copy never approves the NFT for a listing it would refuse (a
       // non-curated prepayment token). The write asks again at send time.
-      const payload = toCreateOfferPayload(form, {});
+      // #4475 — a rental listing is a lender's offer with no collateral, so
+      // it carries no stamp bound.
+      const payload = toCreateOfferPayload(form, {}, {}, NO_STAMP_BOUND);
       await checkOpening('createOffer', [payload, 0n]);
+      // The listing's commitment is signed in the owner's vault domain
+      // (#3379 B3 part 2c). A wallet without a vault signs against the
+      // address the listing itself creates it at, in the same transaction.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
       await ensureNftApproval({ flow,
         publicClient,
         walletClient,
@@ -442,10 +478,24 @@ function ListNftFlow() {
         onPrompt: () => stepper.next('approve'),
       });
       // The transaction deadline (#3412), read from chain time after the
-      // approval mined, immediately before the send.
+      // approval mined, immediately before the signature: it is also the
+      // commitment's deadline.
       const validUntil = await readTxValidUntil(publicClient);
+      // The owner's commitment to exactly this listing: the vault sets
+      // aside the NFT it names, and refuses a listing that differs.
+      stepper.next('sign');
+      const proof = await signOfferPostProof({
+        flow,
+        walletClient,
+        owner: address,
+        chainId: walletChain.chainId,
+        vault,
+        params: payload,
+        stake: offerStake(payload),
+        deadline: validUntil,
+      });
       stepper.next('send');
-      const { hash } = await write(flow, 'createOffer', [payload, validUntil]);
+      const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
       setTxHash(hash);
       setStep('done');
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
@@ -627,13 +677,12 @@ function ListNftFlow() {
             {/* #1037 — every wallet prompt named before the first fires. */}
             <div className="banner banner-info" role="note" style={{ marginTop: 16 }}>
               <span className="banner-body">
-                {nftApproval.data === true
-                  ? copy.signing.intro(1)
-                  : nftApproval.data === false
-                    ? copy.signing.intro(2)
-                    : copy.signing.introUpTo(2)}
+                {nftApproval.data === undefined
+                  ? copy.signing.introUpTo(2 + (nftApproval.data !== true ? 1 : 0))
+                  : copy.signing.intro(2 + (nftApproval.data ? 0 : 1))}
                 <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
                   {nftApproval.data !== true ? <li>{copy.signing.approveNft}</li> : null}
+                  <li>{copy.signing.signPost}</li>
                   <li>{copy.signing.postListing}</li>
                 </ol>
               </span>
@@ -688,7 +737,7 @@ function RentalListingRow({
 }) {
   const prepayMeta = useTokenMeta(offer.prepayAsset);
   const dailyFee = BigInt(offer.amount);
-  const total = totalRentalPrepay(dailyFee, offer.durationDays, bufferBps);
+  const total = totalRentalPrepay(dailyFee, offerTermNow(offer), bufferBps);
   const pay = prepayMeta.data?.symbol ?? '…';
 
   return (
@@ -704,11 +753,11 @@ function RentalListingRow({
             ? copy.rent.browseRowPriced(
                 formatTokenAmount(dailyFee, prepayMeta.data.decimals),
                 pay,
-                formatDurationDays(offer.durationDays),
+                formatDurationDays(offerTermNow(offer)),
                 formatTokenAmount(total, prepayMeta.data.decimals),
               )
             : copy.rent.browseRowUnpriced(
-                formatDurationDays(offer.durationDays),
+                formatDurationDays(offerTermNow(offer)),
                 offer.offerId,
               )}
         </span>
@@ -826,7 +875,7 @@ function RentNftFlow() {
   const prepayMeta = useTokenMeta(selected?.prepayAsset);
   const prepayBalance = useTokenBalance(selected?.prepayAsset);
   const totalPrepay = selected
-    ? totalRentalPrepay(BigInt(selected.amount), selected.durationDays, bufferBps)
+    ? totalRentalPrepay(BigInt(selected.amount), offerTermNow(selected), bufferBps)
     : undefined;
   // #1037 roadmap inputs (see OfferFlow): live prepay allowance
   // decides whether the approve leg is 0, 1, or 2 prompts.
@@ -860,7 +909,7 @@ function RentNftFlow() {
     const pay = prepayMeta.data.symbol;
     const totalStr = `${formatTokenAmountExact(totalPrepay, prepayMeta.data.decimals)} ${pay}`;
     const nftStr = `${shortAddress(selected.lendingAsset)} #${selected.tokenId}`;
-    const durationStr = formatDurationDays(selected.durationDays);
+    const durationStr = formatDurationDays(offerTermNow(selected));
     return {
       youReceive: `${copy.rent.receiptRentYouReceive(nftStr, durationStr)} ${copy.rent.custodyNote}`,
       youLock: copy.rent.receiptRentYouLock(totalStr, formatBpsAsPercent(bufferBps)),
@@ -994,7 +1043,19 @@ function RentNftFlow() {
     !busy;
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError,
+        setBusy: (on) => {
+          submitLockRef.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -1079,7 +1140,7 @@ function RentNftFlow() {
         amount: BigInt(selected.amount),
         collateralAmount: BigInt(selected.collateralAmount),
         interestRateBps: BigInt(selected.interestRateBps),
-        durationDays: BigInt(selected.durationDays),
+        durationDays: BigInt(offerTermNow(selected)),
         tokenId: BigInt(selected.tokenId),
         collateralTokenId: BigInt(selected.collateralTokenId),
         quantity: BigInt(selected.quantity || '1'),
@@ -1094,6 +1155,9 @@ function RentNftFlow() {
         // no collateral, and a listing that names one was refused above
         // (#2938), so no collateral leg is acknowledged.
         illiquidLegs: { lending: true, collateral: false },
+        // #4475 — a rental names no collateral (refused above otherwise), so
+        // it records no liquidation line or discount and binds none.
+        openingStamp: null,
       };
       let signed: Awaited<ReturnType<typeof signAcceptTerms>>;
       try {
@@ -1183,27 +1247,15 @@ function RentNftFlow() {
       // acceptOfferWithPermit shape by the facet's own gate.)
       let hash: `0x${string}` | null = null;
       if (permit2.canSign) {
-        const [cur, permit2Cur] = await Promise.all([
-          readAllowance({
-            publicClient,
-            token: terms.prepayAsset,
-            owner: address,
-            spender: walletChain.diamondAddress,
-          }),
-          readAllowance({
-            publicClient,
-            token: terms.prepayAsset,
-            owner: address,
-            spender: permit2.permit2Address,
-          }),
-        ]);
-        // Zero-only (not merely short): a non-zero-but-short allowance
-        // routes classic so its zero-first reset clears the stale
-        // approval instead of leaving it standing.
-        const freshApprovalNeeded = cur === undefined || cur === 0n;
-        const permit2Funded =
-          permit2Cur !== undefined && permit2Cur >= canonicalTotal;
-        if (freshApprovalNeeded && permit2Funded) {
+        const viaPermit2 = await permit2RouteOpen({
+          publicClient,
+          token: terms.prepayAsset,
+          owner: address,
+          spender: walletChain.diamondAddress,
+          permit2: permit2.permit2Address,
+          amount: canonicalTotal,
+        });
+        if (viaPermit2) {
           // Phase 1 — the permit signature: any failure is
           // pre-transaction, fall to classic unconditionally; the
           // consumed step is added back to the plan (#1037 honesty).

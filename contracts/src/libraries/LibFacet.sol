@@ -6,6 +6,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ITreasuryParkHost} from "../interfaces/ITreasuryParkHost.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibLenderSide} from "./LibLenderSide.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {LibDelivery} from "./LibDelivery.sol";
@@ -57,12 +58,12 @@ library LibFacet {
     ///      liquidation, claim), which never call this.
     function requireLoanAssetsNotPaused(LibVaipakam.Loan storage loan) internal view {
         requireAssetNotPaused(loan.principalAsset);
-        requireAssetNotPaused(loan.collateralAsset);
+        requireAssetNotPaused(LibLoanCollateral.asset(loan));
     }
 
     /// @dev The predicate {requireLoanAssetsNotPaused} enforces, for views.
     function isLoanAssetPaused(LibVaipakam.Loan storage loan) internal view returns (bool) {
-        return isAssetPaused(loan.principalAsset) || isAssetPaused(loan.collateralAsset);
+        return isAssetPaused(loan.principalAsset) || isAssetPaused(LibLoanCollateral.asset(loan));
     }
 
     /// @dev Moves `amount` of `asset` the Diamond holds (a treasury share of

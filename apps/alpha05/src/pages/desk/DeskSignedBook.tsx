@@ -20,6 +20,7 @@ import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue } from '../../shared/tx/txStore';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 /** The store key a signed order's fill keeps its state under (its review,
  *  consent and transaction), so a navigation never drops one in flight. */
@@ -47,7 +48,7 @@ interface FillSlot {
 
 /** The market an order names, as the desk keys it. */
 function orderMarketKey(o: BookSignedOrder): string {
-  return marketKey({ lending: o.order.lendingAsset as Hex, collateral: o.order.collateralAsset as Hex, durationDays: Number(o.order.durationDays) });
+  return marketKey({ lending: o.order.lendingAsset as Hex, collateral: o.order.collateralAsset as Hex, durationDays: offerTermNow(o.order) });
 }
 
 /**

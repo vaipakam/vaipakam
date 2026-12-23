@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibDiscountedLiquidation} from "../libraries/LibDiscountedLiquidation.sol";
 import {LibInternalMatchPriority} from "../libraries/LibInternalMatchPriority.sol";
@@ -100,7 +101,7 @@ contract ForcedSalePreviewFacet {
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         p.principalAsset = loan.principalAsset;
-        p.collateralAsset = loan.collateralAsset;
+        p.collateralAsset = LibLoanCollateral.asset(loan);
         if (LibPausable.paused()) return p; // Status.Paused
         if (!LibVaipakam.cfgDiscountPathEnabled()) {
             p.status = LibDiscountedLiquidation.Status.Disabled;
@@ -139,7 +140,7 @@ contract ForcedSalePreviewFacet {
         p.status = LibDiscountedLiquidation.Status.Ready;
         p.debt = debt;
         p.seized = seized;
-        p.surplus = loan.collateralAmount - seized;
+        p.surplus = LibLoanCollateral.amount(loan) - seized;
     }
 
     /**

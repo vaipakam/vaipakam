@@ -21,6 +21,7 @@ import { loanMaturity, pausedSecondsAt, pauseInForceAt, type PauseLog } from '@v
 import { readLoanClockSnapshot } from '@vaipakam/lib/loanClockSnapshot';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { type Env } from './env';
+import { BASKET_NOT_A_PAIR, isBasketCollateral } from './pairScope';
 import { chainNotServed, requestedChainId } from './servedChain';
 
 const DAY = 86_400;
@@ -107,6 +108,7 @@ export async function handleLoansDueOn(req: Request, env: Env): Promise<Response
   if (!/^0x[0-9a-f]{40}$/.test(lendingAsset) || !/^0x[0-9a-f]{40}$/.test(collateralAsset)) {
     return json({ error: 'bad-pair' }, 400);
   }
+  if (isBasketCollateral(collateralAsset)) return json(BASKET_NOT_A_PAIR, 400);
   const dayStart = utcDayStart(date);
   if (dayStart === null) return json({ error: 'bad-date' }, 400);
 

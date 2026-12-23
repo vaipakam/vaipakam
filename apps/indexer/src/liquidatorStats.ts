@@ -14,13 +14,18 @@
  *   - PRIMARY routes, the ones #3355's threshold counts:
  *       `HFLiquidationTriggered.liquidator` (the single-swap and the split
  *       HF routes emit the same event, so they are one row here),
- *       `LoanPartiallyLiquidated.liquidator`, `LiquidationDiscounted.liquidator`.
+ *       `LoanPartiallyLiquidated.liquidator`, `LiquidationDiscounted.liquidator`,
+ *       and a basket loan's `BasketLiquidated.liquidator` and
+ *       `BasketReduced.liquidator` (#4537).
  *   - OTHER routes, reported separately rather than dropped:
- *       `InternalMatchExecuted.matcher`, `PeriodicInterestAutoLiquidated.settler`,
- *       and the time-based default's sale, `ForcedSaleSettled.keeper` on the
- *       rows whose `kind` is `TimeBasedDefault` (#3367). The other kinds of
+ *       `InternalMatchExecuted.matcher`, `PeriodicInterestAutoLiquidated.settler`
+ *       and a basket loan's `BasketPeriodicInterestSettled.settler`, and the time-based default's sale, `ForcedSaleSettled.keeper` on the
+ *       rows whose `kind` is `TimeBasedDefault` (#3367), and a basket loan's
+ *       default, `BasketDefaulted.caller` (#4537). The other kinds of
  *       that event repeat a sale another route above already names, so they
  *       are filtered out rather than counted twice.
+ *   - A basket loan's events also cover a close in kind, where no leg was
+ *       sold: `proceeds` is then 0 and the row is not counted.
  *   - A time-based default that sells nothing (the in-kind transfer of
  *       illiquid collateral, or the fallback entered when the collateral is
  *       unpriced or every swap failed) pays its caller no bonus and is not a
@@ -42,6 +47,13 @@ export const PRIMARY_LIQUIDATION_ROUTES = {
   HFLiquidationTriggered: { route: 'hf', field: 'liquidator' },
   LoanPartiallyLiquidated: { route: 'partial', field: 'liquidator' },
   LiquidationDiscounted: { route: 'discounted', field: 'liquidator' },
+  // #4537 — a basket loan's liquidation entry: the close (the reduce that
+  // went on to close included, one event) and the reducing form that left
+  // the loan open. Each call emits exactly one of the two.
+  // The close can hand the legs over in kind, so a sale is a row whose
+  // `proceeds` is above zero.
+  BasketLiquidated: { route: 'basketHf', field: 'liquidator', onlyWithProceeds: true },
+  BasketReduced: { route: 'basketReduce', field: 'liquidator', onlyWithProceeds: true },
 } as const;
 
 /**
@@ -54,20 +66,27 @@ export const FORCED_SALE_KIND_TIME_BASED_DEFAULT = 3;
 export const OTHER_LIQUIDATION_ROUTES = {
   InternalMatchExecuted: { route: 'internalMatch', field: 'matcher' },
   PeriodicInterestAutoLiquidated: { route: 'periodicAutoLiquidation', field: 'settler' },
+  // #4537 — the same step on a basket loan. It is emitted only when legs
+  // were sold: a period with nothing short emits no sale event.
+  BasketPeriodicInterestSettled: { route: 'periodicAutoLiquidation', field: 'settler' },
   ForcedSaleSettled: {
     route: 'timeBasedDefault',
     field: 'keeper',
     onlyKind: FORCED_SALE_KIND_TIME_BASED_DEFAULT,
   },
+  // #4537 — a basket loan's time-based default. It sells the legs that have
+  // a route and hands the rest over in kind, so it can sell none.
+  BasketDefaulted: { route: 'basketTimeBasedDefault', field: 'caller', onlyWithProceeds: true },
 } as const;
 
 export const LIQUIDATOR_WINDOWS = { '7d': 7 * 86_400, '30d': 30 * 86_400 } as const;
 
 /**
  * One route: the event field that names its caller, and, for an event that
- * several routes share, the `kind` arg value this route's rows carry.
+ * several routes share, the `kind` arg value this route's rows carry;
+ * `onlyWithProceeds` for an event also emitted when nothing was sold.
  */
-type RouteSpec = { route: string; field: string; onlyKind?: number };
+type RouteSpec = { route: string; field: string; onlyKind?: number; onlyWithProceeds?: true };
 const NAMED: Record<string, RouteSpec> = {
   ...PRIMARY_LIQUIDATION_ROUTES,
   ...OTHER_LIQUIDATION_ROUTES,
@@ -95,13 +114,16 @@ export function liquidatorWindowSql(): string {
     .map(([kind, s]) => `WHEN '${kind}' THEN LOWER(json_extract(args_json, '$.${s.field}'))`)
     .join(' ');
   // One predicate per event: its name, plus its `kind` arg where the event
-  // is shared by several routes.
+  // is shared by several routes, plus proceeds above zero where it is also
+  // emitted for a close that sold nothing. `proceeds` is a decimal string
+  // that can exceed SQLite's integer, so it is compared as text.
   const admit = entries
-    .map(([kind, s]) =>
-      s.onlyKind === undefined
-        ? `kind = '${kind}'`
-        : `(kind = '${kind}' AND CAST(json_extract(args_json, '$.kind') AS INTEGER) = ${s.onlyKind})`,
-    )
+    .map(([kind, s]) => {
+      const terms = [`kind = '${kind}'`];
+      if (s.onlyKind !== undefined) terms.push(`CAST(json_extract(args_json, '$.kind') AS INTEGER) = ${s.onlyKind}`);
+      if (s.onlyWithProceeds) terms.push(`CAST(COALESCE(json_extract(args_json, '$.proceeds'), '0') AS TEXT) <> '0'`);
+      return `(${terms.join(' AND ')})`;
+    })
     .join(' OR ');
   return `SELECT kind,
        CASE kind ${whoCase} ELSE NULL END AS who,
@@ -135,7 +157,7 @@ export interface LiquidatorStats {
   /** The keeper address the split was made against, or null when the chain publishes none. */
   keeperAddress: string | null;
   windows: Record<keyof typeof LIQUIDATOR_WINDOWS, {
-    /** The routes #3355's threshold counts: HF (single and split), partial, discounted. */
+    /** The routes #3355's threshold counts: HF (single and split), partial, discounted, and the basket close and reduce. */
     primary: WindowCounts;
     /** Internal match, periodic auto-liquidation and the time-based default's sale, reported apart. */
     otherRoutes: WindowCounts;
@@ -148,6 +170,7 @@ export const LIQUIDATOR_CAVEATS = [
   'Counts distinct addresses, not independent operators: one party can run several wallets.',
   'A liquidation through a flash-loan receiver contract names that contract, so each deployment counts once.',
   'A time-based default that sells nothing (an in-kind transfer, or a fallback entered because the collateral is unpriced or every swap failed) pays its caller no bonus and is not counted.',
+  'A basket loan closed in kind with no leg sold is not counted.',
   'Windows are measured against the indexer clock; see `indexer.updatedAt` for how current the ingest is.',
 ];
 

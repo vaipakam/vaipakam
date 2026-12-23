@@ -32,6 +32,9 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibSaleInstruction} from "../src/libraries/LibSaleInstruction.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {AggregatorAdapterImplementation} from "../src/AggregatorAdapterImplementation.sol";
 
 /**
  * @title  InstantTakeoverTest
@@ -84,7 +87,7 @@ contract InstantTakeoverTest is InstantMarketBase {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), maxExposure);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, maxExposure);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, maxExposure);
         if (consent) {
             vm.prank(who);
             InstantMarketFacet(address(diamond)).setInstantSlot(
@@ -469,7 +472,9 @@ contract InstantTakeoverTest is InstantMarketBase {
     ///      Refused by name, and the preview says so.
     function test_refusedIntoAnAggregatorAdapter() public {
         vm.startPrank(owner);
-        AggregatorAdapterFactoryFacet(address(diamond)).initializeAdapterImplementation();
+        AggregatorAdapterFactoryFacet(address(diamond)).initializeAdapterImplementation(
+            ArtifactDeploy.deploy(type(AggregatorAdapterImplementation).name)
+        );
         address adapter = AggregatorAdapterFactoryFacet(address(diamond)).createAggregatorAdapter(
             makeAddr("aggregator"), mockERC20, mockCollateralERC20, 200, makeAddr("adapterKeeper"),
             "A", "A", PRINCIPAL, 500, MAX_INIT_LTV_BPS, TERM, MIN_FILL

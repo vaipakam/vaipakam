@@ -236,3 +236,35 @@ describe('alerts route', () => {
     expect((await call('/keeper/alerts', { ...base, alerts: 'x' })).status).toBe(400);
   });
 });
+
+describe('the keeper fast path for a grace-period sale order (#3334)', () => {
+  const HASH = `0x${'ab'.repeat(32)}`;
+  const TX = `0x${'cd'.repeat(32)}`;
+  const body = { ...base, kind: 'grace_sale', loanId: '12', orderHash: HASH, txHash: TX };
+
+  it('names the order only, and answers the recorded relay status', async () => {
+    const asked: unknown[] = [];
+    const { call } = harness({
+      graceRelay: async (r) => (asked.push(r), { status: 'acknowledged', lastError: null, willRetry: false }),
+    });
+    const res = await call('/keeper/intent/posted', body);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ orderHash: HASH, status: 'acknowledged', lastError: null, willRetry: false });
+    expect(asked).toEqual([{ chainId: CHAIN, loanId: 12n, orderHash: HASH }]);
+  });
+
+  it('refuses another kind, a bad loan or hash, and a foreign Diamond', async () => {
+    const { call } = harness({ graceRelay: async () => ({ status: 'sent', lastError: null, willRetry: true }) });
+    expect((await call('/keeper/intent/posted', { ...body, kind: 'swap_to_repay' })).status).toBe(400);
+    expect((await call('/keeper/intent/posted', { ...body, loanId: 12 })).status).toBe(400);
+    expect((await call('/keeper/intent/posted', { ...body, orderHash: '0x12' })).status).toBe(400);
+    expect((await call('/keeper/intent/posted', { ...body, txHash: 'x' })).status).toBe(400);
+    expect((await call('/keeper/intent/posted', { ...body, diamond: B })).status).toBe(409);
+    expect((await call('/keeper/intent/posted', body, null)).status).toBe(401);
+  });
+
+  it('answers 503 when this agent has no relay', async () => {
+    const { call } = harness();
+    expect((await call('/keeper/intent/posted', body)).status).toBe(503);
+  });
+});
