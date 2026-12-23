@@ -23,6 +23,12 @@
  * hash of its own. Where an import renamed the library (`T.f`), the text does
  * not say it, so the library's header is folded in.
  *
+ * Code the pass leaves out (an interface, code under src/vendor/ or lib/) has
+ * no review of its own, so an edit there would reach nobody. Its hash is
+ * therefore folded in wherever it is used, the qualified name (`LibX.f`), the
+ * member (`x.f()`, a struct's field) and the whole contract named as a type or
+ * a base included: a left-out contract counts with everything it declares.
+ *
  * A contract's own code is resolved AS THE COMPILER RESOLVES IT IN EACH
  * CONTRACT THAT CARRIES IT: a virtual function, a virtual modifier and `super`
  * follow that contract's inheritance order. So one inherited function has one
@@ -128,10 +134,13 @@ export function ownSpan(node, bytes) {
  * `read(path)` returns a file's bytes. Returns `of(node)`:
  * `[{ hash, contracts }]`, one entry per distinct hash, each naming the
  * contracts under src/ that carry the declaration with that meaning (a file's
- * own declaration names the file).
+ * own declaration names the file). `leftOut({ path, contractKind })` says
+ * whether the pass leaves out a declaration of src/, given the kind of the
+ * contract it is or sits in; code outside src/ always is.
  */
-export function declarationHashes(units, read) {
+export function declarationHashes(units, read, leftOut) {
   const decl = new Map(); // node id → { node, owner, path }
+  const partOf = new Map(); // a struct's field or an enum's value → its declaration
   for (const u of units) {
     for (const n of u.nodes ?? []) {
       if (n.nodeType === 'ContractDefinition') {
@@ -143,6 +152,13 @@ export function declarationHashes(units, read) {
       }
     }
   }
+  for (const [id, { node }] of decl) {
+    if (node.nodeType === 'StructDefinition' || node.nodeType === 'EnumDefinition') for (const m of node.members) partOf.set(m.id, id);
+  }
+  const isLeftOut = (id) => {
+    const d = decl.get(id);
+    return Boolean(d) && (!d.path.startsWith('src/') || Boolean(leftOut({ path: d.path, contractKind: (d.owner ?? d.node).contractKind })));
+  };
   const ctx = { byId: new Map([...decl].map(([id, d]) => [id, d.node])) };
   const lineageOf = (cid) => (cid === null ? undefined : ctx.byId.get(cid)?.linearizedBaseContracts);
 
@@ -171,9 +187,11 @@ export function declarationHashes(units, read) {
       if (decl.has(target)) out.push({ at: Number(n.src.split(':')[0]), id: target, how });
     };
     const isContract = (e) => ctx.byId.get(e?.referencedDeclaration)?.nodeType === 'ContractDefinition';
-    // `Q.x`: nothing, unless Q is a name an import gave the contract.
-    const qualified = (n, written, contract) => {
+    // `Q.x`: nothing, unless Q is a name an import gave the contract, or x is
+    // code the pass leaves out.
+    const qualified = (n, written, contract, target) => {
       if (contract && written !== contract.name) add(n, contract.id);
+      if (isLeftOut(target)) add(n, target, 'exact');
     };
     const visit = (n) => {
       switch (n.nodeType) {
@@ -183,7 +201,7 @@ export function declarationHashes(units, read) {
           add(n, n.referencedDeclaration);
           return undefined;
         case 'IdentifierPath':
-          if (n.name.includes('.')) qualified(n, n.name.split('.')[0], decl.get(n.referencedDeclaration)?.owner);
+          if (n.name.includes('.')) qualified(n, n.name.split('.')[0], decl.get(n.referencedDeclaration)?.owner, n.referencedDeclaration);
           else add(n, n.referencedDeclaration);
           return undefined;
         case 'MemberAccess': {
@@ -193,12 +211,14 @@ export function declarationHashes(units, read) {
             return false;
           }
           if (isContract(e) && (e.nodeType === 'Identifier' || e.nodeType === 'MemberAccess')) {
-            qualified(e, e.name ?? e.memberName, ctx.byId.get(e.referencedDeclaration));
+            qualified(e, e.name ?? e.memberName, ctx.byId.get(e.referencedDeclaration), n.referencedDeclaration);
             return false;
           }
           // `x.f()` where f is not a member of x's type but bound to it.
           const t = decl.get(n.referencedDeclaration);
+          const whole = partOf.get(n.referencedDeclaration) ?? n.referencedDeclaration;
           if (t?.node.nodeType === 'FunctionDefinition' && (t.owner === null || t.owner.contractKind === 'library')) add(n, n.referencedDeclaration);
+          else if (isLeftOut(whole)) add(n, whole, 'alone');
           return undefined;
         }
         case 'BinaryOperation':
@@ -226,7 +246,10 @@ export function declarationHashes(units, read) {
       const c = (base.nodes ?? []).find((m) => m.nodeType === 'FunctionDefinition' && m.kind === 'constructor');
       if (c) add(n, c.id);
     };
-    if (node.nodeType === 'ContractDefinition') walk([node.baseContracts, node.storageLayout], visit);
+    if (node.nodeType === 'ContractDefinition') {
+      walk([node.baseContracts, node.storageLayout], visit);
+      if (isLeftOut(id)) for (const m of node.nodes) add(m, m.id, 'alone');
+    }
     else walk(node, visit);
     out.sort((a, b) => a.at - b.at || a.id - b.id);
     names.set(id, out);
@@ -241,6 +264,8 @@ export function declarationHashes(units, read) {
   const lead = ({ id, how }, fromOwner, cid) => {
     const lineage = lineageOf(cid);
     let { node, owner } = decl.get(id);
+    // Code of a left-out contract taken by itself, not as `cid` carries it.
+    if (how === 'alone') return { id, cid: owner?.id ?? null };
     if (how === 'this') {
       // An external call goes by selector, so what answers it is the most
       // derived function with a body or public variable (its getter) that has
@@ -248,7 +273,7 @@ export function declarationHashes(units, read) {
       const answers = (lineage ?? []).flatMap((b) => ctx.byId.get(b)?.nodes ?? []).find((n) => n.functionSelector === node.functionSelector && (n.body || n.nodeType === 'VariableDeclaration'));
       node = answers ?? node;
       owner = decl.get(node.id).owner;
-    } else if (owner && lineage?.includes(owner.id) && (node.nodeType === 'FunctionDefinition' || node.nodeType === 'ModifierDefinition')) {
+    } else if (how !== 'exact' && owner && lineage?.includes(owner.id) && (node.nodeType === 'FunctionDefinition' || node.nodeType === 'ModifierDefinition')) {
       const from = how === 'super' ? lineage.slice(lineage.indexOf(fromOwner.id) + 1) : lineage;
       // `super` skips the caller's own contract whether or not the base marks
       // the function virtual again further down the line.

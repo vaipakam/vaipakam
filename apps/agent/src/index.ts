@@ -185,7 +185,7 @@ import { stateStub } from './telegramState/object';
 import type { LinkStatus } from './telegramState/store';
 import { verifyOnChain, type ChainSigChecker } from './walletSigVerify';
 import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
-import { handleGraceRelayPosture, relayDeps, relayGraceOrder, runGraceSaleRelay } from './graceSaleRelay';
+import { handleGraceRelayPosture, handOffGraceOrder, relayDeps, runGraceSaleRelay } from './graceSaleRelay';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
@@ -1388,7 +1388,7 @@ function keeperRouteDeps(env: Env): KeeperRouteDeps {
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     now: () => Math.floor(Date.now() / 1000),
-    graceRelay: (r) => relayGraceOrder(relayDeps(env), r),
+    graceRelay: (r) => handOffGraceOrder(env, r),
   };
 }
 
