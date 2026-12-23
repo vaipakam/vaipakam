@@ -385,6 +385,7 @@ export function useAcceptTermsSigning() {
         }
         saleLoan = {
           principal: loan.principal as bigint,
+          // stored-term: the loan's own term, not an offer's.
           durationDays: loan.durationDays as bigint,
           collateralAmount: loan.collateralAmount as bigint,
         };

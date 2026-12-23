@@ -16,6 +16,7 @@
 import { encodeAbiParameters, keccak256, parseEther, type Address, type Hex } from 'viem';
 import { TOKEN_ABI, type Party, type ScenarioChain } from './scenarioChain';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { termAtFill } from '@vaipakam/lib/dueBy';
 import { acceptTypedData } from '@vaipakam/lib/acceptCommitment';
 import { createOfferSigned, vaultOf, type OfferParams } from './offerPost';
 
@@ -248,7 +249,8 @@ export async function acceptPostedOffer(sc: ScenarioChain, who: Party, offerId: 
     amount: o.amountMax as bigint,
     collateralAmount: o.collateralAmount as bigint,
     interestRateBps: o.interestRateBps as bigint,
-    durationDays: o.durationDays as bigint,
+    // The term this fill binds: on a dated request, the whole days left.
+    durationDays: termAtFill(BigInt(o.durationDays as bigint | number), BigInt(o.dueBy as bigint | number), chainNow),
     tokenId: o.tokenId as bigint,
     collateralTokenId: o.collateralTokenId as bigint,
     quantity: o.quantity as bigint,

@@ -100,7 +100,7 @@ export function lendingBalanceCommitment(add: LendingBalanceAdd, window: Commitm
       renewInterest: add.renewal.interest,
       renewUntil: add.renewal.until,
     },
-    stake: { asset: add.lendingAsset, tokenId: 0n, amount: add.amount },
+    stake: { asset: add.lendingAsset, erc20: true, tokenId: 0n, amount: add.amount },
   };
 }
 
@@ -136,7 +136,7 @@ export function reserveCommitment(fund: ReserveFund, window: CommitmentWindow): 
       loanId: fund.loanId,
       reserveKind: fund.kind,
     },
-    stake: { asset: fund.asset, tokenId: 0n, amount: fund.amount },
+    stake: { asset: fund.asset, erc20: true, tokenId: 0n, amount: fund.amount },
   };
 }
 

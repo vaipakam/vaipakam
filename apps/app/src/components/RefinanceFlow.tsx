@@ -30,8 +30,7 @@
  *      sufficient; the request's OWN expiry is what bounds its
  *      lifetime, so looser pre-existing caps are harmless).
  *   2. The wallet's ERC-20 approval of Permit2, when it does not
- *      already cover the bound. It moves nothing without a signature,
- *      so an abandoned sequence leaves nothing to unwind.
+ *      already cover the bound. It moves nothing without a signature.
  *   3. createOffer with the refinance tag and a hard `expiresAt` at
  *      the disclosed request lifetime.
  *   4. The payoff permit: a signature for exactly the reviewed bound,
@@ -41,11 +40,11 @@
  *
  * BRIDGE (#3074): on a Diamond deployed before #1558 the payoff is paid
  * from a standing approval of the Diamond instead. Step 2 is then that
- * approval, there is no step 4, and if the user abandons the sequence
- * after step 2 the allowance is best-effort RESTORED to whatever it was
- * before — a payoff-sized authorization must not linger behind a
- * pristine form with nothing to cancel, and a pre-existing grant another
- * arrangement depends on must not be zeroed either.
+ * approval and there is no step 4.
+ *
+ * On either route, a sequence that stops after step 2 ends through
+ * `withApprovals`: the approval goes back to what it was before, never to
+ * zero over a grant another arrangement depends on.
  */
 import { useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -58,7 +57,8 @@ import { idleAware } from '../lib/idle';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { creatorVaultAddress, signOfferPostProof } from '../contracts/offerPostProof';
-import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
+import { ensureAllowance } from '../contracts/erc20';
+import { type ApprovalFlow, endApprovals, withApprovals } from '../contracts/approvalFlow';
 import { TxNotSettledError } from '../contracts/ownReceipt';
 import { assertErc20BalanceLive, isAssetIlliquidLive } from '../contracts/preflights';
 import { makerBindsStamp } from '../contracts/openingStamp';
@@ -94,7 +94,6 @@ import { ConfirmReceipt } from './ConfirmReceipt';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { ConsentWithdrawnNote } from './ConsentWithdrawnNote';
 import type { TokenMeta } from '../contracts/erc20';
-import { beginFlow } from '../chainOnly/walletReads';
 
 export function RefinanceFlow({
   preSubmitBlock,
@@ -353,7 +352,10 @@ export function RefinanceFlow({
   });
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, submitSteps);
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     // Page-supplied settlement gate (Codex #1511 r5 P1) — a LIVE
     // accepted-sale re-check immediately before any write that would
     // settle or rewrite the loan under a funded acceptance.
@@ -387,34 +389,9 @@ export function RefinanceFlow({
     if (!consent.given) return;
     setBusy(true);
     setError(null);
-    // The allowance as it stood BEFORE this attempt, so an abandoned
-    // step 3 can put it back (see header). The prior VALUE, not a
-    // boolean: ensureAllowance also raises a non-zero-but-insufficient
-    // allowance, and zeroing that would destroy a grant another live
-    // arrangement depends on (#1529 review).
-    let priorAllowance: bigint | null = null;
-    // The value THIS attempt last put on-chain — null while it has
-    // written nothing. Stamped per mined approve rather than from
-    // ensureAllowance's return value, so the zero-reset counts even when
-    // the approve after it is rejected. The unwind acts only if the
-    // allowance still reads exactly this (#1529 review).
-    let wroteAllowance: bigint | null = null;
-    // Hash of that write, so the unwind can settle a still-pending
-    // approve instead of reading it as somebody else's change.
-    let wroteAllowanceTx: `0x${string}` | null = null;
-    // The last value the approve helper CONFIRMED. Needed when a later
-    // approve's revert is only discovered by the unwind, after the helper
-    // has thrown on a timeout and can no longer correct its own report.
-    let confirmedAllowance: bigint | null = null;
-    // Hash of the createOffer transaction once submitted. The unwind
-    // needs it because creating the request does NOT consume the payoff
-    // approval — the later acceptance does. So unlike the handover flow,
-    // where a landed write eats the allowance and the restore no-ops by
-    // itself, here a lost receipt on a transaction that actually mined
-    // would strip the approval off a LIVE refinance offer, leaving one
-    // whose acceptance cannot collect the payoff (#1529 review round 8).
+    // Hash of the createOffer transaction once submitted: a lost result has
+    // its own words below, because the request may be live.
     let createOfferTx: `0x${string}` | null = null;
-    let approvalToken: `0x${string}` | null = null;
     // The route the plan paid by, once known: it decides what a failure
     // left behind (a standing approval to unwind, or nothing).
     let postedOnPermitRoute = false;
@@ -499,19 +476,6 @@ export function RefinanceFlow({
         amount: plan.topUp,
         symbol: sym,
       });
-      // BRIDGE (#3074), approval route only: the standing allowance is
-      // what an abandoned request restores. Any
-      // pre-existing grant belongs to some other live arrangement (a
-      // prior request, a sale listing, a user-managed approval), so the
-      // unwind must put that figure back rather than zero it:
-      // ensureAllowance raises a non-zero but insufficient allowance
-      // too, and treating that as ours to erase would break the flow
-      // relying on it. The figure comes from ensureAllowance's OWN read
-      // — sampling it separately here would be a second moment, and
-      // anything moving the allowance in between would leave this stale
-      // so the unwind restored a value that was never replaced (#1529
-      // review).
-      approvalToken = plan.route === 'approval' ? liveLoan.principalAsset : null;
       // #1961 — refuse BEFORE the allowance, not after. This flow lives
       // on `/positions/:loanId`, which the Terms gate exempts so a held
       // user can repay; its Diamond write is NOT an exit, so
@@ -529,8 +493,7 @@ export function RefinanceFlow({
       }
       if (plan.route === 'permit') {
         // #1558 — the wallet's approval of Permit2 covers the bound. It
-        // moves nothing without the permit signed below, so nothing here
-        // is unwound if the sequence stops.
+        // moves nothing without the permit signed below.
         await ensurePermit2Approval({ flow,
           publicClient,
           walletClient,
@@ -548,16 +511,6 @@ export function RefinanceFlow({
           owner: address,
           spender: walletChain.diamondAddress,
           amount: plan.bound,
-          onObserved: (value) => {
-            priorAllowance = value;
-          },
-          onWrote: (value, hash) => {
-            wroteAllowance = value;
-            wroteAllowanceTx = hash;
-          },
-          onConfirmed: (value) => {
-            confirmedAllowance = value;
-          },
         });
       }
       // The request itself, with its own hard expiry — what makes the
@@ -569,11 +522,6 @@ export function RefinanceFlow({
         const blockedLate = await preSubmitBlock();
         if (blockedLate) {
           setError(blockedLate);
-          // This return skips the catch, but the payoff approval may
-          // already have MINED above — unwind it the same best-effort
-          // way (Codex #1511 r11): a blocked submit must not leave a
-          // payoff-sized authorization behind a pristine form.
-          await unwindApproval();
           return;
         }
       }
@@ -660,32 +608,13 @@ export function RefinanceFlow({
       }
     } catch (err) {
       setError(captureTxError(err));
-      // Unwind the payoff approval so a rejected step 3 leaves no
-      // payoff-sized authorization behind a pristine form with nothing to
-      // cancel. Best-effort: a second rejection just leaves the wallet's
-      // approvals view as the remedy (the error banner already shows the
-      // failure).
-      //
-      // But ONLY once it is established that no offer exists. `write`
-      // throws for three different reasons and they are not equivalent:
-      // never submitted (safe to unwind), submitted and reverted (safe),
-      // or submitted with the receipt lost — in which case the offer may
-      // be live on chain and its approval is load-bearing. Failing to
-      // unwind leaves a stale approval the user can revoke from the
-      // approvals view; unwinding wrongly breaks a commitment a
-      // counterparty is entitled to act on. Those are not symmetric, so
-      // an unknown outcome keeps the approval.
+      // The step's end puts the payoff approval back unless the request may
+      // exist (`withApprovals`). A request that may exist is said here in its
+      // own words, which name the approval left in place for it.
       const offerMayExist = await (async () => {
         if (createOfferTx === null) return false; // never submitted
-        // A settlement failure is POSITIVE evidence, and it is the whole
-        // reason the error carries a reason at all. Cancelled or
-        // replaced: our call never executed, so no offer exists.
-        // Reverted: it executed and produced nothing. All three are safe
-        // to unwind, and none of them can be recovered from a receipt
-        // lookup — a cancelled transaction's own hash has no receipt, so
-        // asking for one throws and reads as "cannot tell", which kept
-        // the approval standing for a confirmed cancel (#1529 review
-        // round 12).
+        // Cancelled, replaced or reverted: established, so no offer exists. A
+        // cancelled transaction's own hash has no receipt to look up.
         if (err instanceof TxNotSettledError) return false;
         try {
           const r = await publicClient.getTransactionReceipt({ hash: createOfferTx });
@@ -700,56 +629,11 @@ export function RefinanceFlow({
             ? copy.refinance.permit.postedButUnconfirmed
             : copy.refinance.postedButUnconfirmed,
         );
-      } else {
-        await unwindApproval();
+        // Said above, so the step's end has nothing to add.
+        await endApprovals(flow);
       }
     } finally {
       setBusy(false);
-    }
-
-    // ONE unwind, shared by every abandoning exit — the late-gate return
-    // above and the catch below it. They were duplicated inline, and the
-    // duplication did exactly what duplication does: round 13 taught the
-    // catch to surface a failed cleanup and the late-gate copy kept
-    // swallowing it, so a blocked submit could erase a standing grant and
-    // say nothing (#1529 review round 14). Mirrors the shape
-    // `ObligationTransferFlow` already uses, where a single helper is why
-    // that fix covered both of its paths at once.
-    //
-    // Best-effort by design: the cleanup must not REPLACE the reason the
-    // flow stopped — that is what the user was trying to do — but a reset
-    // to zero whose put-back then fails leaves their prior grant erased,
-    // which is state they have to act on. So the failure is APPENDED.
-    async function unwindApproval() {
-      if (priorAllowance === null || !approvalToken) return;
-      if (!publicClient || !walletClient || !address || !walletChain) return;
-      const previous = priorAllowance;
-      const wrote = wroteAllowance;
-      const wroteTx = wroteAllowanceTx;
-      const confirmedVal = confirmedAllowance;
-      // Cleared before the await so a second exit path cannot unwind twice.
-      priorAllowance = null;
-      wroteAllowance = null;
-      wroteAllowanceTx = null;
-      try {
-        await restoreAllowance({ flow,
-          publicClient,
-          walletClient,
-          token: approvalToken,
-          owner: address,
-          spender: walletChain.diamondAddress,
-          previous,
-          wrote,
-          wroteTxHash: wroteTx,
-          confirmed: confirmedVal,
-        });
-      } catch {
-        setError((prior) =>
-          prior
-            ? `${prior} ${copy.errors.approvalCleanupFailed}`
-            : copy.errors.approvalCleanupFailed,
-        );
-      }
     }
   }
 
