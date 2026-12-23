@@ -26,6 +26,7 @@ import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { shortfall } from '../offers/model';
 import { CONFIG, ORACLE, readGraceSeconds, readTreasuryFeeBps, readVault, readWalletFunds, tokenAcceptsApproval, type WalletFunds } from '../offers/reads';
 import { readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
+import { readLateFeeSchedule, type LateFeeSchedule } from '../whatIf/whatIf';
 import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { askThrough } from '../tx/simulate';
 import { chainValidUntil } from '../tx/deadline';
@@ -102,6 +103,9 @@ export interface PostReview {
   risk: PostRisk;
   maxDurationDays: bigint;
   graceSeconds: bigint;
+  /** The late-fee schedule a short request's review states (#4546); null
+   *  when unread. */
+  lateFee: LateFeeSchedule | null;
   /** OFF-14: the grace a missed period gets before it can be settled, read
    *  live; null without a schedule, or when it could not be read. */
   periodGraceSeconds: bigint | null;
@@ -358,11 +362,12 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   const { pair, parsed } = draft;
   const leg = pair.leg;
   const stake = stakeOf(draft.side, parsed, pair);
-  const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lif, vault, held, protocolShareBps] = await Promise.all([
+  const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lateFee, lif, vault, held, protocolShareBps] = await Promise.all([
     r<AssetClass>((c) => readOpeningClass(c, diamond, pair.lending)),
     r<AssetClass>((c) => readOpeningClass(c, diamond, pair.collateral)),
     r<bigint>((c) => readMaxDurationDays(c, diamond)),
     r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(parsed.durationDays))),
+    r<LateFeeSchedule | null>((c) => readLateFeeSchedule(c, diamond)).catch(() => null),
     r<LifTerms>((c) => readLifTerms(c, diamond)),
     r<Hex>((c) => readVault(c, diamond, account)),
     leg.kind === 'erc721'
@@ -494,6 +499,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     risk,
     maxDurationDays,
     graceSeconds,
+    lateFee,
     periodGraceSeconds,
     tariff,
     guardPriced,

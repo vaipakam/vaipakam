@@ -63,6 +63,7 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
     values.some((v) => v.cut) ||
     receipt.rows.some((row) => (row.note !== undefined && textCut(row.note)) || (row.sum?.body.some(textCut) ?? false)) ||
     receipt.consequences.some(textCut) ||
+    (receipt.sections?.some((sec) => sec.body.some(textCut)) ?? false) ||
     (receipt.ifWrong !== undefined && textCut(receipt.ifWrong));
   return (
     <section className="receipt" aria-label={receipt.title}>
@@ -124,7 +125,7 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
         <div className="receipt-section tier-a" key={sec.title} data-testid="receipt-section">
           <h4>{sec.title}</h4>
           {sec.body.map((b) => (
-            <p key={b}>{b}</p>
+            <p key={readText(b, false)}>{readText(b, exact)}</p>
           ))}
         </div>
       ))}

@@ -37,6 +37,7 @@ import { StandingReserveCard } from './StandingReserveCard';
 import { RepayAllCard, useRepayAllHeld } from './RepayAllCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
+import { RepayNowLine } from './RepayNowLine';
 import { LoanClaims } from './LoanClaims';
 import { ClaimRunCard } from './ClaimRunCard';
 import { Fact, Facts } from './Facts';
@@ -325,6 +326,10 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
 
       {live && erc20 && role !== null && (role.lender || role.borrower) && (
         <LoanStatement role={role} durationDays={l.durationDays} fullTermInterest={l.useFullTermInterest} chain={chain} loan={cashLoanOf(loanId, v)} />
+      )}
+      {/* Not past the end of the grace period: the protocol takes no repayment then. */}
+      {l.status === LOAN_STATUS_ACTIVE && erc20 && role?.borrower === true && (v.deadlines === null || BigInt(nowSec) < v.deadlines.graceEnd) && (
+        <RepayNowLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} />
       )}
 
       {live && (

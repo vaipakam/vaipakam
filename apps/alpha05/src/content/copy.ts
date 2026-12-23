@@ -429,6 +429,8 @@ export const copy = {
     pauseNone: B('None'),
     pauseCredit: B('{{span}}, added while the protocol was paused'),
     datesUnknown: A('The dates could not be read, so they are shown as unknown.'),
+    repayNow: A('If you repay now, you pay {{total}}: {{principal}} of principal and {{above}} of interest and any late fee. The figure can rise until you repay.'),
+    repayNowUnread: A('What repaying now costs could not be read. Repay in full shows it before you sign.'),
     statementTitle: B('What this loan is'),
     statementLender: A(
       'This is a fixed-rate loan to one borrower for {{days}} days. It does not renew. Funds in a loan cannot be withdrawn. To get them back sooner, use Get cash from this loan, which sells it when a buyer is available. Repayment can be late, or short if the borrower defaults.',
@@ -437,7 +439,7 @@ export const copy = {
       'This is a fixed-rate loan to one borrower for {{days}} days. It does not renew. Funds in a loan cannot be withdrawn. To get them back sooner, use Get cash from this loan, which hands the loan to another lender or sells it when one is available. Repayment can be late, or short if the borrower defaults.',
     ),
     statementBorrower: A(
-      'This is a fixed-rate loan from one lender for {{days}} days. It does not renew. You can repay on any day and pay interest only for the days used.',
+      'This is a fixed-rate loan from one lender for {{days}} days. It does not renew. You can repay on any day and pay interest only up to the moment you repay.',
     ),
     statementBorrowerFullTerm: A(
       'This is a fixed-rate loan from one lender for {{days}} days. It does not renew. You can repay on any day; the interest for the whole term is owed whenever you repay.',
@@ -6095,6 +6097,20 @@ export const copy = {
     hint: B('Why isn’t it matching?'),
   },
   // #1208 — "what happens if" on a loan review: illustrations for this loan.
+  // #4546 — what a term under a week changes for the borrower.
+  shortTerm: {
+    title: B('What a short term changes'),
+    grace: A('After the due date, the grace period for this term is {{span}} under today’s settings.'),
+    graceUnread: A('The grace period for this term could not be read now, so it is not shown.'),
+    late: A(
+      'The late fee does not shrink with the term. On {{principal}} it is {{firstFee}} ({{first}}%) as soon as the due date passes, {{perDay}}% more each further day, at most {{capFee}} ({{cap}}%).',
+    ),
+    lateUnread: A('A late fee applies as soon as the due date passes. Its rates could not be read now, so no figure is shown.'),
+    longer: A(
+      'A longer term with interest by time can be repaid on the same day, for the same interest at the same rate. The initiation fee is set by the full term when the loan opens, and is not returned.',
+    ),
+    longerFullTerm: A('You chose the whole term’s interest. A term with interest by time can be repaid on any day before its due date, for the interest up to that moment.'),
+  },
   whatIf: {
     title: B('What happens if (an illustration, not a forecast)'),
     priceHolds: A(
@@ -7168,7 +7184,7 @@ export const copy = {
     rowTerm: B('Term'),
     termValue: B('{{days}} days for each loan; each ends on its due date'),
     rowInterest: B('Interest'),
-    interestValue: B('For the time each loan runs'),
+    interestValue: B('By time: repay any day, and pay interest only up to the moment you repay'),
     rowPartial: B('Repaying in parts'),
     partialYes: B('Allowed'),
     partialNo: B('Not allowed'),
@@ -7184,7 +7200,7 @@ export const copy = {
     restValue: B('{{amount}}: after this borrow you can post a request for exactly that'),
     statementTitle: B('What this loan is'),
     statement: A(
-      'This is a fixed-rate loan from one lender for {{days}} days. It does not renew. You can repay on any day and pay interest only for the days used.',
+      'This is a fixed-rate loan from one lender for {{days}} days. It does not renew. You can repay on any day and pay interest only up to the moment you repay.',
     ),
     statementEach: A('Each part above is its own loan with its own lender, and each is repaid on its own.'),
     loseBlock: A(
@@ -7507,7 +7523,7 @@ export const copy = {
     rowLtvNone: B('Loan-to-value not worked out: {{reason}}'),
     rowFullTerm: B('Full-term interest: repaying early does not lower the interest.'),
     rowFullTermPartial: B('Full-term interest; partial repayments lower the interest on what they repay.'),
-    rowProRata: B('Pro-rata interest: you pay only for the time the loan is open.'),
+    rowProRata: B('Repay any day before the due date. You pay interest only up to the moment you repay.'),
     rowPartial: B('Partial repayment allowed.'),
     rowCadence: A('Interest is due {{cadence}}; a missed period is settled by selling part of your collateral.'),
     rowExpires: B('Open until {{time}}.'),
@@ -8463,7 +8479,7 @@ export const copy = {
     rowInterest: B('Interest'),
     fullTerm: B("Full term: the whole term's interest is owed even if you repay early"),
     fullTermPartial: B('Full term, with partial repayments allowed'),
-    proRata: B('Pro-rata: only for the time the loan is open'),
+    proRata: B('By time: repay any day, and pay interest only up to the moment you repay'),
     rowSchedule: B('Interest schedule'),
     scheduleNone: B('All at repayment'),
     scheduleEvery: B('Due {{cadence}}'),
@@ -8770,6 +8786,7 @@ export const copy = {
     interestLabel: B('Interest if you repay early'),
     fullTermOption: B("Full term: the whole term's interest is owed"),
     proRataOption: B('Pro-rata: only for the time the loan is open'),
+    repayAnyDay: A('Repay any day before the due date. You pay interest only up to the moment you repay.'),
     proRataNote: A('With pro-rata interest, a match can also pair your request with a lender’s pro-rata offer for a longer term. Your loan always runs for exactly the term you ask for.'),
     takeNowTitle: B('A lender’s offer already fits your request'),
     takeNowLead: A(

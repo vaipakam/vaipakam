@@ -11,6 +11,7 @@ import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../
 import { loanRiskKey } from '../risk/keyRisks';
 import { formatBps, formatUtc } from '../ui/format';
 import { lifFeeOf, lifRateText } from '../offers/initiationFee';
+import { shortTermSections } from '../shortTerm/shortTerm';
 import { stampRows } from '../risk/openingStamp';
 import { interestAtDue } from '../offers/model';
 import { allInRow } from '../offers/allInRow';
@@ -160,7 +161,16 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     text('borrowNow.loseFee'),
     text('borrowNow.loseCollateral'),
   ];
-  const sections = [{ title: text('borrowNow.statementTitle'), body: [format('borrowNow.statement', { days: String(t.termDays) }), text('borrowNow.statementEach')] }];
+  const sections = [
+    { title: text('borrowNow.statementTitle'), body: [format('borrowNow.statement', { days: String(t.termDays) }), text('borrowNow.statementEach')] },
+    // #4546 — on everything this block borrows (or the amount asked, before
+    // that is known); each loan pays its own part of the fee.
+    ...shortTermSections(
+      { termDays: t.termDays, graceSeconds: r.graceSeconds, lateFee: r.lateFee, principal: plan?.total ?? t.amount, proRata: true },
+      (v, exact) => amt(t.lending, v, exact),
+      copy,
+    ),
+  ];
   return {
     title: text('borrowNow.title'),
     rows,

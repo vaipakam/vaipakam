@@ -52,6 +52,10 @@ test('the borrower repays in full: the payoff now and at most, an exact approval
   const { page, flags } = await launchWallet('borrower');
   await page.goto(`/positions/${loanId}`);
   await connectWallet(page);
+  // #4546 — what repaying now costs is on the loan's own page.
+  const now = page.getByTestId('position-repay-now');
+  await expect(now).toHaveAttribute('data-state', 'read', { timeout: 60_000 });
+  await expect(now).toContainText(/If you repay now, you pay 0\.3\d* WETH: 0\.3 WETH of principal and /);
   const actions = page.getByRole('region', { name: 'Actions' });
   await actions.getByTestId('repay-open').click({ timeout: 60_000 });
   await expect(actions.getByRole('heading', { name: 'Actions' })).toBeFocused();

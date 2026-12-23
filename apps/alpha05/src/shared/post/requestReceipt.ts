@@ -19,6 +19,7 @@ import { tariffConsequences, tariffRows } from './tariffReview';
 import { guardConsequences, guardRows } from './guardPost';
 import { scheduleConsequences, scheduleRows } from './scheduleReview';
 import { loanRiskKey } from '../risk/keyRisks';
+import { shortTermSections } from '../shortTerm/shortTerm';
 import { stampRows } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
@@ -204,6 +205,12 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     // A posted request is classed again when it fills, so its settlement
     // is not known now.
     ifWrong: text(loanRiskKey('borrower', 'unknown')),
+    // #4546 — a range states the fee on the most it can borrow.
+    sections: shortTermSections(
+      { termDays: parsed.durationDays, graceSeconds: r.graceSeconds, lateFee: r.lateFee, principal: ranged ? parsed.amountMax : parsed.amount, proRata: !parsed.fullTerm },
+      (v, exact) => (exact ? exactTokenAmount(v, pair.lending, meta, format) : tokenAmount(v, pair.lending, meta, format)),
+      copy,
+    ),
     prompts: promptCount(r),
     readAt: r.readAt,
   };
