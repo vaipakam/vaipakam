@@ -362,6 +362,8 @@ describe('alerts route', () => {
           });
           h.link(W, '42');
           const asked = h.call('/keeper/alerts', { ...base, alerts: [alert(W), bad], push: [true, true] });
+          // Reading the request takes real time; then the deadline stands.
+          while (vi.getTimerCount() === 0) await new Promise((done) => setImmediate(done));
           await vi.advanceTimersByTimeAsync(9_999);
           const late = { [stalled === 'telegram' ? 'results' : 'push']: ['retry', 'refused'] };
           expect((await asked).body).toEqual({ results: ['sent', 'refused'], push: ['sent', 'refused'], ...late });
