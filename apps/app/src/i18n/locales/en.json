@@ -5674,6 +5674,7 @@
     "SellNowSourceCount": "Too many or too few buyers were named for one sale. Name between one and eight.",
     "PositionWorthNoToken": "No position token with this number exists.",
     "AssetPaused": "This asset is currently paused by governance. Wait for the pause to lift before retrying.",
+    "RentPrepayNotCovered": "The renter's vault does not hold enough free money to set aside the whole prepaid rent and its buffer.",
     "OraclePriceDivergence": "Chainlink and the configured secondary oracles (Tellor / API3 / DIA) disagreed beyond the allowed tolerance under the Soft 2-of-N quorum. The price read is rejected so no action runs against an unverified price. Try again shortly.",
     "ConfidenceHoldInvalid": "The keeper's hold named a tier at or above the top, or no reason from the fixed list, so it was refused. Nothing changed.",
     "SanctionsOracleInvalid": "The sanctions screen address given is not a contract that answers the screen's check (it has no code, it reverted, or its answer was not yes or no). Nothing was changed; the screen stays as it was.",
