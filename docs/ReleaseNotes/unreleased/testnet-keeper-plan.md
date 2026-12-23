@@ -4,6 +4,6 @@ The file that states what the next test network deploy should look like had fall
 
 The vault risk levels now start off on the test networks, like the loan limits by liquidity tier. No asset has earned a tier on a fresh network, so with them on a vault at the default level could open no loan. The deploy guide says when each goes on and who does it.
 
-The keeper's account no longer gets the auto-pause watcher's role at the deploy; it never used it. That role belongs to the watcher's own account, which may hold no other role, and the admin grants it when that account exists. The plan refuses a file that gives the role to an account holding another one.
+The keeper's account no longer gets the auto-pause watcher's role at the deploy; it never used it. That role belongs to the watcher's own account, which may hold no other role, and the admin grants it when that account exists. The plan refuses a file that gives the role to an account holding another one, also when two entries name the same account.
 
 Advances #3824

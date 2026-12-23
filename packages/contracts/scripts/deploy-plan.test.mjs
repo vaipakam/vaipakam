@@ -436,11 +436,33 @@ test('a promised pass is required wherever what it serves is offered', () => {
   assert.deepEqual([asked('LOCK_X'), asked('EXTEND_X'), asked('ALERT_X')], [3, 0, 3]);
 });
 
-test('a main network keeps a feature off while no keeper runs a step it needs', () => {
+test('the watcher rule reads the account, however many entries name it', () => {
+  const d = real();
+  const { address } = d.roles.bots.keeper;
+  d.roles.bots.watcher = { address: `0x${address.slice(2).toLowerCase()}`, roles: ['WATCHER_ROLE'] };
+  assert.ok(validate(d, ctx).some((x) => /roles.bots.keeper, watcher: the account holding WATCHER_ROLE may hold no other role/.test(x)));
+  d.roles.bots.watcher.address = `0x${'12'.repeat(20)}`;
+  assert.deepEqual(validate(d, ctx), []);
+});
+
+test('every network keeps a feature off while no keeper runs a step it needs', () => {
   const d = real();
   const gaps = (l) => validate(d, { ...ctx, ...(l ? { launch: l } : {}) }).filter((x) => /no keeper runs/.test(x));
-  assert.deepEqual(gaps(), [], 'a test network may rehearse it');
+  assert.deepEqual(gaps(), [], 'the committed file states its one exception');
+  const advances = d.settings.find((s) => s.setter === 'setAdvancesEnabled(bool)');
+  const stated = advances.keeperGap;
+  delete advances.keeperGap;
+  assert.equal(gaps().length, 3, 'a test network needs the statement');
+  advances.keeperGap = { '#3760': ' ' };
+  assert.equal(gaps().length, 3, 'and a reason in it');
+  advances.keeperGap = stated;
+  const baskets = d.settings.find((s) => s.setter === 'setBasketsEnabled(bool)');
+  baskets.value = 'true';
+  assert.ok(gaps().length >= 3, 'each switch needs its own');
+  baskets.value = 'false';
+  assert.ok(validate(d, { ...ctx, launch: { required: new Map(), parents: new Map(), gaps: [] } }).some((x) => /keeperGap names #3760, which is no open keeper gap/.test(x)), 'a closed gap leaves the file');
   d.network = 'mainnet';
+  assert.equal(gaps().length, 3, 'a main network can state no exception');
   const l = { required: new Map(), parents: new Map(), gaps: [{ step: 'C.pay()', feature: 'setAdvancesEnabled(bool)', issue: '#9' }] };
   assert.equal(gaps(l).length, 3);
   assert.match(gaps(l)[0], /setAdvancesEnabled\(bool\): on for \S+, and no keeper runs C\.pay\(\) yet \(#9\)/);
