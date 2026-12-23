@@ -1,6 +1,6 @@
 ## Thread — Alerts for a loan the wallet does not hold (PR #TBD)
 
-A wallet can now watch any active loan by its id and get Telegram alerts about it on the chat it linked for that network. It is told when the health level falls into a worse band, when the final due date is three days away or has passed, and when the loan is repaid or otherwise closed, which also ends the watch. Every message says the wallet is watching and holds no position in the loan. A wallet that holds a side of the loan is refused, because its own holder alerts already cover it.
+A wallet can now watch any active loan by its id and get Telegram alerts about it on the chat it linked for that network. It is told when the health level falls into a worse band, when the final due date is three days away or has passed, and when the loan is repaid or otherwise closed, which also ends the watch. A loan waiting in settlement is still open, so its watch stays until the loan ends. Every message says the wallet is watching and holds no position in the loan. A wallet that holds a side of the loan is refused, because its own holder alerts already cover it.
 
 Watching, stopping and listing are three new agent routes. Each is signed by the wallet over a message naming the action and the loan, and accepted once. A request signed before a newer one for the same loan is refused, so an old "watch" cannot start again what a newer "stop" ended. The list is private to the wallet, and a contract wallet's approval covers the signed network only.
 

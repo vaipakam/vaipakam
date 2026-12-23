@@ -255,6 +255,17 @@ describe('watch alert rules', () => {
     expect(events(decideWatch(row(), { ...ACTIVE, lenderHolder: W, status: 'repaid' }, undefined, NOW))).toEqual([]);
   });
 
+  it('keeps the watch while the loan is in settlement, for a holder too', () => {
+    const waiting = { ...ACTIVE, status: 'fallback_pending' };
+    const kept = { steps: [], base: { wallet: row().wallet, loanId: row().loanId } };
+    expect(decideWatch(row(), waiting, undefined, NOW)).toEqual(kept);
+    expect(decideWatch(row(), { ...waiting, lenderHolder: W }, undefined, NOW)).toEqual(kept);
+    // It ends only when the loan does.
+    expect(events(decideWatch(row(), { ...waiting, status: 'defaulted' }, undefined, NOW))).toEqual([
+      { kind: 'closed', status: 'defaulted' },
+    ]);
+  });
+
   it('decides nothing for a loan the indexer has not recorded or the chain did not answer', () => {
     expect(events(decideWatch(row(), undefined, undefined, NOW))).toEqual([]);
     expect(events(decideWatch(row(), ACTIVE, undefined, NOW))).toEqual([]);

@@ -46,7 +46,7 @@ import {
   WATCH_BAND_RANK,
   WATCH_DUE_NOTICE_SECONDS,
   watchBandOf,
-  watchClosedStatusOf,
+  watchEndOf,
   type WatchBand,
   type WatchEvent,
 } from '@vaipakam/lib/watchedLoans';
@@ -96,13 +96,14 @@ export function decideWatch(
   if (!loan) return none;
   const wallet = row.wallet.toLowerCase();
   const holds = wallet === loan.lenderHolder.toLowerCase() || wallet === loan.borrowerHolder.toLowerCase();
-  if (loan.status !== 'active') {
+  const ended = watchEndOf(loan.status);
+  if (ended) {
     // A holder is told by its own alerts; the watch ends either way.
     if (holds) return { steps: [], base: { ...key, end: true } };
-    const event: WatchEvent =
-      loan.status === 'repaid' ? { kind: 'repaid' } : { kind: 'closed', status: watchClosedStatusOf(loan.status) };
-    return { steps: [{ event, told: { end: true } }], base: key };
+    return { steps: [{ event: ended, told: { end: true } }], base: key };
   }
+  // Open but in settlement: it can return to active or end, so the watch waits.
+  if (loan.status !== 'active') return none;
   if (holds || !reading) return none;
 
   const steps: WatchDecision['steps'] = [];

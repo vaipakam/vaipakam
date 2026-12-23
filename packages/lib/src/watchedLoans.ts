@@ -102,13 +102,19 @@ export function buildListWatchedLoansMessage(wallet: string, chainId: number, is
 }
 
 /** How a watched loan ended, other than by repayment: the closed statuses the
- *  index records, and `other` for one this build does not name. */
-export const WATCH_CLOSED_STATUSES = ['defaulted', 'liquidated', 'settled', 'internal_matched', 'other'] as const;
+ *  index records. */
+export const WATCH_CLOSED_STATUSES = ['defaulted', 'liquidated', 'settled', 'internal_matched'] as const;
 export type WatchClosedStatus = (typeof WATCH_CLOSED_STATUSES)[number];
 
-/** The closed status an index row's status word stands for. */
-export function watchClosedStatusOf(status: string): WatchClosedStatus {
-  return (WATCH_CLOSED_STATUSES as readonly string[]).includes(status) ? (status as WatchClosedStatus) : 'other';
+/** What an index row's status says about the loan's end, or null while the
+ *  loan is open. Only a status named here ends a loan: one in settlement
+ *  (`fallback_pending`) can still be repaid, and one this build does not know
+ *  is not taken for an end. */
+export function watchEndOf(status: string): Extract<WatchEvent, { kind: 'repaid' | 'closed' }> | null {
+  if (status === 'repaid') return { kind: 'repaid' };
+  return (WATCH_CLOSED_STATUSES as readonly string[]).includes(status)
+    ? { kind: 'closed', status: status as WatchClosedStatus }
+    : null;
 }
 
 /** What happened to a watched loan, as the alert states it. */
@@ -166,7 +172,6 @@ const CLOSED_LINES: Record<WatchClosedStatus, string> = {
   liquidated: 'It was liquidated.',
   settled: 'It was settled and closed.',
   internal_matched: 'It was matched against another loan and closed.',
-  other: 'It was closed.',
 };
 
 /** Whether the event ends the loan, and so the watch. */

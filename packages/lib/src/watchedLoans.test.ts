@@ -6,7 +6,7 @@ import {
   buildWatchLoanMessage,
   watchAlertText,
   watchBandOf,
-  watchClosedStatusOf,
+  watchEndOf,
   type WatchEvent,
 } from './watchedLoans';
 
@@ -86,7 +86,6 @@ describe('watched-loan alerts', () => {
       { kind: 'due', dueAt: 2_000_000_000, graceEnd: 2_000_100_000, now: 2_000_000_001 },
       { kind: 'repaid' },
       { kind: 'closed', status: 'liquidated' },
-      { kind: 'closed', status: watchClosedStatusOf('something-new') },
     ];
     for (const event of events) {
       expect(text(event)).toContain('Your wallet holds no position in it.');
@@ -101,10 +100,17 @@ describe('watched-loan alerts', () => {
     expect(text({ kind: 'band', band: 'alert', hf: 1.15 })).toContain('is 1.15, at the alert level.');
   });
 
-  it('say when the watch has ended with the loan, and never name a status this build does not know', () => {
+  it('say when the watch has ended with the loan', () => {
     expect(text({ kind: 'repaid' })).toContain('this watch has ended');
-    expect(text({ kind: 'closed', status: watchClosedStatusOf('internal_matched') })).toContain('matched against another loan');
-    expect(text({ kind: 'closed', status: watchClosedStatusOf('something-new') })).toContain('It was closed.');
+    expect(text({ kind: 'closed', status: 'internal_matched' })).toContain('matched against another loan');
+  });
+
+  it('take only a named final status for the end of a loan', () => {
+    expect(watchEndOf('repaid')).toEqual({ kind: 'repaid' });
+    for (const status of ['defaulted', 'liquidated', 'settled', 'internal_matched']) {
+      expect(watchEndOf(status)).toEqual({ kind: 'closed', status });
+    }
+    for (const status of ['active', 'fallback_pending', 'something-new']) expect(watchEndOf(status)).toBeNull();
   });
 
   it('state the grace period by when it is read', () => {
