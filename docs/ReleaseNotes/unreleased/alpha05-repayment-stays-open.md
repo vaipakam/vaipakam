@@ -4,6 +4,6 @@ Taking collateral back is held while either of the loan's tokens is paused. The 
 
 When a step is held or refused, alpha05 says what the borrower can still do. The lines for a pause on taking collateral back, a standing instruction that was skipped and an exit instruction that cannot run all say that repaying does not depend on them.
 
-A pending swap-to-repay order does hold repayment and top-ups. Its line adds that the loan's dates keep running, so waiting for the order does not stop a default.
+A pending swap-to-repay order does hold repayment and top-ups. Its line adds that the loan's dates keep running, so waiting for the order does not stop a default. It also says when the order can be cancelled: once its end time has passed, or at once if the borrower position moved after it was placed, and never while the protocol is paused.
 
 The note under health warnings says to add collateral or repay rather than wait for the keeper. It no longer says that only the reader can repay.

@@ -846,10 +846,10 @@ export const copy = {
     unread: A('What repaying depends on could not be read, so repaying is not offered yet.'),
     pastGrace: A('The grace period ended at {{time}}, so the protocol no longer accepts a repayment; the loan goes to default.'),
     swapOrder: A(
-      'A swap-to-repay order on the borrower position is pending, so repaying waits until it fills, expires or is cancelled. An order whose borrower position moved after it was placed can no longer fill, and stays until it is cancelled. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
+      'A swap-to-repay order on the borrower position is pending, so repaying waits until it fills or is cancelled. Reaching its end time does not remove it: it can be cancelled then, or at once if the borrower position moved after it was placed. No order can be cancelled while the protocol is paused. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
     ),
     swapOrderDead: A(
-      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Repaying waits until the order is cleared, which anyone may do now; this app does not offer that step yet. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
+      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Repaying waits until the order is cleared, which anyone may do while the protocol is not paused; this app does not offer that step yet. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
     ),
     swapOrderUnread: A(
       'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Repaying waits until the order is cleared. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
@@ -1028,10 +1028,10 @@ export const copy = {
     unknown: A('Whether collateral can be added now could not be read, so adding it is not offered yet.'),
     unread: A('What adding collateral depends on could not be read, so adding it is not offered yet.'),
     swapOrder: A(
-      'A swap-to-repay order on the borrower position is pending, so adding collateral waits until it fills, expires or is cancelled. An order whose borrower position moved after it was placed can no longer fill, and stays until it is cancelled. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
+      'A swap-to-repay order on the borrower position is pending, so adding collateral waits until it fills or is cancelled. Reaching its end time does not remove it: it can be cancelled then, or at once if the borrower position moved after it was placed. No order can be cancelled while the protocol is paused. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
     ),
     swapOrderDead: A(
-      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Adding collateral waits until the order is cleared, which anyone may do now; this app does not offer that step yet. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
+      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Adding collateral waits until the order is cleared, which anyone may do while the protocol is not paused; this app does not offer that step yet. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
     ),
     swapOrderUnread: A(
       'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Adding collateral waits until the order is cleared. The loan’s dates keep running meanwhile, so waiting does not stop a default.',
@@ -1102,10 +1102,10 @@ export const copy = {
     paused: A('The protocol is paused, and a pause stops taking back collateral until it resumes. The pause does not stop a repayment or adding collateral.'),
     assetPaused: A('One of this loan’s tokens is paused on this network, so no collateral can be taken back for now. This does not stop a repayment or adding collateral.'),
     swapOrder: A(
-      'A swap-to-repay order on the borrower position is pending, so taking back collateral waits until it fills, expires or is cancelled. An order whose borrower position moved after it was placed can no longer fill, and stays until it is cancelled.',
+      'A swap-to-repay order on the borrower position is pending, so taking back collateral waits until it fills or is cancelled. Reaching its end time does not remove it: it can be cancelled then, or at once if the borrower position moved after it was placed. No order can be cancelled while the protocol is paused.',
     ),
     swapOrderDead: A(
-      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Taking back collateral waits until the order is cleared, which anyone may do now; this app does not offer that step yet.',
+      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Taking back collateral waits until the order is cleared, which anyone may do while the protocol is not paused; this app does not offer that step yet.',
     ),
     swapOrderUnread: A(
       'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Taking collateral back waits until the order is cleared.',
