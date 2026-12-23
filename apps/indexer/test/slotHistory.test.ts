@@ -96,6 +96,10 @@ describe('slotTermsFrom', () => {
     expect(slotTermsFrom(changed, false)).toMatchObject({ termsSince: 300 });
     const reopened = [...same, ev('LenderIntentCancelled', 250, setArgs()), ev('LenderIntentSet', 300, setArgs())];
     expect(slotTermsFrom(reopened, false)).toMatchObject({ termsSince: 300 });
+    // A cancel ends the terms; it doesn't show when they began.
+    const ended = slotTermsFrom([...same, ev('LenderIntentCancelled', 250, setArgs())], false)!;
+    expect(ended).toMatchObject({ state: 'cancelled', termsSince: null, cancelledAt: 250 });
+    expect(lentShareFrom(ended, { live: null, balance: null }, [], 300)).toMatchObject({ available: false, reason: 'record-too-long' });
   });
 
   it('is unknown with no set, or a set it cannot read', () => {

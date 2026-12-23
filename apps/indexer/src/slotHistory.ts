@@ -162,7 +162,6 @@ export function slotTermsFrom(rows: readonly SlotEventRow[], complete = true): S
     lastChangedAt = row.block_at;
     if (row.kind === 'LenderIntentCancelled') {
       cancelledAt ??= row.block_at;
-      startKnown = true;
       lastKey = null; // a set after a cancel starts the record again
       linkKey = null;
       continue;
@@ -192,7 +191,8 @@ export function slotTermsFrom(rows: readonly SlotEventRow[], complete = true): S
     const key = termsKey(args);
     if (key !== lastKey) {
       termsSince = row.block_at;
-      if (lastKey !== null) startKnown = true;
+      // Different terms before this set, or a cancel: they began here.
+      if (lastKey !== null || cancelledAt !== null) startKnown = true;
     }
     last = args;
     lastKey = key;
