@@ -10,8 +10,9 @@
 // runner per network the tick serves, replaced each time the runner judges its
 // own switch. Rows go by the runner's name, not the schedule slot's: three
 // runners share one slot (`positionUpkeep`, `fallbackEnd` and
-// `heldLegRelease`), each with its own flag. The indexer serves it on `/health/keeper`, where a row older than
-// max(15 minutes, 3 × its interval) reads as unknown.
+// `heldLegRelease`), each with its own flag. The indexer serves it on
+// `/health/keeper`, where a row older than max(15 minutes, 3 × its interval)
+// reads as unknown.
 //
 // What is written: the pass name, on or off, how often the pass runs, when,
 // and which build. Never a flag's value, never a figure, never a wallet. A

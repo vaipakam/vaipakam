@@ -352,4 +352,3 @@ describe('heldLegReleaseOnce', () => {
     expect(q.finished).toContain('garbage');
   });
 });
-
