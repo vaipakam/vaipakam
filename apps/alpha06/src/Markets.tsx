@@ -449,6 +449,18 @@ export function Market({
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState({ apr: 0, amount: 0n })
   const [lend, setLend] = useState(initialLend)
+  // Re-evaluate the UTC term even if the market feed is idle.
+  const [, refreshTerm] = useState(0)
+  useEffect(() => {
+    if (!date) return
+    const refresh = () => refreshTerm(value => value + 1)
+    const timer = setInterval(refresh, 15000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [date])
   const days = termDays(date, Date.now())
   return (
     <>
@@ -512,6 +524,7 @@ export function Market({
               <Chart loans={loans} />
             ) : tab === 'Order book' ? (
               <Depth
+                date={date}
                 key={[pair.id, days, account, viewer].join('/')}
                 pick={(selection) => {
                   setLend(selection.lend)
@@ -565,6 +578,14 @@ export function Market({
           )}
         </div>
         <Ticket initialPost={initialPost}
+          compareTerm={() => {
+            choose('Order book')
+            requestAnimationFrame(() => {
+              const panel = document.getElementById('date-sources')
+              panel?.focus({preventScroll:true})
+              panel?.scrollIntoView({block:'start'})
+            })
+          }}
           draft={draft}
           picked={picked}
           setBudget={setBudget}

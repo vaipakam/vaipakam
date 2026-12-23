@@ -11,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureDiamond=deployments[84532].diamond } = {},
+  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -88,8 +88,8 @@ export async function visit(
         if (offline) return route.fulfill({ status: 503 })
         const assets = {
           chainId: 84532,
-          lendingAsset: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
-          collateralAsset: '0x4200000000000000000000000000000000000006',
+          lendingAsset: fixtureTokens?.liquidToken2 ?? '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
+          collateralAsset: fixtureTokens?.mWeth ?? '0x4200000000000000000000000000000000000006',
           assetType: 0,
           collateralAssetType: 0,
         }
@@ -268,6 +268,19 @@ export async function visit(
       await click(lend?'One-time':'Set rate',ticket)
       await ticket.locator('.draftRisk').getByText(/Opening cap/).waitFor()
       await fill('100','0.08','5')
+      const writesBeforeComparison = walletWrites
+      if (!lend) await ticket.locator('.compareTerm').click()
+      const sources = page.locator('#date-sources')
+      assert.equal(await sources.locator('dd').first().textContent(),lend?'0':'100')
+      await sources.locator('summary').click()
+      if (!lend) await sources.getByRole('columnheader',{name:'2d'}).waitFor()
+      else await sources.getByText('No other lender offers in this snapshot.').waitFor()
+      await sources.evaluate(el=>el.scrollIntoView({block:'center'}))
+      await width()
+      await captureFresh('-date-sources')
+      await sources.getByRole('button',{name:'Edit date'}).click()
+      assert.equal(await ticket.getByPlaceholder('0.00').first().inputValue(),'100')
+      assert.equal(walletWrites,writesBeforeComparison)
       const risk=ticket.locator('.draftRisk')
       const boxes=ticket.getByPlaceholder('0.00')
       const slider=risk.getByRole('slider',{name:'Target LTV'})

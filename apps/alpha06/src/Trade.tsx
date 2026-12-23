@@ -24,7 +24,7 @@ function approx(n: bigint) {
   const text = number(units(n))
   return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
 }
-export function Ticket({initialPost,
+export function Ticket({initialPost, compareTerm,
   draft,
   picked,
   setBudget,
@@ -39,6 +39,7 @@ export function Ticket({initialPost,
   connect,
   review,
 }: {
+  compareTerm: () => void
   initialPost:boolean; draft?: Renewal
   picked?: PickRate
   setBudget: (x: { apr: number; amount: bigint }) => void
@@ -278,6 +279,9 @@ export function Ticket({initialPost,
                     : 'Target repayment date'
               }
             />
+            {!find && !lend && d > 0 && <button type="button" className="compareTerm" onClick={compareTerm}>
+              Compare funding for {d}d ↓
+            </button>}
             <label>
               {find && lend ? 'Up to · ' : ''}Amount to {lend ? 'lend' : 'borrow'}
               <span className="input">
