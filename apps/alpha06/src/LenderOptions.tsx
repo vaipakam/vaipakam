@@ -1,3 +1,7 @@
+import { useField } from './managementDraft.ts'
+import { ListingEstimate, Providers } from './ExitPreview.tsx'
+import { parse } from './model.ts'
+import { LoanSummary } from './LoanSummary.tsx'
 import { SalePermission } from './SalePermission.tsx'
 import { BuyerSearch } from './BuyerSearch.tsx'
 import { useState } from 'react'
@@ -20,7 +24,7 @@ const labels = new Map<string, string>([
   [toFunctionSelector('EnforcedPause()'), 'Protocol paused'],
 ])
 function verdict(choice: Choice) {
-  if (choice.open && !choice.refusals.length) return 'Position checks passed'
+  if (choice.open && !choice.refusals.length) return 'Eligible for a quote'
   return (
     choice.refusals
       .map(
@@ -35,9 +39,10 @@ function verdict(choice: Choice) {
 }
 type Props = { s: State; review: (i: Intent) => void }
 function Exit({ s, review }: Props) {
-  const [rate, setRate] = useState(''),
-    [hours, setHours] = useState(''),
-    [amount, setAmount] = useState(''),
+  const [rate, setRate] = useField('saleRate'),
+    [hours, setHours] = useField('saleHours'),
+    [amount, setAmount] = useField('advance'),
+    [repayment, setRepayment] = useField('repayment'),
     [consent, agree] = useState(false)
   const [kind, setKind] = useState(1),
     [ref, setRef] = useState(''),
@@ -48,6 +53,7 @@ function Exit({ s, review }: Props) {
     <label>
       {label}
       <input
+        placeholder={address ? '0x…' : label === 'Slot index' ? '0–255' : undefined}
         inputMode={address ? 'text' : 'decimal'}
         value={value}
         onChange={(e) => set(e.target.value)}
@@ -77,7 +83,9 @@ function Exit({ s, review }: Props) {
       )}
       {debt?.[0].open && (
         <section>
-          <strong>Advance outstanding</strong>
+          <strong>
+            Advance outstanding <Help topic="lending/advance" />
+          </strong>
           <small>
             {exact(debt[0].principalOwed)} {coin} principal + {exact(debt[1])} interest · {pct(debt[0].rateBps)} APR
           </small>
@@ -85,8 +93,8 @@ function Exit({ s, review }: Props) {
             Interest can accrue before confirmation. The maximum can exceed the current debt. Only the amount owed is
             taken if lower.
           </small>
-          {field('Maximum from vault · ' + coin, amount, setAmount)}
-          <button onClick={() => review({ kind: 'repayAdvance', amount })}>Review advance repayment</button>
+          {field('Maximum from vault · ' + coin, repayment, setRepayment)}
+          <button onClick={() => review({ kind: 'repayAdvance', amount: repayment })}>Review advance repayment</button>
         </section>
       )}
       {s.dates && s.at >= s.dates[2] ? (
@@ -115,35 +123,57 @@ function Exit({ s, review }: Props) {
               >
                 <summary>
                   {label}
-                  <small>{verdict(choice)}</small>
+                  <small>
+                    {choice.open
+                      ? [
+                          'One buyer takes the entire position',
+                          'Set terms and wait for a buyer',
+                          'Receive funds and owe a separate debt',
+                        ][i]
+                      : verdict(choice)}
+                  </small>
                 </summary>
                 {choice.open && (
                   <section>
                     {i === 0 ? (
                       <>
+                        <strong>
+                          Transfer this position <Help topic="lending/buyers" />
+                        </strong>
+                        <small>One buyer receives the whole position. The borrower’s terms stay unchanged.</small>
                         <BuyerSearch s={s} review={review} />
-                        <label>
-                          Buyer source
-                          <select
-                            value={kind}
-                            onChange={(e) => {
-                              setKind(Number(e.target.value))
-                              setRef('')
-                              setSlot('')
-                            }}
-                          >
-                            <option value={1}>Buy offer</option>
-                            <option value={2}>Buying slot</option>
-                            <option value={0}>Takeover slot</option>
-                          </select>
-                        </label>
-                        {kind === 1 ? field('Buy offer number', ref, setRef) : address}
-                        <button onClick={() => review({ kind: 'sell', sources: [{ kind, ref, slot }] })}>
-                          Review sale
-                        </button>
+                        <details>
+                          <summary>Enter buyer details manually</summary>
+                          <small>
+                            Use a buy offer number, or the funding wallet and the number of its rule for this pair.
+                          </small>
+                          <label>
+                            Buyer source
+                            <select
+                              value={kind}
+                              onChange={(e) => {
+                                setKind(Number(e.target.value))
+                                setRef('')
+                                setSlot('')
+                              }}
+                            >
+                              <option value={1}>Buy offer</option>
+                              <option value={2}>Buying slot</option>
+                              <option value={0}>Takeover slot</option>
+                            </select>
+                          </label>
+                          {kind === 1 ? field('Buy offer number', ref, setRef) : address}
+                          <button onClick={() => review({ kind: 'sell', sources: [{ kind, ref, slot }] })}>
+                            Review sale
+                          </button>
+                        </details>
                       </>
                     ) : i === 1 ? (
                       <>
+                        <strong>
+                          Listing terms <Help topic="lending/listing" />
+                        </strong>
+                        <small>The sale rate sets the buyer’s price. The loan APR stays unchanged.</small>
                         {field('Sale APR (%)', rate, (x) => {
                           setRate(x)
                           agree(false)
@@ -152,6 +182,7 @@ function Exit({ s, review }: Props) {
                           setHours(x)
                           agree(false)
                         })}
+                        <ListingEstimate s={s} rate={rate} hours={hours} />
                         <label>
                           <input type="checkbox" checked={consent} onChange={(e) => agree(e.target.checked)} /> I accept
                           the risks and terms of listing my whole position, including a possible discount and transfer
@@ -164,14 +195,20 @@ function Exit({ s, review }: Props) {
                     ) : (
                       <>
                         <small>
+                          <Help topic="lending/advance" />
                           Ceiling {exact(options.advanceCeiling)} {coin} before slot checks. An advance creates debt and
                           restricts sales.
                         </small>
-                        {address}
                         {field('Advance amount · ' + coin, amount, setAmount)}
-                        <button onClick={() => review({ kind: 'advance', amount, source: { kind: 2, ref, slot } })}>
-                          Review advance
-                        </button>
+                        <Providers key={amount} s={s} n={parse(amount)} review={review} />
+                        <details>
+                          <summary>Enter provider details manually</summary>
+                          <small>Use the wallet address and slot number supplied by the provider.</small>
+                          {address}
+                          <button onClick={() => review({ kind: 'advance', amount, source: { kind: 2, ref, slot } })}>
+                            Review advance
+                          </button>
+                        </details>
                       </>
                     )}
                   </section>
@@ -196,19 +233,12 @@ export function Management({ s, review }: Props) {
       </div>
       {dates && (
         <>
-          <div className="loanClock">
-            <span>
-              Due<strong>{localTime(dates[2])}</strong>
-            </span>
-            <span>
-              Grace ends<strong>{localTime(dates[3])}</strong>
-            </span>
-          </div>
+          <LoanSummary s={s} />
           {dates[1] > 0n && <small>Pause credit · {String(dates[1])} seconds</small>}
           {s.at > dates[3] ? (
             <section>
               <p>
-                Ordinary repayment closed.{' '}
+                Ordinary repayment closed. <Help topic="portfolio/settlement" />{' '}
                 {defaultable === undefined
                   ? 'Default eligibility unavailable.'
                   : defaultable
@@ -223,13 +253,34 @@ export function Management({ s, review }: Props) {
               {s.at > dates[2] && <p>Late charges can accrue until settlement.</p>}
               {window ? (
                 <details>
-                  <summary>Renewal window</summary>
+                  <summary>
+                    Renewal window
+                    <small>
+                      {s.at < window[0]
+                        ? 'Opens ' + localTime(window[0])
+                        : s.at > window[1]
+                          ? 'Window ended'
+                          : extension
+                            ? 'Terms available'
+                            : 'No verified extension'}
+                    </small>
+                  </summary>
+                  <strong>
+                    Extension terms <Help topic="portfolio/extension" />
+                  </strong>
                   <small>
                     {localTime(window[0])} – {localTime(window[1])}
                   </small>
                   {window[2] !== zeroAddress && <p>An asset is paused.</p>}
                   {extension ? (
-                    <button onClick={() => review({ kind: 'extend' })}>Review extension</button>
+                    <>
+                      <p>
+                        {String(extension.durationDays)} days at {pct(Number(extension.rateBps))} APR · Additional fee
+                        capped at {exact(extension.maxExtensionFee)} {p.pair.coin}. Interest and late charges can also
+                        apply.
+                      </p>
+                      <button onClick={() => review({ kind: 'extend' })}>Review extension</button>
+                    </>
                   ) : (
                     <p>No executable extension verified. Both sides’ limits and current funding apply.</p>
                   )}
@@ -250,6 +301,7 @@ export function Management({ s, review }: Props) {
       {loan.status === 4 && (
         <>
           <small>
+            <Help topic="portfolio/settlement" />{' '}
             {finish?.[2] ? 'In-kind completion date · ' + localTime(finish[2]) : 'Completion date unavailable'}
           </small>
           <p>

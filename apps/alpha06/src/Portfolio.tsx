@@ -1,3 +1,5 @@
+import {DraftFields} from "./managementDraft.ts"
+import { PartialCost, Release } from "./LoanPreview.tsx"
 import {PositionTarget} from "./PositionTarget.tsx"
 import {healthTextAtOpen} from "./ltv.ts"
 import { omission } from './holders.ts'
@@ -407,6 +409,8 @@ export function Portfolio({
       )}
       {(view !== 'background' || market) && !batch && target && (
         <Manage
+          key={account+":"+target.id}
+          route={(l,action)=>{select(undefined); if(action==='automation') automate(l); else open(l)}}
           combine={
             'borrower' in target && eligible(target)
               ? () => collect({ loans: items?.loans ?? [], first: target })
@@ -428,11 +432,13 @@ function healthText(h?: bigint) {
   return h === undefined ? 'Unavailable' : exact((h / 10n ** 15n) * 10n ** 15n)
 }
 function Manage({
+  route,
   target,
   account,
   close,
   combine,
 }: {
+  route:(l:Holding,action:"automation"|"replace")=>void
   combine?: () => void
   target: Holding | HeldOffer
   account: Address
@@ -447,6 +453,7 @@ function Manage({
     [msg, status] = useState(''),
     [hash, tx] = useState<Hex>(),
     [done, finish] = useState(false)
+  const [drafts]=useState(()=>new Map<string,string>())
   const [purpose, pick] = useState<Purpose>('Full repayment')
   const [source, from] = useState<Source>('Wallet')
   const token = purpose === 'Add collateral' ? target.pair.pledge : target.pair.coin
@@ -613,7 +620,7 @@ function Manage({
   }
   if (withdraw) return <Transfer funds={withdraw.funds} preview={withdraw.preview} close={close} />
   return (
-    <Dialog topic={position ? 'borrowing/repayment' : 'markets/orders'} title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
+    <Dialog topic={position ? position.borrower ? 'borrowing/repayment' : 'lending/exit' : 'markets/orders'} title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
       {!position && 'open' in target && !done && (
         <>
           <p>
@@ -643,16 +650,17 @@ function Manage({
           </section> : !r ? (
             <>
               {position.status!==1 && (state ? <fieldset className="managementFrame" disabled={busy}>
-                <Management s={state} review={operation}/>
+                <DraftFields.Provider value={drafts}><Management s={state} review={operation}/></DraftFields.Provider>
                 <button onClick={()=>refresh(n=>n+1)}>Refresh deadlines and options</button>
               </fieldset> : state===null ? <p role="status">Position check unavailable. <button onClick={()=>refresh(n=>n+1)}>Retry</button></p> : <small>Checking deadlines and position…</small>)}
               {position.borrower && [0,4].includes(position.status) && state && (
                 <>
-                  <p>
+                  {position.status===4 && <p>
                     Outstanding · {exact(state.loan.principal)} {position.pair.coin} · Collateral{' '}
                     {exact(state.loan.collateralAmount)} {position.pair.pledge}
-                  </p>
+                  </p>}
                   {state.stage==='Grace ended' && <p>Adding collateral does not reopen repayment or stop default settlement. Added funds can also be sold.</p>}
+                  <strong>Payment and collateral</strong>
                   <div className="loanActions">
                     {(['Full repayment', 'Partial repayment', 'Interest only', 'Add collateral'] as const).map((x) =>
                       (state.stage==='Grace ended' && x!=='Add collateral') || (position.status===4 && x!=='Full repayment' && x!=='Add collateral') || (x === 'Partial repayment' && !position.allowsPartialRepay) ? null : (
@@ -672,9 +680,10 @@ function Manage({
                       ),
                     )}
                   </div>
+                  <small>{{'Full repayment':'Pay the total due. Claiming released funds is separate.','Partial repayment':'Enter principal only. Interest and fees are added separately.','Add collateral':'Pledge more collateral. Debt and maturity stay unchanged.','Interest only':'Principal stays unchanged.'}[purpose]}</small>
                   {purpose !== 'Interest only' && (
                     <>
-                      <p>Pay from</p>
+                      <p>Pay from <Help topic="borrowing/payment-source"/></p>
                       <div className="switch">
                         {(['Wallet', 'Vault'] as const).map((x) => (
                           <button
@@ -749,6 +758,7 @@ function Manage({
                           partial
                         />
                       )}
+                      {purpose==='Partial repayment' && <PartialCost s={state} n={parse(part)}/>}
                       {purpose === 'Interest only' && (
                         <p>
                           Pay up to the amount entered, limited to unpaid interest accrued at confirmation. Principal
@@ -764,8 +774,16 @@ function Manage({
                   ? 'Review ' + purpose.toLowerCase()
                   : 'Check current position'}
               </button>}
-            </>
-          ) : r.l.status === 1 ? (
+              {position.borrower && position.status===0 && state && state.stage!=='Grace ended' && <fieldset className="managementFrame" disabled={busy}><DraftFields.Provider value={drafts}><Release s={state} review={operation}/></DraftFields.Provider></fieldset>}
+              {position.status===0 && state && state.stage!=='Grace ended' && <fieldset disabled={busy} className="managementFrame">
+                <details className="releaseLoan">
+                  <summary>{position.borrower?'Loan terms and automation':'Renewal settings'}</summary>
+                  <small>These settings open separately. Unsubmitted edits here will close.</small>
+                  <button onClick={()=>route(position,'automation')}>{position.borrower?'Payments, reserves and renewal':'Manage renewal terms'}</button>
+                  {position.borrower && <button onClick={()=>route(position,'replace')}>Conversion and refinancing</button>}
+                </details>
+              </fieldset>}
+          </>) : r.l.status === 1 ? (
             <>
               {position.pending && <p role="status"><strong>Available to claim</strong> · {automatic || 'Checking automatic claim status…'}</p>}
               <p>

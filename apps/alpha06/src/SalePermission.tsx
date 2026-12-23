@@ -1,14 +1,18 @@
+import { useField } from './managementDraft.ts'
+import { Help } from './help/Guide.tsx'
 import { useState } from 'react'
 import type { Intent, State } from './management.ts'
 import { localTime } from './waitTime.ts'
-import { pct } from './model.ts'
+import { exact, parse, pct } from './model.ts'
 import { instructionTimes } from './positionRules.ts'
 export function SalePermission({ s, review }: { s: State; review: (i: Intent) => void }) {
-  const [price, set] = useState(''),
-    [kind, mode] = useState(1),
-    [delay, wait] = useState('0'),
-    [hours, duration] = useState(''),
+  const [price, set] = useField('instructionPrice'),
+    [modeText, mode] = useField('instructionMode', '1'),
+    [delay, wait] = useField('delay', '0'),
+    [hours, duration] = useField('duration'),
     [agree, consent] = useState(false)
+  const kind = Number(modeText)
+  const priceBps = kind === 1 ? 10000n : parse(price, 2)
   const row = s.instruction
   if (!row) return <small>Standing sale instructions unavailable on this network or at this block.</small>
   const [rule, live] = row
@@ -46,33 +50,49 @@ export function SalePermission({ s, review }: { s: State; review: (i: Intent) =>
       {s.at < s.dates![2] && (
         <section onChange={() => consent(false)}>
           <small>
-            Anyone can run the sale against an eligible slot, without another signature from you. No automated service currently runs these instructions. No sale is assured.
+            <Help topic="lending/instruction" />
+            Anyone can run the sale against an eligible slot, without another signature from you. No automated service
+            currently runs these instructions. No sale is assured.
           </small>
           <label>
             Sale terms
-            <select value={kind} onChange={(e) => mode(Number(e.target.value))}>
+            <select value={kind} onChange={(e) => mode(e.target.value)}>
               <option value={1}>Principal at takeover</option>
               <option value={2}>Exact percentage at sale</option>
             </select>
           </label>
           {kind === 2 && (
             <label>
-              Percentage of outstanding principal
+              Percentage of outstanding principal (%)
               <input value={price} onChange={(e) => set(e.target.value)} inputMode="decimal" />
             </label>
           )}
           <label>
-            Start delay in hours · 0 for now
+            Start delay in hours · 0 starts at confirmation
             <input inputMode="numeric" value={delay} onChange={(e) => wait(e.target.value)} />
           </label>
           <label>
             Duration in hours
             <input inputMode="numeric" value={hours} onChange={(e) => duration(e.target.value)} />
           </label>
-          <small>{times ? 'Ends ' + localTime(times.end) : reason}</small>
+          {priceBps > 0n && priceBps <= 10000n ? (
+            <small>
+              At current principal · {exact((s.loan.principal * priceBps + 9999n) / 10000n)} {s.p.pair.coin} to your
+              vault. This is an exact price. A repayment can reduce it.
+            </small>
+          ) : (
+            <small>Enter a percentage above zero and up to 100%.</small>
+          )}
+          <small>
+            {times
+              ? (times.earliest ? 'Starts ' + localTime(times.earliest) : 'From confirmation') +
+                ' · Ends ' +
+                localTime(times.end)
+              : reason}
+          </small>
         </section>
       )}
-      {times && (
+      {times && priceBps > 0n && priceBps <= 10000n && (
         <section>
           <label>
             <input type="checkbox" checked={agree} onChange={(e) => consent(e.target.checked)} />I authorize a sale
