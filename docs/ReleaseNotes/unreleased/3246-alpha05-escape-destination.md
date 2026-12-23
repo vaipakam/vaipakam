@@ -1,4 +1,4 @@
-## Thread — A withdrawal during a pause says who is paid (PR #PRNUM)
+## Thread — A withdrawal during a pause says who is paid (PR #5102)
 
 When an administrative pause has lasted its escape period, a vault's free
 assets can be withdrawn. Where they go depends on the account. A recovery
