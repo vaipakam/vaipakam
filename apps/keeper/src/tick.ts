@@ -15,7 +15,8 @@
 
 import { closedChainNames, getChainConfigs, resolveEnv, WORKER_NAME, type WorkerEnv } from './env';
 import { armSubmissionRoutes, describeSubmissionRoutes, readSubmissionRoutes } from './submissionRoute';
-import { armSigningGuard, signGuarded, SIGNING_GUARD_ALERT_INTERVAL_SEC } from './signingGuard';
+import { messageFeeVars } from './messageFees';
+import { armSigningGuard, signGuarded, MESSAGE_FEE_ALERT_INTERVAL_SEC, SIGNING_GUARD_ALERT_INTERVAL_SEC } from './signingGuard';
 import { sendOpsAlert } from './opsAlert';
 import { d1NonceReservations } from './privateNonce';
 import { PROVIDER_ALERT_INTERVAL_SEC, readClient, sendTransport, setProviderAlertSink } from './providers';
@@ -283,10 +284,15 @@ export async function runKeeperTick(
       GAS_MAX_FEE_PER_GAS_WEI: resolved.GAS_MAX_FEE_PER_GAS_WEI,
       GAS_MAX_PRIORITY_FEE_PER_GAS_WEI: resolved.GAS_MAX_PRIORITY_FEE_PER_GAS_WEI,
       GAS_MAX_TX_FEE_WEI: resolved.GAS_MAX_TX_FEE_WEI,
+      ...messageFeeVars(resolved),
     },
     {
-      held: async (chainId, line) => {
-        await sendOpsAlert(resolved, `signing-guard-held:${chainId}`, `Keeper send held on chain ${chainId}: ${line}`, SIGNING_GUARD_ALERT_INTERVAL_SEC, Math.floor(Date.now() / 1000), chainId);
+      held: async (chainId, line, messageFee) => {
+        const [key, every] =
+          messageFee === undefined
+            ? [`signing-guard-held:${chainId}`, SIGNING_GUARD_ALERT_INTERVAL_SEC]
+            : [`message-fee-held:${chainId}:${messageFee}`, MESSAGE_FEE_ALERT_INTERVAL_SEC];
+        await sendOpsAlert(resolved, key, `Keeper send held on chain ${chainId}: ${line}`, every, Math.floor(Date.now() / 1000), chainId);
       },
     },
   );
