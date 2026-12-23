@@ -1366,6 +1366,14 @@ While a loan runs, the holder of the borrower position can take back collateral 
 
 The review shows the collateral now and after, that it goes from your vault to your wallet, the limit now, and the loan's health factor and loan-to-value now. No approval is needed, so your wallet asks once, after the app tries the withdrawal as a dry run. The protocol checks its limits again when the withdrawal confirms: if prices moved and the amount no longer fits, it is refused and nothing moves. A protocol pause, a pending swap-to-repay order, a standing refinance request or a lender's sale listing holds it, and the protocol lets collateral be taken back only for a token it prices. If your account has protected mode on, the collateral waits in its payout queue for the account's delay before reaching your wallet, and the review says so.
 
+#### Moving Value Between Your Borrowings
+
+With two borrowings on one network, you can use spare collateral from one for the other. Positions then links to "Move value between your borrowings". You choose the loan that gives collateral, the loan that receives it, and an amount within the first loan's limit. Both parts go in one transaction, so either both happen or nothing moves.
+
+If both loans use the same collateral token, the amount is added to the second loan. If the tokens differ, the amount is sold through the platform's swap routes, and what it brings repays the second loan, in part or in full. For a sale you say how far below the platform's price it may go, up to the platform's limit. The review shows the least you accept, and the sale is refused below it. Anything beyond the repayment stays in your vault.
+
+The review shows both loans before and after, with a health factor and loan-to-value for each. The first loan ends up closer to liquidation. If your account is protected, collateral you take back is not ready to use at once, so the move takes two steps with your account's delay between them, and the app says so. If the first loan's collateral is the very token the second loan owes, take it back first and then repay the second loan.
+
 <a id="collect-a-payout"></a>
 
 ### Collecting a Payout

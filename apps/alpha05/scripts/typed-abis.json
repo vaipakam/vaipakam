@@ -12,6 +12,7 @@
     "RiskPreviewFacet",
     "SignedOfferFacet",
     "VPFIDiscountFacet",
+    "VaultAssetRepayFacet",
     "VaultProtection"
   ]
 }

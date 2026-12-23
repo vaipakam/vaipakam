@@ -109,7 +109,9 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
           ];
         })}
       </dl>
-      {receipt.risk && <RiskBar risk={receipt.risk} />}
+      {[receipt.risk ?? []].flat().map((risk) => (
+        <RiskBar key={risk.of ?? 'loan'} risk={risk} />
+      ))}
       {anyCut && (
         <button type="button" className="btn btn-link receipt-exact" aria-pressed={exact} onClick={() => setExact((x) => !x)} data-testid="receipt-exact">
           {text(exact ? 'receipt.showShort' : 'receipt.showExact')}
