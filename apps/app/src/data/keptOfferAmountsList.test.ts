@@ -26,16 +26,18 @@ it('joins the pages and lists a line served twice once', async () => {
   answer = (b) => (b === null ? { kept: [line(3), line(2)], nextBefore: '9:1' } : { kept: [line(3), line(1)], nextBefore: null });
   const out = await fetchKeptOfferAmounts(1, HOLDER);
   expect(out!.kept.map((k) => k.offerId)).toEqual([3, 2, 1]);
-  expect(out!.truncated).toBe(false);
+  expect(out!.nextBefore).toBeNull();
   expect(asked).toEqual(['', '9:1']);
 });
 
-it('stops at its bound and says there is more', async () => {
+it('stops at its bound, says where the rest starts, and goes on from there', async () => {
   let n = 0;
   answer = () => ({ kept: [line((n += 1))], nextBefore: `${100 - n}:0` });
   const out = await fetchKeptOfferAmounts(1, HOLDER);
   expect(asked).toHaveLength(KEPT_AMOUNTS_MAX_PAGES);
-  expect(out).toMatchObject({ truncated: true });
+  expect(out!.nextBefore).toBe('95:0');
+  await fetchKeptOfferAmounts(1, HOLDER, out!.nextBefore);
+  expect(asked[KEPT_AMOUNTS_MAX_PAGES]).toBe('95:0');
 });
 
 it('answers nothing when a later page could not be read', async () => {

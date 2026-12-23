@@ -10,7 +10,7 @@ import type { KeptOfferAmount } from '../data/keptOfferAmounts';
 const ME = `0x${'01'.repeat(20)}` as const;
 const MANAGED = `0x${'02'.repeat(20)}` as const;
 const TOKEN_TEXT = ['go', 'elsewhere'].join(' ');
-const s = vi.hoisted(() => ({ sent: [] as unknown[], shown: undefined as unknown, live: undefined as unknown, limit: 0, fails: undefined as unknown }));
+const s = vi.hoisted(() => ({ sent: [] as unknown[], shown: undefined as unknown, live: undefined as unknown, steps: 0, fails: undefined as unknown }));
 vi.mock('wagmi', () => ({ usePublicClient: () => ({}) }));
 vi.mock('../contracts/diamond', () => ({
   DIAMOND_ABI_VIEM: [],
@@ -26,8 +26,8 @@ vi.mock('../chain/useActiveChain', () => {
 });
 vi.mock('../data/keptOfferAmounts', async (real) => ({
   ...(await real<typeof import('../data/keptOfferAmounts')>()),
-  useKeptOfferAmounts: (limit: number) => {
-    s.limit = limit;
+  useKeptOfferAmounts: (steps: number) => {
+    s.steps = steps;
     return { isError: false, data: s.shown };
   },
   readKeptAmount: async () => s.live,
@@ -135,7 +135,7 @@ it('counts the lines not read yet and reads more on request', async () => {
     (b) => b.textContent === copy.lists.showMoreHidden(KEPT_LINES_STEP, KEPT_LINES_STEP + 5),
   )!;
   await act(async () => more.click());
-  expect(s.limit).toBe(2 * KEPT_LINES_STEP);
+  expect(s.steps).toBe(2);
 });
 
 it('words a refusal of the send only from the protocol’s own errors', async () => {
@@ -144,4 +144,13 @@ it('words a refusal of the send only from the protocol’s own errors', async ()
   const h = await render();
   await press(h);
   expect(h.querySelector('[role="alert"]')!.textContent).toBe(copy.errors.txFailed);
+});
+
+it('goes further back whenever the list has more, even with nothing readable shown', async () => {
+  s.shown = { rows: [], unread: 0, notRead: 0, truncated: true };
+  const h = await render();
+  for (const step of [2, 3]) {
+    await act(async () => h.querySelector<HTMLButtonElement>('[data-testid="kept-amounts-older"]')!.click());
+    expect(s.steps).toBe(step);
+  }
 });

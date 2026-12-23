@@ -142,8 +142,9 @@ function KeptRow({ row, onCollected }: { row: KeptOfferAmount; onCollected: (off
 }
 
 function KeptCard() {
-  const [limit, setLimit] = useState(KEPT_LINES_STEP);
-  const kept = useKeptOfferAmounts(limit);
+  const [steps, setSteps] = useState(1);
+  const kept = useKeptOfferAmounts(steps);
+  const more = () => setSteps((n) => n + 1);
   // This session's collections, listed by the card so each outlives its row.
   const [collected, setCollected] = useState<readonly number[]>([]);
   const data = kept.isError ? null : kept.data;
@@ -171,15 +172,27 @@ function KeptCard() {
         </ul>
       ) : null}
       {data && data.unread > 0 ? <p className="muted">{c.unread(String(data.unread))}</p> : null}
-      {data ? (
+      {data?.truncated ? (
+        <>
+          <p className="muted">{c.truncated}</p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            data-testid="kept-amounts-older"
+            disabled={kept.isPlaceholderData}
+            onClick={more}
+          >
+            {kept.isPlaceholderData ? c.checkingOlder : c.older}
+          </button>
+        </>
+      ) : data ? (
         <ShowMoreButton
           hasMore={data.notRead > 0}
           hiddenCount={data.notRead}
           nextCount={Math.min(data.notRead, KEPT_LINES_STEP)}
-          onClick={() => setLimit((n) => n + KEPT_LINES_STEP)}
+          onClick={more}
         />
       ) : null}
-      {data?.truncated ? <p className="muted">{c.truncated}</p> : null}
       {collected.map((id, i) => (
         <div
           key={`${id}-${i}`}

@@ -394,21 +394,29 @@ export interface IndexedKeptAmount {
 /** The most pages one read of the list asks for. */
 export const KEPT_AMOUNTS_MAX_PAGES = 5;
 
-/** One holder's whole list, page by page. `truncated` = pages were left
- *  after {@link KEPT_AMOUNTS_MAX_PAGES}. `null` when any page could not be
- *  read: the others would read as the whole list. */
+/** A run of one holder's list, and where the rest of it starts (`null` = it
+ *  ended). */
+export interface KeptAmountsBlock {
+  kept: IndexedKeptAmount[];
+  nextBefore: string | null;
+}
+
+/** Up to {@link KEPT_AMOUNTS_MAX_PAGES} pages of one holder's list, from
+ *  `from` on (newest first; no `from` = the newest). `null` when any page
+ *  could not be read: the others would read as the whole run. */
 export async function fetchKeptOfferAmounts(
   chainId: number,
   holder: string,
-): Promise<{ kept: IndexedKeptAmount[]; truncated: boolean } | null> {
+  from: string | null = null,
+): Promise<KeptAmountsBlock | null> {
   // A line that gains an amount between two pages moves to the front, so one
   // line can be served twice: it is one collection, listed once.
   const lines = new Map<string, IndexedKeptAmount>();
-  let before: string | null = null;
+  let before = from;
   for (let page = 0; page < KEPT_AMOUNTS_MAX_PAGES; page += 1) {
     const params = new URLSearchParams({ chainId: String(chainId) });
     if (before) params.set('before', before);
-    const got: { kept: IndexedKeptAmount[]; nextBefore: string | null } | null = await getJson(
+    const got: KeptAmountsBlock | null = await getJson(
       `/offers/kept-amounts/${holder.toLowerCase()}?${params}`,
     );
     if (got === null) return null;
@@ -419,7 +427,7 @@ export async function fetchKeptOfferAmounts(
     before = got.nextBefore ?? null;
     if (before === null) break;
   }
-  return { kept: [...lines.values()], truncated: before !== null };
+  return { kept: [...lines.values()], nextBefore: before };
 }
 
 export function fetchOffersByCurrentHolder(

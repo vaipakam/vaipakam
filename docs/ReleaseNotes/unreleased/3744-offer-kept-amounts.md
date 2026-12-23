@@ -8,7 +8,7 @@ The main app's Claims page shows these amounts, each with a Collect step. Collec
 
 The figure on the page is the contract's own, read when the page opens and again before signing. If it can't be read, the page says so and offers no button.
 
-Each line shows the token's contract address, and a token the app does not list carries a mark saying so, because anyone can make a token and give it any name. A refusal is worded only from the protocol's own reasons. A long list is served in pages, newest first; the page reads amounts in listed tokens first and the rest on request, and says how many it has not read.
+Each line shows the token's contract address, and a token the app does not list carries a mark saying so, because anyone can make a token and give it any name. A refusal is worded only from the protocol's own reasons. A long list is served in pages, newest first; the page reads amounts in listed tokens first and the rest on request, and says how many it has not read. Asking for more goes further back in the list each time, with no last page, so every kept amount can be reached in the app.
 
 Every screen in the main app now cleans a token's symbol the same way before showing it, and shows the token's address when nothing usable is left.
 

@@ -2905,7 +2905,9 @@
       "changed": "The amount kept has changed. Nothing was sent; check the new amount and collect again.",
       "unavailable": "We couldn’t check whether offer amounts are kept for you right now. Try again shortly.",
       "unread": "Kept amounts we couldn’t read right now: {{count}}. Try again shortly.",
-      "truncated": "There may be more kept amounts than are listed here."
+      "truncated": "More amounts are kept than are listed here. Amounts in tokens on our token list are shown first.",
+      "older": "Check for more",
+      "checkingOlder": "Checking for more…"
     },
     "autoExtend": {
       "title": "Automatic extension",

@@ -4496,7 +4496,9 @@
       "changed": "El importe guardado cambió. No se envió nada; revisa el nuevo importe y cobra otra vez.",
       "unavailable": "No pudimos comprobar si hay importes de ofertas guardados para ti. Inténtalo de nuevo en breve.",
       "unread": "Importes guardados que no pudimos leer ahora: {{count}}. Inténtalo de nuevo en breve.",
-      "truncated": "Puede haber más importes guardados de los que se muestran aquí."
+      "truncated": "Hay más importes guardados de los que aparecen aquí. Primero se muestran los de tokens de nuestra lista.",
+      "older": "Buscar más",
+      "checkingOlder": "Buscando más…"
     },
     "assetKind": {
       "label": "Tipo de activo",

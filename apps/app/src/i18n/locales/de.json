@@ -4496,7 +4496,9 @@
       "changed": "Der aufbewahrte Betrag hat sich geändert. Es wurde nichts gesendet; prüfe den neuen Betrag und ziehe ihn erneut ein.",
       "unavailable": "Wir konnten gerade nicht prüfen, ob Angebotsbeträge für dich aufbewahrt werden. Versuche es in Kürze erneut.",
       "unread": "Aufbewahrte Beträge, die wir gerade nicht lesen konnten: {{count}}. Versuche es in Kürze erneut.",
-      "truncated": "Es kann mehr aufbewahrte Beträge geben, als hier aufgeführt sind."
+      "truncated": "Es sind mehr Beträge aufbewahrt, als hier stehen. Beträge in Token von unserer Token-Liste werden zuerst gezeigt.",
+      "older": "Nach weiteren suchen",
+      "checkingOlder": "Weitere werden gesucht…"
     },
     "assetKind": {
       "label": "Asset-Typ",

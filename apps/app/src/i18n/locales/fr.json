@@ -4496,7 +4496,9 @@
       "changed": "Le montant conservé a changé. Rien n’a été envoyé ; vérifiez le nouveau montant et encaissez à nouveau.",
       "unavailable": "Nous n’avons pas pu vérifier si des montants d’offres sont conservés pour vous. Réessayez dans un instant.",
       "unread": "Montants conservés que nous n’avons pas pu lire : {{count}}. Réessayez dans un instant.",
-      "truncated": "Il peut y avoir plus de montants conservés que ceux affichés ici."
+      "truncated": "D’autres montants sont conservés en plus de ceux affichés ici. Ceux en tokens de notre liste sont affichés en premier.",
+      "older": "En chercher d’autres",
+      "checkingOlder": "Recherche en cours…"
     },
     "assetKind": {
       "label": "Type d’actif",
