@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAccount } from 'wagmi';
+import { FirstVisit } from './FirstVisit';
 import { developerVisible } from './developer';
 import { useMode } from './ModeContext';
 import { useTheme } from './ThemeContext';
@@ -317,6 +318,7 @@ export function Shell() {
         </div>
       )}
       <div id="main">
+        <FirstVisit />
         <TermsAtConnect />
         <PasskeyConfirm />
         <OtherNetworksTerms />

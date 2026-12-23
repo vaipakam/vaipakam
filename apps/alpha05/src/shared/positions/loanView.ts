@@ -89,6 +89,9 @@ export interface LoanDetails extends LoanSummary {
    *  periods apart. 0 with no schedule. */
   lastPeriodicInterestSettledAt: bigint;
   liquidationLtvBpsAtInit: number;
+  /** The opening limit the loan was admitted under; 0 when none was
+   *  recorded. */
+  initLtvCapBpsAtInit?: number;
   treasuryFeeBpsAtInit: number;
   loanInitiationFeeBpsAtInit: number;
   collateralQuantity: bigint;

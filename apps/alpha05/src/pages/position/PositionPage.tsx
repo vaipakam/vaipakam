@@ -38,6 +38,7 @@ import { StandingReserveCard } from './StandingReserveCard';
 import { RepayAllCard, useRepayAllHeld } from './RepayAllCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
+import { RepayDueLine } from './RepayDueLine';
 import { RepayNowLine } from './RepayNowLine';
 import { LoanClaims } from './LoanClaims';
 import { ClaimRunCard } from './ClaimRunCard';
@@ -331,6 +332,10 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {/* Only while the protocol takes a full repayment; a date not read hides nothing. */}
       {erc20 && role?.borrower === true && repayWindowOpen(l.status, v.deadlines?.graceEnd ?? null, BigInt(nowSec)) !== false && (
         <RepayNowLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} />
+      )}
+      {/* The due date is a running loan's: one in fallback has no date to wait for. */}
+      {l.status === LOAN_STATUS_ACTIVE && erc20 && role?.borrower === true && (
+        <RepayDueLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} deadlines={v.deadlines} chainNow={v.chainNow} nextPayment={v.schedule?.periodEndAt ?? null} />
       )}
 
       {live && (

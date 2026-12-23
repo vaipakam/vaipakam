@@ -3,6 +3,7 @@ import { useCopy } from '../copy/useCopy';
 import { readText, textCut, type Receipt as ReceiptModel, type ReceiptValue } from '../receipt/types';
 import { formatAge, formatFigure, formatUnits, shortAddress } from './format';
 import { Icon } from './Icon';
+import { RiskBar } from './RiskBar';
 import { RISKS_PATH } from '../risk/keyRisks';
 
 /** What a surface knows about an asset; `null` when it has not identified it. */
@@ -108,6 +109,7 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
           ];
         })}
       </dl>
+      {receipt.risk && <RiskBar risk={receipt.risk} />}
       {anyCut && (
         <button type="button" className="btn btn-link receipt-exact" aria-pressed={exact} onClick={() => setExact((x) => !x)} data-testid="receipt-exact">
           {text(exact ? 'receipt.showShort' : 'receipt.showExact')}

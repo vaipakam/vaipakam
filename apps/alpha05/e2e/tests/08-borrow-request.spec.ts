@@ -271,5 +271,9 @@ test('a short term states what does not shrink with it, and a borrower’s inter
   await expect(short).toContainText('The late fee does not shrink with the term. On 0.25 WETH it is 0.0025 WETH (1%)');
   await expect(short).toContainText('at most 0.0125 WETH (5%)');
   await expect(short).toContainText('The initiation fee is set by the full term when the loan opens');
+  const due = receipt.getByTestId('receipt-section').filter({ hasText: 'What you repay, and by when' });
+  await expect(due).toContainText(/WETH/);
+  await expect(due).toContainText('3 days');
+  await expect(receipt.getByTestId('risk-bar')).toBeVisible();
   await fitsWidth(page);
 });
