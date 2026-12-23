@@ -180,7 +180,9 @@ function fieldRows(node, bytes, line) {
  * With `hashesFor` ({@link declarationHashes}, which needs a resolved tree)
  * each also carries `hashes`, `[{ hash, contracts }]`: one per meaning, with
  * the contracts it has that meaning in. `hash` stands for the declaration as a
- * whole: its one hash, or a hash of them all.
+ * whole: its one hash, or a hash of them all. `relied` is the hash of the text
+ * of what it calls by a full name; the ledger does not use it, the second round
+ * does.
  */
 export function declarationsOf(path, ast, bytes, hashesFor) {
   const out = [];
@@ -203,6 +205,7 @@ export function declarationsOf(path, ast, bytes, hashesFor) {
     if (node.nodeType === 'StructDefinition') d.fields = fieldRows(node, bytes, line);
     if (hashesFor) {
       d.hashes = hashesFor(node);
+      d.relied = hashesFor.relied(node);
       d.hash = d.hashes.length === 1 ? d.hashes[0].hash : hashOf(d.hashes.map((h) => h.hash).sort().join('\n'));
     }
     out.push(d);

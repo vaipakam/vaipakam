@@ -12,9 +12,9 @@ its first-round marks. The second round has a record of its own, in which each
 run names the commit it read.
 
 A run counts only when it was complete, found nothing serious, stayed inside
-the proved size limit, and was made by a reader who did not work on that code
-in the first round. A fix makes the whole unit run again, and so does a change
-in a library the unit relies on. The check is asked when a tag's record is
+the proved size limit, and was made by a reader who took no part in the first
+round. A fix makes the whole unit run again, and so does an edit to a library
+function the unit calls. The check is asked when a tag's record is
 written, when the tag is pushed and before a mainnet deploy, and prints counts
 and names only, never a finding.
 

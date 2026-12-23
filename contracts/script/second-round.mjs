@@ -14,15 +14,18 @@
  *   - every declaration that counts for coverage is in a run that still holds;
  *   - a run holds while EVERY declaration it read is unchanged. One changed or
  *     removed declaration voids the run, so a fix makes the whole unit run
- *     again, never only the edited lines. Its hash follows everything the
- *     declaration relies on, so an edited library voids it too;
+ *     again, never only the edited lines. Unchanged covers what it relies on:
+ *     its hash follows every unqualified name, and an edit to the text of a
+ *     function or constant it calls by a full name (`LibX.f`) voids it too;
  *   - a run is one complete, clean read of a unit no larger than the size
  *     limit proved by the planted-fault runs before it, and a planted-fault
  *     miss right after it voids it;
  *   - a run reads the frozen commit or a later one, never an earlier one, and
  *     the frozen commit comes after the `v0.9-pre-refactor` tag;
- *   - a run is not made by a thread that read or fixed that code in round 1,
- *     and does not reuse a round 1 review number.
+ *   - a run is not made by a thread that read or fixed ANY code in round 1:
+ *     code changed, moved or renamed since has another hash and another name,
+ *     so which code a thread has met cannot be told, and only a thread with no
+ *     part in round 1 is fresh. It does not reuse a round 1 review number.
  *
  * This repository is public: the output is counts by area and the names of
  * declarations still to read, never a finding.
@@ -103,11 +106,7 @@ export function recordProblems(record, ledger, declsAt) {
   const planted = ledger?.plantedRuns ?? [];
   const entries = ledger?.entries ?? {};
   const firstRound = new Set(Object.values(entries).flatMap((e) => MARKS.map((m) => e[m]).filter(Boolean)));
-  const firstReaders = new Map(); // whole declaration's hash → the threads that read or fixed it, or a part of it
-  for (const [hash, e] of Object.entries(entries)) {
-    const whole = e.of ?? hash;
-    firstReaders.set(whole, [...(firstReaders.get(whole) ?? []), ...[e.readerThread, e.fixThread, e.crossReviewThread].filter(Boolean)]);
-  }
+  const firstThreads = new Set(Object.values(entries).flatMap((e) => [e.readerThread, e.fixThread, e.crossReviewThread].filter(Boolean)));
   const seen = new Set();
   for (const run of runs) {
     const name = `run ${isText(run?.review) ? run.review : '(no review number)'}`;
@@ -117,6 +116,7 @@ export function recordProblems(record, ledger, declsAt) {
     if (seen.has(run?.review)) bad('recorded twice');
     seen.add(run?.review);
     if (firstRound.has(run?.review)) bad('is a round 1 review number');
+    if (firstThreads.has(run?.thread)) bad('was made by a thread that took part in round 1');
     if (run?.complete !== true || run?.clean !== true) bad('is not stated complete and clean');
     const at = timeOf(run?.recordedAt);
     if (Number.isNaN(at)) bad('has no ISO recordedAt');
@@ -142,15 +142,6 @@ export function recordProblems(record, ledger, declsAt) {
       bad(`names ${unknown.length} declaration(s) that are not in its commit, first ${unknown[0]}`);
       continue;
     }
-    for (const d of read) {
-      // Round 1 marks a declaration once for each meaning it has, and a long
-      // struct part by part, so all of those entries name its readers.
-      const threads = d.hashes.flatMap(({ hash }) => firstReaders.get(hash) ?? []);
-      if (threads.includes(run.thread)) {
-        bad(`was made by a thread that read or fixed ${keyOf(d)} in round 1`);
-        break;
-      }
-    }
     if (Number.isNaN(at)) continue;
     const limit = limitAt(planted, at);
     if (limit.reason) bad(limit.reason);
@@ -171,11 +162,12 @@ export function recordProblems(record, ledger, declsAt) {
  * read has changed or gone. Pure.
  */
 export function secondRoundReport(record, tree, declsAt) {
-  const now = new Map(tree.map((d) => [keyOf(d), d.hash]));
+  const meant = (decls) => new Map(decls.map((d) => [keyOf(d), `${d.hash} ${d.relied ?? ''}`]));
+  const now = meant(tree);
   const read = new Set();
   const voided = [];
   for (const run of record.runs) {
-    const then = new Map(declsAt(run.commit).map((d) => [keyOf(d), d.hash]));
+    const then = meant(declsAt(run.commit));
     const holds = run.declarations.every((k) => then.has(k) && then.get(k) === now.get(k));
     if (holds) for (const k of run.declarations) read.add(k);
     else voided.push(run.unit);

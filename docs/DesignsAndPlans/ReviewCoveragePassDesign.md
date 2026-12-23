@@ -911,8 +911,10 @@ first round, and both must be full before the audit tag.
 - **A fix makes the whole unit run again.** A run holds only while every
   declaration it read is unchanged, so one edited line voids the run and not
   only the edited function's share of it.
-- **Fresh.** A run is refused if its thread read or fixed that code in the
-  first round, or if it reuses a first-round review number. The reader is
+- **Fresh.** A run is refused if its thread read or fixed any code in the first
+  round, or if it reuses a first-round review number. It is any code, not that
+  code: the refactor edits, moves and renames, so no record can say which of
+  today's code a thread has met before. The reader is
   given the unit, the rules and the approved statements, and none of the first
   round's findings. That last point is a working rule: no check can prove it.
 - **The size and the measured proof** are the first round's: the limit in force
@@ -920,8 +922,14 @@ first round, and both must be full before the audit tag.
   missing-rule fault. A miss in the next planted-fault run voids the runs since
   the one before it.
 - **What voids a run** is a change of what the code means, by the hash of
-  section 2.1: an edit to a library or a constant a unit relies on voids that
-  unit's run too.
+  section 2.1, or an edit to the text of a function, modifier or constant the
+  unit names with its library in front (`LibX.f`). The ledger leaves the second
+  out on purpose (section 2.1); here it counts, so every place where edited code
+  meets the code that calls it is read again. It goes one step, not further: a
+  function whose own text did not change is read again as part of its own unit,
+  and that read answers for its callers. A type named that way is left out: a
+  change its users can notice either stops them compiling or is a change of
+  stored layout, which the storage-layout guard refuses.
 - **An exception** is the owner's alone, recorded by declaration with the
   reason and the owner's own words.
 
@@ -1052,9 +1060,10 @@ round was done was rejected: it is not a proof the check can read.
     audit tag is refused. It passes once each declaration of the tagged code
     is in a complete clean run on its present text.
 38. A fix to one function of a unit voids the unit's whole run. The other
-    units' runs hold.
+    units' runs hold, except one that calls the edited function by its full
+    name: that one is void too.
 39. A second-round run is refused when it reads a commit from before the
-    freeze, when its thread read that code in the first round, when it is over
+    freeze, when its thread took part in the first round, when it is over
     the size limit in force, and when the next planted-fault run has a miss.
 
 ## 11. Residuals

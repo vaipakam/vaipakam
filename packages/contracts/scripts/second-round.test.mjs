@@ -63,6 +63,14 @@ test('a fix to one declaration voids the whole run it is in, and no other', () =
   assert.deepEqual(judge({ rec: record({ runs: again }), trees: { [HEAD]: now, [FIXED]: now } }).problems, []);
 });
 
+test('an edit to a function a declaration calls by its full name voids that run too', () => {
+  const then = [{ ...d('A.f'), relied: 'r-1' }, d('A.g'), d('A.h')];
+  const now = [{ ...d('A.f'), relied: 'r-2' }, d('A.g'), d('A.h')];
+  const v = judge({ trees: { [FROZEN]: then, [HEAD]: now } });
+  assert.deepEqual(v.report.voided, ['unit-S1']);
+  assert.deepEqual(v.report.unread, [k('A.f'), k('A.g')]);
+});
+
 test('a removed declaration voids its run; an added one is unread', () => {
   assert.deepEqual(judge({ trees: { [HEAD]: [d('A.g'), d('A.h')] } }).report.unread, [k('A.g')]);
   assert.deepEqual(judge({ trees: { [HEAD]: [...TREE, d('A.new')] } }).report.unread, [k('A.new')]);
@@ -92,11 +100,9 @@ test('a run that is not complete and clean, or carries another field, is refused
 
 test('a run by a first-round thread, or under a first-round review number, is refused', () => {
   const e = { reader: 'R1', readerThread: 't-new', commit: OLD };
-  refused({ ledger: { entries: { 'h-A.f': e }, plantedRuns: PROVED } }, /read or fixed src\/facets\/A\.sol:A\.f in round 1/);
-  // One of two meanings, and a part of a long struct, are that code too.
-  const two = { ...d('A.f'), hashes: [{ hash: 'h-1', contracts: ['A'] }, { hash: 'h-2', contracts: ['B'] }] };
-  for (const entries of [{ 'h-2': e }, { part: { ...e, of: 'h-1', fields: [1, 2] } }]) {
-    refused({ ledger: { entries, plantedRuns: PROVED }, trees: { [FROZEN]: [two, d('A.g'), d('A.h')] } }, /read or fixed src\/facets\/A\.sol:A\.f in round 1/);
+  // The hash it was read under may be gone: the code was edited since.
+  for (const entries of [{ 'h-A.f': e }, { 'h-before-the-refactor': e }, { x: { fixThread: 't-new' } }, { x: { crossReviewThread: 't-new' } }]) {
+    refused({ ledger: { entries, plantedRuns: PROVED } }, /took part in round 1/);
   }
   refused({ ledger: { entries: { other: { reviewer: 'S1', commit: OLD } }, plantedRuns: PROVED } }, /round 1 review number/);
 });

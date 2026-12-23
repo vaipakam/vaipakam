@@ -559,6 +559,13 @@ test('hash: `LibX.f` folds in nothing; a library an import renamed folds in whic
   assert.notEqual(hashIn(EDITED, 'Four.renamed(uint256)', 'Four'), hashIn(BEFORE, 'Four.renamed(uint256)', 'Four'), 'X is now another library, with the same text around it');
 });
 
+test('hash: what a declaration calls by its full name is answered apart, by the text called (§9.1)', () => {
+  const relied = (list, label) => at(list, label).relied;
+  assert.notEqual(relied(EDITED, 'Four.named(uint256)'), relied(BEFORE, 'Four.named(uint256)'), 'LibX.f was edited');
+  assert.match(relied(BEFORE, 'Four.named(uint256)'), /^[0-9a-f]{64}$/);
+  assert.equal(relied(BEFORE, 'LibX.f(uint256)'), null);
+});
+
 test('hash: code moved to another file, with what it names unchanged, keeps its hash (§10.1)', () => {
   for (const label of ['authorize(address)', 'isOpen()', 'step(uint256)', 'bound(uint256)', 'plain(uint256)', 'modifier onlyOwner()']) {
     assert.equal(hashIn(MOVED, `Guarded.${label}`, 'Facet'), hashIn(BEFORE, `Guarded.${label}`, 'Two'), label);
