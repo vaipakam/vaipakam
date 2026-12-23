@@ -13,6 +13,7 @@ import {
   derivedLanes,
   derivedRewardSources,
   envDisagreements,
+  governedSwitches,
   loaderValues,
   keeperFlags,
   termsVersions,
@@ -22,7 +23,7 @@ import {
 
 const DESIRED = join(CONTRACTS_DIR, 'deployments/testnets.desired.json');
 const real = () => JSON.parse(readFileSync(DESIRED, 'utf8'));
-const ctx = { flags: keeperFlags(), terms: termsVersions() };
+const ctx = { flags: keeperFlags(), terms: termsVersions(), switches: governedSwitches() };
 const goodEnv = {
   CCIP_LANE_CHAIN_IDS_BASE_SEPOLIA: '97,421614',
   CCIP_LANE_CHAIN_IDS_ARB_SEPOLIA: '84532',
@@ -72,6 +73,9 @@ test('the launch waits for the armed day read from the chain, not a fixed distan
   assert.ok(!lines.includes('clock +86400'));
 });
 
+const graceRow = (d) => d.settings.findIndex((x) => x.setter.startsWith('setGraceBuckets'));
+const refusalRow = (d) => d.settings.find((x) => x.refusal);
+
 test('validation refuses the mistakes the file invites', () => {
   const cases = [
     [(d) => { d.chains['arb-sepolia'].role = 'canonical'; }, /exactly one canonical/],
@@ -91,7 +95,28 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.network = 'mainnet'; d.settings[0].source = CARRIED; }, /a carried row is refused/],
     [(d) => { d.settings[4].expect = []; }, /needs value, or args and expect/],
     [(d) => { d.settings[4].args[1] = '1,2'; }, /each value must be one plain word/],
+    [(d) => { d.settings[graceRow(d)].args[0] = []; }, /a list argument needs items/],
+    [(d) => { d.settings[graceRow(d)].args[0][1] = ['30', '1;2']; }, /each value must be one plain word/],
+    [(d) => { d.settings[graceRow(d)].reads = [{ getterArgs: ['6'] }]; }, /reads/],
+    ...[{}, [null], '6', [['6']], [{ getterArgs: '6', expect: ['1'] }]].map((reads) => [(d) => { d.settings[graceRow(d)].reads = reads; }, /reads must be a list of/]),
+    ...['args', 'expect', 'getterArgs'].map((k) => [(d) => { d.settings[4][k] = '6'; }, new RegExp(`${k} must be a list`)]),
+    [(d) => { delete refusalRow(d).refusal.answers['0xde83bbec']; }, /refusal.answers must give/],
+    [(d) => { refusalRow(d).refusal.answers['0xde83bbec'] = 'true'; }, /refusal.answers must give/],
+    [(d) => { refusalRow(d).refusal.args = ['1;2']; }, /refusal needs call/],
+    [(d) => { refusalRow(d).refusal = null; }, /refusal needs call/],
+    [(d) => { refusalRow(d).getter = 'getX()(bool)'; }, /not both/],
+    [(d) => { d.keeper.armed['arb-sepolia'].pop(); }, /arb-sepolia: differs from base-sepolia's list/],
+    [(d) => { d.keeper.confidenceExtraAssets = ['0x1;2']; }, /must list testnetMocks names/],
     [(d) => { d.priorDiamonds.openState = 'keep'; }, /priorDiamonds.openState must be "orphan"/],
+    [(d) => { delete d.switches['setKeepersPaused(bool)']; }, /setKeepersPaused\(bool\): a switch an admin sets on the Diamond that the file does not state/],
+    [(d) => { d.switches['setBasketsEnabled(bool)'] = d.switches['setKeepersPaused(bool)']; }, /switches\.setBasketsEnabled\(bool\): also a settings row on base-sepolia/],
+    [(d) => { delete d.switches['setFeeEntitlementEnabled(bool)']; }, /setFeeEntitlementEnabled\(bool\): .* does not state on arb-sepolia, bnb-testnet;/],
+    [(d) => { d.switches['setFeeEntitlementEnabled(bool)'].chains = ['mars']; }, /chains must list the file's chains it covers/],
+    [(d) => { d.switches['setNoSuch(bool)'] = d.switches['setKeepersPaused(bool)']; }, /setNoSuch\(bool\): not a switch an admin sets/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].expect = ['maybe']; }, /needs a getter and expect/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].kind = 'later'; }, /kind must be/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].reason = 'off'; }, /needs a reason/],
+    [(d) => { d.network = 'mainnet'; d.switches['setKeepersPaused(bool)'].kind = 'awaitingRuling'; }, /may hold no switch awaiting a ruling/],
     [(d) => { d.priorDiamonds._why = ' '; }, /priorDiamonds._why must record the owner decision/],
   ];
   for (const [mutate, re] of cases) {
@@ -169,6 +194,47 @@ test('a setting with several arguments is sent whole and read back by its first 
   assert.match(lines[3], /cut -d' ' -f1-4 \| tr 'A-F' 'a-f'\)" = "60000000000000000000 16666666666666667 10000000000000000000000 1000000000000000000"$/);
 });
 
+test('the grace schedule is sent as one list and read back at 1, 6 and 7 days on every testnet (#4423)', () => {
+  const lines = plan().split('\n');
+  for (const c of ['base-sepolia', 'arb-sepolia', 'bnb-testnet']) {
+    const mine = lines.filter((l) => l.startsWith(`cmd ${c} `) && /GraceBuckets|getEffectiveGraceSeconds/.test(l));
+    assert.equal(mine.length, 4, c);
+    assert.match(mine[0], /'setGraceBuckets\(\(uint256,uint256\)\[\]\)' '\[\(7,21600\),\(30,86400\),\(90,259200\),\(180,604800\),\(365,1209600\),\(0,2592000\)\]'/);
+    assert.match(mine[1], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 1 --rpc-url.*= "21600"$/);
+    assert.match(mine[2], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 6 --rpc-url.*= "21600"$/);
+    assert.match(mine[3], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 7 --rpc-url.*= "86400"$/);
+  }
+});
+
+test('claim runs, grace sales and rate auctions are stated off, set off and read back off on every testnet', () => {
+  const lines = plan().split('\n');
+  for (const [setter, getter] of [['setClaimRunEnabled(bool)', 'claimRunEnabled()'], ['setGraceSaleEnabled(bool)', 'graceSaleEnabled()'], ['setRateAuctionEnabled(bool)', 'getRateAuctionSettings()']]) {
+    assert.match(real().settings.find((s) => s.setter === setter).source, /^Off on purpose/);
+    for (const c of ['base-sepolia', 'arb-sepolia', 'bnb-testnet']) {
+      const at = lines.findIndex((l) => l.startsWith(`cmd ${c} `) && l.includes(`'${setter}' false `));
+      assert.ok(at > 0, `${c} ${setter}`);
+      assert.ok(lines[at + 1].includes(`'${getter}(`) && lines[at + 1].endsWith(`-f1-1 | tr 'A-F' 'a-f')" = "false"`), lines[at + 1]);
+    }
+  }
+});
+
+test('the switch inventory is every facet function that takes one bool and checks the admin role', () => {
+  const s = governedSwitches();
+  // A header check, a body check, and a wallet's own choice, which is neither.
+  assert.ok(s.has('setClaimRunEnabled(bool)') && s.has('setGraceSaleEnabled(bool)') && s.has('setBasketsEnabled(bool)'));
+  for (const own of ['setKeeperAccess(bool)', 'setRiskStrictMode(bool)', 'setVPFIDiscountConsent(bool)']) assert.ok(!s.has(own), own);
+});
+
+test('a switch the launch list decides is stated as the list states it', () => {
+  const list = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'script/launch/launch-list.json'), 'utf8'));
+  const row = (id) => list.rows.find((r) => r.id === id).launch.testnet;
+  const d = real();
+  const word = (v) => [String(v === 'on')];
+  assert.deepEqual(d.switches['setFlashLendingEnabled(bool)'].expect, word(row('flash-lending')));
+  assert.deepEqual(d.switches['setInternalMatchEnabled(bool)'].expect, word(row('internal-match')));
+  assert.deepEqual(Object.values(d.switches).filter((e) => e.kind === 'launchList').length, 2);
+});
+
 test('the service capacity escrow is bound and recorded before the settings switch the channel on', () => {
   const lines = plan().split('\n');
   const bind = lines.findIndex((l) => l.startsWith('cmd bnb-testnet ') && l.includes('BindServiceCapacityEscrow.s.sol --rpc-url'));
@@ -212,6 +278,59 @@ test('the keeper arming list is printed per chain', () => {
   assert.match(plan(), /# {3}arb-sepolia: KEEPER_ENABLED GRACE_DEFAULT_ENABLED/);
 });
 
+test('a mainnet names its launch assets before confidence readings are armed', () => {
+  const A = `0x${'a1'.repeat(20)}`;
+  const about = (d) => validate(d, ctx).filter((x) => x.includes('launchAssets'));
+  const at = (network, keeper) => {
+    const d = real();
+    d.network = network;
+    d.keeper.armed['base-sepolia'] = ['KEEPER_ENABLED', 'CONFIDENCE_READING_ENABLED'];
+    d.keeper.armed['arb-sepolia'] = d.keeper.armed['bnb-testnet'] = [];
+    return Object.assign(d, { keeper: { ...d.keeper, ...keeper } });
+  };
+  assert.match(about(at('mainnet', {})).join(), /base-sepolia: CONFIDENCE_READING_ENABLED needs every launch asset/);
+  assert.equal(about(at('mainnet', { launchAssets: { 'arb-sepolia': [A] } })).length, 1, 'another chain\'s list does not count');
+  assert.deepEqual(about(at('mainnet', { launchAssets: { 'base-sepolia': [A] } })), []);
+  assert.deepEqual(about(at('testnet', {})), []);
+  for (const list of [[], 'x', ['0x12'], [`0x${'0'.repeat(40)}`]]) assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': list } })).join(), /must be a list of asset addresses/);
+  assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': [A, A.toUpperCase().replace('0X', '0x')] } })).join(), /listed twice/);
+  assert.match(about(at('mainnet', { launchAssets: { mars: [A] } })).join(), /mars is not one of/);
+
+});
+
+test('the keeper\'s extra assets are one setting: launch assets and test tokens together, each once, by chain', () => {
+  const [A, B, C] = ['a1', 'b2', 'c3'].map((x) => `0x${x.repeat(20)}`);
+  const settings = (keeper) => {
+    const d = real();
+    delete d.keeper.confidenceExtraAssets;
+    Object.assign(d.keeper, keeper);
+    const text = plan(d);
+    // Counted by name: a second line for the setting would replace the first
+    // in a settings file.
+    assert.ok(text.split('CONFIDENCE_EXTRA_ASSETS').length <= 2, text);
+    return { text, entries: /CONFIDENCE_EXTRA_ASSETS=(.*)/.exec(text)?.[1].split(',') };
+  };
+  const launchAssets = { 'base-sepolia': [A, B], 'arb-sepolia': [B, C] };
+  const launch = [`84532:${A}`, `84532:${B}`, `421614:${B}`, `421614:${C}`];
+  const mocks = (names) => [84532, 421614, 97].flatMap((id) => names.map((n) => `${id}:<testnetMocks.${n}>`));
+
+  // Launch assets alone: ready to paste, and every entry is one the keeper reads.
+  const alone = settings({ launchAssets });
+  assert.deepEqual(alone.entries.sort(), [...launch].sort());
+  assert.ok(alone.entries.every((e) => /^[1-9][0-9]*:0x[0-9a-fA-F]{40}$/.test(e)));
+  assert.match(alone.text, new RegExp(`base-sepolia \\(84532\\): ${A},${B}\\n`));
+  assert.doesNotMatch(alone.text, /testnetMocks\.name/);
+
+  // Test tokens alone, and a testnet with both: one line, nothing dropped,
+  // nothing twice.
+  assert.deepEqual(settings({ confidenceExtraAssets: ['liquidToken', 'mWeth'] }).entries.sort(), mocks(['liquidToken', 'mWeth']).sort());
+  const both = settings({ launchAssets, confidenceExtraAssets: ['liquidToken', 'mWeth', 'liquidToken'] });
+  assert.deepEqual(both.entries.sort(), [...launch, ...mocks(['liquidToken', 'mWeth'])].sort());
+  assert.match(both.text, /Replace each <testnetMocks\.name> below/);
+
+  assert.equal(settings({}).entries, undefined);
+});
+
 test('the plan names the desired file and its hash, so the plan digest covers it', () => {
   assert.match(plan().split('\n')[0], /^# desired x\.json sha256 f{64}$/);
 });
@@ -226,4 +345,14 @@ test('the canonical reward chain is the one Deployments.isCanonicalRewardChainId
   const ids = new Set([...body.matchAll(/chainId == (\d+)/g)].map((m) => Number(m[1])));
   assert.ok(ids.size > 0);
   for (const [slug, c] of Object.entries(CHAINS)) assert.equal(Boolean(c.canonicalReward), ids.has(c.chainId), slug);
+});
+
+test('the prepay buffer is set before its switch, and a refused call is asked only after the launch, on every chain', () => {
+  const lines = plan().split('\n');
+  const at = (re) => lines.findIndex((l) => re.test(l));
+  assert.ok(at(/setPrepayListingBufferBps/) > 0 && at(/setPrepayListingBufferBps/) < at(/setPrepayListingEnabled/));
+  const asks = lines.map((l, i) => [l, i]).filter(([l]) => l.includes('triggerLiquidationDiscounted'));
+  assert.equal(asks.length, 3);
+  const lastLaunch = lines.map((l) => / launch\b/.test(l) && l.startsWith('step ')).lastIndexOf(true);
+  assert.ok(asks.every(([l, i]) => i > lastLaunch && l.includes('*0x045f33d1*)')));
 });

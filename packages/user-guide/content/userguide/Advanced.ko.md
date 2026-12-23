@@ -1990,7 +1990,7 @@ Borrow는 ERC-20 담보에 대한 ERC-20 대출자 오퍼(`offerType` 0)를 `acc
 
 ### Borrow: 검토와 서명
 
-검토는 오퍼, 그 상태, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, 두 분류, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, 지갑의 볼트·잔액·승인액, `previewOfferAcceptBlock`, 할인 동의를 읽고, 지갑이 열리기 직전에 다시 읽습니다. 지갑은 저장된 오퍼로 만든 EIP-712 `AcceptTerms`(도메인 `Vaipakam AcceptOffer`, 버전 1)에 새 128비트 nonce와 30분 기한으로 서명합니다. 비유동 확인은 검토가 비유동으로 보여 준 측만 지정합니다. 승인액이 부족할 때만 담보 금액만큼 정확히 승인하고, 서명과 함께 `acceptOffer`를 모의 실행한 뒤 보냅니다. 승인 뒤에 멈추면 다른 변경이 없는 한 앱은 승인액을 이전 값으로 되돌립니다. 결과는 이 오퍼와 지갑의 `LoanInitiated`와 영수증의 `Transfer` 로그에서 읽습니다. 허용량은 첫 지갑 요청 직전에 다시 읽으며, 재설정은 그 값으로 되돌립니다. 전송된 수락이 revert되거나 지갑이 취소 또는 대체하면 거래 추적기가 같은 재설정을 합니다. 검토 화면은 `allowsPartialRepay`, `allowsPrepayListing`, `parallelSaleOrderHash`와 함께 `allowsParallelSale`, `refinanceTargetLoanId`, 연결된 대출을 표시하고, 갚을 금액을 일시 중지가 없는 경우로 표시합니다. 일시 중지 동안에도 이자는 붙고 만기일만 늦춰지기 때문입니다. 각 승인 단계는 영수증이 포함된 블록에서 다시 읽은 허용량으로 판단하며, 영수증 상태로는 판단하지 않습니다. 0이 아닌 허용량을 다른 0이 아닌 값으로 바꾸는 것을 거부하는 토큰(`approve` 시험 실행으로 확인)에는 먼저 0으로 가는 단계가 들어가며, 검토 화면은 이를 추가 프롬프트로 셉니다. 약관 동의는 지갑이 열리기 직전에 다시 읽습니다. 두 판매 경로 모두 담보를 NFT로 등록하므로, 토큰 담보에서는 부여된 등록·판매 허가가 이 대출이 쓸 수 없는 것으로 표시됩니다. 검토는 미리보기 금액에서 원금과 담보의 `getNumeraireValue`를 아무것도 구속하지 않는 행으로 추가합니다.
+검토는 오퍼, 그 상태, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, 두 분류, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, 지갑의 볼트·잔액·승인액, `previewOfferAcceptBlock`, 할인 동의를 읽고, 지갑이 열리기 직전에 다시 읽습니다. 지갑은 저장된 오퍼로 만든 EIP-712 `Accept`(도메인 `Vaipakam Vault`, 버전 1)에 새 128비트 nonce와 30분 기한으로 서명합니다. 비유동 확인은 검토가 비유동으로 보여 준 측만 지정합니다. 승인액이 부족할 때만 담보 금액만큼 정확히 승인하고, 서명과 함께 `acceptOffer`를 모의 실행한 뒤 보냅니다. 승인 뒤에 멈추면 다른 변경이 없는 한 앱은 승인액을 이전 값으로 되돌립니다. 결과는 이 오퍼와 지갑의 `LoanInitiated`와 영수증의 `Transfer` 로그에서 읽습니다. 허용량은 첫 지갑 요청 직전에 다시 읽으며, 재설정은 그 값으로 되돌립니다. 전송된 수락이 revert되거나 지갑이 취소 또는 대체하면 거래 추적기가 같은 재설정을 합니다. 검토 화면은 `allowsPartialRepay`, `allowsPrepayListing`, `parallelSaleOrderHash`와 함께 `allowsParallelSale`, `refinanceTargetLoanId`, 연결된 대출을 표시하고, 갚을 금액을 일시 중지가 없는 경우로 표시합니다. 일시 중지 동안에도 이자는 붙고 만기일만 늦춰지기 때문입니다. 각 승인 단계는 영수증이 포함된 블록에서 다시 읽은 허용량으로 판단하며, 영수증 상태로는 판단하지 않습니다. 0이 아닌 허용량을 다른 0이 아닌 값으로 바꾸는 것을 거부하는 토큰(`approve` 시험 실행으로 확인)에는 먼저 0으로 가는 단계가 들어가며, 검토 화면은 이를 추가 프롬프트로 셉니다. 약관 동의는 지갑이 열리기 직전에 다시 읽습니다. 두 판매 경로 모두 담보를 NFT로 등록하므로, 토큰 담보에서는 부여된 등록·판매 허가가 이 대출이 쓸 수 없는 것으로 표시됩니다. 검토는 미리보기 금액에서 원금과 담보의 `getNumeraireValue`를 아무것도 구속하지 않는 행으로 추가합니다.
 
 <a id="borrow-fee"></a>
 
@@ -2068,7 +2068,7 @@ Lend는 ERC-20 담보에 대한 ERC-20 차입 요청(`offerType` 1)을 대출자
 
 ### Lend: 검토와 서명
 
-검토 화면은 Borrow와 같은 것(오퍼, 그 상태, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, 두 분류, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, 지갑의 볼트, `previewOfferAcceptBlock`, 수수료 할인 동의)에 더해 `getTreasuryFeeBps`를 읽고, 잔액과 승인액은 대출자가 내는 쪽인 대출 자산에서 측정합니다. 그 자산이 부족하면 서명이 막히며, 대출자 포지션 매각 수단도 마찬가지입니다. 지갑은 EIP-712 `AcceptTerms`(도메인 `Vaipakam AcceptOffer`, 버전 1)에 서명하고, 승인액이 모자랄 때만 원금만큼 정확히 승인하며(0이 아닌 값끼리의 변경을 거부하는 토큰은 먼저 0으로 바꾸는 단계를 둡니다), `acceptOffer`를 시뮬레이션한 뒤 보냅니다. 중간에 멈춘 흐름이 남긴 승인은 Borrow와 같이 재설정됩니다. 결과로 이 오퍼의 `LoanInitiated`와 지갑에서 나간 원금의 `Transfer`를 읽습니다.
+검토 화면은 Borrow와 같은 것(오퍼, 그 상태, `previewAccept`, `getOfferLinkedLoanId`, `getCurrentRiskTermsHash`, 두 분류, `getEffectiveGraceSeconds(durationDays)`, `getLoanInitiationFee`, 지갑의 볼트, `previewOfferAcceptBlock`, 수수료 할인 동의)에 더해 `getTreasuryFeeBps`를 읽고, 잔액과 승인액은 대출자가 내는 쪽인 대출 자산에서 측정합니다. 그 자산이 부족하면 서명이 막히며, 대출자 포지션 매각 수단도 마찬가지입니다. 지갑은 EIP-712 `Accept`(도메인 `Vaipakam Vault`, 버전 1)에 서명하고, 승인액이 모자랄 때만 원금만큼 정확히 승인하며(0이 아닌 값끼리의 변경을 거부하는 토큰은 먼저 0으로 바꾸는 단계를 둡니다), `acceptOffer`를 시뮬레이션한 뒤 보냅니다. 중간에 멈춘 흐름이 남긴 승인은 Borrow와 같이 재설정됩니다. 결과로 이 오퍼의 `LoanInitiated`와 지갑에서 나간 원금의 `Transfer`를 읽습니다.
 
 <a id="lend-fee"></a>
 
@@ -2188,7 +2188,7 @@ Positions는 하나의 공유 리더로 Home과 같은 보유 목록을 읽습�
 
 ### 담보 추가: 무엇을 확인하는가
 
-`addCollateral(loanId, amount)`는 대출 자체의 담보 토큰을 정확히 `amount`만큼 호출자에게서 차입자의 볼트로 가져오고, `collateralAmount`와 담보 리엔을 늘리며, 새 헬스 팩터와 LTV를 담은 `CollateralAdded`를 내보냅니다. 진행 중인 swap-to-repay 커밋, `ownerOf(borrowerTokenId)`가 아닌 호출자, Active도 FallbackPending도 아닌 대출, 대여, 일시 중지된 담보 자산(`isAssetPaused`), `checkLiquidity`가 Liquid로 보고하지 않는 담보는 거부합니다. `whenNotPaused`는 붙어 있지 않습니다. 예치는 기록된 `loan.borrower`의 볼트로 갑니다. Active 대출은 먼저 이전된 포지션을 보유자에게 통합하므로(`consolidateToHolder`) 보유자의 볼트가 되고, FallbackPending 대출은 회복될 때까지 통합되지 않으므로 검토는 기록된 볼트를 밝힙니다. 추가한 토큰은 청산과 디폴트가 소비하는 `collateralAmount`에 포함되며, 검토가 이를 알립니다.
+`addCollateral(loanId, amount)`는 대출 자체의 담보 토큰을 정확히 `amount`만큼 호출자에게서 차입자의 볼트로 가져오고, `collateralAmount`와 담보 리엔을 늘리며, 새 헬스 팩터와 LTV를 담은 `CollateralAdded`를 내보냅니다. 진행 중인 swap-to-repay 커밋, `ownerOf(borrowerTokenId)`가 아닌 호출자, Active도 FallbackPending도 아닌 대출, 대여, 담보가 NFT인 대출은 거부합니다. 가격은 필요하지 않습니다. 추가 후 헬스 팩터나 LTV를 읽을 수 없으면 `CollateralAdded`는 둘 다 0으로 기록하며, 이는 알 수 없음을 뜻합니다. `whenNotPaused`는 붙어 있지 않고 `isAssetPaused`도 확인하지 않습니다. 예치는 기록된 `loan.borrower`의 볼트로 갑니다. Active 대출은 먼저 이전된 포지션을 보유자에게 통합하므로(`consolidateToHolder`) 보유자의 볼트가 되고, FallbackPending 대출은 회복될 때까지 통합되지 않으므로 검토는 기록된 볼트를 밝힙니다. 추가한 토큰은 청산과 디폴트가 소비하는 `collateralAmount`에 포함되며, 검토가 이를 알립니다.
 
 앱은 이 입력을 읽으며, 두 자산 확인은 대출 개시 시의 분류가 아니라 현재 상태로 하고, 드라이 런이 프로토콜의 마지막 판단입니다. 추가 후의 헬스 팩터를 돌려주는 뷰가 없으므로 검토 화면은 현재 `calculateHealthFactor`와 `calculateLTV`를 보여 주고, 완료 카드는 거래의 `CollateralAdded` 로그에서 새 수치를 읽습니다. FallbackPending 대출은 새 헬스 팩터가 대출의 최솟값에 이르고 LTV가 개시 한도 안에 있으면 추가로 회복됩니다. 완료 카드는 `LoanCuredFromFallback`을 확인합니다. 금액 이상인 기존 승인은 그대로 둡니다. 가져가는 것은 정확히 그 금액이기 때문입니다. 더 작은 승인은 정확히 그 금액으로 올리고, 추가가 이뤄지지 않으면 되돌립니다.
 
@@ -2304,7 +2304,7 @@ Positions는 하나의 공유 리더로 Home과 같은 보유 목록을 읽습�
 
 ### 오퍼 페이지
 
-`/offers/:id`는 한 블록에서 `OfferCancelFacet.getOffer(id)`, `MetricsFacet.getOfferState(id)`, `getOfferLinkedLoanId(id)`를 읽으며, 연결된 지갑을 거치며, 지갑을 연결하기 전에는 아무것도 읽지 않습니다. 생성자가 0이면 기록이 삭제되었거나(아무것도 체결되지 않은 취소) 기록된 적이 없다는 뜻입니다. 프로토콜은 오퍼 수를 보관하지 않으므로 페이지는 어느 쪽인지 말하지 않습니다. 0이 아닌 연결 대출은 대출 매각(차입자 오퍼) 또는 상계(대출자 오퍼)를, 차입자 오퍼의 `refinanceTargetLoanId`는 재융자 요청을 표시합니다. 받기는 공유 `acceptOffer` 흐름(서명된 `AcceptTerms`, 정확한 승인, 모의 실행, 측정된 결과)을 자체 저장 키로 실행하고, 취소와 정리는 공유 `cancelOffer` 흐름을 실행합니다. 임대, NFT 담보, 대출 매각, 상계는 현재 앱으로 연결합니다. 독자가 올린 열린 일반 토큰 대 토큰 오퍼에 대해, 페이지는 인덱서의 `GET /offers/:id/nearest?chainId&limit=5`에 페어 반대편의 가장 가까운 열린 오퍼(먼저 이자율 차이, 다음 기간 차이)를 묻고, 각각과 매칭 스위치를 한 블록에서 읽으며, 열린 각 페어에 대해 `OfferMatchFacet.previewMatch(lenderId, borrowerId, sender, sender)`를 묻습니다. 표시되는 차이는 가장 가까운 오퍼에 대한 미리보기의 첫 `MatchError`이며, `Ok`를 돌려주는 페어는 지금 매칭 가능하다고 표시될 뿐 매칭되었다고 표시되지 않습니다(#3623).
+`/offers/:id`는 한 블록에서 `OfferCancelFacet.getOffer(id)`, `MetricsFacet.getOfferState(id)`, `getOfferLinkedLoanId(id)`를 읽으며, 연결된 지갑을 거치며, 지갑을 연결하기 전에는 아무것도 읽지 않습니다. 생성자가 0이면 기록이 삭제되었거나(아무것도 체결되지 않은 취소) 기록된 적이 없다는 뜻입니다. 프로토콜은 오퍼 수를 보관하지 않으므로 페이지는 어느 쪽인지 말하지 않습니다. 0이 아닌 연결 대출은 대출 매각(차입자 오퍼) 또는 상계(대출자 오퍼)를, 차입자 오퍼의 `refinanceTargetLoanId`는 재융자 요청을 표시합니다. 받기는 공유 `acceptOffer` 흐름(서명된 `Accept`, 정확한 승인, 모의 실행, 측정된 결과)을 자체 저장 키로 실행하고, 취소와 정리는 공유 `cancelOffer` 흐름을 실행합니다. 임대, NFT 담보, 대출 매각, 상계는 현재 앱으로 연결합니다. 독자가 올린 열린 일반 토큰 대 토큰 오퍼에 대해, 페이지는 인덱서의 `GET /offers/:id/nearest?chainId&limit=5`에 페어 반대편의 가장 가까운 열린 오퍼(먼저 이자율 차이, 다음 기간 차이)를 묻고, 각각과 매칭 스위치를 한 블록에서 읽으며, 열린 각 페어에 대해 `OfferMatchFacet.previewMatch(lenderId, borrowerId, sender, sender)`를 묻습니다. 표시되는 차이는 가장 가까운 오퍼에 대한 미리보기의 첫 `MatchError`이며, `Ok`를 돌려주는 페어는 지금 매칭 가능하다고 표시될 뿐 매칭되었다고 표시되지 않습니다(#3623).
 
 <a id="offer-cancel"></a>
 
@@ -2372,7 +2372,7 @@ Vaipakam은 지갑을 만들거나 보관하지 않습니다. 셀프 커스터�
 
 ### 대여: NFT 빌리기
 
-검토 화면은 오퍼를 `getOffer`(그 `rentalBufferBpsAtCreate`)로, 프로토콜의 판정과 일일 요금을 `previewAccept`로 읽고, 자체 버퍼를 기록하지 않은 오퍼에 한해 `getRiskConfig`를 읽습니다. 합계는 `amount × durationDays`에 그 몫을 더하고 프로토콜처럼 내림한 값이며, 시험 실행이 둘의 일치를 증명합니다. 대여는 서명한 `AcceptTerms`와 함께 보내는 `acceptOffer`로, NFT를 인정된 비유동 쪽으로 명시하고 담보 쪽은 없습니다. 사용 권리는 영수증 블록에서 소유자의 볼트로부터 `vaultGetNFTUserOf`(ERC-1155는 `vaultGetNFTQuantity`)로 다시 읽습니다.
+검토 화면은 오퍼를 `getOffer`(그 `rentalBufferBpsAtCreate`)로, 프로토콜의 판정과 일일 요금을 `previewAccept`로 읽고, 자체 버퍼를 기록하지 않은 오퍼에 한해 `getRiskConfig`를 읽습니다. 합계는 `amount × durationDays`에 그 몫을 더하고 프로토콜처럼 내림한 값이며, 시험 실행이 둘의 일치를 증명합니다. 대여는 서명한 `Accept`와 함께 보내는 `acceptOffer`로, NFT를 인정된 비유동 쪽으로 명시하고 담보 쪽은 없습니다. 사용 권리는 영수증 블록에서 소유자의 볼트로부터 `vaultGetNFTUserOf`(ERC-1155는 `vaultGetNFTQuantity`)로 다시 읽습니다.
 
 <a id="rent-risks"></a>
 
@@ -2408,7 +2408,7 @@ Vaipakam은 지갑을 만들거나 보관하지 않습니다. 셀프 커스터�
 
 ### 대여: 대여자의 요청 받기
 
-검토 화면은 요청을 `getOffer`(그 `rentalBufferBpsAtCreate`)로, 프로토콜의 판정을 `previewAccept`에서, 양쪽의 위험 설정, 유예 기간을 `getEffectiveGraceSeconds`에서, 프로토콜 몫을 `getTreasuryFeeBps`에서 읽고, 버퍼를 기록하지 않은 요청에 한해 `getRiskConfig`를 읽습니다. `previewAccept`는 누가 NFT를 가졌는지 확인하지 않으므로 앱이 `ownerOf`, `getApproved`, `isApprovedForAll`(ERC-1155는 `balanceOf`와 `isApprovedForAll`)로 읽습니다. 요청 받기는 서명된 `AcceptTerms`와 함께하는 `acceptOffer`입니다. 프로토콜은 NFT를 소유자의 지갑에서 소유자의 볼트로 옮기고 기간이 끝날 때까지 대여자를 사용자로 기록합니다. 결과는 트랜잭션 로그(이 요청에서 열린 대여와 소유자 볼트로 가는 NFT의 `Transfer` 또는 `TransferSingle`)와 영수증 블록의 `vaultGetNFTUserOf`에서 읽습니다. 끝난 하루분은 `autoDeductDaily(loanId)`가 지급하며, 프로토콜이 일시 중지되지 않은 동안 누구나 호출할 수 있습니다. 지급처는 소유자 포지션 NFT 보유자의 볼트이고, 나머지는 종료 때 청구합니다.
+검토 화면은 요청을 `getOffer`(그 `rentalBufferBpsAtCreate`)로, 프로토콜의 판정을 `previewAccept`에서, 양쪽의 위험 설정, 유예 기간을 `getEffectiveGraceSeconds`에서, 프로토콜 몫을 `getTreasuryFeeBps`에서 읽고, 버퍼를 기록하지 않은 요청에 한해 `getRiskConfig`를 읽습니다. `previewAccept`는 누가 NFT를 가졌는지 확인하지 않으므로 앱이 `ownerOf`, `getApproved`, `isApprovedForAll`(ERC-1155는 `balanceOf`와 `isApprovedForAll`)로 읽습니다. 요청 받기는 서명된 `Accept`와 함께하는 `acceptOffer`입니다. 프로토콜은 NFT를 소유자의 지갑에서 소유자의 볼트로 옮기고 기간이 끝날 때까지 대여자를 사용자로 기록합니다. 결과는 트랜잭션 로그(이 요청에서 열린 대여와 소유자 볼트로 가는 NFT의 `Transfer` 또는 `TransferSingle`)와 영수증 블록의 `vaultGetNFTUserOf`에서 읽습니다. 끝난 하루분은 `autoDeductDaily(loanId)`가 지급하며, 프로토콜이 일시 중지되지 않은 동안 누구나 호출할 수 있습니다. 지급처는 소유자 포지션 NFT 보유자의 볼트이고, 나머지는 종료 때 청구합니다.
 
 <a id="rent-take-risks"></a>
 

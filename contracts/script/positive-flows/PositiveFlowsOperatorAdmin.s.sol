@@ -18,6 +18,7 @@ import {TreasuryFacet} from "../../src/facets/TreasuryFacet.sol";
 import {VPFITokenFacet} from "../../src/facets/VPFITokenFacet.sol";
 import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
 import {LibPausable} from "../../src/libraries/LibPausable.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsOperatorAdmin
@@ -186,7 +187,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         require(isFlagged, "PF-008: borrower should be flagged on the oracle");
         _requireRefused(
             borrower,
-            abi.encodeWithSelector(OfferCreateFacet.createOffer.selector, _borrowerOfferStandard(), type(uint64).max),
+            abi.encodeCall(OfferCreateFacet.createOffer, (_borrowerOfferStandard(), type(uint64).max, OfferPostCommit.unproven())),
             abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrower),
             "PF-008: createOffer by a flagged wallet should revert SanctionedAddress(borrower)"
         );
@@ -244,7 +245,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // Probed in the simulation only (`RevertProbe`, see PF-008).
         _requireRefused(
             newLender,
-            abi.encodeWithSelector(OfferCreateFacet.createOffer.selector, _lenderOfferStandard(), type(uint64).max),
+            abi.encodeCall(OfferCreateFacet.createOffer, (_lenderOfferStandard(), type(uint64).max, OfferPostCommit.unproven())),
             abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, address(usdc)),
             "PF-323: createOffer on a paused asset should revert AssetPaused(usdc)"
         );
@@ -260,7 +261,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         );
         vm.startBroadcast(newLenderKey);
         usdc.approve(diamond, LOAN_AMOUNT);
-        uint256 offerId = OfferCreateFacet(diamond).createOffer(_lenderOfferStandard(), type(uint64).max);
+        uint256 offerId = OfferPostCommit.post(newLenderKey, diamond, _lenderOfferStandard(), type(uint64).max);
         vm.stopBroadcast();
         console.log("Post-unpause createOffer succeeded; offerId:", offerId);
         // Note: do NOT cancel here. Range Orders Phase 1 enforces a
@@ -286,7 +287,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // the simulation only (`RevertProbe`, see PF-008).
         _requireRefused(
             lender,
-            abi.encodeWithSelector(OfferCreateFacet.createOffer.selector, _lenderOfferStandard(), type(uint64).max),
+            abi.encodeCall(OfferCreateFacet.createOffer, (_lenderOfferStandard(), type(uint64).max, OfferPostCommit.unproven())),
             abi.encodeWithSelector(LibPausable.EnforcedPause.selector),
             "PF-322: createOffer while the Diamond is paused should revert EnforcedPause"
         );
@@ -303,7 +304,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // sufficient evidence the global pause was lifted.
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, LOAN_AMOUNT);
-        uint256 offerId = OfferCreateFacet(diamond).createOffer(_lenderOfferStandard(), type(uint64).max);
+        uint256 offerId = OfferPostCommit.post(lenderKey, diamond, _lenderOfferStandard(), type(uint64).max);
         vm.stopBroadcast();
         console.log("Post-unpause sanity create ok; offerId:", offerId);
 

@@ -1,12 +1,16 @@
 /**
- * LN-62 — a borrower's payment reserve (#2814, #3681, Borrowing A). A
- * borrowing is one owner's set of loans on one pair; its owner can set aside
- * the lending token in their own vault for it. The standing instructions
- * that pay interest or repay at the due date draw on that reserve, and an
+ * LN-62 — a borrower's two borrowing reserves (#2814, #3681, Borrowing A,
+ * #4537 A4). A borrowing is one owner's set of loans on one pair (or one
+ * basket loan); its owner can set aside tokens in their own vault for it.
+ * The payment reserve (kind 0) holds the lending token: the standing
+ * instructions that pay interest or repay at the due date draw on it, and an
  * extension of the borrowing's earliest-due loan inside its extension window
- * draws on what the payments do not need. It is the reserve of kind 0; the
- * collateral reserve (kind 1) belongs to the top-up instruction and is not
- * listed here. The reserve stays the depositor's: it is not free balance
+ * draws on what the payments do not need. The collateral reserve (kind 1)
+ * holds the pair's collateral token, or on a basket borrowing the leg its
+ * owner named: the collateral top-up draws on it. Both are listed and taken
+ * back here, the one place a reserve is released after its loans end (a loan
+ * page reads only the borrowing its loan counts in now, which is none once
+ * the loan ends). Each reserve stays the depositor's: it is not free balance
  * while reserved, it is never moved by anyone else, and the depositor can
  * take back what is unused whatever its loans' states and whether or not
  * they still own the borrowing.
@@ -25,7 +29,7 @@ import type { LoanDetails } from '../positions/loanView';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE } from '../positions/model';
 import { answerOrNull } from '../reads/answer';
 import type { IndexerClient } from '../reads/world/indexerClient';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 
 type Hex = `0x${string}`;
 
@@ -34,12 +38,15 @@ const PLAN = StandingInstructionPlanFacetABI as Abi;
 const BORROWING = BorrowingFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
 
-/** The reserve kind this list is about: the payment reserve. */
+/** The two reserve kinds, as `withdrawBorrowingReserve` takes them. */
 export const RESERVE_PAYMENT = 0;
+export const RESERVE_COLLATERAL = 1;
+export type ReserveKind = typeof RESERVE_PAYMENT | typeof RESERVE_COLLATERAL;
+export const RESERVE_KIND_LIST: readonly ReserveKind[] = [RESERVE_PAYMENT, RESERVE_COLLATERAL];
 
 /** The events the indexer files under the reserve's depositor; each names
- *  the borrowing. Either kind widens the candidates; the row is read for the
- *  payment reserve only. */
+ *  the borrowing. Either event widens the candidates; each borrowing is then
+ *  read for both reserve kinds. */
 export const RESERVE_KINDS = ['BorrowingReserveFunded', 'BorrowingReserveWithdrawn'] as const;
 
 /** How far a discovery walks the wallet's history (pages of 100). */
@@ -66,8 +73,10 @@ export async function discoverReserveBorrowings(indexer: IndexerClient, chainId:
   return done(false);
 }
 
-/** `getBorrowingReserve(borrowingId, wallet)`: the borrowing's owner, its
- *  lending token and this wallet's payment reserve for it. */
+/** `getBorrowingReserve(borrowingId, wallet)` for one kind: the
+ *  borrowing's owner, the token that reserve holds and this wallet's amount
+ *  in it. For a basket borrowing's collateral reserve the token is the leg
+ *  its owner named, zero until named (nothing can be reserved before). */
 export interface BorrowingReserve {
   owner: Hex;
   asset: Hex;
@@ -84,9 +93,10 @@ export interface BorrowingLoan {
   counts: boolean | null;
 }
 
-/** One borrowing as the depositor's withdrawal reads it. */
+/** One reserve of one borrowing, as the depositor's withdrawal reads it. */
 export interface ReserveRow {
   borrowingId: bigint;
+  kind: ReserveKind;
   /** Null when the reserve view could not be read. */
   reserve: BorrowingReserve | null;
   /** Null when the borrowing's loan list could not be read. */
@@ -97,10 +107,13 @@ interface ReserveViewTuple {
   owner: Hex;
   paymentAsset: Hex;
   paymentReserve: bigint;
+  collateralAsset: Hex;
+  collateralReserve: bigint;
 }
 
-/** One borrowing, every read at one block (`blockNumber`, or the head). */
-export async function readReserveRow(c: PublicClient, diamond: Hex, borrowingId: bigint, wallet: Hex, blockNumber?: bigint): Promise<ReserveRow> {
+/** One borrowing's reserve of `kind`, every read at one block
+ *  (`blockNumber`, or the head). */
+export async function readReserveRow(c: PublicClient, diamond: Hex, borrowingId: bigint, wallet: Hex, kind: ReserveKind, blockNumber?: bigint): Promise<ReserveRow> {
   const at = { blockNumber: blockNumber ?? (await c.getBlockNumber({ cacheTime: 0 })) };
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[]) => answerOrNull(c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>);
   const [view, ids] = await Promise.all([read<ReserveViewTuple>(PLAN, 'getBorrowingReserve', [borrowingId, wallet]), read<readonly bigint[]>(BORROWING, 'getBorrowingLoans', [borrowingId])]);
@@ -113,11 +126,19 @@ export async function readReserveRow(c: PublicClient, diamond: Hex, borrowingId:
             return { loanId, loan, counts: drop === null ? null : Number(drop) === 0 };
           }),
         );
-  return {
-    borrowingId,
-    reserve: view ? { owner: view.owner, asset: view.paymentAsset, reserved: view.paymentReserve } : null,
-    loans,
-  };
+  return { borrowingId, kind, reserve: view ? reserveOfKind(view, kind) : null, loans };
+}
+
+/** Both reserves of one borrowing, at one block: one row per kind. */
+export async function readReserveRows(c: PublicClient, diamond: Hex, borrowingId: bigint, wallet: Hex, blockNumber: bigint): Promise<ReserveRow[]> {
+  return Promise.all(RESERVE_KIND_LIST.map((kind) => readReserveRow(c, diamond, borrowingId, wallet, kind, blockNumber)));
+}
+
+/** The view's fields for one reserve kind. */
+export function reserveOfKind(view: ReserveViewTuple, kind: ReserveKind): BorrowingReserve {
+  return kind === RESERVE_PAYMENT
+    ? { owner: view.owner, asset: view.paymentAsset, reserved: view.paymentReserve }
+    : { owner: view.owner, asset: view.collateralAsset, reserved: view.collateralReserve };
 }
 
 /** The borrowing `loanId` counts in now, or 0 (a loan that has ended counts
@@ -126,10 +147,12 @@ export function readBorrowingOf(c: PublicClient, diamond: Hex, loanId: bigint): 
   return answerOrNull(c.readContract({ address: diamond, abi: BORROWING, functionName: 'borrowingOf', args: [loanId] }) as Promise<bigint>);
 }
 
-/** Whether an extension of a loan in the borrowing can still draw on this
- *  wallet's reserve: the wallet owns the borrowing (an extension charges only
- *  its owner), and a loan still counts in it that can be extended (running,
- *  an ERC-20 loan, no interest cadence). `null` when an input is unread. */
+/** Whether a step on a loan in the borrowing can still draw on this
+ *  wallet's reserve: the wallet owns the borrowing (only its owner's reserve
+ *  is drawn), and a loan still counts in it that the step can act on. For the
+ *  payment reserve that is a loan an extension can act on (running, an ERC-20
+ *  loan, no interest cadence); for the collateral reserve, a running loan the
+ *  top-up can add to. `null` when an input is unread. */
 export function reserveDrawable(row: ReserveRow, wallet: Hex): boolean | null {
   if (row.reserve === null) return null;
   if (row.reserve.owner.toLowerCase() !== wallet.toLowerCase()) return false;
@@ -140,8 +163,9 @@ export function reserveDrawable(row: ReserveRow, wallet: Hex): boolean | null {
       unread = true;
       continue;
     }
-    const extendable = Number(l.loan.status) === LOAN_STATUS_ACTIVE && Number(l.loan.assetType) === ASSET_ERC20 && Number(l.loan.periodicInterestCadence) === 0;
-    if (l.counts && extendable) return true;
+    const running = Number(l.loan.status) === LOAN_STATUS_ACTIVE;
+    const actable = row.kind === RESERVE_COLLATERAL ? running : running && Number(l.loan.assetType) === ASSET_ERC20 && Number(l.loan.periodicInterestCadence) === 0;
+    if (l.counts && actable) return true;
   }
   return unread ? null : false;
 }
@@ -154,10 +178,10 @@ export function reserveRowShown(row: ReserveRow): boolean {
 }
 
 /**
- * RB-ELIG for `withdrawBorrowingReserve` (kind 0), in the order it checks: the protocol
+ * RB-ELIG for `withdrawBorrowingReserve` (either kind), in the order it checks: the protocol
  * pause (the withdrawal is one of the withdrawals a pause stops); the
- * sanctions screen on the caller, which here is fail-open in an outage, so
- * only a flagged wallet is refused (RB-FROZEN); then whether anything is
+ * sanctions screen on the caller, which refuses a flagged wallet and, in an
+ * outage, one confirmed flagged before (RB-FROZEN); then whether anything is
  * reserved. The account-manager check is the dry run's.
  */
 export function reserveVerdict(row: ReserveRow, paused: boolean | null, copy: Pick<CopyAccess, 'text'>, readAt: number, frozen?: FrozenState): Verdict {
@@ -166,7 +190,8 @@ export function reserveVerdict(row: ReserveRow, paused: boolean | null, copy: Pi
     closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], switchClass, readAt, 'own');
   if (paused === null) return unknownVerdict(text('reserve.unread'));
   if (paused) return refuse('EnforcedPause', text('reserve.paused'), '2');
-  if (frozen === 'flagged') return closed([frozenRefusal('flagged', copy)], null, readAt, 'own');
+  const bar = callerBar(frozen);
+  if (bar !== null) return closed([frozenRefusal(bar, copy)], null, readAt, 'own');
   if (row.reserve === null) return unknownVerdict(text('reserve.unread'));
   if (row.reserve.reserved === 0n) return refuse('LoanReserveZeroAmount', text('reserve.nothing'));
   return { ...OPEN, readAt, rail: 'own' };
@@ -175,6 +200,7 @@ export function reserveVerdict(row: ReserveRow, paused: boolean | null, copy: Pi
 /** The whole row as a key: any change to what the review states reopens it. */
 export function reserveRowKey(row: ReserveRow): string {
   return [
+    `kind${row.kind}`,
     row.reserve ? `${row.reserve.owner.toLowerCase()}:${row.reserve.asset.toLowerCase()}=${row.reserve.reserved}` : 'unread',
     row.loans === null ? 'unread' : row.loans.map((l) => `${l.loanId}:${l.loan ? l.loan.status : '?'}:${l.counts === null ? '?' : l.counts ? 1 : 0}`).join(','),
   ].join('|');
@@ -182,16 +208,16 @@ export function reserveRowKey(row: ReserveRow): string {
 
 // ─── The transaction's own record ─────────────────────────────────────────
 
-/** What the transaction recorded as withdrawn from `holder`'s payment
- *  reserve for `borrowingId`: the amount, and what stays reserved after it. */
-export function reserveLogs(logs: readonly Log[], diamond: Hex, borrowingId: bigint, holder: Hex): { asset: Hex; amount: bigint; reserved: bigint }[] {
+/** What the transaction recorded as withdrawn from `holder`'s reserve of
+ *  `kind` for `borrowingId`: the amount, and what stays reserved after it. */
+export function reserveLogs(logs: readonly Log[], diamond: Hex, borrowingId: bigint, holder: Hex, kind: ReserveKind): { asset: Hex; amount: bigint; reserved: bigint }[] {
   const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
   const events = parseEventLogs({ abi: STANDING, logs: [...own], strict: false }) as unknown as { eventName: string; args: Record<string, unknown> }[];
   return events
     .filter(
       (e) =>
         e.eventName === 'BorrowingReserveWithdrawn' &&
-        Number(e.args.kind) === RESERVE_PAYMENT &&
+        Number(e.args.kind) === kind &&
         BigInt(String(e.args.borrowingId ?? -1)) === borrowingId &&
         String(e.args.holder).toLowerCase() === holder.toLowerCase(),
     )

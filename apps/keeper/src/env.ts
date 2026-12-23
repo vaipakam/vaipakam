@@ -142,12 +142,21 @@ interface BaseEnv {
   REWARD_REMIT_LANE_CAP?: string;
   /** #2960 — smallest part (wei) that may leave its day owing (default 1000e18; a completing part is exempt). */
   REWARD_REMIT_MIN_PART?: string;
+  /** The most one budget remittance pays as its message fee, in the
+   *  `REWARD_DAY_CLOSE_MAX_FEE_WEI` format (`src/messageFees.ts`). A plain var. */
+  REWARD_REMIT_MAX_FEE_WEI?: string;
+  /** The most one remittance acknowledgement pays as its message fee, in the
+   *  `REWARD_DAY_CLOSE_MAX_FEE_WEI` format (`src/messageFees.ts`). A plain var. */
+  REWARD_REMIT_ACK_MAX_FEE_WEI?: string;
 
   // #1222 M3 B2-d1 — mirror→Base commitment-report pass knobs.
   /** 'true' arms the commitment-report pass (in addition to KEEPER_ENABLED; the keeper EOA needs on-chain KEEPER_ROLE). */
   REWARD_COMMIT_ENABLED?: string;
   /** recent-day window re-scanned for un-reported commitments each tick (default 14). */
   REWARD_COMMIT_LOOKBACK_DAYS?: string;
+  /** The most one commitment report pays as its message fee, in the
+   *  `REWARD_DAY_CLOSE_MAX_FEE_WEI` format (`src/messageFees.ts`). A plain var. */
+  REWARD_COMMIT_MAX_FEE_WEI?: string;
 
   // #2450 — the #1566 sanctions-hold observer (`rewardSanctionsHold.ts`).
   /** 'true' arms the sanctions-hold observer (in addition to KEEPER_ENABLED). `secret_text`, like the flags above. */
@@ -199,6 +208,26 @@ interface BaseEnv {
    *  intent so they can be lent again. Moves the owner's own held funds into
    *  their own intent; pays the keeper nothing. Ships unset. */
   HELD_RECOMMIT_ENABLED?: string;
+  /** 'true' arms the matcher's basket match step (#4537 part D, in addition
+   *  to KEEPER_ENABLED): a lender's basket offer and a borrower's basket
+   *  offer that fit are previewed with `previewBasketMatch`, simulated, and
+   *  matched with the permissionless `matchBasketOffers`. The loan opens from
+   *  the two parties' own vaults; the keeper is paid the matcher's slice of
+   *  the opening fee. Ships unset. */
+  BASKET_MATCH_ENABLED?: string;
+  /** 'true' arms the matcher's basket slot fill step (#4537 A3d-2, in
+   *  addition to KEEPER_ENABLED): a borrower's basket offer is filled whole
+   *  from a lender's basket Auto-lend slot that names every pledged asset,
+   *  through the permissionless `matchBasketSlot`, after `previewBasketSlot`
+   *  and a simulation from the keeper account. The loan opens from the slot
+   *  owner's and the borrower's own vaults. Ships unset. */
+  BASKET_SLOT_FILL_ENABLED?: string;
+  /** 'true' sends the offer matcher's matches several to a transaction
+   *  (#4540, in addition to KEEPER_ENABLED): each pair is previewed after the
+   *  matches already queued, and the queue goes as one `multicall` of
+   *  `matchOffers` items, each allowed to fail alone. Unset, every match is
+   *  its own transaction as before. Ships unset. */
+  MATCH_BUNDLE_ENABLED?: string;
   /** 'true' arms the open loan-extension pass (#3934 K3, in addition to
    *  KEEPER_ENABLED): for a loan whose borrower turned on automatic
    *  extension, submits the permissionless `extendLoanInPlace(loanId)` at
@@ -222,6 +251,13 @@ interface BaseEnv {
    *  `autoListAtFloorOnGrace` for NFT-collateral loans in their grace window.
    *  Permissionless; it pays only gas and moves no value to the keeper. */
   PREPAY_AUTO_LIST_ENABLED?: string;
+
+  // Grace-period sale pass (#3334). `secret_text` like the flags above.
+  /** 'true' arms the grace-period sale pass (in addition to KEEPER_ENABLED):
+   *  `postGraceSaleByAnyone` for ERC-20 loans on ERC-20 collateral in their
+   *  grace period. The contract sizes the lot and sets the price; the pass
+   *  pays only gas and moves no value to the keeper. */
+  GRACE_SALE_ENABLED?: string;
 
   // Protected account pass (#3088). `secret_text` like the flags above.
   /** 'true' arms the protected account pass (in addition to KEEPER_ENABLED):
@@ -383,6 +419,11 @@ interface BaseEnv {
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
   FALLBACK_FINISH_ENABLED?: string;
+  /** #4425 — arms the pre-grace watcher's automatic-step notices: the
+   *  borrower-position holder is told when the repayment steps open and a
+   *  continuation they set has not run, and at the due date when no
+   *  automatic step has run. Read-only; sends no transaction. */
+  AUTOMATION_NOTICE_ENABLED?: string;
 
   // Asset rankings pass (#3446). `secret_text` like the flags above.
   /** 'true' arms the asset rankings pass (in addition to KEEPER_ENABLED):
@@ -415,13 +456,19 @@ interface BaseEnv {
   /** 'true' arms the confidence-tier pass's permissionless `recordReading`
    *  and `callStep` sends (in addition to KEEPER_ENABLED), #4083. */
   CONFIDENCE_READING_ENABLED?: string;
-  /** Comma list of extra asset addresses the confidence pass reads, beside
-   *  the assets on offers and loans. Plain var. */
+  /** Comma list of extra assets the confidence pass reads, beside those on
+   *  loans, offers and Auto-lend slots: `0xaddress` (every chain) or
+   *  `chainId:0xaddress` (that chain only). Plain var. */
   CONFIDENCE_EXTRA_ASSETS?: string;
   /** 'true' arms the confidence-tier pass's ops alert (#4075): a confidence
    *  cap change on chain, or a hold or release that has not landed for longer
    *  than the pass needs. Read-only; ships off. */
   LIQUIDITY_TIER_ALERT_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's ops alert for hours with no
+   *  verdict on a held step (#4450, PRC-554): as many hours in a row as a
+   *  loss needs in which the keeper's readings neither cleared nor failed the
+   *  held step. Read-only; ships off. */
+  CONFIDENCE_NO_VERDICT_ALERT_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -466,6 +513,10 @@ interface BaseEnv {
    *  corrects it. Each also needs PROTOCOL_UPKEEP_ENABLED. */
   PLEDGE_SHORT_ALERT_ENABLED?: string;
   PLEDGE_COUNT_ENABLED?: string;
+  /** #4738 — protocolUpkeep step 9: run a repaid loan's side collection its
+   *  holder allowed anyone to run (`ClaimFacet.runClaim`). Also needs
+   *  PROTOCOL_UPKEEP_ENABLED. */
+  CLAIM_RUN_ENABLED?: string;
   /** 'true' adds the #4142 internal match availability record to the
    *  liquidator as its read-only third phase: per loan in the internal-match
    *  priority window, whether a match was available at each look and how the
@@ -598,6 +649,14 @@ interface BaseEnv {
    *  unreadable is 0.25, and a value outside the range is clamped into it.
    *  A plain var. */
   MATCHER_FRESH_LANE_SHARE?: string;
+  /** #4540 — the most matches one bundled send carries. A whole number,
+   *  default 5, clamped to 1..30 (the Diamond's multicall bound). A plain
+   *  var; read only while MATCH_BUNDLE_ENABLED is armed. */
+  MATCH_BUNDLE_MAX_ITEMS?: string;
+  /** #4540 — the highest gas limit a bundle is sent with (margin included);
+   *  past it the bundle goes and the next pair starts a new one. A whole
+   *  number, default 15600000, held to 16777216. A plain var; read only while MATCH_BUNDLE_ENABLED is armed. */
+  MATCH_BUNDLE_GAS_CAP?: string;
 }
 
 /**
@@ -734,6 +793,8 @@ export const PLAIN_VAR_KEYS = [
   'REWARD_REMIT_LOOKBACK_DAYS',
   'REWARD_REMIT_LANE_CAP',
   'REWARD_REMIT_MIN_PART',
+  'REWARD_REMIT_MAX_FEE_WEI',
+  'REWARD_REMIT_ACK_MAX_FEE_WEI',
   'REWARD_COMMIT_ENABLED',
   'REWARD_SANCTIONS_KEEPER_ENABLED',
   'REWARD_HORIZON_HEARTBEAT_ENABLED',
@@ -743,9 +804,13 @@ export const PLAIN_VAR_KEYS = [
   'TG_OPS_BOT_TOKEN',
   'TG_OPS_CHAT_ID',
   'REWARD_COMMIT_LOOKBACK_DAYS',
+  'REWARD_COMMIT_MAX_FEE_WEI',
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'BASKET_MATCH_ENABLED',
+  'BASKET_SLOT_FILL_ENABLED',
+  'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_CLOSE_OUT_WINDOW_DAYS',
@@ -757,8 +822,10 @@ export const PLAIN_VAR_KEYS = [
   'SANCTIONS_FLAG_REFRESH_ENABLED',
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
+  'CLAIM_RUN_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
+  'GRACE_SALE_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
   'PROTECTED_LOCK_ENABLED',
   'PROTECTED_ALERTS_ENABLED',
@@ -787,6 +854,7 @@ export const PLAIN_VAR_KEYS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'AUTOMATION_NOTICE_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
   'MARKET_DATA_COINPAPRIKA_ENABLED',
@@ -795,6 +863,7 @@ export const PLAIN_VAR_KEYS = [
   'CONFIDENCE_READING_ENABLED',
   'CONFIDENCE_EXTRA_ASSETS',
   'LIQUIDITY_TIER_ALERT_ENABLED',
+  'CONFIDENCE_NO_VERDICT_ALERT_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -822,6 +891,8 @@ export const PLAIN_VAR_KEYS = [
   'PRIVATE_TX_FALLBACK_CHAIN_IDS',
   'PRIVATE_TX_PUBLIC_AFTER_SECONDS',
   'MATCHER_FRESH_LANE_SHARE',
+  'MATCH_BUNDLE_MAX_ITEMS',
+  'MATCH_BUNDLE_GAS_CAP',
 ] as const satisfies readonly (keyof BaseEnv)[];
 
 /** One plain-string knob's name. A reader that takes one of these, rather
@@ -984,6 +1055,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     REWARD_REMIT_LOOKBACK_DAYS: raw.REWARD_REMIT_LOOKBACK_DAYS,
     REWARD_REMIT_LANE_CAP: raw.REWARD_REMIT_LANE_CAP,
     REWARD_REMIT_MIN_PART: raw.REWARD_REMIT_MIN_PART,
+    REWARD_REMIT_MAX_FEE_WEI: raw.REWARD_REMIT_MAX_FEE_WEI,
+    REWARD_REMIT_ACK_MAX_FEE_WEI: raw.REWARD_REMIT_ACK_MAX_FEE_WEI,
     REWARD_COMMIT_ENABLED: raw.REWARD_COMMIT_ENABLED,
     REWARD_SANCTIONS_KEEPER_ENABLED: raw.REWARD_SANCTIONS_KEEPER_ENABLED,
     REWARD_HORIZON_HEARTBEAT_ENABLED: raw.REWARD_HORIZON_HEARTBEAT_ENABLED,
@@ -993,9 +1066,13 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TG_OPS_BOT_TOKEN: raw.TG_OPS_BOT_TOKEN,
     TG_OPS_CHAT_ID: raw.TG_OPS_CHAT_ID,
     REWARD_COMMIT_LOOKBACK_DAYS: raw.REWARD_COMMIT_LOOKBACK_DAYS,
+    REWARD_COMMIT_MAX_FEE_WEI: raw.REWARD_COMMIT_MAX_FEE_WEI,
     GRACE_DEFAULT_ENABLED: raw.GRACE_DEFAULT_ENABLED,
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
+    BASKET_MATCH_ENABLED: raw.BASKET_MATCH_ENABLED,
+    BASKET_SLOT_FILL_ENABLED: raw.BASKET_SLOT_FILL_ENABLED,
+    MATCH_BUNDLE_ENABLED: raw.MATCH_BUNDLE_ENABLED,
     AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
     REWARD_CLOSE_OUT_ENABLED: raw.REWARD_CLOSE_OUT_ENABLED,
     REWARD_CLOSE_OUT_WINDOW_DAYS: raw.REWARD_CLOSE_OUT_WINDOW_DAYS,
@@ -1007,8 +1084,10 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     SANCTIONS_FLAG_REFRESH_ENABLED: raw.SANCTIONS_FLAG_REFRESH_ENABLED,
     PLEDGE_SHORT_ALERT_ENABLED: raw.PLEDGE_SHORT_ALERT_ENABLED,
     PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
+    CLAIM_RUN_ENABLED: raw.CLAIM_RUN_ENABLED,
     MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
+    GRACE_SALE_ENABLED: raw.GRACE_SALE_ENABLED,
     PROTECTED_ACCOUNT_ENABLED: raw.PROTECTED_ACCOUNT_ENABLED,
     PROTECTED_LOCK_ENABLED: raw.PROTECTED_LOCK_ENABLED,
     PROTECTED_ALERTS_ENABLED: raw.PROTECTED_ALERTS_ENABLED,
@@ -1037,6 +1116,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
+    AUTOMATION_NOTICE_ENABLED: raw.AUTOMATION_NOTICE_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
     MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,
     MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
@@ -1045,6 +1125,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     CONFIDENCE_READING_ENABLED: raw.CONFIDENCE_READING_ENABLED,
     CONFIDENCE_EXTRA_ASSETS: raw.CONFIDENCE_EXTRA_ASSETS,
     LIQUIDITY_TIER_ALERT_ENABLED: raw.LIQUIDITY_TIER_ALERT_ENABLED,
+    CONFIDENCE_NO_VERDICT_ALERT_ENABLED: raw.CONFIDENCE_NO_VERDICT_ALERT_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,
@@ -1067,6 +1148,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PRIVATE_TX_FALLBACK_CHAIN_IDS: raw.PRIVATE_TX_FALLBACK_CHAIN_IDS,
     PRIVATE_TX_PUBLIC_AFTER_SECONDS: raw.PRIVATE_TX_PUBLIC_AFTER_SECONDS,
     MATCHER_FRESH_LANE_SHARE: raw.MATCHER_FRESH_LANE_SHARE,
+    MATCH_BUNDLE_MAX_ITEMS: raw.MATCH_BUNDLE_MAX_ITEMS,
+    MATCH_BUNDLE_GAS_CAP: raw.MATCH_BUNDLE_GAS_CAP,
     CHAIN_ONLY_MODE_ENABLED: raw.CHAIN_ONLY_MODE_ENABLED,
     CHAIN_ONLY_MAX_HOURS: raw.CHAIN_ONLY_MAX_HOURS,
     CHAIN_ONLY_SENDS_PER_HOUR: raw.CHAIN_ONLY_SENDS_PER_HOUR,

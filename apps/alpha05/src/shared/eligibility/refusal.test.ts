@@ -22,6 +22,15 @@ describe('refusalFromError', () => {
     // Known by its selector alone, it reads the same.
     expect(refusalFromError(Object.assign(new Error('x'), { data: '0xbfb22adf' + '00'.repeat(32) })).code).toBe(DEADLINE_PASSED);
   });
+  it('words a flagged wallet for any step, a withdrawal of its own money included (PLT-065)', () => {
+    const named = refusalFromError(Object.assign(new Error('reverted'), { cause: { data: { errorName: 'SanctionedAddress' } } }));
+    expect(named.code).toBe('SanctionedAddress');
+    expect(named.reason).toMatch(/sanctions screen flags a wallet in it/);
+    expect(named.reason).toMatch(/cannot be read, a flag confirmed earlier still counts/);
+    // The catalogue's text is about pairing two parties of an offer.
+    expect(named.reason).not.toMatch(/pair you/);
+    expect(refusalFromError(Object.assign(new Error('x'), { data: '0x80279111' + '00'.repeat(32) }))).toEqual(named);
+  });
   it('resolves a known selector without a decoded name', () => {
     const err = Object.assign(new Error('x'), { data: '0xa9ad62f8' });
     expect(refusalFromError(err).code).toBe('FunctionDoesNotExist');

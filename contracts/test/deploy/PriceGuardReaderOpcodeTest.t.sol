@@ -39,7 +39,8 @@ contract PriceGuardReaderOpcodeTest is Test {
 
     /// @notice The clock's timings are the guard's own.
     function test_OutageClockTimingsAreTheGuards() public {
-        SequencerOutageClock clock = SequencerOutageClock(ArtifactDeploy.deploy(type(SequencerOutageClock).name));
+        SequencerOutageClock clock =
+            SequencerOutageClock(ArtifactDeploy.deploy(type(SequencerOutageClock).name, abi.encode(address(0))));
         PriceGuard guard = LibTestPriceGuard.deployGuard(address(this));
         assertEq(clock.SEQUENCER_GRACE_PERIOD(), guard.SEQUENCER_GRACE_PERIOD(), "grace");
         assertEq(clock.FEED_ROUND_GAS(), guard.FEED_ROUND_GAS(), "round gas");

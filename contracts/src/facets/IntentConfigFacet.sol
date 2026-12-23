@@ -47,10 +47,6 @@ contract IntentConfigFacet is DiamondAccessControl {
     ///         address. Blocked while any commit is live (per
     ///         `IntentLOPRotationWhileCommitsLive`).
     event FusionLimitOrderProtocolSet(address newProtocol);
-    /// @notice Emitted on toggle of the per-principal-token allowlist.
-    event IntentAllowedPrincipalTokenSet(address indexed token, bool allowed);
-    /// @notice Emitted on toggle of the per-collateral-token allowlist.
-    event IntentAllowedCollateralTokenSet(address indexed token, bool allowed);
 
     /// @notice `setFusionLimitOrderProtocol` rotation is refused while
     ///         any v1.1 intent commit is live. Defense-in-depth
@@ -138,26 +134,6 @@ contract IntentConfigFacet is DiamondAccessControl {
         emit FusionLimitOrderProtocolSet(protocol);
     }
 
-    /// @notice §5.1 step 1 + Codex round-8 P1 #6 — per-principal-token
-    ///         allowlist. Default-OFF on every token.
-    function setIntentAllowedPrincipalToken(address token, bool allowed)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().cfgIntentAllowedPrincipalTokens[token] = allowed;
-        emit IntentAllowedPrincipalTokenSet(token, allowed);
-    }
-
-    /// @notice §5.1 step 1 + Codex round-8 P1 #6 — per-collateral-token
-    ///         allowlist.
-    function setIntentAllowedCollateralToken(address token, bool allowed)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().cfgIntentAllowedCollateralTokens[token] = allowed;
-        emit IntentAllowedCollateralTokenSet(token, allowed);
-    }
-
     // ── Read surface (Codex round-2 PR #420 P2 — return EFFECTIVE
     //    values so observed state matches protocol-enforced state) ──
 
@@ -190,21 +166,5 @@ contract IntentConfigFacet is DiamondAccessControl {
 
     function getFusionLimitOrderProtocol() external view returns (address) {
         return LibVaipakam.storageSlot().cfgFusionLimitOrderProtocol;
-    }
-
-    function getIntentAllowedPrincipalToken(address token)
-        external
-        view
-        returns (bool)
-    {
-        return LibVaipakam.storageSlot().cfgIntentAllowedPrincipalTokens[token];
-    }
-
-    function getIntentAllowedCollateralToken(address token)
-        external
-        view
-        returns (bool)
-    {
-        return LibVaipakam.storageSlot().cfgIntentAllowedCollateralTokens[token];
     }
 }

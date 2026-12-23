@@ -52,6 +52,7 @@ import { LiveShapeMismatchError, shapeBlock, shapeChecked } from './shapeChecked
 import { classifyRpcResponse, createSocketCalls, isChainRpcMethod } from './rpc-verdict.mjs';
 import { cspViolationVerdict, installCspViolationWatch, thirdPartyCspNote } from './cspViolations.mjs';
 import { makeIsRpcProxyEndpoint } from './rpcProxyRoute.mjs';
+import { importWithLib } from './sharedLib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Dev TEST wallets only — throwaway keys holding testnet dust. The
@@ -1076,17 +1077,12 @@ export async function ensureConnected(page) {
 }
 
 /**
- * The answer-shape rule (`@vaipakam/lib/staticReturn`), loaded through tsx
- * the way `live-activity-participants.mjs` loads its rule, on the first
- * chain read only.
+ * The answer-shape rule (`@vaipakam/lib/staticReturn`), loaded on the
+ * first chain read only.
  */
 let SHAPE_RULE;
 function loadShapeRule() {
-  SHAPE_RULE ??= (async () => {
-    const { register } = await import('tsx/esm/api');
-    register();
-    return import('@vaipakam/lib/staticReturn');
-  })();
+  SHAPE_RULE ??= importWithLib(() => import('@vaipakam/lib/staticReturn'));
   return SHAPE_RULE;
 }
 

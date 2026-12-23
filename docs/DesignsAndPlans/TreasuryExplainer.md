@@ -1,5 +1,10 @@
 # How the Vaipakam Treasury Works — A Plain-Language Guide
 
+> **To be replaced in part.** The treasury becomes its own contract, apart from the
+> platform: [`TreasuryVaultDesign.md`](TreasuryVaultDesign.md) (#3977, approved by the
+> owner on 23 December 2026). Once it is built, this guide is written
+> again from it.
+
 **Who this is for:** Anyone — users, the community, the curious — who
 wants to understand where the protocol's money goes and how the team
 gets paid, without reading contract code.

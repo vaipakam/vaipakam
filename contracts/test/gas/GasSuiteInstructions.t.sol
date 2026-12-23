@@ -9,6 +9,8 @@ import {StandingInstructionFacet} from "../../src/facets/StandingInstructionFace
 import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestExposure} from "../helpers/LibTestExposure.sol";
 
 /**
  * @title  GasSuiteInstructionsTest
@@ -36,6 +38,10 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
         ConfigFacet(address(diamond)).setMaxOfferDurationDays(2 * 365);
         _priceOnGuard(mockERC20, int256(1_000 * 1e8));
         _priceOnGuard(mockCollateralERC20, int256(1_000 * 1e8));
+        // The suite's setup clears every mock, the collateral's measured tier
+        // with them, and this loan pledges more than the exposure limit of an
+        // asset with no measured tier. Say again what SetupTest says of it.
+        LibTestExposure.deepAsset(address(diamond), mockCollateralERC20, 3);
         runner = makeAddr("gasRunner");
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
         p.interestRateBps = 1200;
@@ -58,7 +64,18 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
         _measure(
             "instruction_reserve_fund_opens_borrowing",
             borrower,
-            abi.encodeCall(StandingInstructionFacet.fundBorrowingReserve, (0, loanId, PAYMENT, 50 ether))
+            abi.encodeCall(
+                StandingInstructionFacet.fundBorrowingReserve,
+                (
+                    0,
+                    loanId,
+                    PAYMENT,
+                    50 ether,
+                    LibTestOfferPost.signedReserve(
+                        address(diamond), borrower, borrowerPk, mockERC20, 50 ether, 0, loanId, PAYMENT
+                    )
+                )
+            )
         );
     }
 
@@ -69,7 +86,18 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
         _measure(
             "instruction_reserve_fund",
             borrower,
-            abi.encodeCall(StandingInstructionFacet.fundBorrowingReserve, (_borrowing(), 0, PAYMENT, 50 ether))
+            abi.encodeCall(
+                StandingInstructionFacet.fundBorrowingReserve,
+                (
+                    _borrowing(),
+                    0,
+                    PAYMENT,
+                    50 ether,
+                    LibTestOfferPost.signedReserve(
+                        address(diamond), borrower, borrowerPk, mockERC20, 50 ether, _borrowing(), 0, PAYMENT
+                    )
+                )
+            )
         );
     }
 
@@ -132,7 +160,7 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
     function _fund(uint8 kind, uint256 amount) internal {
         _mintApprove(kind == PAYMENT ? mockERC20 : mockCollateralERC20, amount);
         vm.prank(borrower);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, kind, amount);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, kind, amount);
     }
 
     function _set(uint64 trigger, uint64 target, bool payInterest, bool repayAtDue, uint32 lead) internal {

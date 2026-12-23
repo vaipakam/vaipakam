@@ -69,7 +69,7 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 | reserves, limits | Reject excess deposits, fund and release a payment reserve, require an end date and confirm a refinance limit. |
 | backup, recovery | Reject the same account and an invalid proof. Sign as a backup, then register a valid proof from the fork setup as the owner. |
 | refinance | Reject an unknown request and fund the real replacement loan. |
-| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the wallet. |
+| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the vault, then review a separate withdrawal. |
 | vault, release | Reject excess funds, queue a protected payout and confirm delivery after the delay. |
 
 To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
@@ -106,6 +106,7 @@ Record the branch, block, transaction links, observed amounts, remaining allowan
 
 ### Safe receipts
 
+- An opening receipt encoded with the exported event, including where the loan came from (`sourceKind`, `sourceRef`), must decode to the right coin, days and rate (`tests/openings.test.ts`).
 - The access suite checks indexed and legacy Safe execution events, wrong Safe or proposal, failed execution, reverted outer calls, direct injected receipts and activity reconciliation by chain hash.
 - The fork suite runs a disposable single-owner Safe 1.4.1 approval through the app sender. It checks the executed token allowance and receipt participants, then restores the snapshot. The provider emulates Safe Apps hash mapping. Live multisig coordination still needs an actual Safe.
 
@@ -369,6 +370,7 @@ Run these commands from Alpha06 with the repository's pinned package manager and
 - `node scripts/contractAudit.mjs 58e372f92` inventories protocol names in source and scripts and compares input signatures, outputs, tuple field names, indexed event fields and mutability. Supply the prior release revision when comparing a new release. This is a literal scan. Review dynamically assembled names and typed messages separately.
 - `npm run test:wave9` checks the provisional signing, encoding, event, refusal and date cases from 4dc64b1fa. Reconcile the data in tests/fixtures/wave9.json with the final handover. The second stage reconstructs typed messages from call arguments with the shared workspace builders. This file contains public development examples only. Never submit its signatures.
 - `npm run test:fresh` builds a disposable chain from source, publishes the known terms hash locally, enables local lending switches and connects two disposable wallets. The browser uses a temporary build with a local deployment alias. It checks lending and borrowing reviews, liquidation disclosures and order receipts at desktop and phone widths in both themes, including instant borrowing after two local hourly checkpoints. The transaction checks cover acceptance, both positions, a reserve, private cancellation and fill, lending balance funding, instant borrowing, source references and resulting slot exposure. Screenshots go to ALPHA06_CAPTURE_DIR (default /tmp). Use a TMPDIR outside any Git or Foundry project. The fixture uses mWETH since its WETH runtime differs from the pinned public deployment.
+- After switching the disposable Anvil chain from 31337 to 84532, use local dispatch for each fixture account. Verify the sender and active chain before submitting a transaction, refuse a mismatched request chain and retain wallet signatures for typed data.
 - `npm test` and `npm run build` cover the broader suite and both TypeScript projects. The older fixed-block fork remains historical. Its deployed contracts cannot consume Wave 9 messages. Re-pin the fork and re-run release checks after fresh deployment.
 
 The new chain starts without indexed records. Public market responses and wallet feeds require the correct network and Diamond with no pending reset. Test reset, stale deployment, duplicated chain, and missing health data. Direct offers with unresolved or changing due-by terms and basket collateral stay outside single-asset execution. A stale or missing liquidation bound stops borrowing. Health equal to one is outside the below-one liquidation condition.
@@ -399,9 +401,16 @@ Do not publish until the final event definitions, fresh addresses, token identit
 - Move only the isolated chain to grace and beyond. Disable the local test adapter inside a snapshot. Check borrower refusal, in-kind completion, direct claim and retry, including the lender vault credit. Restore snapshots and keep subsequent block numbers above the recorded receipt height. External indexing, keeper operation and production notification delivery are outside this suite.
 - Check scheduled interest refusal even for fully paid periods, catalogue selectors for renewal, collateral-denominated and principal-denominated claims, unknown claims and empty claims.
 
+### Separate withdrawals after a claim
+
+- Run the portfolio tests and check both claim modes encode only the selected claim calls. A collateral addition remains an explicit atomic choice.
+- On fresh Anvil, verify borrower collateral release estimates in the review, including an unavailable reading in the calculation tests. In both themes at 390 and 1366 pixels, confirm a lender claim, review the credited amount and reject the wallet withdrawal. Check the retired position, vault credit, unchanged wallet and single submitted transaction.
+- With a protected vault, verify a refused withdrawal leaves the claim intact. With the restriction removed on the isolated fixture, verify the withdrawal has a different transaction hash and moves the credited amount once.
+- For long decimal credits, verify that the withdrawal label and amount fit inside the button on both the single and batch claim screens.
+
 ### Combined Wave 9 rehearsal
 
-Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 44 completed cases across both themes at 390 and 1366 pixels. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
+Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 48 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
 
 ### Deployment dashboard
 

@@ -28,6 +28,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {defaultQuote, periodicQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title GlobalPauseLoanClockTest
 /// @notice Owner decision D2 (#668 / #935): under a global pause repay and
@@ -70,7 +71,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
 
     function _openLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -102,7 +103,10 @@ contract GlobalPauseLoanClockTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -558,7 +562,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
         mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
         mockOraclePrice(mockCollateralERC20, 1_000 * 1e8, 8);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -590,7 +594,10 @@ contract GlobalPauseLoanClockTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -635,7 +642,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
         uint256 rent = dailyFee * rentalDays;
         uint256 totalPrepay = rent + (rent * 500) / 10_000;
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -667,7 +674,10 @@ contract GlobalPauseLoanClockTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

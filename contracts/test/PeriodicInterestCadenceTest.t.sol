@@ -10,7 +10,9 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibCarried} from "../src/libraries/LibCarried.sol";
@@ -18,6 +20,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 // #3272 part 2 — the numeraire is the price guard's identity, recorded on the
 // Diamond once with the registry; there is no numeraire setter to test here.
@@ -105,7 +108,10 @@ contract PeriodicInterestCadenceTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 
@@ -113,7 +119,7 @@ contract PeriodicInterestCadenceTest is SetupTest {
         LibVaipakam.CreateOfferParams memory p
     ) internal returns (uint256) {
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), oid_); // #3443
         return oid_;
     }
@@ -458,6 +464,27 @@ contract PeriodicInterestCadenceTest is SetupTest {
         OfferMutateFacet(address(diamond)).setOfferAmount(offerId, 900 ether, 1000 ether, type(uint64).max);
     }
 
+    /// @dev #4734 — an amount change on a due-by request is admitted on the
+    ///      whole days left to its date: Monthly passes with 31 left and is
+    ///      refused with 30, as the loan's own check refuses it.
+    function testMutate_DueByRequest_CadenceReadsTheTermLeft() public {
+        _enableFeature();
+        _priceBothLegs1000();
+        uint256 t0 = block.timestamp;
+        LibVaipakam.CreateOfferParams memory p = _baseLenderParams(1000 ether, 0, MONTHLY);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.dueBy = uint64(t0 + 31 days + 12 hours);
+        p.expiresAt = uint64(t0 + 20 days);
+        vm.prank(borrower);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        vm.prank(borrower);
+        OfferMutateFacet(address(diamond)).setOfferAmount(offerId, 900 ether, 1000 ether, type(uint64).max);
+        vm.warp(t0 + 1 days);
+        vm.prank(borrower);
+        vm.expectPartialRevert(IVaipakamErrors.CadenceNotAllowed.selector);
+        OfferMutateFacet(address(diamond)).setOfferAmount(offerId, 800 ether, 1000 ether, type(uint64).max);
+    }
+
     // ─── #3025 — the rule runs again when a loan opens ───────────────────────
 
     /// @dev A multi-year `None` offer posted while periodic interest was off
@@ -515,10 +542,10 @@ contract PeriodicInterestCadenceTest is SetupTest {
         LibVaipakam.CreateOfferParams memory b = _baseLenderParams(1000 ether, 730, NONE_C);
         b.offerType = LibVaipakam.OfferType.Borrower;
         vm.prank(borrower);
-        uint256 borrowerOfferId = OfferCreateFacet(address(diamond)).createOffer(b, type(uint64).max);
+        uint256 borrowerOfferId = LibTestOfferPost.poster().createOffer(address(diamond), b, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), borrowerOfferId); // #3443
         _enableFeature();
-        LibOfferMatch.MatchResult memory r = OfferMatchFacet(address(diamond)).previewMatch(
+        LibOfferMatch.MatchResult memory r = MatchPreviewFacet(address(diamond)).previewMatch(
             lenderOfferId, borrowerOfferId, address(this), address(this)
         );
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.CadenceNotAdmitted));
@@ -550,10 +577,10 @@ contract PeriodicInterestCadenceTest is SetupTest {
         });
         // Diamond-only since #3851: it takes carried figures.
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
+        CadenceAdmissionFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
         vm.prank(address(diamond));
         vm.expectPartialRevert(IVaipakamErrors.CadenceNotAllowed.selector);
-        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
+        CadenceAdmissionFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
     }
 
     /// @dev External hop so `expectRevert` lands on the accept itself rather
@@ -568,9 +595,9 @@ contract PeriodicInterestCadenceTest is SetupTest {
     function _preview(uint256 amount, uint256 duration, address collateral)
         internal
         view
-        returns (OfferPreviewFacet.CadenceAdmissionPreview memory)
+        returns (CadenceAdmissionFacet.CadenceAdmissionPreview memory)
     {
-        return OfferPreviewFacet(address(diamond)).previewCadenceAdmission(
+        return CadenceAdmissionFacet(address(diamond)).previewCadenceAdmission(
             mockERC20, amount, LibVaipakam.AssetType.ERC20, collateral, LibVaipakam.AssetType.ERC20, duration
         );
     }
@@ -578,13 +605,13 @@ contract PeriodicInterestCadenceTest is SetupTest {
     /// @dev The preview's refusal for each cadence is the revert data creation
     ///      raises on the same terms, and an admitted cadence creates.
     function _assertPreviewMatchesCreate(uint256 amount, uint256 duration) internal {
-        OfferPreviewFacet.CadenceAdmissionPreview memory pv = _preview(amount, duration, mockCollateralERC20);
+        CadenceAdmissionFacet.CadenceAdmissionPreview memory pv = _preview(amount, duration, mockCollateralERC20);
         assertEq(pv.cadences.length, 5, "one verdict per cadence");
         for (uint256 i; i < pv.cadences.length; ++i) {
             assertEq(uint8(pv.cadences[i].cadence), i, "None first, in enum order");
             uint256 snap = vm.snapshotState();
             vm.prank(lender);
-            try OfferCreateFacet(address(diamond)).createOffer(
+            try LibTestOfferPost.poster().createOffer(address(diamond), 
                 _baseLenderParams(amount, duration, pv.cadences[i].cadence),
                 type(uint64).max
             ) {
@@ -598,7 +625,7 @@ contract PeriodicInterestCadenceTest is SetupTest {
     }
 
     function testPreview_FeatureOff_OnlyNone() public {
-        OfferPreviewFacet.CadenceAdmissionPreview memory pv = _preview(1000 ether, 180, mockCollateralERC20);
+        CadenceAdmissionFacet.CadenceAdmissionPreview memory pv = _preview(1000 ether, 180, mockCollateralERC20);
         assertFalse(pv.periodicInterestEnabled);
         assertTrue(pv.bothLegsQualify);
         assertFalse(pv.annualFloorApplies);
@@ -615,7 +642,7 @@ contract PeriodicInterestCadenceTest is SetupTest {
     function testPreview_MultiYearBelowThreshold_OnlyAnnual() public {
         _enableFeature();
         _allowTwoYears();
-        OfferPreviewFacet.CadenceAdmissionPreview memory pv = _preview(1000 ether, 730, mockCollateralERC20);
+        CadenceAdmissionFacet.CadenceAdmissionPreview memory pv = _preview(1000 ether, 730, mockCollateralERC20);
         assertTrue(pv.annualFloorApplies);
         assertLt(pv.principalNumeraire, pv.threshold, "the principal sits below the threshold");
         for (uint256 i; i < 5; ++i) {
@@ -634,7 +661,7 @@ contract PeriodicInterestCadenceTest is SetupTest {
         _enableFeature();
         _priceBothLegs1000();
         // 120 days: Monthly and Quarterly fit; SemiAnnual and Annual do not.
-        OfferPreviewFacet.CadenceAdmissionPreview memory pv = _preview(1000 ether, 120, mockCollateralERC20);
+        CadenceAdmissionFacet.CadenceAdmissionPreview memory pv = _preview(1000 ether, 120, mockCollateralERC20);
         assertGe(pv.principalNumeraire, pv.threshold);
         assertTrue(pv.cadences[0].admitted && pv.cadences[1].admitted && pv.cadences[2].admitted);
         assertFalse(pv.cadences[3].admitted || pv.cadences[4].admitted);
@@ -644,7 +671,7 @@ contract PeriodicInterestCadenceTest is SetupTest {
     function testPreview_IlliquidLeg_OnlyNoneAndNoFloor() public {
         _enableFeature();
         _allowTwoYears();
-        OfferPreviewFacet.CadenceAdmissionPreview memory pv = _preview(1000 ether, 730, mockIlliquidERC20);
+        CadenceAdmissionFacet.CadenceAdmissionPreview memory pv = _preview(1000 ether, 730, mockIlliquidERC20);
         assertEq(uint8(pv.collateralLiquidity), uint8(LibVaipakam.LiquidityStatus.Illiquid));
         assertFalse(pv.bothLegsQualify);
         assertFalse(pv.annualFloorApplies, "an illiquid loan has no mandatory Annual checkpoint");

@@ -20,6 +20,11 @@ export const UNRECOGNISED = 'Unrecognised';
 /** #3412 — the protocol's refusal of a price-exposed transaction that landed
  *  after the deadline it carried (`LibTiming.DeadlinePassed`). */
 export const DEADLINE_PASSED = 'DeadlinePassed';
+/** The protocol's refusal for a wallet the sanctions screen flags, or one it
+ *  confirmed as flagged before while the screen cannot be read (PLT-065). */
+export const SANCTIONED = 'SanctionedAddress';
+/** The opening screen, or the one a locked payout waits for, can't be read. */
+export const SCREEN_UNREAD = 'SanctionsOracleUnavailable';
 /** #4733 — a lifecycle flag the network's contracts do not know. */
 export const LIFECYCLE_FLEX_UNKNOWN = 'LifecycleFlexUnknownBits';
 
@@ -57,6 +62,11 @@ export function refusalFromError(err: unknown, remedy: Refusal['remedy'] = null)
   // refusal every price-exposed flow shares, and what it asks of the reader
   // (review and send again) is the same everywhere.
   if (name === DEADLINE_PASSED) return { code: name, reason: copy.flow.deadlinePassed.text, reopensAt: null, remedy };
+  // The same error answers a wallet's own withdrawal, a claim and an offer, so
+  // it is worded for any step; the catalogue's text speaks of pairing two
+  // parties. A flow that knows whose wallet it is still says so itself.
+  if (name === SCREEN_UNREAD) return { code: name, reason: copy.flow.screenUnavailable.text, reopensAt: null, remedy };
+  if (name === SANCTIONED) return { code: name, reason: copy.flow.flaggedWallet.text, reopensAt: null, remedy };
   // #4733 — the one lifecycle flag this app sends is "this term or shorter";
   // a network whose contracts predate it refuses the flag as unknown, which
   // is a fact about the network, said as one.

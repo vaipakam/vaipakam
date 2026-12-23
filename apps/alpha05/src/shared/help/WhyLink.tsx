@@ -46,7 +46,7 @@ export function WhyLink({
       className="why-link"
       aria-label={text('help.why')}
       aria-describedby={contextId ?? summaryId}
-      onClick={() => open({ summaryKey, detailKey, vars, returnTo: ref.current })}
+      onClick={() => open({ kind: 'copy', summaryKey, detailKey, vars, returnTo: ref.current })}
     >
       <Icon meaning="why" size={18} />
     </button>

@@ -6,8 +6,8 @@ import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
@@ -27,7 +27,7 @@ import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
+import {LenderIntentViewFacet} from "./LenderIntentViewFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 
@@ -184,10 +184,8 @@ contract LenderIntentFacet is
     /// @notice A diamond-internal-only entry was called externally.
     error OnlyDiamondInternal();
     /// @notice `rollIntentLoan` refuses a loan whose lending asset is VPFI
-    ///         (#2860). A VPFI repayment's proceeds are reserved against the
-    ///         lender's VPFI withdraw path until the position holder claims
-    ///         them (`lenderProceedsEncumbered`), and the roll cannot release
-    ///         that reservation, so such a loan settles through the normal
+    ///         (#2860). A VPFI payout also settles the holder's tier record,
+    ///         in the claim, so such a loan settles through the normal
     ///         claim. VPFI is otherwise an ordinary lending asset for an
     ///         intent: it may be registered, funded, filled and withdrawn.
     error LenderIntentVpfiRollUnsupported();
@@ -301,6 +299,8 @@ contract LenderIntentFacet is
         LibVaipakam.IntentRateTerms calldata rate,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        // #4537 — a basket slot is set on `BasketSlotFacet.setBasketSlot`.
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.assertMayOpenScreen(msg.sender);
         LibProtectedAccount.requireCanOpen(msg.sender);
@@ -310,9 +310,7 @@ contract LenderIntentFacet is
         // (`RiskAndTermsConsentRequired`), captured once for the standing intent.
         if (!riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
 
-        if (lendingAsset == address(0) || collateralAsset == address(0)) {
-            revert LenderIntentZeroAddress();
-        }
+        if (lendingAsset == address(0)) revert LenderIntentZeroAddress();
         // A self-collateralized pair is unfillable: the fill path's `createOffer`
         // rejects `lendingAsset == collateralAsset` (`SelfCollateralizedOffer`),
         // so an intent advertised as active could never produce a loan.
@@ -347,7 +345,7 @@ contract LenderIntentFacet is
         ) {
             revert LenderIntentInvalidBounds();
         }
-        _assertIntentAdmissible(lendingAsset, collateralAsset, minFillAmount);
+        LenderIntentViewFacet(address(this)).requireSlotAdmitted(lendingAsset, collateralAsset, minFillAmount);
         // #3811 — at most 16 active slots per lending asset across pairs, and
         // at most 4 distinct closing days among them (both governed).
         LibLendingBalance.requireRoomForSlot(
@@ -444,6 +442,7 @@ contract LenderIntentFacet is
         external
         nonReentrant
     {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.LenderIntent storage intent =
             s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot];
@@ -490,6 +489,7 @@ contract LenderIntentFacet is
         external
         nonReentrant
     {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (enabled) {
             LibPausable.requireNotPaused();
@@ -500,36 +500,6 @@ contract LenderIntentFacet is
             if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) revert LenderIntentNotActive();
         }
         LibPriorityRouting.writeFlag(s, msg.sender, lendingAsset, collateralAsset, slot, enabled);
-    }
-
-    /// @dev #2760 — the admission rule for a standing intent, applied when it is
-    ///      set (the only write of its pair and of `minFillAmount`):
-    ///      - BOTH legs must be priced by the one shared value rule. Every fill
-    ///        is sized from the lender's loan-to-value ceiling, which needs both
-    ///        prices, so an intent on an unpriced leg could never fill; it is
-    ///        refused here, with the oracle's own reason, instead of sitting in
-    ///        the keeper feed. The collateral leg is valued at one base unit
-    ///        only to run the rule's refusals (no feed, stale, zero price,
-    ///        unreadable decimals); its value is not used.
-    ///      - The smallest fill must be worth at least
-    ///        {LibVaipakam.cfgMinIntentFillNumeraire}, rounded down. The keeper
-    ///        feed lists a lending balance only once it covers the smallest
-    ///        fill of its owner's active slots on the asset (#3811), so this
-    ///        floor is also the least money each listed balance locks: junk
-    ///        slots carrying one unit can no longer enter it.
-    ///      Valued at registration. A later price move does not evict an
-    ///      admitted intent, and re-setting it re-applies the rule.
-    function _assertIntentAdmissible(
-        address lendingAsset,
-        address collateralAsset,
-        uint256 minFillAmount
-    ) private view {
-        LibPriceGuard.requireNotRatePricedLending(lendingAsset); // #3683
-        NumeraireValueFacet values = NumeraireValueFacet(address(this));
-        values.getNumeraireValue(collateralAsset, 1, false);
-        uint256 value = values.getNumeraireValue(lendingAsset, minFillAmount, false);
-        uint256 minimum = LibVaipakam.cfgMinIntentFillNumeraire();
-        if (value < minimum) revert LenderIntentFillBelowMinimum(value, minimum);
     }
 
     /// @notice #2760 — set the floor on a standing intent's smallest fill, in
@@ -656,6 +626,9 @@ contract LenderIntentFacet is
         LibTerms.requireNetworkOpen(s);
         LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
         if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
+        // #4537 — a basket slot's loan is not rolled or re-committed in
+        // version 1; it settles through the normal claim.
+        LibBasketSlot.requirePairKey(io.collateralAsset);
 
         // Proceeds are re-committed as new lending money for the owner (Tier-1,
         // same posture as `LendingBalanceFacet.addLendingBalance`); the roller
@@ -687,25 +660,10 @@ contract LenderIntentFacet is
         // claim row; the normal claim splits it with them first. The roll
         // would compound their interest into the owner's intent, so refuse.
         if (s.sellerInterestClaims[loanId].length != 0) revert LenderIntentLoanNotRollable();
-        // #2860 — a VPFI loan's repayment proceeds are RESERVED by RepayFacet
-        // (`lenderProceedsEncumbered`) until the position holder claims them;
-        // this roll can't release that reservation, and consuming the claim
-        // would block the normal claim from releasing it either → vault stuck
-        // over-encumbered. Refuse — a VPFI loan settles via the normal claim.
+        // #2860 — a VPFI loan settles via the normal claim: a VPFI payout also
+        // settles the holder's tier record there, which this roll does not.
         if (io.lendingAsset == s.vpfiToken) {
             revert LenderIntentVpfiRollUnsupported();
-        }
-        // #623 Codex round-3 P1 — reject directly on the PER-LOAN lender-proceeds
-        // reservation, not just the aggregate free balance. If the asset was VPFI
-        // at repay (even if `vpfiToken` has since rotated away, so the live-token
-        // check above misses it) AND the owner happens to hold ≥ rolledAmount of
-        // OTHER free balance in the same token, the free-balance assert below
-        // would pass while THIS loan's reservation stays live — and consuming the
-        // claim + burning the NFT here would leave the normal claim unable to
-        // ever call `releaseLenderProceeds`, stranding the reservation. Reject to
-        // the normal claim path, which releases it.
-        if (s.lenderProceedsEncumbered[loanId] != 0) {
-            revert LenderIntentLoanNotRollable();
         }
         // #623 Codex round-3 P2 — honour a CANCELLED intent. If the lender wound
         // the intent down (`cancelLenderIntent`) while this loan was outstanding,
@@ -771,35 +729,29 @@ contract LenderIntentFacet is
         (uint256 heldAmount, ) = LibLenderSide.takeHeld(s, loanId, loan);
         uint256 rolledAmount = claim.amount + heldAmount;
 
-        // #623 Codex round-2 P2 — assert the proceeds are STILL FREE in the
-        // owner's vault before consuming the claim. They normally sit free (the
-        // repay deposit), but could be encumbered by a VPFI lender-proceeds
-        // RESERVATION (recorded per-loan at repay time if the asset was VPFI
-        // then — even if `vpfiToken` has since rotated away, so the live-token
-        // check above wouldn't catch it) OR already spent / encumbered via
-        // another vault-backed path (e.g. a vault-backed signed offer) before an
-        // authorized keeper rolls. If they're not free, reject to the normal
-        // claim path rather than mint an UNBACKED lending balance (which could never
-        // be matched or withdrawn) and strand the real proceeds.
-        uint256 rawBal =
-            LibVaipakam.trackedHolding(io.owner, io.lendingAsset, 0);
+        // Consume the claim BEFORE re-liening, so the proceeds can never be both
+        // claimable (NFT) and re-liened (capital) — the two-bucket invariant.
+        // It releases the claim's own reservation, as the claim itself does.
+        LibLenderSide.markFinalClaimed(s, loanId);
+
+        // The proceeds are under their own reservation from the repayment to
+        // the line above, and the held part to `takeHeld`, so both are free
+        // now. Checked all the same: a lending balance is never raised above
+        // what the vault has free, and a roll that would is refused, which
+        // leaves the loan to the ordinary claim.
         if (
-            LibEncumbrance.freeBalance(io.owner, io.lendingAsset, 0, rawBal)
-                < rolledAmount
+            LibEncumbrance.freeBalance(
+                io.owner, io.lendingAsset, 0, LibVaipakam.trackedHolding(io.owner, io.lendingAsset, 0)
+            ) < rolledAmount
         ) {
             revert LenderIntentLoanNotRollable();
         }
 
-        // Consume the claim BEFORE re-liening, so the proceeds can never be both
-        // claimable (NFT) and re-liened (capital) — the two-bucket invariant.
-        LibLenderSide.markFinalClaimed(s, loanId);
-
         // Re-lien the proceeds into the owner's lending balance (#3811). They
-        // already sit FREE in the owner's vault (the repay deposit; non-VPFI ⇒
-        // unencumbered), so the lien just encumbers them and grows the balance
-        // every slot of the owner on the asset lends from, with no wallet
-        // round-trip.
-        LibEncumbrance.lienLendingBalance(io.owner, io.lendingAsset, rolledAmount);
+        // sit in the owner's vault already, so the lien just encumbers them
+        // and grows the balance every slot of the owner on the asset lends
+        // from, with no wallet round-trip.
+        LibEncumbrance.lienLendingBalance(io.owner, io.lendingAsset, rolledAmount, true);
 
         // The loan leaves its slot (the same release `releaseIntentExposure`
         // performs; a repaid loan has no outstanding principal left) and the
@@ -875,6 +827,9 @@ contract LenderIntentFacet is
         LibTerms.requireNetworkOpen(s);
         LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
         if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
+        // #4537 — a basket slot's loan is not rolled or re-committed in
+        // version 1; it settles through the normal claim.
+        LibBasketSlot.requirePairKey(io.collateralAsset);
         LibVaipakam.assertMayOpenScreen(io.owner);
         LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Loan storage loan = s.loans[loanId];
@@ -903,7 +858,7 @@ contract LenderIntentFacet is
                 io.owner, asset, 0, LibVaipakam.trackedHolding(io.owner, asset, 0)
             ) < amount
         ) revert LenderIntentLoanNotRollable();
-        LibEncumbrance.lienLendingBalance(io.owner, asset, amount); // #3811
+        LibEncumbrance.lienLendingBalance(io.owner, asset, amount, true); // #3811
         _syncSlot(io.owner, asset, io.collateralAsset, io.slot); // the ledger
         emit HeldRecommittedToIntent(
             io.owner,

@@ -83,6 +83,22 @@ export function useClaimPayoutText(
   const claimAssetMeta = useTokenMeta(loan?.claim.asset ?? undefined);
   const surplusMeta = useTokenMeta(loan?.claim.surplus?.asset);
   const extraMeta = useTokenMeta(loan?.claim.extraCollateral?.asset);
+  // #4537 C4 — a basket has at most three legs, so the held rest's token
+  // details are read through three fixed calls (the hooks order never moves).
+  const restMeta = [
+    useTokenMeta(loan?.claim.heldRest?.[0]?.asset),
+    useTokenMeta(loan?.claim.heldRest?.[1]?.asset),
+    useTokenMeta(loan?.claim.heldRest?.[2]?.asset),
+  ];
+  // #4537 C4 (Codex #4824 r6) — the lender's recorded basket slices, read
+  // the same way (at most three legs).
+  const lenderSlices = loan?.claim.lenderSlices;
+  const sliceList = Array.isArray(lenderSlices) ? lenderSlices : [];
+  const sliceMeta = [
+    useTokenMeta(sliceList[0]?.asset),
+    useTokenMeta(sliceList[1]?.asset),
+    useTokenMeta(sliceList[2]?.asset),
+  ];
   const hasHeld = loan !== undefined && loan.role === 'lender' && loan.claim.heldForLender > 0n;
   const heldMeta = useTokenMeta(hasHeld ? (loan?.claim.heldAsset ?? undefined) : undefined);
   if (!loan) return null;
@@ -125,13 +141,28 @@ export function useClaimPayoutText(
       labels,
     });
     why = loan.role === 'lender' ? labels.whyRentalEnded : labels.whyRentalClosed;
+  } else if (loan.role === 'lender' && loan.claim.slicesOnly) {
+    // #4537 C4 (Codex #4824 r7) — the claim already ran; only basket
+    // collateral a token refused is still recorded for this side.
+    const slices = sliceList
+      .map((sl, i) => laneAmount(sl.amount, sliceMeta[i] ?? { isError: true }, fmt))
+      .filter((l): l is LaneAmount => l !== null);
+    what = basketSlicesWhat(slices, lenderSlices === 'unread', labels);
+    why = labels.whyBasketSlicesKept;
   } else if (loan.role === 'lender') {
     const kind = properClose ? 'proper' : loan.status === 'fallback_pending' ? 'fallback' : 'default';
     // #2440 — a fungible claim a close-out recorded at ZERO (the token
     // delivered nothing): an amount, not "the collateral itself".
     const recordedZero =
       loan.claim.asset !== null && loan.claim.amount === 0n && loan.claim.assetType === AssetType.ERC20;
+    const slices = sliceList
+      .map((sl, i) => laneAmount(sl.amount, sliceMeta[i] ?? { isError: true }, fmt))
+      .filter((l): l is LaneAmount => l !== null);
+    const slicesUnread = lenderSlices === 'unread';
+    const hasSlices = slices.length > 0 || slicesUnread;
     what = lenderPayoutWhat({
+      slices,
+      slicesUnread,
       kind,
       base,
       recordedZero,
@@ -171,13 +202,15 @@ export function useClaimPayoutText(
       // holder lent, so no shortfall is computed; the note states that
       // unknown instead.
       note = defaultRecoveryNote({
-        hasHeld,
         // #2373 r2 — from the RAW claim, not from whether the amount could
         // be formatted yet: a cash recovery whose symbol is still loading
         // is not "the collateral itself".
         // #2440 — a claim recorded at zero is a recovery of nothing, not
         // the collateral.
         inKind: loan.claim.amount === 0n && !recordedZero,
+        // #4537 C4 — basket slices beside the claim are part of the
+        // recovery, in other assets, so the claim alone is not compared.
+        hasHeld: hasHeld || hasSlices,
         // #2374 — what the protocol recorded the loan owed at default, and
         // the recovery in the same asset (null when the claim pays another).
         owed: loan.claim.owedAtDefault,
@@ -202,6 +235,10 @@ export function useClaimPayoutText(
       extraCollateral: loan.claim.extraCollateral
         ? laneAmount(loan.claim.extraCollateral.amount, extraMeta, fmt)
         : null,
+      // Basket collateral held for the borrower's side, one lane per leg.
+      heldRest: (loan.claim.heldRest ?? [])
+        .map((r, i) => laneAmount(r.amount, restMeta[i] ?? { isError: true }, fmt))
+        .filter((l): l is LaneAmount => l !== null),
       collateral: collateralStr,
       labels,
     });
@@ -310,6 +347,11 @@ export function lenderPayoutWhat(args: {
   recordedZero?: boolean;
   nftClaim: string | null;
   held: LaneAmount | null;
+  /** #4537 C4 (Codex #4824 r6) — the lender's recorded basket slices, one
+   *  lane per leg; the claim moves them beside its row. */
+  slices?: LaneAmount[];
+  /** The record says slices remain but their amounts could not be read. */
+  slicesUnread?: boolean;
   /** A proper close with no amount named: principal + interest, described. */
   principalPlusInterest: string | null;
   /** Describes the collateral when the claim names nothing. */
@@ -341,10 +383,27 @@ export function lenderPayoutWhat(args: {
       : (unnamedAmount ?? (heldLane ? null : labels.collateralLabel(args.collateral)));
     return labels.provisionalAmount(joinLanes([main, heldLane]));
   }
-  if (named) return labels.recoveredFromDefault(named, heldLane ? ` + ${heldLane}` : '');
-  if (unnamedAmount || heldLane) return joinLanes([unnamedAmount, heldLane]);
+  // #4537 C4 — a basket's in-kind slices sit beside the claim row like held
+  // proceeds; a basket closed in kind before any leg sold has a zero row and
+  // these as its whole payout, never "nothing recovered".
+  const besides = [
+    heldLane,
+    ...(args.slices ?? []).map((sl) => labels.basketSlice(amountPhrase(sl, labels))),
+    args.slicesUnread ? labels.basketSlicesUnread : null,
+  ].filter((l): l is string => Boolean(l));
+  if (named) return labels.recoveredFromDefault(named, besides.length > 0 ? ` + ${besides.join(' + ')}` : '');
+  if (unnamedAmount || besides.length > 0) return joinLanes([unnamedAmount, ...besides]);
   if (args.recordedZero) return labels.nothingRecovered;
   return labels.defaultRecovery(args.collateral);
+}
+
+/** #4537 C4 (Codex #4824 r7) — basket collateral still recorded for the
+ *  lender's side after its claim ran, one lane per leg, or the stated
+ *  unknown when the amounts could not be read. Pure. */
+export function basketSlicesWhat(slices: LaneAmount[], unread: boolean, labels: RowLabels): string {
+  const lanes = slices.map((sl) => labels.basketSlice(amountPhrase(sl, labels)));
+  if (unread || lanes.length === 0) lanes.push(labels.basketSlicesUnread);
+  return joinLanes(lanes);
 }
 
 /** The borrower's payout as ONE list of lanes (#2373 r3/r5). Pure. Every
@@ -358,6 +417,8 @@ export function borrowerPayoutWhat(args: {
   returnedNft: string | null;
   surplus: LaneAmount | null;
   extraCollateral: LaneAmount | null;
+  /** #4537 C4 — basket collateral held for the borrower's side, per leg. */
+  heldRest?: LaneAmount[];
   /** Describes the collateral when no lane names an amount. */
   collateral: string;
   labels: RowLabels;
@@ -375,6 +436,7 @@ export function borrowerPayoutWhat(args: {
   }
   if (args.surplus) lanes.push(labels.swapSurplus(amountPhrase(args.surplus, labels)));
   if (args.extraCollateral) lanes.push(labels.extraCollateral(amountPhrase(args.extraCollateral, labels)));
+  for (const rest of args.heldRest ?? []) lanes.push(labels.basketRestHeld(amountPhrase(rest, labels)));
   if (lanes.length > 0) return joinLanes(lanes);
   if (args.status === 'defaulted' || args.status === 'liquidated') return labels.surplusAfterLiquidation;
   if (args.status === 'internal_matched') return labels.residualAfterMatch;

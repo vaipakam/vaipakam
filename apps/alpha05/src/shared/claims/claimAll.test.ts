@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ClaimFacetABI, DIAMOND_ABI_VIEM, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
 import type { LoanDetails } from '../positions/loanView';
 import {
+  gapText,
   batchCalls,
   claimAllGasLimit,
   batchOf,
@@ -47,7 +48,7 @@ function loanRow(loanId: bigint, over: Partial<LoanClaimRow> = {}, status = REPA
     listed: true,
     loan: { status, assetType: 0, principalAsset: WETH, collateralAsset: TLIQ, lender: ME, borrower: OTHER, lenderTokenId: 1n, borrowerTokenId: 2n } as unknown as LoanDetails,
     holder: ME,
-    claim: { asset: WETH, amount: 100n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null },
+    claim: { asset: WETH, amount: 100n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket: null },
     lanes: [{ kind: 'row', asset: WETH, assetType: 0, tokenId: 0n, amount: 100n }],
     ...over,
   };
@@ -83,6 +84,15 @@ describe('the Claim everything list', () => {
     const list = claimAllList(inputs({ loans: { paused: false, rows: [loanRow(7n, { claim: null }), loanRow(8n, {}, FALLBACK)], complete: false } }), copy, 1);
     expect(list.legs).toEqual([]);
     expect(list.gaps.map((g) => `${g.kind}:${g.why}:${g.loanId ?? ''}`)).toEqual(['loan:partial:', 'loan:unread:7', 'loan:own:8']);
+  });
+
+  it('collects a basket loan closed in kind on its own, and says why (#4537 C4)', () => {
+    const basket = { slicesRecorded: true, slices: [{ asset: WETH, amount: 5n }], heldRest: [] };
+    const row = loanRow(9n, { claim: { ...loanRow(9n).claim!, basket } }, 2);
+    const list = claimAllList(inputs({ loans: { paused: false, rows: [row], complete: true } }), copy, 1);
+    expect(list.legs).toEqual([]);
+    expect(list.gaps.map((g) => `${g.kind}:${g.why}:${g.loanId ?? ''}`)).toEqual(['loan:basket:9']);
+    expect(gapText(list.gaps[0]!, copy)).toContain('claimAll.gapBasket');
   });
 
   it('takes the rewards claim when its preview completes, and a released held reward only when it does not', () => {
@@ -167,12 +177,13 @@ describe('the Claim everything list', () => {
     expect(list.gaps.map((g) => g.kind)).toEqual(['loan', 'rewards', 'intent', 'vpfi', 'payroll']);
   });
 
-  it('stops the whole batch for the pause, then for a flagged wallet, and says an unread pause', () => {
+  it('stops the whole batch for the pause, then for a barred wallet, and says an unread pause', () => {
     expect(batchStop({ paused: null, frozen: null }, copy)?.code).toBe('Unread');
     expect(batchStop({ paused: true, frozen: 'flagged' }, copy)?.code).toBe('EnforcedPause');
     expect(batchStop({ paused: false, frozen: 'flagged' }, copy)?.code).toBe('SanctionedAddress');
-    // An outage is the dry run's to decide, payout by payout.
-    expect(batchStop({ paused: false, frozen: 'outage' }, copy)).toBeNull();
+    // Flagged before, while the screen cannot be read: every claim refuses it.
+    expect(batchStop({ paused: false, frozen: 'outage' }, copy)?.reason).toBe('frozen.claimOutage');
+    expect(batchStop({ paused: false, frozen: 'unknown' }, copy)).toBeNull();
   });
 });
 

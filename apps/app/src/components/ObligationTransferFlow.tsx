@@ -33,7 +33,8 @@ import { flowDisabled } from '../lib/killSwitch';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { loanFeeStep } from '../data/networkFeeConfirm';
-import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
+import { ensureAllowance } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import {
   assertErc20BalanceLive,
@@ -47,7 +48,7 @@ import {
   transferEconomicsOf,
   type LoanLive,
 } from '../contracts/loanLive';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertCounterpartyMayOpenLive, assertRecipientNotBarredLive } from '../data/sanctions';
 import { isRevert } from '../data/liveLoanRow';
 import { useActiveOffers } from '../data/hooks';
 import type { IndexedLoan, IndexedOffer } from '../data/indexer';
@@ -64,7 +65,7 @@ import { WindowedRowList } from '../lib/visibleWindow';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import type { TokenMeta } from '../contracts/erc20';
 import { FailedReadNote } from './ServiceReference';
-import { beginFlow } from '../chainOnly/walletReads';
+import { offerTermNow } from '../lib/dueBy';
 
 /** Mirror of the contract's candidate admission — exported for the
  *  submit-time re-check (same predicate, live values). */
@@ -99,7 +100,7 @@ function offerEligible(
     return false;
   }
   if (BigInt(o.collateralAmount) < live.collateralAmount) return false;
-  if (chainNow + BigInt(o.durationDays) * 86_400n > loanEndTimeOf(live, chainNow))
+  if (chainNow + BigInt(offerTermNow(o)) * 86_400n > loanEndTimeOf(live, chainNow))
     return false;
   if (o.creator.toLowerCase() === myAddress.toLowerCase()) return false;
   if (o.expiresAt && BigInt(o.expiresAt) !== 0n && BigInt(o.expiresAt) <= chainNow)
@@ -170,7 +171,7 @@ export function ObligationTransferFlow({
         cost: transferEconomicsOf(
           live,
           BigInt(o.interestRateBps),
-          BigInt(o.durationDays),
+          BigInt(offerTermNow(o)),
           chainNow,
         ),
       }))
@@ -186,7 +187,7 @@ export function ObligationTransferFlow({
     ? transferEconomicsOf(
         live,
         BigInt(picked.interestRateBps),
-        BigInt(picked.durationDays),
+        BigInt(offerTermNow(picked)),
         chainNow,
       )
     : null;
@@ -260,7 +261,10 @@ export function ObligationTransferFlow({
   const collateralQuotable = collateralIsNft || collateralMeta !== undefined;
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, submitSteps);
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     // Page-supplied settlement gate (Codex #1511 r5 P1) — a LIVE
     // accepted-sale re-check immediately before any write that would
     // settle or rewrite the loan under a funded acceptance.
@@ -289,31 +293,9 @@ export function ObligationTransferFlow({
     }
     setBusy(true);
     setError(null);
-    // The allowance as it stood BEFORE this attempt, so a submit that
-    // never reaches the write can put it back (#1514). Tracking the
-    // prior VALUE rather than a boolean matters: ensureAllowance also
-    // raises a non-zero-but-insufficient allowance, and zeroing that
-    // would destroy a grant another live arrangement depends on
-    // (#1529 review).
-    let priorAllowance: bigint | null = null;
-    // The value THIS attempt last put on-chain — null while it has
-    // written nothing. Stamped per mined approve rather than from
-    // ensureAllowance's return value, so the zero-reset counts even when
-    // the approve after it is rejected. The unwind acts only if the
-    // allowance still reads exactly this, so a change made meanwhile by
-    // another tab or flow is left alone (#1529 review).
-    let wroteAllowance: bigint | null = null;
-    // Hash of that write, so the unwind can settle a still-pending
-    // approve instead of reading it as somebody else's change.
-    let wroteAllowanceTx: `0x${string}` | null = null;
-    // The last value the approve helper CONFIRMED. Needed when a later
-    // approve's revert is only discovered by the unwind, after the helper
-    // has thrown on a timeout and can no longer correct its own report.
-    let confirmedAllowance: bigint | null = null;
-    let approvalToken: `0x${string}` | null = null;
     try {
       // transferObligationViaOffer is Tier-1 — live re-screen first.
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,
@@ -369,6 +351,9 @@ export function ObligationTransferFlow({
         setError(copy.errors.loanAlreadySettled);
         return;
       }
+      // The incoming borrower takes on a new debt, so the contract asks the
+      // opening screen of the offer's creator.
+      await assertCounterpartyMayOpenLive(publicClient, walletChain.diamondAddress, liveOffer.creator as `0x${string}`);
       // The receipt's economics were computed from the parent's live
       // snapshot — if the LOAN's economic terms moved since (a keeper
       // extendLoanInPlace re-stamps rate/term/clock while the receipt
@@ -425,7 +410,7 @@ export function ObligationTransferFlow({
       // paying more than was reviewed (Codex #1500 r1 P1).
       if (
         liveOffer.interestRateBps !== BigInt(picked.interestRateBps) ||
-        liveOffer.durationDays !== BigInt(picked.durationDays) ||
+        liveOffer.durationDays !== BigInt(offerTermNow(picked)) ||
         liveOffer.collateralAmount !== BigInt(picked.collateralAmount)
       ) {
         setError(copy.match.termsChanged);
@@ -501,14 +486,7 @@ export function ObligationTransferFlow({
         });
       }
       if (liveCost.total + pad > 0n) {
-        // The standing allowance is what the unwind restores, and it is
-        // reported by ensureAllowance's own read rather than sampled
-        // here. Two reads are two moments: anything moving the allowance
-        // between them would leave this figure stale, and the unwind
-        // would then "restore" a value that was never the one replaced
-        // (#1529 review).
         const needed = liveCost.total + pad;
-        approvalToken = liveLoan.principalAsset;
       // #1961 review round 11 P1 — NO Terms preflight here any more.
       // I added one on the belief that this flow's Diamond write was
       // not an exit. It is: `transferObligationViaOffer` hands the
@@ -524,16 +502,6 @@ export function ObligationTransferFlow({
           owner: address,
           spender: walletChain.diamondAddress,
           amount: needed,
-          onObserved: (value) => {
-            priorAllowance = value;
-          },
-          onWrote: (value, hash) => {
-            wroteAllowance = value;
-            wroteAllowanceTx = hash;
-          },
-          onConfirmed: (value) => {
-            confirmedAllowance = value;
-          },
         });
       }
       // LATE re-gate (Codex #1511 r10 P1) — see the entry gate note.
@@ -541,7 +509,6 @@ export function ObligationTransferFlow({
         const blockedLate = await preSubmitBlock();
         if (blockedLate) {
           setError(blockedLate);
-          await unwindApproval();
           return;
         }
       }
@@ -564,49 +531,8 @@ export function ObligationTransferFlow({
       void queryClient.invalidateQueries({ queryKey: ['activeOffers'] });
     } catch (err) {
       setError(captureTxError(err));
-      await unwindApproval();
     } finally {
       setBusy(false);
-    }
-
-    // Best-effort: no handover happened but the allowance mined, so
-    // leave no spend authorization behind a form with nothing to
-    // cancel (#1514). The cleanup must not REPLACE the handover error —
-    // that is the thing the user was trying to do — but it must not be
-    // swallowed either. On the zero-first path the unwind can reset to
-    // zero and then fail to put the prior value back, which leaves the
-    // user's standing grant erased; showing only the handover error
-    // hides a state they have to act on (#1529 review round 13). So the
-    // cleanup failure is APPENDED.
-    async function unwindApproval() {
-      if (priorAllowance === null || !approvalToken) return;
-      if (!publicClient || !walletClient || !address || !walletChain) return;
-      const previous = priorAllowance;
-      const wrote = wroteAllowance;
-      const wroteTx = wroteAllowanceTx;
-      const confirmedVal = confirmedAllowance;
-      priorAllowance = null;
-      wroteAllowance = null;
-      wroteAllowanceTx = null;
-      try {
-        await restoreAllowance({ flow,
-          publicClient,
-          walletClient,
-          token: approvalToken,
-          owner: address,
-          spender: walletChain.diamondAddress,
-          previous,
-          wrote,
-          wroteTxHash: wroteTx,
-          confirmed: confirmedVal,
-        });
-      } catch {
-        setError((prior) =>
-          prior
-            ? `${prior} ${copy.errors.approvalCleanupFailed}`
-            : copy.errors.approvalCleanupFailed,
-        );
-      }
     }
   }
 
@@ -649,7 +575,7 @@ export function ObligationTransferFlow({
               const cost = transferEconomicsOf(
                 live,
                 BigInt(o.interestRateBps),
-                BigInt(o.durationDays),
+                BigInt(offerTermNow(o)),
                 chainNow,
               );
               return (
@@ -659,7 +585,7 @@ export function ObligationTransferFlow({
                       {copy.transferOb.candidateLine(
                         String(o.offerId),
                         formatBpsAsPercent(o.interestRateBps),
-                        formatDurationDays(o.durationDays),
+                        formatDurationDays(offerTermNow(o)),
                         collateralStrOf(o),
                       )}
                     </div>
@@ -693,7 +619,7 @@ export function ObligationTransferFlow({
             {copy.transferOb.candidateLine(
               String(picked.offerId),
               formatBpsAsPercent(picked.interestRateBps),
-              formatDurationDays(picked.durationDays),
+              formatDurationDays(offerTermNow(picked)),
               collateralStrOf(picked, true),
             )}
             {' — '}

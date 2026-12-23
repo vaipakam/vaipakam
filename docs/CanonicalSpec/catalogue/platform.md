@@ -182,11 +182,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-090 unit` |  |
 | `PLT-090 functional` |  |
 | `PLT-090 process` | on at least one path |
-| `PLT-090 extra` | a path with an outage across an end of grace, a late loan with two outages after its due date, and an unreadable state one second shorter and longer than the cap |
+| `PLT-090 extra` | a path with an outage across an end of grace, a late loan with two outages after its due date, an unreadable state one second shorter and longer than the cap, and episodes that touch, one second shorter and longer than the cap together |
 | `PLT-091 unit` |  |
 | `PLT-091 functional` |  |
 | `PLT-091 process` | on at least one path |
-| `PLT-091 extra` | with two outages in one loan's life, a record read back fewer steps than the outages after a due date, a new version of the sequencer's record after a due date, a change of the record the platform reads, and an unread span one second shorter and longer than the cap |
+| `PLT-091 extra` | with two outages in one loan's life, two whose windows touch across an end of grace, a missed period whose grace ends inside an outage, a record read back fewer steps than the outages after a due date, a new version of the sequencer's record after a due date, a change of the record the platform reads, and an unread span one second shorter and longer than the cap |
 | `PLT-100 functional` | refused, and nothing changed |
 | `PLT-101 unit` |  |
 | `PLT-101 functional` |  |

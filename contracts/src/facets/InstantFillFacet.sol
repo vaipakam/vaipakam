@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -14,6 +15,7 @@ import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 
 /**
  * @title  InstantFillFacet
@@ -24,9 +26,11 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
  *         `InstantMarketFacet.borrowInstant` calls {fillInstant} once per
  *         source, through the Diamond, and reads a refusal as "skip and
  *         report"; a fill that reverts changes nothing.
- * @dev    Each fill materializes a transient borrower slice (the borrower's
- *         request, at the source's own price) and runs the shared match core
- *         (`OfferMatchFacet.matchCoreInternal`), so every origination check runs for it:
+ * @dev    Each fill builds the borrower's side as a value (the borrower's
+ *         request, at the source's own price), a slot's lender side as a
+ *         value too, and runs the shared match core on them
+ *         (`OfferMatchFacet.matchCoreValues`, #3851), so every origination
+ *         check runs for it, and no offer rests on the book for it:
  *         health factor, loan-to-value against the slot's or offer's limit,
  *         risk access, sanctions, self-trade, the ageing rule (#3443), the
  *         maker's price-move guard, expiry and the level rules. The match
@@ -39,7 +43,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
  *         Its own facet: the fill rules are most of its size, and the
  *         borrower entry, settings and views (`InstantMarketFacet`) do not
  *         fit beside them under EIP-170. The match core it used to inline is
- *         reached through `OfferMatchFacet.matchCoreInternal` since #3635 A.
+ *         reached through `OfferMatchFacet` since #3635 A.
  *         Refreshed together with InstantMarketFacet, which calls it, and
  *         with OfferMatchFacet, which hosts the core.
  */
@@ -87,6 +91,10 @@ contract InstantFillFacet {
         // #3713 section 6.4 — the borrower's acknowledgement of a fill whose
         // actual rate is outside the warning band around the term average.
         bool rateFarFromAverageAcknowledged;
+        // #4475 — the borrower's bound on the loan's opening stamp, carried on
+        // the borrower side this fill builds.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /// @notice What one fill opened.
@@ -100,41 +108,55 @@ contract InstantFillFacet {
 
     /// @notice Open one loan from one source. Diamond-only.
     /// @dev The price is the source's own: a slot's minimum rate, an offer's
-    ///      rate. The borrower slice asks exactly that rate, so the match
+    ///      rate. The borrower side asks exactly that rate, so the match
     ///      core's rate overlap is that one point. Collateral is the fill's
     ///      share of what the borrower offered, in proportion to principal;
     ///      the fill that completes the request takes the remainder. It comes
-    ///      from the borrower's free vault balance first, then from the wallet.
+    ///      from the borrower's free vault balance first, then from the wallet,
+    ///      and is under a lien from the moment it is funded.
     function fillInstant(FillRequest calldata r) external returns (FillResult memory res) {
         if (msg.sender != address(this)) revert OnlyDiamondInternal();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         bool isSlot = r.source.kind == 0;
-        uint256 lenderOfferId;
         uint256 reqColl;
         // Live state: an earlier fill of this borrow already drew its share of
         // the owner's lending balance, so nothing is carried here.
         (res.amount, res.rateBps, res.collateral, reqColl) = _size(s, r, 0);
+        // #3851 — neither side rests on the book. A slot's lender side is
+        // built here as a value (its principal stays under the owner's
+        // lending-balance lien until the match core draws it in the step
+        // that delivers it); an offer source is named by its id and loaded
+        // by the match core.
+        LibVaipakam.Offer memory lenderSide;
         if (isSlot) {
-            lenderOfferId = LibIntentFill.drawAndMaterialize(
+            lenderSide = LibIntentFill.slotLenderValue(
                 r.source.owner, r.lendingAsset, r.collateralAsset, r.source.slot, res.amount, reqColl,
                 res.rateBps, r.termDays, false, r.allowsPartialRepay
             );
         } else {
-            lenderOfferId = r.source.offerId;
+            lenderSide.id = r.source.offerId;
         }
         res.fromWallet = _fundCollateral(r.borrower, r.collateralAsset, res.collateral);
-        uint256 borrowerSlice = LibIntentFill.materialize(_borrowerSlice(r, res), r.borrower);
-        // The borrower slice's collateral is the floor for this match, so the
-        // match locks exactly the share drawn above.
+        // The fill's collateral is under the fill lien from the moment it is
+        // funded; the match core releases it only once the loan's own
+        // collateral lien exists, so no fee the accept draws can spend it.
+        LibEncumbrance.lienFillCollateral(r.borrower, r.collateralAsset, res.collateral);
+        LibVaipakam.Offer memory borrowerSide = LibIntentFill.buildValue(_borrowerSide(r, res), r.borrower);
         // #3635 A / #3713 — an instant fill is a taker step: loan creation
         // band-checks its actual rate with the request's acknowledgement
         // (`RateLinkFacet.originationRate`). Set around this one match only.
         s.instantTakerActive = true;
         s.instantRateFarAck = r.rateFarFromAverageAcknowledged;
         // The match core, hosted once on OfferMatchFacet; no matcher, so no
-        // match share is paid.
-        res.loanId = OfferMatchFacet(address(this)).matchCoreInternal(
-            lenderOfferId, borrowerSlice, res.collateral, address(0)
+        // match share is paid. The borrower side's collateral is the floor,
+        // so the match locks exactly the share drawn above.
+        res.loanId = OfferMatchFacet(address(this)).matchCoreValues(
+            lenderSide,
+            borrowerSide,
+            res.collateral,
+            address(0),
+            isSlot ? LibVaipakam.LoanSource.Slot : LibVaipakam.LoanSource.BookMatch,
+            isSlot ? bytes32(uint256(r.source.slot)) : bytes32(r.source.offerId)
         );
         s.instantTakerActive = false;
         if (isSlot) {
@@ -142,7 +164,6 @@ contract InstantFillFacet {
                 s, res.loanId, r.source.owner, r.lendingAsset, r.collateralAsset,
                 r.source.slot, res.amount
             );
-            LibIntentFill.retireLenderSlice(s, lenderOfferId);
         }
         LibMarketLedger.markInstant(s, s.loans[res.loanId]);
     }
@@ -262,12 +283,15 @@ contract InstantFillFacet {
         returns (uint256 amount, uint256 rateBps)
     {
         uint256 offerId = r.source.offerId;
+        // #3851 — id zero names no stored offer (it marks an in-call value);
+        // refused before its empty row is read.
+        LibCarried.requireStored(offerId);
         LibVaipakam.Offer storage o = s.offers[offerId];
         if (
             o.offerType != LibVaipakam.OfferType.Lender
                 || o.assetType != LibVaipakam.AssetType.ERC20
                 || o.lendingAsset != r.lendingAsset
-                || o.collateralAsset != r.collateralAsset
+                || LibLoanCollateral.asset(o) != r.collateralAsset
                 || o.useFullTermInterest
         ) revert InstantOfferNotSource(offerId);
         rateBps = o.interestRateBps;
@@ -300,15 +324,15 @@ contract InstantFillFacet {
         // #3344 — only what the borrower may spend at once from the vault
         // counts: all free balance, or a protected account's Ready balance.
         // That part is drawn here (depository ledger first, then Ready); the
-        // slice is then materialized as committed collateral, so neither is
-        // drawn twice, and the wallet part is never counted as owner balance.
+        // fill then liens the whole share as collateral without drawing
+        // either again, and the wallet part is never counted as owner balance.
         uint256 free = LibEncumbrance.freeBalance(
             borrower, collateralAsset, 0, LibVaipakam.trackedHolding(borrower, collateralAsset, 0)
         );
         uint256 usable = LibReadyBalance.spendableViaHost(borrower, collateralAsset);
         if (usable > free) usable = free;
         uint256 fromVault = usable >= need ? need : usable;
-        LibDepositoryLedger.spend(borrower, collateralAsset, 0, fromVault);
+        LibDepositoryLedger.debit(borrower, collateralAsset, 0, fromVault);
         LibReadyBalance.spendViaHost(borrower, collateralAsset, fromVault);
         if (fromVault == need) return 0;
         fromWallet = need - fromVault;
@@ -320,11 +344,11 @@ contract InstantFillFacet {
         );
     }
 
-    /// @dev The transient borrower slice: the borrower's request for exactly
-    ///      this fill, at exactly the source's price, with interest by time
-    ///      and the borrower's repayment shape. It is matched and closed in
-    ///      this same call; it adds nothing to the open-offer count.
-    function _borrowerSlice(FillRequest calldata r, FillResult memory res)
+    /// @dev The borrower side, built in the call (#3851): the borrower's
+    ///      request for exactly this fill, at exactly the source's price, with
+    ///      interest by time and the borrower's repayment shape. It never
+    ///      rests on the book and adds nothing to the open-offer count.
+    function _borrowerSide(FillRequest calldata r, FillResult memory res)
         private
         pure
         returns (LibVaipakam.CreateOfferParams memory p)
@@ -343,10 +367,12 @@ contract InstantFillFacet {
         p.collateralAssetType = LibVaipakam.AssetType.ERC20;
         p.prepayAsset = r.lendingAsset; // unused for an ERC-20 loan; non-zero placeholder
         p.creatorRiskAndTermsConsent = true; // given on `borrowInstant`
-        // #3713 — the slice's ceiling is the fill's actual rate, so it carries
+        // #3713 — the side's ceiling is the fill's actual rate, so it carries
         // the request's band acknowledgement (the same flag the origination
         // check reads for this fill).
         p.rateFarFromAverageAcknowledged = r.rateFarFromAverageAcknowledged;
+        p.minLiquidationLtvBps = r.minLiquidationLtvBps;
+        p.maxLiqDiscountBps = r.maxLiqDiscountBps;
         p.fillMode = LibVaipakam.FillMode.Partial;
         p.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.None;
         p.useFullTermInterest = false; // every instant-market loan carries interest by time

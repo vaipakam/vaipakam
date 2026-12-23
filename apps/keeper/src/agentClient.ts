@@ -141,8 +141,31 @@ const CHANNEL_RESULTS: readonly ChannelResult[] = ['sent', 'retry', 'refused', '
 const asChannel = (v: unknown): ChannelResult | null =>
   (CHANNEL_RESULTS as readonly unknown[]).includes(v) ? (v as ChannelResult) : null;
 
-export function httpAgentClient(origin: string, token: string, fetchFn: FetchFn): AgentClient {
-  async function post(path: string, chainId: number, diamond: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+/** One POST to a keeper route on the agent: its JSON answer, or a thrown
+ *  {@link AgentRequestFailed} / {@link AgentDiamondMismatch}. Every keeper
+ *  route goes through this one request shape (the bearer, the chain and the
+ *  Diamond, the timeout, no redirect, a short refusal code). */
+export type AgentPost = (
+  path: string,
+  chainId: number,
+  diamond: string,
+  body: Record<string, unknown>,
+) => Promise<Record<string, unknown>>;
+
+/** The configured agent's {@link AgentPost}, or null when `AGENT_ORIGIN` or
+ *  `KEEPER_AGENT_TOKEN` is unset (the same rule as {@link agentClientOf}). */
+export function agentPostOf(
+  env: { AGENT_ORIGIN?: string; KEEPER_AGENT_TOKEN?: string },
+  fetchFn: FetchFn = (input, init) => fetch(input, init),
+): AgentPost | null {
+  const origin = normaliseOrigin(env.AGENT_ORIGIN);
+  const token = env.KEEPER_AGENT_TOKEN?.trim();
+  if (!origin || !token) return null;
+  return agentPost(origin, token, fetchFn);
+}
+
+function agentPost(origin: string, token: string, fetchFn: FetchFn): AgentPost {
+  return async (path, chainId, diamond, body) => {
     let res: Response;
     try {
       res = await fetchFn(`${origin}${path}`, {
@@ -174,7 +197,11 @@ export function httpAgentClient(origin: string, token: string, fetchFn: FetchFn)
     const code = typeof obj.error === 'string' && /^[a-z]+(-[a-z]+)*$/.test(obj.error) && obj.error.length <= 32 ? obj.error : 'no reason given';
     if (!res.ok) throw new AgentRequestFailed(path, res.status, code);
     return obj;
-  }
+  };
+}
+
+export function httpAgentClient(origin: string, token: string, fetchFn: FetchFn): AgentClient {
+  const post = agentPost(origin, token, fetchFn);
 
   return {
     async lockPoll(chainId, diamond, limit) {

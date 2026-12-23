@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
@@ -523,6 +524,32 @@ contract InternalMatchAutoDispatchTest is SetupTest {
                 ? 0
                 : NumeraireValueFacet(address(diamond)).getAmountForNumeraireValue(l.collateralAsset, value, false);
             assertGt(sizable, 0, "an open loan keeps collateral a match can size debt from");
+        }
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The match runs for every matcher; one confirmed listed takes no
+    ///         fee while the list cannot be read, any other takes it.
+    /// @custom:spec PLT-063 functional
+    /// @custom:spec PLT-065 functional
+    function test_autoDispatch_matcherConfirmedFlagRemembered() public {
+        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1000, mockCollateralERC20, 1100);
+        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1000, mockERC20, 1100);
+        _mockLtv(LOAN_A, 9_000);
+        _mockLtv(LOAN_B, 9_000);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            bool barred = LibTestListCase.put(address(diamond), matcher, LibTestListCase.Case(c));
+            LibTestGuard.hold(address(diamond)); // the guarded liquidation's stand-in (#3432)
+            vm.prank(address(diamond));
+            bool dispatched =
+                RiskMatchLiquidationFacet(address(diamond)).attemptInternalMatchAutoDispatch(LOAN_A, matcher);
+            LibTestGuard.release(address(diamond));
+            assertTrue(dispatched, "the match runs for everyone");
+            uint256 left = LoanFacet(address(diamond)).getLoanDetails(LOAN_A).collateralAmount;
+            assertEq(left == 100, barred, "the fee stays with the borrower only when the matcher is barred");
+            vm.revertToState(snap);
         }
     }
 }
