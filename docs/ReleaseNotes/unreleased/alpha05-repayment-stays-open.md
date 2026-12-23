@@ -1,4 +1,4 @@
-## Thread — alpha05 says what stays open when a step on a borrowed loan is held (PR pending)
+## Thread — alpha05 says what stays open when a step on a borrowed loan is held (PR #5085)
 
 A borrower can add collateral while one of the loan's tokens is paused, as the protocol allows. For a loan opened on liquid collateral alpha05 now asks only whether the protocol has a price for it, so a thin market does not close the action. The loan page and the review read both from one place. Taking collateral back is held while either of the loan's tokens is paused, and the page says why.
 
