@@ -4876,7 +4876,7 @@
       },
       "claims": {
         "title": "Reservas de grupos de préstamos",
-        "lede": "Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno. Dinero que apartaste en tu vault para las instrucciones permanentes y las extensiones automáticas de un grupo de préstamos. Es tuyo y puedes retirarlo en cualquier momento.",
+        "lede": "Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno. Dinero que apartaste en tu vault para las instrucciones permanentes y las extensiones automáticas de un grupo de préstamos. Es tuyo.",
         "rowTitle": "Grupo de préstamos #{{id}}",
         "payment": "Reserva de pagos",
         "collateral": "Reserva de garantía",

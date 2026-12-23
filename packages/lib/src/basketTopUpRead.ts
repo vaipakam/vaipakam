@@ -222,43 +222,89 @@ export interface CollateralReserveMove {
   reserved: bigint;
 }
 
-function reserveMove(logs: readonly Log[], diamond: Address, holder: Address, eventName: string): CollateralReserveMove | null {
-  const hit = ownEvents(logs, diamond, eventName).find(
-    (a) => Number(a.kind) === COLLATERAL_RESERVE_KIND && sameAddr(a.holder, holder) && typeof a.amount === 'bigint' && typeof a.reserved === 'bigint',
+/** The step a receipt is read for: the wallet that acted, and what the call
+ *  named, as {@link topUpTarget} takes it (`borrowingId` 0 = the loan was in
+ *  no borrowing, so the call named the loan). */
+export interface TopUpStep {
+  diamond: Address;
+  owner: Address;
+  borrowingId: bigint;
+  loanId: bigint;
+}
+
+/** The borrowing the step acted on: the one it named, or the one the
+ *  transaction added its loan to (`BorrowingLoanAdded`). Null when the
+ *  transaction names none, or more than one. */
+function steppedBorrowing(logs: readonly Log[], step: TopUpStep): bigint | null {
+  if (step.borrowingId !== 0n) return step.borrowingId;
+  const added = new Set(ownEvents(logs, step.diamond, 'BorrowingLoanAdded').filter((a) => a.loanId === step.loanId).map((a) => a.borrowingId as bigint));
+  return added.size === 1 ? [...added][0]! : null;
+}
+
+/** The step's own event: the one `eventName` record of its borrowing that
+ *  `matches`. One transaction can carry several steps, so a record of another
+ *  borrowing is never taken for this one, and two records that both match
+ *  state nothing. */
+function stepEvent(
+  logs: readonly Log[],
+  step: TopUpStep,
+  eventName: string,
+  matches: (args: Record<string, unknown>) => boolean,
+): { borrowingId: bigint; args: Record<string, unknown> } | null {
+  const borrowingId = steppedBorrowing(logs, step);
+  if (borrowingId === null) return null;
+  const hits = ownEvents(logs, step.diamond, eventName).filter((a) => a.borrowingId === borrowingId && matches(a));
+  return hits.length === 1 ? { borrowingId, args: hits[0]! } : null;
+}
+
+function reserveMove(logs: readonly Log[], step: TopUpStep, asset: Address, eventName: string): CollateralReserveMove | null {
+  const hit = stepEvent(
+    logs,
+    step,
+    eventName,
+    (a) =>
+      Number(a.kind) === COLLATERAL_RESERVE_KIND &&
+      sameAddr(a.holder, step.owner) &&
+      sameAddr(a.asset, asset) &&
+      typeof a.amount === 'bigint' &&
+      typeof a.reserved === 'bigint',
   );
-  return hit ? { borrowingId: hit.borrowingId as bigint, asset: hit.asset as Address, amount: hit.amount as bigint, reserved: hit.reserved as bigint } : null;
+  return hit ? { borrowingId: hit.borrowingId, asset: hit.args.asset as Address, amount: hit.args.amount as bigint, reserved: hit.args.reserved as bigint } : null;
 }
 
 /** What an addition to the collateral reserve added, as measured, and what
- *  the reserve then held (`BorrowingReserveFunded`, kind 1, this holder). */
-export function collateralFunded(logs: readonly Log[], diamond: Address, holder: Address): CollateralReserveMove | null {
-  return reserveMove(logs, diamond, holder, 'BorrowingReserveFunded');
+ *  the reserve then held (`BorrowingReserveFunded`, kind 1, in `asset`, the
+ *  reserve's leg). Null when the receipt does not state it for this step. */
+export function collateralFunded(logs: readonly Log[], step: TopUpStep, asset: Address): CollateralReserveMove | null {
+  return reserveMove(logs, step, asset, 'BorrowingReserveFunded');
 }
 
 /** What a withdrawal took out of the collateral reserve into the holder's
- *  free vault balance, and what it left (`BorrowingReserveWithdrawn`, kind
- *  1, this holder). */
-export function collateralWithdrawn(logs: readonly Log[], diamond: Address, holder: Address): CollateralReserveMove | null {
-  return reserveMove(logs, diamond, holder, 'BorrowingReserveWithdrawn');
+ *  free vault balance, and what it left (`BorrowingReserveWithdrawn`, kind 1,
+ *  in `asset`). Null when the receipt does not state it for this step. */
+export function collateralWithdrawn(logs: readonly Log[], step: TopUpStep, asset: Address): CollateralReserveMove | null {
+  return reserveMove(logs, step, asset, 'BorrowingReserveWithdrawn');
 }
 
-/** The reserve leg a `setReserveLeg` named (`ReserveLegSet`, this owner). */
-export function reserveLegSet(logs: readonly Log[], diamond: Address, owner: Address): { borrowingId: bigint; asset: Address } | null {
-  const hit = ownEvents(logs, diamond, 'ReserveLegSet').find((a) => sameAddr(a.owner, owner) && typeof a.asset === 'string');
-  return hit ? { borrowingId: hit.borrowingId as bigint, asset: hit.asset as Address } : null;
+/** The reserve leg a `setReserveLeg` named (`ReserveLegSet`). */
+export function reserveLegSet(logs: readonly Log[], step: TopUpStep): { borrowingId: bigint; asset: Address } | null {
+  const hit = stepEvent(logs, step, 'ReserveLegSet', (a) => sameAddr(a.owner, step.owner) && typeof a.asset === 'string');
+  return hit ? { borrowingId: hit.borrowingId, asset: hit.args.asset as Address } : null;
 }
 
 /** The top-up levels a `setStandingInstructions` recorded
- *  (`StandingInstructionsSet`, this owner). */
-export function topUpLevelsSet(logs: readonly Log[], diamond: Address, owner: Address): { borrowingId: bigint; trigger: bigint; target: bigint } | null {
-  const hit = ownEvents(logs, diamond, 'StandingInstructionsSet').find((a) => sameAddr(a.owner, owner));
-  return hit ? { borrowingId: hit.borrowingId as bigint, trigger: BigInt(hit.topUpTriggerHf as bigint), target: BigInt(hit.topUpTargetHf as bigint) } : null;
+ *  (`StandingInstructionsSet`). */
+export function topUpLevelsSet(logs: readonly Log[], step: TopUpStep): { borrowingId: bigint; trigger: bigint; target: bigint } | null {
+  const hit = stepEvent(logs, step, 'StandingInstructionsSet', (a) => sameAddr(a.owner, step.owner));
+  return hit
+    ? { borrowingId: hit.borrowingId, trigger: BigInt(hit.args.topUpTriggerHf as bigint), target: BigInt(hit.args.topUpTargetHf as bigint) }
+    : null;
 }
 
-/** Whether a `clearStandingInstructions` cleared this owner's instructions
- *  on the borrowing (`StandingInstructionsCleared`). */
-export function topUpCleared(logs: readonly Log[], diamond: Address, owner: Address, borrowingId: bigint): boolean {
-  return ownEvents(logs, diamond, 'StandingInstructionsCleared').some((a) => sameAddr(a.owner, owner) && a.borrowingId === borrowingId);
+/** Whether a `clearStandingInstructions` cleared the instructions on the
+ *  step's borrowing (`StandingInstructionsCleared`). */
+export function topUpCleared(logs: readonly Log[], step: TopUpStep): boolean {
+  return stepEvent(logs, step, 'StandingInstructionsCleared', (a) => sameAddr(a.owner, step.owner)) !== null;
 }
 
 /** The two events a collateral top-up run moves collateral with: one asset

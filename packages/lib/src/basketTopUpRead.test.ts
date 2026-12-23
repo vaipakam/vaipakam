@@ -55,76 +55,84 @@ function logOf(name: string, args: Record<string, unknown>, address: Address = D
   } as Log;
 }
 
-const funded = (holder: Address, kind: number, address?: Address) =>
-  logOf(
-    'BorrowingReserveFunded',
-    { borrowingId: 7n, holder, kind, asset: WETH, amount: 5n * 10n ** 17n, reserved: 2n * 10n ** 18n },
-    address,
-  );
+const HEX = '0x0000000000000000000000000000000000000d44' as Address;
+/** The step a receipt is read for: my borrowing 7, named; loan 42. */
+const STEP = { diamond: DIAMOND, owner: ME, borrowingId: 7n, loanId: 42n };
+/** The same loan when the review found it in no borrowing. */
+const OPENS = { ...STEP, borrowingId: 0n };
 
-describe('collateralFunded', () => {
-  it('reads the measured amount and the reserve after it, for the holder that acted', () => {
-    expect(collateralFunded([funded(ME, 1)], DIAMOND, ME)).toEqual({
-      borrowingId: 7n,
-      asset: WETH,
-      amount: 5n * 10n ** 17n,
-      reserved: 2n * 10n ** 18n,
-    });
+const moved = (name: string, over: Record<string, unknown> = {}, address?: Address) =>
+  logOf(name, { borrowingId: 7n, holder: ME, kind: 1, asset: WETH, amount: 5n, reserved: 20n, ...over }, address);
+const joined = (borrowingId: bigint, loanId: bigint) => logOf('BorrowingLoanAdded', { borrowingId, loanId });
+const legSet = (over: Record<string, unknown> = {}) => logOf('ReserveLegSet', { borrowingId: 7n, owner: ME, by: ME, asset: WETH, settingsVersion: 3n, ...over });
+const levels = (over: Record<string, unknown> = {}) =>
+  logOf('StandingInstructionsSet', {
+    borrowingId: 7n,
+    owner: ME,
+    setBy: ME,
+    topUpTriggerHf: 12n,
+    topUpTargetHf: 15n,
+    payInterest: false,
+    repayAtDue: false,
+    repayLeadSeconds: 0n,
+    settingsVersion: 4n,
+    ...over,
   });
-  it('ignores the payment reserve, another holder and another contract', () => {
-    expect(collateralFunded([funded(ME, 0)], DIAMOND, ME)).toBeNull();
-    expect(collateralFunded([funded(YOU, 1)], DIAMOND, ME)).toBeNull();
-    expect(collateralFunded([funded(ME, 1, OTHER)], DIAMOND, ME)).toBeNull();
+const cleared = (over: Record<string, unknown> = {}) => logOf('StandingInstructionsCleared', { borrowingId: 7n, owner: ME, by: ME, settingsVersion: 5n, ...over });
+
+describe.each([
+  ['collateralFunded', 'BorrowingReserveFunded', collateralFunded],
+  ['collateralWithdrawn', 'BorrowingReserveWithdrawn', collateralWithdrawn],
+] as const)('%s', (_n, event, read) => {
+  const mine = { borrowingId: 7n, asset: WETH, amount: 5n, reserved: 20n };
+  it('reads the measured amount and the reserve after it', () => {
+    expect(read([moved(event)], STEP, WETH)).toEqual(mine);
+  });
+  it('ignores the payment reserve, another holder, another asset and another contract', () => {
+    expect(read([moved(event, { kind: 0 })], STEP, WETH)).toBeNull();
+    expect(read([moved(event, { holder: YOU })], STEP, WETH)).toBeNull();
+    expect(read([moved(event, { asset: HEX })], STEP, WETH)).toBeNull();
+    expect(read([moved(event, {}, OTHER)], STEP, WETH)).toBeNull();
+  });
+  it('takes only its own borrowing from a transaction that moved two, whichever came first', () => {
+    const other = moved(event, { borrowingId: 6n, asset: HEX, reserved: 900n });
+    expect(read([other, moved(event)], STEP, WETH)).toEqual(mine);
+    expect(read([moved(event, { borrowingId: 6n }), moved(event)], STEP, WETH)).toEqual(mine);
+    expect(read([other], STEP, WETH)).toBeNull();
+  });
+  it('says nothing when two records match', () => {
+    expect(read([moved(event), moved(event, { amount: 6n })], STEP, WETH)).toBeNull();
   });
 });
 
-describe('reserveLegSet', () => {
-  it('reads the asset the owner named', () => {
-    const log = logOf('ReserveLegSet', { borrowingId: 7n, owner: ME, by: ME, asset: WETH, settingsVersion: 3n });
-    expect(reserveLegSet([log], DIAMOND, ME)).toEqual({ borrowingId: 7n, asset: WETH });
-    expect(reserveLegSet([log], DIAMOND, YOU)).toBeNull();
-    expect(reserveLegSet([], DIAMOND, ME)).toBeNull();
+describe('a step that opened the borrowing', () => {
+  it('finds it by the loan the transaction added', () => {
+    const logs = [joined(6n, 41n), moved('BorrowingReserveFunded', { borrowingId: 6n }), joined(7n, 42n), moved('BorrowingReserveFunded')];
+    expect(collateralFunded(logs, OPENS, WETH)?.borrowingId).toBe(7n);
+    expect(reserveLegSet([joined(7n, 42n), legSet({ borrowingId: 6n }), legSet()], OPENS)).toEqual({ borrowingId: 7n, asset: WETH });
+  });
+  it('says nothing when the transaction added the loan nowhere, or to two', () => {
+    expect(collateralFunded([moved('BorrowingReserveFunded')], OPENS, WETH)).toBeNull();
+    expect(collateralFunded([joined(6n, 42n), joined(7n, 42n), moved('BorrowingReserveFunded')], OPENS, WETH)).toBeNull();
   });
 });
 
-describe('topUpLevelsSet', () => {
-  it('reads the levels the instruction recorded', () => {
-    const log = logOf('StandingInstructionsSet', {
-      borrowingId: 7n,
-      owner: ME,
-      setBy: ME,
-      topUpTriggerHf: 12n * 10n ** 17n,
-      topUpTargetHf: 15n * 10n ** 17n,
-      payInterest: false,
-      repayAtDue: false,
-      repayLeadSeconds: 0n,
-      settingsVersion: 4n,
-    });
-    expect(topUpLevelsSet([log], DIAMOND, ME)).toEqual({ borrowingId: 7n, trigger: 12n * 10n ** 17n, target: 15n * 10n ** 17n });
-    expect(topUpLevelsSet([log], DIAMOND, YOU)).toBeNull();
+describe('reserveLegSet, topUpLevelsSet and topUpCleared', () => {
+  it('read their own borrowing for the owner that acted', () => {
+    expect(reserveLegSet([legSet({ borrowingId: 6n, asset: HEX }), legSet()], STEP)).toEqual({ borrowingId: 7n, asset: WETH });
+    expect(topUpLevelsSet([levels({ borrowingId: 6n, topUpTriggerHf: 1n }), levels()], STEP)).toEqual({ borrowingId: 7n, trigger: 12n, target: 15n });
+    expect(topUpCleared([cleared({ borrowingId: 6n }), cleared()], STEP)).toBe(true);
   });
-});
-
-describe('collateralWithdrawn', () => {
-  it('reads what left the collateral reserve and what it kept, for the holder that acted', () => {
-    const log = logOf('BorrowingReserveWithdrawn', { borrowingId: 7n, holder: ME, kind: 1, asset: WETH, amount: 3n, reserved: 0n });
-    expect(collateralWithdrawn([log], DIAMOND, ME)).toEqual({ borrowingId: 7n, asset: WETH, amount: 3n, reserved: 0n });
-    expect(collateralWithdrawn([log], DIAMOND, YOU)).toBeNull();
-    expect(collateralWithdrawn([funded(ME, 1)], DIAMOND, ME)).toBeNull();
-  });
-  it('ignores a payment-reserve withdrawal', () => {
-    const log = logOf('BorrowingReserveWithdrawn', { borrowingId: 7n, holder: ME, kind: 0, asset: WETH, amount: 3n, reserved: 0n });
-    expect(collateralWithdrawn([log], DIAMOND, ME)).toBeNull();
-  });
-});
-
-describe('topUpCleared', () => {
-  it('is true only for this owner and borrowing', () => {
-    const log = logOf('StandingInstructionsCleared', { borrowingId: 7n, owner: ME, by: ME, settingsVersion: 5n });
-    expect(topUpCleared([log], DIAMOND, ME, 7n)).toBe(true);
-    expect(topUpCleared([log], DIAMOND, ME, 8n)).toBe(false);
-    expect(topUpCleared([log], DIAMOND, YOU, 7n)).toBe(false);
-    expect(topUpCleared([log], OTHER, ME, 7n)).toBe(false);
+  it('say nothing for another owner, borrowing or contract, or an empty receipt', () => {
+    const you = { ...STEP, owner: YOU };
+    const elsewhere = { ...STEP, borrowingId: 8n };
+    const other = { ...STEP, diamond: OTHER };
+    for (const step of [you, elsewhere, other]) {
+      expect(reserveLegSet([legSet()], step)).toBeNull();
+      expect(topUpLevelsSet([levels()], step)).toBeNull();
+      expect(topUpCleared([cleared()], step)).toBe(false);
+    }
+    expect(reserveLegSet([], STEP)).toBeNull();
   });
 });
 

@@ -4876,7 +4876,7 @@
       },
       "claims": {
         "title": "Reserven von Kreditgruppen",
-        "lede": "Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet. Geld, das Sie in Ihrem Vault für die Daueraufträge und automatischen Verlängerungen einer Kreditgruppe zurückgelegt haben. Es gehört Ihnen, und Sie können es jederzeit abheben.",
+        "lede": "Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet. Geld, das Sie in Ihrem Vault für die Daueraufträge und automatischen Verlängerungen einer Kreditgruppe zurückgelegt haben. Es gehört Ihnen.",
         "rowTitle": "Kreditgruppe #{{id}}",
         "payment": "Zahlungsreserve",
         "collateral": "Sicherheitenreserve",

@@ -6083,7 +6083,7 @@ const copySource = {
     },
     claims: {
       title: 'Borrowing reserves',
-      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.',
+      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours.',
       rowTitle: tmpl('Borrowing #{{id}}', ['id']),
       payment: 'Payment reserve',
       collateral: 'Collateral reserve',

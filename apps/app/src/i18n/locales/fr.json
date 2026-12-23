@@ -4876,7 +4876,7 @@
       },
       "claims": {
         "title": "Réserves de groupes d’emprunts",
-        "lede": "Un groupe d’emprunts, ce sont vos prêts sur une même paire, gérés comme un seul. L’argent que vous avez mis de côté dans votre vault pour les instructions permanentes et les prolongations automatiques d’un groupe d’emprunts. Il vous appartient et vous pouvez le retirer à tout moment.",
+        "lede": "Un groupe d’emprunts, ce sont vos prêts sur une même paire, gérés comme un seul. L’argent que vous avez mis de côté dans votre vault pour les instructions permanentes et les prolongations automatiques d’un groupe d’emprunts. Il vous appartient.",
         "rowTitle": "Groupe d’emprunts #{{id}}",
         "payment": "Réserve de paiement",
         "collateral": "Réserve de garantie",
