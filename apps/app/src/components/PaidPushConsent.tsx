@@ -188,7 +188,7 @@ function PaidPushConsentFor({ billing, offered }: PaidPushConsentProps) {
     });
     const fee = vpfi(consent.feeVpfi);
     const offerAgree = offered && view.offerAgree;
-    if (!offered && view.consent === 'none' && !notice && !error) return null;
+    if (!offered && view.consent === 'none' && !stale && !notice && !error) return null;
     body = (
       <>
         {stale ? (
