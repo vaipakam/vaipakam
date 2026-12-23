@@ -1,5 +1,5 @@
 import { submitted } from './receiptRecovery.ts'
-import { networkId as submissionNetwork } from './chains.ts'
+import { routeGas } from './atomicPlan.ts'
 import {networkId} from './chains.ts'
 import {
   erc721Abi,
@@ -14,7 +14,7 @@ import {
 import payouts from '@vaipakam/contracts/abis/VaultPayoutFacet.json'
 import deployments from '@vaipakam/contracts/deployments.json'
 
-import { batchAbi, plan, type Destination } from './claimPlan.ts'
+import { batchAbi, plan, reviewedCalls, type Destination } from './claimPlan.ts'
 import { assets, exact } from './model.ts'
 import {
   clients,
@@ -33,7 +33,7 @@ export async function previewClaims(rows: Holding[], to: Destination) {
   const { account, provider } = rows[0]
   const { client, guard, latest } = clients(provider, account)
   await guard()
-  const { number: blockNumber, timestamp } = await latest()
+  const { number: blockNumber, timestamp, gasLimit } = await latest()
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi: portfolioAbi, blockNumber, functionName, args }) as Promise<T>
   const positions = typeof to === 'object' ? [...rows, to.loan] : rows
@@ -70,29 +70,47 @@ export async function previewClaims(rows: Holding[], to: Destination) {
       }
     }),
   )
-  const simulate = (items: typeof calls) =>
+  const simulate = (items: typeof calls, gas?: bigint) =>
     client.simulateContract({
       account,
       address: diamond,
       abi: batchAbi,
       functionName: 'multicall',
       args: [items],
+      gas,
       blockNumber,
     })
-  const { request, result } = await simulate(calls)
-  if (result.length !== calls.length || result.some((r) => !r.success)) throw Error('Incomplete preview')
+  const original = await simulate(calls)
+  const {result} = original
+  if (result.length !== calls.length || result.some((r, i) => !r.success && !calls[i].allowFailure)) throw Error('Incomplete preview')
   const transfers =
     to !== 'wallet'
       ? []
       : credits.map(({ coin }, i) => {
+          if (!result[rows.length+i].success) return {coin, amount:0n, id:0n, wait:0n}
           const [amount, id] = decodeFunctionResult({
             abi: batchAbi,
             functionName: 'withdrawCredited',
             data: result[rows.length + i].returnData,
           })
-          if (!amount || amount > credits[i].amount) throw Error('Check vault')
+          if ((!amount && id) || amount > credits[i].amount) throw Error('Check vault')
           return { coin, amount, id, wait: 0n }
         })
+  const kept = reviewedCalls(calls, result, transfers.map(t=>t.amount))
+  // An optional subcall can run out of gas while the outer call succeeds.
+  // Estimate the full path strictly, then simulate and send the optional form.
+  let gas: bigint | undefined
+  if (kept.some(call => call.allowFailure)) {
+    const estimate = await client.estimateContractGas({
+      account, address: diamond, abi: batchAbi, functionName: 'multicall',
+      args: [kept.map(({callData}) => ({callData, allowFailure: false}))],
+    })
+    gas = routeGas(estimate, gasLimit)
+  }
+  const {request, result: final} = !gas && kept.length === calls.length ? original : await simulate(kept, gas)
+  const expected=result.filter((_,i)=>kept.includes(calls[i]))
+  if(final.length!==kept.length || final.some((r,i)=>!r.success || r.returnData!==expected[i].returnData))
+    throw Error('Withdrawal preview changed')
   // Read hypothetical queue rows within the simulation only. This captures
   // both protection and any longer outflow limit without guessing a delay.
   const queued = transfers.filter((t) => t.id)
@@ -101,12 +119,12 @@ export async function previewClaims(rows: Holding[], to: Destination) {
       callData: encodeFunctionData({ abi: payouts as Abi, functionName: 'getPendingPayout', args: [t.id] }),
       allowFailure: false,
     }))
-    const replay = await simulate([...calls, ...extra])
+    const replay = await simulate([...kept, ...extra])
     queued.forEach((t, i) => {
       const q = decodeFunctionResult({
         abi: payouts as Abi,
         functionName: 'getPendingPayout',
-        data: replay.result[calls.length + i].returnData,
+        data: replay.result[kept.length + i].returnData,
       }) as { amount: bigint; user: Hex; asset: Hex; recipient: Hex; releaseAt: bigint }
       if (
         !isAddressEqual(q.user, account) ||
@@ -130,7 +148,7 @@ export async function submitClaims(review: Review, progress: Progress) {
   progress('Rechecking all positions…')
   const next = await previewClaims(rows, to)
   if (
-    next.transfers.some((t, i) => {
+    next.transfers.length !== review.transfers.length || next.transfers.some((t, i) => {
       const old = review.transfers[i]
       return old.coin !== t.coin || old.amount !== t.amount || !!old.id !== !!t.id || old.wait !== t.wait
     })
@@ -139,7 +157,7 @@ export async function submitClaims(review: Review, progress: Progress) {
   await guard()
   progress('Confirm in your wallet')
   const hash = await wallet.writeContract(next.request)
-  submitted(submissionNetwork, diamond, account, diamond, hash)
+  submitted(networkId, diamond, account, diamond, hash)
   progress('Waiting for confirmation…', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (
@@ -172,6 +190,6 @@ export async function submitClaims(review: Review, progress: Progress) {
     return 'Claim confirmed. Added ' + exact(to.amount) + ' ' + to.loan.pair.pledge + ' to loan #' + to.loan.id + '.'
   return (
     'Claim confirmed. ' +
-    next.transfers.map((t) => t.coin + ' · ' + outcome({ ...t, account, id: undefined }, r.logs, diamond)).join(' ')
+    next.transfers.map((t) => t.coin + ' · ' + (t.amount ? outcome({ ...t, account, id: undefined }, r.logs, diamond) : 'No withdrawal requested. Funds remain in your vault.')).join(' ')
   )
 }

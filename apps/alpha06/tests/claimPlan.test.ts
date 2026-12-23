@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { decodeFunctionData } from 'viem'
 import { assets, pairs } from '../src/model.ts'
-import { batchAbi, creditsFor, maxBatch, plan, type ClaimRow } from '../src/claimPlan.ts'
+import { batchAbi, reviewedCalls, creditsFor, maxBatch, plan, type ClaimRow } from '../src/claimPlan.ts'
 import type { Holding } from '../src/protocol.ts'
 
 const row: ClaimRow = { id: 18, borrower: true, status: 1, pending: true, credits: [{ coin: 'mWETH', amount: 9n }] }
@@ -10,7 +10,7 @@ const loan = { id: 19, status: 0, borrower: true, pair: pairs.find((p) => p.pled
 test('batch claims are atomic, preserve sides and only withdraw new credits once per token', () => {
   const { calls, credits } = plan([row, { ...row, borrower: false, id: 17 }], 'wallet')
   assert.deepEqual(credits, [{ coin: 'mWETH', amount: 18n }])
-  assert.ok(calls.every((c) => !c.allowFailure))
+  assert.deepEqual(calls.map(c=>c.allowFailure),[false,false,true])
   const decoded = calls.map((c) => decodeFunctionData({ abi: batchAbi, data: c.callData }))
   assert.deepEqual(
     decoded.map((c) => c.functionName),
@@ -102,4 +102,16 @@ test('automatic claims distinguish missing code, off, absent consent and unknown
   assert.match(claimReason(true,false), /switched off/)
   assert.match(claimReason(true,true,false), /No active/)
   assert.match(claimReason(), /could not be verified/)
+})
+
+test('refused and zero optional withdrawals never drop the claims or another eligible withdrawal',()=>{
+ const second:ClaimRow={...row,id:20,credits:[{coin:'mUSDC',amount:8n}]}
+ const {calls}=plan([row,second],'wallet')
+ const ok={success:true},no={success:false}
+ assert.deepEqual(reviewedCalls(calls,[ok,ok,no,ok],[0n,8n]),[calls[0],calls[1],calls[3]])
+ assert.deepEqual(reviewedCalls(calls,[ok,ok,ok,no],[0n,0n]),calls.slice(0,2))
+ assert.throws(()=>reviewedCalls(calls,[no,ok,ok,ok],[9n,8n]))
+ assert.throws(()=>reviewedCalls(calls,[ok,ok],[9n,8n]))
+ const add=plan([row],{loan,amount:5n})
+ assert.throws(()=>reviewedCalls(add.calls,[ok,no],[]))
 })

@@ -231,9 +231,9 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
               )}
               {review?.transfers.map((t) => (
                 <div key={t.coin}>
-                  <dt>{t.id ? 'Queue withdrawal' : 'Withdraw now'}</dt>
+                  <dt>{!t.amount ? 'Withdrawal unavailable · stays in vault' : t.id ? 'Queue withdrawal' : 'Withdraw now'}</dt>
                   <dd>
-                    {amounts([t])}
+                    {t.amount ? amounts([t]) : t.coin}
                     {!!t.id && (
                       <small className="claimEta">Estimated release · {localTime(review.timestamp + t.wait)}</small>
                     )}
@@ -258,11 +258,11 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                 : 'Funds stay in your vault. Withdraw later from Your funds.'}
           </p>
           {review && (
-              <FundFlow from="Selected positions" amount={selected.length+' selected'} to={mode==='add'?'Your vault and pledged collateral':mode==='wallet'?'Your vault, then withdrawal':'Your vault'}
+              <FundFlow from="Selected positions" amount={selected.length+' selected'} to={mode==='add'?'Your vault and pledged collateral':mode==='wallet' && review.transfers.some(t=>t.amount)?'Your vault, then optional withdrawal':'Your vault'}
                 effect="The claim settles the selected positions. Withdrawal limits apply separately."/>
           )}
           {review && (
-            <p>{network.name} · One transaction retires the selected position NFTs. If a step reverts, all steps revert.</p>
+            <p>{network.name} · One transaction retires the selected position NFTs. {mode === 'wallet' ? 'All claims must succeed. Each withdrawal is optional. A refused withdrawal leaves the claimed funds in your vault.' : 'If a step reverts, all steps revert.'}</p>
           )}
           {review && (
             <button
@@ -282,6 +282,8 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                 ? 'Claim to vault'
                 : mode === 'add'
                   ? 'Claim and add collateral'
+                  : review.transfers.every(t=>!t.amount)
+                    ? 'Claim to vault'
                   : review.transfers.some((t) => t.id)
                     ? 'Claim and queue withdrawal'
                     : 'Claim and withdraw'}

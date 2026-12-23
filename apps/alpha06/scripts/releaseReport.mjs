@@ -6,7 +6,7 @@ export function evidence(log) {
   const checks=['Post, accept and both positions verified','Verified collateral release to borrower vault',
     'Verified renewal and holder restrictions','Verified post-grace collateral and closed repayment',
     'Verified funded slot discovery and third-party instructed sale','Verified advance, partial payment and capped payoff',
-    'Reserve confirmed','Private cancellation and fill verified','Lending balance confirmed','Instant borrowing confirmed']
+    'Reserve confirmed','Private cancellation and fill verified','Lending balance confirmed','Instant borrowing confirmed','Verified claim retained after refused withdrawal']
   for(const check of checks)if(!lines.includes(check))throw Error('Missing evidence for '+check)
   // Submitted hashes on the local fork may disappear when a snapshot is reverted.
   const submitted=[...new Set(lines.flatMap(line=>line.match(/^Waiting for confirmation(?:…)? (0x[a-fA-F0-9]{64})$/)?.slice(1)??[]))]

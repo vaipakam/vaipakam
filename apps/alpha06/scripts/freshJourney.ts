@@ -1,3 +1,6 @@
+import { previewClaims, submitClaims } from '../src/claimBatch.ts'
+import { batchAbi, plan as claimPlan } from '../src/claimPlan.ts'
+import { encodeFunctionData } from 'viem'
 import { balances } from '../src/funds.ts'
 import { manage } from '../src/management.ts'
 import { confirmations } from '../src/confirmations.ts'
@@ -10,7 +13,7 @@ import * as privateLoan from '../src/privateOffer.ts'
 import { snapshot, submit } from '../src/automationData.ts'
 import {
   diamond,
-  prepare,
+  inspect, pay, prepare,
   execute,
   inventory,
   recentOffers,
@@ -238,4 +241,37 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.equal(instant.rateBps, 550n)
   assert.equal((await automatic(key)).rules[0].livePrincipal, amount)
   console.log('Instant borrowing confirmed')
+
+  // Disposable Anvil only. Exercise both a normal payout and a refusal
+  // of the optional leg on identical post-repayment state.
+  // The original wallet mint covers only principal. Fund interest on Anvil too.
+  await sender(borrower, bp, console.log)('mint', [borrower, parseEther('1')], assets.mUSDC, parseAbi(['function mint(address,uint256)']))
+  await pay(await inspect(loan), console.log, () => {})
+  const pending=async()=> (await inventory(lender,lp)).loans.find(l=>l.id===loan.id && !l.borrower)
+  const row=await pending()
+  assert.ok(row?.pending && row.credits?.length===1)
+  const credit=row.credits[0]
+  const assetsNow=async()=> (await balances(lender,lp)).tokens.find(t=>t.coin===credit.coin)!
+  const before=await assetsNow()
+  const restore=await call('evm_snapshot')
+  try {
+    const reviewed=await previewClaims([row],'wallet')
+    assert.equal(reviewed.transfers[0].amount,credit.amount)
+    await submitClaims(reviewed,console.log)
+    assert.equal((await assetsNow()).wallet,before.wallet+credit.amount)
+    assert.ok(!(await pending())?.pending)
+  } finally {
+    assert.ok(await call('evm_revert',[restore]))
+    await call('anvil_mine',['0x4'])
+  }
+  const {calls}=claimPlan([row],'wallet')
+  assert.ok(calls[1].allowFailure)
+  // A deliberately unsupported asset kind makes the local withdrawal revert.
+  calls[1].callData=encodeFunctionData({abi:batchAbi,functionName:'withdrawCredited',args:[255,assets[credit.coin],0n]})
+  await sender(lender,lp,console.log)('multicall',[calls],diamond,batchAbi)
+  const after=await assetsNow()
+  assert.equal(after.free,before.free+credit.amount)
+  assert.equal(after.wallet,before.wallet)
+  assert.ok(!(await pending())?.pending)
+  console.log('Verified claim retained after refused withdrawal')
 }
