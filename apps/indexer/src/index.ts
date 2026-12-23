@@ -178,6 +178,7 @@ import {
   handleSignedOffersGet,
   handleSignedOffersPreflight,
 } from './signedOfferRoutes';
+import { handleSignedOfferStatus, handleSignedOfferWithdrawal } from './signedOfferPublicationRoutes';
 import {
   handleLoansActive,
   handleLoansRecent,
@@ -839,6 +840,18 @@ const worker = {
     // publishes an EIP-712-signed order (verified locally before
     // acceptance, rate-limited per IP); GET serves one (pair, tenor)
     // market's active book for takers to replay on-chain.
+    // #4810 — one order's place in the book, by its hash: the maker's final
+    // withdrawal, and the publication and state read.
+    if (url.pathname === '/signed-offers/withdrawal') {
+      if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
+      if (req.method === 'POST') return handleSignedOfferWithdrawal(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
+    if (url.pathname === '/signed-offers/status') {
+      if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
+      if (req.method === 'GET') return handleSignedOfferStatus(req, resolved);
+      return new Response('Not found', { status: 404 });
+    }
     if (url.pathname === '/signed-offers') {
       if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
       if (req.method === 'POST') return handleSignedOfferPost(req, resolved);

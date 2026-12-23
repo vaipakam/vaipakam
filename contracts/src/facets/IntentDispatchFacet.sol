@@ -16,6 +16,7 @@ import {IPostInteraction} from
     "@1inch/limit-order-protocol/contracts/interfaces/IPostInteraction.sol";
 import {IOrderMixin} from
     "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
+import {Address} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 
 /**
  * @title IntentDispatchFacet — T-087 Sub 3.B
@@ -79,19 +80,26 @@ contract IntentDispatchFacet is
     ///      checks its caller -- the swap arm against the LOP pinned on the commit, the buyback arm
     ///      against the configured LOP -- and a stray caller reverts there, undoing the lock with it.
     function preInteraction(
-        IOrderMixin.Order calldata /* order */,
+        IOrderMixin.Order calldata order,
         bytes calldata /* extension */,
         bytes32 orderHash,
         address taker,
         uint256 makingAmount,
-        uint256 /* takingAmount */,
+        uint256 takingAmount,
         uint256 /* remainingMakingAmount */,
         bytes calldata /* extraData */
     ) external override whenNotPaused {
         LibFillLock.acquire(orderHash);
         bytes32 kind = LibVaipakam.storageSlot().orderHashKind[orderHash];
         if (kind == LibVaipakam.ORDER_KIND_SWAP_TO_REPAY) {
-            LibSwapToRepayIntentSettlement.preInteractionImpl(orderHash, makingAmount, taker);
+            LibSwapToRepayIntentSettlement.preInteractionImpl(
+                orderHash,
+                address(uint160(Address.unwrap(order.maker))),
+                address(uint160(Address.unwrap(order.receiver))),
+                makingAmount,
+                takingAmount,
+                taker
+            );
         } else if (kind == LibVaipakam.ORDER_KIND_BUYBACK) {
             // Codex Sub 3.B round-1 P1 #2 — VPFI received needs a
             // pre-fill balance baseline so postInteraction can

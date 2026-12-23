@@ -6,6 +6,7 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSale} from "../libraries/LibGraceSale.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {SwapToRepayIntentFacet} from "./SwapToRepayIntentFacet.sol";
@@ -466,9 +467,11 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
     /// @return periodEndAt Timestamp of the next/current period boundary
     ///         (`lastPeriodicInterestSettledAt + intervalDays * 1 days`).
     ///         Zero when cadence is None.
-    /// @return graceEndsAt `periodEndAt + gracePeriod(intervalDays)` —
-    ///         the earliest moment a permissionless settler call is
-    ///         allowed. Zero when cadence is None.
+    /// @return graceEndsAt `periodEndAt + gracePeriod(intervalDays)`,
+    ///         moved to the end of the latest sequencer outage's recovery
+    ///         window when it falls inside it (#4455): the earliest moment
+    ///         a permissionless settler call is allowed. Zero when cadence
+    ///         is None.
     /// @return expected The interest this period itself accrues
     ///         ({LibPeriodicInterest.periodFigures}, #3779): not what earlier
     ///         periods accrued.
@@ -540,7 +543,8 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         returns (PartialRepayPreview memory p)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        if (LibVaipakam.storageSlot().intentCommits[loanId].orderHash != bytes32(0)) {
+        // #3334 — the entry takes an order by anyone down rather than refuse.
+        if (LibGraceSale.intentBlocksRepay(loanId)) {
             p.refusal = abi.encodeWithSelector(IntentPending.selector, loanId);
             return p;
         }
@@ -612,7 +616,9 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         nonReentrant
         returns (uint256 paid)
     {
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        // #3334 — a keeper-posted grace-period sale at the floor is torn down
+        // by a repayment or cure; any other live order still refuses.
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
         if (loan.assetType != LibVaipakam.AssetType.ERC20) revert InterestPaymentNotErc20Loan();
@@ -703,31 +709,13 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         uint256 sellAmount,
         LibSwap.AdapterCall[] calldata adapterCalls
     ) external nonReentrant whenNotPaused {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.ProtocolConfig storage cfg = s.protocolCfg;
-        if (!cfg.periodicInterestEnabled) {
-            revert IVaipakamErrors.PeriodicInterestDisabled();
-        }
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (loan.status != LibVaipakam.LoanStatus.Active)
-            revert IVaipakamErrors.PeriodicSettleNotApplicable(loanId);
-        if (loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None)
-            revert IVaipakamErrors.PeriodicSettleNotApplicable(loanId);
-        uint256 graceEndsAt = LibPeriodicInterest.settleAllowedFromAt(loan);
-        if (block.timestamp < graceEndsAt) {
-            revert IVaipakamErrors.PeriodicSettleNotDue(
-                loanId,
-                LibPeriodicInterest.periodEndAt(loan),
-                graceEndsAt
-            );
-        }
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        // The one precondition, shared with the basket entry (#4537 C3).
+        (uint256 boundary, uint256 shortfall) = LibPeriodicInterest.requireSettleDue(loan, loanId);
         // Tier-1 sanctions gate. Settler may receive a value bonus on
         // the auto-liquidate path; mirror the {triggerLiquidation}
         // policy.
-        LibVaipakam._assertNotSanctioned(msg.sender);
-
-        uint256 boundary = LibPeriodicInterest.periodEndAt(loan);
-        uint256 shortfall = LibPeriodicInterest.periodShortfall(loan, boundary);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
 
         if (shortfall == 0) {
             // ── Just-stamp path ────────────────────────────────────────────

@@ -106,6 +106,17 @@ export const ACCEPT_ERROR_NAMES = [
   // #4399 — the collateral asset's pledged total is short, so new loans in it
   // are stopped until the record is corrected.
   'PledgeRecordShort',
+  // #4475 — the collateral's opening stamp is outside the bound the
+  // borrower's offer carries (words follow with the bound's display).
+  'OpeningStampOutsideBound',
+  // #4810 — a signed order's taker stages, reported only by the signed-offer
+  // preview this app does not call.
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ] as const;
 
 export type AcceptErrorName = (typeof ACCEPT_ERROR_NAMES)[number];
@@ -183,6 +194,14 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   TakeoverOffer: 'takeoverOffer',
   ExposureLimitReached: 'exposureLimitReached',
   PledgeRecordShort: 'pledgeRecordShort',
+  OpeningStampOutsideBound: 'openingStampOutsideBound',
+  // #4810 — signed-offer codes, like #3552's: no copy, generic refusal.
+  SignedOfferTakerNotListed: null,
+  SignedOfferTakerListAndTaker: null,
+  SignedOfferOpenTimeWithoutTaker: null,
+  SignedOfferListTimeWithoutBoth: null,
+  SignedOfferOpenTimeNotAfterListTime: null,
+  SignedOfferListNotYetOpen: null,
 };
 
 /**

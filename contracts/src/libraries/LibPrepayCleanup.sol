@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibListingEscrow} from "./LibListingEscrow.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {IListingExecutorRecorder} from "../seaport/IListingExecutorRecorder.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
@@ -139,9 +140,9 @@ library LibPrepayCleanup {
             // is none to revoke; an ERC-1155 lot comes back from its escrow
             // (nothing, after a fill). The orderHash binding is what a stale
             // fill would need, and it goes here.
-            if (loan.collateralAssetType == LibVaipakam.AssetType.ERC1155) {
+            if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155) {
                 LibListingEscrow.close(
-                    vaultAddr, loan.collateralAsset, loan.collateralTokenId, LibListingEscrow.key(false, loanId)
+                    vaultAddr, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), LibListingEscrow.key(false, loanId)
                 );
             }
             vault.revokeListingOrderHash(orderHash);
@@ -279,9 +280,9 @@ library LibPrepayCleanup {
                 // comes back from its escrow (nothing, after a fill).
                 revokeConduitApproval;
                 LibVaipakam.Offer storage offer = s.offers[uint256(offerId)];
-                if (offer.collateralAssetType == LibVaipakam.AssetType.ERC1155) {
+                if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC1155) {
                     LibListingEscrow.close(
-                        vaultAddr, offer.collateralAsset, offer.collateralTokenId, LibListingEscrow.key(true, offerId)
+                        vaultAddr, LibLoanCollateral.asset(offer), LibLoanCollateral.tokenId(offer), LibListingEscrow.key(true, offerId)
                     );
                 }
                 vault.revokeListingOrderHash(orderHash);

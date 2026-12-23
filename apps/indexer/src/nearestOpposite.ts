@@ -18,6 +18,7 @@
  */
 import type { Env } from './env';
 import type { OfferRow } from './offerRoutes';
+import { storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 
 /** What the ranking is asked for. */
 export interface NearestQuery {
@@ -41,10 +42,10 @@ export interface NearestQuery {
 
 /** The closest candidates with their rate gap, and how many stand in all. */
 export async function nearestOpposite(env: Env, q: NearestQuery): Promise<{ rows: (OfferRow & { rate_gap: number })[]; count: number }> {
-  // The two statements carry the same filter, written out in each, and no
-  // interpolated SQL (the term order is a bound flag), so the schema guard
-  // prepares both against the migrated schema.
-  const binds = [q.chainId, q.side, q.lendingAsset.toLowerCase(), q.collateralAsset.toLowerCase(), q.exclude, q.now];
+  // The two statements carry the same filter, written out in each. The only
+  // interpolation is the one term rule (`offerTermSql.ts`, literal arguments),
+  // which the schema guard expands, so it prepares both against the schema.
+  const binds = [q.chainId, q.side, q.lendingAsset.toLowerCase(), q.collateralAsset.toLowerCase(), q.exclude, q.now, q.now];
   const byDistance = q.term === 'distance' ? 1 : 0;
   const [rows, count] = await Promise.all([
     env.DB.prepare(
@@ -56,11 +57,13 @@ export async function nearestOpposite(env: Env, q: NearestQuery): Promise<{ rows
           AND is_sale_vehicle = 0 AND is_offset_vehicle = 0 AND takeover_loan_id = 0
           AND lower(creator) <> lower(?)
           AND (expires_at = 0 OR expires_at > ?)
+          AND ${storedTakeableSql('', '?')}
         ORDER BY rate_gap ASC,
-                 CASE WHEN ? = 1 THEN ABS(duration_days - ?) ELSE MAX(0, duration_days - ?) END ASC,
+                 CASE WHEN ? = 1 THEN ABS(${storedTermAtSql('', '?')} - ?) ELSE MAX(0, ${storedTermAtSql('', '?')} - ?) END ASC,
                  offer_id DESC LIMIT ?`,
     )
-      .bind(q.rateMax, q.rateMin, ...binds, byDistance, q.durationDays, q.durationDays, q.limit)
+      // #4734 — a dated request is ordered by its term now, never its stored term.
+      .bind(q.rateMax, q.rateMin, ...binds, byDistance, q.now, q.durationDays, q.now, q.durationDays, q.limit)
       .all<OfferRow & { rate_gap: number }>(),
     env.DB.prepare(
       `SELECT COUNT(*) AS n
@@ -70,7 +73,8 @@ export async function nearestOpposite(env: Env, q: NearestQuery): Promise<{ rows
           AND asset_type = 0 AND collateral_asset_type = 0
           AND is_sale_vehicle = 0 AND is_offset_vehicle = 0 AND takeover_loan_id = 0
           AND lower(creator) <> lower(?)
-          AND (expires_at = 0 OR expires_at > ?)`,
+          AND (expires_at = 0 OR expires_at > ?)
+          AND ${storedTakeableSql('', '?')}`,
     )
       .bind(...binds)
       .first<{ n: number }>(),

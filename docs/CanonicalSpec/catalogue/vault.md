@@ -523,7 +523,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-169 unit` |  |
 | `VLT-169 functional` |  |
 | `VLT-169 process` | on at least one path |
-| `VLT-169 extra` | with an accept and an instant fill in one transaction |
+| `VLT-169 extra` | with an accept and an instant fill in one transaction, and another party's fill of the holder's offer in the same transaction, which stays out |
 | `VLT-177 functional owner` | refused, and nothing changed |
 | `VLT-177 extra` | one test for each reason |
 | `VLT-178 unit` |  |

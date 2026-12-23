@@ -2,13 +2,19 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { CopyKey } from '../copy/useCopy';
 
 /**
- * RB-HELP — one help system. A "Why?" link anywhere on a page asks the
- * provider to open the panel with a copy KEY (never a string), so the panel
- * renders the tier-C explanation and the guide link from the same catalog
- * entry the inline summary came from, in the active language. One panel
- * per app: opening a second request replaces the first.
+ * RB-HELP — one help system, one panel per app: opening a second request
+ * replaces the first. Two kinds of request reach it:
+ *
+ * - a "Why?" link (WhyLink) asks with copy KEYS (never strings), so the
+ *   panel renders the tier-C explanation from the same catalog entry the
+ *   inline summary came from, in the active language;
+ * - a topic heading's guide icon (TopicHeading, #4518) asks with a topic id,
+ *   and the panel shows that topic's section of the user guide: its summary
+ *   first, the section on request, then the link to the whole guide. The
+ *   guide package is the one source of that text.
  */
-export interface HelpRequest {
+export interface CopyHelpRequest {
+  kind: 'copy';
   /** The tier-B summary the link sat beside; the panel's heading. */
   summaryKey: CopyKey;
   /** Placeholder values the summary was rendered with, if any. */
@@ -18,6 +24,21 @@ export interface HelpRequest {
   /** The element to return focus to when the panel closes. */
   returnTo: HTMLElement | null;
 }
+
+export interface TopicHelpRequest {
+  kind: 'topic';
+  /** The topic id in guideTopics.json. */
+  topic: string;
+  /** The guide anchor the topic names in the reader's mode. */
+  anchor: string;
+  /** The heading the icon sat beside (already translated): the panel's
+   *  heading until the guide section has loaded. */
+  heading: string;
+  /** The element to return focus to when the panel closes. */
+  returnTo: HTMLElement | null;
+}
+
+export type HelpRequest = CopyHelpRequest | TopicHelpRequest;
 
 interface HelpContextValue {
   request: HelpRequest | null;

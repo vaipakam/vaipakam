@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSale} from "../libraries/LibGraceSale.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
@@ -484,7 +485,8 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
     ///      `calculateRepaymentAmount` alone reads zero on an ended loan, so
     ///      it cannot stand for this.
     function _fullRefusal(LibVaipakam.Loan storage loan, uint256 loanId) private view returns (bytes memory) {
-        if (LibVaipakam.storageSlot().intentCommits[loanId].orderHash != bytes32(0)) {
+        // #3334 — the repayment takes an order by anyone down rather than refuse.
+        if (LibGraceSale.intentBlocksRepay(loanId)) {
             return abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, loanId);
         }
         LibVaipakam.LoanStatus st = loan.status;

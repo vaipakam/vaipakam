@@ -33,7 +33,10 @@ library LibNewLoanRisk {
     ///         tunable admission floor. Either regime is held to the lowered
     ///         cap while the collateral is at the High concentration level
     ///         (#3685). The floor is {LibVaipakam.admissionHealthFactorFloor}.
-    function requireAdmissible(uint256 loanId, address collateralAsset) internal view {
+    /// @return hf The health factor the floor was checked against, so a
+    ///         caller that records the loan's opening figure states the one
+    ///         it was admitted on instead of pricing the pair again.
+    function requireAdmissible(uint256 loanId, address collateralAsset) internal view returns (uint256 hf) {
         (bool ltvOk, bytes memory ltvRet) =
             address(this).staticcall(abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId));
         if (!ltvOk) revert IVaipakamErrors.LTVCalculationFailed();
@@ -44,7 +47,7 @@ library LibNewLoanRisk {
             if (LibVaipakam.cfgDepthTieredLtvEnabled()) revert IVaipakamErrors.InitLtvAboveTier(ltv, cap);
             revert IVaipakamErrors.LTVExceeded();
         }
-        uint256 hf = abi.decode(
+        hf = abi.decode(
             LibFacet.crossFacetStaticCall(
                 abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
                 IVaipakamErrors.HealthFactorCalculationFailed.selector

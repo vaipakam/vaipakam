@@ -7,7 +7,7 @@ const lending = '0x1111111111111111111111111111111111111111';
 const collateral = '0x2222222222222222222222222222222222222222';
 const offer: BookRow = {
   lendingAsset: lending, collateralAsset: collateral, creator: lending, id: 1n,
-  assetType: 0, collateralAssetType: 0, offerType: 0, durationDays: 30n, interestRateBps: 750n,
+  assetType: 0, collateralAssetType: 0, offerType: 0, durationDays: 30n, dueBy: 0n, interestRateBps: 750n,
   amount: 50n, amountMax: 200n, amountFilled: 40n, kind: 'plain', fillMode: 0,
   useFullTermInterest: false, expiresAt: 120n,
   collateralAmount: 123n, collateralAmountMax: 123n, collateralTokenId: 0n, collateralQuantity: 0n,

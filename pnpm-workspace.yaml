@@ -100,6 +100,13 @@
 #                        `ops/mesh-watcher` job, not the `workspaces`
 #                        job, precisely because it is not a member here.
 #   - ops/tenderly       alert presets; deploy via the Tenderly CLI.
+#   - ops/chain-checker  the independent chain checker (#4430), an hourly
+#                        CI job. The one ops/ folder that IS a member (listed
+#                        below): it reads the ABIs and deployments from
+#                        @vaipakam/contracts and the lend book's allocation
+#                        rule from @vaipakam/lib, so its comparisons use the
+#                        same compiled shapes as everything else. It imports
+#                        nothing from apps/indexer, the thing it checks.
 #   - ops/offchain-data-warm  nightly D1 backup Worker.
 #   (ops/lz-watcher, the LayerZero security monitor, is GONE. Its
 #    Cloudflare Worker was deleted 2026-07-28 — the T-068 CCIP migration
@@ -115,3 +122,4 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+  - 'ops/chain-checker'

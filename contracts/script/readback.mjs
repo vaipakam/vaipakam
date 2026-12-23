@@ -48,7 +48,7 @@ import {
   loaderValues,
   readDesired,
   settingChains,
-  settingExpect,
+  settingReads,
   termsVersions,
   validate,
 } from './deploy-plan.mjs';
@@ -204,7 +204,9 @@ export function readback(d, ctx) {
     }
     for (const st of d.settings ?? []) {
       if (!settingChains(st, d).includes(s)) continue;
-      cmp(`setting.${st.getter.split('(')[0]}${st.getterArgs?.length ? `[${st.getterArgs.join(',')}]` : ''}`, s, `setting ${st.setter}`, D, st.getter, st.getterArgs ?? [], settingExpect(st));
+      for (const rd of settingReads(st)) {
+        cmp(`setting.${st.getter.split('(')[0]}${rd.getterArgs.length ? `[${rd.getterArgs.join(',')}]` : ''}`, s, `setting ${st.setter}`, D, st.getter, rd.getterArgs, rd.expect);
+      }
     }
 
     // ── Roles ───────────────────────────────────────────────────────────

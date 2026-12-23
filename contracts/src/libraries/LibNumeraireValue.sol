@@ -125,9 +125,8 @@ library LibNumeraireValue {
         if (token.code.length == 0) return (false, 0);
         // Capped and checked (#3504): a starved read must not read as
         // unreadable decimals, or the gas limit would pick the outcome.
-        (bool success, bytes memory data) = LibPriceGuard.venueRead(token, abi.encodeWithSignature("decimals()"));
-        if (!success || data.length < 32) return (false, 0);
-        uint256 d = abi.decode(data, (uint256));
+        (bool success, uint256 d) = LibPriceGuard.venueReadWord(token, abi.encodeWithSignature("decimals()"), 256);
+        if (!success) return (false, 0);
         if (d > MAX_TOKEN_DECIMALS) return (false, 0);
         return (true, uint8(d));
     }

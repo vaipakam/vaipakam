@@ -4,7 +4,9 @@ Status: design for build. Owner decision 2026-12-02: the platform may pay the
 network fee for safety steps only (repay, add collateral, claim into the
 vault). The card #4201 states the product rule. This document fixes the two
 things the builders asked for: the contract surface, and how a signed message
-reaches the relayer.
+reaches the relayer. Sections 3 and 4 were amended on 2026-12-22, after the
+vault-paid repayment (#4211) and the allowed claim (#4736) were built. The
+ruling and its reasons are on #4973.
 
 ## 1. What already exists
 
@@ -18,9 +20,12 @@ reaches the relayer.
   (`LibStandingInstructions.bindReserveRepayer`) and self-calls the ordinary
   `RepayFacet.repayLoan`, so every check, split and event is the ordinary one.
 - **The ordinary routes pull from the wallet.** `addCollateral` and a hand
-  repayment draw from `msg.sender`'s wallet. #4211 adds the vault-paid form of
-  both (free balance of the holder's own vault). The signed step stands on
-  #4211 and is built after it.
+  repayment draw from `msg.sender`'s wallet. Both also have a vault-paid form,
+  from the free balance of the holder's own vault: `VaultRepayFacet` (#4211)
+  and `AddCollateralFacet.addCollateralFromVault`. Both read the acting party
+  from the caller, so each needs one more entry for a named party (3.4).
+- **A claim another wallet may run.** `runClaim` (#4736) collects a repaid
+  loan's side for a holder who allowed it, behind its own switch.
 - **Pause and sanctions on the ordinary routes.** Repay and add collateral
   stay open during a pause; a claim does not. The holder is screened as each
   route already screens its caller.
@@ -33,6 +38,11 @@ that the signer holds the position, and then runs the ordinary step with the
 signer as the acting party and the signer's own vault as the source. The
 signature gives the signer's key nothing it could not already do by sending
 the transaction itself, and gives the submitter nothing at all.
+
+A signed step is the signer's own step, whoever sends it. After it, every
+balance, lien, claim record and wait on a position token reads as it would had
+the signer sent the ordinary step. The one addition is the event that names who
+sent it.
 
 ## 3. The contract surface
 
@@ -57,7 +67,7 @@ no safety message can ever be read as an offer or the reverse.
 ```
 SafetyRepay(address signer,uint256 loanId,address asset,uint256 principalAmount,uint256 maxTotal,uint256 nonce,uint256 deadline)
 SafetyAddCollateral(address signer,uint256 loanId,address asset,uint256 amount,uint256 nonce,uint256 deadline)
-SafetyClaim(address signer,uint256 loanId,uint8 side,uint256 nonce,uint256 deadline)
+SafetyClaim(address signer,uint256 loanId,uint8 side,uint256 transferCount,uint256 nonce,uint256 deadline)
 ```
 
 - `SafetyRepay`: `principalAmount` zero means repay the loan in full;
@@ -67,10 +77,17 @@ SafetyClaim(address signer,uint256 loanId,uint8 side,uint256 nonce,uint256 deadl
 - `SafetyAddCollateral`: `amount` is exact.
 - `SafetyClaim`: `side` is 0 for the lender position and 1 for the borrower
   position. What the claim pays goes to the holder's vault, never to a wallet.
-  It is the plain claim: no retry swap list.
+  It is the plain claim: no retry swap list. `transferCount` is the position
+  token's transfer count when the message was signed, as the on-chain allowance
+  of `runClaim` stores it. The entry refuses when the count has moved on, so a
+  signed claim ends when the token moves and does not return with it (VLT-036).
+  A repayment and a top-up do not carry it: a holder who took the position back
+  still asked for that exact step.
 - `asset` is the asset the signer expects to pay or pledge. The entry refuses
   when it is not the loan's own, so a signature shown as "repay 500 of asset
-  X" cannot run against a loan in another asset.
+  X" cannot run against a loan in another asset. On a top-up of a basket loan
+  it is one of the basket's assets, and the step is the ordinary basket top-up
+  of that asset, with that step's own refusals.
 - Amounts are full width. No field is a percentage or a price.
 
 ### 3.4 The entries
@@ -81,24 +98,64 @@ runSafetyAddCollateral(SafetyAddCollateral calldata m, bytes calldata signature)
 runSafetyClaim(SafetyClaim calldata m, bytes calldata signature)
 ```
 
-Three entries, one per message. Each has no caller gate and takes the Diamond
-reentrancy guard. Each does, in this order:
+Three entries, one per message. None has a caller gate. Each does, in this
+order:
 
 1. deadline: refuse when `block.timestamp > m.deadline`;
 2. nonce: refuse when used or cancelled, then mark it used;
 3. signature: the one checker signed offers use, over the typed digest, for
    `m.signer`;
-4. holder: `m.signer` holds the position token the step needs (the borrower
-   position for a repayment or a top-up, the named side for a claim);
-5. the step: a self-call to the `address(this)`-gated vault-paid entry of
-   #4211 (repay, add collateral) or to a gated claim entry, with `m.signer`
-   as the acting party. Those gated entries carry no guard of their own
-   because the caller holds it.
+4. party: `m.signer` is the party the step needs, read now and never as it
+   stood when the message was signed;
+5. the step: a self-call to the entry for a named party, with `m.signer` as
+   the acting party.
+
+**Who signs.**
+
+| Step | Signer |
+| --- | --- |
+| Repay | the holder of the borrower position, whose own vault holds the collateral (VLT-156) |
+| Add collateral | the holder of the borrower position; the step first moves the collateral to its vault where it can, as today (VLT-158) |
+| Claim | the holder's manager, which is the holder itself unless the account was replaced (VLT-036, VLT-185) |
+
+**The entries for a named party.** Two are new. Each is callable only by the
+Diamond itself, takes the acting party as an argument and shares its body with
+the open entry, so no check is written twice.
+
+- On `VaultRepayFacet`, a vault-paid repayment for a named payer. `maxTotal`
+  travels in the one-call payer record (`LibRepaymentPayer`) and is compared
+  where the money leaves the vault, because that figure is exact. The open
+  entries set no ceiling.
+- On `AddCollateralFacet`, a top-up from the vault for a named party. The party
+  takes the place of the caller in every check, the spend and the events.
+- The claim uses the body `runClaim` uses. The message check stands in the
+  place of `runClaim`'s allowance check.
+
+**The guard.** The repay entry does not hold the Diamond's reentrancy guard,
+because the repayment takes it itself. Its nonce is marked used first, and the
+signature check is a static call. The top-up and the claim entries hold it, and
+the entries they call do not take it again.
+
+**The acting party.** The wait on a position token after its holder's own move
+follows the caller of the guarded step. In a signed step that caller is the
+sender. So one function beside the guard names the party a running step acts
+for. It may be called only while the guard is held, and only by code that has
+checked that party. It carries the entry selector over to the named party, so
+every read that asks which entry is running gives the same answer as on the
+direct call. `runClaim` uses the same function.
+
+**What a signed claim may collect.** The signature is the allowance of VLT-036
+in another form, so its limits are the same: a repaid loan with no fallback
+open, while the switch of #4736 is on and the platform is not paused. It pays
+the holder's vault and the sender nothing. `ClaimRunFor` names who sent it. It
+also clears an on-chain allowance left for that side. A loan that ended by a
+default, a liquidation or the fallback stays the holder's own claim.
 
 Pause, the per-asset pause, the sanctions rule and the refusals for a live
 intent commit or refinance request are whatever the ordinary route applies,
-and apply to the signer. The submitter is not screened: it moves nothing,
-receives nothing and is named in no record but the event.
+and apply to the signer. The sender of a repayment or a top-up is not screened:
+it moves nothing, receives nothing and is named in no record but the event. The
+sender of a claim is screened as `runClaim` screens its caller.
 
 ### 3.5 Nonce
 
@@ -123,6 +180,10 @@ signed-offer map, so an offer nonce and a safety nonce never collide.
   `previewSafetyClaim(m)`: whether the step would run now and, if not, the
   first refusal as the encoded error, without a signature. The relayer still
   simulates the real call before it sends.
+- `previewSafetyRepay` also reports a lock on the account and the wait of
+  VLT-157, with the time the step opens. An app shows that before it asks for a
+  signature that would expire first. `previewSafetyClaim` reports the switch, a
+  loan that was not repaid and a transfer count that moved on.
 
 ### 3.7 Errors and the event
 
@@ -134,6 +195,7 @@ Each error says why and carries the values:
 - `SafetyStepNotHolder(address signer, uint256 loanId, uint8 side)`
 - `SafetyStepAssetMismatch(address expected, address signed)`
 - `SafetyStepAboveCeiling(uint256 needed, uint256 maxTotal)`
+- `SafetyStepPositionMoved(uint256 loanId, uint8 side, uint256 signedCount, uint256 countNow)`
 
 Everything else is the ordinary route's own error, passed through.
 
@@ -156,7 +218,7 @@ cancel.
 
 The facet is registered in every place a new facet goes, it joins the
 refresh-together set of `RepayFacet`, `AddCollateralFacet`, `ClaimFacet` and
-the #4211 host, and its three entries each get a row in
+`VaultRepayFacet`, and its three entries each get a row in
 `contracts/permissionless-steps.json` naming the relayer as the service behind
 them. The storage-layout golden file is rewritten with the change.
 
@@ -177,7 +239,9 @@ them. The storage-layout golden file is rewritten with the change.
   directly. No new power, including on a protected vault: the vault-paid
   routes of #4211 apply the protected balance rule to the signer.
 - **A moved position.** The holder check runs at submission, so a message
-  signed by a former holder is refused.
+  signed by a former holder is refused. A claim also carries the token's
+  transfer count, so one signed before the token moved is refused even after the
+  same holder takes it back.
 - **A contract wallet that changes its answer.** The checker asks at
   submission. A wallet that stops approving the digest stops the step.
 
@@ -228,9 +292,9 @@ Ruling: the agent Worker takes the message; the relayer never serves HTTP.
 
 ## 7. Recommendation
 
-Build `SafetyStepFacet` as above after #4211, repay and add collateral first
-and claim second. Intake through the agent, the relayer as its own unit with
-private limits. The auto-lend builder builds the facet with #4211, the keeper
-thread builds the relayer, and the app thread builds sign-and-send against the
-reads in 3.6. Statement text goes to the owner when the lending domain of the
-canonical folder is entered.
+Build `SafetyStepFacet` as above, repay and add collateral first and claim
+second. Intake through the agent, the relayer as its own unit with private
+limits. The auto-lend builder builds the facet, the keeper thread builds the
+relayer, and the app thread builds sign-and-send against the reads in 3.6.
+Statement text goes to the owner when the lending domain of the canonical
+folder is entered.

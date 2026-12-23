@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -38,6 +40,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {defaultQuote, periodicQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title ForcedSalePeriodicTest
 /// @notice #2795 — the periodic-interest auto-liquidation sells through the
@@ -79,7 +82,7 @@ contract ForcedSalePeriodicTest is SetupTest {
 
     function _createMonthlyLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -111,7 +114,10 @@ contract ForcedSalePeriodicTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -487,7 +493,7 @@ contract ForcedSalePeriodicTest is SetupTest {
     function _incomingBorrowerOffer() internal returns (address incoming, uint256 offerId) {
         incoming = _provisionFundedActor("incoming-borrower", mockCollateralERC20, 10_000 ether);
         vm.prank(incoming);
-        offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             LOAN,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -520,7 +526,10 @@ contract ForcedSalePeriodicTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -620,7 +629,7 @@ contract ForcedSalePeriodicTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
     }
 
-    /// @dev The in-kind default (illiquid collateral) writes only the
+    /// @dev The in-kind default (collapsed collateral) writes only the
     ///      lender's claim, leaving the borrower's collateral row unwritten.
     ///      The claim pays the held extra and skips that empty row, rather
     ///      than withdrawing an unset asset.
@@ -628,11 +637,12 @@ contract ForcedSalePeriodicTest is SetupTest {
         uint256 held = _heldWhileFlaggedThenDelisted();
 
         vm.warp(startTs + 90 days + LibVaipakam.gracePeriod(90) + 1);
-        // Illiquid collateral takes the in-kind branch (both parties consented).
+        // A collapsed value takes the in-kind branch. (#4474: a live depth
+        // read no longer routes a loan liquid at opening in kind.)
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, LOAN),
+            abi.encode(uint256(20_000))
         );
         uint256 sellQuote = defaultQuote(address(diamond), LOAN);
         DefaultedFacet(address(diamond)).triggerDefault(LOAN, sellQuote, _calls());
@@ -660,5 +670,57 @@ contract ForcedSalePeriodicTest is SetupTest {
         );
         _settle();
         assertGt(_held(), 0);
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The settlement refuses a sender confirmed listed while the list
+    ///         cannot be read, and settles for any other sender.
+    /// @custom:spec PLT-065 functional
+    /// @custom:spec PLT-066 functional
+    function test_periodicSettle_senderConfirmedFlagRemembered() public {
+        _toPeriodEnd(1);
+        uint256 quote = periodicQuote(address(diamond), LOAN);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = _bal(settler);
+            bool barred = LibTestListCase.put(address(diamond), settler, LibTestListCase.Case(c));
+            if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, settler));
+            vm.prank(settler);
+            RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(LOAN, quote, _calls());
+            assertEq(_bal(settler) > before, !barred, "paid only when not barred");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @notice The forced sale itself, whoever sent the step: a keeper confirmed
+    ///         listed is paid nothing while the list cannot be read, the sale
+    ///         still settles, and any other keeper is paid.
+    /// @custom:spec PLT-063 functional
+    /// @custom:spec PLT-065 functional
+    function test_forcedSale_rewardConfirmedFlagRemembered() public {
+        _toPeriodEnd(1);
+        uint256 quote = periodicQuote(address(diamond), LOAN);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = _bal(settler);
+            bool barred = LibTestListCase.put(address(diamond), settler, LibTestListCase.Case(c));
+            LibTestGuard.hold(address(diamond)); // the guarded settlement's stand-in (#3432)
+            vm.prank(address(diamond));
+            ForcedSaleFacet.ForcedSaleOutcome memory out = ForcedSaleFacet(address(diamond)).sellToNeed(
+                LOAN,
+                ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement,
+                quote,
+                _calls(),
+                new LibSwap.SplitCall[](0),
+                settler
+            );
+            LibTestGuard.release(address(diamond));
+            assertTrue(out.sold, "the sale settles for everyone");
+            assertGt(out.lenderPaid, 0, "the lender is paid");
+            assertEq(out.keeperBonus > 0, !barred, "the reward");
+            assertEq(_bal(settler) - before, out.keeperBonus, "what reached the keeper");
+            vm.revertToState(snap);
+        }
     }
 }

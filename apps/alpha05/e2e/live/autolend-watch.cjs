@@ -43,6 +43,7 @@ async function session(b, opts, label) {
     const form = p.getByTestId('autolend-form');
     await form.waitFor({ timeout: 60000 }).catch(() => {});
     await p.getByTestId('autolend-amount').fill('0.01');
+    await p.getByTestId('autolend-renewCeiling').fill('0');
     await p.getByTestId('autolend-rate').fill('5');
     await p.getByTestId('autolend-days').fill('30');
     console.log(`--- form\n${await text(form)}`);

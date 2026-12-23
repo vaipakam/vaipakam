@@ -57,7 +57,9 @@ contract LenderIntentViewFacet {
     ///         effect, and whether the owner chose it (`chosen`) or it is the
     ///         default (on when the slot has no end date, off when it has one).
     ///         While it is on, anyone may run the roll and the re-commit for the
-    ///         slot's loans; the slot owner always may.
+    ///         slot's loans; the slot owner always may. A basket slot
+    ///         (`collateralAsset` zero, #4537) reads off: its loans are not
+    ///         rolled or re-committed in v1.
     function getRelendReturns(
         address owner,
         address lendingAsset,
@@ -70,15 +72,17 @@ contract LenderIntentViewFacet {
     }
 
     /// @notice Read a standing intent. `active == false` ⇒ none / cancelled.
+    /// @dev    #4537 — `collateralAsset` zero reads the owner's BASKET slot on
+    ///         `lendingAsset` (its accepted assets and caps are on
+    ///         `BasketSlotFacet.getBasketSlot`); a basket slot's
+    ///         `maxInitLtvBps` is always zero.
     function getLenderIntent(
         address owner,
         address lendingAsset,
         address collateralAsset,
         uint8 slot
     ) external view returns (LibVaipakam.LenderIntent memory) {
-        return LibVaipakam.storageSlot().lenderIntent[owner][lendingAsset][
-            collateralAsset
-        ][slot];
+        return LibVaipakam.intentAt(LibVaipakam.storageSlot(), owner, lendingAsset, collateralAsset, slot);
     }
 
     /// @notice Aggregate LIVE principal currently out from `owner`'s intent on
@@ -201,8 +205,12 @@ contract LenderIntentViewFacet {
             // (cancelled, or its lend-until time leaves no room for another
             // loan): `rollIntentLoan` would refuse it, and it settles through
             // the normal claim.
+            // #4537 — a basket slot's loan is never rolled in version 1
+            // (`rollIntentLoan` refuses it by name); it settles through the
+            // normal claim.
+            if (io.collateralAsset == address(0)) continue;
             LibVaipakam.LenderIntent storage intent =
-                s.lenderIntent[io.owner][io.lendingAsset][io.collateralAsset][io.slot];
+                LibVaipakam.intentAt(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot);
             if (!intent.active || !LibIntentTerms.windowOpen(intent)) continue;
             buf[n] = LibMetricsTypes.toRollableIntentLoan(loanId, io, open, held);
             n++;
@@ -257,7 +265,7 @@ contract LenderIntentViewFacet {
                 _summary(s, key, s.lendingBalance[key.owner][key.lendingAsset]);
             intents[i] = LibMetricsTypes.OwnerLenderIntentSummary({
                 intent: row,
-                active: s.lenderIntent[key.owner][key.lendingAsset][key.collateralAsset][key.slot].active
+                active: LibVaipakam.intentAt(s, key.owner, key.lendingAsset, key.collateralAsset, key.slot).active
             });
         }
     }
@@ -269,7 +277,7 @@ contract LenderIntentViewFacet {
         returns (LibMetricsTypes.LenderIntentSummary memory)
     {
         LibVaipakam.LenderIntent storage intent =
-            s.lenderIntent[key.owner][key.lendingAsset][key.collateralAsset][key.slot];
+            LibVaipakam.intentAt(s, key.owner, key.lendingAsset, key.collateralAsset, key.slot);
         uint256 live = s.lenderIntentLivePrincipal[key.owner][key.lendingAsset][key.collateralAsset][key.slot];
         uint256 could = LibIntentTerms.windowOpen(intent) ? LibMarketLedger.slotCouldFill(intent, live, balance) : 0;
         return LibMetricsTypes.toLenderIntentSummary(key, intent, live, could);

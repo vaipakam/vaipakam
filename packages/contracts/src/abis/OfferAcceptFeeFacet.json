@@ -39,6 +39,11 @@
             "internalType": "bool"
           },
           {
+            "name": "creatorFull",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
             "name": "lenderParty",
             "type": "address",
             "internalType": "address"
@@ -130,29 +135,6 @@
         "name": "offerId",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "recordOpenedLoan",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "chargedFor",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "integrator",
-        "type": "address",
-        "internalType": "address"
       }
     ],
     "outputs": [],

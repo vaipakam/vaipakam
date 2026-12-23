@@ -53,6 +53,10 @@ const OTHER = '0x000000000000000000000000000000000000beef' as const;
 const HOLDER = '0x00000000000000000000000000000000000000b0' as const;
 /** The deadline a send's requests carry (#3412). */
 const VALID_UNTIL = 1_800n;
+/** A signed commitment per request (#3379 B3 part 2c), by loan id. */
+const PROOFS = new Map(
+  [1, 2, 4, 5, 6, 7, 8].map((id) => [id, { proof: 1, nonce: BigInt(id), deadline: VALID_UNTIL, sig: '0x01' as const }]),
+);
 const TOKEN = '0x00000000000000000000000000000000000000a1' as const;
 const ctx: RefinanceCtx = {
   publicClient: {
@@ -190,7 +194,7 @@ describe('readBackRequests', () => {
     const out = await readBackRequests(ctx, [plan(4), plan(5), plan(6)], {
       block: 9n,
       logs: [createdLog(DIAMOND, 40n, HOLDER, 4n)],
-    }, VALID_UNTIL);
+    }, VALID_UNTIL, PROOFS);
     expect(out[0]).toEqual({ loanId: 4, kind: 'posted', offerId: '40' });
     expect(out[1]).toEqual({ loanId: 5, kind: 'changed' });
     expect(out[2]).toMatchObject({ loanId: 6, kind: 'open' });
@@ -199,15 +203,17 @@ describe('readBackRequests', () => {
 
   it('says a skipped loan can take its request now when the request would pass', async () => {
     reads.status = { 6: LoanStatus.Active };
-    const out = await readBackRequests(ctx, [plan(6)], { block: 9n, logs: [] }, VALID_UNTIL);
+    const out = await readBackRequests(ctx, [plan(6)], { block: 9n, logs: [] }, VALID_UNTIL, PROOFS);
     expect(out).toEqual([{ loanId: 6, kind: 'open', reason: copy.batchRefinance.skippedRetry }]);
-    // The read-back asks about the call the send made, deadline included (#3412).
-    expect(reads.simulatedArgs[0]?.at(-1)).toBe(VALID_UNTIL);
+    // The read-back asks about the call the send made, deadline and the
+    // request's signed commitment included (#3412, #3379 B3 part 2c).
+    expect(reads.simulatedArgs[0]?.at(-2)).toBe(VALID_UNTIL);
+    expect(reads.simulatedArgs[0]?.at(-1)).toBe(PROOFS.get(6));
   });
 
   it('is pending for every loan behind a pending send, without reading its status', async () => {
     reads.status = { 6: LoanStatus.Active, 7: LoanStatus.Defaulted };
-    const out = await readBackRequests(ctx, [plan(6), plan(7)], { pending: true }, VALID_UNTIL);
+    const out = await readBackRequests(ctx, [plan(6), plan(7)], { pending: true }, VALID_UNTIL, PROOFS);
     expect(out).toEqual([
       { loanId: 6, kind: 'pending' },
       { loanId: 7, kind: 'pending' },
@@ -219,7 +225,7 @@ describe('readBackRequests', () => {
     reads.status = { 6: LoanStatus.Active, 7: 'unreadable', 8: LoanStatus.Repaid };
     const out = await readBackRequests(ctx, [plan(6), plan(7), plan(8)], {
       failure: 'rejected',
-    }, VALID_UNTIL);
+    }, VALID_UNTIL, PROOFS);
     expect(out).toEqual([
       { loanId: 6, kind: 'open', reason: 'rejected' },
       { loanId: 7, kind: 'unknown' },
@@ -244,7 +250,7 @@ describe('noRequestPosted', () => {
 
 describe('packing', () => {
   it('keeps each loan’s guardrail write right before its request', () => {
-    expect(refinanceSendCalls([plan(1, { caps: true }), plan(2)], VALID_UNTIL).map((c) => c.functionName)).toEqual(
+    expect(refinanceSendCalls([plan(1, { caps: true }), plan(2)], VALID_UNTIL, PROOFS).map((c) => c.functionName)).toEqual(
       ['setAutoRefinanceCaps', 'createOffer', 'createOffer'],
     );
   });
