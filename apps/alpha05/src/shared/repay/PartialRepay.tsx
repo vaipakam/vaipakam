@@ -29,6 +29,7 @@ import { formatUtc, shortAddress } from '../ui/format';
 import { allowanceFigure } from './approvalCap';
 import { partialReceipt } from './partialReceipt';
 import { partialPrincipalAfter } from './repaidLog';
+import type { LoanDetails } from '../positions/loanView';
 import { amountSentence, partialBlockers, partialChanged, partialPromptCount, readPartialFloor, readPartialReview, type PartialReview } from './partialReview';
 
 type Hex = `0x${string}`;
