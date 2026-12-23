@@ -31,12 +31,12 @@ async function run(script){
   save()
 }
 try{
-  if(git('status','--porcelain','--','.'))throw Error('Commit pending Alpha06 changes before recording evidence.')
+  if(git('status','--porcelain','--untracked-files=normal','--',':/'))throw Error('Commit pending workspace changes before recording evidence.')
   for(const script of ['test','test:wave9','build','test:panels','test:keyboard','test:wallet-modes','test:channels','test:fresh'])await run(script)
   if(process.env.ALPHA06_NETWORK_REPORT==='1')await run('dashboard')
   report.screens=readdirSync(folder).filter(name=>/^[a-zA-Z0-9_-]+\.png$/.test(name)).sort()
   if(!report.screens.length)throw Error('Screenshots missing')
-  if(git('rev-parse','HEAD')!==revision||git('status','--porcelain','--','.'))throw Error('Source changed during rehearsal')
+  if(git('rev-parse','HEAD')!==revision||git('status','--porcelain','--untracked-files=normal','--',':/'))throw Error('Source changed during rehearsal')
   report.result='passed'
 }catch(e){
   if(steps.at(-1)?.status==='running')steps.at(-1).status='failed'
