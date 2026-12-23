@@ -33,11 +33,13 @@ import {
 import { VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { encodePos, type EventLedger, type LedgerPos, type LedgerRow } from '../src/eventLedger';
 import { SEND_RESERVE_MS } from '../src/runWindow';
+import { forgetTurns } from '../src/itemTurns';
 import { memoryScanCursors } from '../src/scanCursors';
 import type { KeeperContext } from '../src/keeper';
 import { pushOf, type Alert, type ChannelResult, type DeliveryOutcome } from '../src/alertDelivery';
-import { AgentDiamondMismatch } from '../src/agentClient';
-import { ALERT_NEXT_ITEM, ALERT_PAGE, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
+import { STEP_SENDS } from '../src/protectedAccount';
+import { AgentDiamondMismatch, AgentRequestFailed } from '../src/agentClient';
+import { ALERT_AHEAD_ITEM, ALERT_NEXT_ITEM, ALERT_PAGE, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
 import { renderTelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
 
 const CHAIN = 84532;
@@ -138,6 +140,8 @@ class FakeDiamond {
   /** Each borrowing's owner; a borrowing in `borrowingUnreadable` fails to read. */
   borrowings = new Map<bigint, Address>();
   borrowingUnreadable = new Set<bigint>();
+  /** Accounts whose settings fail to read. */
+  settingsUnreadable = new Set<Address>();
   // A vault's signers and its recovery address record (VLT-602 copies).
   signers = new Map<Address, Address[]>();
   /** A vault's signers as a read at a past block sees them (the head's
@@ -223,6 +227,7 @@ class FakeDiamond {
         return p !== undefined && p.state === 1 && this.needsCosign(p);
       }
       case 'getProtection': {
+        if (this.settingsUnreadable.has(a[0])) throw new Error('no answer');
         const r = this.acct(a[0]);
         return [vaultOf(a[0]), r.requireCosign, r.pendingCosignOffAt];
       }
@@ -450,6 +455,8 @@ class FakeLedger implements EventLedger {
     return { rows: rest.slice(0, limit), more: rest.length > limit };
   }
 }
+
+beforeEach(() => forgetTurns());
 
 describe('changeOf', () => {
   it('reads each kind of announced change, and nothing from a row it cannot read', () => {
@@ -1011,6 +1018,56 @@ describe('the Telegram steps', () => {
     expect(d.accounts.get(BOB)!.locked, 'the unlock was dropped, not applied').toBe(true);
   });
 
+  it('passes over a wallet whose settings cannot be read, and tries it after the others next run however often it sends LOCK', async () => {
+    d.lockGranted.add(BOB);
+    d.settingsUnreadable.add(ALICE);
+    store.requests = [request(1, ALICE, 2 * 3600), request(2, BOB), request(3, ALICE)];
+    const r = await run(true, false);
+    expect(r.locks!.map((l) => [l.wallet, l.outcome]), 'the one behind it has its turn').toEqual([[BOB, 'locked-again']]);
+    expect(r.unread.get(`lock:${ALICE}`)).toMatch(/its account's settings/);
+    expect(store.handled.has(1), 'its own fresh LOCK is never dropped').toBe(false);
+    d.settingsUnreadable.clear();
+    d.lockGranted.add(ALICE);
+    d.accounts.set(CAROL, account({ enabled: false }));
+    store.requests.push(request(4, CAROL));
+    const again = await run(true, false);
+    expect(again.locks!.map((l) => [l.wallet, l.outcome])).toEqual([[CAROL, 'not-protected'], [ALICE, 'locked']]);
+  });
+
+  it('stops the LOCK step after a few unread wallets in a row, and starts the next run at the ones it did not reach', async () => {
+    d.lockGranted.add(BOB);
+    for (const w of [ALICE, CAROL, DEST]) d.settingsUnreadable.add(w);
+    store.requests = [request(1, ALICE), request(2, CAROL), request(3, DEST), request(4, BOB)];
+    expect((await run(true, false)).locks).toEqual([]);
+    const again = await run(true, false);
+    expect(again.locks!.map((l) => l.wallet)).toEqual([BOB]);
+  });
+
+  it('goes on past a report the agent refuses for itself', async () => {
+    d.lockGranted.add(ALICE);
+    d.lockGranted.add(BOB);
+    store.requests = [request(1, ALICE), request(2, BOB)];
+    const mark = store.markHandled.bind(store);
+    store.markHandled = async (c, w, id, o) => {
+      if (w === ALICE) throw new AgentRequestFailed('/keeper/lock/handled', 400, 'bad-reason');
+      return mark(c, w, id, o);
+    };
+    const r = await run(true, false);
+    expect(r.locks!.map((l) => [l.wallet, l.recorded])).toEqual([[ALICE, null], [BOB, true]]);
+  });
+
+  it('answers a request that needs no lock once the lock budget is used', async () => {
+    const many = Array.from({ length: STEP_SENDS.lock + 1 }, (_, i) => `0x${(0xa00 + i).toString(16).padStart(40, '0')}` as Address);
+    for (const w of many) {
+      d.accounts.set(w, account());
+      d.lockGranted.add(w);
+    }
+    store.requests = [...many.map((w, i) => request(i + 1, w)), request(90, SIGNER)];
+    const r = await run(true, false);
+    expect(r.locks!.map((l) => l.outcome)).toEqual([...Array(STEP_SENDS.lock).fill('locked'), 'not-protected']);
+    expect((await run(true, false)).locks!.map((l) => l.wallet), 'the one without a send keeps its place').toEqual([many.at(-1)]);
+  });
+
   it('reads requests again when their report did not land, and never locks for them twice', async () => {
     d.lockGranted.add(ALICE);
     d.lockGranted.add(BOB);
@@ -1121,12 +1178,12 @@ describe('the Telegram steps', () => {
     ledger.rows.push({ kind: 'BorrowingGatherQueued', args: { borrowingId: '4', loanId: '11', setBy: SIGNER, effectiveAt: String(effectiveAt) }, blockAt: at, block: 1, log: 0, tx: '0x' });
     ledger.rows.push({ kind: 'BorrowingGatherQueued', args: { borrowingId: '5', loanId: '12', setBy: SIGNER, effectiveAt: String(effectiveAt) }, blockAt: NOW_SEC - 7200, block: 2, log: 0, tx: '0x' }); // stale: no read
     let r = await run(false, true);
-    expect(r.alerts).toEqual({ sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 });
+    expect(r.alerts).toEqual({ sent: 0, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 0, copies: 0, copiesMissed: 0 });
     expect(sent).toEqual([]);
     expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBeUndefined();
     d.borrowingUnreadable.clear();
     r = await run(false, true);
-    expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 0, copies: 0, copiesMissed: 0 });
+    expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 });
     expect(sent.map((a) => [tgTo(a), pushTo(a)])).toEqual([[ALICE, ALICE]]);
     expect(sent[0].message.wallet).toBe(ALICE);
     expect(sent[0].message.alert).toEqual({ kind: 'gather', loanId: 11, borrowingId: 4, by: SIGNER, effectiveAt });
@@ -1546,6 +1603,44 @@ describe('the Telegram steps', () => {
     store.pollThrows = new AgentDiamondMismatch(CHAIN, '0x' + 'e'.repeat(40));
     await expect(run(true, false)).rejects.toBeInstanceOf(AgentDiamondMismatch);
     expect(d.sent, 'nothing was sent on chain').toEqual([]);
+  });
+
+  it("holds back only its own owner's alerts behind one that waits, and sends each once", async () => {
+    const at = NOW_SEC - 30;
+    for (const w of [ALICE, BOB]) store.chats.set(w, `chat-${w}`);
+    const lock = (account: Address, by: Address, block: number) => ledger.rows.push({ kind: 'VaultLocked', args: { account, by }, blockAt: at, block, log: 0, tx: `0x${block}` });
+    lock(ALICE, ALICE, 1);
+    lock(BOB, BOB, 2);
+    lock(ALICE, SIGNER, 3);
+    lock(BOB, SIGNER, 4);
+    outcomes = [{ telegram: 'retry', push: 'off' }];
+    const first = await run(false, true);
+    expect(first.alerts).toMatchObject({ sent: 2, retrying: 1 });
+    expect(sent.map((a) => a.message.wallet)).toEqual([ALICE, BOB, BOB]);
+    expect(cursors.rows.has(ALERT_NEXT_ITEM), 'the cursor stays before the one that waits').toBe(false);
+    sent = [];
+    lock(BOB, BOB, 5);
+    const second = await run(false, true);
+    expect(second.alerts).toMatchObject({ sent: 3, retrying: 0 });
+    expect(sent.map((a) => a.message.wallet), 'the one that waited comes after the others, its own order kept').toEqual([BOB, ALICE, ALICE]);
+    expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[4]));
+    expect(cursors.rows.get(ALERT_AHEAD_ITEM)).toBe('');
+    sent = [];
+    await run(false, true);
+    expect(sent).toEqual([]);
+  });
+
+  it('stops the alerts after a few owners in a row wait, and gives the others the next run', async () => {
+    const owners = [ALICE, BOB, CAROL, DEST];
+    owners.forEach((account, i) => {
+      store.chats.set(account, 'c');
+      ledger.rows.push({ kind: 'VaultLocked', args: { account, by: SIGNER }, blockAt: NOW_SEC - 30, block: i + 1, log: 0, tx: `0x${i}` });
+    });
+    outcomes = Array.from({ length: 3 }, () => ({ telegram: 'retry' as const, push: 'off' as const }));
+    expect((await run(false, true)).alerts).toMatchObject({ sent: 0, retrying: 3 });
+    sent = [];
+    expect((await run(false, true)).alerts).toMatchObject({ sent: 4, retrying: 0 });
+    expect(sent[0].message.wallet).toBe(DEST);
   });
 
   it('gives the alerts a share of the window: a slow channel leaves the LOCK step its time, and nothing sent is sent twice', async () => {

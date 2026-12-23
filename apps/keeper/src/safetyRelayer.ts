@@ -47,6 +47,10 @@ import { assertGuardedWriteLanded, epochWriteGuard } from './epochFence';
 
 /** Queued rows read per network per run. */
 export const QUEUE_PAGE = 20;
+/** How long one run keeps taking rows on one network. A row's checks can each
+ *  wait out a read's time limit; what is not taken by then has the next run's
+ *  first turns, and the networks after this one are not held up. */
+export const TAKE_WINDOW_SEC = 40;
 /** Sends per network per run: a burst is spread over minutes, so a fee
  *  spike or a bad batch cannot spend a day's limit in one run. */
 export const MAX_SENDS_PER_RUN = 5;
@@ -308,6 +312,65 @@ async function markRow(
   return (r.meta?.changes ?? 0) > 0;
 }
 
+/**
+ * The rows this run works, in turn. Two lines share the page one for one:
+ * rows no run has taken yet, oldest first, and rows an earlier run took and
+ * could not finish (a check that could not run), the least recently taken
+ * first. So a row that cannot be checked waits behind the others instead of
+ * keeping its place at the front, a new step is not held back by rows being
+ * tried again, and a row being tried again is not held back by new ones.
+ * `takeRow` is what moves a row from the first line to the second: a queued
+ * row's `updated_at` is its arrival until a run takes it.
+ */
+async function queuePage(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<QueueRow[]> {
+  const line = async (which: string, order: string): Promise<QueueRow[]> => {
+    const { results } = await deps.db
+      .prepare(
+        `SELECT id, chain_id, diamond, kind, signer, nonce, digest, wire, status, tx_hash, updated_at
+           FROM safety_step_queue
+          WHERE chain_id = ? AND diamond = ? AND status = 'queued' AND ${which}
+          ORDER BY ${order} LIMIT ?`,
+      )
+      .bind(chain.chainId, chain.diamond.toLowerCase(), QUEUE_PAGE)
+      .all<QueueRow>();
+    return results ?? [];
+  };
+  const fresh = await line('updated_at <= received_at', 'id');
+  const again = await line('updated_at > received_at', 'updated_at, id');
+  const page: QueueRow[] = [];
+  for (let i = 0; i < Math.max(fresh.length, again.length); i += 1) {
+    if (i < fresh.length) page.push(fresh[i]);
+    if (i < again.length) page.push(again[i]);
+  }
+  return page.slice(0, QUEUE_PAGE);
+}
+
+/** Take one queued row's turn: recorded before its checks, so a run that
+ *  stops inside them still leaves the row behind the ones it kept waiting.
+ *  False when the row is no longer queued, or the epoch guard refused it. */
+async function takeRow(db: D1Database, chainId: number, id: number, now: number): Promise<boolean> {
+  const guard = epochWriteGuard(chainId);
+  const r = await db
+    .prepare(`UPDATE safety_step_queue SET updated_at = MAX(?, received_at + 1) WHERE id = ? AND status = 'queued' AND ${guard.where}`)
+    .bind(now, id, ...guard.binds)
+    .run();
+  return (r.meta?.changes ?? 0) > 0;
+}
+
+/** Close every queued row whose deadline has passed, wherever it stands in
+ *  the queue: a row the page does not reach must not read as still waiting. */
+async function expireQueued(db: D1Database, chain: RelayerChain, now: number): Promise<void> {
+  const guard = epochWriteGuard(chain.chainId);
+  await db
+    .prepare(
+      `UPDATE safety_step_queue
+          SET status = 'expired', reason = 'the deadline ' || deadline || ' passed before it was sent', updated_at = ?
+        WHERE chain_id = ? AND diamond = ? AND status = 'queued' AND deadline < ? AND ${guard.where}`,
+    )
+    .bind(now, chain.chainId, chain.diamond.toLowerCase(), now, ...guard.binds)
+    .run();
+}
+
 async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<void> {
   const now = deps.nowSec();
   const day = utcDay(now);
@@ -339,19 +402,11 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
   // are reserved.
   let available = balance - (await readOutstanding(deps.keeperDb, chain.chainId));
 
-  const { results } = await deps.db
-    .prepare(
-      `SELECT id, chain_id, diamond, kind, signer, nonce, digest, wire, status, tx_hash, updated_at
-         FROM safety_step_queue
-        WHERE chain_id = ? AND diamond = ? AND status = 'queued'
-        ORDER BY id LIMIT ?`,
-    )
-    .bind(chain.chainId, chain.diamond.toLowerCase(), QUEUE_PAGE)
-    .all<QueueRow>();
-
+  await expireQueued(deps.db, chain, now);
   let sends = 0;
-  for (const row of results ?? []) {
-    if (sends >= MAX_SENDS_PER_RUN) break;
+  for (const row of await queuePage(deps, chain)) {
+    if (sends >= MAX_SENDS_PER_RUN || deps.nowSec() - now >= TAKE_WINDOW_SEC) break;
+    if (!(await takeRow(deps.db, chain.chainId, row.id, now))) continue;
     const refuse = (reason: string) => markRow(deps.db, chain.chainId, row.id, 'queued', 'refused', reason, now);
 
     // 1. The row is the message's own.

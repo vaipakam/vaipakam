@@ -10,7 +10,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { safetyStepDigest, safetyStepTypedData, safetyStepWire, type SafetyStep } from '@vaipakam/lib/safetyStep';
 import { disarmEpochFence } from '../src/epochFence';
 import { settleIndexer } from './helpers/epochFence';
-import { MAX_SENDS_PER_RUN, STALE_SENDING_SEC, readOutstanding, runSafetyRelayer, utcDay, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
+import { MAX_SENDS_PER_RUN, QUEUE_PAGE, STALE_SENDING_SEC, TAKE_WINDOW_SEC, readOutstanding, runSafetyRelayer, utcDay, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
 
 const SHARED =
   readFileSync(new URL('../../indexer/migrations/0143_safety_step_queue.sql', import.meta.url), 'utf8') +
@@ -265,6 +265,73 @@ describe('the fee relayer (#4201)', () => {
     expect(sent).toEqual([]);
     expect(s.queue().map((r) => r.status)).toEqual(['expired', 'refused']);
     expect(s.queue()[1].reason).toContain('SafetyStepNotHolder');
+  });
+
+  it('gives every row its turn: a full page that cannot be checked holds back neither a new step nor its own retries', async () => {
+    const s = setup({ max_sends_per_signer: 100, max_spend_per_day_wei: (10n ** 18n).toString() });
+    const stuck = QUEUE_PAGE + 5;
+    for (let i = 1; i <= stuck; i += 1) enqueue(s.shared.db, await signed(BigInt(i)));
+    enqueue(s.shared.db, await signed(1000n));
+    const seen: bigint[] = [];
+    let answers = false;
+    const { chain, sent } = fakeChain();
+    chain.reader = {
+      ...chain.reader,
+      nonceUsed: async (_s, n) => {
+        seen.push(n);
+        if (n < 1000n && !answers) throw new Error('no answer');
+        return false;
+      },
+    };
+    await s.run(chain);
+    expect(seen).toHaveLength(QUEUE_PAGE);
+    expect(sent, 'the step behind the full page waits one run').toEqual([]);
+    seen.length = 0;
+    await s.run(chain, true, NOW + 60);
+    expect(sent.map((x) => x.message.nonce)).toEqual([1000n]);
+    // Every row was taken once in two runs, the ones never taken before included.
+    expect(seen).toEqual(expect.arrayContaining([21n, 22n, 23n, 24n, 25n]));
+    // New arrivals do not starve the rows being tried again either.
+    for (let i = 0; i < QUEUE_PAGE; i += 1) enqueue(s.shared.db, await signed(BigInt(500 + i)), { received_at: NOW + 100, updated_at: NOW + 100 });
+    seen.length = 0;
+    await s.run(chain, true, NOW + 120);
+    expect(seen.filter((n) => n < 500n)).toHaveLength(QUEUE_PAGE / 2);
+    answers = true;
+    await s.run(chain, true, NOW + 180);
+    expect(sent.length).toBe(1 + MAX_SENDS_PER_RUN);
+    expect(s.queue().filter((r) => r.status === 'refused')).toEqual([]);
+  });
+
+  it('expires a passed row the page does not reach', async () => {
+    const s = setup();
+    for (let i = 1; i <= QUEUE_PAGE; i += 1) enqueue(s.shared.db, await signed(BigInt(i)));
+    enqueue(s.shared.db, await signed(99n, { deadline: NOW - 1 }));
+    const { chain } = fakeChain();
+    chain.reader = { ...chain.reader, nonceUsed: async () => { throw new Error('no answer'); } };
+    await s.run(chain);
+    expect(s.queue().at(-1)).toMatchObject({ status: 'expired', reason: `the deadline ${NOW - 1} passed before it was sent` });
+  });
+
+  it('stops taking rows once its window on the network is spent, and starts the next run at the ones not taken', async () => {
+    const s = setup();
+    for (let i = 1; i <= 4; i += 1) enqueue(s.shared.db, await signed(BigInt(i)));
+    let clock = NOW;
+    const seen: bigint[] = [];
+    const { chain } = fakeChain();
+    chain.reader = {
+      ...chain.reader,
+      nonceUsed: async (_s, n) => {
+        seen.push(n);
+        clock += TAKE_WINDOW_SEC / 2;
+        throw new Error('no answer');
+      },
+    };
+    const once = () =>
+      runSafetyRelayer({ db: s.shared.d1, keeperDb: s.priv.d1, chains: [chain], armed: true, holdLease: async () => true, nowSec: () => clock, log: () => {} });
+    await once();
+    expect(seen).toEqual([1n, 2n]);
+    await once();
+    expect(seen.slice(2)).toEqual([3n, 1n]);
   });
 
   it("counts the fee parts outside gas x price (an OP-stack network's L1 data and operator fees) toward its limits and its reservation (Codex #4260 r2)", async () => {
