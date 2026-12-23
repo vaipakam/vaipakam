@@ -876,6 +876,7 @@ export const copy = {
     ),
     changed: B('What your vault can pay, or when, changed.'),
     legPaid: B('Paid {{amount}} from your vault'),
+    legPaidLate: B('Paid {{amount}} from your vault: the protocol’s figure when it confirmed, after {{time}}'),
     legPaidUnread: B('What was paid from your vault'),
     paidOther: A('The repayment’s own record shows {{amount}} paid from your vault; the review stated between {{now}} and {{by}}.'),
     paidUnread: A('How much left your vault was not found in the transaction’s records.'),

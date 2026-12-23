@@ -22,7 +22,7 @@ import { useStoredValue, useTxEntries } from '../tx/txStore';
 import { useTrackedTx } from '../tx/useTrackedTx';
 import { consentStands, consentSubject } from '../ui/consentFor';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
-import { useConfirmHold } from '../ui/useConfirmHold';
+import { HeldFieldset } from '../ui/ReviewHeld';
 import { formatUtcDate } from '../ui/format';
 import { OwnStamp } from '../ui/OwnStamp';
 import {
@@ -321,10 +321,6 @@ function FlashConsentReview({
     },
   });
 
-  // From Confirm until the wallet is asked, the fee and the consent are held
-  // as they were confirmed.
-  const hold = useConfirmHold(tx.phase, subject);
-
   // The review opens with the wallet and network it was opened for, and the
   // tracker in its review phase (unless a transaction is already out).
   useEffect(() => {
@@ -351,18 +347,16 @@ function FlashConsentReview({
   const title = format(kind === 'on' ? 'waitingFacts.reviewOn' : kind === 'change' ? 'waitingFacts.reviewChange' : 'waitingFacts.reviewOff', { asset: name });
   const receipt: Receipt = { title, rows, consequences, prompts: 1, readAt };
 
-  const recheck = (): Promise<Recheck> =>
-    hold.during(async () => {
-      try {
-        const { asked } = await ask();
-        return asked.kind === 'reverted' ? { kind: 'refused', refusal: refusalFromError(asked.error) } : asked.kind === 'unreadable' ? { kind: 'unreadable', reason: asked.reason } : { kind: 'ok' };
-      } catch (e) {
-        return { kind: 'unreadable', reason: refusalFromError(e).reason };
-      }
-    });
+  const recheck = async (): Promise<Recheck> => {
+    try {
+      const { asked } = await ask();
+      return asked.kind === 'reverted' ? { kind: 'refused', refusal: refusalFromError(asked.error) } : asked.kind === 'unreadable' ? { kind: 'unreadable', reason: asked.reason } : { kind: 'ok' };
+    } catch (e) {
+      return { kind: 'unreadable', reason: refusalFromError(e).reason };
+    }
+  };
 
   const close = () => {
-    hold.release();
     setFeeInput(null);
     setConsentFor(null);
     setOpenedFor(null);
@@ -378,7 +372,7 @@ function FlashConsentReview({
     node: (
       <div className="accept-gate">
         {on && (
-          <fieldset disabled={tx.phase.kind !== 'review' || hold.held}>
+          <HeldFieldset>
             <label>
               <span>{text('waitingFacts.feeLabel')}</span>
               <input type="text" inputMode="decimal" value={feeInput ?? ''} onChange={(e) => setFeeInput(e.target.value)} data-testid="autolend-flash-fee" />
@@ -402,7 +396,7 @@ function FlashConsentReview({
               </label>
             </p>
             {!consented && <p className="tier-b">{text('accept.consentNeeded')}</p>}
-          </fieldset>
+          </HeldFieldset>
         )}
         <ApprovalWindowChoice step="flashConsent" chain={chain} state={approvalWindow} />
       </div>

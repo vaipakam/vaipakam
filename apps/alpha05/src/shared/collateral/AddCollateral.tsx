@@ -30,7 +30,7 @@ import { addReceipt } from './addReceipt';
 import { addBlockers, addChanged, addPromptCount, addVaultAvailability, inFallback, readAddReview, type AddReview } from './addReview';
 import { collateralAdded, curedFromFallback, figuresKnown } from './collateralLog';
 import { PaySourceChoice } from '../vault/PaySourceChoice';
-import { readVaultPayFacts, readVaultPayLive, vaultPayNote } from '../vault/vaultPay';
+import { readVaultPayLive, readVaultPaySide, vaultPayMost, vaultPayNote } from '../vault/vaultPay';
 import { addedFromVault } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;
@@ -82,9 +82,8 @@ function AddForm({ loanId, chain, own, meta, asset, onClose, onChosen }: AddColl
   const [input, setInput] = useStoredValue<string>(`${key}:input`);
   const [asked, setAsked] = useState(false);
   const [balance, setBalance] = useState<bigint | null | undefined>(undefined);
-  /** #4211 — what the payer's own vault can pay of this token now, unless
-   *  the account is locked (a locked account pays only from a wallet); null
-   *  when unread or nothing. The review states the rest. */
+  /** #4211 — the most the payer's own vault can pay on this loan now, by the
+   *  rule the review asks; null when it cannot pay or was not read. */
   const [vaultCan, setVaultCan] = useState<bigint | null>(null);
   const m = meta?.[asset.toLowerCase()];
   const decimals = m?.decimals ?? null;
@@ -100,9 +99,9 @@ function AddForm({ loanId, chain, own, meta, asset, onClose, onChosen }: AddColl
         () => live && setBalance(null),
       );
     own
-      .read((c) => readVaultPayFacts(c, chain.diamondAddress, loanId, own.account, asset))
+      .read((c) => readVaultPaySide(c, chain.diamondAddress, 'collateral', loanId, own.account))
       .then(
-        (x) => live && setVaultCan(x.value.blocker !== null && x.value.blocker.code !== 1 && x.value.spendable !== null && x.value.spendable > 0n ? x.value.spendable : null),
+        (x) => live && setVaultCan(vaultPayMost(x.value)),
         () => live && setVaultCan(null),
       );
     return () => {

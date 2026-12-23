@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { AddCollateralFacetABI, VaultRepayFacetABI } from '@vaipakam/contracts/abis';
-import { addedFromVault, repaidFromVault } from './vaultPayLog';
+import type { AnchoredReader } from '../tx/anchored';
+import { addedFromVault, repaidFromVault, repaidFromVaultLeg } from './vaultPayLog';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 const OTHER = '0x00000000000000000000000000000000000000e2' as const;
@@ -40,5 +41,30 @@ describe('addedFromVault (#4211)', () => {
   it('ignores another loan and another contract, and is null without the event', () => {
     expect(addedFromVault([addedLog(DIAMOND, 8n, PAYER, 50n), addedLog(OTHER, 7n, PAYER, 50n)], DIAMOND, 7n, PAYER)).toBeNull();
     expect(addedFromVault([], DIAMOND, 7n, PAYER)).toBeNull();
+  });
+});
+
+describe('repaidFromVaultLeg (#4211)', () => {
+  const copy = { text: (k: string) => k, format: (k: string) => k } as never;
+  const say = { amount: String, exact: String };
+  const leg = (amount: bigint | null, confirmedAt: bigint | null, repaid = true) =>
+    repaidFromVaultLeg(
+      { logs: amount === null ? [] : [paidLog(DIAMOND, 7n, PAYER, amount, true)], diamond: DIAMOND, loanId: 7n, payer: PAYER, repaid, low: 100n, high: 110n, by: 5_000n },
+      { read: async () => (confirmedAt === null ? Promise.reject(new Error('unread')) : { timestamp: confirmedAt }) } as unknown as AnchoredReader,
+      say,
+      copy,
+    );
+  it('is done between the two figures the review stated', async () => {
+    expect(await leg(105n, null)).toEqual({ status: 'done', label: 'vaultPay.legPaid' });
+  });
+  it('is done, and says so, when it confirmed later and took the figure then', async () => {
+    expect(await leg(115n, 5_001n)).toEqual({ status: 'done', label: 'vaultPay.legPaidLate' });
+  });
+  it('is not known to be right for any other figure outside them', async () => {
+    for (const [amount, at] of [[115n, 5_000n], [115n, null], [99n, 5_001n]] as const) expect((await leg(amount, at)).status).toBe('unknown');
+  });
+  it('states a payment it did not find', async () => {
+    expect((await leg(null, null)).status).toBe('unknown');
+    expect((await leg(null, null, false)).status).toBe('not-done');
   });
 });

@@ -31,7 +31,7 @@ import { repayReceipt } from './repayReceipt';
 import { changedBetween, payerHolderBlocker, promptCount, readRepayReview, repayVaultAvailability, reviewBlockers, type RepayReview } from './repayReview';
 import { PaySourceChoice } from '../vault/PaySourceChoice';
 import { readVaultPayLive, vaultPayNote } from '../vault/vaultPay';
-import { repaidFromVault } from '../vault/vaultPayLog';
+import { repaidFromVaultLeg } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;
 
@@ -217,14 +217,14 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     const status = repaidStatus(logs, diamond, loanId);
     legs.push(status === STATUS_REPAID ? { status: 'done', label: repaidLabel } : { status: 'not-done', label: repaidLabel, reason: text('repay.notRepaid') });
     if (r.source === 'vault') {
-      const fromVault = repaidFromVault(logs, diamond, loanId, account);
-      if (fromVault === null) {
-        legs.push({ status: status === STATUS_REPAID ? 'unknown' : 'not-done', label: text('vaultPay.legPaidUnread'), reason: text('vaultPay.paidUnread') });
-        return legs;
-      }
-      const label = format('vaultPay.legPaid', { amount: tokenAmount(fromVault.amount, asset, meta, format) });
-      if (fromVault.amount >= r.payoff.now && fromVault.amount <= r.payoff.atBy) legs.push({ status: 'done', label });
-      else legs.push({ status: 'unknown', label, reason: format('vaultPay.paidOther', { amount: exact(asset, fromVault.amount), now: exact(asset, r.payoff.now), by: exact(asset, r.payoff.atBy) }) });
+      legs.push(
+        await repaidFromVaultLeg(
+          { logs, diamond, loanId, payer: account, repaid: status === STATUS_REPAID, low: r.payoff.now, high: r.payoff.atBy, by: r.payoff.by },
+          at,
+          { amount: (v) => tokenAmount(v, asset, meta, format), exact: (v) => exact(asset, v) },
+          copy,
+        ),
+      );
       return legs;
     }
     // What left the wallet: the protocol takes the figure as of this block,

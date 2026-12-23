@@ -1,6 +1,7 @@
 import { vaultPayOffered, type PaySource, type VaultPayAvailability } from '@vaipakam/lib/vaultPay';
 import { useCopy } from '../copy/useCopy';
 import { Notice } from '../ui/Notice';
+import { HeldFieldset } from '../ui/ReviewHeld';
 import { vaultPayNote } from './vaultPay';
 
 interface PaySourceChoiceProps {
@@ -31,7 +32,7 @@ export function PaySourceChoice({ name, source, onChange, availability, spendabl
   const note = vaultPayNote(availability, copy, amountText);
   const vaultOpen = availability.kind === 'open';
   return (
-    <fieldset className="field pay-source" data-testid="pay-source">
+    <HeldFieldset className="field pay-source" data-testid="pay-source">
       <legend>{text('vaultPay.sourceLabel')}</legend>
       <label>
         <input type="radio" name={`${name}-source`} checked={source === 'wallet'} onChange={() => onChange('wallet')} data-testid="pay-source-wallet" /> {text('vaultPay.wallet')}
@@ -59,6 +60,6 @@ export function PaySourceChoice({ name, source, onChange, availability, spendabl
           </Notice>
         </div>
       )}
-    </fieldset>
+    </HeldFieldset>
   );
 }

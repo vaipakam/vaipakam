@@ -34,7 +34,7 @@ import type { LoanDetails } from '../positions/loanView';
 import { amountSentence, partialBlockers, partialChanged, partialPromptCount, partialVaultAvailability, partialVaultNeed, readPartialFloor, readPartialReview, type PartialReview } from './partialReview';
 import { PaySourceChoice } from '../vault/PaySourceChoice';
 import { readVaultPayLive, vaultPayNote } from '../vault/vaultPay';
-import { repaidFromVault } from '../vault/vaultPayLog';
+import { repaidFromVaultLeg } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;
 
@@ -362,13 +362,14 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     }
     const low = r.amount + (r.interestExact ? r.interestNow : 0n);
     if (r.source === 'vault') {
-      const fromVault = repaidFromVault(logs, diamond, loanId, account);
-      if (fromVault === null) legs.push({ status: principal === null ? 'not-done' : 'unknown', label: text('vaultPay.legPaidUnread'), reason: text('vaultPay.paidUnread') });
-      else {
-        const label = format('vaultPay.legPaid', { amount: tokenAmount(fromVault.amount, asset, meta, format) });
-        if (fromVault.amount >= low && fromVault.amount <= r.totalBy) legs.push({ status: 'done', label });
-        else legs.push({ status: 'unknown', label, reason: format('vaultPay.paidOther', { amount: exact(asset, fromVault.amount), now: exact(asset, low), by: exact(asset, r.totalBy) }) });
-      }
+      legs.push(
+        await repaidFromVaultLeg(
+          { logs, diamond, loanId, payer: account, repaid: principal !== null, low, high: r.totalBy, by: r.payoff.by },
+          at,
+          { amount: (v) => tokenAmount(v, asset, meta, format), exact: (v) => exact(asset, v) },
+          copy,
+        ),
+      );
       return [...legs, ...(await periodLegs(r, at))];
     }
     // What left the wallet: the part, and the interest as of this block,

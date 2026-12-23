@@ -5,7 +5,7 @@
  */
 import type { Abi, PublicClient } from 'viem';
 import { LoanFacetABI, ReadyBalanceFacetABI, VaultDepositoryFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
-import { ownSpendable, topUpConsolidates, vaultPayAvailability, type VaultPayAvailability, type VaultPayFacts, type VaultPayStep } from '@vaipakam/lib/vaultPay';
+import { ownSpendable, topUpConsolidates, vaultPayAvailability, type VaultPayAvailability, type VaultPayFacts, type VaultPayInputs, type VaultPayStep } from '@vaipakam/lib/vaultPay';
 import type { CopyAccess } from '../copy/useCopy';
 import { readLiveHolderOrNull } from '../positions/positionNft';
 import { answerOrNull } from '../reads/answer';
@@ -60,20 +60,16 @@ export async function readVaultPayFacts(c: PublicClient, diamond: Hex, loanId: b
   };
 }
 
+/** Everything the rule asks but the amount. */
+export type VaultPaySide = Omit<VaultPayInputs, 'need'>;
+
 /**
- * The live gate before a step paid from the vault: the loan, its borrower
- * side's holder and the vault's side, all read again now, at `blockNumber`
- * when given, and judged by the one rule above. A source that fails throws.
+ * The facts the rule judges, read together now, at `blockNumber` when given:
+ * the loan, its borrower side's holder and the vault's side. A form that has
+ * no amount yet asks this, then the rule for each amount. A source that fails
+ * throws.
  */
-export async function readVaultPayLive(
-  c: PublicClient,
-  diamond: Hex,
-  step: VaultPayStep,
-  loanId: bigint,
-  payer: Hex,
-  need: bigint,
-  blockNumber?: bigint,
-): Promise<VaultPayAvailability> {
+export async function readVaultPaySide(c: PublicClient, diamond: Hex, step: VaultPayStep, loanId: bigint, payer: Hex, blockNumber?: bigint): Promise<VaultPaySide> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], ...at })) as {
     borrower: Hex;
@@ -85,5 +81,26 @@ export async function readVaultPayLive(
   };
   const asset = step === 'repay' ? loan.principalAsset : loan.collateralAsset;
   const [holder, facts] = await Promise.all([readLiveHolderOrNull(c, diamond, loan.borrowerTokenId, blockNumber), readVaultPayFacts(c, diamond, loanId, payer, asset, blockNumber)]);
-  return vaultPayAvailability({ step, payer, assetType: Number(loan.assetType), holder, storedBorrower: loan.borrower, consolidates: topUpConsolidates(step, Number(loan.status)), facts, need });
+  return { step, payer, assetType: Number(loan.assetType), holder, storedBorrower: loan.borrower, consolidates: topUpConsolidates(step, Number(loan.status)), facts };
+}
+
+/** The live gate before a step paid from the vault: the facts read again now
+ *  and judged by the one rule. */
+export async function readVaultPayLive(
+  c: PublicClient,
+  diamond: Hex,
+  step: VaultPayStep,
+  loanId: bigint,
+  payer: Hex,
+  need: bigint,
+  blockNumber?: bigint,
+): Promise<VaultPayAvailability> {
+  return vaultPayAvailability({ ...(await readVaultPaySide(c, diamond, step, loanId, payer, blockNumber)), need });
+}
+
+/** The most the vault can pay on this step now; null when it cannot pay at
+ *  all, holds nothing for it, or could not be read. */
+export function vaultPayMost(side: VaultPaySide | null): bigint | null {
+  if (side === null || vaultPayAvailability({ ...side, need: 1n }).kind !== 'open') return null;
+  return side.facts.spendable;
 }
