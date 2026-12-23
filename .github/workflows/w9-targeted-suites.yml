@@ -1,0 +1,44 @@
+# Scratch branch only, never merged: runs named suites on one exact commit
+# under the default profile. The per-PR CI does not run these suites.
+name: Wave 9 targeted suites
+on:
+  push:
+    branches: ['claude/w9-targeted-suites-1798015356']
+permissions:
+  contents: read
+jobs:
+  suite:
+    name: ${{ matrix.suites }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        suites:
+          - 'gas/GasSuite,gas/GasSuiteGuardRig,gas/GasSuiteInstructions'
+    env:
+      FOUNDRY_PROFILE: default
+      SUITES: ${{ matrix.suites }}
+      TESTED: 6e60f2c9b3efaf0c27913c7d45cf802d99f76789
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: 6e60f2c9b3efaf0c27913c7d45cf802d99f76789
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6
+      - name: Run the suites on the exact commit
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$TESTED" ]
+          IFS=, read -ra names <<< "$SUITES"
+          for n in "${names[@]}"; do ls "test/$n.t.sol"; done
+          if [ "${#names[@]}" -gt 1 ]; then glob="test/{$SUITES}.t.sol"; else glob="test/$SUITES.t.sol"; fi
+          forge test -vv --match-path "$glob" | tee run.log
+          ran=$(grep -c '^Ran [0-9]* tests\? for ' run.log)
+          [ "$ran" -ge "${#names[@]}" ]
