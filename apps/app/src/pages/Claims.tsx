@@ -21,6 +21,8 @@ import { useDiamondWrite } from '../contracts/diamond';
 import { EmptyState, UnavailableState } from '../components/EmptyState';
 import { ClaimAllCard } from '../components/ClaimAllCard';
 import { SellerClaimsCard, useSellerClaimsListed } from '../components/SellerClaimsCard';
+import { KeptOfferAmountsCard } from '../components/KeptOfferAmountsCard';
+import { useKeptOfferAmountsListed } from '../data/keptOfferAmounts';
 import { ExtendReservesCard, useExtendReservesListed } from '../components/ExtendReservesCard';
 import { AssetType } from '../lib/types';
 import { formatDate, formatTokenAmount } from '../lib/format';
@@ -318,13 +320,16 @@ export function Claims() {
   // #2814 — an extension reserve is the depositor's own money, withdrawable
   // at any time, and listed in its own card.
   const extendReservesListed = useExtendReservesListed();
+  // #3744 — offer amounts kept for this wallet's offer tokens.
+  const keptAmountsListed = useKeptOfferAmountsListed();
   const hasOtherClaimable =
     (rewards.data?.pending ?? 0n) > 0n ||
     // #1787 — a claim that only moves on is the card's one action.
     Boolean(rewards.data?.movesOnOnly) ||
     (rewards.isError && (held.data ?? 0n) > 0n) ||
     sellerClaimsListed ||
-    extendReservesListed;
+    extendReservesListed ||
+    keptAmountsListed;
 
   return (
     <div>
@@ -345,6 +350,7 @@ export function Claims() {
         <>
           <RewardsCard />
           <SellerClaimsCard />
+          <KeptOfferAmountsCard />
           <ExtendReservesCard />
           {/* #1268 / E-10 — one-signature Claim-All over the settled,
               confirmed claimables (+ rewards + free vault VPFI). Only

@@ -5868,6 +5868,32 @@ const copySource = {
       'Only the loans named by your most recent seller-claim records are checked here, so a claim from an older sale may not be listed.',
   },
 
+  // #3744 — offer amounts kept for the holder of an offer's position token.
+  keptOfferAmounts: {
+    title: 'Offer amounts kept for you',
+    lede: 'An offer’s amount belongs to whoever holds the offer’s position token. When part of it was returned by a step someone else started and the holder couldn’t be paid right then, it was kept for the token, in the vault of the wallet that made the offer and apart from that wallet’s own balance. Collecting moves it into the holder’s vault as free balance.',
+    from: tmpl('From offer #{{offer}}, kept for position token #{{token}}', ['offer', 'token']),
+    toYou: 'Goes to your vault.',
+    toManaged: tmpl('Goes to the vault of {{account}}, an account your wallet manages.', ['account']),
+    unknownAsset: tmpl('An amount of {{asset}}', ['asset']),
+    token: 'Token contract:',
+    unlisted: 'Not on our token list',
+    unlistedNote: 'Anyone can make a token and give it any name. For a token marked “Not on our token list”, check its contract address before you rely on its name or amount.',
+    collect: 'Collect into vault',
+    collecting: 'Collecting…',
+    collected: tmpl('Collected from offer #{{offer}}. It is now free balance in the vault it was kept for; a withdrawal from that vault moves it to a wallet.', ['offer']),
+    refused: tmpl('It can’t be collected right now: {{reason}}', ['reason']),
+    kindUnknown: 'We can’t tell yet whether this is a coin or an NFT, so it can’t be collected here right now. Try again shortly.',
+    checkFailed: 'We couldn’t check whether it can be collected right now. Try again shortly.',
+    gone: 'Nothing is kept for this position token any more, or the token has moved to another wallet. Nothing was sent.',
+    changed: 'The amount kept has changed. Nothing was sent; check the new amount and collect again.',
+    unavailable: 'We couldn’t check whether offer amounts are kept for you right now. Try again shortly.',
+    unread: tmpl('Kept amounts we couldn’t read right now: {{count}}. Try again shortly.', ['count']),
+    truncated: 'More amounts are kept than are listed here. Amounts in tokens on our token list are shown first.',
+    older: 'Check for more',
+    checkingOlder: 'Checking for more…',
+  },
+
   autoExtend: {
     title: 'Automatic extension',
     lede:
