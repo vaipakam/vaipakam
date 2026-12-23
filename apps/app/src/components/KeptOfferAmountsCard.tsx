@@ -1,7 +1,8 @@
 /**
  * #3744 — the Claims page's card for offer amounts kept for the wallet's
  * offer positions, and for those of the accounts it manages. Each line says
- * how much, whose vault it goes to, and offers the collection only when a
+ * how much, in which token (its contract address, and a mark when the app does
+ * not list it), whose vault it goes to, and offers the collection only when a
  * simulation says it would go through. Nothing visible when nothing is kept.
  */
 import { useState } from 'react';
@@ -15,12 +16,15 @@ import { beginFlow } from '../chainOnly/walletReads';
 import { useDiamondWrite } from '../contracts/diamond';
 import { useTokenMeta } from '../contracts/erc20';
 import {
+  KEPT_LINES_STEP,
   collectArgs,
   readKeptAmount,
   useKeptOfferAmounts,
   type KeptOfferAmount,
 } from '../data/keptOfferAmounts';
-import { captureTxError } from '../lib/errors';
+import { captureTxError, protocolErrorText } from '../lib/errors';
+import { ShowMoreButton } from '../lib/visibleWindow';
+import { CopyAddress } from './CopyAddress';
 import { formatTokenAmountExact, shortAddress } from '../lib/format';
 
 const c = copy.keptOfferAmounts;
@@ -35,7 +39,7 @@ function useAmountText(row: KeptOfferAmount): string {
 }
 
 function KeptRow({ row, onCollected }: { row: KeptOfferAmount; onCollected: (offerId: number) => void }) {
-  const { address, walletChain, onSupportedChain } = useActiveChain();
+  const { address, walletChain, readChain, onSupportedChain } = useActiveChain();
   const client = usePublicClient({ chainId: walletChain?.chainId });
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
@@ -57,6 +61,7 @@ function KeptRow({ row, onCollected }: { row: KeptOfferAmount; onCollected: (off
       // are asked again just before signing.
       const live = await readKeptAmount(
         { client: client as PublicClient, diamond: walletChain.diamondAddress as Address, wallet: address as Address },
+        walletChain.chainId,
         row.holder,
         {
           positionTokenId: row.positionTokenId.toString(), offerId: row.offerId, assetKind: row.assetKind,
@@ -71,7 +76,7 @@ function KeptRow({ row, onCollected }: { row: KeptOfferAmount; onCollected: (off
       setDone(true);
       onCollected(row.offerId);
     } catch (err) {
-      setError(captureTxError(err));
+      setError(captureTxError(err, { message: protocolErrorText(err) }));
     } finally {
       setBusy(false);
       void queryClient.invalidateQueries({ queryKey: ['keptOfferAmounts'] });
@@ -96,7 +101,18 @@ function KeptRow({ row, onCollected }: { row: KeptOfferAmount; onCollected: (off
       data-busy={busy ? 'true' : 'false'}
     >
       <span className="row-main">
-        <span className="row-title">{what}</span>
+        <span className="row-title" style={{ overflowWrap: 'anywhere' }}>
+          {what}
+          {row.listed ? null : (
+            <>
+              {' '}
+              <span className="badge badge-warn" data-testid="kept-amount-unlisted">{c.unlisted}</span>
+            </>
+          )}
+        </span>
+        <span className="row-sub" style={{ display: 'block' }}>
+          {c.token} <CopyAddress address={row.asset} explorerBase={readChain.blockExplorer} />
+        </span>
         <span className="row-sub" style={{ display: 'block' }}>
           {c.from(String(row.offerId), row.positionTokenId.toString())}
         </span>
@@ -126,14 +142,15 @@ function KeptRow({ row, onCollected }: { row: KeptOfferAmount; onCollected: (off
 }
 
 function KeptCard() {
-  const kept = useKeptOfferAmounts();
+  const [limit, setLimit] = useState(KEPT_LINES_STEP);
+  const kept = useKeptOfferAmounts(limit);
   // This session's collections, listed by the card so each outlives its row.
   const [collected, setCollected] = useState<readonly number[]>([]);
   const data = kept.isError ? null : kept.data;
   const state =
     data === undefined ? 'loading'
     : data === null ? 'unavailable'
-    : data.rows.length === 0 && data.unread === 0 && !data.truncated ? 'empty'
+    : data.rows.length === 0 && data.unread === 0 && data.notRead === 0 && !data.truncated ? 'empty'
     : 'listed';
   const marker = <span hidden data-testid="kept-offer-amounts-state" data-state={state} data-unread={data?.unread ?? 0} />;
   if (collected.length === 0 && (state === 'loading' || state === 'empty')) return marker;
@@ -145,6 +162,7 @@ function KeptCard() {
         <h2 style={{ margin: 0 }}>{c.title}</h2>
       </div>
       <p className="muted">{state === 'unavailable' ? c.unavailable : c.lede}</p>
+      {data?.rows.some((r) => !r.listed) ? <p className="muted">{c.unlistedNote}</p> : null}
       {data && data.rows.length > 0 ? (
         <ul className="row-list" style={{ listStyle: 'none', padding: 0 }}>
           {data.rows.map((r) => (
@@ -153,6 +171,14 @@ function KeptCard() {
         </ul>
       ) : null}
       {data && data.unread > 0 ? <p className="muted">{c.unread(String(data.unread))}</p> : null}
+      {data ? (
+        <ShowMoreButton
+          hasMore={data.notRead > 0}
+          hiddenCount={data.notRead}
+          nextCount={Math.min(data.notRead, KEPT_LINES_STEP)}
+          onClick={() => setLimit((n) => n + KEPT_LINES_STEP)}
+        />
+      ) : null}
       {data?.truncated ? <p className="muted">{c.truncated}</p> : null}
       {collected.map((id, i) => (
         <div

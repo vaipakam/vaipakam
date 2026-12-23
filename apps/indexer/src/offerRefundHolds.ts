@@ -105,9 +105,8 @@ function timeOf(times: ReadonlyMap<bigint, number>, block: bigint): number {
   return t;
 }
 
-/** The most kept amounts one answer reads. They are rare; a holder past this
- *  is told the list is cut short. */
-export const KEPT_AMOUNTS_CAP = 500;
+/** The most lines one page holds. */
+export const KEPT_AMOUNTS_PAGE = 200;
 
 /** One amount still kept for a position token's holder: what one
  *  `collectOfferRefund` call would collect. */
@@ -124,59 +123,68 @@ export interface KeptAmount {
   heldSince: number;
 }
 
-interface HoldRow {
+interface LineRow {
+  block_number: number;
+  log_index: number;
   offer_id: number;
   position_token_id: string;
   asset: string;
   asset_kind: number | null;
   token_id: string;
-  amount: string;
-  held_at: number;
+  /** Every amount kept for the line, comma-separated. */
+  amounts: string;
+  held_since: number;
 }
 
-/** Rows in event order to one line per (token, asset, id). */
-export function keptAmounts(rows: readonly HoldRow[]): KeptAmount[] {
-  const out = new Map<string, KeptAmount>();
-  for (const r of rows) {
-    const key = `${r.position_token_id}|${r.asset}|${r.token_id}`;
-    const line = out.get(key);
-    if (line) {
-      line.amount = (BigInt(line.amount) + BigInt(r.amount)).toString();
-      line.assetKind ??= r.asset_kind as KeptAmount['assetKind'];
-    } else {
-      out.set(key, {
-        positionTokenId: r.position_token_id,
-        offerId: r.offer_id,
-        assetKind: r.asset_kind as KeptAmount['assetKind'],
-        asset: r.asset,
-        tokenId: r.token_id,
-        amount: r.amount,
-        heldSince: r.held_at,
-      });
-    }
-  }
-  return [...out.values()];
-}
+const toLine = (r: LineRow): KeptAmount => ({
+  positionTokenId: r.position_token_id,
+  offerId: r.offer_id,
+  assetKind: r.asset_kind as KeptAmount['assetKind'],
+  asset: r.asset,
+  tokenId: r.token_id,
+  amount: r.amounts.split(',').reduce((sum, a) => sum + BigInt(a), 0n).toString(),
+  heldSince: r.held_since,
+});
 
 /**
- * GET /offers/kept-amounts/{address}?chainId=84532
+ * GET /offers/kept-amounts/{address}?chainId=84532[&before=<block>:<logIndex>]
  *
- * → { chainId, address, kept: KeptAmount[], truncated }
+ * → { chainId, address, kept: KeptAmount[], nextBefore, truncated }
+ *
+ * One line per (position token, asset, token id), newest first by the last
+ * amount kept for it, at most {@link KEPT_AMOUNTS_PAGE} a page. `nextBefore`
+ * is sent back as `before` for the next page and is null on the last one;
+ * `truncated` says the same as a yes or no.
  *
  * `address` is the token's HOLDER. The wallet that may collect is that
  * holder's manager (`protectionManagerOf`): the holder itself, or the wallet
  * an account was moved to, which asks for each account it manages.
  */
 export async function handleOfferKeptAmounts(req: Request, env: Env, addrRaw: string): Promise<Response> {
-  const chainId = requestedChainId(new URL(req.url));
+  const url = new URL(req.url);
+  const chainId = requestedChainId(url);
   const address = addrRaw.toLowerCase();
+  const beforeRaw = url.searchParams.get('before');
+  const m = beforeRaw === null ? null : /^(\d{1,15}):(\d{1,15})$/.exec(beforeRaw);
+  if (beforeRaw !== null && !m) return jsonResponse({ error: 'bad-before' }, 400);
+  // The first page starts above every block there is.
+  const before = m ? [Number(m[1]), Number(m[2])] : [Number.MAX_SAFE_INTEGER, 0];
   const notServed = chainNotServed(env, chainId);
   if (notServed) return notServed;
   try {
+    // A line stands at its newest amount: the row with no later one for the
+    // same token, asset and id. So a page holds whole lines, never part of one.
+    //
     // The event does not state the asset's kind. Only the offer's own lent or
     // pledged NFT is not an ERC-20; not known while the offer's row is missing.
     const found = await env.DB.prepare(
-      `SELECT h.offer_id, h.position_token_id, h.asset, h.token_id, h.amount, h.held_at,
+      `SELECT h.block_number, h.log_index, h.offer_id, h.position_token_id, h.asset, h.token_id,
+              (SELECT group_concat(s.amount) FROM offer_refund_holds s
+                WHERE s.chain_id = h.chain_id AND s.position_token_id = h.position_token_id
+                  AND s.asset = h.asset AND s.token_id = h.token_id AND s.collected_block IS NULL) AS amounts,
+              (SELECT MIN(s.held_at) FROM offer_refund_holds s
+                WHERE s.chain_id = h.chain_id AND s.position_token_id = h.position_token_id
+                  AND s.asset = h.asset AND s.token_id = h.token_id AND s.collected_block IS NULL) AS held_since,
               CASE
                 WHEN o.offer_id IS NULL THEN NULL
                 WHEN o.asset_type <> 0 AND lower(o.lending_asset) = h.asset AND o.token_id = h.token_id
@@ -188,17 +196,27 @@ export async function handleOfferKeptAmounts(req: Request, env: Env, addrRaw: st
          FROM offer_refund_holds h
          LEFT JOIN offers o ON o.chain_id = h.chain_id AND o.offer_id = h.offer_id AND o.is_stub = 0
         WHERE h.chain_id = ? AND h.holder = ? AND h.collected_block IS NULL
-        ORDER BY h.block_number, h.log_index
+          AND (h.block_number, h.log_index) < (?, ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM offer_refund_holds l
+             WHERE l.chain_id = h.chain_id AND l.position_token_id = h.position_token_id
+               AND l.asset = h.asset AND l.token_id = h.token_id AND l.collected_block IS NULL
+               AND (l.block_number, l.log_index) > (h.block_number, h.log_index))
+        ORDER BY h.block_number DESC, h.log_index DESC
         LIMIT ?`,
     )
-      .bind(chainId, address, KEPT_AMOUNTS_CAP + 1)
-      .all<HoldRow>();
+      .bind(chainId, address, before[0], before[1], KEPT_AMOUNTS_PAGE + 1)
+      .all<LineRow>();
     const rows = found.results ?? [];
+    const page = rows.slice(0, KEPT_AMOUNTS_PAGE);
+    const more = rows.length > page.length;
+    const last = page[page.length - 1];
     return jsonResponse({
       chainId,
       address,
-      kept: keptAmounts(rows.slice(0, KEPT_AMOUNTS_CAP)),
-      truncated: rows.length > KEPT_AMOUNTS_CAP,
+      kept: page.map(toLine),
+      nextBefore: more && last ? `${last.block_number}:${last.log_index}` : null,
+      truncated: more,
     });
   } catch (err) {
     console.error('[offerRefundHolds] read failed', redactedError(err));

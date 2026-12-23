@@ -4,15 +4,20 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { BaseError, ContractFunctionRevertedError } from 'viem';
 import type { KeptOfferAmount } from '../data/keptOfferAmounts';
 
 const ME = `0x${'01'.repeat(20)}` as const;
 const MANAGED = `0x${'02'.repeat(20)}` as const;
-const s = vi.hoisted(() => ({ sent: [] as unknown[], shown: undefined as unknown, live: undefined as unknown }));
+const TOKEN_TEXT = ['go', 'elsewhere'].join(' ');
+const s = vi.hoisted(() => ({ sent: [] as unknown[], shown: undefined as unknown, live: undefined as unknown, limit: 0, fails: undefined as unknown }));
 vi.mock('wagmi', () => ({ usePublicClient: () => ({}) }));
 vi.mock('../contracts/diamond', () => ({
   DIAMOND_ABI_VIEM: [],
-  useDiamondWrite: () => ({ write: async (_f: unknown, fn: string, args: unknown[]) => void s.sent.push([fn, args]) }),
+  useDiamondWrite: () => ({ write: async (_f: unknown, fn: string, args: unknown[]) => {
+    if (s.fails) throw s.fails;
+    s.sent.push([fn, args]);
+  } }),
 }));
 vi.mock('../contracts/erc20', () => ({ useTokenMeta: () => ({ data: { symbol: 'TKN', decimals: 2 }, isError: false }) }));
 vi.mock('../chain/useActiveChain', () => {
@@ -21,17 +26,22 @@ vi.mock('../chain/useActiveChain', () => {
 });
 vi.mock('../data/keptOfferAmounts', async (real) => ({
   ...(await real<typeof import('../data/keptOfferAmounts')>()),
-  useKeptOfferAmounts: () => ({ isError: false, data: s.shown }),
+  useKeptOfferAmounts: (limit: number) => {
+    s.limit = limit;
+    return { isError: false, data: s.shown };
+  },
   readKeptAmount: async () => s.live,
 }));
 
 import { copy } from '../content/copy';
+import { KEPT_LINES_STEP } from '../data/keptOfferAmounts';
+import { shortAddress } from '../lib/format';
 import { KeptOfferAmountsCard } from './KeptOfferAmountsCard';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const row = (over: Partial<KeptOfferAmount> = {}): KeptOfferAmount => ({
-  positionTokenId: 7n, offerId: 3, assetKind: 0, asset: ME, tokenId: 0n, amount: 1234n, holder: ME,
+  positionTokenId: 7n, offerId: 3, assetKind: 0, asset: ME, tokenId: 0n, amount: 1234n, holder: ME, listed: true,
   collect: { kind: 'ready' }, ...over,
 });
 
@@ -57,7 +67,8 @@ async function press(h: HTMLElement) {
 
 beforeEach(() => {
   s.sent.length = 0;
-  s.shown = { rows: [row()], unread: 0, truncated: false };
+  s.fails = undefined;
+  s.shown = { rows: [row()], unread: 0, notRead: 0, truncated: false };
   s.live = row();
 });
 afterEach(() => {
@@ -86,12 +97,12 @@ it('sends nothing when the amount changed or is gone', async () => {
 });
 
 it('names the account whose vault is paid', async () => {
-  s.shown = { rows: [row({ holder: MANAGED })], unread: 0, truncated: false };
+  s.shown = { rows: [row({ holder: MANAGED })], unread: 0, notRead: 0, truncated: false };
   expect((await render()).textContent).toContain(copy.keptOfferAmounts.toManaged(MANAGED));
 });
 
 it('offers no step it cannot stand behind', async () => {
-  s.shown = { rows: [row({ assetKind: null, collect: { kind: 'kind-unknown' } })], unread: 2, truncated: true };
+  s.shown = { rows: [row({ assetKind: null, collect: { kind: 'kind-unknown' } })], unread: 2, notRead: 0, truncated: true };
   const h = await render();
   expect(button(h)).toBeNull();
   for (const t of [copy.keptOfferAmounts.kindUnknown, copy.keptOfferAmounts.unread('2'), copy.keptOfferAmounts.truncated])
@@ -101,6 +112,36 @@ it('offers no step it cannot stand behind', async () => {
 it('says so when the check could not be made, and shows nothing when nothing is kept', async () => {
   s.shown = null;
   expect((await render()).textContent).toContain(copy.keptOfferAmounts.unavailable);
-  s.shown = { rows: [], unread: 0, truncated: false };
+  s.shown = { rows: [], unread: 0, notRead: 0, truncated: false };
   expect((await render()).textContent).toBe('');
+});
+
+it('shows every line’s token contract, and marks a token the app does not list', async () => {
+  const other = `0x${'0b'.repeat(20)}` as const;
+  s.shown = { rows: [row(), row({ asset: other, listed: false })], unread: 0, notRead: 0, truncated: false };
+  const h = await render();
+  const [listed, unlisted] = [...h.querySelectorAll('li')];
+  expect(listed.textContent).toContain(shortAddress(ME));
+  expect(listed.querySelector('[data-testid="kept-amount-unlisted"]')).toBeNull();
+  expect(unlisted.textContent).toContain(shortAddress(other));
+  expect(unlisted.querySelector('[data-testid="kept-amount-unlisted"]')).not.toBeNull();
+  expect(h.textContent).toContain(copy.keptOfferAmounts.unlistedNote);
+});
+
+it('counts the lines not read yet and reads more on request', async () => {
+  s.shown = { rows: [row()], unread: 0, notRead: KEPT_LINES_STEP + 5, truncated: false };
+  const h = await render();
+  const more = [...h.querySelectorAll('button')].find(
+    (b) => b.textContent === copy.lists.showMoreHidden(KEPT_LINES_STEP, KEPT_LINES_STEP + 5),
+  )!;
+  await act(async () => more.click());
+  expect(s.limit).toBe(2 * KEPT_LINES_STEP);
+});
+
+it('words a refusal of the send only from the protocol’s own errors', async () => {
+  const revert = new ContractFunctionRevertedError({ abi: [], functionName: 'collectOfferRefund', message: TOKEN_TEXT });
+  s.fails = new BaseError(TOKEN_TEXT, { cause: revert });
+  const h = await render();
+  await press(h);
+  expect(h.querySelector('[role="alert"]')!.textContent).toBe(copy.errors.txFailed);
 });

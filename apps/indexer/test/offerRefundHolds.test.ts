@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { handleOfferKeptAmounts, recordOfferRefundHolds, KEPT_AMOUNTS_CAP } from '../src/offerRefundHolds';
+import { handleOfferKeptAmounts, recordOfferRefundHolds, KEPT_AMOUNTS_PAGE } from '../src/offerRefundHolds';
 import type { Env } from '../src/env';
 import { createSqliteD1 } from './helpers/sqliteD1';
 
@@ -46,10 +46,11 @@ const moved = (from: string, to: string, block: number, logIndex = 0) => ev('Tra
 const record = (h: H, ...logs: ReturnType<typeof ev>[]) =>
   recordOfferRefundHolds(h.d1, CHAIN, logs, new Map(logs.map((l) => [l.blockNumber, 1_000 + Number(l.blockNumber)])));
 
-async function kept(h: H, who: string) {
-  const res = await handleOfferKeptAmounts(new Request(`https://idx/offers/kept-amounts/${who}?chainId=${CHAIN}`), h.env, who);
+async function kept(h: H, who: string, before?: string) {
+  const query = `chainId=${CHAIN}${before === undefined ? '' : `&before=${before}`}`;
+  const res = await handleOfferKeptAmounts(new Request(`https://idx/offers/kept-amounts/${who}?${query}`), h.env, who);
   expect(res.status).toBe(200);
-  return (await res.json()) as { kept: Record<string, unknown>[]; truncated: boolean };
+  return (await res.json()) as { kept: Record<string, unknown>[]; nextBefore: string | null; truncated: boolean };
 }
 
 describe('offer amounts kept for the token holder', () => {
@@ -122,18 +123,38 @@ describe('offer amounts kept for the token holder', () => {
       held(10, { asset: COIN }, 1),
       held(10, { offerId: 6n, positionToken: 10n }, 2),
     );
-    expect((await kept(h, HOLDER)).kept.map((k) => k.assetKind)).toEqual([1, 0, null]);
+    expect((await kept(h, HOLDER)).kept.map((k) => k.assetKind)).toEqual([null, 0, 1]);
     // The offer's row arrives later: the kind is then known.
     seedOffer(h, 6);
-    expect((await kept(h, HOLDER)).kept.map((k) => k.assetKind)).toEqual([1, 0, 0]);
+    expect((await kept(h, HOLDER)).kept.map((k) => k.assetKind)).toEqual([0, 0, 1]);
   });
 
-  it('says when the list is cut short, and never answers a failed read as empty', async () => {
+  it('serves whole lines in pages, newest first, and the cursor reaches every one once', async () => {
     const h = harness();
-    await record(h, ...Array.from({ length: KEPT_AMOUNTS_CAP + 1 }, (_, i) => held(10, { positionToken: BigInt(i + 1) }, i)));
-    const all = await kept(h, HOLDER);
-    expect(all.truncated).toBe(true);
-    expect(all.kept).toHaveLength(KEPT_AMOUNTS_CAP);
+    const n = KEPT_AMOUNTS_PAGE + 3;
+    await record(h, ...Array.from({ length: n }, (_, i) => held(10, { positionToken: BigInt(i + 1) }, i)));
+    // More kept for the oldest line: it now stands first, with both amounts.
+    await record(h, held(11, { positionToken: 1n, amount: 5n }));
+    const first = await kept(h, HOLDER);
+    expect(first.kept).toHaveLength(KEPT_AMOUNTS_PAGE);
+    expect(first.truncated).toBe(true);
+    expect(first.kept[0]).toMatchObject({ positionTokenId: '1', amount: '705', heldSince: 1_010 });
+    const rest = await kept(h, HOLDER, first.nextBefore!);
+    expect(rest).toMatchObject({ nextBefore: null, truncated: false });
+    const seen = [...first.kept, ...rest.kept].map((k) => Number(k.positionTokenId));
+    expect(seen).toEqual([1, ...Array.from({ length: n - 1 }, (_, i) => n - i)]);
+  });
+
+  it('ends the list when a page is exactly full, and refuses a cursor it did not give', async () => {
+    const h = harness();
+    await record(h, ...Array.from({ length: KEPT_AMOUNTS_PAGE }, (_, i) => held(10, { positionToken: BigInt(i + 1) }, i)));
+    expect(await kept(h, HOLDER)).toMatchObject({ nextBefore: null, truncated: false });
+    for (const bad of ['', '10', '10:x', '-1:0'])
+      expect((await handleOfferKeptAmounts(new Request(`https://idx/x?chainId=${CHAIN}&before=${bad}`), h.env, HOLDER)).status).toBe(400);
+  });
+
+  it('never answers a failed read as empty', async () => {
+    const h = harness();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     h.db.exec('DROP TABLE offer_refund_holds');
     const res = await handleOfferKeptAmounts(new Request(`https://idx/x?chainId=${CHAIN}`), h.env, HOLDER);

@@ -26,9 +26,13 @@ import { usePublicClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { getJson } from './indexer';
-import { needsSecurityCheck } from './tokenSecurity';
+import { isCuratedAsset, needsSecurityCheck } from './tokenSecurity';
 
 type Hex = `0x${string}`;
+
+/** Whether the app lists this token. A fact to show beside a token somebody
+ *  else chose; it holds no step back. */
+export const isListedToken = isCuratedAsset;
 
 // ── The tier ────────────────────────────────────────────────────────────
 
