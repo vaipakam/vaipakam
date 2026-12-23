@@ -360,24 +360,24 @@ contract CollateralConsolidationTest is SetupTest {
     ///      holder's vault, in every asset, and stay reserved there.
     function test_HeldForLender_MovesWithItsReservation() public {
         _seedBorrowerLoan();
-        address vpfi = TestMutatorFacet(address(diamond)).vpfiTokenRaw();
+        address asset = address(new ERC20Mock("Owed", "OWED", 18));
         LibVaipakam.Loan memory l = _getLoan();
-        l.principalAsset = vpfi;
+        l.principalAsset = asset;
         TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
         uint256 held = 100e18;
         address v = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(l.lender);
-        deal(vpfi, v, held);
-        TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(l.lender, vpfi, held);
+        deal(asset, v, held);
+        TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(l.lender, asset, held);
         TestMutatorFacet(address(diamond)).setHeldForLenderRaw(LOAN, held);
-        TestMutatorFacet(address(diamond)).setHeldForLenderEncumberedRaw(LOAN, vpfi, held);
-        TestMutatorFacet(address(diamond)).setEncumberedRaw(l.lender, vpfi, 0, held);
+        TestMutatorFacet(address(diamond)).setHeldForLenderEncumberedRaw(LOAN, asset, held);
+        TestMutatorFacet(address(diamond)).setEncumberedRaw(l.lender, asset, 0, held);
 
         LibTestPositionNFT.mockHolder(address(diamond), LOAN + 1, holder);
         vm.prank(holder);
         ConsolidationFacet(address(diamond)).consolidatePrincipalToHolder(LOAN);
         assertEq(_getLoan().lender, holder, "the lender side follows the token");
-        assertEq(TestMutatorFacet(address(diamond)).getEncumberedRaw(l.lender, vpfi, 0), 0, "released there");
-        assertEq(TestMutatorFacet(address(diamond)).getEncumberedRaw(holder, vpfi, 0), held, "reserved here");
+        assertEq(TestMutatorFacet(address(diamond)).getEncumberedRaw(l.lender, asset, 0), 0, "released there");
+        assertEq(TestMutatorFacet(address(diamond)).getEncumberedRaw(holder, asset, 0), held, "reserved here");
         assertEq(TestMutatorFacet(address(diamond)).getHeldForLenderEncumberedRaw(LOAN), held);
     }
 

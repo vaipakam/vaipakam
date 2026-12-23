@@ -301,6 +301,7 @@
     "0x26912f92": {"signature":"SwapBoundsInsufficient()","name":"SwapBoundsInsufficient","inputs":[],"source":"platform"},
     "0x26e3e071": {"signature":"ReconciliationUnknownSide(uint8)","name":"ReconciliationUnknownSide","inputs":[{"name":"side","type":"uint8"}],"source":"platform"},
     "0x26e4b25d": {"signature":"AssetPaused(address)","name":"AssetPaused","inputs":[{"name":"asset","type":"address"}],"source":"platform","actor":"user","message":"This asset is currently paused by governance. Wait for the pause to lift before retrying."},
+    "0x26fd9f28": {"signature":"RentPrepayNotCovered(uint256,address,address,uint256,uint256)","name":"RentPrepayNotCovered","inputs":[{"name":"loanId","type":"uint256"},{"name":"user","type":"address"},{"name":"asset","type":"address"},{"name":"requested","type":"uint256"},{"name":"available","type":"uint256"}],"source":"platform","actor":"user","message":"The renter's vault does not hold enough free money to set aside the whole prepaid rent and its buffer."},
     "0x272e8df3": {"signature":"TosMinimumAlreadyLatest()","name":"TosMinimumAlreadyLatest","inputs":[],"source":"platform"},
     "0x27497f3c": {"signature":"ExceedsPendingDelistings(uint256,uint32)","name":"ExceedsPendingDelistings","inputs":[{"name":"requested","type":"uint256"},{"name":"pending","type":"uint32"}],"source":"platform"},
     "0x275f6d89": {"signature":"CollateralListEmpty()","name":"CollateralListEmpty","inputs":[],"source":"platform"},
