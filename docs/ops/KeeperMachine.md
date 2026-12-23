@@ -1038,6 +1038,11 @@ journalctl -u vaipakam-keeper -f
    #3358 price-move guard, plus both assets of funded Auto-lend rules
    with available capacity and a calm check. Missing samples can block
    matches and leave forced sales on the full slippage cap),
+   `RATE_RECORD_ENABLED` (a step of `priceCheckpoint`: calls the price
+   guard's `recordRate` about once an hour for every binding a rate-priced
+   token has had. Unarmed, the accepted rate stops following honest growth,
+   which values the collateral too low, never too high. A distrusted rate is
+   alerted once a day until it is confirmed),
    `RATE_REFERENCE_UPDATE_ENABLED` (`rateReferenceUpdate`, every minute:
    calls `RateReference.update` for each asset whose series would pass its
    interval before the next run; while it is unarmed every series goes stale

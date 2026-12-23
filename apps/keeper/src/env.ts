@@ -368,6 +368,11 @@ interface BaseEnv {
    *  not yet checkpointed this UTC hour. Permissionless; stores only the
    *  oracle's own reading, moves no value and pays only gas. */
   PRICE_CHECKPOINT_ENABLED?: string;
+  /** #3683 — priceCheckpoint's rate record step: `PriceGuard.recordRate` for
+   *  every rate binding a rate-priced token has had, about once an hour. Pays
+   *  only gas; moves no value. Read only while PRICE_CHECKPOINT_ENABLED arms
+   *  the pass. */
+  RATE_RECORD_ENABLED?: string;
   /** #3337 — arms the rate reference update pass (with KEEPER_ENABLED): every
    *  minute, per chain, `RateReference.update(asset)` for each asset with a
    *  pending or live series that would otherwise pass its interval before the
@@ -834,6 +839,7 @@ export const PLAIN_VAR_KEYS = [
   'TERMS_ALERT_ENABLED',
   'TERMS_ALERT_DAILY_BUDGET',
   'PRICE_CHECKPOINT_ENABLED',
+  'RATE_RECORD_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
   'SEQUENCER_RECORD_ENABLED',
   'CROSS_CHECK_READING_ENABLED',
@@ -1093,6 +1099,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TERMS_ALERT_ENABLED: raw.TERMS_ALERT_ENABLED,
     TERMS_ALERT_DAILY_BUDGET: raw.TERMS_ALERT_DAILY_BUDGET,
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
+    RATE_RECORD_ENABLED: raw.RATE_RECORD_ENABLED,
     RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
     SEQUENCER_RECORD_ENABLED: raw.SEQUENCER_RECORD_ENABLED,
     CROSS_CHECK_READING_ENABLED: raw.CROSS_CHECK_READING_ENABLED,
