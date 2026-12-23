@@ -103,7 +103,7 @@ it.
 | --- | --- | --- |
 | `POST /diag/erasure` | EIP-191 wallet signature | Verifies the signature, computes `wallet_hash`, and — unless a legal hold exists — deletes every `diag_errors` row for that hash. **Always** returns the uniform `{status:'processed'}`. |
 | `POST /diag/erasure/status` | EIP-191 wallet signature | Returns `{status:'processed'}` UNLESS a hold exists with `disclosure_allowed = 1`, in which case `{status:'retained_by_law', note}`. |
-| `POST /diag/legal-hold` | Admin wallet signature → on-chain `ADMIN_ROLE` | Protocol-admin only: `place` / `lift` a hold, or `set-disclosure` to toggle the per-wallet flag. A `place` is `multipart/form-data` and **must** carry the authorising document (§4.5). Every action is appended to `diag_legal_hold_audit`. |
+| `POST /diag/legal-hold` | Operator wallet signature → `LEGAL_HOLD_OPERATORS` | Operators only: `place` / `lift` a hold, or `set-disclosure` to toggle the per-wallet flag. A `place` is `multipart/form-data` and **must** carry the authorising document (§4.5). Every action is appended to `diag_legal_hold_audit`. |
 
 **Signature scheme.** No accounts — wallet ownership is proven by an
 EIP-191 `personal_sign` over a fixed, human-readable message naming
@@ -132,21 +132,24 @@ sends a smart-account user into a retry loop that cannot succeed.
 can refuse to send a signature that can only fail). The signature is
 not a transaction and costs no gas.
 
-**Legal-hold admin auth (no shared secret).** `/diag/legal-hold`
+**Legal-hold operator auth (no shared secret).** `/diag/legal-hold`
 uses the *same* signed-request mechanism, but the bound message is
 `buildLegalHoldMessage` (it covers the action, target wallet,
 reason, disclosure fields, the uploaded document's SHA-256, and the
 timestamp, so a signature can't be lifted onto a different action or
-a different document). Authorization is **on-chain**: the
-Worker recovers the signer and requires it to hold `ADMIN_ROLE` on
-the Vaipakam Diamond (`diagAdminAuth.ts` → `AccessControlFacet.hasRole`
-— the exact check the protocol console ran in the since-deleted
-`apps/defi`). There is no
-`DIAG_ADMIN_TOKEN` or any other admin secret in the Worker's env —
-the contract's access-control state is the single source of truth
-for "who is an admin". The endpoint is naturally inert before
-deploy: with no RPC / deployment configured, the on-chain check
-finds no admin and every call is 403.
+a different document). The Worker recovers the signer and requires it
+to be on the operator list the owner sets in the dashboard var
+`LEGAL_HOLD_OPERATORS` (`legalHoldOperators.ts`): people's own wallets,
+separated by commas. A hold is a record of this service, not a state on
+any network, so no network is asked. With no list set, or an entry that
+is not a wallet address, every call is refused by name (503).
+
+**One use, one budget.** The three routes share one caller budget
+(`DIAG_SIGNED_RATELIMIT`), and every accepted message is recorded in the
+shared `signed_request_use` ledger, so a signed request works once; the
+same one again answers `409 request-already-used`. A legal-hold request
+is recorded only after its document has been checked, so an upload
+refused for its document can be corrected without signing again.
 
 > The frontend erasure UI shipped with #2008 (see §8), and both user
 > message builders moved to `packages/lib/src/erasureMessage.ts` at
@@ -233,18 +236,20 @@ Provision on `apps/agent`:
   are small and rare). No access keys in env — the Worker reaches
   the bucket through the binding.
 
-There is no admin token. The legal-hold endpoint authorises by the
-caller's on-chain `ADMIN_ROLE`, so the only prerequisites are that
-`apps/agent` has its `RPC_*` + deployment config (it already does,
-for the other crons) and that the admin's wallet holds `ADMIN_ROLE`.
+- `LEGAL_HOLD_OPERATORS` (dashboard var) — the wallets that may act,
+  separated by commas. An ordinary wallet with its own key: a multisig
+  or a timelock cannot sign the request. Removing a wallet takes effect
+  with the next request.
+
+There is no admin token.
 
 When a valid retention obligation lands for a wallet (from a court /
 regulator order — the order names the **address**), the admin acts
-from the protocol console: connect the admin wallet,
+from the protocol console: connect the operator wallet,
 choose the action, **upload the order PDF** (for a `place`), and sign
 the prompted `buildLegalHoldMessage` message. The console POSTs the
 signed request to `/diag/legal-hold`; the Worker verifies the signer
-holds `ADMIN_ROLE`, files the document, and appends the action to
+is on the operator list, files the document, and appends the action to
 `diag_legal_hold_audit`.
 
 The three actions:
@@ -264,7 +269,7 @@ The three actions:
 
 (Until the protocol-console UI for this lands — a follow-up, §8 —
 the same signed request can be produced with any EIP-191 signer
-controlled by an `ADMIN_ROLE` wallet, posting the multipart form
+controlled by an operator wallet, posting the multipart form
 directly.)
 
 **Gagged holds:** place the hold and leave `disclosure_allowed`
@@ -304,8 +309,8 @@ their erasure key at capture time. The **deploy** of the erasure +
 legal-hold endpoints remains gated on a crypto/privacy-lawyer
 sign-off — valid retention obligations, gag-order handling, Art-17
 exemptions, and the keyed-hash data-minimisation rationale. The
-legal-hold endpoint also remains inert until an `ADMIN_ROLE` wallet
-authorises an action. The frontend `recordFailureToServer` already
+legal-hold endpoint also remains inert until the owner sets the operator
+list. The frontend `recordFailureToServer` already
 gates on `VITE_DIAG_RECORD_ENABLED`.
 
 ## 8. Follow-ups (not in this change)

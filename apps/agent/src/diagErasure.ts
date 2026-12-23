@@ -9,14 +9,17 @@
  *   POST /diag/erasure/status  — a user checks whether anything was
  *                                retained (uniform unless lawful
  *                                disclosure was explicitly enabled).
- *   POST /diag/legal-hold      — protocol-admin only: place / lift a
+ *   POST /diag/legal-hold      — operators only: place / lift a
  *                                hold, toggle the per-wallet
  *                                disclosure flag. Authenticated by a
- *                                wallet signature whose signer holds
- *                                on-chain `ADMIN_ROLE` (see
- *                                `diagAdminAuth.ts`) — no shared
+ *                                wallet signature whose signer is on
+ *                                the operator list the owner sets (see
+ *                                `legalHoldOperators.ts`) — no shared
  *                                secret. Every action is appended to
  *                                the `diag_legal_hold_audit` table.
+ *
+ * All three take one caller budget at the router
+ * (`DIAG_SIGNED_RATELIMIT`), and each signed request works once.
  *
  * ── How a user is authenticated ──────────────────────────────────
  *
@@ -29,8 +32,10 @@
  * against a configured chain's RPC for a smart account (#2009; see
  * `walletSigVerify.ts`, including how the chain to verify on is
  * chosen for this chain-field-less message format). The timestamp
- * bounds replay to a short window. The signature is not a
- * transaction and costs the user no gas.
+ * bounds the request to a short window, and inside it the request
+ * works once: the shared ledger (`signedRequestUse.ts`) records each
+ * accepted message and refuses the same one again. The signature is
+ * not a transaction and costs the user no gas.
  *
  * ── Why a keyed hash is the deletion key ─────────────────────────
  *
@@ -57,8 +62,8 @@
  *     all. The flag only ever moves toward MORE disclosure, by a
  *     deliberate human action, so a gag is always safe.
  *
- * Malformed requests (bad JSON, bad signature, stale timestamp) DO
- * get a distinct 4xx — that reveals nothing about retention, only
+ * Malformed requests (bad JSON, bad signature, stale timestamp, a
+ * request already used) DO get a distinct 4xx — that reveals nothing about retention, only
  * that the request itself was not well-formed.
  */
 
@@ -71,7 +76,8 @@ import {
 import type { Env } from './env';
 import type { SlotOutcome } from './rateLimit';
 import { isHexAddress, walletHash } from './diagHash';
-import { isProtocolAdmin, type AdminVerifier } from './diagAdminAuth';
+import { legalHoldOperators } from './legalHoldOperators';
+import { claimSignedRequest, SignedRequestLedgerUnavailableError } from './signedRequestUse';
 import { DIAG_RECORD_NOT_HELD } from './diagRetention';
 import {
   chainVerifyGate,
@@ -102,22 +108,21 @@ const MAX_LEGAL_HOLD_BODY_BYTES = MAX_LEGAL_DOC_BYTES + 64 * 1024;
 // ─── Tunables ──────────────────────────────────────────────────────
 
 /**
- * Replay window for a signed erasure / status request. A signature
- * older (or further in the future) than this is rejected. Erasure
- * is idempotent so replay is not dangerous, but bounding the window
- * limits how long a leaked signature stays usable against the
- * status endpoint. The value lives in `@vaipakam/lib` (#2008 round 3
+ * How long a signed erasure, status or legal-hold request may be
+ * presented. A signature older (or further in the future) than this
+ * is rejected; inside the window {@link claimOnce} accepts it once.
+ * The value lives in `@vaipakam/lib` (#2008 round 3
  * P2) so the client can refuse to send a request it already knows
  * is stale instead of collecting a signature that can only fail.
  */
 const SIGNATURE_MAX_AGE_SECONDS = ERASURE_SIGNATURE_MAX_AGE_SECONDS;
 
 /** EIP-191 `personal_sign` signature: `0x` + 65 bytes = 132 chars.
- *  Used ONLY by the ADMIN legal-hold path now (#2009): that flow
+ *  Used ONLY by the legal-hold path now (#2009): that flow
  *  derives the caller's identity FROM ECDSA recovery (there is no
  *  claimed wallet to run ERC-1271 against — the recovered signer is
- *  checked for ADMIN_ROLE), so it is structurally EOA-only, which
- *  matches the admin reality. The USER endpoints accept smart-account
+ *  looked up on the operator list), so an operator is always an
+ *  ordinary wallet with its own key. The USER endpoints accept smart-account
  *  signatures via `walletSigVerify` and its wider shape check. */
 const SIGNATURE_RE = /^0x[0-9a-fA-F]{130}$/;
 
@@ -263,6 +268,47 @@ async function verifySignedRequest(
     : { ok: false, status: 400, reason: 'signature does not match wallet' };
 }
 
+/**
+ * Record an authorised message as used, or answer why it cannot go on:
+ * the one step between "the right wallet signed this" and doing it, for
+ * all three routes. `null` means this call recorded it.
+ *
+ * The claim is spent even when the step after it fails, so a failed
+ * request is signed again rather than sent again.
+ */
+async function claimOnce(
+  env: Env,
+  message: string,
+  issuedAt: number,
+  nowSeconds: number,
+  corsOrigin: string,
+): Promise<Response | null> {
+  let claimed: boolean;
+  try {
+    claimed = await claimSignedRequest(env.DB, message, issuedAt + SIGNATURE_MAX_AGE_SECONDS, nowSeconds);
+  } catch (err) {
+    if (!(err instanceof SignedRequestLedgerUnavailableError)) throw err;
+    return json(
+      {
+        error: 'verification_failed',
+        reason: 'signed-request storage migration pending — try again shortly',
+      },
+      503,
+      corsOrigin,
+    );
+  }
+  return claimed
+    ? null
+    : json(
+        {
+          error: 'request-already-used',
+          reason: 'this signed request was already used — sign again',
+        },
+        409,
+        corsOrigin,
+      );
+}
+
 // ─── D1 helpers ────────────────────────────────────────────────────
 
 interface LegalHoldRow {
@@ -331,6 +377,14 @@ export async function handleDiagErasure(
       corsOrigin,
     );
   }
+  const refused = await claimOnce(
+    env,
+    buildErasureMessage(parsed.req.wallet, parsed.req.issuedAt),
+    parsed.req.issuedAt,
+    nowSeconds,
+    corsOrigin,
+  );
+  if (refused) return refused;
 
   const hash = await walletHash(parsed.req.wallet, env.DIAG_WALLET_HMAC_KEY);
 
@@ -435,6 +489,14 @@ export async function handleDiagErasureStatus(
       corsOrigin,
     );
   }
+  const refused = await claimOnce(
+    env,
+    buildErasureStatusMessage(parsed.req.wallet, parsed.req.issuedAt),
+    parsed.req.issuedAt,
+    nowSeconds,
+    corsOrigin,
+  );
+  if (refused) return refused;
 
   const hash = await walletHash(parsed.req.wallet, env.DIAG_WALLET_HMAC_KEY);
   // Disclosure stays ADDRESS-scoped even for a chain-verified signer
@@ -461,7 +523,7 @@ export async function handleDiagErasureStatus(
   return json({ status: 'processed' }, 200, corsOrigin);
 }
 
-// ─── Endpoint: POST /diag/legal-hold (protocol-admin only) ─────────
+// ─── Endpoint: POST /diag/legal-hold (operators only) ─────────
 
 interface LegalHoldRequest {
   action: 'place' | 'lift' | 'set-disclosure';
@@ -470,7 +532,7 @@ interface LegalHoldRequest {
   disclosureAllowed?: boolean;
   disclosureNote?: string;
   /** SHA-256 (hex) of the legal document being uploaded with this
-   *  action — the document's content identity. The admin signs
+   *  action — the document's content identity. The operator signs
    *  THIS (not the storage locator): the locator is assigned by the
    *  Worker on upload, the hash is what legally pins "this exact
    *  order". Required for `place`; required whenever a document part
@@ -484,8 +546,8 @@ interface LegalHoldRequest {
 const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/;
 
 /**
- * The exact message a protocol admin signs to authorise a legal-hold
- * action. Every field that affects the outcome — action, target
+ * The exact message an operator signs to authorise a legal-hold
+ * action. Its words are frozen. Every field that affects the outcome — action, target
  * wallet, reason, disclosure flag + note, the uploaded document's
  * SHA-256, timestamp — is in the message, so the signature is bound
  * to this specific action and cannot be lifted onto a different one.
@@ -493,7 +555,7 @@ const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/;
  * Note the message carries the document's **hash**, not its storage
  * locator: the locator (`legal_doc_ref`) is assigned by the Worker
  * when it files the upload, so it cannot be pre-signed; the hash is
- * the document's content identity and is what the admin attests to.
+ * the document's content identity and is what the operator attests to.
  * Reconstructed verbatim by the Worker; must stay byte-stable.
  */
 export function buildLegalHoldMessage(req: LegalHoldRequest): string {
@@ -654,19 +716,20 @@ async function applyLegalHoldAction(
 
 /**
  * Place / lift a legal hold and toggle the per-wallet disclosure
- * flag. Protocol-admin only.
+ * flag. Operators only.
  *
- * Auth: the request is signed (EIP-191) by the admin's wallet over
+ * Auth: the request is signed (EIP-191) by the operator's wallet over
  * {@link buildLegalHoldMessage}; the Worker recovers the signer and
- * requires it to hold the on-chain `ADMIN_ROLE` (`verifyAdmin`,
- * default {@link isProtocolAdmin}). No shared secret — the contract's
- * access-control state is the source of truth, exactly as the
- * legacy protocol console determines admin status (that console is
- * still on the `apps/defi` deployment — not ported, see #1959). The endpoint
- * is naturally inert before deploy: with no RPC / deployment
- * configured, `verifyAdmin` finds no admin and every call is 403.
+ * requires it to be on the owner's operator list
+ * ({@link legalHoldOperators}). With no list set, or one that cannot be
+ * read, every call is refused by name (503) and no hold changes.
  *
- * The admin supplies the user's full wallet address (taken from the
+ * One signed request changes a hold once. It is claimed after the
+ * document it names has been checked, so an upload refused for its
+ * document can be corrected and sent again with the same signature,
+ * and before anything is stored or changed.
+ *
+ * The operator supplies the user's full wallet address (taken from the
  * legal order); the wallet-hash is derived server-side so the
  * `diag_legal_holds` key always matches the capture / erasure paths.
  *
@@ -674,7 +737,7 @@ async function applyLegalHoldAction(
  * (the e-signed order / scanned letter). The request is then
  * `multipart/form-data` — a `payload` part (the signed JSON) plus a
  * `document` part (the PDF). The Worker hashes the PDF server-side,
- * requires that hash to equal the `legalDocSha256` the admin signed
+ * requires that hash to equal the `legalDocSha256` the operator signed
  * (so the upload is bound to the signature — sign hash X, upload
  * file Y is rejected), and files it in the private `DIAG_LEGAL_DOCS`
  * R2 bucket; the bucket key becomes the hold's `legal_doc_ref`. A
@@ -682,20 +745,19 @@ async function applyLegalHoldAction(
  * Every successful action is appended to `diag_legal_hold_audit` —
  * an immutable trail of which admin did what, when, and on what
  * legal basis. The response echoes the recorded `legalDocRef` +
- * `legalDocSha256` so the console can show the admin what was filed.
- *
- * @param verifyAdmin Injectable for tests; production omits it and
- *                    the real on-chain check is used.
+ * `legalDocSha256` so the console can show the operator what was filed.
  */
 export async function handleDiagLegalHold(
   req: Request,
   env: Env,
   corsOrigin: string,
-  verifyAdmin: AdminVerifier = isProtocolAdmin,
 ): Promise<Response> {
   if (!env.DIAG_WALLET_HMAC_KEY) {
     return json({ error: 'erasure_not_configured' }, 503, corsOrigin);
   }
+
+  const operators = legalHoldOperators(env);
+  if (!operators.ok) return json({ error: operators.error }, 503, corsOrigin);
 
   // The request is either pure JSON (a documentless lift /
   // set-disclosure) or multipart/form-data carrying the signed
@@ -745,10 +807,11 @@ export async function handleDiagLegalHold(
   }
 
   // Recover the signing wallet from the EIP-191 signature.
+  const message = buildLegalHoldMessage(parsed.req);
   let signer: string;
   try {
     signer = await recoverMessageAddress({
-      message: buildLegalHoldMessage(parsed.req),
+      message,
       signature: parsed.req.signature as Hex,
     });
   } catch {
@@ -759,10 +822,10 @@ export async function handleDiagLegalHold(
     );
   }
 
-  // Authorize: the signer must hold the on-chain ADMIN_ROLE.
-  if (!(await verifyAdmin(env, signer))) {
+  // Authorize: the signer must be on the operator list.
+  if (!operators.wallets.has(signer.toLowerCase())) {
     return json(
-      { error: 'unauthorized', reason: 'signer is not a protocol admin' },
+      { error: 'unauthorized', reason: 'signer is not a legal-hold operator' },
       403,
       corsOrigin,
     );
@@ -775,7 +838,18 @@ export async function handleDiagLegalHold(
   // When a `document` part is present (always for `place`, optional
   // for the others) it is validated, hashed server-side, checked
   // against the signed hash, and filed in the private R2 bucket.
-  let docRef: string | null = null;
+  // Everything the document can be refused for is decided before the
+  // request is claimed.
+  if (action === 'place' && !documentBytes) {
+    return json(
+      {
+        error: 'document_required',
+        reason: 'a legal document must be uploaded to place a hold',
+      },
+      400,
+      corsOrigin,
+    );
+  }
   let docSha: string | null = null;
   if (documentBytes) {
     const valid = validateLegalDocument(documentBytes);
@@ -783,7 +857,7 @@ export async function handleDiagLegalHold(
       return json({ error: 'invalid_document', reason: valid.reason }, 400, corsOrigin);
     }
     const computed = await sha256Hex(documentBytes);
-    // Bind the upload to the signature — the admin signed this hash.
+    // Bind the upload to the signature — the operator signed this hash.
     if (computed !== (parsed.req.legalDocSha256 ?? '').toLowerCase()) {
       return json(
         {
@@ -797,19 +871,16 @@ export async function handleDiagLegalHold(
     if (!env.DIAG_LEGAL_DOCS) {
       return json({ error: 'legal_doc_storage_not_configured' }, 503, corsOrigin);
     }
-    docRef = await storeLegalDocument(env.DIAG_LEGAL_DOCS, documentBytes, computed);
     docSha = computed;
   }
-  if (action === 'place' && !docRef) {
-    return json(
-      {
-        error: 'document_required',
-        reason: 'a legal document must be uploaded to place a hold',
-      },
-      400,
-      corsOrigin,
-    );
-  }
+
+  const refused = await claimOnce(env, message, parsed.req.issuedAt, nowSeconds, corsOrigin);
+  if (refused) return refused;
+
+  const docRef =
+    documentBytes && docSha && env.DIAG_LEGAL_DOCS
+      ? await storeLegalDocument(env.DIAG_LEGAL_DOCS, documentBytes, docSha)
+      : null;
 
   const hash = await walletHash(wallet, env.DIAG_WALLET_HMAC_KEY);
 
