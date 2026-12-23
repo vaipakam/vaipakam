@@ -311,14 +311,14 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'companion to the settlement step it rides in (#3268) — that step\'s own event notifies; the per-leg record (purpose, principal part, parked) is read from the event, not a separate inbox row',
   LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row; its terms ride on the loan_matched row (#3719)',
   BasketLegsOpened:
-    "#4537 — a basket loan's legs, recorded in collateral_legs; companion to the same step's LoanInitiated (mapped), which tells both parties the loan opened",
+    "#4537 — a basket loan's legs, recorded in collateral_legs; companion to the same step's LoanInitiated (mapped), whose row states them",
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.
   ExtensionFeeCharged:
     'companion to the same transaction\'s LoanExtended, which carries the extension\'s row (PR2 entry above); the fee is shown on the payer\'s Activity page',
   // ── Internal / companion / transient — no user-facing notification ─
   OfferCreated: 'own action — the creator initiated it; no inbound notification',
-  BasketLegsOffered: "#4537 — a basket offer's legs, recorded in collateral_legs; own action — the creator posted the offer, as OfferCreated in the same step",
+  BasketLegsOffered: "#4537 — a basket offer's legs, recorded in collateral_legs; no LOAN-PARTY row: the creator's own terms row (`offer_terms`) states them (@vaipakam/lib/termsAlertNotifications)",
   OfferCreatedDetails: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   CollectionOfferCreated: 'own action — the lender posted its own collection offer (#3328)',
   CollectionOfferReduced: 'own action — the lender lowered its own collection offer\'s loan count (#3328)',
@@ -347,7 +347,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   CollateralSwapped:
     '#4191 — the borrower swapped the whole collateral for an asset the lender agreed to through their slot; a lender inbox row is a follow-up (the lender\'s consent was given beforehand), and the swap is surfaced through activity_events',
   SwapInSlotSet: 'own action — a slot owner\'s consent to collateral swaps onto the slot\'s asset (#4191)',
-  BasketSlotSet: 'own action — a lender sets a basket Auto-lend slot: its terms and the assets it accepts (#4537)',
+  BasketSlotSet: "no LOAN-PARTY row: the slot owner's own terms row (`slot_terms`) comes from @vaipakam/lib/termsAlertNotifications (#4537)",
   BasketSlotCancelled: 'own action — a lender cancels a basket Auto-lend slot (#4537)',
   LoanFallbackPending: 'transient — status stays active through the fallback episode',
   LoanCuredFromFallback: 'transient — pairs with LoanFallbackPending',
@@ -567,7 +567,8 @@ export function planNotifications(
   nowSec: number,
 ): NotifRow[] {
   const rows: NotifRow[] = [];
-  const openedDetails = loanOpenedDetailsByLoan(logs);
+  const openedDetails = loanCompanionByLoan(logs, 'LoanInitiatedDetails');
+  const openedLegs = loanCompanionByLoan(logs, 'BasketLegsOpened');
   for (const log of logs) {
     const mapping = notifMappingOf(log);
     if (!mapping) continue;
@@ -577,7 +578,11 @@ export function planNotifications(
     let dataJson: string | null = null;
     if (mapping.kind === 'loan_matched' && log.eventName === 'LoanInitiated') {
       const id = toLoanId(log.args.loanId);
-      const bag = loanOpenedTermsData(log.args, id === null ? null : openedDetails.get(id));
+      const bag = loanOpenedTermsData(
+        log.args,
+        id === null ? null : openedDetails.get(id),
+        id === null ? null : openedLegs.get(id),
+      );
       dataJson = bag === null ? null : JSON.stringify(bag);
     }
     if (mapping.kind === 'borrowing_gather') dataJson = JSON.stringify(gatherQueuedData(log.args));
@@ -814,10 +819,10 @@ export async function applyGatherUpdates(db: D1Database, updates: GatherUpdate[]
 
 /** #3719 — each loan's `LoanInitiatedDetails` args in a batch, by loan id.
  *  The opening emits it beside `LoanInitiated` in the same transaction. */
-function loanOpenedDetailsByLoan(logs: NotifSourceLog[]): Map<number, Record<string, unknown>> {
+function loanCompanionByLoan(logs: NotifSourceLog[], eventName: string): Map<number, Record<string, unknown>> {
   const out = new Map<number, Record<string, unknown>>();
   for (const log of logs) {
-    if (log.eventName !== 'LoanInitiatedDetails') continue;
+    if (log.eventName !== eventName) continue;
     const id = toLoanId(log.args.loanId);
     if (id !== null && !out.has(id)) out.set(id, log.args);
   }
@@ -879,7 +884,7 @@ export async function materializeNotifications(
     const partiesByLoan = await loadLoanParties(db, chainId, loanIds);
     if (partiesByLoan !== null) {
       // The details companions ride along so a loan opening carries its terms.
-      const details = logs.filter((l) => l.eventName === 'LoanInitiatedDetails');
+      const details = logs.filter((l) => LOAN_OPENED_COMPANIONS.has(l.eventName));
       rows.push(...planNotifications(chainId, [...worthy, ...details], partiesByLoan, blockTimestamps, nowSec));
     } else {
       partiesFailed = true;
@@ -971,6 +976,10 @@ export function planNotifiedWatermark(
   return { replayAfter: base, replayThrough, stampTo: replayThrough === gapEnd ? through : replayThrough, ...tail };
 }
 
+/** The events beside `LoanInitiated` that the opening row's terms are read
+ *  from: the loan's details and, for a basket loan, its assets (#4537). */
+const LOAN_OPENED_COMPANIONS: ReadonlySet<string> = new Set(['LoanInitiatedDetails', 'BasketLegsOpened']);
+
 /** The kinds the planners act on — the only archive rows a replay re-plans. */
 const REPLAYED_KINDS: ReadonlySet<string> = new Set([
   ...Object.keys(EVENT_NOTIF_MAP),
@@ -984,7 +993,7 @@ const REPLAYED_KINDS: ReadonlySet<string> = new Set([
   // #4890 — every protection step written as a `protection_step` row: the
   // vault's own (emitter-checked, like the role change) and the Diamond's.
   ...PROTECTION_STEP_ROW_EVENTS,
-  'LoanInitiatedDetails',
+  ...LOAN_OPENED_COMPANIONS,
   // #3808 — the events that close a waiting gather's row.
   'BorrowingLoanAdded',
   'BorrowingGatherCancelled',

@@ -32,6 +32,7 @@
  */
 
 import { storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { BASKET_NOT_A_PAIR, isBasketCollateral } from './pairScope';
 import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
@@ -787,7 +788,7 @@ export async function handleOfferNearest(req: Request, env: Env, offerIdRaw: str
           ? 'expired'
           : me.asset_type !== 0 || me.collateral_asset_type !== 0
             ? 'not-erc20'
-            : me.collateral_asset === '0x0000000000000000000000000000000000000000'
+            : isBasketCollateral(me.collateral_asset)
               ? 'basket'
             : me.is_sale_vehicle === 1 || me.is_offset_vehicle === 1
               ? 'loan-bound'
@@ -844,6 +845,9 @@ export async function handleIntentNearest(req: Request, env: Env): Promise<Respo
   const lending = p.get('lending') ?? '';
   const collateral = p.get('collateral') ?? '';
   if (!ADDRESS.test(owner) || !ADDRESS.test(lending) || !ADDRESS.test(collateral)) return jsonResponse({ error: 'bad-address' }, 400);
+  // A pair slot never fills a basket request, and a basket slot is matched by
+  // the assets it accepts and their caps, which this read does not take.
+  if (isBasketCollateral(collateral)) return jsonResponse(BASKET_NOT_A_PAIR, 400);
   const minRate = Number(p.get('minRateBps'));
   const maxDays = Number(p.get('maxDurationDays'));
   if (!Number.isSafeInteger(minRate) || minRate < 0 || !Number.isSafeInteger(maxDays) || maxDays < 0) return jsonResponse({ error: 'bad-terms' }, 400);

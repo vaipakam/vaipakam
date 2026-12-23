@@ -62,7 +62,9 @@ export class PageMeter {
   private reads = 0;
   private receiptIds = new Set<string>();
   private fault?: string;
-  readonly receiptsAt: number[] = [];
+  /** One entry per answered receipt call: when the reply began to arrive, and
+   *  once it is read, whether it held a receipt. */
+  private readonly replies: { at: number; receipt: Promise<boolean> }[] = [];
 
   private constructor() {}
 
@@ -93,15 +95,13 @@ export class PageMeter {
       const at = awaiting.get(requestId);
       awaiting.delete(requestId);
       if (at === undefined) return;
-      cdp.send('Network.getResponseBody', { requestId }).then(
-        ({ body, base64Encoded }) => {
-          const replies = parseAll<RpcReply>(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body);
-          if (replies.some((r) => meter.receiptIds.has(JSON.stringify(r.id)) && r.result)) meter.receiptsAt.push(at);
-        },
-        () => {
-          /* the page moved on before the reply could be read: not a receipt it showed */
-        },
-      );
+      const receipt = cdp.send('Network.getResponseBody', { requestId }).then(({ body, base64Encoded }) => {
+        const answers = parseAll<RpcReply>(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body);
+        return answers.some((r) => meter.receiptIds.has(JSON.stringify(r.id)) && !!r.result);
+      });
+      // Reported where the figure is taken; a reply after that is nobody's figure.
+      receipt.catch(() => {});
+      meter.replies.push({ at, receipt });
     });
     await cdp.send('Network.enable', { maxPostDataSize: MAX_CALL_BYTES });
     return meter;
@@ -114,9 +114,14 @@ export class PageMeter {
     return this.reads;
   }
 
-  /** The last receipt the app read at or before `t`. */
-  lastReceiptBefore(t: number): number | undefined {
-    return this.receiptsAt.filter((r) => r <= t).at(-1);
+  /** The latest receipt that reached the app at or before `t`, by when its
+   *  reply began to arrive. Every reply up to `t` is read first; one that
+   *  cannot be read fails the task, because it may be the latest. */
+  async lastReceiptBefore(t: number): Promise<number | undefined> {
+    const upTo = this.replies.filter((r) => r.at <= t);
+    const held = await Promise.all(upTo.map((r) => r.receipt));
+    const times = upTo.filter((_, i) => held[i]).map((r) => r.at);
+    return times.length > 0 ? Math.max(...times) : undefined;
   }
 }
 
@@ -168,7 +173,7 @@ export class TaskMeter {
   }
 
   /** The finish card shows the new state: records the task's figures. */
-  finished(): Record<string, number> {
+  async finished(): Promise<Record<string, number>> {
     const at = Date.now();
     const p = prompts(this.flags);
     const figures: Record<string, number> = {
@@ -177,7 +182,7 @@ export class TaskMeter {
       [`${this.name}.reads`]: this.meter.readCount - this.readsAtStart,
     };
     if (this.quoteMs !== undefined) figures[`${this.name}.quoteMs`] = this.quoteMs;
-    const receipt = this.meter.lastReceiptBefore(at);
+    const receipt = await this.meter.lastReceiptBefore(at);
     if (receipt !== undefined) figures[`${this.name}.confirmToScreenMs`] = at - receipt;
     record(figures);
     return figures;

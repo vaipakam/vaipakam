@@ -272,6 +272,18 @@ describe('GET /loans/stats — distinct liquidators (#3366)', () => {
     expect(l.caveats.join(' ')).toMatch(/not independent operators/);
   });
 
+  it('counts a basket loan\'s periodic sale on the periodic route, one caller for both forms (#4537)', async () => {
+    const h = fresh();
+    liq(h, 'BasketPeriodicInterestSettled', { loanId: '1', settler: A, proceeds: '5' }, 1);
+    liq(h, 'PeriodicInterestAutoLiquidated', { loanId: '2', settler: A }, 2);
+    const { liquidators: l } = await stats(h);
+    for (const w of ['7d', '30d'] as const) {
+      expect(l.windows[w].primary.events).toBe(0);
+      expect(l.windows[w].otherRoutes).toMatchObject({ thirdParty: 1, events: 2 });
+      expect(l.windows[w].otherRoutes.byRoute.periodicAutoLiquidation).toMatchObject({ thirdParty: 1, events: 2 });
+    }
+  });
+
   it('counts a basket close only when it sold a leg, whatever the size of its proceeds', async () => {
     const h = fresh();
     const big = '123456789012345678901234567890';

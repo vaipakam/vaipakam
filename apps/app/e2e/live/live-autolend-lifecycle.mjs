@@ -33,7 +33,9 @@
 // fee to the borrower; the borrower's repayments of loan 1 (principal plus
 // interest) go to the lender side and come back into the slot. Loan 2 is LEFT
 // OPEN at the end, and its collateral stays locked until the borrower repays
-// it. Approvals are exact for each pull, and the repayment approval is set
+// it. Each amount set aside (the lending balance, each request's collateral) is
+// also signed for by its owner in that owner's own vault's domain, for that
+// exact amount. Approvals are exact for each pull, and the repayment approval is set
 // back to zero at the end. Gas is paid by both wallets.
 //
 // WHAT IT NEVER DOES. It never sends a keeper step (match, recommit, roll), so
@@ -73,6 +75,8 @@ import { fileURLToPath } from 'node:url';
 import { decodeErrorResult, erc20Abi, formatUnits, parseEventLogs, parseUnits, zeroAddress } from 'viem';
 import { addressOf, CHAINS, clientsFor, indexerOrigin, requireSigningRole } from './driver.mjs';
 import { redactUrl } from './redact.mjs';
+import { importWithLib } from './sharedLib.mjs';
+import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { keeperPreflight, lifecycleTerms, lifecycleVerdict, requestFitProblems, RUN_EVENTS, sizingProblems, slotLimits } from './autolendLifecycle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -97,6 +101,14 @@ const FAIL = (why) => {
   process.exit(1);
 };
 
+let calls;
+try {
+  calls = await importWithLib(() => import('./autolendCalls.mjs'));
+} catch (err) {
+  BLOCK(`cannot load the shared commitment builders (@vaipakam/lib through tsx): ${err.message}`);
+}
+const { balanceAddArgs, balanceAddCommitment, borrowRequestCommitment, borrowRequestParams, createOfferArgs, randomCommitmentNonce, signProof } = calls;
+
 const env = (k, d) => (process.env[k] === undefined || process.env[k] === '' ? d : process.env[k]);
 const CHAIN_ID = Number(env('CHAIN_ID', ''));
 if (!CHAINS[CHAIN_ID]) BLOCK(`CHAIN_ID must be one of ${Object.keys(CHAINS).join(', ')}`);
@@ -119,6 +131,7 @@ const deployment = readJson('packages/contracts/src/deployments.json')[String(CH
 if (!deployment?.diamond) BLOCK(`no deployment recorded for chain ${CHAIN_ID}`);
 const DIAMOND = deployment.diamond;
 const ABI = readJson('packages/contracts/src/diamondAbi.json');
+const BEACON_ABI = readJson('packages/contracts/src/abis/VaultBeacon.json');
 
 const { pub, wallet } = clientsFor(CHAIN_ID);
 requireSigningRole(LENDER_ROLE);
@@ -228,43 +241,30 @@ async function waitFor(label, fromBlock, minutes, pred) {
   return null;
 }
 
+/**
+ * The role's own commitment to what the next call sets aside, signed in its
+ * vault's domain and good for ten minutes of chain time. The vault is the one
+ * the Diamond records, or the address the call itself will create it at.
+ */
+async function proveInVault(role, commitmentFor) {
+  const vault = await creatorVaultAddress({ pub, diamond: DIAMOND, diamondAbi: ABI, beaconAbi: BEACON_ABI, owner: addressOf(role) });
+  const deadline = (await pub.getBlock()).timestamp + 600n;
+  return signProof({ account: wallet(role).account, chainId: CHAIN_ID, vault, commitment: commitmentFor({ nonce: randomCommitmentNonce(), deadline }) });
+}
+
 async function postRequest(lending, collateral, amount, collateralAmount, label) {
   const now = (await pub.getBlock()).timestamp;
   await approveExact(BORROWER_ROLE, collateral, collateralAmount, label);
-  const params = {
-    offerType: 1,
+  const params = borrowRequestParams({
     lendingAsset: lending.address,
-    amount,
-    interestRateBps: TERMS.request.interestRateBps,
     collateralAsset: collateral.address,
+    amount,
     collateralAmount,
-    durationDays: TERMS.request.durationDays,
-    assetType: 0,
-    tokenId: 0n,
-    quantity: 1n,
-    creatorRiskAndTermsConsent: true,
-    prepayAsset: zeroAddress,
-    collateralAssetType: 0,
-    collateralTokenId: 0n,
-    collateralQuantity: 0n,
-    allowsPartialRepay: TERMS.request.allowsPartialRepay,
-    amountMax: amount,
-    interestRateBpsMax: TERMS.request.interestRateBpsMax,
-    collateralAmountMax: collateralAmount,
-    periodicInterestCadence: 0,
+    terms: TERMS.request,
     expiresAt: now + 86_400n,
-    fillMode: 1,
-    allowsPrepayListing: false,
-    allowsParallelSale: false,
-    refinanceTargetLoanId: 0n,
-    useFullTermInterest: TERMS.request.useFullTermInterest,
-    lifecycleFlex: 0,
-    integrator: zeroAddress,
-    linkKind: 0,
-    linkMarginBps: 0,
-    rateFarFromAverageAcknowledged: false,
-  };
-  const { receipt } = await send(BORROWER_ROLE, `${label}: post borrow request for ${formatUnits(amount, lending.decimals)} ${lending.symbol}`, diamondCall('createOffer', [params, now + 600n]));
+  });
+  const proof = await proveInVault(BORROWER_ROLE, (window) => borrowRequestCommitment(params, window));
+  const { receipt } = await send(BORROWER_ROLE, `${label}: post borrow request for ${formatUnits(amount, lending.decimals)} ${lending.symbol}`, diamondCall('createOffer', createOfferArgs(params, proof)));
   // The id comes from the confirmed transaction's own OfferCreated, never
   // from the simulation: another offer created in between takes that id.
   const created = parseEventLogs({ abi: ABI, logs: receipt.logs, eventName: 'OfferCreated', strict: false }).filter(
@@ -440,7 +440,9 @@ async function main() {
   );
   await send(LENDER_ROLE, 'turn reinvest returns on', diamondCall('setRelendReturns', [lending.address, collateral.address, SLOT, true]));
   await approveExact(LENDER_ROLE, lending, fromWallet, 'lender');
-  await send(LENDER_ROLE, `add ${fmt(funding)} to the lending balance`, diamondCall('addLendingBalance', [lending.address, funding]));
+  const add = { lendingAsset: lending.address, amount: funding };
+  const proof = await proveInVault(LENDER_ROLE, (window) => balanceAddCommitment(add, window));
+  await send(LENDER_ROLE, `add ${fmt(funding)} to the lending balance`, diamondCall('addLendingBalance', balanceAddArgs(add, proof)));
 
   console.log('\nBorrower and keeper:');
   const r1 = await postRequest(lending, collateral, request1, collateralEach, 'request 1');

@@ -41,6 +41,7 @@ import {
   type LenderWaitRule,
   type LenderWaitWindow,
 } from '@vaipakam/lib/lenderWaitAnswer';
+import { BASKET_NOT_A_PAIR, isBasketCollateral, pairCollateralSql } from './pairScope';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 import { DAY, MIN_POSTED, WAIT_WINDOWS, waitFigures, type WaitFigure, type WaitOffer } from './lenderWait';
@@ -143,14 +144,15 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
   // refinance vehicle, not a stub. A refinance target of 0 means "not a
   // refinance request" (0068); null means the tag was not read, which on a
   // lender offer is still not one (a refinance request is a borrower offer). The posting time is the offer's on-chain
-  // creation time (first seen where the creation stamp is missing).
+  // creation time (first seen where the creation stamp is missing). A basket
+  // offer belongs to no pair (`pairScope.ts`) and takes no place in the read.
   const bookRes = await db
     .prepare(
       `SELECT offer_id, creator, lending_asset, collateral_asset, created_at, first_seen_at,
               first_seen_block, cancelled_at, expires_at
          FROM offers
         WHERE chain_id = ? AND offer_type = 0 AND created_at > ?
-          AND asset_type = 0 AND collateral_asset_type = 0
+          AND asset_type = 0 AND collateral_asset_type = 0 AND ${pairCollateralSql('collateral_asset')}
           AND is_sale_vehicle = 0 AND is_offset_vehicle = 0
           AND (refinance_target_loan_id = 0 OR refinance_target_loan_id IS NULL) AND is_stub = 0
         LIMIT ?`,
@@ -603,6 +605,7 @@ export async function handleLenderWait(req: Request, env: Env): Promise<Response
   const collateral = url.searchParams.get('collateralAsset');
   if (!lending || !ASSET_RE.test(lending)) return json({ error: 'bad-lending-asset' }, 400);
   if (!collateral || !ASSET_RE.test(collateral)) return json({ error: 'bad-collateral-asset' }, 400);
+  if (isBasketCollateral(collateral)) return json(BASKET_NOT_A_PAIR, 400);
   const chainId = requestedChainId(url);
   const notServed = chainNotServed(env, chainId);
   if (notServed) return notServed;

@@ -40,6 +40,7 @@
  */
 import type { Abi, Address, Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { sendChecked } from './attempt';
 import { settledRead } from './batchRead';
 import type { FairUnit } from './fairPairs';
 import { fairPairs } from './fairPairs';
@@ -49,6 +50,7 @@ import { ownReceipt } from './ownReceipt';
 import { reportSendError } from './submissionQueue';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { isEntryGateRefusal } from './matchCodes';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TERMS_REFUSAL, TermsNotCurrent, type TermsSide } from './termsRefusal';
 import type { BasketLegs } from './basketMatch';
 
@@ -69,11 +71,6 @@ const ZERO = '0x0000000000000000000000000000000000000000';
 const MATCH_ERR_OK = 0;
 /** The keeper's fill capacity is spent: the same answer for every pair. */
 const MATCH_ERR_CAPACITY_EXHAUSTED = 18;
-/** The entry gates (`Paused`, `Sanctioned` for the keeper, `MatcherDisabled`):
- *  the same answer for every pair this run. */
-const MATCH_ERR_PAUSED = 19;
-const MATCH_ERR_SANCTIONED = 20;
-const MATCH_ERR_MATCHER_DISABLED = 21;
 
 /** Simulated refusals that hold for every borrower of the slot this run: the
  *  slot is passed over for the rest of the run after one of them. Any other
@@ -308,12 +305,7 @@ export async function runBasketSlotWalk(args: BasketSlotWalkArgs): Promise<Baske
       res.capacitySpent = true;
       break;
     }
-    if (
-      p &&
-      (p.errorCode === MATCH_ERR_PAUSED ||
-        p.errorCode === MATCH_ERR_SANCTIONED ||
-        p.errorCode === MATCH_ERR_MATCHER_DISABLED)
-    ) {
+    if (p && isEntryGateRefusal(p.errorCode)) {
       args.log(`basket slot fill: stopped for this run, entry gate refused (code ${p.errorCode})`);
       res.stoppedBy = 'gate';
       break;
@@ -459,13 +451,11 @@ export async function submitBasketSlotFill(
   }
   let hash: Hex;
   try {
-    hash = await ctx.wallet.writeContract({
+    hash = await sendChecked(ctx, {
       address: ctx.diamond,
       abi: BASKET_SLOT_ABI,
       functionName: 'matchBasketSlot',
       args,
-      account,
-      chain: ctx.wallet.chain,
     });
   } catch (err) {
     if (reportSendError(label, err, `broadcast failed: ${summarizeFailure(err)}`, console.log)) {

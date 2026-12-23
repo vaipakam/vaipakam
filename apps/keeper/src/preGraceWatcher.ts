@@ -104,6 +104,7 @@ import {
   notifyDue,
   repaymentStepsOpenAt,
 } from './automationNotice';
+import { stillSo, type SaidOfLoan } from './dueNoticeState';
 import { passWouldRun, resolveKeeperAccount, subStepArmed } from './keeper';
 import { AlertDelivery, delivered } from './alertDelivery';
 // #1722, #4889 — the warning's wording lives once, in the shared renderer
@@ -171,13 +172,18 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
   const publicClient = readClient(chain.providers);
   const diamond = chain.diamond as Address;
 
+  // Every read a message is assembled from is made at this one block: the
+  // loan list, the plans, the due dates and the holders agree with each other.
+  let blockNumber: bigint;
   // Enumerate active loans on this chain.
   let total: bigint;
   try {
+    blockNumber = await publicClient.getBlockNumber({ cacheTime: 0 });
     total = (await publicClient.readContract({
       address: diamond,
       abi: METRICS_ABI,
       functionName: 'getActiveLoansCount',
+      blockNumber,
     })) as bigint;
   } catch (err) {
     console.warn(
@@ -197,6 +203,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
         abi: METRICS_ABI,
         functionName: 'getActiveLoansPaginated',
         args: [cursor, limit],
+        blockNumber,
       })) as bigint[];
       loanIds.push(...page);
     } catch (err) {
@@ -226,7 +233,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
   // and the agent's reminders are.
   let pauseLog: PauseLog;
   try {
-    pauseLog = await readPauseLog({ client: publicClient, diamond });
+    pauseLog = await readPauseLog({ client: publicClient, diamond, blockNumber });
   } catch (err) {
     console.warn(
       `[keeper] preGraceWatcher skipped chain=${chain.id}: pause log unread, so no due date is known: ${describeFailure(err)}`,
@@ -266,6 +273,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
       args: [loanIdBig] as const,
     }),
     `${chain.id} getAutoRefinanceCaps`,
+    blockNumber,
   );
 
   const optedIn: bigint[] = [];
@@ -285,7 +293,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
     if ((r.result as RefinanceCaps).enabled) optedIn.push(loanIdBig);
   });
   if (optedIn.length > 0) {
-    await warnChain(env, chain, alerts, publicClient, diamond, optedIn, subsByWallet, nowSec);
+    await warnChain(env, chain, alerts, publicClient, diamond, blockNumber, optedIn, subsByWallet, nowSec);
   }
 
   // #4425 — the automatic-step notices, on the same loan list and after the
@@ -298,6 +306,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
     const extendCaller = 'account' in signer ? signer.account.address : undefined;
     const report = await automationNoticesOnce(chain.id, diamond, {
       client: publicClient,
+      blockNumber,
       loanIds,
       refinanceOn: new Set(optedIn),
       refinanceUnread: new Set(capsUnread),
@@ -328,6 +337,7 @@ async function warnChain(
   alerts: AlertDelivery,
   publicClient: PublicClient,
   diamond: Address,
+  blockNumber: bigint,
   optedIn: readonly bigint[],
   subsByWallet: Map<string, UserThresholds>,
   nowSec: number,
@@ -340,6 +350,7 @@ async function warnChain(
     ]),
     (call) => call,
     `${chain.id} getLoanDetails+getDueWindow`,
+    blockNumber,
   );
 
   const due: { loanId: bigint; loan: LoanDetails; endTime: number }[] = [];
@@ -392,7 +403,7 @@ async function warnChain(
   const surface = positionNftForDiamond(diamond);
   const holderCalls = due.map((d) => positionHolderCalls(surface, d.loan.borrowerTokenId));
   const flat = holderCalls.flatMap((c) => [c.owner, c.retired]);
-  const flatResults = await chunkedRead(publicClient, flat, (call) => call, `${chain.id} holder`);
+  const flatResults = await chunkedRead(publicClient, flat, (call) => call, `${chain.id} holder`, blockNumber);
   const ownerResults: { status: 'success' | 'failure'; result?: unknown; error?: unknown }[] = [];
   for (let i = 0; i < holderCalls.length; i += 1) {
     const owner = flatResults[2 * i];
@@ -436,6 +447,7 @@ async function warnChain(
       args: [d.loanId] as const,
     }),
     `${chain.id} borrowingOf`,
+    blockNumber,
   );
   dueLoans.forEach((d, i) => {
     const r = ofResults[i];
@@ -454,6 +466,7 @@ async function warnChain(
         args: [b] as const,
       }),
       `${chain.id} getBorrowingLoans`,
+      blockNumber,
     );
     borrowingIds.forEach((b, i) => {
       const r = loansResults[i];
@@ -484,6 +497,7 @@ async function warnChain(
         args: [loanIdBig] as const,
       }),
       `${chain.id} borrowing parts getDueWindow`,
+      blockNumber,
     );
     otherParts.forEach((loanIdBig, i) => {
       const r = otherResults[i];
@@ -493,6 +507,7 @@ async function warnChain(
     });
   }
 
+  const tokenOf = new Map(due.map((d) => [d.loanId, d.loan.borrowerTokenId]));
   const notices = planPreGraceNotices({ due: dueLoans, borrowingOf, borrowingLoans, endTimeOf, pastDue });
 
   // The dispatch tail stays serial: it writes D1 and sends messages, so it is
@@ -501,7 +516,7 @@ async function warnChain(
   for (const notice of notices) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      await notify(env, alerts, chain, notice, subsByWallet, nowSec);
+      await notify(env, alerts, chain, notice, subsByWallet, nowSec, () => stillSo(publicClient, diamond, saidOf(notice, tokenOf), [], `${chain.id} pre-grace`));
     } catch (err) {
       const what = notice.kind === 'loan' ? `loan=${notice.loanId}` : `borrowing=${notice.borrowingId}`;
       console.warn(
@@ -511,6 +526,23 @@ async function warnChain(
   }
 }
 
+/** What a warning says, for the last check before it goes. Every loan it lists
+ *  is set to auto-refinance; in a borrowing's reminder each also counts in
+ *  that borrowing, which holds only while its owner has the position. */
+function saidOf(notice: PreGraceNotice, tokenOf: ReadonlyMap<bigint, bigint>): SaidOfLoan[] {
+  const said = (loanId: bigint, endTime: number): SaidOfLoan => {
+    const borrowerTokenId = tokenOf.get(loanId);
+    return {
+      loanId,
+      maturity: BigInt(endTime),
+      refinance: true,
+      recipient: borrowerTokenId === undefined ? undefined : { borrowerTokenId, holder: notice.holder },
+    };
+  };
+  if (notice.kind === 'loan') return [said(notice.loanId, notice.endTime)];
+  return notice.parts.map((p) => ({ ...said(p.loanId, p.endTime), borrowingId: notice.borrowingId }));
+}
+
 /** Whole hours from `nowSec` to `endTime`, never negative. */
 function hoursTo(endTime: number, nowSec: number): number {
   return Math.max(0, Math.floor((endTime - nowSec) / 3600));
@@ -518,8 +550,10 @@ function hoursTo(endTime: number, nowSec: number): number {
 
 /**
  * Dedupe-check, format and dispatch one reminder that has already cleared
- * every on-chain filter: a single loan's warning, or a borrowing's. Reads
- * nothing from the chain.
+ * every on-chain filter: a single loan's warning, or a borrowing's.
+ * `holds` reads the chain once more, last thing before the message goes: when
+ * what it says is no longer so, or could not be read, it is neither sent nor
+ * stamped.
  *
  * The throttle is kept per loan. A borrowing reminder goes when any of its
  * parts inside the window is past its throttle, and stamps every such part,
@@ -533,6 +567,7 @@ export async function notify(
   notice: PreGraceNotice,
   subsByWallet: Map<string, UserThresholds>,
   nowSec: number,
+  holds: () => Promise<boolean>,
 ): Promise<void> {
   const sub = subsByWallet.get(notice.holder.toLowerCase());
   if (!sub) return; // borrower hasn't subscribed → no channel to dispatch on
@@ -556,6 +591,10 @@ export async function notify(
     }
   }
   if (!fresh) return;
+  if (!(await holds())) {
+    console.log(`[keeper] preGraceWatcher held a warning chain=${chain.id} loans=${stamp.join(',')}: the loan changed or did not read again`);
+    return;
+  }
 
   // As data (#1722, #4889): the agent renders the chat message and the alert
   // seam renders Push from the same message, with its one link.

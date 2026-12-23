@@ -110,9 +110,9 @@ export type PartyRef =
   | { recordBorrower: true };
 
 /** Where a rule's amount comes from. */
-/** A field less one or more others. */
+/** A field (or the sum of several) less one or more others. */
 export interface Diff {
-  from: string;
+  from: string | readonly string[];
   less: string | readonly string[];
 }
 
@@ -231,7 +231,9 @@ export interface RowRule {
    * The event states what was due after the fee (`net`, a field or a
    * difference of fields) and what the recipient's vault received
    * (`received`): a shortfall between them (a token that charges on
-   * transfer) is said on the receiving row. On a leg that takes off seller
+   * transfer) is said on the receiving row. Where the rule's amount IS that
+   * net field (a plain move, no fee in it), the receiving row's amount is what
+   * arrived, and the paying row's stays at what left. On a leg that takes off seller
    * payments, what was due is less those payments too.
    */
   shortDelivery?: { net: string | { diff: Diff }; received: string };
@@ -264,7 +266,8 @@ export interface RowRule {
 /** `from` less each of `less`, from an event's fields. */
 export function diffOf(d: Diff, args: Args): bigint {
   const less = typeof d.less === 'string' ? [d.less] : d.less;
-  return less.reduce((v, f) => v - num(args[f]), num(args[d.from]));
+  const from = typeof d.from === 'string' ? [d.from] : d.from;
+  return less.reduce((v, f) => v - num(args[f]), from.reduce((v, f) => v + num(args[f]), 0n));
 }
 
 
@@ -1250,6 +1253,25 @@ export const ROW_RULES: readonly RowRule[] = [
     legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
   },
   {
+    // A leg no route would buy goes back under the lien in the record
+    // borrower's own vault, measured there. A whole return moves nothing;
+    // what a token kept on the way out and back is no longer collateral, and
+    // the split that follows is over what came back.
+    id: 'BasketLegUnsold.lost',
+    event: 'BasketLegUnsold',
+    amount: { diff: { from: 'amount', less: 'returned' } },
+    asset: { arg: 'asset' },
+    legs: [
+      {
+        party: { recordBorrower: true },
+        direction: 'out',
+        kind: 'Collateral lost in transfer',
+        side: 'borrower',
+        note: 'The collateral was taken out for a sale that did not happen and put back; the token kept part of it on the way.',
+      },
+    ],
+  },
+  {
     id: 'BasketSaleSettled.saleCosts',
     event: 'BasketSaleSettled',
     amount: { sum: ['handlingFee', 'keeperBonus'] },
@@ -1296,9 +1318,11 @@ export const ROW_RULES: readonly RowRule[] = [
     ],
   },
   {
+    // Gross, like every other lender receipt: the event states what was held
+    // for the lender and the treasury's share of the interest beside it.
     id: 'BasketSaleSettled.lenderPaid',
     event: 'BasketSaleSettled',
-    amount: { arg: 'lenderPaid' },
+    amount: { sum: ['lenderPaid', 'treasuryInterest'] },
     asset: { loan: 'principal' },
     when: (a) => Number(a.kind) !== FORCED_SALE_PERIODIC,
     legs: [
@@ -1307,8 +1331,9 @@ export const ROW_RULES: readonly RowRule[] = [
         direction: 'in',
         kind: 'Liquidation or default proceeds received',
         side: 'lender',
+        fee: { arg: 'treasuryInterest' },
         lessSellers: true,
-        note: 'One figure for the lender’s share of the sale: principal first, then the interest and late fee it recovered, less the treasury’s share of that interest.',
+        note: 'One figure for the lender’s share of the sale: principal first, then the interest and late fee it recovered; the fee is the treasury’s share of that interest.',
       },
     ],
   },
@@ -1327,6 +1352,9 @@ export const ROW_RULES: readonly RowRule[] = [
         direction: 'in',
         kind: 'Interest received',
         side: 'lender',
+        // The lender's part is the principal, interest and late fee less
+        // the treasury's share: the event states every other figure of it.
+        fee: { diff: { from: ['principalRepaid', 'interestPaid', 'lateFee'], less: 'lenderPaid' } },
         lessSellers: true,
       },
     ],
@@ -2472,7 +2500,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   BasketReduced: 'The reduce’s figures are stated by BasketLegSold and BasketReduceSettled in the same transaction.',
   BasketInKindSplit: 'A summary of the in-kind split; each leg’s part is BasketLegSplit’s, and the moves are stated by BasketTreasuryShareTaken and BasketSliceHandedOver.',
   BasketLegSplit: 'One leg’s part of the in-kind split, recorded; the treasury share is stated by BasketTreasuryShareTaken, the lender’s slice by BasketSliceHandedOver when it moves, and the borrower’s rest stays in the borrower’s own vault (BasketLegReturned).',
-  BasketLegUnsold: 'A leg no route would buy went back under the lien in the borrower’s own vault; nothing left the borrower side.',
   BasketSliceKept: 'A lender slice whose token refused the hand-over; it stays in the borrower’s vault under the lien, owed to the lender’s side, and is stated when it moves.',
   BasketRestHeld: 'A borrower rest held at the in-kind split because the borrower position’s holder was flagged; it stays in the borrower’s own vault under the lien, and is stated by BasketRestReleased when it is claimed.',
   BasketLegReturned: 'What was left of a leg is released from the lien in the borrower’s own vault: both sides are consolidated to their current holders before the sale, so it moves between no wallets.',

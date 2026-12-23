@@ -1260,6 +1260,14 @@ const copySource = {
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
       // A lending slot's longest term, the one its rate warnings are judged at.
       slotTerm: tmpl('Longest term: {{days}} days', ['days']),
+      // #4537 — a basket: one line per asset, with the caps and line that govern it.
+      slotBasket: tmpl('Basket lending slot {{slot}}: {{lend}}', ['slot', 'lend']),
+      slotMinRate: tmpl('Lowest rate: {{pct}}% a year', ['pct']),
+      legAccepted: tmpl('Accepted collateral: {{asset}}', ['asset']),
+      legCounts: tmpl('counts at up to {{pct}}% of its value', ['pct']),
+      legLenderCap: tmpl('the lender’s cap: {{pct}}% of its value', ['pct']),
+      legMinLine: tmpl('the borrower’s lowest accepted liquidation line: {{pct}}%', ['pct']),
+      collateralNotStated: 'Collateral: a basket, but the assets in it are not stated here.',
       nft: tmpl('NFT {{addr}}', ['addr']),
       // An NFT leg: the collection, its token id, and an ERC-1155's quantity.
       nftToken: tmpl('NFT {{addr}} #{{tokenId}}', ['addr', 'tokenId']),
@@ -10093,6 +10101,7 @@ const copySource = {
       collateralBought: 'Collateral bought',
       collateralHandedOver: 'Collateral handed over',
       collateralHandedOverMatch: 'Collateral handed over (match)',
+      collateralLostInTransfer: 'Collateral lost in transfer',
       collateralMovedToNewHolder: 'Collateral moved to the new holder of the borrowing',
       collateralReceived: 'Collateral received',
       collateralReceivedInstead: 'Collateral received instead',

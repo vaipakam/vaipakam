@@ -154,4 +154,12 @@ describe('/intents/nearest (#3660)', () => {
     expect(bad.status).toBe(400);
     expect((await forSlot(env, -1, 30)).status).toBe(400);
   });
+
+  it('refuses the zero address, which stands for baskets and names no pair', async () => {
+    const env = setup([]);
+    const q = `chainId=${CHAIN}&owner=${OWNER}&lending=${LEND}&collateral=0x${'00'.repeat(20)}&minRateBps=1&maxDurationDays=1`;
+    const res = await handleIntentNearest(new Request(`https://x/intents/nearest?${q}`), env);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'basket-not-a-pair' });
+  });
 });

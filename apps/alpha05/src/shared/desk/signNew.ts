@@ -39,7 +39,10 @@ import { bookAnswer, nonceAboveFloor, orderHashOf, signedStake, type BookAnswer,
 import { NO_COLLECTION, NO_RATE_LINK, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import { boundFromStamp, readStampBasis, stampRows, type StampBasis } from '../risk/openingStamp';
 import { loanRiskKey } from '../risk/keyRisks';
-import { namesTaker } from './privateLink';
+import { isPrivateOrder, namesList, namesTaker } from './privateLink';
+import { buildTakerList } from './takerList';
+import { stageFormProblem } from './takerStages';
+import { stageSentences } from './takerText';
 import { selectorOf } from '../capability/routes';
 import type { SignedFormat } from './ticket';
 
@@ -97,6 +100,8 @@ export async function readSignTerms(
   return { treasuryFeeBps, lif, cancelFloor, stampBasis };
 }
 
+const NO_LIST = { wallets: [], opensAt: 0n } as const;
+
 /** The order under review: built once, with its nonce, for one wallet on
  *  one network. */
 export interface SignDraft {
@@ -106,6 +111,10 @@ export interface SignDraft {
   draft: PostDraft;
   order: SignedOrderWire;
   orderHash: Hex;
+  /** #4811 — the wallets behind the order's list root, for the review's names
+   *  and each one's own link; empty when the order names no list. Only this
+   *  device holds them: the order carries the root alone. */
+  listed: Hex[];
   /** #4810 — the maker lets the offer book keep this private order and list
    *  it from its open time: a second signature, a consent, follows the
    *  order's. Only an order that opens to any wallet can be published. */
@@ -149,6 +158,7 @@ export function signedOrderFrom(
   terms: SignTerms,
   taker: Hex | null = null,
   openToAllAt: bigint = 0n,
+  list: { wallets: readonly Hex[]; opensAt: bigint } = NO_LIST,
 ): SignedOrderWire {
   const { parsed, pair } = draft;
   if (taker !== null && (!ADDRESS.test(taker) || taker.toLowerCase() === ZERO || taker.toLowerCase() === signer.toLowerCase())) {
@@ -157,7 +167,13 @@ export function signedOrderFrom(
   // #4810 — an open time widens who may take a private order; on an order
   // open to everyone it has no meaning, and the protocol refuses it. One at
   // or after the lapse would never open, so the app never signs one.
-  if (openToAllAt !== 0n && taker === null) throw new Error('only a private order opens to any wallet later');
+  // #4811 — the other wallets that may take it, as the root of their list;
+  // with a named wallet they join it at `list.opensAt`.
+  const listed = list.wallets.length === 0 ? null : buildTakerList(list.wallets, signer);
+  if (listed !== null && 'problem' in listed) throw new Error('a private order’s list holds other wallets, each once');
+  if (taker !== null && list.wallets.some((w) => w.toLowerCase() === taker.toLowerCase())) throw new Error('the wallet with the first turn is not on the list as well');
+  if (openToAllAt !== 0n && taker === null && listed === null) throw new Error('only a private order opens to any wallet later');
+  if (list.opensAt !== 0n && list.opensAt >= draft.expiresAt) throw new Error('a private order’s list opens before it lapses');
   if (openToAllAt !== 0n && openToAllAt >= draft.expiresAt) throw new Error('a private order opens to any wallet before it lapses');
   if (pair.leg.kind !== 'erc20') throw new Error('a signed order takes token collateral only');
   if (draft.expiresAt === 0n) throw new Error('a signed order needs an expiry');
@@ -167,6 +183,16 @@ export function signedOrderFrom(
   if (parsed.tariff !== null || parsed.guardBps !== null) throw new Error('a signed order carries no fee tariff and no price guard');
   // #4475 — a borrower's order signs the stamp read with its terms as its
   // bound; createParams posts none for a lender's.
+  const takerFields = {
+    allowedTaker: taker === null ? ZERO : taker.toLowerCase(),
+    takerRoot: listed === null ? NO_TAKER_LIST.takerRoot : listed.root,
+    listOpenAt: String(list.opensAt),
+    openToAllAt: String(openToAllAt),
+  };
+  // The protocol's own refusals of the four fields together: a form it
+  // refuses for every taker is never signed.
+  const form = stageFormProblem(takerFields);
+  if (form !== null) throw new Error(`a private order’s stages are out of order (${form})`);
   const p = createParams(parsed, pair, draft.expiresAt, draft.side, ZERO, boundFromStamp(terms.stampBasis?.stamp ?? null));
   const lower = (a: Hex) => a.toLowerCase();
   return {
@@ -211,7 +237,8 @@ export function signedOrderFrom(
     // #4204 — a private order names the one wallet that may take it, and
     // the protocol refuses a fill from any other; an ordinary order names
     // none. This app names no co-signer (#3327 follow-ups).
-    allowedTaker: taker === null ? ZERO : lower(taker),
+    // #4810/#4811 — a list of wallets, and the stage times, are signed too.
+    ...takerFields,
     coSigner: ZERO,
     signer: lower(signer),
     nonce: String(nonce),
@@ -222,10 +249,6 @@ export function signedOrderFrom(
     minLiquidationLtvBps: String(p.minLiquidationLtvBps),
     maxLiqDiscountBps: String(p.maxLiqDiscountBps),
     ...NO_DUE_BY,
-    ...NO_TAKER_LIST,
-    // #4810 — when the named wallet's turn ends and any wallet may take it;
-    // this app signs no taker list yet (#4811).
-    openToAllAt: String(openToAllAt),
   };
 }
 
@@ -238,15 +261,19 @@ export function signDraftFrom(
   chainId: number,
   account: Hex,
   terms: SignTerms,
-  opts: { nonce?: bigint; taker?: Hex | null; openToAllAt?: bigint; publish?: boolean } = {},
+  opts: { nonce?: bigint; taker?: Hex | null; openToAllAt?: bigint; publish?: boolean; listed?: readonly Hex[]; listOpenAt?: bigint } = {},
 ): SignDraft {
-  const order = signedOrderFrom(draft, account, opts.nonce ?? nonceAboveFloor(terms.cancelFloor), terms, opts.taker ?? null, opts.openToAllAt ?? 0n);
+  const order = signedOrderFrom(draft, account, opts.nonce ?? nonceAboveFloor(terms.cancelFloor), terms, opts.taker ?? null, opts.openToAllAt ?? 0n, {
+    wallets: opts.listed ?? [],
+    opensAt: opts.listOpenAt ?? 0n,
+  });
   return {
     identity: identityOf(chainId, account),
     chainId,
     draft,
     order,
     orderHash: orderHashOf(order),
+    listed: [...(opts.listed ?? [])],
     publish: opensToAll(order) && opts.publish !== false,
     stampBasis: terms.stampBasis,
   };
@@ -306,18 +333,21 @@ export function signedFormatOf(routed: ReadonlySet<string> | null | undefined, r
 }
 
 /** What stops the signature, first first; empty when it may be signed. */
-export type SignBlocker = 'no-book' | 'identity' | 'lapsed' | 'opened';
+export type SignBlocker = 'no-book' | 'identity' | 'lapsed' | 'opened' | 'list-opened';
 
 export function signBlockers(d: SignDraft, r: SignReview | null, ctx: { identity: string | null; bookConfigured: boolean }): SignBlocker[] {
   const out: SignBlocker[] = [];
   // A private order (#4204) travels by link and reaches the book only when
   // its maker schedules it there (#4810).
-  if (!ctx.bookConfigured && (!namesTaker(d.order) || d.publish)) out.push('no-book');
+  if (!ctx.bookConfigured && (!isPrivateOrder(d.order) || d.publish)) out.push('no-book');
   if (ctx.identity !== d.identity) out.push('identity');
   if (r !== null && r.chainNow >= BigInt(d.order.expiresAt)) out.push('lapsed');
   // #4810 — a named wallet's turn already over on the chain's clock: the
   // order would be open to any wallet from the moment it is signed.
   else if (r !== null && opensToAll(d.order) && r.chainNow >= openToAllTime(d.order)) out.push('opened');
+  // #4811 — the first wallet's turn already over: the others would join it
+  // from the moment it is signed, which is not what the review states.
+  else if (r !== null && d.order.listOpenAt !== '0' && r.chainNow >= BigInt(d.order.listOpenAt)) out.push('list-opened');
   return out;
 }
 
@@ -330,16 +360,27 @@ export function stakeShortfall(d: Pick<SignDraft, 'order'>, r: Pick<SignReview, 
 }
 
 /** RB-CONFIDENCE — the receipt shown before the wallet signs. */
-export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords, copy: Copy): Receipt {
+/** `walletWords` names a listed wallet to the reader (their own nickname and
+ *  the address); the address alone when not given. */
+export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords, copy: Copy, walletWords: (wallet: string) => string = (w) => w): Receipt {
   const { text, format } = copy;
   const stake = signedStake(d.order);
+  const listed = namesList(d.order);
   const rows: ReceiptRow[] = [
     { label: text('signNew.rowOrder'), value: textValue(figured((exact) => orderSentence(d.order, amount, copy, exact))), binding: true },
-    ...(namesTaker(d.order)
+    // #4811 — an order to several contacts: each stage in one line, naming
+    // every wallet, and what the wallet's own prompt will show for the list.
+    ...(listed
+      ? [
+          { label: text('signNew.rowStages'), value: { kind: 'text' as const, text: stageSentences(d.order, d.listed, walletWords, copy).join(' ') }, binding: true },
+          { label: text('signNew.rowFingerprint'), value: { kind: 'text' as const, text: format('signNew.fingerprint', { root: d.order.takerRoot }) }, binding: true },
+        ]
+      : []),
+    ...(!listed && namesTaker(d.order)
       ? [{ label: text('signNew.rowTaker'), value: { kind: 'text' as const, text: format('signNew.takerOnly', { wallet: d.order.allowedTaker }) }, binding: true }]
       : []),
     // #4810 — the named wallet's turn, then any wallet's: signed, so binding.
-    ...(opensToAll(d.order)
+    ...(!listed && opensToAll(d.order)
       ? [{ label: text('signNew.rowOpensToAll'), value: { kind: 'text' as const, text: format('signNew.opensToAll', { at: formatUtc(openToAllTime(d.order)) }) }, binding: true }]
       : []),
     // The book's keeping is the maker's separate consent, not the order's.
@@ -376,9 +417,21 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
     text('signNew.feeCapsNote'),
     text('signedOrders.onlyWay'),
     text('signNew.network'),
-    ...(namesTaker(d.order)
+    ...(isPrivateOrder(d.order)
       ? [
-          text(!opensToAll(d.order) ? 'privateLink.notListed' : d.publish ? 'signNew.publishNote' : 'signNew.privateOpensNote'),
+          text(
+            opensToAll(d.order)
+              ? d.publish
+                ? 'signNew.publishNote'
+                : listed
+                  ? 'signNew.privateOpensNoteList'
+                  : 'signNew.privateOpensNote'
+              : listed
+                ? 'privateLink.notListedList'
+                : 'privateLink.notListed',
+          ),
+          ...(listed ? [text('signNew.listPrivacy')] : []),
+          ...(listed && namesTaker(d.order) ? [text('signNew.firstVisible')] : []),
           text('privateLink.vouch'),
         ]
       : []),
@@ -387,7 +440,7 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
   if (short !== null && short > 0n) {
     consequences.push(figured((exact) => format('signNew.short', { missing: amount(stake.asset, short, exact) })));
   }
-  return { title: text(namesTaker(d.order) ? 'privateLink.reviewTitle' : 'signNew.title'), rows, consequences, ifWrong: text(loanRiskKey(d.draft.side, 'unknown')), prompts: d.publish ? 2 : 1, readAt: r.readAt };
+  return { title: text(isPrivateOrder(d.order) ? 'privateLink.reviewTitle' : 'signNew.title'), rows, consequences, ifWrong: text(loanRiskKey(d.draft.side, 'unknown')), prompts: d.publish ? 2 : 1, readAt: r.readAt };
 }
 
 /** The book's answer with the request reference (#3922) of the send that
