@@ -2,7 +2,7 @@
 
 alpha05 takes both of its sanctions answers from the protocol.
 
-For a wallet's own money, and for steps on a loan that is already open, it asks whether the protocol bars the wallet now. A wallet is barred when the screen flags it or a source it declared in an adoption. While the screen can't be read, a wallet confirmed flagged before stays barred. The page says which of these applies.
+For a wallet's own money, and for steps on a loan that is already open, it asks whether the protocol bars the wallet now. A wallet is barred when the screen flags it or a source it declared in an adoption. While the screen can't be read, a wallet confirmed flagged before stays barred. The page says which of these applies, and in both cases it offers that wallet no claim, no reserve withdrawal and no new vault.
 
 For new money, meaning a deposit into the vault, a VPFI deposit or an adoption, it asks the protocol's stricter answer. That answer covers the whole screen, and it refuses while the screen can't be read. The Vault and Rewards pages then say so instead of offering the deposit. A withdrawal or a claim is not affected by the stricter answer.
 

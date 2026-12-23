@@ -12,10 +12,9 @@
  * - the screen flags the wallet: every claim refuses it now (each claim
  *   screens its caller first), so what is held for it waits, locked, not lost;
  * - the screen cannot be read, and the wallet, or the source its vault is
- *   barred for (VLT-173), was confirmed flagged before: a payout frozen for it
- *   stays locked until the screen answers again (release is fail-closed),
- *   while a payout never frozen still pays, because an outage alone never
- *   freezes anyone;
+ *   barred for (VLT-173), was confirmed flagged before: the protocol still
+ *   treats it as flagged, so every claim refuses it as above, until the screen
+ *   answers again. An outage alone never freezes anyone else;
  * - otherwise nothing is frozen for this wallet.
  * Whether the wallet is barred is the protocol's own answer
  * (`isRecipientBarred`); the screen's status says why.
@@ -69,7 +68,7 @@ export async function readSanctionsPosture(c: PublicClient, diamond: Hex, accoun
 /** What the posture means for money held for the wallet:
  *  - `flagged`: the screen flags it, so nothing can be collected now;
  *  - `outage`: the screen cannot be read and the wallet (or its vault's
- *    declared source) was confirmed flagged before, so anything frozen for it stays locked until it can;
+ *    declared source) was confirmed flagged before, so nothing can be collected until it can;
  *  - `unknown`: the posture could not be read;
  *  - null: nothing is frozen for this wallet. */
 export type FrozenState = 'flagged' | 'outage' | 'unknown' | null;
@@ -80,6 +79,15 @@ export function frozenState(p: SanctionsPosture | null | undefined): FrozenState
   if (p.barred === null || p.read === null) return 'unknown';
   if (!p.barred) return null;
   return p.read === 'unavailable' ? 'outage' : 'flagged';
+}
+
+/** Why the protocol refuses this wallet itself on every step that opens
+ *  nothing (a claim, a withdrawal, a payment), or null when it does not. It
+ *  bars a flagged wallet and one confirmed flagged before during an outage
+ *  alike (`isRecipientBarred`), so a step closed for one is closed for both;
+ *  only the words differ. An unread standing bars nobody: the dry run decides. */
+export function callerBar(state: FrozenState | undefined): 'flagged' | 'outage' | null {
+  return state === 'flagged' || state === 'outage' ? state : null;
 }
 
 /** The answer the protocol acts on when the wallet opens something: a
@@ -117,11 +125,24 @@ export function isFrozenRefusal(r: Pick<Refusal, 'code'> | null | undefined): bo
   return !!r && FROZEN_CODES.has(r.code);
 }
 
+const FROZEN_WORDS = {
+  flagged: 'frozen.claimFlagged',
+  outage: 'frozen.claimOutage',
+  recorded: 'frozen.claimRecorded',
+  recordedOutage: 'frozen.claimRecordedOutage',
+} as const;
+
 /** The refusal a claim states for a frozen party, in one set of words
- *  everywhere: `flagged` for this wallet now, `outage` when release waits
- *  for the screen, `recorded` when the dry run refused for a party the
- *  protocol recorded on that loan side (the app cannot read who). */
-export function frozenRefusal(kind: 'flagged' | 'outage' | 'recorded', copy: Pick<CopyAccess, 'text'>): Refusal {
-  const key = kind === 'flagged' ? 'frozen.claimFlagged' : kind === 'outage' ? 'frozen.claimOutage' : 'frozen.claimRecorded';
-  return { code: 'SanctionedAddress', reason: copy.text(key), reopensAt: null, remedy: null };
+ *  everywhere: `flagged` and `outage` for this wallet ({@link callerBar}),
+ *  `recorded` and `recordedOutage` for a party the protocol recorded on that
+ *  loan side (the app cannot read who), as the dry run refused it. */
+export function frozenRefusal(kind: keyof typeof FROZEN_WORDS, copy: Pick<CopyAccess, 'text'>): Refusal {
+  return { code: 'SanctionedAddress', reason: copy.text(FROZEN_WORDS[kind]), reopensAt: null, remedy: null };
+}
+
+/** A claim's sanctions refusal from the dry run, once this wallet's own
+ *  standing did not close it: a party recorded on the loan side, whose
+ *  release waits for the screen when that is what could not be read. */
+export function recordedRefusal(dryRun: Pick<Refusal, 'code'>, copy: Pick<CopyAccess, 'text'>): Refusal {
+  return frozenRefusal(dryRun.code === 'SanctionsOracleUnavailable' ? 'recordedOutage' : 'recorded', copy);
 }

@@ -82,7 +82,7 @@ describe('loanClaimBlockers frozen refusals (RB-FROZEN)', () => {
   const refused = (code: string) => ({ code, reason: 'raw', reopensAt: null, remedy: null });
   it('says a dry-run sanctions refusal in the frozen-proceeds words', () => {
     expect(loanClaimBlockers({ ...review, dryRun: refused('SanctionedAddress') }, copy)).toEqual(['frozen.claimRecorded']);
-    expect(loanClaimBlockers({ ...review, dryRun: refused('SanctionsOracleUnavailable') }, copy)).toEqual(['frozen.claimOutage']);
+    expect(loanClaimBlockers({ ...review, dryRun: refused('SanctionsOracleUnavailable') }, copy)).toEqual(['frozen.claimRecordedOutage']);
     expect(loanClaimBlockers({ ...review, dryRun: refused('EnforcedPause') }, copy)).toEqual(['repay.dryRunRefused']);
   });
   it('reopens the review when the wallet’s standing changed', () => {
