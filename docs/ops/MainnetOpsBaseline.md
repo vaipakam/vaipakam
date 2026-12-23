@@ -94,6 +94,17 @@ What the mainnet host adds:
       testnet Cloudflare tokens may stay where they are. Mainnet deploy and
       admin actions are signed by the multisig, never by a key on a desktop
       ([`MainnetMultisigSetup.md`](MainnetMultisigSetup.md)).
+- [ ] **A fresh signer for the push channel, held only by the agent.** An
+      owner step, before launch. The channel's owner adds a newly made key as
+      its delegate and removes the present one; the new key goes into the
+      agent's Secrets Store and into no env file. `PUSH_CHANNEL_ADDRESS` names
+      the channel, and the owner key itself is kept offline. If the present
+      signer IS the channel's owner, it cannot be replaced: make a new channel
+      ([`IncidentRunbook.md`](IncidentRunbook.md) §4, "Push channel signer
+      rotation"). The keeper hands its Push alerts to
+      the agent before this step, as it does for Telegram. Afterwards
+      only the agent holds `PUSH_CHANNEL_PK`, and a Push alert the keeper
+      raised has arrived through the agent.
 - [ ] **CI holds no production secret** beyond what its workflow needs, set
       as an environment secret behind a protected environment where GitHub
       allows it.
