@@ -1202,6 +1202,10 @@ export const copy = {
     totalOther: A('In all, {{amount}} went to your wallet, payout queue or vault, not the {{expected}} reviewed.'),
   },
   flow: {
+    stepOf: B('Wallet step {{n}} of {{total}}: {{what}}'),
+    shorterTermUnavailable: A(
+      'This network’s contracts do not offer “this term or shorter” yet, so the offer was refused. Turn the option off and post again.',
+    ),
     reading: B('Reading what this would do…'),
     confirm: B('Confirm in wallet'),
     cancel: B('Cancel'),
@@ -7562,9 +7566,6 @@ export const copy = {
     shorterTermNote: A(
       'A match can pair your offer with a full-term request for this term or a shorter one. That loan runs for the borrower’s term, and the borrower owes the whole interest for that term, which is less than for yours. A borrower who takes your offer directly gets your whole term.',
     ),
-    shorterTermUnavailable: A(
-      'This network’s contracts do not offer “this term or shorter” yet, so the offer was refused. Turn the option off and post again.',
-    ),
     takeNowTitle: B('A borrower’s request already fits your offer'),
     takeNowLead: A(
       'Funding it opens the loan now, on that request’s own terms shown below, each inside what you were about to offer. Posting your offer instead waits for a borrower to take it or, while matching is on, for a match with a request whose rate range includes your rate, which lends at your rate.',
@@ -8404,7 +8405,6 @@ export const copy = {
     changedFunds: B('Your wallet balance'),
     changedClass: B('What the protocol says about these tokens'),
     changedVault: B('Your vault'),
-    stepOf: B('Wallet step {{n}} of {{total}}: {{what}}'),
     stepSign: B('sign the terms (no transaction, no fee).'),
     stepSend: B('send the acceptance.'),
     dryRunRefused: A('The dry run with your signature was refused, so the acceptance was not sent. {{reason}}'),

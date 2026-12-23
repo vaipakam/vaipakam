@@ -101,7 +101,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
       const amount = r.payoff.atBy;
       const total = promptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
       leftover.current = null;
 

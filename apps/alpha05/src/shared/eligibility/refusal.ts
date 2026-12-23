@@ -70,7 +70,7 @@ export function refusalFromError(err: unknown, remedy: Refusal['remedy'] = null)
   // #4733 — the one lifecycle flag this app sends is "this term or shorter";
   // a network whose contracts predate it refuses the flag as unknown, which
   // is a fact about the network, said as one.
-  if (name === LIFECYCLE_FLEX_UNKNOWN) return { code: name, reason: copy.lendOffer.shorterTermUnavailable.text, reopensAt: null, remedy };
+  if (name === LIFECYCLE_FLEX_UNKNOWN) return { code: name, reason: copy.flow.shorterTermUnavailable.text, reopensAt: null, remedy };
   if (name) {
     // The error catalogue's text (#3916). An internal error is a fault of the
     // platform, so it is never worded as the protocol refusing the step.

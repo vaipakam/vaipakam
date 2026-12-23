@@ -103,7 +103,7 @@ export function RentAccept({ offerId, chain, own, meta, terms, onClose }: RentAc
       const r = review;
       const total = promptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       const pay = r.offer.prepayAsset;
       const need = reviewCost(r).total;
       approvalLeft.current = null;
