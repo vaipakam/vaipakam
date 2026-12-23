@@ -1,3 +1,4 @@
+import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'}
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { toFunctionSelector } from 'viem'
@@ -10,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, proof, onPosted } = {},
+  { orders = [], id, other, proof, onPosted, width: viewport, theme, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -23,6 +24,8 @@ export async function visit(
   const errors = []
   try {
     const page = await browser.newPage({ serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC' })
+    if (viewport) await page.setViewportSize({width:viewport,height:900})
+    if (theme) await page.addInitScript(value => { localStorage.theme = value }, theme)
     page.setDefaultTimeout(60000)
     page.on('pageerror', (e) => errors.push(e.message))
     const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true })
@@ -65,6 +68,10 @@ export async function visit(
     await page.routeWebSocket('**/*', (ws) => ws.close())
     await page.route('**/*', async (route) => {
       const u = new URL(route.request().url())
+      if(u.href==='https://indexer.vaipakam.com/health/ingest') return route.fulfill({
+        headers:{'Access-Control-Allow-Origin':origin},
+        json:{chains:[{chainId:84532,deployment:{diamond:fixtureDiamond,resetPending:false}}]},
+      })
       if (u.origin !== origin) return route.abort()
       if (u.pathname === '/api/token-check') {
         const rows = stage === 'welcome' ? {
@@ -238,7 +245,59 @@ export async function visit(
       }
       assert.equal(tx.length,0)
     }
+    const captureFresh = (suffix = '') =>
+      page.screenshot({path: (process.env.ALPHA06_CAPTURE_DIR || '/tmp') + '/' + stage + suffix + '-' + viewport + '-' + theme + '.png'})
+    const freshReview = async (lend) => {
+      await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+      await click(lend?'Lend':'Borrow',ticket)
+      if (lend) {
+        const balance = ticket.locator('.marketAuto')
+        await balance.getByText(/Each rule’s Reinvest setting/).waitFor()
+        assert.equal(await balance.getByText(/Renewal ceiling|Renew through|Include returned interest/).count(), 0)
+        await balance.getByPlaceholder('0.00').first().fill('10')
+        await click('Add funds', balance)
+        await dialog.getByText(/Each rule’s Reinvest setting/).waitFor()
+        assert.equal(await dialog.getByText(/Renewal off/).count(), 0)
+        await width()
+        await captureFresh('-funding')
+        await close()
+        assert.equal(tx.length, 0)
+      }
+      await click(lend?'One-time':'Set rate',ticket)
+      await fill('100','0.08','5')
+      await click(lend?'Review offer':'Review request',ticket)
+      await btn("Confirm order",dialog).or(btn("Recheck",dialog)).first().waitFor()
+      assert.ok(await btn("Confirm order",dialog).isVisible(),await dialog.innerText())
+      await dialog.getByText(/One wallet signature/).waitFor()
+      assert.equal(await dialog.getByText(/Minimum liquidation threshold/).count(),lend?0:1)
+      await width()
+      await captureFresh()
+      const disclosure=dialog.getByText(lend?/One wallet signature/:/Minimum liquidation threshold/)
+      await disclosure.evaluate(element=>element.scrollIntoView({block:'center'}))
+      await captureFresh('-terms')
+      await agree('Confirm order')
+      await page.getByText(/Order posted\./).first().waitFor()
+      assert.equal(tx.length,2)
+    }
     const scenarios = {
+      async freshInstant() {
+        await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+        await click('Borrow', ticket)
+        await click('Find matches', ticket)
+        await fill('100', '0.08')
+        await click('Check instant rate')
+        await see(/Auto-lend · Rule/, dialog)
+        await see('5.50%', dialog)
+        await width()
+        await dialog.getByText(/Minimum liquidation threshold/).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh()
+        await agree('Borrow now')
+        await see(/Loan #\d+ opened at/)
+        assert.equal(tx.length,2)
+        await width()
+      },
+      freshBorrow:()=>freshReview(false),
+      freshLend:()=>freshReview(true),
       pledger:()=>itemPosition(false,true),
       nftLender:()=>itemPosition(false,false),
       rentalOwner:()=>itemPosition(true,false),
@@ -1041,7 +1100,7 @@ export async function visit(
           '/#/' +
           (stage === 'welcome'
             ? 'markets'
-            : ['post', 'request', 'createRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
+            : ['freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
               ? market
               : 'portfolio'),
       )
@@ -1211,12 +1270,14 @@ export async function visit(
           await close()
         } else await connect()
         assert.ok(Object.hasOwn(scenarios, stage), 'Missing browser scenario')
+        if (theme) assert.equal(await page.locator('.app.light').count(), theme === 'light' ? 1 : 0)
         await scenarios[stage]()
       }
       for (const hash of tx) assert.equal((await request('eth_getTransactionReceipt', [hash])).status, '0x1')
       assert.deepEqual(errors, [])
       console.log('Browser passed', stage, tx.length)
     } catch (cause) {
+      if(viewport) console.error((await page.locator('body').innerText()).slice(-1400))
       throw new Error('Browser journey failed: ' + stage, { cause })
     }
   } finally {

@@ -1,3 +1,4 @@
+import { omission } from './holders.ts'
 import {ManageItem} from './ItemPosition.tsx'
 import { Management } from './LenderOptions.tsx'
 import { manage, reviewManagement, submitManagement, type State, type Intent, type Review } from './management.ts'
@@ -208,6 +209,8 @@ export function Portfolio({
             <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
             <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
           </div>}
+          {section === 'positions' && !error && items && !!items.hiddenPositions &&
+            <p role="status">{omission(items.hiddenPositions, 'position')} Loans with multiple collateral assets are excluded.</p>}
           {section === 'positions' && payout && items && (payout.count > 0 || payout.missing > 0) && (
             <section className="panel pad payouts">
               <div className="between">
@@ -288,7 +291,7 @@ export function Portfolio({
             section === 'positions' ?
               <section className="panel">
                 {!positions.length ? (
-                  <p className="empty">{items.loans.length ? <>No matching positions. <button onClick={()=>searchPositions('')}>Clear filter</button></> : 'No token loan positions found.'}</p>
+                  <p className="empty">{items.loans.length ? <>No matching positions. <button onClick={()=>searchPositions('')}>Clear filter</button></> : items.hiddenPositions ? 'No other token loan positions found.' : 'No token loan positions found.'}</p>
                 ) : (
                   <Pages
                     key={positionQuery} rows={positions}
@@ -328,6 +331,7 @@ export function Portfolio({
                 )}
               </section>
               : <>
+              {!!items.hiddenOrders && <p role="status">{omission(items.hiddenOrders, 'order')} Orders with multiple collateral assets are excluded.</p>}
               <div className="section between"><h2>Orders you hold<Help topic="markets/orders"/></h2>
                 {!!items.orders.length && <label className="listQuery">
                   <span>{offers.length} of {items.orders.length}</span>
@@ -348,7 +352,9 @@ export function Portfolio({
                             #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
                           </strong><small>{o.expired ? 'Expired · Cancellation releases funds' : 'Unfilled balance'}</small></div>
                           <div className="rowControls">
-                          {!o.lender && o.expired && (
+                          {o.term === 'dated' && <small>Due-by order · Cancellation only</small>}
+                          {o.term === 'unknown' && <small>Term unavailable · Cancellation only</small>}
+                          {!o.lender && o.expired && o.term === 'fixed' && (
                             <button
                               onClick={() => {
                                 renew({ account, pair: o.pair.id, amount: o.open, id: o.id })

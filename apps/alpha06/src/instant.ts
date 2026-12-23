@@ -1,3 +1,4 @@
+import { readStamp } from './openingStamp.ts'
 import { requireTokens, legs } from './tokenChecks.ts'
 import guards from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import instant from '@vaipakam/contracts/abis/InstantMarketFacet.json'
@@ -267,6 +268,7 @@ async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
       isAddressEqual(o.collateralAsset, s.pledge) &&
       !o.useFullTermInterest &&
       o.allowsPartialRepay &&
+      !o.dueBy &&
       o.durationDays >= BigInt(t.days) &&
       !o.periodicInterestCadence &&
       !o.allowsParallelSale &&
@@ -420,13 +422,16 @@ async function previewPlan(
 
 export async function quoteInstant(
   k: Key,
-  t: Terms,
+  terms: Terms,
   prior?: { sources: Source[]; fills: Fill[]; until: bigint; limited: boolean },
 ) {
   const tokenWarning = await requireTokens(legs(k.pair), k.provider)
   const s = await snapshot(k)
   if (s.stop) throw Error(s.stop)
-  if (t.pair.id !== k.pair.id) throw Error('Market changed.')
+  if (terms.pair.id !== k.pair.id) throw Error('Market changed.')
+  // Every request below carries the liquidation limits this quote shows.
+  const stamp = await readStamp(s.read, s.pledge)
+  const t = { ...terms, stamp }
   const access = await checkAccess(k)
   const until = prior?.until ?? s.block.timestamp + 300n
   if (until <= s.block.timestamp) throw Error('Quote expired. Check again.')
@@ -486,6 +491,7 @@ export async function quoteInstant(
       )
       if (
         !offer ||
+        review.stamp?.line !== stamp.line || review.stamp.discount !== stamp.discount ||
         review.stop ||
         review.setup ||
         review.allowance !== allowance ||
@@ -499,6 +505,7 @@ export async function quoteInstant(
   const { sources, limited, q, warnings, direct } = checked
   const digest = json([
     tokenWarning,
+    stamp,
     q,
     ltv,
     warnings,
@@ -513,6 +520,7 @@ export async function quoteInstant(
   return {
     k,
     t,
+    stamp,
     direct,
     source: sources[0],
     limited,

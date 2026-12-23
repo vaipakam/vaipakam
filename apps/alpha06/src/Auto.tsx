@@ -1,3 +1,5 @@
+import { refusal } from './waveRefusal.ts'
+import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -25,7 +27,7 @@ function ReturnsScan() {
       tick(Math.floor(Date.now() / 1000))
       if (document.hidden) return
       try {
-        const reply = await fetch(indexer + '/keeper/steps?chainId=' + network.id, {
+        const reply = await indexed(network.id, indexer + '/keeper/steps?chainId=' + network.id, {
           credentials: 'omit', cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         })
@@ -190,6 +192,7 @@ function Asset({
       <section className="fundFlow">
         <strong>Reinvestment <Help topic="lending/reinvestment"/></strong>
         <span>Outstanding across listed rules · {exact(data.rules.reduce((n,r)=>n+r.livePrincipal,0n))} {coin}</span>
+        <span>Each rule’s Reinvest setting controls whether returned funds can be lent again. Adding funds does not change that setting.</span>
         <ReturnsScan />
         <a href="#/activity/mine">My activity · Reinvestment history →</a>
       </section>
@@ -476,6 +479,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           }),
         )
     } catch (e) {
+      const reason = refusal(e)
       set(undefined)
       accept(false)
       check(false)
@@ -483,7 +487,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
       status(
         sent
           ? 'Check the receipt before trying again.'
-          : e instanceof Error && e.constructor === Error
+          : reason ? reason : e instanceof Error && e.constructor === Error
             ? e.message
             : 'Could not verify this action. Check terms, token balance, approvals, slot limits and minimum fill.',
       )
@@ -543,6 +547,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
             </p>
           )}
           {preview?.route && <p className="destination">Expected route · {preview.route}</p>}
+          {action.kind === 'Add funds' && <p>Adding funds requires a vault signature. Token approval alone does not add funds. Each rule’s Reinvest setting controls whether returned funds can be lent again.</p>}
           {preview && action.kind === 'Add funds' && (
             <p>
               Wallet contribution up to {exact(preview.debit)} {data.coin}.{' '}
