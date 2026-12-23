@@ -38,6 +38,9 @@ import type { SetLenderIntentArgs } from '../abi/contractStructs';
 import { parseMargin, pricingFor, TERM_AVERAGE, type Pricing } from './pricing';
 import { parseAmount, parseDays, parseRateBps, type ParseError } from '../post/postModel';
 import { presetSteps, type EffectivePreset, type LendPreset } from './preset';
+import { lendingBalanceArgs } from '@vaipakam/lib/vaultFundingCommitment';
+import type { VaultProof } from '../post/vaultCommit';
+import { DEFAULT_RENEWAL_INPUT, NO_RENEWAL, parseRenewal, type RenewalField, type RenewalInput, type RenewalTerms } from './renewal';
 
 type Hex = `0x${string}`;
 
@@ -65,7 +68,7 @@ export const DEFAULT_SPLIT = 10n;
  *  minimum). `lendUntil` is a calendar date (`YYYY-MM-DD`), read only while
  *  `setPeriod` is on: a slot has no end date unless the lender states one
  *  (#3763, `DefaultPathsDesign.md` §3.6). */
-export interface AutoLendInput {
+export interface AutoLendInput extends RenewalInput {
   amount: string;
   rate: string;
   pricingMode?: 'fixed' | 'market' | 'keep';
@@ -92,6 +95,8 @@ export const DEFAULT_AUTOLEND_INPUT: AutoLendInput = {
   proRata: true,
   exposure: '',
   minFill: '',
+  // #3379 B3 part 2c-3a — the renewal limit is never pre-filled.
+  ...DEFAULT_RENEWAL_INPUT,
 };
 
 /** The typed figures, exactly. */
@@ -109,9 +114,12 @@ export interface ParsedAutoLend {
   /** The end date as typed (`YYYY-MM-DD`), or null for none. */
   lendUntilDate: string | null;
   acceptsProRata: boolean;
+  /** #3379 B3 part 2c-3a — the renewal terms the money added is signed
+   *  under; no renewal when nothing is added. */
+  renewal: RenewalTerms;
 }
 
-export type AutoLendField = 'amount' | 'margin' | 'rate' | 'ltv' | 'days' | 'lendUntil' | 'exposure' | 'minFill';
+export type AutoLendField = 'amount' | 'margin' | 'rate' | 'ltv' | 'days' | 'lendUntil' | 'exposure' | 'minFill' | RenewalField;
 export type AutoLendError = ParseError | 'high' | 'date' | 'past' | 'aboveExposure';
 
 /** Parses every field; `errors` names each field that does not parse.
@@ -165,6 +173,14 @@ export function parseAutoLend(
       else minFill = m.value;
     }
   }
+  // The renewal terms are signed with the money added, so they are typed
+  // only when money is added (a change that adds nothing signs nothing).
+  let renewal: RenewalTerms = NO_RENEWAL;
+  if (amount.ok && amount.value > 0n) {
+    const r = parseRenewal(input, decimals, today);
+    if (r.ok) renewal = r.terms;
+    else Object.assign(errors, r.errors);
+  }
   if (Object.keys(errors).length > 0 || !amount.ok || !rate.ok || !ltv.ok || !days.ok) return { ok: false, errors };
   // A change that keeps the recorded most at once compares it in the review.
   const cap = maxExposure ?? (change ? null : amount.value);
@@ -183,6 +199,7 @@ export function parseAutoLend(
       minFill,
       lendUntilDate,
       acceptsProRata: input.proRata,
+      renewal,
     },
   };
 }
@@ -274,7 +291,9 @@ export function resolvedMinFill(p: ParsedAutoLend, floor: bigint | null, base: I
 }
 
 /** The setup's steps, as sent: set the terms, then fund them (a change that
- *  adds nothing sends the terms alone), then the steps the lender's choices
+ *  adds nothing sends the terms alone) under the owner's `LendingBalance`
+ *  commitment (`proof`, #3379 B3 part 2c-3a; required when money is added),
+ *  then the steps the lender's choices
  *  add (#3761: the instant-market consents, the keeper's roll permission),
  *  all in the one batch, every step required. The terms carry the lender's consent
  *  (the review's checkbox, the same gate every offer posting carries) and the
@@ -288,6 +307,8 @@ export function setupSteps(
   validUntil: bigint,
   base: IntentRecord | null = null,
   effective: EffectivePreset | null = null,
+  proof: VaultProof | null = null,
+  withFunding = true,
 ): BatchStep[] {
   const p = draft.parsed;
   const steps: BatchStep[] = [
@@ -312,7 +333,11 @@ export function setupSteps(
       ] satisfies SetLenderIntentArgs,
     },
   ];
-  if (p.fund > 0n) steps.push({ abi: BALANCE, functionName: 'addLendingBalance', args: [draft.lending, p.fund] });
+  if (withFunding && p.fund > 0n) {
+    if (proof === null) throw new Error('adding to the lending balance needs the owner’s commitment');
+    if (p.renewal === undefined) throw new Error('adding to the lending balance needs its renewal terms typed');
+    steps.push({ abi: BALANCE, functionName: 'addLendingBalance', args: [...lendingBalanceArgs({ lendingAsset: draft.lending, amount: p.fund, renewal: p.renewal }), proof] });
+  }
   if (effective !== null) steps.push(...presetSteps(effective, draft.lending, draft.collateral, draft.slot, validUntil));
   return steps;
 }
@@ -321,10 +346,19 @@ export function setupSteps(
  *  money added, which the review dry-runs while the wallet's approval does not
  *  yet cover the funding: the verdict on the terms and the choices is known
  *  before any prompt, and the whole batch is dry-run again once the approval
- *  is in place. */
-export function setupCall(draft: AutoLendDraft, minFill: bigint, validUntil: bigint, base: IntentRecord | null, termsOnly = false, effective: EffectivePreset | null = null) {
-  const all = setupSteps(draft, minFill, true, validUntil, base, effective);
-  const steps = termsOnly ? all.filter((s) => s.functionName !== 'addLendingBalance') : all;
+ *  is in place. `proof` is the owner's commitment to the money added (the
+ *  review's dry run passes an assumed one); unused when nothing is added or
+ *  the terms go alone. */
+export function setupCall(
+  draft: AutoLendDraft,
+  minFill: bigint,
+  validUntil: bigint,
+  base: IntentRecord | null,
+  termsOnly = false,
+  effective: EffectivePreset | null = null,
+  proof: VaultProof | null = null,
+) {
+  const steps = setupSteps(draft, minFill, true, validUntil, base, effective, proof, !termsOnly);
   if (steps.length === 1) return { abi: steps[0]!.abi, functionName: steps[0]!.functionName, args: steps[0]!.args };
   return batchCall(steps);
 }
@@ -645,5 +679,7 @@ export function inputFromIntent(
     proRata: i.acceptsProRata,
     exposure: formatUnits(i.maxExposure, decimals),
     minFill: formatUnits(i.minFillAmount, decimals),
+    // The renewal terms are never pre-filled, not even from the last ones.
+    ...DEFAULT_RENEWAL_INPUT,
   };
 }

@@ -8,6 +8,7 @@ import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
@@ -136,11 +137,11 @@ contract PrepayListingFacet is
 
         ctx.status = loan.status;
         ctx.assetType = loan.assetType;
-        ctx.collateralAssetType = loan.collateralAssetType;
+        ctx.collateralAssetType = LibLoanCollateral.assetType(loan);
         ctx.principalAsset = loan.principalAsset;
-        ctx.collateralAsset = loan.collateralAsset;
-        ctx.collateralTokenId = loan.collateralTokenId;
-        ctx.collateralQuantity = loan.collateralQuantity;
+        ctx.collateralAsset = LibLoanCollateral.asset(loan);
+        ctx.collateralTokenId = LibLoanCollateral.tokenId(loan);
+        ctx.collateralQuantity = LibLoanCollateral.quantity(loan);
 
         // Floor legs — the repayment split at `asOfTimestamp`, through
         // `LibCollateralSettlement` (#2740). This call runs inside the
@@ -168,7 +169,7 @@ contract PrepayListingFacet is
         // defense-in-depth. #3205 part 2 — the OFFERER: the vault for an
         // ERC-721, the vault's escrow for this listing for an ERC-1155.
         ctx.borrowerVault = LibListingEscrow.offerer(
-            s.userVaipakamVaults[loan.borrower], loan.collateralAssetType, LibListingEscrow.key(false, loanId)
+            s.userVaipakamVaults[loan.borrower], LibLoanCollateral.assetType(loan), LibListingEscrow.key(false, loanId)
         );
     }
 
@@ -326,14 +327,14 @@ contract PrepayListingFacet is
             if (expected == address(0)) revert ExecutorNotSet();
             if (msg.sender != expected) revert NotExecutor(msg.sender, expected);
             LibVaipakam.Loan storage loan = s.loans[loanId];
-            if (loan.collateralAssetType != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, loanId);
-            return (loan.borrower, loan.collateralAsset, loan.collateralTokenId, loanId);
+            if (LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, loanId);
+            return (loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), loanId);
         }
         address pinned = s.offerPrepayListingExecutor[offerId];
         if (pinned == address(0) || msg.sender != pinned) revert NotOfferExecutor(offerId, msg.sender);
         LibVaipakam.Offer storage offer = s.offers[offerId];
-        if (offer.collateralAssetType != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, offerId);
-        return (offer.creator, offer.collateralAsset, offer.collateralTokenId, offerId);
+        if (LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, offerId);
+        return (offer.creator, LibLoanCollateral.asset(offer), LibLoanCollateral.tokenId(offer), offerId);
     }
 
     /// @inheritdoc IVaipakamPrepayCallbacks
@@ -665,9 +666,9 @@ contract PrepayListingFacet is
         // its listing escrow, which counts as part of the vault until the
         // sale, so the outflow is booked here, once. The listing accepts
         // only ERC-721 and ERC-1155 collateral (`NFTPrepayListingFacet`).
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC1155) {
+        if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155) {
             LibVaipakam.recordVaultWithdraw(
-                loan.borrower, loan.collateralAsset, loan.collateralTokenId, loan.collateralQuantity
+                loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), LibLoanCollateral.quantity(loan)
             );
         }
 
@@ -851,29 +852,16 @@ contract PrepayListingFacet is
         // keys by `address(this)`, so an executor-context call would
         // miss the diamond's sanctions oracle config).
         //
-        // #1144 (S10 Invariant B) — SCENARIO-DEPENDENT (Codex #1146-r2 P2):
-        //  - Scenario A (pre-loan, `offerIdToLoanId == 0`): `borrowerWallet` (the
-        //    offer creator/seller) is the live proceeds recipient and this is its
-        //    ONLY screen. A fail-OPEN `_assertNotSanctioned` would let a seller
-        //    flagged after listing fill during an outage, so use the registry-aware
-        //    fail-closed bar — paired with `syncPrepaySaleOffer` registering the
-        //    Scenario-A creator (r1 P1).
-        //  - Scenario B (accepted): the sale settles through
-        //    `_settleLoanFromParallelSale`, which screens the CURRENT
-        //    borrower-position holder live (`assertRecipientNotBarred`; the
-        //    lender's share goes to a claim row), and `borrowerWallet` here is the STORED
-        //    original seller — NOT a live recipient. Applying the registry bar would
-        //    let a stale/original-seller marker revert a clean current holder's fill,
-        //    so keep the fail-open screen on that vestigial party.
-        //  - #3744: in Scenario A the proceeds go to the holder of the offer's
-        //    token, so that holder is screened with the same fail-closed bar.
-        if (LibVaipakam.storageSlot().offerIdToLoanId[uint256(offerId)] == 0) {
-            LibVaipakam.assertRecipientNotBarred(borrowerWallet);
-            address holder = LibOfferRefund.holder(LibVaipakam.storageSlot().offers[uint256(offerId)]);
-            if (holder != borrowerWallet) LibVaipakam.assertRecipientNotBarred(holder);
-        } else {
-            LibVaipakam._assertNotSanctioned(borrowerWallet);
-        }
+        // Before a loan exists the seller and the holder of the offer's token
+        // (#3744, where the proceeds go) are the parties of this sale, and this
+        // is their only screen. Once the offer has become a loan, the seller
+        // recorded here is paid nothing: the settlement screens the CURRENT
+        // holder of the borrower position, and a flag on an earlier holder
+        // never holds back a clean one (PLT-064).
+        if (LibVaipakam.storageSlot().offerIdToLoanId[uint256(offerId)] != 0) return;
+        LibVaipakam.assertRecipientNotBarred(borrowerWallet);
+        address holder = LibOfferRefund.holder(LibVaipakam.storageSlot().offers[uint256(offerId)]);
+        if (holder != borrowerWallet) LibVaipakam.assertRecipientNotBarred(holder);
     }
 
     /// @notice T-086 Round-8 (#358) — emitted on every

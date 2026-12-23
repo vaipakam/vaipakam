@@ -6,6 +6,7 @@ import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
@@ -22,6 +23,9 @@ import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
+import {VaultDepositoryFacet} from "./VaultDepositoryFacet.sol";
+import {LibRentLien} from "../libraries/LibRentLien.sol";
+import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
@@ -35,9 +39,7 @@ import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibPreclose} from "../libraries/LibPreclose.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -73,7 +75,6 @@ contract PrecloseFacet is
     DiamondPausable,
     IVaipakamErrors
 {
-    using SafeERC20 for IERC20;
 
     // ─── Events ────────────────────────────────────��────────────────────────
 
@@ -240,7 +241,7 @@ contract PrecloseFacet is
         // still Active (the primitive no-ops once terminal), so the collateral
         // lien, reward entry, and VPFI checkpoint follow the live holder before
         // the Active→Repaid flip below. Funds are already current-holder-safe
-        // (lender via `lenderClaims` + `encumberLenderProceeds` → ClaimFacet;
+        // (lender via `lenderClaims` and its reservation → ClaimFacet;
         // borrower via `borrowerClaims` → `claimAsBorrower`, both `ownerOf`-
         // gated); this closes the position-effect-accounting gap. PrecloseFacet
         // is size-tight, so it consolidates via the few-byte cross-facet entry
@@ -360,7 +361,7 @@ contract PrecloseFacet is
             );
 
             // Record lender's claimable (principal + interest)
-            uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+            LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
                 asset: loan.principalAsset,
                 amount: plan.lenderDue,
                 assetType: LibVaipakam.AssetType.ERC20,
@@ -368,22 +369,14 @@ contract PrecloseFacet is
                 quantity: 0,
                 claimed: false
             }));
-            // #592 — reserve VPFI lender proceeds against the unstake path
-            // until the current holder claims (released in ClaimFacet). No-op
-            // for non-VPFI principal. A parked due is reserved on its release.
-            if (!parked && loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(
-                    loanId, loan.lender, loan.principalAsset, lenderKept
-                );
-            }
 
             // Record borrower's claimable (collateral stays in borrower's vault)
             s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-                asset: loan.collateralAsset,
-                amount: loan.collateralAmount,
-                assetType: loan.collateralAssetType,
-                tokenId: loan.collateralTokenId,
-                quantity: loan.collateralQuantity,
+                asset: LibLoanCollateral.asset(loan),
+                amount: LibLoanCollateral.amount(loan),
+                assetType: LibLoanCollateral.assetType(loan),
+                tokenId: LibLoanCollateral.tokenId(loan),
+                quantity: LibLoanCollateral.quantity(loan),
                 claimed: false
             });
 
@@ -513,6 +506,10 @@ contract PrecloseFacet is
             // vault; the claim row below names it either way. #4211 — the
             // same entry as the return at term, so the early return is
             // servicing too: it never waits and a lock never refuses it.
+            // The rental's lien keeps only the refund, for the borrower
+            // position's claim; computed once, and named by that claim below.
+            uint256 refund = (loan.prepayAmount + loan.bufferAmount) - totalDue;
+            LibRentLien.set(loanId, refund);
             LibFacet.crossFacetCall(
                 abi.encodeCall(
                     SettlementLegFacet.payRentalLegs,
@@ -543,7 +540,6 @@ contract PrecloseFacet is
             // late fee drawing on the buffer can't underflow: `rentalLateFee` is
             // clamped ≤ `bufferAmount` and `prepayAmount ≥ fullRental` holds by
             // construction (mirrors the RepayFacet #558 ordering).
-            uint256 refund = (loan.prepayAmount + loan.bufferAmount) - totalDue;
             s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
                 asset: loan.prepayAsset,
                 amount: refund,
@@ -752,7 +748,7 @@ contract PrecloseFacet is
             block.timestamp + offer.durationDays * LibVaipakam.ONE_DAY
                 > LibLoanClock.maturity(loan)
         ) revert InvalidOfferTerms();
-        if (offer.collateralAmount < loan.collateralAmount)
+        if (LibLoanCollateral.amount(offer) < LibLoanCollateral.amount(loan))
             revert InsufficientCollateral();
         // Range-aware amount check: legacy single-value offers satisfy
         // `amount == amountMax`; range offers satisfy `amount <=
@@ -962,25 +958,10 @@ contract PrecloseFacet is
             // #3760 — through the one lender-side writer: an open advance on
             // the position takes its part first; the rest is held and reserved.
             lenderShare = LibLenderSide.addHeld(s, loanId, payAsset, lenderShare);
-            // #597 — reserve the held-for-lender VPFI against the unstake path
-            // (the lender could otherwise `withdrawVPFIFromVault` to drain it
-            // before the holder claims). `transferObligationViaOffer` KEEPS
-            // `loan.lender`, so the reservation and the claim-time release key
-            // on the SAME account — no migration needed here. A LATER lender
-            // sale of this position re-keys the reservation in the
-            // EarlyWithdrawalFacet sale paths (release-old + reserve-total-new).
-            // Gated on VPFI — the only asset with a user-facing tracked-withdraw
-            // (composes with any terminal #592 reserve: same loanId, same VPFI
-            // asset, `encumberLenderProceeds` adds).
-            if (payAsset == s.vpfiToken && lenderShare != 0) {
-                LibEncumbrance.encumberLenderProceeds(
-                    loanId, loan.lender, payAsset, lenderShare
-                );
-            }
         }
         if (isErc20) {
             LibInterestLedger.holderParked(
-                s, loan, parkedInterest[0], parkedInterest[1], parkedInterest[2], lenderShare, false
+                s, loan, parkedInterest[0], parkedInterest[1], parkedInterest[2], lenderShare
             );
         }
 
@@ -993,8 +974,7 @@ contract PrecloseFacet is
         // lender-position holder (minus treasury), funded from the exiting
         // borrower's prepay vault — exactly as `RepayPeriodicFacet.autoDeductDaily`
         // does each day. Without this the undeducted rent would be silently
-        // dropped by the 5b reset and stay freely withdrawable in the exiting
-        // borrower's un-liened vault, leaving the old lender short of the rent
+        // dropped by the 5b reset, leaving the old lender short of the rent
         // they earned up to the transfer (README §1512 "pay all rent accrued up
         // to the transfer" / §1420 "don't leave the original lender worse off").
         // Rentals — keyed off ASSET TYPE, not the stored rate: a rental can
@@ -1073,6 +1053,10 @@ contract PrecloseFacet is
                 }
 
                 uint256 lenderTotal = (rentDue - accruedRent) + rentLenderOnAccrued;
+                // The rent paid now leaves the rental's lien, and the tracked
+                // prepay, before it leaves the vault.
+                unchecked { loan.prepayAmount -= rentDue; }
+                LibRentLien.set(loanId, loan.prepayAmount + loan.bufferAmount);
                 LibFacet.crossFacetCall(
                     abi.encodeWithSelector(
                         SettlementLegFacet.holdLenderFromVaultOrPark.selector,
@@ -1087,18 +1071,13 @@ contract PrecloseFacet is
                 );
                 // #2440 — the treasury accrues what reached it.
                 LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, rentTreasury); // #3396
-                // Reduce the tracked prepay by the settled rent. Section 5b then
-                // installs the incoming offer's prepay/buffer; the exiting
-                // borrower's remaining prepay stays in their (un-liened) vault to
-                // withdraw, now correctly net of the rent just paid to the lender.
-                unchecked { loan.prepayAmount -= rentDue; }
             }
         }
 
         // ── 3. Release alice's collateral ───────────────────────────────────
         // #569 §4.4 (2026-06-13) — rekey, release-leg. Drop the exiting
         // borrower's collateral lien BEFORE returning their collateral,
-        // so the chokepoint guard passes. No-op on NFT rentals (D-1).
+        // so the chokepoint guard passes. On a rental it ends the rent lien.
         // The new borrower's lien is created after the loan rewrite
         // below (rekey create-leg).
         LibFacet.crossFacetCall(
@@ -1126,19 +1105,31 @@ contract PrecloseFacet is
         // #3205 part 2 — one holder payout for any collateral kind (the asset
         // type's ordinals are the outflow kind's).
         if (isErc20) {
-            LibVaipakam.AssetType t = loan.collateralAssetType;
+            LibVaipakam.AssetType t = LibLoanCollateral.assetType(loan);
             LibVaultOutflow.toPositionHolder(
                 loan.borrower,
                 uint8(t),
-                loan.collateralAsset,
-                t == LibVaipakam.AssetType.ERC20 ? 0 : loan.collateralTokenId,
+                LibLoanCollateral.asset(loan),
+                t == LibVaipakam.AssetType.ERC20 ? 0 : LibLoanCollateral.tokenId(loan),
                 t == LibVaipakam.AssetType.ERC20
-                    ? loan.collateralAmount
-                    : (t == LibVaipakam.AssetType.ERC721 ? 1 : loan.collateralQuantity),
+                    ? LibLoanCollateral.amount(loan)
+                    : (t == LibVaipakam.AssetType.ERC721 ? 1 : LibLoanCollateral.quantity(loan)),
                 loanId,
                 loan.borrowerTokenId,
                 OutflowReason.COLLATERAL_RELEASE
             );
+        } else {
+            // A rental's collateral is its prepayment: what the rent did not
+            // use, and the buffer, go back to the exiting holder's vault. The
+            // lien on it was released just above; the incoming renter brings
+            // their own (5b).
+            uint256 unused = loan.prepayAmount + loan.bufferAmount;
+            if (unused != 0) {
+                LibVaultOutflow.toPositionHolder(
+                    loan.borrower, LibVaultOutflow.ERC20, loan.prepayAsset, 0, unused, loanId,
+                    loan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE
+                );
+            }
         }
 
         // #2795 — a borrower extra held on this open loan (a periodic forced
@@ -1161,18 +1152,20 @@ contract PrecloseFacet is
         // holder-change comparison read new-vs-new and never reset the
         // paid-notification flag on an obligation transfer.
         address previousBorrower = loan.borrower;
-        // #4164 (PRC-540, PRC-541) — the incoming borrower's pledge is new
-        // exposure where it is larger than the one just released: it must
-        // then fit under the collateral's exposure limit. The old lien is
-        // already released, so the whole new pledge is what is added now.
-        if (
-            LibVaipakam.loanPriced(loan) &&
-            offer.collateralAmount > loan.collateralAmount
-        ) {
-            CollateralConcentrationFacet(address(this)).requireExposureRoom(loan.collateralAsset, offer.collateralAmount);
-        }
+        // #4164 (PRC-540, PRC-541) / #4475 — the incoming borrower's
+        // admission against the loan's collateral, asked of its one host:
+        // their pledge is new exposure where it is larger than the one just
+        // released (the old lien is already released, so the whole new
+        // pledge is what is added now), and they take the loan's EXISTING
+        // stamp (the handover stamps nothing), so the bound their offer
+        // carries is checked against what the loan records, with the same
+        // error loan creation raises.
+        uint256 offerColl = LibLoanCollateral.amount(offer);
+        CollateralConcentrationFacet(address(this)).requireHandoverAdmitted(
+            loanId, offerColl, offer.minLiquidationLtvBps, offer.maxLiqDiscountBps
+        );
         loan.borrower = newBorrower;
-        LibLoanCollateral.set(loan, offer.collateralAmount);
+        LibLoanCollateral.set(loan, offerColl);
         // #569 Codex #572 P1 #2 (2026-06-13) — copy the incoming offer's
         // collateral IDENTITY too, not just the amount. `assertAssetContinuity`
         // pins only `collateralAsset` + `collateralAssetType`, so an
@@ -1181,8 +1174,8 @@ contract PrecloseFacet is
         // Without this the lien recreate below would lock the OLD tokenId
         // under the new borrower while their actually-deposited NFT stays
         // unencumbered. ERC-20 collateral leaves these at 0 (harmless).
-        loan.collateralTokenId = offer.collateralTokenId;
-        loan.collateralQuantity = offer.collateralQuantity;
+        loan.collateralTokenId = LibLoanCollateral.tokenId(offer);
+        loan.collateralQuantity = LibLoanCollateral.quantity(offer);
         loan.durationDays = offer.durationDays;
         // #1808 — the new rate goes through the ledger's single writer, which
         // checkpoints the old segment first, and BEFORE the new start time is
@@ -1222,73 +1215,49 @@ contract PrecloseFacet is
             RewardHookCallFailed.selector
         );
 
-        // #569 Codex #572 P1 #3 (2026-06-13) — verify the incoming
-        // borrower's offer collateral actually backs the loan before
-        // locking it. Pre-loan borrower-offer collateral is NOT
-        // encumbered (the map §5 "fourth surface", tracked separately),
-        // so a creator could deposit ERC-20 collateral at offer-create
-        // and drain it — e.g. VPFI via `withdrawVPFIFromVault` — before
-        // this transfer. Reverting here keeps the continuing loan from
-        // being rekeyed onto absent collateral. (Full pre-loan
-        // offer-collateral lock for the normal acceptance path is the
-        // follow-up card; this is the targeted guard for the obligation-
-        // transfer path that this PR newly liens.) A rental carries no
-        // collateral (#2949), so it has nothing to verify here.
-        if (isErc20 && loan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-            // #573 — release the new borrower's offer-collateral lock
-            // (set when they created the borrow offer) BEFORE the
-            // free-balance check + lien recreate below. The obligation
-            // transfer is another borrower-offer consumption path: it
-            // hands the offer lock off to the continuing loan's collateral
-            // lien (`recreateCollateralLien` below). Without the release
-            // the still-active offer lock makes `freeBalance` read 0 here
-            // and the transfer reverts `InsufficientCollateral`. The check
-            // then confirms the collateral is genuinely present (not
-            // drained out a side door), and `recreateCollateralLien`
-            // re-locks it under the new borrower for the continuing loan.
-            // (The #565 comment above anticipated this as "the follow-up
-            // card" — #573 is that card.)
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
-                    borrowerOfferId
-                ),
-                bytes4(0)
-            );
-            address newBorrowerVault = LibFacet.getOrCreateVault(newBorrower);
-            // #569 Codex #572 round-2 P1 — compare against the incoming
-            // borrower's FREE balance (raw − their existing encumbrances),
-            // not the raw vault balance. Otherwise, if they already have
-            // the same ERC-20 locked by another active loan, they could
-            // drain the new offer collateral down to that locked amount
-            // and this check would still pass — double-encumbering the
-            // same tokens across two loans.
-            // #569 Codex #572 round-3 P2 — cap the raw balance by the
-            // protocol-tracked balance first, matching the chokepoint
-            // guard. Otherwise drained tracked collateral replaced by
-            // unsolicited dust would pass here, and the later guarded
-            // exit (which uses `min(balanceOf, tracked)`) couldn't return
-            // or liquidate it.
-            uint256 rawBal = IERC20(loan.collateralAsset).balanceOf(newBorrowerVault);
-            uint256 trackedBal =
-                LibVaipakam.trackedHolding(newBorrower, loan.collateralAsset, 0);
-            if (trackedBal < rawBal) {
-                rawBal = trackedBal;
+        // #573 — release the incoming borrower's own offer lien (their pledged
+        // collateral, or a rental's prepayment) BEFORE the check and the liens
+        // below: the handover passes what the offer set aside to the
+        // continuing loan's lien, in this one step. No-op on an offer that
+        // carries none.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(
+                EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
+                borrowerOfferId
+            ),
+            bytes4(0)
+        );
+
+        // The incoming borrower's collateral must actually back the loan
+        // before it is locked. A rental carries none (#2949).
+        if (isErc20 && LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20) {
+            // An offer posted with a collateral range set aside its most; what
+            // this loan does not take goes back to the offer position's holder,
+            // as every other fill of the offer returns it.
+            if (offer.collateralAmountMax > offerColl) {
+                LibOfferRefund.refund(
+                    borrowerOfferId,
+                    LibVaultOutflow.ERC20,
+                    LibLoanCollateral.asset(offer),
+                    0,
+                    offer.collateralAmountMax - offerColl,
+                    false
+                );
             }
+            // Against the FREE balance, so the same tokens never back two
+            // loans; the one free-balance rule, read from its host.
             if (
-                LibEncumbrance.freeBalance(
-                    newBorrower, loan.collateralAsset, 0, rawBal
-                ) < loan.collateralAmount
-            ) {
-                revert InsufficientCollateral();
-            }
+                VaultDepositoryFacet(address(this)).freeHolding(
+                    newBorrower, uint8(LibVaipakam.AssetType.ERC20), LibLoanCollateral.asset(loan), 0
+                ) < offerColl
+            ) revert InsufficientCollateral();
         }
 
         // #569 §4.4 (2026-06-13) — rekey, create-leg. Now that the loan
         // row reflects the new borrower + their collateral (locked in
         // their vault at offer creation, step 4 above), create the lien
         // under the new borrower so the continuing loan's collateral is
-        // protected. No-op on NFT rentals (D-1).
+        // protected. A rental takes its rent lien below instead.
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
                 CollateralLienFacet.recreateCollateralLien.selector,
@@ -1311,6 +1280,9 @@ contract PrecloseFacet is
                 LibVaipakam.BASIS_POINTS;
             loan.prepayAmount = newPrepay;
             loan.bufferAmount = newBuffer;
+            // The incoming renter's prepayment, released from their offer's
+            // lien above, is under the loan's from here.
+            LibRentLien.set(loanId, newPrepay + newBuffer);
             loan.lastDeductTime = block.timestamp;
             // Revoke alice's user right
             LibFacet.crossFacetCall(
@@ -1356,6 +1328,11 @@ contract PrecloseFacet is
             bytes4(0)
         );
         LibLoan.migrateBorrowerPosition(loanId, newBorrower, previousBorrower);
+        // #3379 B3 part 2c-3c — state the continuing loan to the new
+        // borrower's vault now that its row's borrower token is final.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.stateCollateralTerms.selector, loanId), bytes4(0)
+        );
 
         // Burn ben's offer position NFT (offer is consumed)
         LibFacet.crossFacetCall(
@@ -1403,7 +1380,7 @@ contract PrecloseFacet is
             newBorrower,
             accruedInterest + shortfall,
             loan.borrowerTokenId,
-            loan.collateralAmount,
+            offerColl,
             loan.interestRateBps,
             loan.durationDays,
             uint64(LibLoanClock.maturity(loan)),

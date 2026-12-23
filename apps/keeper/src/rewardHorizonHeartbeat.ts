@@ -85,6 +85,7 @@
 // REWARD_ENTRY_SETTLE_ENABLED.
 
 import { BaseError, ContractFunctionRevertedError, formatUnits, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { sendSimulated } from './attempt';
 import { ownReceipt } from './ownReceipt';
 import { AdminFacetABI, ConfigFacetABI, InteractionRewardsFacetABI, InteractionRewardsLensFacetABI, RewardHorizonSweepFacetABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -551,12 +552,12 @@ async function touchAll(ctx: KeeperContext, ids: readonly number[]): Promise<Tou
     if (Date.now() >= ctx.notAfterMs) break;
     const group = pending.shift()!;
     // eslint-disable-next-line no-await-in-loop
-    const sim = await simulate(ctx, group);
+    const { sim, sent } = await callOnce(ctx, `entries=${group.join(',')}`, 'sweepExpiredInteractionRewards', [group.map((id) => BigInt(id))]);
     // A simulation the deadline refused observed nothing: only one that ran
     // makes the run's refusal state a measurement (Codex #2596 r2).
     if (sim === 'deadline') break;
     out.attempted = true;
-    if (sim !== 'ok') {
+    if (typeof sim === 'string') {
       if (CHAIN_WIDE_REFUSALS.has(sim)) {
         out.refused = sim;
         break;
@@ -569,11 +570,9 @@ async function touchAll(ctx: KeeperContext, ids: readonly number[]): Promise<Tou
       continue;
     }
     writes -= 1;
-    // eslint-disable-next-line no-await-in-loop
-    const sent = await send(ctx, group);
-    if (sent.kind === 'landed') group.forEach((id) => out.landed.add(id));
-    else if (sent.kind === 'reverted') group.forEach((id) => out.reverted.set(id, sent.reason));
-    else if (sent.kind === 'stop') break;
+    if (sent?.kind === 'landed') group.forEach((id) => out.landed.add(id));
+    else if (sent?.kind === 'reverted') group.forEach((id) => out.reverted.set(id, sent.reason));
+    else break;
   }
   return out;
 }
@@ -583,48 +582,37 @@ async function touchAll(ctx: KeeperContext, ids: readonly number[]): Promise<Tou
  *  revert (the decoded error name where the ABI has it). */
 type Simulated = { ok: true; result: unknown } | 'deadline' | string;
 
-async function simulateCall(ctx: KeeperContext, functionName: string, args: readonly unknown[]): Promise<Simulated> {
-  try {
-    const { result } = await ctx.client.simulateContract({ address: ctx.diamond, abi: ABI, functionName, args, account: ctx.wallet.account! });
-    return { ok: true, result };
-  } catch (err) {
-    if (err instanceof PastRunDeadline) return 'deadline';
-    return revertName(err) ?? summarizeFailure(err);
-  }
-}
-
-/** The touch's simulation: 'ok', 'deadline', or why it would revert. */
-async function simulate(ctx: KeeperContext, ids: readonly number[]): Promise<string> {
-  const sim = await simulateCall(ctx, 'sweepExpiredInteractionRewards', [ids.map((id) => BigInt(id))]);
-  return typeof sim === 'string' ? sim : 'ok';
-}
-
 /** A send's outcome: landed, reverted on chain (with why), or `stop` — not
  *  sent, or sent with no receipt in time; either way this run sends no more. */
 type SendResult = { kind: 'landed' } | { kind: 'reverted'; reason: string } | { kind: 'stop' };
 
-async function send(ctx: KeeperContext, ids: readonly number[]): Promise<SendResult> {
-  return sendCall(ctx, `entries=${ids.join(',')}`, 'sweepExpiredInteractionRewards', [ids.map((id) => BigInt(id))]);
-}
-
-async function sendCall(ctx: KeeperContext, subject: string, functionName: string, args: readonly unknown[]): Promise<SendResult> {
+/** Simulate one call and, where `goOn` says its result is worth it, send it,
+ *  both on one provider (#4921). `sent` is null when no send was made. */
+async function callOnce(
+  ctx: KeeperContext,
+  subject: string,
+  functionName: string,
+  args: readonly unknown[],
+  goOn: (result: unknown) => boolean = () => true,
+): Promise<{ sim: Simulated; sent: SendResult | null }> {
+  const made = await sendSimulated(ctx, { address: ctx.diamond, abi: ABI, functionName, args }, { worth: goOn });
+  if (made.at === 'simulation') {
+    const { err } = made;
+    return { sim: err instanceof PastRunDeadline ? 'deadline' : (revertName(err) ?? summarizeFailure(err)), sent: null };
+  }
+  const sim: Simulated = { ok: true, result: made.result };
+  if (made.at === 'idle') return { sim, sent: null };
   const label = `[keeper] rewardHorizonHeartbeat chain=${ctx.chainId} ${functionName} ${subject}`;
-  let hash: Hex;
-  try {
-    hash = (await ctx.wallet.writeContract({
-      address: ctx.diamond,
-      abi: ABI,
-      functionName,
-      args,
-      chain: undefined,
-      account: ctx.wallet.account ?? null,
-    } as never)) as Hex;
-  } catch (err) {
+  if (made.at === 'send') {
     // A deadline refusal is a deferral (nothing was sent); anything else is a
     // failed send. Either way the run sends no more: the next run re-reads.
-    reportSendError(label, err, `send failed: ${summarizeFailure(err)}`);
-    return { kind: 'stop' };
+    reportSendError(label, made.err, `send failed: ${summarizeFailure(made.err)}`);
+    return { sim, sent: { kind: 'stop' } };
   }
+  return { sim, sent: await landed(ctx, label, made.hash) };
+}
+
+async function landed(ctx: KeeperContext, label: string, hash: Hex): Promise<SendResult> {
   console.log(`${label} tx=${hash}`);
   try {
     // Wait for inclusion before the next send: every pass signs from one key.
@@ -711,7 +699,7 @@ async function settleInto(ctx: KeeperContext, plan: Pick<HeartbeatPlan, 'retire'
     onLanded: (result: unknown) => void,
   ): Promise<'moved' | 'nothing' | 'would-revert' | 'reverted' | 'stop'> => {
     if (Date.now() >= ctx.notAfterMs) return 'stop';
-    const sim = await simulateCall(ctx, functionName, args);
+    const { sim, sent } = await callOnce(ctx, `entries=${ids.join(',')}`, functionName, args, (x) => progressed(x) && writes > 0);
     if (sim === 'deadline') return 'stop';
     out.attempted = true;
     if (typeof sim === 'string') {
@@ -726,9 +714,8 @@ async function settleInto(ctx: KeeperContext, plan: Pick<HeartbeatPlan, 'retire'
       for (const id of ids) out.cleared.add(id);
       return 'nothing';
     }
-    if (writes <= 0) return 'stop';
+    if (sent === null) return 'stop'; // no writes left this run
     writes -= 1;
-    const sent = await sendCall(ctx, `entries=${ids.join(',')}`, functionName, args);
     if (sent.kind === 'landed') {
       // A clean run disproves an earlier refusal only once it LANDED: a send
       // that reverts on chain keeps its alert open (Codex #3006).

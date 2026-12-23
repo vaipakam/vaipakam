@@ -84,10 +84,24 @@ function makeHarness() {
     expect(res.status).toBe(200);
     return (await res.json()) as CandlesBody;
   };
-  return { ...h, seed, call, batches };
+  return { ...h, env, seed, call, batches };
 }
 
 describe('GET /loans/rate-candles — scan cap (#1247 PAG-009)', () => {
+  it('refuses the zero collateral address: a basket is no market (#4537)', async () => {
+    const h = makeHarness();
+    const res = await handleLoansRateCandles(
+      new Request(
+        `https://idx/loans/rate-candles?chainId=${CHAIN_ID}` +
+          `&lendingAsset=${LEND}&collateralAsset=0x0000000000000000000000000000000000000000&durationDays=${DAYS}` +
+          `&interval=1h&range=all`,
+      ),
+      h.env,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'basket-not-a-market' });
+  });
+
   it('keeps the newest fills, drops the partial boundary bucket, and flags truncation', async () => {
     const h = makeHarness();
     // CAP + 1 fills: loans 1–2 sit in the FIRST 1h bucket, the rest in

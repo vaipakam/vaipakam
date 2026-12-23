@@ -5,7 +5,6 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
-import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
@@ -13,6 +12,8 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
+import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {LoanClockProbeFacet} from "./mocks/LoanClockProbeFacet.sol";
 import {MockSequencerUptimeFeed} from "./mocks/MockSequencerUptimeFeed.sol";
@@ -21,15 +22,16 @@ import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {periodicQuote} from "./helpers/ForcedSaleQuote.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {LibTestOfferPost, TestOfferPoster} from "./helpers/TestOfferPoster.sol";
 
 /// @title SequencerOutageLoanClockTest
 /// @notice #3410 (owner decision 2026-11-09): an L2 sequencer outage moves a
 ///         loan's grace end that falls inside the outage or its recovery
 ///         window to the window's end, and no late fee runs for time inside
-///         that window. A periodic settlement deadline is NOT moved: the
-///         collateral-sale settlement already refuses while the price read
-///         is in its recovery window, and settles once it ends. Read without a
+///         that window. A periodic settlement's grace end inside the window
+///         moves to its end too (#4455 / #3525, PLT-091). Read without a
 ///         recorded log, from the sequencer uptime feed the price guard
 ///         holds ({PriceGuard.sequencerOutageWindow}).
 contract SequencerOutageLoanClockTest is SetupTest {
@@ -104,13 +106,16 @@ contract SequencerOutageLoanClockTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
     function _openLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.PeriodicInterestCadence.None, DURATION_DAYS, COLLATERAL), type(uint64).max
         );
         loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
@@ -420,8 +425,9 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
     // ─── 4. Periodic settlement ──────────────────────────────────────────────
 
-    /// @custom:spec PLT-091 functional
-    function test_periodic_settleDeadlineNotMovedButSaleWaitsForRecovery() public {
+    /// @dev A 90-day Monthly loan with periodic interest on, opened before
+    ///      the sequencer feed is wired.
+    function _openPeriodicLoan() internal returns (uint256 loanId) {
         vm.prank(owner);
         NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
         vm.prank(owner);
@@ -429,36 +435,77 @@ contract SequencerOutageLoanClockTest is SetupTest {
         mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
         mockOraclePrice(mockCollateralERC20, 1_000 * 1e8, 8);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.PeriodicInterestCadence.Monthly, 90, 5 * PRINCIPAL), type(uint64).max
         );
-        uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
-        _wireFeed();
+        loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
+    }
 
-        (,, uint256 scheduled,,,,) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(loanId);
-        uint256 upAt = scheduled + 3 hours;
+    function _settleGraceEnd(uint256 loanId) internal view returns (uint256 graceEndsAt) {
+        (,, graceEndsAt,,,,) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(loanId);
+    }
+
+    /// @dev #4455 / #3525 — with no sequencer feed, a period's grace end is
+    ///      the boundary plus the cadence's grace, unmoved.
+    /// @custom:spec PLT-091 functional
+    function test_periodic_graceEndUnchangedWithoutAFeed() public {
+        uint256 loanId = _openPeriodicLoan();
+        uint256 scheduled = _settleGraceEnd(loanId);
+        assertGt(scheduled, block.timestamp, "fixture-live: the period's grace end is ahead");
+        vm.warp(scheduled - 1 hours);
+        assertEq(_settleGraceEnd(loanId), scheduled, "no feed moves nothing");
+    }
+
+    /// @dev An outage that ended, recovery window included, before the
+    ///      period's grace end leaves it where it was.
+    /// @custom:spec PLT-091 functional
+    function test_periodic_graceEndBeforeTheOutageWindowIsNotMoved() public {
+        uint256 loanId = _openPeriodicLoan();
+        uint256 scheduled = _settleGraceEnd(loanId);
+        _wireFeed();
         vm.warp(scheduled + 1 hours);
-        uint256 quoteBefore = periodicQuote(address(diamond), loanId);
+        _outage(scheduled - 5 hours, scheduled - 2 hours);
+        assertEq(_settleGraceEnd(loanId), scheduled, "an outage over before the grace end moves nothing");
+    }
+
+    /// @dev #4455 / #3525 (PLT-091) — a period's grace end inside the latest
+    ///      outage window moves to the window's end, as the loan's own grace
+    ///      end does. The preview reads the moved date, a settlement before it
+    ///      is refused as not due, and the same settlement goes through once
+    ///      the window closes.
+    /// @custom:spec PLT-091 functional
+    function test_periodic_graceEndInsideAnOutageMovesToTheWindowEnd() public {
+        uint256 loanId = _openPeriodicLoan();
+        // A refinance request needs the borrower's caps on the loan first.
+        vm.prank(borrower);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(
+            loanId, true, 600, type(uint64).max
+        );
+        uint256 scheduled = _settleGraceEnd(loanId);
+        uint256 upAt = scheduled + 3 hours;
+        uint256 windowEnd = upAt + RECOVERY;
+        _wireFeed();
+        vm.warp(scheduled + 1 hours);
         _outage(scheduled - 30 minutes, upAt);
         vm.warp(upAt + 5 minutes);
 
-        (,, uint256 after_,,,,) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(loanId);
-        assertEq(after_, scheduled, "the settlement deadline does not move");
-        // Inside the recovery window the collateral sale cannot price, so a
-        // settler holding a quote from before the outage cannot settle. The
-        // suite's price mocks answer the guard's price read directly and so
-        // skip its sequencer check; they are cleared here so the settlement
-        // reads the guard as deployed, whose first step is that check.
-        vm.clearMockedCalls();
+        assertEq(_settleGraceEnd(loanId), windowEnd, "the grace end moves to the window's end");
+        (, uint256 periodEnd,,,,, bool canSettleNow) =
+            RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(loanId);
+        assertFalse(canSettleNow, "the preview says not yet");
         vm.prank(makeAddr("settler"));
-        vm.expectRevert(IPriceGuard.SequencerGracePeriod.selector);
-        RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(loanId, quoteBefore, defaultAdapterCalls());
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.PeriodicSettleNotDue.selector,
+                loanId,
+                periodEnd,
+                windowEnd
+            )
+        );
+        RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(loanId, 0, defaultAdapterCalls());
 
-        // Control: once the window ends, the same settlement goes through, so
-        // the refusal above came from the window and from nothing else.
-        vm.warp(upAt + 1 hours + 1);
-        mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
-        mockOraclePrice(mockCollateralERC20, 1_000 * 1e8, 8);
+        // Control: once the window ends, the settlement goes through.
+        vm.warp(windowEnd + 1);
         uint256 quoteAfter = periodicQuote(address(diamond), loanId);
         vm.prank(makeAddr("settler"));
         RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(loanId, quoteAfter, defaultAdapterCalls());
@@ -467,5 +514,62 @@ contract SequencerOutageLoanClockTest is SetupTest {
             0,
             "the period settled after the window"
         );
+    }
+
+    /// @dev The borrower's refinance request on `loanId`, sent as a raw call
+    ///      so a test can read which refusal, if any, it met.
+    function _requestRefinance(uint256 loanId) internal returns (bool ok, bytes memory ret) {
+        LibVaipakam.CreateOfferParams memory p =
+            _params(LibVaipakam.PeriodicInterestCadence.Monthly, 90, 5 * PRINCIPAL);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.interestRateBps = 400;
+        p.interestRateBpsMax = 400;
+        p.fillMode = LibVaipakam.FillMode.Aon;
+        p.refinanceTargetLoanId = loanId;
+        // Posted through the shared poster, which commits the vault first and
+        // passes the Diamond's own refusal through.
+        TestOfferPoster poster = LibTestOfferPost.poster();
+        vm.prank(borrower);
+        (ok, ret) = address(poster).call(
+            abi.encodeCall(TestOfferPoster.createOffer, (address(diamond), p, type(uint64).max))
+        );
+    }
+
+    /// @dev #4455 / #3525 — a refinance request's settle-first check reads
+    ///      the same moved grace end: inside the window it does not ask for a
+    ///      settlement, and once the window closes it names the window's end.
+    /// @custom:spec PLT-091 functional
+    function test_periodic_refinanceSettleFirstReadsTheMovedGraceEnd() public {
+        uint256 loanId = _openPeriodicLoan();
+        // A refinance request needs the borrower's caps on the loan first.
+        vm.prank(borrower);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(
+            loanId, true, 600, type(uint64).max
+        );
+        (bool ok, bytes memory ret) = _requestRefinance(loanId);
+        assertTrue(ok, "the request is recorded before the period falls due");
+        uint256 requestId = abi.decode(ret, (uint256));
+
+        uint256 scheduled = _settleGraceEnd(loanId);
+        uint256 upAt = scheduled + 3 hours;
+        uint256 windowEnd = upAt + RECOVERY;
+        _wireFeed();
+        vm.warp(scheduled + 1 hours);
+        _outage(scheduled - 30 minutes, upAt);
+        vm.warp(upAt + 5 minutes);
+
+        (ok, ret) = address(diamond).staticcall(
+            abi.encodeCall(RefinanceFacet.checkRefinanceRequest, (loanId, requestId))
+        );
+        assertTrue(
+            ok || ret.length < 4 || bytes4(ret) != IVaipakamErrors.RefinanceRequiresPeriodSettle.selector,
+            "inside the window the request is not sent to settle first"
+        );
+
+        vm.warp(windowEnd + 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.RefinanceRequiresPeriodSettle.selector, loanId, windowEnd)
+        );
+        RefinanceFacet(address(diamond)).checkRefinanceRequest(loanId, requestId);
     }
 }

@@ -7,7 +7,7 @@ import { Icon, MEANINGS, PLACES, PlaceIcon, type Meaning } from './Icon';
 /** RB-ICONS: one closed vocabulary, every destination drawn, never read aloud. */
 describe('RB-ICONS', () => {
   it('has exactly the closed list of meanings, and no plain-information icon', () => {
-    expect(Object.keys(MEANINGS).sort()).toEqual(['act', 'blocked', 'done', 'money-out', 'pending', 'sign', 'unknown', 'why']);
+    expect(Object.keys(MEANINGS).sort()).toEqual(['act', 'blocked', 'done', 'guide', 'money-out', 'pending', 'sign', 'unknown', 'why']);
     expect('info' in MEANINGS).toBe(false);
   });
 

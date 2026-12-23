@@ -95,7 +95,9 @@ library LibIntentTerms {
     ///         slot with one. With it on, anyone may run the roll and the
     ///         re-commit for the slot's loans; with it off only the owner may,
     ///         and the money otherwise stays free in the owner's lending
-    ///         balance.
+    ///         balance. #4537 — a basket slot (collateral 0) never lends
+    ///         again in v1: the roll and the re-commit refuse a basket loan by
+    ///         name, so this answers off for it rather than the default.
     function relendOn(
         LibVaipakam.Storage storage s,
         address owner,
@@ -103,8 +105,9 @@ library LibIntentTerms {
         address collateralAsset,
         uint8 slot
     ) internal view returns (bool) {
+        if (collateralAsset == address(0)) return false;
         uint8 setting = s.relendReturns[owner][lendingAsset][collateralAsset][slot];
-        if (setting == RELEND_UNSET) return s.lenderIntent[owner][lendingAsset][collateralAsset][slot].lendUntil == 0;
+        if (setting == RELEND_UNSET) return LibVaipakam.intentAt(s, owner, lendingAsset, collateralAsset, slot).lendUntil == 0;
         return setting == RELEND_ON;
     }
 
@@ -136,7 +139,7 @@ library LibIntentTerms {
         address owner = io.owner;
         if (owner == address(0) || loan.lender != owner) return 0;
         if (LibPositionNFT.ownerOf(loan.lenderTokenId) != owner) return 0;
-        return s.lenderIntent[owner][io.lendingAsset][io.collateralAsset][io.slot].lendUntil;
+        return LibVaipakam.intentAt(s, owner, io.lendingAsset, io.collateralAsset, io.slot).lendUntil;
     }
 
     /// @notice Whether the intent admits the borrower request's interest mode

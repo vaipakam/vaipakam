@@ -104,7 +104,7 @@ BASE_CHAIN_ID=8453  # mainnet; 84532 on Base Sepolia
 CCIP_GUARDIAN=             # incident-response guardian; default unset → skipped
 CCIP_RATE_CAPACITY=        # per-lane token-bucket capacity; default 50,000 VPFI
 CCIP_RATE_REFILL=          # per-lane refill rate, VPFI/s; default ~5.8 VPFI/s
-CCIP_DEST_GAS_LIMIT=       # CCIP message dest-gas limit; default 400,000
+CCIP_DEST_GAS_LIMIT=       # CCIP message dest-gas limit; default 1,000,000
 # VPFI fee-discount price config — read by ConfigureVPFIBuy.s.sol.
 # #884: that script no longer runs at launch. DiamondConfigSpell skips it
 # unless CONFIGURE_VPFI_PEG=1, because the Phase-1 posture is peg-UNSET.

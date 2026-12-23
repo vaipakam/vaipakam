@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -302,7 +303,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // against the REPLACEMENT's acceptance time, not `block.timestamp` — see
         // the gate after `newLoan` is resolved (Codex #1233 r2 P1).
         // The current borrower-NFT holder — the fund source and collateral
-        // recipient on every route (fail-open screened in {_authorizeRefinance}).
+        // recipient on every route (screened in {_authorizeRefinance}).
         address currentBorrowerNftOwner =
             LibPositionNFT.ownerOf(oldLoan.borrowerTokenId);
         // #998 S10 (#1006, Codex #1122-rework 186c60ff-round P1) — the fail-open
@@ -445,7 +446,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // #3042 — the new lender's net principal pays the old lender inside
         // the Diamond; the holder's wallet pays only the rest of the due and
         // the treasury fee, once, through the request's payoff permit (#1558).
-        bool payoffParked = _settlePayoff(
+        _settlePayoff(
             oldLoanId,
             newLoanId,
             borrowerOfferId,
@@ -456,7 +457,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         );
 
         // Record lender's claimable. heldForLender handled by ClaimFacet.
-        uint256 lenderKept = LibLenderSide.setFinal(s, oldLoanId, LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, oldLoanId, LibVaipakam.ClaimInfo({
             asset: oldLoan.principalAsset,
             amount: lenderDue,
             assetType: LibVaipakam.AssetType.ERC20,
@@ -464,22 +465,6 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             quantity: 0,
             claimed: false
         }));
-        // #592 — refinance is a terminal close of the OLD loan: the old
-        // lender's proceeds land in their (possibly transferred-away) vault and
-        // are owed to the current old-position holder via the claim above.
-        // Reserve VPFI proceeds against the unstake path until that holder
-        // claims (released path-agnostically in ClaimFacet). `oldLoan.lender`
-        // is fixed for the now-terminal old loan. No-op for non-VPFI principal.
-        // A parked payoff is reserved on its release.
-        if (!payoffParked && oldLoan.principalAsset == s.vpfiToken) {
-            LibFacet.crossFacetCall(
-                abi.encodeCall(
-                    CollateralLienFacet.encumberLenderProceeds,
-                    (oldLoanId, oldLoan.lender, oldLoan.principalAsset, lenderKept)
-                ),
-                bytes4(0)
-            );
-        }
         // #998 S10 (#1006 / #1132) F2 — refinance terminally closes the OLD loan
         // and parks the old lender's proceeds into `oldLoan.lender`'s vault, owed to
         // the CURRENT lender-position holder via the claim recorded above. The old
@@ -539,11 +524,11 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             // collateral instead (no LTV gate catches NFT/illiquid mismatch).
             // Reverting unwinds the whole atomic accept-and-refinance.
             if (
-                newLoan.collateralAsset != oldLoan.collateralAsset ||
-                newLoan.collateralAssetType != oldLoan.collateralAssetType ||
-                newLoan.collateralAmount != oldLoan.collateralAmount ||
-                newLoan.collateralTokenId != oldLoan.collateralTokenId ||
-                newLoan.collateralQuantity != oldLoan.collateralQuantity
+                LibLoanCollateral.asset(newLoan) != LibLoanCollateral.asset(oldLoan) ||
+                LibLoanCollateral.assetType(newLoan) != LibLoanCollateral.assetType(oldLoan) ||
+                LibLoanCollateral.amount(newLoan) != LibLoanCollateral.amount(oldLoan) ||
+                LibLoanCollateral.tokenId(newLoan) != LibLoanCollateral.tokenId(oldLoan) ||
+                LibLoanCollateral.quantity(newLoan) != LibLoanCollateral.quantity(oldLoan)
             ) revert InvalidRefinanceOffer();
             // Require the OLD loan's lien to be LIVE (Codex round-1 P2):
             // `rekeyCollateralLienOnRefinance` silently no-ops on a missing /
@@ -604,23 +589,23 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             // custody key — now the consolidated current holder); deliver it to
             // `currentBorrowerNftOwner` (the rightful current holder).
             _releaseOldLienAtRefinance(oldLoanId);
-            if (oldLoan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-                uint256 oldCol = oldLoan.collateralAmount;
+            if (LibLoanCollateral.assetType(oldLoan) == LibVaipakam.AssetType.ERC20) {
+                uint256 oldCol = LibLoanCollateral.amount(oldLoan);
                 if (oldCol > 0) {
-                    LibVaultOutflow.toPositionHolder(oldLoan.borrower, LibVaultOutflow.ERC20, oldLoan.collateralAsset, 0, oldCol, oldLoanId, oldLoan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE);
+                    LibVaultOutflow.toPositionHolder(oldLoan.borrower, LibVaultOutflow.ERC20, LibLoanCollateral.asset(oldLoan), 0, oldCol, oldLoanId, oldLoan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE);
                     // #1820 — the withdraw refreshes the holder's tier record
                     // at the post-return balance.
                 }
-            } else if (oldLoan.collateralAssetType == LibVaipakam.AssetType.ERC721) {
-                LibVaultOutflow.toPositionHolder(oldLoan.borrower, LibVaultOutflow.ERC721, oldLoan.collateralAsset, oldLoan.collateralTokenId, 1, oldLoanId, oldLoan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE);
-            } else if (oldLoan.collateralAssetType == LibVaipakam.AssetType.ERC1155) {
-                LibVaultOutflow.toPositionHolder(oldLoan.borrower, LibVaultOutflow.ERC1155, oldLoan.collateralAsset, oldLoan.collateralTokenId, oldLoan.collateralQuantity, oldLoanId, oldLoan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE);
+            } else if (LibLoanCollateral.assetType(oldLoan) == LibVaipakam.AssetType.ERC721) {
+                LibVaultOutflow.toPositionHolder(oldLoan.borrower, LibVaultOutflow.ERC721, LibLoanCollateral.asset(oldLoan), LibLoanCollateral.tokenId(oldLoan), 1, oldLoanId, oldLoan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE);
+            } else if (LibLoanCollateral.assetType(oldLoan) == LibVaipakam.AssetType.ERC1155) {
+                LibVaultOutflow.toPositionHolder(oldLoan.borrower, LibVaultOutflow.ERC1155, LibLoanCollateral.asset(oldLoan), LibLoanCollateral.tokenId(oldLoan), LibLoanCollateral.quantity(oldLoan), oldLoanId, oldLoan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE);
             }
         }
 
         // Post-refinance LTV + HF gates — the same branches the replacement
         // loan was admitted under at acceptance (#2380).
-        _requirePostRolloverRisk(newLoanId, newLoan, oldLoan.collateralAsset);
+        _requirePostRolloverRisk(newLoanId, newLoan, LibLoanCollateral.asset(oldLoan));
 
         // Update old loan NFTs: mark lender NFT as Loan Repaid
         LibFacet.crossFacetCall(

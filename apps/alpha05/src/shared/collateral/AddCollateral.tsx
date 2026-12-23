@@ -27,7 +27,7 @@ import { formatBps, formatScaled, shortAddress } from '../ui/format';
 import { allowanceFigure } from '../repay/approvalCap';
 import { addReceipt } from './addReceipt';
 import { addBlockers, addChanged, addPromptCount, inFallback, readAddReview, type AddReview } from './addReview';
-import { collateralAdded, curedFromFallback } from './collateralLog';
+import { collateralAdded, curedFromFallback, figuresKnown } from './collateralLog';
 
 type Hex = `0x${string}`;
 
@@ -185,7 +185,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
       const asset = r.loan.collateralAsset;
       const total = addPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
 
       const io = allowanceIo(asset, (v, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('addColl.stepApprove', { amount: exact(asset, v) })));
@@ -251,7 +251,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
           : { status: 'not-done', label, reason: format('addColl.addedOther', { amount: exact(asset, added.newCollateralAmount), expected: exact(asset, expected) }) },
       );
       legs.push(
-        added.newHf === 0n
+        !figuresKnown(added)
           ? { status: 'unknown', label: text('addColl.rowHfNow'), reason: text('addColl.hfAfterNone') }
           : { status: 'done', label: format('addColl.legHf', { hf: formatScaled(added.newHf), ltv: formatBps(added.newLtv) }) },
       );

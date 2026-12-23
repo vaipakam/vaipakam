@@ -13,6 +13,8 @@
 /** The protocol's `LoanStatus` members Home handles (the dashboard lists
  *  Active and FallbackPending as live). */
 export const LOAN_STATUS_ACTIVE = 0;
+export const LOAN_STATUS_DEFAULTED = 2;
+export const LOAN_STATUS_SETTLED = 3;
 export const LOAN_STATUS_FALLBACK_PENDING = 4;
 
 /** The protocol's `LoanStatus` members in order (the enum is append-only),

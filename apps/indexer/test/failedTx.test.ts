@@ -5,7 +5,7 @@
  * statement under the pass's token, refuses every other write, and a
  * replaced-range statement deletes nothing.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 
@@ -22,6 +22,7 @@ vi.mock('@vaipakam/contracts/deployments', async (orig) => {
   };
 });
 import { createSqliteD1 } from './helpers/sqliteD1';
+import { restoreOf } from './helpers/restorable';
 import {
   MAX_EXPLANATION_BYTES,
   handleFailedTxHealth,
@@ -77,8 +78,19 @@ const readBody = async (req: Request, max: number) => {
   return text.length > max ? ({ ok: false, status: 413, error: 'too large' } as const) : ({ ok: true, text } as const);
 };
 
+/** #4944 r4 — every row the write route stores is one the restore accepts. */
+const written: ReturnType<typeof createSqliteD1>['db'][] = [];
+afterEach(() => {
+  for (const db of written.splice(0)) {
+    for (const t of ['failed_tx', 'failed_tx_cursor', 'failed_tx_range', 'service_build_history']) {
+      expect(restoreOf(db, t).setAside).toEqual({});
+    }
+  }
+});
+
 function setup() {
   const h = createSqliteD1(DDL);
+  written.push(h.db);
   // Every write names the Diamond it was made under; the bundle's unless a test says otherwise.
   const post = (body: unknown, token: string | null = TOKEN, extra: Record<string, string> = {}) =>
     handleFailedTxWrite(

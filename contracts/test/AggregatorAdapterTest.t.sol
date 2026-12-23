@@ -37,6 +37,7 @@ import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  AggregatorAdapterTest
@@ -129,7 +130,7 @@ contract AggregatorAdapterTest is SetupTest {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         LenderIntentFacet(address(diamond)).setLenderIntentEnabled(true);
         AggregatorAdapterFactoryFacet(address(diamond))
-            .initializeAdapterImplementation();
+            .initializeAdapterImplementation(ArtifactDeploy.deploy(type(AggregatorAdapterImplementation).name));
         address a = AggregatorAdapterFactoryFacet(address(diamond))
             .createAggregatorAdapter(
                 aggregator,
@@ -188,7 +189,7 @@ contract AggregatorAdapterTest is SetupTest {
     /// @dev The same offer from an ALREADY-REGISTERED borrower — a second offer in one cell.
     function _postBorrowerAs(address b, uint256 principal) internal returns (uint256 offerId) {
         vm.prank(b);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -220,7 +221,10 @@ contract AggregatorAdapterTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -704,7 +708,7 @@ contract AggregatorAdapterTest is SetupTest {
         ProfileFacet(address(diamond)).setUserCountry("US");
         uint256 fill = 500 ether;
         vm.prank(aggregator);
-        uint256 selfOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 selfOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -736,7 +740,10 @@ contract AggregatorAdapterTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

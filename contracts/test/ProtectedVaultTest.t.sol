@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestOutflow} from "./helpers/LibTestOutflow.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -21,6 +23,7 @@ import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {IERC1155Receiver} from "@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -356,6 +359,31 @@ contract ProtectedVaultTest is Test {
         assertFalse(ProfileFacet(address(diamond)).isSanctionedAddress(user));
     }
 
+    /// @dev PLT-067: an adoption asks the whole screen about its source. One
+    ///      only the second screen flags, or cannot answer for, is refused with
+    ///      no ban and no confirmed flag; one the own list flags bans.
+    function testAdoptSourceAskedOfTheWholeScreen_onlyTheOwnListBans() public {
+        token.mint(_vault(user), 50 ether);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 50 ether, deadline);
+        sanctionsList.setSecondFlagged(source, true);
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, source));
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        sanctionsList.setSecondRevertFor(source, true);
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        assertEq(_depo().vaultBannedSource(user), address(0), "no ban");
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source), "no confirmed flag");
+        sanctionsList.setFlagged(source, true);
+        vm.prank(user);
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        assertEq(_depo().vaultBannedSource(user), source, "the own list bans");
+        assertTrue(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source));
+        assertEq(_tracked(user, address(token), 0), 0, "nothing credited");
+    }
+
     function testAdoptRefusesReplayExpiryAndOracleOutage() public {
         token.mint(_vault(user), 50 ether);
         uint256 deadline = block.timestamp + 1 hours;
@@ -434,7 +462,7 @@ contract ProtectedVaultTest is Test {
     /// @dev An adoption from a flagged source registers the SOURCE as
     ///      confirmed flagged, so while the screen cannot be read the account
     ///      still cannot move a position; an opening step is refused as an
-    ///      outage; a withdrawal stays open. Clearing the source lifts it.
+    ///      outage. Clearing the source lifts it.
     function testBannedSourceHoldsThroughOutageAndLiftsWhenCleared() public {
         _deposit20(20 ether);
         token.mint(_vault(user), 50 ether);
@@ -850,6 +878,120 @@ contract ProtectedVaultTest is Test {
         _pay().cosignPayout(id);
         _pay().releasePayout(id);
         assertEq(token.balanceOf(user), 995 ether);
+    }
+
+    /// @dev Two signers, the co-sign setting on, one payout past its wait.
+    function _cosignFixture() internal returns (uint256 id) {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        _addSigner(s2);
+        vm.prank(user);
+        _prot().setRequireCosign(user, true);
+        id = _queue(1 ether, user);
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+    }
+
+    function _cosign(address by, uint256 id) internal {
+        vm.prank(by);
+        _pay().cosignPayout(id);
+    }
+
+    function _removeSigner(address who) internal {
+        P.call(address(diamond), user, user, abi.encodeCall(VaultProtection.signerChange, (uint8(3), who, P.direct(user))));
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        P.vaultOf(address(diamond), user).protect(abi.encodeCall(VaultProtection.finalizeSigner, (who)));
+    }
+
+    function _expectNeedsCosign(uint256 id) internal {
+        assertFalse(_pay().getPendingPayout(id).cosigned, "the read says it does not count");
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.CosignRequired.selector, id));
+        _pay().releasePayout(id);
+    }
+
+    /// @dev VLT-522 — a co-signature stops counting when its giver stops
+    ///      being a signer; another signer's then lets the payout go.
+    function testCosignOfARemovedSignerDoesNotCount() public {
+        uint256 id = _cosignFixture();
+        _cosign(s1, id);
+        assertTrue(_pay().getPendingPayout(id).cosigned, "it counts while given by a signer");
+        _removeSigner(s1);
+        _expectNeedsCosign(id);
+        _cosign(s2, id);
+        uint256 before = token.balanceOf(user);
+        _pay().releasePayout(id);
+        assertEq(token.balanceOf(user) - before, 1 ether);
+    }
+
+    /// @dev Both signed: one leaving, or one flagged, never hides the other's.
+    function testASecondCosignStandsOnItsOwn() public {
+        uint256 id = _cosignFixture();
+        _cosign(s1, id);
+        _cosign(s2, id);
+        sanctionsList.setFlagged(s1, true);
+        assertTrue(_pay().getPendingPayout(id).cosigned, "the other one counts");
+        sanctionsList.setFlagged(s1, false);
+        _removeSigner(s2);
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 2, "released on the one left");
+    }
+
+    /// @dev VLT-522 — flagged since, or a list that cannot be read: it does
+    ///      not count, and it counts again once the signer reads clean. A
+    ///      flagged signer gives none.
+    function testCosignCountsOnlyWhileItsGiverReadsClean() public {
+        uint256 id = _cosignFixture();
+        sanctionsList.setFlagged(s1, true);
+        vm.prank(s1);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, s1));
+        _pay().cosignPayout(id);
+        sanctionsList.setFlagged(s1, false);
+        _cosign(s1, id);
+        sanctionsList.setFlagged(s1, true);
+        _expectNeedsCosign(id);
+        sanctionsList.setFlagged(s1, false);
+        sanctionsList.setRevertOnRead(true);
+        _expectNeedsCosign(id);
+        assertEq(_pay().getPendingPayout(id).amount, 1 ether, "still queued, whole");
+        sanctionsList.setRevertOnRead(false);
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 2);
+    }
+
+    /// @dev With no list set, a co-signature counts.
+    function testCosignCountsWithNoListSet() public {
+        uint256 id = _cosignFixture();
+        _cosign(s1, id);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(0));
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 2);
+    }
+
+    /// @dev VLT-511 — a flagged wallet releases nothing; the payout waits for
+    ///      anyone else. A dead row stays anyone's to cancel, that wallet's
+    ///      too. With the list unreadable a payout that needs no co-signature
+    ///      still goes.
+    function testAFlaggedCallerReleasesNothingButMayCancelADeadRow() public {
+        _deposit20(10 ether);
+        _enable();
+        P.allow(address(diamond), user, user, friend, DELAY);
+        uint256 id = _queue(1 ether, user);
+        uint256 toFriend = _queue(1 ether, friend);
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        sanctionsList.setFlagged(thief, true);
+        vm.prank(thief);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, thief));
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 1, "still queued");
+
+        P.removeAllowed(address(diamond), user, user, friend);
+        vm.prank(thief);
+        _pay().releasePayout(toFriend);
+        assertEq(_pay().getPendingPayout(toFriend).state, 3, "cancelled, nothing left the vault");
+
+        sanctionsList.setRevertOnRead(true);
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 2);
     }
 
     /// @dev A signer that is also a payout destination cannot co-sign a payout
@@ -1690,15 +1832,15 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().getVaultOwner(other), friend);
         assertEq(_depo().getVaultOwner(friend), address(0));
         assertEq(
-            VaipakamVaultImplementation(mine).onERC721Received(other, other, 1, ""),
+            VaultCommitments(mine).onERC721Received(other, other, 1, ""),
             IERC721Receiver.onERC721Received.selector
         );
         assertEq(
-            VaipakamVaultImplementation(mine).onERC1155Received(other, other, 1, 5, ""),
+            VaultCommitments(mine).onERC1155Received(other, other, 1, 5, ""),
             IERC1155Receiver.onERC1155Received.selector
         );
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
-        VaipakamVaultImplementation(mine).onERC721Received(friend, friend, 1, "");
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        VaultCommitments(mine).onERC721Received(friend, friend, 1, "");
     }
 
     function testEscapeIsBoundedByTheDepositoryLedger() public {
@@ -1716,14 +1858,15 @@ contract ProtectedVaultTest is Test {
         assertEq(_tracked(user, address(token), 0), 10 ether);
     }
 
-    function testSpendDrawsTheDepositoryLedgerDownFirst() public {
+    function testEverySpendIsBoundedByTheDepositoryLedger() public {
         DepositoryLedgerHarness h = new DepositoryLedgerHarness();
         h.credit(user, address(token), 0, 10);
-        h.spend(user, address(token), 0, 4);
+        h.debit(user, address(token), 0, 4);
         assertEq(h.holding(user, address(token), 0), 6);
-        h.spend(user, address(token), 0, 100);
+        vm.expectRevert(abi.encodeWithSelector(LibDepositoryLedger.DepositoryHoldingExceeded.selector, 100, 6));
+        h.debit(user, address(token), 0, 100);
+        h.debit(user, address(token), 0, 6);
         assertEq(h.holding(user, address(token), 0), 0);
-        h.spend(user, address(token), 0, 1); // saturating, never reverts
         assertEq(h.withdrawable(user, address(token), 0, 5), 0);
         h.credit(user, address(token), 0, 9);
         assertEq(h.withdrawable(user, address(token), 0, 5), 5);
@@ -2501,6 +2644,99 @@ contract ProtectedVaultTest is Test {
         _v().protect(abi.encodeCall(VaultProtection.finalizeSigner, (s1)));
         _refusedWithdrawalBy(s1);
     }
+
+    // ─── Every withdrawal uses the same screen ────────────────────────────
+
+    /// @dev The list cases seed a recovery's declared source directly.
+    function _cutListCases() internal {
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = TestMutatorFacet.setVaultBannedSourceRaw.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = _cut(type(TestMutatorFacet).name, sel);
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+    }
+
+    /// @dev Protected mode on, with `friend` on the account's allowlist.
+    function _enableWithFriend() internal {
+        _deposit20(10 ether);
+        _enable();
+        P.allow(address(diamond), user, user, friend, DELAY);
+        _cutListCases();
+    }
+
+    /// @notice A payout to another trusted wallet is screened on its owner too:
+    ///         one confirmed listed cannot ask for it while the list cannot be
+    ///         read, any other can.
+    /// @custom:spec PLT-065 functional
+    function test_requestToATrustedWallet_confirmedOwnerRemembered() public {
+        _enableWithFriend();
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            bool barred = LibTestListCase.put(address(diamond), user, LibTestListCase.Case(c));
+            if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+            vm.prank(user);
+            uint256 id = _depo().withdrawFromVault(user, K20, address(token), 0, 3 ether, friend);
+            assertEq(id != 0, !barred, "queued only when not barred");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @notice A payout queued before the outage is not released for an owner
+    ///         confirmed listed: its row stays queued and the vault keeps the
+    ///         money. For any other owner it is paid.
+    /// @custom:spec PLT-065 functional
+    function test_releaseOfAQueuedPayout_confirmedOwnerRemembered() public {
+        _enableWithFriend();
+        address[2] memory to = [friend, user];
+        address vault = _vault(user);
+        for (uint256 i; i < to.length; ++i) {
+            for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+                uint256 snap = vm.snapshotState();
+                uint256 id = _queue(3 ether, to[i]);
+                vm.warp(vm.getBlockTimestamp() + DELAY);
+                uint256 paidBefore = token.balanceOf(to[i]);
+                uint256 heldBefore = token.balanceOf(vault);
+                bool barred = LibTestListCase.put(address(diamond), user, LibTestListCase.Case(c));
+                if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+                _pay().releasePayout(id);
+                uint256 paid = barred ? 0 : 3 ether;
+                assertEq(token.balanceOf(to[i]) - paidBefore, paid, "what arrived");
+                assertEq(heldBefore - token.balanceOf(vault), paid, "what left the vault");
+                assertEq(
+                    _pay().getPendingPayout(id).state == LibProtectedAccount.ROW_QUEUED, barred, "the row stays queued"
+                );
+                vm.revertToState(snap);
+            }
+        }
+    }
+
+    /// @notice The escape's ordinary Withdraw, with a recovery address in
+    ///         force: the owner is read on its own listing, as every escape
+    ///         reads it, so its own confirmation refuses and a declared
+    ///         source's does not (the recovery address is the one paid).
+    /// @custom:spec PLT-065 functional
+    /// @custom:spec VLT-091 functional
+    function test_withdrawDuringEscapeToRecovery_readsTheOwnersOwnListing() public {
+        _deposit20(10 ether);
+        address recovery = P.recoveryOf(user);
+        P.requestRecovery(address(diamond), user, user, P.recoveryKey(user));
+        vm.warp(vm.getBlockTimestamp() + 2 * DELAY);
+        _enable();
+        _cutListCases();
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = token.balanceOf(recovery);
+            LibTestListCase.put(address(diamond), user, LibTestListCase.Case(c));
+            bool refused = LibTestListCase.Case(c) == LibTestListCase.Case.ConfirmedListed;
+            if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+            vm.prank(user);
+            _depo().withdrawFromVault(user, K20, address(token), 0, 3 ether, user);
+            assertEq(token.balanceOf(recovery) - before, refused ? 0 : 3 ether, "the recovery address");
+            vm.revertToState(snap);
+        }
+    }
 }
 
 /// @dev Exposes `LibDepositoryLedger` on its own storage for the unit test.
@@ -2511,10 +2747,6 @@ contract DepositoryLedgerHarness {
 
     function debit(address u, address a, uint256 id, uint256 n) external {
         LibDepositoryLedger.debit(u, a, id, n);
-    }
-
-    function spend(address u, address a, uint256 id, uint256 n) external {
-        LibDepositoryLedger.spend(u, a, id, n);
     }
 
     function holding(address u, address a, uint256 id) external view returns (uint256) {

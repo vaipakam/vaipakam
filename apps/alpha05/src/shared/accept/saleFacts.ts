@@ -15,13 +15,14 @@
 import type { Abi, Log, PublicClient } from 'viem';
 import { parseEventLogs } from 'viem';
 import { DAYS_PER_YEAR } from '../offers/model';
-import { EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
+import { ConfigFacetABI, EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
 import { readPositionOwnerFor } from '../positions/positionNft';
 
 type Hex = `0x${string}`;
 
 const LOAN = LoanFacetABI as Abi;
 const LOAN_CLOCK = LoanClockFacetABI as Abi;
+const CONFIG = ConfigFacetABI as Abi;
 const WORTH = PositionWorthFacetABI as Abi;
 const ADMISSION = SaleAdmissionFacetABI as Abi;
 const SETTLE = EarlyWithdrawalSettleFacetABI as Abi;
@@ -73,6 +74,12 @@ export interface SaleFacts {
    *  sale as owing no interest. */
   dueAt: number;
   graceEnd: number;
+  /** The running loan's grace period, in seconds: today's setting for the
+   *  loan's own term (`ConfigFacet.getEffectiveGraceSeconds`), the figure
+   *  the loan clock adds to the due date. Read on its own, never as
+   *  `graceEnd - dueAt`, because a sequencer outage can move the grace end
+   *  later (#3410) and the difference would then overstate the period. */
+  graceSeconds: bigint;
   pastDue: boolean;
   /** Paused time the loan's due date has been moved by since it started.
    *  A full-term loan's least interest is fixed when its interest clock
@@ -142,7 +149,7 @@ interface WorthRow {
 export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<SaleFacts> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], ...at })) as LoanRow;
-  const [worth, bounds, ledger, deadlines, borrowerHolder] = await Promise.all([
+  const [worth, bounds, ledger, deadlines, borrowerHolder, graceSeconds] = await Promise.all([
     c.readContract({ address: diamond, abi: WORTH, functionName: 'positionWorth', args: [loan.lenderTokenId], ...at }) as Promise<WorthRow>,
     c.readContract({ address: diamond, abi: ADMISSION, functionName: 'getSaleListingBounds', args: [loanId], ...at }) as Promise<
       readonly [boolean, bigint, bigint, bigint, bigint]
@@ -152,6 +159,7 @@ export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigin
     // Owners live at the PositionNFT, not the Diamond (#3205): the one door
     // reads it there, refusing a retired token.
     readPositionOwnerFor(c, diamond, loan.borrowerTokenId, blockNumber) as Promise<Hex>,
+    c.readContract({ address: diamond, abi: CONFIG, functionName: 'getEffectiveGraceSeconds', args: [BigInt(loan.durationDays)], ...at }) as Promise<bigint>,
   ]);
   const [recorded, minSellerNet, maxHeld, expiry, heldNow] = bounds;
   const [, pauseCredit, maturity, graceEnd] = deadlines;
@@ -176,6 +184,7 @@ export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigin
     risk: worth.riskKnown ? { ltvBps: BigInt(worth.ltvBps), healthFactor: worth.healthFactor } : null,
     dueAt: Number(maturity),
     graceEnd: Number(graceEnd),
+    graceSeconds,
     pastDue: worth.pastDue,
     pauseCredit,
     sellerClaimsAhead: worth.sellerClaimsAhead,

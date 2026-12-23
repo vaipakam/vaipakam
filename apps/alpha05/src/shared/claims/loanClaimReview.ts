@@ -14,7 +14,16 @@
  */
 import { readLiveHolderOrNull } from '../positions/positionNft';
 import type { Abi, Log, PublicClient } from 'viem';
-import { AdminFacetABI, ClaimFacetABI, ClaimViewFacetABI, LoanFacetABI, MetricsFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
+import {
+  AdminFacetABI,
+  BasketFacetABI,
+  BasketInKindFacetABI,
+  ClaimFacetABI,
+  ClaimViewFacetABI,
+  LoanFacetABI,
+  MetricsFacetABI,
+  SellerClaimFacetABI,
+} from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { claimVerdict } from '../eligibility/claim';
@@ -23,11 +32,24 @@ import type { Refusal, Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { readProtection, type PayoutRoute, type Protection } from '../protection/payout';
 import { routeChanged } from '../protection/payoutCopy';
-import { frozenRefusal, frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { frozenState, isFrozenRefusal, readSanctionsPosture, recordedRefusal, type FrozenState } from '../sanctions/posture';
 import { askThrough } from '../tx/simulate';
 import { matchIncentives } from './claimLog';
 import type { PaidIncentive } from './claimOutcome';
-import { claimLanes, extraLiened, sideClaimableStatus, type ClaimLane, type ClaimSide, type SideClaim } from './loanClaim';
+import {
+  claimCall,
+  claimLanes,
+  extraLiened,
+  mayCarryBasketRecord,
+  sideReadStatus,
+  slicesFromLegs,
+  type BasketAmount,
+  type BasketClaim,
+  type ClaimCall,
+  type ClaimLane,
+  type ClaimSide,
+  type SideClaim,
+} from './loanClaim';
 import { answerOrNull } from '../reads/answer';
 
 type Hex = `0x${string}`;
@@ -39,9 +61,12 @@ const SELLER = SellerClaimFacetABI as Abi;
 export const CLAIM = ClaimFacetABI as Abi;
 /** The claim reads live on ClaimViewFacet, split off ClaimFacet. */
 const CLAIM_VIEW = ClaimViewFacetABI as Abi;
+const BASKET = BasketFacetABI as Abi;
+/** #4537 C4 — the basket close-out's reads and the lender's retry. */
+export const BASKET_IN_KIND = BasketInKindFacetABI as Abi;
 
-/** The call each side's claim runs. */
-export const claimFunction = (side: ClaimSide) => (side === 'lender' ? 'claimAsLender' : 'claimAsBorrower');
+/** The ABI a claim call is on. */
+export const claimAbi = (call: ClaimCall): Abi => (call === 'claimBasketSlices' ? BASKET_IN_KIND : CLAIM);
 
 export interface LoanClaimReview {
   identity: string;
@@ -51,6 +76,10 @@ export interface LoanClaimReview {
   holder: Hex | null;
   paused: boolean | null;
   claim: SideClaim | null;
+  /** The call this claim runs: the side's claim, or, once the lender's claim
+   *  has run with basket shares a token refused, the retry
+   *  (`claimBasketSlices`). */
+  call: ClaimCall;
   /** The payouts the claim makes now, in order. */
   lanes: ClaimLane[];
   /** Lender side: what past sellers of the position take from the claim
@@ -73,14 +102,48 @@ export interface LoanClaimReview {
 
 type ClaimableTuple = readonly [Hex, bigint, boolean, number, bigint, bigint, bigint, boolean];
 
-/** One side's claim as the protocol records it, or null when a read failed. */
-export async function readSideClaim(c: PublicClient, diamond: Hex, loanId: bigint, side: ClaimSide, at: { blockNumber?: bigint } = {}): Promise<SideClaim | null> {
-  const read = <T>(abi: Abi, functionName: string, args: readonly unknown[]) => answerOrNull(c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>);
+type Read = <T>(abi: Abi, functionName: string, args: readonly unknown[]) => Promise<T | null>;
+
+/**
+ * #4537 C4 — a basket close-out in kind's record for one side, or null when
+ * the loan carries none. A refused read (a Diamond without these reads, or a
+ * loan that is not a basket) is no record; a failed source throws, so the
+ * rail tries the next one. Shares recorded whose amounts could not be read
+ * are `'unread'`, never zero.
+ */
+async function readBasketClaim(read: Read, loanId: bigint, side: ClaimSide): Promise<BasketClaim | null> {
+  const restRead = await read<readonly [readonly Hex[], readonly bigint[]]>(BASKET_IN_KIND, 'getBasketRestHeld', [loanId]);
+  const rest: BasketAmount[] = restRead === null ? [] : restRead[0].map((asset, i) => ({ asset, amount: restRead[1][i] ?? 0n }));
+  if (side === 'borrower') {
+    const heldRest = rest.filter((r) => r.amount > 0n);
+    return heldRest.length === 0 ? null : { slicesRecorded: false, slices: [], heldRest };
+  }
+  const recorded = await read<boolean>(BASKET_IN_KIND, 'basketSlicesRecorded', [loanId]);
+  if (recorded !== true) return null;
+  const collateral = await read<readonly [number, readonly { asset: Hex; amount: bigint }[]]>(BASKET, 'getLoanCollateral', [loanId]);
+  const slices = collateral === null || restRead === null ? 'unread' : slicesFromLegs(collateral[1], rest);
+  return { slicesRecorded: true, slices, heldRest: [] };
+}
+
+/** One side's claim as the protocol records it, or null when a read failed.
+ *  Given the loan's status and asset type, a basket close-out in kind is
+ *  read with it (`basket`); without them it is left unread (null). */
+export async function readSideClaim(
+  c: PublicClient,
+  diamond: Hex,
+  loanId: bigint,
+  side: ClaimSide,
+  at: { blockNumber?: bigint } = {},
+  loan?: { status: number; assetType: number },
+): Promise<SideClaim | null> {
+  const read: Read = <T>(abi: Abi, functionName: string, args: readonly unknown[]) =>
+    answerOrNull(c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>);
   const lender = side === 'lender';
-  const [row, surplus, lien] = await Promise.all([
+  const [row, surplus, lien, basket] = await Promise.all([
     read<ClaimableTuple>(CLAIM_VIEW, 'getClaimable', [loanId, lender]),
     lender ? null : read<readonly [Hex, bigint, boolean]>(CLAIM_VIEW, 'getBorrowerSurplusClaim', [loanId]),
     lender ? null : read<{ asset: Hex; amount: bigint; released: boolean }>(METRICS, 'getLoanCollateralLien', [loanId]),
+    loan && mayCarryBasketRecord(side, loan) ? readBasketClaim(read, loanId, side) : null,
   ]);
   if (row === null || (!lender && (surplus === null || lien === null))) return null;
   const [asset, amount, claimed, assetType, tokenId, quantity, heldForLender, hasRentalNftReturn] = row;
@@ -95,6 +158,7 @@ export async function readSideClaim(c: PublicClient, diamond: Hex, loanId: bigin
     hasRentalNftReturn,
     surplus: surplus && !surplus[2] && surplus[1] > 0n ? { asset: surplus[0], amount: surplus[1] } : null,
     liened: lender ? null : extraLiened(lien, asset),
+    basket,
   };
 }
 
@@ -115,13 +179,13 @@ export async function readLoanClaimReview(
       const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], ...at })) as LoanDetails;
       const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) =>
         answerOrNull(c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>);
-      const asked = sideClaimableStatus(side, Number(loan.status));
+      const asked = sideReadStatus(side, Number(loan.status));
       const [holder, paused, claim, sellersShare, protection, posture] = await Promise.all([
         // #3205: the side's LIVE holder through the position-NFT door; a
         // retired (or burned) token has none.
         readLiveHolderOrNull(c, diamond, side === 'lender' ? loan.lenderTokenId : loan.borrowerTokenId, at.blockNumber),
         read<boolean>(ADMIN, 'paused'),
-        asked ? readSideClaim(c, diamond, loanId, side, at) : null,
+        asked ? readSideClaim(c, diamond, loanId, side, at, { status: Number(loan.status), assetType: Number(loan.assetType) }) : null,
         side === 'lender' && asked ? read<bigint>(SELLER, 'getSellersShareOfLenderClaim', [loanId]) : null,
         readProtection(c, diamond, account, at.blockNumber),
         readSanctionsPosture(c, diamond, account, at.blockNumber),
@@ -146,9 +210,10 @@ export async function readLoanClaimReview(
         quantity: loan.quantity,
       })
     : [];
+  const call = claimCall(side, facts.claim);
   let dryRun: LoanClaimReview['dryRun'] = null;
   if (verdict.state === 'open') {
-    const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: CLAIM, functionName: claimFunction(side), args: [loanId], account }));
+    const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: claimAbi(call), functionName: call, args: [loanId], account }));
     dryRun = dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null;
   }
   return {
@@ -159,6 +224,7 @@ export async function readLoanClaimReview(
     holder: facts.holder,
     paused: facts.paused,
     claim: facts.claim,
+    call,
     lanes,
     sellersShare: facts.sellersShare,
     protection: facts.protection,
@@ -194,6 +260,7 @@ export function loanClaimChanged(a: LoanClaimReview, b: LoanClaimReview, copy: P
   const { text } = copy;
   if (CLAIM_STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('repay.changedLoan');
   if (a.holder !== b.holder || a.paused !== b.paused) return text('repay.changedHolders');
+  if (a.call !== b.call) return text('loanClaim.changedPayout');
   if (a.frozen !== b.frozen) return text('repay.changedVerdict');
   if (a.lanes.map(laneKey).join('|') !== b.lanes.map(laneKey).join('|') || a.sellersShare !== b.sellersShare) return text('loanClaim.changedPayout');
   if (routeChanged(a, b)) return text('payout.changed');
@@ -206,10 +273,10 @@ export function loanClaimBlockers(r: LoanClaimReview, copy: Pick<CopyAccess, 'te
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
   if (r.dryRun === 'unread') return [copy.text('loanClaim.dryRunUnread')];
   // A sanctions refusal from the dry run is a party the protocol recorded on
-  // this side (the app's own rule already refused a flagged caller), or a
+  // this side (the app's own rule already refused a barred caller), or a
   // fail-closed release waiting for the screen; said in the frozen-proceeds
   // words (RB-FROZEN).
-  if (r.dryRun !== null && isFrozenRefusal(r.dryRun)) return [frozenRefusal(r.dryRun.code === 'SanctionsOracleUnavailable' ? 'outage' : 'recorded', copy).reason];
+  if (r.dryRun !== null && isFrozenRefusal(r.dryRun)) return [recordedRefusal(r.dryRun, copy).reason];
   if (r.dryRun !== null) return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
 }

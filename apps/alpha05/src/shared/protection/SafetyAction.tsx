@@ -102,7 +102,7 @@ export function SafetyActionFlow({ chain, own, choice, onClose }: SafetyActionPr
       const steps = safetySteps(action, account, review.facts.vault, draft, review.due, review.proof);
       if (steps.length === 0) return stop(text('safety.nothingDue'));
       let vault = review.facts.vault;
-      const what = (i: number) => format('accept.stepOf', { n: String(i + 1), total: String(steps.length), what: text(STEP[action]) });
+      const what = (i: number) => format('flow.stepOf', { n: String(i + 1), total: String(steps.length), what: text(STEP[action]) });
       const sent = await sendSafetySteps(
         steps.length,
         async (i) => {

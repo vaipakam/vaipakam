@@ -23,7 +23,10 @@ on:
     branches: [main]
     paths:
       - '.github/scripts/review-findings-check.mjs'
+      - 'contracts/script/lib/review-marks.mjs'
       - '.github/workflows/review-findings.yml'
+      - '.github/actions/setup-solc/**'
+      - 'contracts/script/review-coverage.mjs'
 
 permissions:
   contents: read
@@ -41,6 +44,13 @@ jobs:
         with:
           node-version: 22
       - run: node .github/scripts/review-findings-check.mjs --selftest
+      # The same coverage step the weekly report and the release gate run, so a
+      # missing tool shows here and not in the scheduled run. Counts only.
+      - name: Linked contract libraries
+        run: git submodule update --init --depth 1 contracts/lib/limit-order-protocol contracts/lib/solidity-utils
+      - uses: ./.github/actions/setup-solc # digest-pinned, no cache
+      - name: Coverage report
+        run: node contracts/script/review-coverage.mjs report --json "$RUNNER_TEMP/review-coverage.json"
 
   report:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -57,9 +67,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # The coverage tools resolve every name the contracts use, so the two
+      # libraries kept as submodules have to be here (#4007).
+      - name: Linked contract libraries
+        run: git submodule update --init --depth 1 contracts/lib/limit-order-protocol contracts/lib/solidity-utils
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+      - uses: ./.github/actions/setup-solc # digest-pinned, no cache
       - name: Coverage report
         run: |
           if [ -f contracts/script/review-coverage.mjs ]; then

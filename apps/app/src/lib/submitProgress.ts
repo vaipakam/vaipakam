@@ -96,6 +96,35 @@ export async function readAllowance(opts: {
   }
 }
 
+/**
+ * Whether this step may use a Permit2 signature in place of an approval: the
+ * one rule for every step that has both routes. Two facts, both READ:
+ *
+ *  - the spender's own allowance is exactly zero. A covering one makes the
+ *    classic route no longer, and a non-zero but short one goes classic so its
+ *    zero-first reset clears it instead of leaving it standing;
+ *  - the wallet's approval of Permit2 covers the amount. Permit2 makes the
+ *    transfer itself, so without that approval the transaction would revert.
+ *
+ * An allowance that could not be read is not a zero: the step goes classic,
+ * where `ensureAllowance` reads it again and stops if it still can't.
+ */
+export async function permit2RouteOpen(opts: {
+  publicClient: PublicClient;
+  token: `0x${string}`;
+  owner: `0x${string}`;
+  spender: `0x${string}`;
+  permit2: `0x${string}`;
+  amount: bigint;
+}): Promise<boolean> {
+  const { publicClient, token, owner, spender, permit2, amount } = opts;
+  const [own, viaPermit2] = await Promise.all([
+    readAllowance({ publicClient, token, owner, spender }),
+    readAllowance({ publicClient, token, owner, spender: permit2 }),
+  ]);
+  return own === 0n && viaPermit2 !== undefined && viaPermit2 >= amount;
+}
+
 /** Reactive allowance for the review-screen roadmap. Enabled only
  *  when every argument is known — the roadmap simply shows the
  *  fresh-approve count until the read lands. */

@@ -58,10 +58,14 @@ const CLASSIFICATION: Record<string, Classification> = {
   user_vaults: not('one row per account, written once from the Diamond\'s UserVaultCreated and never changed after'),
   auto_lend_slot: EVENT_ROW,
   lending_balance: EVENT_ROW,
+  basket_slot_assets: EVENT_ROW,
   swap_to_repay_intents: EVENT_ROW,
+  grace_sale_orders: EVENT_ROW,
+  grace_sale_relay: not('the agent\'s record of handing an order to the order relay (#3334), born off chain, never derived from an event'),
   prepay_listings: EVENT_ROW,
   loan_participants: EVENT_ROW,
   signed_offers: EVENT_ROW,
+  signed_offer_withdrawals: BORN_OFF_CHAIN,
   keeper_commitment_reconciled: EVENT_ROW,
   recycle_chain_reported: EVENT_ROW,
   recycle_prelaunch: EVENT_ROW,
@@ -94,6 +98,9 @@ const CLASSIFICATION: Record<string, Classification> = {
   statement_prices: not('the price guard\'s answer read at a block holding a money event (#4103); it records what it read'),
   liquidity_confidence: READ,
   protocol_config: not('a snapshot of the settings read at a block; it records that block (source_block)'),
+  collateral_legs: not('a basket loan\'s or offer\'s legs read from the Diamond at a settled block; each row records that block (read_block)'),
+  collateral_leg_reads: not('the block each basket holder was last read at and what the read found; it records that block'),
+  basket_leg_stamps: EVENT_ROW,
   recycle_backing_snapshot: not('a snapshot of contract state read at a block; it records that block'),
   asset_issuer_check: not('a check of an asset\'s contracts read at a block; it records that block'),
   asset_issuer_finding: not('a finding of an asset check; it points at its check'),
@@ -145,6 +152,8 @@ const CLASSIFICATION: Record<string, Classification> = {
   safety_step_queue: BORN_OFF_CHAIN,
   // #4201: the relayer's display copy of its own address, balance, spend and limits.
   safety_relayer_status: not('the relayer\'s own display copy of its address, balance, spend and limits, read at a block or written by the relayer, never derived from an event'),
+  // #4584: the keeper's pass posture, its own switch decision each run.
+  keeper_pass_posture: not('the keeper\'s own switch decision for each pass, written on every run, never derived from an event'),
   // #3434: the agent's owner-alert state.
   vault_outflow_alert_cursor: not('the owner vault-outflow alert pass\'s own position over stored events, not a figure derived from them'),
   wallet_delegation_watch: READ,

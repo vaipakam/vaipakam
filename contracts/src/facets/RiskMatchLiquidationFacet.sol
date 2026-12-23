@@ -277,7 +277,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // Tier-1 sanctions: the matcher receives a fee per leg;
         // blocking sanctioned wallets here keeps the value-receipt
         // path closed.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.protocolCfg.internalMatchEnabled) revert InternalMatchDisabled();
@@ -310,8 +310,8 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // Asset opposition — 2-loan symmetric form.
         if (loanIdC == 0) {
             if (
-                s.loans[loanIdA].principalAsset != s.loans[loanIdB].collateralAsset ||
-                s.loans[loanIdA].collateralAsset != s.loans[loanIdB].principalAsset
+                s.loans[loanIdA].principalAsset != LibLoanCollateral.asset(s.loans[loanIdB]) ||
+                LibLoanCollateral.asset(s.loans[loanIdA]) != s.loans[loanIdB].principalAsset
             ) {
                 revert InternalMatchAssetMismatch(loanIdA, loanIdB);
             }
@@ -322,9 +322,9 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 !_isMatchableStatus(s.loans[loanIdC].status)
             ) revert InternalMatchLoanNotMatchable(loanIdC);
             if (
-                s.loans[loanIdA].principalAsset != s.loans[loanIdB].collateralAsset ||
-                s.loans[loanIdB].principalAsset != s.loans[loanIdC].collateralAsset ||
-                s.loans[loanIdC].principalAsset != s.loans[loanIdA].collateralAsset
+                s.loans[loanIdA].principalAsset != LibLoanCollateral.asset(s.loans[loanIdB]) ||
+                s.loans[loanIdB].principalAsset != LibLoanCollateral.asset(s.loans[loanIdC]) ||
+                s.loans[loanIdC].principalAsset != LibLoanCollateral.asset(s.loans[loanIdA])
             ) {
                 revert InternalMatchChainBroken(loanIdA, loanIdB, loanIdC);
             }
@@ -527,7 +527,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     {
         uint256 feeBps = LibVaipakam.cfgInternalMatchIncentivePerLegBps();
         MatchFeeReason waived = MatchFeeReason.None;
-        if (LibVaipakam.isSanctionedAddress(matcher)) waived = MatchFeeReason.FlaggedMatcher;
+        if (LibVaipakam.isRecipientBarred(matcher)) waived = MatchFeeReason.FlaggedMatcher;
         else if (_isParty(ids, n, matcher)) waived = MatchFeeReason.PartyToLoan;
         if (waived != MatchFeeReason.None) {
             feeBps = 0;
@@ -553,7 +553,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             if (legs[k].full) continue;
             Leg memory paid = legs[(k + n - 1) % n];
             legs[k].exhausted = !_canSizeDebtFrom(
-                LibVaipakam.storageSlot().loans[ids[k]].collateralAsset, z.matchable[k] - paid.debt - paid.fee
+                LibLoanCollateral.asset(LibVaipakam.storageSlot().loans[ids[k]]), z.matchable[k] - paid.debt - paid.fee
             );
         }
     }
@@ -611,7 +611,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         z.matchable[k] = _matchable(loan);
         z.owedValue[k] = NumeraireValueFacet(address(this)).getNumeraireValue(loan.principalAsset, z.owed[k], true);
         z.capValue[k] =
-            NumeraireValueFacet(address(this)).getNumeraireValue(loan.collateralAsset, z.matchable[k], false);
+            NumeraireValueFacet(address(this)).getNumeraireValue(LibLoanCollateral.asset(loan), z.matchable[k], false);
         // #591 (Codex #605 P1) — a leg with nothing matchable would make the
         // match one-sided: refuse it before anything moves.
         if (z.capValue[k] == 0) revert InternalMatchNoMatchableCollateral(loanId);
@@ -921,7 +921,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (loan.status == LibVaipakam.LoanStatus.FallbackPending) {
             _assertOraclePriceable(loan.principalAsset);
-            _assertOraclePriceable(loan.collateralAsset);
+            _assertOraclePriceable(LibLoanCollateral.asset(loan));
             // #1566 slice 2 — a legacy Diamond-held fallback row (written by
             // pre-slice-2 code) reads as an empty row, so the matchable check
             // below would refuse it under a misleading name. Refuse it by name
@@ -994,16 +994,16 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      loans never internal-match-liquidate; the lien is ERC-20-gated
     ///      per D-1).
     function _retainInternalMatchResidual(LibVaipakam.Loan storage loan) private {
-        if (loan.collateralAmount == 0) {
+        if (LibLoanCollateral.amount(loan) == 0) {
             LibEncumbrance.releaseCollateralLien(loan.id);
             return;
         }
         LibVaipakam.storageSlot().borrowerClaims[loan.id] = LibVaipakam.ClaimInfo({
-            asset: loan.collateralAsset,
-            amount: loan.collateralAmount,
-            assetType: loan.collateralAssetType,
-            tokenId: loan.collateralTokenId,
-            quantity: loan.collateralQuantity,
+            asset: LibLoanCollateral.asset(loan),
+            amount: LibLoanCollateral.amount(loan),
+            assetType: LibLoanCollateral.assetType(loan),
+            tokenId: LibLoanCollateral.tokenId(loan),
+            quantity: LibLoanCollateral.quantity(loan),
             claimed: false
         });
         // Lien intentionally retained — released inside `claimAsBorrower`.
@@ -1032,23 +1032,20 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // #3760 — through the one lender-side writer: an open advance
             // takes its part; the held store and the reservation carry the
             // holder's.
-            lenderProceeds = LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
+            LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
             LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-            if (loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, loan.principalAsset, lenderProceeds);
-            }
         }
-        uint256 dust = loan.collateralAmount;
+        uint256 dust = LibLoanCollateral.amount(loan);
         if (dust > 0) {
             // The dust leaves the borrower's lien for the lender's vault, where
             // it waits for the lender-position holder's claim.
             LibEncumbrance.decrementCollateralLien(loan.id, dust);
             LibSanctionedLock.beginMoveOut(s, loan.borrower);
             LibDelivery.requireFull(
-                loan.collateralAsset,
+                LibLoanCollateral.asset(loan),
                 dust,
                 LibVaultOutflow.toClaimCustody(
-                    loan.borrower, LibVaultOutflow.ERC20, loan.collateralAsset, 0, dust,
+                    loan.borrower, LibVaultOutflow.ERC20, LibLoanCollateral.asset(loan), 0, dust,
                     loan.id, loan.lenderTokenId, OutflowReason.LIQUIDATION
                 )
             );
@@ -1059,20 +1056,14 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // #3760 — the final row through the one writer: the loan ends here, so
         // an open advance closes, taking its part of the dust in kind and
         // stating anything still unpaid as its shortfall.
-        uint256 dustKept = LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
-            asset: dust > 0 ? loan.collateralAsset : loan.principalAsset,
+        LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
+            asset: dust > 0 ? LibLoanCollateral.asset(loan) : loan.principalAsset,
             amount: dust,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
             quantity: 0,
             claimed: false
         }));
-        // VPFI has a user-facing exit from the vault: reserve the holder's
-        // part of the dust until the claim (the advance's part is reserved by
-        // the host under its own lien).
-        if (dust > 0 && loan.collateralAsset == s.vpfiToken) {
-            LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, loan.collateralAsset, dustKept);
-        }
         // #1132 — both holders' fail-closed markers at the terminal host.
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
@@ -1208,7 +1199,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // settles the loan once the borrower side clears.
                 // #3760 — through the one lender-side writer; the holder's part
                 // is what the row keeps and what is reserved below.
-                lenderProceeds = LibLenderSide.setFinal(LibVaipakam.storageSlot(), loan.id, LibVaipakam.ClaimInfo({
+                LibLenderSide.setFinal(LibVaipakam.storageSlot(), loan.id, LibVaipakam.ClaimInfo({
                     asset: loan.principalAsset,
                     amount: lenderProceeds,
                     assetType: LibVaipakam.AssetType.ERC20,
@@ -1220,15 +1211,6 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // (lender for the `lenderClaims` row above, borrower for any
                 // `_retainInternalMatchResidual` over-collateralized residual) are
                 // recorded centrally at the `InternalMatched` transition (terminalize).
-                // #585 — if the proceeds are VPFI, reserve them against the
-                // unstake path (`withdrawVPFIFromVault`) so the stored
-                // lender can't front-run the holder's claim. Released in
-                // `ClaimFacet._claimAsLenderImpl` just before the payout.
-                if (loan.principalAsset == LibVaipakam.storageSlot().vpfiToken) {
-                    LibEncumbrance.encumberLenderProceeds(
-                        loan.id, loan.lender, loan.principalAsset, lenderProceeds
-                    );
-                }
             } else if (leg.exhausted) {
                 _closeExhausted(loan, lenderProceeds);
             } else if (lenderProceeds > 0) {
@@ -1246,7 +1228,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // `heldForLender` is the same accumulator Preclose uses; the
                 // adds compose.)
                 LibVaipakam.Storage storage sa = LibVaipakam.storageSlot();
-                lenderProceeds = LibLenderSide.addHeld(sa, loan.id, loan.principalAsset, lenderProceeds);
+                LibLenderSide.addHeld(sa, loan.id, loan.principalAsset, lenderProceeds);
                 // #998 S10 (#1006) — a PARTIAL internal match parks this leg's
                 // lender proceeds into `heldForLender` for a LATER terminal claim.
                 // The match is HF-gated (oracle up here), so record the frozen
@@ -1254,11 +1236,6 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // terminal/claim can run during an oracle outage, when the flag
                 // could not be confirmed.
                 LibSanctionedLock.recordFrozenClaimantForLoan(sa, loan, true);
-                if (loan.principalAsset == sa.vpfiToken) {
-                    LibEncumbrance.encumberLenderProceeds(
-                        loan.id, loan.lender, loan.principalAsset, lenderProceeds
-                    );
-                }
             }
             return;
         }
@@ -1340,7 +1317,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // loan into FallbackPending). Instead the objective internal match still
         // runs and the fee is denied to the flagged matcher inside
         // `_executeMatch` (the incentive is zeroed, folding it into the
-        // honest lender's share). See the `isSanctionedAddress(matcher)` guard
+        // honest lender's share). See the `isRecipientBarred(matcher)` guard
         // there. The explicit `triggerInternalMatchLiquidation` entry still
         // reverts a sanctioned `msg.sender` (the caller chose that path purely
         // to earn the incentive); only this auto-dispatch path keeps going.

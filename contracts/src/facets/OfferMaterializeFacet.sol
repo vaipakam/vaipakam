@@ -37,7 +37,7 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     ///         `VaultBacked` (0): the signer pre-funded their vault, so the
     ///         creator-side stake is already free vault balance — skip the
     ///         wallet pull, assert the free balance covers the stake, and let
-    ///         `LibOfferCreate.finish`'s offer-principal lien lock it.
+    ///         `LibOfferCreate.lienCreatorStake`'s offer-principal lien lock it.
     ///         `WalletWitness` (1): pull the stake from the signer's wallet via
     ///         Permit2 `permitWitnessTransferFrom`, the offer hash bound as the
     ///         witness so one signature authorizes the pull AND the terms.
@@ -55,8 +55,7 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     enum Source {
         Signed,
         CollectionParent,
-        SignedCollection,
-        Committed
+        SignedCollection
     }
 
     /// @notice The signed offer's shape isn't supported in v0.5 (only ERC-20
@@ -104,29 +103,6 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
         ISignatureTransfer.PermitTransferFrom memory emptyPermit;
         return _materializeSignedOffer(
             creator, params, SignedFunding.VaultBacked, emptyPermit, bytes32(0), "", full, Source.Signed
-        );
-    }
-
-    /// @notice #3344 — materialize a single-fill slice funded by capital
-    ///         ALREADY committed in `creator`'s vault: a lender intent's
-    ///         capital the caller has just released from its lien, or an
-    ///         instant-market borrower's collateral the caller has just sized
-    ///         (and drawn from Ready / the depository ledger itself).
-    /// @dev    Diamond-only (`LibIntentFill.materialize`). The free balance is
-    ///         still checked and liened, but neither the depository ledger
-    ///         nor the Ready balance is drawn: the money was committed
-    ///         before, not spent from the owner's own balance now.
-    function createCommittedSliceVault(
-        address creator,
-        LibVaipakam.CreateOfferParams calldata params,
-        LibSignedOffer.MakerFull calldata full
-    ) external whenNotPaused returns (uint256 offerId) {
-        if (msg.sender != address(this)) {
-            revert UnauthorizedCrossFacetCall();
-        }
-        ISignatureTransfer.PermitTransferFrom memory emptyPermit;
-        return _materializeSignedOffer(
-            creator, params, SignedFunding.VaultBacked, emptyPermit, bytes32(0), "", full, Source.Committed
         );
     }
 
@@ -221,7 +197,7 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
         // v0.5 supported shapes: ERC-20 Lender-principal offer, or
         // ERC-20-collateral Borrower offer. NFT lender / NFT-rental
         // (prepay) / refinance-tagged are deferred.
-        address fundedAsset = (source == Source.Signed || source == Source.Committed)
+        address fundedAsset = source == Source.Signed
             ? _resolveSignedOfferStakeAsset(params)
             : _resolveCollectionSliceAsset(params);
         if (params.refinanceTargetLoanId != 0) {
@@ -236,23 +212,28 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
         if (fundingMode == SignedFunding.VaultBacked) {
             // Funds already sit in the signer's vault as free balance — assert
             // they cover the stake, then SKIP the wallet pull. The
-            // `LibOfferCreate.finish` offer-principal lien locks the verified free
+            // `LibOfferCreate.lienCreatorStake` offer-principal lien locks the verified free
             // balance; the immediate accept (caller side) consumes + releases
             // it. No `recordVaultDepositERC20` — the balance was tracked when
             // the signer originally deposited it.
             uint256 raw = LibVaipakam.trackedHolding(creator, fundedAsset, 0);
             uint256 free = LibEncumbrance.freeBalance(creator, fundedAsset, 0, raw);
+            // A signed order spends only what is the signer's own (its
+            // depository holding); a collection slice spends the parent's
+            // principal, which that ledger never counted.
+            if (source == Source.Signed || source == Source.SignedCollection) {
+                free = LibDepositoryLedger.withdrawable(creator, fundedAsset, 0, free);
+            }
             if (free < amount) {
                 revert SignedOfferInsufficientFreeBalance(fundedAsset, free, amount);
             }
             // The signer spends free vault balance: the depository ledger
             // (what of it the signer may withdraw) pays first, and a
             // protected signer may spend only its Ready balance (#3344). A
-            // collection slice's principal is the parent's escrow, and a
-            // committed slice's is capital committed before: neither is that
-            // balance.
+            // collection slice's principal is the parent's escrow, which is
+            // not that balance.
             if (source == Source.Signed || source == Source.SignedCollection) {
-                LibDepositoryLedger.spend(creator, fundedAsset, 0, amount);
+                LibDepositoryLedger.debit(creator, fundedAsset, 0, amount);
                 LibReadyBalance.spendViaHost(creator, fundedAsset, amount);
             }
         } else {
@@ -277,6 +258,10 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
                 VaultDepositFailed.selector
             );
         }
+        // #3379 B3 part 2c: the signed offer presents the maker's commitment
+        // in a later slice (one signature for the book and the vault); until
+        // then the Diamond opens the lien's row itself.
+        LibOfferCreate.lienCreatorStake(creator, offerId, params, false);
         LibOfferCreate.finish(creator, offerId, params, LibOfferAdmission.Route.SignedMaterialize);
     }
 
@@ -296,9 +281,9 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     ///      three fields and the event are the setter's, so the accept's tariff
     ///      resolution and the indexer see one shape. The ceiling rule has ONE
     ///      home, `LibSignedOffer.fillFailure`, run by every fill route
-    ///      before any value moves; the materialize entries are Diamond-only, and
-    ///      their third caller (the intent slice) passes no maker Full, so a
-    ///      second check here would be a second statement of one rule. A slice's
+    ///      before any value moves, and the materialize entries are
+    ///      Diamond-only, so a second check here would be a second statement
+    ///      of one rule. A slice's
     ///      pro-rata ceiling rounds UP, so a vetted non-zero ceiling never
     ///      arrives here as zero.
     function _applyMakerFull(uint256 offerId, LibSignedOffer.MakerFull memory full) private {

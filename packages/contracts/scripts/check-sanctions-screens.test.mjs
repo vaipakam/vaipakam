@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REGISTRY_SITES, screenSites, verdict } from '../../../contracts/script/check-sanctions-screens.mjs';
+import { directReads, forgetfulReads, REGISTRY_SITES, screenSites, unscreenedRouteSenders, verdict } from '../../../contracts/script/check-sanctions-screens.mjs';
 
 const libCall = (name) => ({
   nodeType: 'FunctionCall',
@@ -58,4 +58,51 @@ test('the registry is read only at its listed sites', () => {
   const ok = screenSites([unit(file, contract, fn, Array.from({ length: REGISTRY_SITES[0].uses }, registryRead))]);
   assert.deepEqual(verdict(ok, [], [REGISTRY_SITES[0]]), []);
   assert.ok(verdict(ok, [], REGISTRY_SITES).some((p) => p.includes('remove the entry')));
+});
+
+test('a step anyone may send on a route of its sender screens msg.sender; the holder\'s own step and a step with no route are not asked', () => {
+  const screen = (name, of) => ({
+    ...libCall(name),
+    arguments: [{ nodeType: 'MemberAccess', memberName: of, expression: { nodeType: 'Identifier', name: of === 'sender' ? 'msg' : 'loan' } }],
+  });
+  const steps = {
+    'X.close(uint256,struct:LibSwap.AdapterCall[])': { class: 'keeper' },
+    'X.own(uint256,struct:LibSwap.AdapterCall[])': { class: 'user' },
+    'X.finish(uint256)': { class: 'keeper' },
+  };
+  const at = (statements) => unscreenedRouteSenders([unit('src/facets/X.sol', 'X', 'close', statements)], steps);
+  assert.deepEqual(at([screen('assertRecipientNotBarred', 'sender')]), { problems: [], count: 1 });
+  assert.ok(at([]).problems[0].startsWith('X.close:'));
+  assert.deepEqual(at([screen('_assertNotSanctioned', 'sender')]).problems, []);
+  assert.ok(at([screen('sanctionsStatus', 'sender')]).problems[0].startsWith('X.close:'), 'a raw read is not enough');
+  assert.ok(at([screen('assertRecipientNotBarred', 'borrower')]).problems[0].startsWith('X.close:'), 'screening a party is not screening the sender');
+  assert.equal(unscreenedRouteSenders([], { 'X.finish(uint256)': { class: 'keeper' } }).problems.length, 1, 'an empty set is a fault');
+});
+
+test('the sender of a step anyone may send, and a reward, are never decided by a raw read', () => {
+  const id = (name) => ({ nodeType: 'Identifier', name });
+  const member = (of, name) => ({ nodeType: 'MemberAccess', memberName: name, expression: id(of) });
+  const ask = (name, who) => ({ ...libCall(name), arguments: [who] });
+  const steps = { 'X.close(uint256)': { class: 'keeper' }, 'X.own(uint256)': { class: 'user' } };
+  const at = (fn, statements) => forgetfulReads([unit('src/facets/X.sol', 'X', fn, statements)], steps);
+  const sender = member('msg', 'sender');
+  for (const raw of ['sanctionsStatus', 'ownListRead']) {
+    assert.ok(at('close', [ask(raw, sender)])[0].startsWith('X.close:'));
+    assert.deepEqual(at('own', [ask(raw, sender)]), [], "a wallet's own step is not asked");
+  }
+  assert.deepEqual(at('close', [ask('assertRecipientNotBarred', sender), ask('_assertNotSanctioned', sender)]), []);
+  for (const who of [id('matcher'), member('j', 'keeper'), id('integrator'), member('e', 'payout'), libCall('activeInviter')]) {
+    assert.ok(at('_settle', [ask('sanctionsStatus', who)])[0].startsWith('X._settle:'));
+    assert.deepEqual(at('_settle', [ask('isRecipientBarred', who)]), []);
+    assert.deepEqual(at('previewClose', [ask('sanctionsStatus', who)]), [], 'a preview reports, it pays nobody');
+  }
+});
+
+test("the list's questions are asked only by the one reader and the lists themselves", () => {
+  const ask = (name) => [libCall(name)];
+  for (const q of ['isSanctioned', 'listedByOwnList']) {
+    assert.ok(directReads([unit('src/facets/X.sol', 'X', 'f', ask(q))])[0].startsWith('src/facets/X.sol:X.f:'));
+    assert.deepEqual(directReads([unit('src/libraries/LibVaipakam.sol', 'LibVaipakam', '_screenAnswer', ask(q))]), []);
+    assert.deepEqual(directReads([unit('src/compliance/L.sol', 'L', 'f', ask(q))]), []);
+  }
 });

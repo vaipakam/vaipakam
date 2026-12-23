@@ -12,6 +12,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibNumeraireValue} from "../src/libraries/LibNumeraireValue.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title VolatilityLTVTest
 /// @notice Pinpoint coverage for the 110% LTV collapse trigger — the
@@ -59,7 +60,7 @@ contract VolatilityLTVTest is SetupTest, IVaipakamErrors {
         uint256 collateral
     ) internal returns (uint256) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -91,7 +92,10 @@ contract VolatilityLTVTest is SetupTest, IVaipakamErrors {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
