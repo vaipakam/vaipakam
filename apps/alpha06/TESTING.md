@@ -423,3 +423,7 @@ Activity → My activity → Submitted in this tab. Reload after submission. Che
 ### Receipt consistency
 
 Confirm two transactions in the same block. The balance view and first Activity page must refresh again even with the same leading block. Rechecking a confirmed platform receipt after reload must update local views without duplicating the indexed row. Other networks and older paginated results stay separate.
+
+### Initial page cost
+
+After npm run build, run npm run test:panels. Check that the market, order creator and alert settings modules have separate chunks. Load Home with a clean cache, then visit Markets and open Settings. The header stays usable while the route loads.
