@@ -20,3 +20,29 @@ test('a replacement or another account cannot confirm the original transaction',
  for(const update of [{from:row.target},{to:null},{transactionHash:'0x0'}])
    assert.equal(receiptState(owner,item,{...tx,...update}),'unknown')
 })
+
+import { submitted, submissions, saveSubmissions } from '../src/receiptRecovery.ts'
+test('submission history is optional and clearing it preserves unrelated guards',()=>{
+ const data=new Map([['guard','active']])
+ const key=historyKey(97,row.target,owner)
+ const add=()=>submitted(97,row.target,owner,row.target,row.hash)
+ const globals={window:new EventTarget(),sessionStorage:{
+   getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>data.set(k,v),removeItem:(k:string)=>data.delete(k)
+ }}
+ const prior=Object.getOwnPropertyDescriptors(globalThis)
+ try {
+   for(const [k,value] of Object.entries(globals))Object.defineProperty(globalThis,k,{value,configurable:true})
+   add()
+   assert.equal(submissions(key)[0].hash,row.hash)
+   saveSubmissions(key,[])
+   assert.deepEqual([...data],[['guard','active']])
+   Object.defineProperty(globalThis,'sessionStorage',{get(){throw Error('storage disabled')},configurable:true})
+   assert.doesNotThrow(add)
+   assert.deepEqual(submissions(key),[])
+ }finally{
+   for(const k of Object.keys(globals)){
+     if(prior[k])Object.defineProperty(globalThis,k,prior[k])
+     else Reflect.deleteProperty(globalThis,k)
+   }
+ }
+})
