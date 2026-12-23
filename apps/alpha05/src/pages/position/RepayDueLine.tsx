@@ -2,6 +2,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
 import type { Deadlines } from '../../shared/positions/model';
 import { tokenAmount, type TokenMetaMap } from '../../shared/reads/tokenMeta';
+import { currentAnswer } from '../../shared/reads/ownCurrent';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { readPayoffAt } from '../../shared/repay/payoff';
 import { formatLocal } from '../../shared/ui/format';
@@ -35,8 +36,9 @@ export function RepayDueLine({
   const ahead = maturity !== null && chainNow !== null && maturity > chainNow;
   const due = useOwnRead(['position', 'repayDue', loanId.toString(), String(maturity)], (c) => readPayoffAt(c, chain.diamondAddress, loanId, maturity!), { enabled: ahead });
   if (!ahead || deadlines === null) return null;
-  if (due.data === null) {
-    return due.state === 'failed' ? (
+  const total = currentAnswer(due);
+  if (total === null) {
+    return due.error !== null ? (
       <p className="tier-a" data-testid="position-repay-due" data-state="unread">
         {text('position.repayDueUnread')}
       </p>
@@ -44,7 +46,7 @@ export function RepayDueLine({
   }
   return (
     <p className="tier-a" data-testid="position-repay-due" data-state="read">
-      {format('position.repayDue', { date: formatLocal(maturity), total: tokenAmount(due.data, asset, meta, format), graceEnd: formatLocal(deadlines.graceEnd) })}
+      {format('position.repayDue', { date: formatLocal(maturity), total: tokenAmount(total, asset, meta, format), graceEnd: formatLocal(deadlines.graceEnd) })}
       {nextPayment !== null && nextPayment < maturity && (
         <>
           {' '}
