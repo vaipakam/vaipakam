@@ -1,4 +1,4 @@
-## Thread — Backup watcher keys and unused workflow (PR #0000)
+## Thread — Backup watcher keys and unused workflow (PR #5127)
 
 The script that makes the backup watcher's two storage keys now saves them in
 the `main-only` environment instead of at repository level, so only jobs that
