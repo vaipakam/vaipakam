@@ -1,7 +1,7 @@
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
-import { creditedPlan, loanClaimKnown, paidAssets, readyToClaim, standardOf } from './claimWithdraw';
+import { readyState, creditedPlan, loanClaimKnown, paidAssets, readyToClaim, standardOf } from './claimWithdraw';
 import type { ClaimLane } from './loanClaim';
 import { loanClaimKey, parseLoanClaimKey } from './LoanClaim';
 
@@ -134,5 +134,21 @@ describe('claim and withdraw (#3631)', () => {
     // Without the loan's tokens named, the extra credit is counted, never guessed.
     const plan = creditedPlan(lanes, logs, DIAMOND, MY_VAULT, [7n], ID);
     expect([plan.drafts.length, plan.unlisted, plan.identity]).toEqual([1, 1, ID]);
+  });
+});
+
+describe('how the total reads a payout', () => {
+  const claim = { claimed: true, basket: { slicesRecorded: true, slices: 'unread', heldRest: [] } } as never;
+  const row = (over: object) => ({ side: 'lender' as const, loan: { status: 2 } as never, claim, ...over });
+  it('is unknown while a basket’s recorded shares have no amounts, so the total is incomplete', () => {
+    expect(readyState(row({}), 'open')).toBe('unknown');
+    expect(readyToClaim([{ lanes: [], state: readyState(row({}), 'open') }])).toMatchObject({ totals: [], ready: 0, unread: 1 });
+    expect(readyState(row({}), 'closed')).toBe('closed');
+  });
+  it('is unknown for an unread claim, contingent in fallback, and otherwise the rule’s own answer', () => {
+    const read = { claim: { claimed: false, basket: null } as never };
+    expect(readyState(row({ claim: null }), 'open')).toBe('unknown');
+    expect(readyState(row({ ...read, loan: { status: 4 } as never }), 'open')).toBe('contingent');
+    expect(readyState(row(read), 'open')).toBe('open');
   });
 });

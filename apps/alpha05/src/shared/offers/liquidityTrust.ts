@@ -15,7 +15,7 @@
  * sizes and the slippage are read from `getDepthTierConfigBundle`, so the
  * badge states the measurement behind its tier rather than a label alone.
  * Tier 0 is no depth tier. Whether the token is then valued at all is a
- * separate answer, the shared asset class (`readAssetClass`): an illiquid
+ * separate answer, the shared asset class (`readOpeningClass`): an illiquid
  * token counts as nothing for a loan, a liquid one at tier 0 is still
  * priced under the terms set for tier 0, and one whose price sources
  * disagree is distrusted, which is no answer at all, never a zero.
@@ -26,7 +26,7 @@
  */
 import type { Abi, PublicClient } from 'viem';
 import { ConfidenceTierFacetABI, ConfigFacetABI } from '@vaipakam/contracts/abis';
-import { readAssetClass, type AssetClass } from './assets';
+import { readOpeningClass, type AssetClass } from './assets';
 import { ORACLE } from './reads';
 import type { AssetRankings, RankingSource, SourceRank, SourceState } from './trust';
 
@@ -60,7 +60,7 @@ export interface LiquidityTrust {
   tiersEnabled: boolean;
   /** The slippage bound the probes use, in basis points. */
   slippageBps: number;
-  /** The protocol's class for the token (`readAssetClass`): liquid (priced
+  /** The protocol's class for the token (`readOpeningClass`): liquid (priced
    *  and valued for a loan), illiquid (worth nothing for a loan) or
    *  distrusted (its price sources disagree, so no value is stated).
    *  Independent of the tier; a liquid token can still be at tier 0. */
@@ -77,7 +77,7 @@ export async function readLiquidityTrust(c: PublicClient, diamond: Hex, asset: H
     c.readContract({ address: diamond, abi: ORACLE as Abi, functionName: 'getLiquidityTier', args: [asset] }) as Promise<number | bigint>,
     c.readContract({ address: diamond, abi: CONFIDENCE, functionName: 'confidenceCap', args: [asset] }) as Promise<number | bigint>,
     c.readContract({ address: diamond, abi: CONFIG, functionName: 'getDepthTierConfigBundle' }) as Promise<readonly unknown[]>,
-    readAssetClass(c, diamond, asset),
+    readOpeningClass(c, diamond, asset),
   ]);
   return liquidityTrustFrom(Number(tier), Number(confidence), bundle, assetClass);
 }

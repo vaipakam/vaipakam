@@ -6,9 +6,9 @@ import { assetName, useTokenMeta } from '../reads/tokens';
 import type { OwnRead } from '../reads/useOwnRead';
 import type { FrozenState } from '../sanctions/posture';
 import { useNow } from '../ui/useNow';
-import { ASSET_ERC20, isFallback } from './loanClaim';
+import { ASSET_ERC20 } from './loanClaim';
 import type { LoanClaimRows } from './loanClaimRows';
-import { readyToClaim, type ReadyInput } from './claimWithdraw';
+import { readyState, readyToClaim, type ReadyInput } from './claimWithdraw';
 
 type Hex = `0x${string}`;
 
@@ -115,8 +115,7 @@ export function useReadySum(claims: OwnRead<LoanClaimRows>, frozen: FrozenState 
       copy,
       nowMs,
     );
-    if (v.state === 'open' && r.side === 'lender' && isFallback(Number(r.loan.status))) return { lanes: r.lanes, state: 'contingent' };
-    return { lanes: r.lanes, state: v.state === 'open' ? 'open' : v.state === 'unknown' ? 'unknown' : 'closed' };
+    return { lanes: r.lanes, state: readyState(r, v.state === 'open' || v.state === 'unknown' ? v.state : 'closed') };
   });
   return readyToClaim(inputs);
 }

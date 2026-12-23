@@ -195,6 +195,13 @@ describe('measureLoanClaim: a basket closed in kind (#4537 C4)', () => {
     expect(keptLeg && 'reason' in keptLeg ? keptLeg.reason : null).toBe('loanClaim.sliceKept');
   });
 
+  it('says the loan settled when the retry was the last thing it waited for', () => {
+    const settled = log(DIAMOND, ClaimFacetABI as Abi, 'LoanSettled', { loanId: 7n });
+    const legs = measureLoanClaim(retry, [handed(WETH, 5n), handed(TLIQ, 6n), credit(WETH, 5n), credit(TLIQ, 6n), settled], DIAMOND, ME, MY_VAULT, t, []);
+    expect(legs.at(-1)).toEqual({ status: 'done', label: 'loanClaim.legSettled' });
+    expect(legs.every((l) => l.status === 'done')).toBe(true);
+  });
+
   it('says the retry recorded nothing when neither event is in the transaction', () => {
     const legs = measureLoanClaim(retry, [], DIAMOND, ME, MY_VAULT, t, []);
     expect(legs).toEqual([{ status: 'not-done', label: 'loanClaim.legSlices', reason: 'loanClaim.slicesNone' }]);

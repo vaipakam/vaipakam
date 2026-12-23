@@ -95,6 +95,14 @@ describe('the Claim everything list', () => {
     expect(gapText(list.gaps[0]!, copy)).toContain('claimAll.gapBasket');
   });
 
+  it('names a basket whose shares are recorded but not read, and never batches it', () => {
+    const basket = { slicesRecorded: true, slices: 'unread' as const, heldRest: [] };
+    const row = loanRow(9n, { claim: { ...loanRow(9n).claim!, claimed: true, basket }, lanes: [] }, 2);
+    const list = claimAllList(inputs({ loans: { paused: false, rows: [row], complete: true } }), copy, 1);
+    expect(list.legs).toEqual([]);
+    expect(list.gaps.map((g) => `${g.kind}:${g.why}:${g.loanId ?? ''}`)).toEqual(['loan:basket:9']);
+  });
+
   it('takes the rewards claim when its preview completes, and a released held reward only when it does not', () => {
     const exact = claimAllList(inputs({ rewards: { kind: 'exact', amount: 5n, fromDay: 1n, toDay: 2n, atBlock: 10n }, held: { held: 3n, decision: 'deliver' } }), copy, 1);
     expect(keys(exact.legs)).toEqual(['loan:lender:7', 'rewards']);

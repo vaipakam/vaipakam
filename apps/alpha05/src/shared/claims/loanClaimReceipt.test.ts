@@ -89,3 +89,15 @@ describe('loanClaimBlockers frozen refusals (RB-FROZEN)', () => {
     expect(loanClaimChanged(review, { ...review, frozen: 'flagged' }, copy)).toBe('repay.changedVerdict');
   });
 });
+
+describe('loanClaimReceipt when a basket’s shares move with the claim', () => {
+  const basket = { slicesRecorded: true, slices: [{ asset: A, amount: 5n }], heldRest: [] };
+  const claim = { asset: A, amount: 1n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket };
+  it('says the position closes once every share has moved, and otherwise that the claim closes it', () => {
+    const lender: LoanClaimReview = { ...review, side: 'lender', call: 'claimAsLender', claim, lanes: [{ kind: 'basketSlice', asset: A, assetType: 0, tokenId: 0n, amount: 5n }] };
+    expect(lines(lender)).toContain('loanClaim.closesAfterShares');
+    expect(lines(lender)).not.toContain('loanClaim.closes');
+    expect(lines({ ...lender, claim: { ...claim, basket: { ...basket, slices: 'unread' } }, lanes: [] })).toContain('loanClaim.closesAfterShares');
+    expect(lines(review)).toContain('loanClaim.closes');
+  });
+});

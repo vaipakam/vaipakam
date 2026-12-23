@@ -92,7 +92,8 @@ test('a private order by link: signed for one wallet, listed nowhere; another wa
   await review.getByTestId('desk-sign-submit').click();
   const made = ticket.getByTestId('desk-private-made');
   await expect(made).toHaveAttribute('data-kept', 'true', { timeout: 60_000 });
-  await expect(made).toContainText('Nothing has moved and nothing is listed');
+  await expect(made).toContainText('Nothing has moved. Send this link to the person you named');
+  await expect(made).toContainText('Not on the offer book');
   await expect(made.getByTestId('private-link-qr')).toBeVisible();
   expect(maker.flags.sentTransactions).toBe(sent);
   const link = await made.getByTestId('private-link-url').inputValue();

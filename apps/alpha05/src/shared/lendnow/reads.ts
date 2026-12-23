@@ -36,7 +36,7 @@ import {
   storedOfferFrom,
   tokenAcceptsApproval,
 } from '../offers/reads';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import type { IntentSummary } from '../offers/intents';
 import { readChainBook } from '../offers/chainBook';
 import { INTENT_VIEW } from '../autolend/autoLend';
@@ -313,7 +313,7 @@ export async function readLendNow(c: PublicClient, diamond: Hex, account: Hex, a
     const k = a.toLowerCase();
     let p = classes.get(k);
     if (!p) {
-      p = readAssetClass(c, diamond, a, b);
+      p = readOpeningClass(c, diamond, a, b);
       classes.set(k, p);
     }
     return p;

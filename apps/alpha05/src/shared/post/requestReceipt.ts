@@ -191,6 +191,7 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     ...(r.lendingClass === 'illiquid' ? [text('accept.loseIlliquidLending')] : []),
     ...(r.collateralClass === 'illiquid' ? [text('accept.loseIlliquidCollateral')] : []),
     ...(!illiquid ? [text('accept.loseLiquidation')] : []),
+    ...(h.kind === 'erc20' ? [text('request.classAtOpening')] : []),
     text(parsed.fullTerm ? (parsed.allowsPartialRepay ? 'accept.loseFullTermPartial' : 'accept.loseFullTerm') : 'accept.loseProRata'),
     text('accept.losePause'),
     text('request.loseBinding'),

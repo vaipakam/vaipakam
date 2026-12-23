@@ -660,7 +660,20 @@ function PickResult({ pick, last, onOpen }: { pick: LendPick; last: TxPhase | nu
       </li>
     );
   }
-  return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultNotSent', { id, why: phase.kind === 'failed' ? text('lendNow.resultFailed') : text('lendNow.resultNone') })}</li>;
+  if (phase.kind === 'failed') {
+    // As above: what was put back, or left because the step may still land,
+    // is stated here for the last time.
+    const unwound = phase.unwound ?? [];
+    return (
+      <li data-testid={`lend-now-result-${id}`}>
+        {phase.maybeSent
+          ? `${format('lendNow.resultMaybeSent', { id, why: phase.message })}${phase.approvalLeft ? ` ${text('flow.approvalLeft')}` : ''}`
+          : format('lendNow.resultNotSent', { id, why: text('lendNow.resultFailed') })}
+        {unwound.length > 0 && <ResultLegs legs={unwound} />}
+      </li>
+    );
+  }
+  return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultNotSent', { id, why: text('lendNow.resultNone') })}</li>;
 }
 
 /** One pick's legs as its result states them: each done, or why not. */

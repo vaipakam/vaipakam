@@ -17,6 +17,8 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import type { CleanUpResult } from './cleanUp';
+import { rememberApproval } from './approvalMemory';
+import { submissionUnknown } from './submission';
 import { NFT_ABI, readErc721, type Erc721State } from '../nft/nft';
 
 type Hex = `0x${string}`;
@@ -90,6 +92,7 @@ export function nftApproval(d: NftApprovalDeps, asset: Hex, tokenId: bigint): Nf
       throw new StatedRefusal({ code: 'NftApprovalChanged', reason: text('nftApproval.moved'), reopensAt: null, remedy: null });
     }
     // The caller names this prompt in its own step count.
+    rememberApproval(chainId, account, asset, tokenId);
     const r = await setTo(diamond);
     if (r.landed && r.at !== null) return r.at;
     if (r.hash !== null && r.at !== null) {
@@ -126,6 +129,7 @@ export function nftApproval(d: NftApprovalDeps, asset: Hex, tokenId: bigint): Nf
         ? { status: 'unknown', sentence: format('nftApproval.restorePending', { hash: r.hash }) }
         : { status: 'not-done', sentence: text('nftApproval.restoreNotLanded') };
     } catch (e) {
+      if (submissionUnknown(e)) return { status: 'unknown', sentence: text('nftApproval.restoreMaybeSent') };
       // Thrown before anything landed: the read before, or the wallet's refusal.
       return { status: 'not-done', sentence: format('nftApproval.restoreFailed', { reason: refusalFromError(e).reason }) };
     } finally {
