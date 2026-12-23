@@ -85,7 +85,7 @@ describe('LendingBalance matches the contract', () => {
   it('no renewal signs a zero ceiling, no interest and no end', () => {
     const c = lendingBalanceCommitment({ lendingAsset: USDC, amount: 1n, renewal: NO_RENEWAL }, WINDOW);
     expect(c.message).toMatchObject({ renewCeiling: 0n, renewInterest: false, renewUntil: 0n });
-    expect(c.stake).toEqual({ asset: USDC, tokenId: 0n, amount: 1n });
+    expect(c.stake).toEqual({ asset: USDC, erc20: true, tokenId: 0n, amount: 1n });
   });
 });
 

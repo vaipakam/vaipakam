@@ -1,44 +1,44 @@
 {
   "$comment": "Written by the translation scripts (--stale). Each entry is the git blob of an English source at the last run that translated every target language; the next run retranslates what changed since. Each translations entry names the English a translated file was last completed against and the file as that run left it, so a later change to it is known as a hand edit. Do not edit by hand.",
   "sources": {
-    "locales/en.json": "de87ad1f43aceeeba147a8f4ca833477270aa879"
+    "locales/en.json": "480f48848b2dca6f81c767ac665c7c3b02e1f88c"
   },
   "translations": {
     "locales/ar.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "acdf151468c70b704a3c3b613bacb3ef7324b177"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "a62e9f5a3d525f1adbb6b96275422bd630c63a0d"
     },
     "locales/de.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "0de3fb99e73eea3486c2a4985341c00404fa0ebb"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "9db45f4f6c19bdf4a0d51087c7f69b970c3f497e"
     },
     "locales/es.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "40b1e2a2c4cbf62c1f449ba2d51b58dac52db803"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "e08a5908ce2d18695b91fafc76df9ecfa5ad5608"
     },
     "locales/fr.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "87437fceb5762ed821671db6b216344f560a34ce"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "1d2befe083aba03accb7b52b948bf6f0cb701512"
     },
     "locales/hi.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "b93fef799715b991da0de732314c45b7b82607a0"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "92f4cd752c7cef465863cbfcd1a74fbcaaa137ef"
     },
     "locales/ja.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "1cd4c3d8b7d385cb977776f4aa6b51b71d7b805e"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "58066beb549803e3c843cf617e05217687571726"
     },
     "locales/ko.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "6244f857b55d7dd317e63a105a26abf6ca2baea9"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "1160b4d11fd4598f81594c6abadf59b4eea7c1dc"
     },
     "locales/ta.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "dfabf1a9e2bdbf7785ac586936efae6e3c19cfe5"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "f6562186b642432045e804d19e5ee4a1221fd773"
     },
     "locales/zh.json": {
-      "source": "de87ad1f43aceeeba147a8f4ca833477270aa879",
-      "file": "cf277f4bbf5559726ce6458da9839e28351a23ac"
+      "source": "480f48848b2dca6f81c767ac665c7c3b02e1f88c",
+      "file": "2fe7948a1af7c1c2b532333dab0ea69f4f062704"
     }
   }
 }

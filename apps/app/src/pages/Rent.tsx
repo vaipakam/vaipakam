@@ -55,7 +55,9 @@ import {
 } from '../contracts/acceptReview';
 import { LifecycleTermsList } from '../components/LifecycleTermsList';
 import { ensureAllowance, isAddressLike, useTokenBalance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
+  permit2RouteOpen,
   makeStepper,
   plannedApprovePrompts,
   readAllowance,
@@ -116,7 +118,6 @@ import { useEligibility } from '../components/useEligibility';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { FailedReadNote } from '../components/ServiceReference';
 import { offerTermNow } from '../lib/dueBy';
-import { beginFlow } from '../chainOnly/walletReads';
 
 type Path = 'own' | 'want' | null;
 
@@ -364,7 +365,19 @@ function ListNftFlow() {
     !busy;
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError,
+        setBusy: (on) => {
+          submitLockRef.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -1030,7 +1043,19 @@ function RentNftFlow() {
     !busy;
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError,
+        setBusy: (on) => {
+          submitLockRef.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -1222,27 +1247,15 @@ function RentNftFlow() {
       // acceptOfferWithPermit shape by the facet's own gate.)
       let hash: `0x${string}` | null = null;
       if (permit2.canSign) {
-        const [cur, permit2Cur] = await Promise.all([
-          readAllowance({
-            publicClient,
-            token: terms.prepayAsset,
-            owner: address,
-            spender: walletChain.diamondAddress,
-          }),
-          readAllowance({
-            publicClient,
-            token: terms.prepayAsset,
-            owner: address,
-            spender: permit2.permit2Address,
-          }),
-        ]);
-        // Zero-only (not merely short): a non-zero-but-short allowance
-        // routes classic so its zero-first reset clears the stale
-        // approval instead of leaving it standing.
-        const freshApprovalNeeded = cur === undefined || cur === 0n;
-        const permit2Funded =
-          permit2Cur !== undefined && permit2Cur >= canonicalTotal;
-        if (freshApprovalNeeded && permit2Funded) {
+        const viaPermit2 = await permit2RouteOpen({
+          publicClient,
+          token: terms.prepayAsset,
+          owner: address,
+          spender: walletChain.diamondAddress,
+          permit2: permit2.permit2Address,
+          amount: canonicalTotal,
+        });
+        if (viaPermit2) {
           // Phase 1 — the permit signature: any failure is
           // pre-transaction, fall to classic unconditionally; the
           // consumed step is added back to the plan (#1037 honesty).

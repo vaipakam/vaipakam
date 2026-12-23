@@ -103,6 +103,14 @@ folded in. It means the same wherever the text sits, the name is already
 part of the code, and the declaration it names has a hash and a review of
 its own.
 
+That reason fails for code the pass leaves out (section 6): an interface,
+code copied from upstream, and the libraries under `lib/`. Nobody reviews it
+again when it changes, so its own hash is folded in wherever it is used,
+with its library or contract in front or not. A left-out contract or
+interface named as a type or a base counts with everything it declares. An
+edit there, or a new version of a library, therefore asks for a new review
+of the code that uses it.
+
 Five details the rule leaves open are settled as the tool applies them:
 
 - **`super.f` and `this.f`** are folded in, as the function they reach in
@@ -113,7 +121,7 @@ Five details the rule leaves open are settled as the tool applies them:
   function it resolves to, and so does an operator a binding defines.
 - **A contract, interface or library used as a type, a base or in `new`**
   folds in its header (name, kind and bases), never its body, which is
-  reviewed as declarations of its own. A base given constructor arguments
+  reviewed as declarations of its own (left-out code aside, as above). A base given constructor arguments
   also folds in that constructor.
 - **A library an import renamed** (`T.f`) folds in the library's header,
   because the text no longer says which library it is.
@@ -624,7 +632,7 @@ them and is never edited by hand, so the two cannot disagree.
 recomputes the hashes from the reviewed head, and a check in CI refuses an
 entry whose hash matches no declaration in the tree at the commit it names.
 It also refuses a mark that names a contract which does not carry the code
-there, and a part that is not a run of its struct's fields.
+there, a reader or cross-review mark that names no thread, and a part that is not a run of its struct's fields.
 
 **How that is checked without a build for each commit.** The hash needs the
 compiler to resolve names, and nothing else. Asked for the syntax tree

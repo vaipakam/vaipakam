@@ -3,31 +3,18 @@
  * (protected account mode), shared by every surface that pays it.
  */
 import { copy } from '../content/copy';
-import { formatExactSpan, shortAddress } from './format';
-import type { OwnPayoutRoute, PayoutOutcome } from '../data/protectedAccount';
+import { shortAddress } from './format';
+import type { PayoutOutcome } from '../data/protectedAccount';
 
-/** Before the transaction: null when the payment goes straight to the
- *  wallet, otherwise the sentence that replaces any promise of it. */
-export function payoutRouteText(route: OwnPayoutRoute): string | null {
+/** Where a claim on a loan position pays, before and after it: the vault of
+ *  whoever holds the position token, as free balance, whatever the account's
+ *  protection settings (`LibVaultOutflow.toPositionHolder`). It takes no
+ *  place in the withdrawal queue; only a withdrawal from the vault does.
+ *  `manager` is the account that manages that vault when it is not the
+ *  wallet's own to withdraw from. */
+export function positionPayoutText(manager: string | null): string {
   const p = copy.protection;
-  switch (route.kind) {
-    case 'wallet':
-      return null;
-    case 'queued':
-      return `${
-        route.to
-          ? p.payoutRouteQueuedTo(formatExactSpan(route.delaySeconds), shortAddress(route.to))
-          : p.payoutRouteQueued(formatExactSpan(route.delaySeconds))
-      }${route.cosign ? ` ${p.payoutRouteCosign}` : ''}`;
-    case 'vault':
-      return route.manager ? p.payoutRouteVaultManaged(shortAddress(route.manager)) : p.payoutRouteVault;
-    case 'creditedToVault':
-      return route.manager
-        ? p.payoutRouteCreditedManaged(shortAddress(route.manager))
-        : p.payoutRouteCreditedToVault;
-    case 'unread':
-      return p.payoutRouteUnknown;
-  }
+  return manager ? p.payoutRouteCreditedManaged(shortAddress(manager)) : p.claimPaysVault;
 }
 
 /** After the transaction, from its receipt: null when the wallet was paid.

@@ -37,7 +37,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
-import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
+import { ensureAllowance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, approvalsUnused, endApprovals, lastApprovalBlock, withApprovals } from '../contracts/approvalFlow';
 import {
   ensurePermit2Approval,
   permitNeeded,
@@ -85,7 +86,6 @@ import { useReviewConsent } from '../hooks/useReviewConsent';
 import { AutoMatchPostureBanner } from './AutoMatchPostureBanner';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { ConsentWithdrawnNote } from './ConsentWithdrawnNote';
-import { beginFlow } from '../chainOnly/walletReads';
 
 type ReadyPlan = Extract<RefinanceBatchPlan, { kind: 'ready' }>;
 
@@ -238,7 +238,22 @@ export function BatchRefinancePanel({
   };
 
   async function confirm(terms: RefinanceTerms, reviewedFees: ReviewedFees, plans: RefinanceBatchPlan[]) {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError,
+        // The review holds its buttons while the approvals are put back; a
+        // result already on screen stays.
+        setBusy: (on) =>
+          setStage((s) => {
+            if (on) return s.kind === 'done' ? s : { kind: 'sending', step: 'approving' };
+            return s.kind === 'sending' ? { kind: 'review', terms, fees: reviewedFees, plans } : s;
+          }),
+      },
+      (flow) => confirmSteps(flow, terms, reviewedFees, plans),
+    );
+  }
+
+  async function confirmSteps(flow: ApprovalFlow, terms: RefinanceTerms, reviewedFees: ReviewedFees, plans: RefinanceBatchPlan[]) {
     if (!ctx || !walletClient || !walletChain || !address || !consent.given) return;
     const epoch = reviewEpoch.current;
     const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
@@ -268,22 +283,9 @@ export function BatchRefinancePanel({
     const totals = refinanceTotals([...reviewed.values()]);
     // One Diamond, one route: every reviewed plan read the same routing.
     const permitRoute = [...reviewed.values()].some((p) => p.route === 'permit');
-    // BRIDGE (#3074): only a standing approval of the Diamond is tracked
-    // and unwound; an approval of Permit2 moves nothing on its own.
-    const approvals = permitRoute
-      ? []
-      : totals.map((t) => ({ token: t.token, tracker: trackApproval() }));
     // The late plan each loan was sent on: its permit is signed for that
     // plan's bound and deadline.
     const sentPlans = new Map<number, ReadyPlan>();
-    const unwindClients = {
-      publicClient: ctx.publicClient,
-      walletClient,
-      owner: address,
-      spender: walletChain.diamondAddress,
-    };
-    const unwindAll = async (): Promise<boolean> =>
-      (await Promise.all(approvals.map((a) => a.tracker.unwind({ ...unwindClients, flow })))).every(Boolean);
     const outcomes: RefinanceBatchOutcome[] = [];
     let sent = false;
 
@@ -375,7 +377,7 @@ export function BatchRefinancePanel({
       // The wallet must be able to fund every acceptance's spare amount,
       // and one approval covers every request's largest payoff.
       setStage({ kind: 'sending', step: 'approving' });
-      for (const [i, t] of totals.entries()) {
+      for (const t of totals) {
         await assertErc20BalanceLive({
           publicClient: ctx.publicClient,
           token: t.token,
@@ -399,7 +401,6 @@ export function BatchRefinancePanel({
             owner: address,
             spender: walletChain.diamondAddress,
             amount: t.bound,
-            ...approvals[i].tracker.hooks(t.token),
           });
         }
       }
@@ -503,12 +504,13 @@ export function BatchRefinancePanel({
       // was posted: a request a lender may accept needs it. The figure
       // stated is read from the chain afterwards, never assumed.
       let note: string | null = null;
-      if (approvals.length > 0) {
-        const cleanupFailed = noRequestPosted(outcomes) && !(await unwindAll());
-        const notBefore = approvals.reduce((max, a) => {
-          const b = a.tracker.lastMinedBlock();
-          return b !== null && b > max ? b : max;
-        }, lastBatchBlock);
+      if (noRequestPosted(outcomes)) approvalsUnused(flow);
+      const cleanupFailed = (await endApprovals(flow)) === 'left';
+      if (permitRoute) {
+        if (cleanupFailed) note = copy.errors.approvalCleanupFailed;
+      } else if (totals.length > 0) {
+        const approvedAt = lastApprovalBlock(flow) ?? 0n;
+        const notBefore = approvedAt > lastBatchBlock ? approvedAt : lastBatchBlock;
         const left = await readApprovalsLeft(ctx, totals.map((t) => t.token), notBefore);
         const leftText =
           left === null
@@ -520,13 +522,10 @@ export function BatchRefinancePanel({
     } catch (err) {
       // Only the balance check and the approval run outside a per-send
       // catch, and both come before any send.
-      const message = captureTxError(err);
+      setError(captureTxError(err));
       if (!sent) {
-        const unwound = await unwindAll();
-        setError(unwound ? message : `${message} ${copy.errors.approvalCleanupFailed}`);
         setStage({ kind: 'review', terms, fees: reviewedFees, plans });
       } else {
-        setError(message);
         setStage({ kind: 'done', outcomes: [...outcomes, ...leftOut], note: null });
       }
     } finally {

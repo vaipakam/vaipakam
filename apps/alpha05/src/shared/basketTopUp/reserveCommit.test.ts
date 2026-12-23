@@ -14,7 +14,7 @@ const review = (choice: TopUpChoice, borrowingId: bigint, reserveLeg: Hex | null
   ({ loanId: 42n, choice, approvalSteps: 1, read: { facts: { borrowingId, reserveLeg, reserved: 0n } } }) as unknown as TopUpReview;
 
 describe('#3379 B3 part 2c-3a: the Reserve commitment a basket top-up signs', () => {
-  it('names the reserve leg as the asset, and the loan as the call names it', () => {
+  it('names the reserve leg as the asset, and the borrowing reviewed, or the loan when it is in none, as the call names it', () => {
     for (const borrowingId of [0n, 7n]) {
       const r = review({ action: 'fund', amount: 5n }, borrowingId);
       const typed = reserveTypedData(84532, VAULT, reviewFund(r)!, 1n, 99n);
@@ -22,7 +22,7 @@ describe('#3379 B3 part 2c-3a: the Reserve commitment a basket top-up signs', ()
       expect(typed.types.Reserve).toEqual(RESERVE_TYPES.Reserve);
       const [callBorrowing, callLoan, callKind, callAmount] = topUpCall(r, KEY.address, assumedProof(99n)).args;
       expect(typed.message).toMatchObject({ setAsideAsset: LEG, setAsideAmount: callAmount, borrowingId: callBorrowing, loanId: callLoan, reserveKind: callKind });
-      expect([callBorrowing, callLoan, callKind, callAmount]).toEqual([0n, 42n, 1, 5n]);
+      expect([callBorrowing, callLoan, callKind, callAmount]).toEqual([borrowingId, borrowingId === 0n ? 42n : 0n, 1, 5n]);
     }
   });
 

@@ -6359,6 +6359,7 @@ export async function processLoanLogs(
             Number(det.collateralAssetType ?? 0),
             String((det.principalAsset as string | undefined) ?? '0x0000000000000000000000000000000000000000').toLowerCase(),
             String((det.collateralAsset as string | undefined) ?? '0x0000000000000000000000000000000000000000').toLowerCase(),
+            // stored-term: a loan's own term, not an offer's.
             Number(det.durationDays ?? 0n),
             String((det.tokenId as bigint | undefined) ?? 0n),
             String((det.collateralTokenId as bigint | undefined) ?? 0n),
@@ -6383,6 +6384,7 @@ export async function processLoanLogs(
             // are history, not state.
             principal,
             Number(det.interestRateBps ?? 0n),
+            // stored-term: a loan's own term, not an offer's.
             Number(det.durationDays ?? 0n),
             Number(log.blockNumber),
             blockAt,

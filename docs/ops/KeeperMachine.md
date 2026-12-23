@@ -250,15 +250,15 @@ least 5 minutes before one could.
 standby taking a lapsed lease, or a runner re-claiming its own after a
 lapse), each network is marked pending in the private database
 (`keeper_nonce_takeover`). Before anything is signed there, the new holder
-reads the key's mined and pending nonce counts from at least two RPCs (the
-network's own and its entries in the `NONCE_CHECK_RPCS` secret, `<chainId>=<https
+reads the key's mined and pending nonce counts from at least two providers
+of different companies (each of the network's own and its entries in the `NONCE_CHECK_RPCS` secret, `<chainId>=<https
 URL>` entries), keeps the highest of each, clears the nonce-record rows below
 the mined count, and fills every nonce from the pending count up to the
 highest recorded one with a zero-value transfer to itself. A nonce the old
 holder's transaction still holds is refused as a replacement or replaced; both
 leave the record consistent. Until a network is done, every signature there is
 refused and an ops alert says why; a restart mid-takeover finds it still
-pending. A takeover on a network with fewer than two answering RPCs does not
+pending. A takeover on a network where fewer than two companies answer does not
 run, so set `NONCE_CHECK_RPCS` on every keeper machine. Every receipt wait
 refuses a replacement's receipt, so a pass never reads a cancelled send as
 landed.
@@ -367,10 +367,27 @@ a commit. The template documents each line. In short:
 - **Secrets:** `KEEPER_PRIVATE_KEY`, each served chain's `RPC_*`,
   `KEEPER_AGENT_TOKEN`, `PUSH_CHANNEL_PK` and the aggregator keys.
 - **Chain providers (#4921):** an `RPC_*` setting may name several providers in
-  order, separated by commas or spaces. Only the first is used until #4921 is
-  finished; each tick logs which networks have further entries waiting. When a
-  provider refuses the keeper's credentials (HTTP 401 or 403) an ops alert
-  names the network and the provider's position, never its URL.
+  order, separated by commas or spaces. The first is used while it answers.
+  One that faults (no answer, a rate limit, a block that stopped moving) is
+  passed over for a minute, one that refuses the keeper's credentials (HTTP
+  401 or 403) for longer, and the next one serves meanwhile. Use providers
+  from different companies: two addresses at one company fail together, and
+  where two must agree they count as one.
+  Before a provider's first answer counts, the keeper asks it which network it
+  serves. One that names another network, or an entry that is not an http(s)
+  URL, is not used.
+  Event scans take the newest block and the events up to it from one provider,
+  so a provider that is behind never makes a scan skip events.
+  The ops chat is told at once of refused credentials, a provider of another
+  network or an unusable entry, and of a provider that
+  has kept failing for 5 minutes when the network has another one (with a
+  single provider the passes already say what they could not read). A standing
+  fault is repeated every 6 hours, also when it changes meanwhile, and its end
+  is said once. These messages,
+  the machine's status row and `--status` name the network and the provider's
+  position in the list, never its URL. They need no database: what was said,
+  and which provider answered last, is kept in `providers.json` in the
+  chain-only state directory.
   A signed transaction a provider does not answer goes on to the next one as
   the same bytes, never signed again. Before the keeper picks a nonce, a
   provider that lacks one of its earlier sends is handed that send first, so
@@ -640,9 +657,15 @@ writes nothing to the shared database.
    is explained by the template: the Diamond moves the adapter only onto the
    adapter template it names, and that template's publication is judged as
    its own change. A change without such a
-   step pauses once a later block confirms it, and, where
-   `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint reads
-   the same code. When the code matches its record again, the clearance is
+   step pauses once a later block confirms it, and, where the network's
+   `RPC_*` setting names two providers from different companies, once both
+   read the same code at the same block. If either does not answer, nothing is
+   decided and the signal says so. With one provider its word alone counts;
+   the watcher's start lines say which holds for each network. The watcher
+   asks both providers for such a read every 5 minutes, so one that stopped
+   answering is known before a change needs it. It tells the ops chat of a
+   failing provider as the keeper does, under its own name, and keeps what it
+   said in `/var/lib/vaipakam-auto-pause`. When the code matches its record again, the clearance is
    posted.
    The watcher keeps the last block and fingerprint it verified, and after a
    restart scans for change transactions only from that block. A network with
@@ -723,8 +746,11 @@ transaction in `keeper_auto_pause_send`.
    network's Diamond (through the Timelock where it owns the roles), and fund
    it with what one pause send costs.
 2. Complete `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
-   with the database settings, the RPCs and, where there is one, a second
-   endpoint per network.
+   with the database settings and the RPCs, with a second provider in each
+   network's list where there is one. The former `AUTO_PAUSE_SECOND_RPC_*`
+   settings are retired: the watcher refuses to start while one is set, so
+   move that provider into the list and remove the setting. It also refuses an
+   entry that is not an http(s) URL, naming the network and its position.
 3. `systemctl enable --now vaipakam-auto-pause`, and confirm in
    `journalctl -u vaipakam-auto-pause` that it reports itself not armed, the
    settings, and no key refusal on any network.
@@ -760,8 +786,8 @@ migration 0024). The public `/health/keeper` stays posture and build only.
   Every 5 minutes it confirms the schemas, reads the lease (it never claims
   or renews it), checks the key derives to the address the holder recorded,
   asks each network's RPC for its chain id, checks it has an RPC for every
-  network the keeper ran on in the last hour and that at least two of the
-  RPCs a takeover reads nonces from answer for each network (its own and its
+  network the keeper ran on in the last hour and that at least two companies
+  among the providers a takeover reads nonces from answer for each network (its own and its
   `NONCE_CHECK_RPCS` entries; fewer and the takeover would sign nothing there),
   that the indexer has settled on the Diamond this build names for each
   network (else a takeover would decline every tick),
@@ -925,6 +951,10 @@ The check reads the root-owned copy, the one that then runs. It must say
 address, never the env file. When the check fails, nothing runs: stop and
 report it.
 
+A run that is cut off half way leaves `/etc/vaipakam/.<bot>.env.new`, and later
+runs refuse while it is there. That is safe. Remove that one file by hand, and
+only once no run is active; never open it, because it can hold the key.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -1078,9 +1108,12 @@ journalctl -u vaipakam-keeper -f
    a step) and `LIQUIDITY_TIER_ENABLED` (its `holdTier` sends, which can only
    lower a proven tier). **Arm `CONFIDENCE_READING_ENABLED` at every fresh
    deploy as soon as the Diamond exists, not at launch**, so readings count
-   from hour 0. The pass reads the assets on loans, offers and Auto-lend slots,
-   and a fresh Diamond has none, so set `CONFIDENCE_EXTRA_ASSETS` at the same
-   time to every asset that should start earning its tier, lent ones included
+   from hour 0. The pass reads the assets named in `CONFIDENCE_EXTRA_ASSETS` first,
+   then those on loans, then at most 12 at once that only an offer or a funded
+   Auto-lend slot names, by turns of twice the time a first step takes (48 hours
+   by default). A fresh Diamond has none of the last two, so
+   set the list at the same time to every asset that should start earning its
+   tier, lent ones included, and keep every asset the platform relies on in it
    (`chainId:0xaddress` entries, comma separated; an entry with no chain id
    applies to every chain). Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
