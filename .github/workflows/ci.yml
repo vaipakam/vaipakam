@@ -1537,6 +1537,14 @@ jobs:
           pnpm --filter @vaipakam/alpha06 test
           pnpm --filter @vaipakam/alpha06 build
 
+      # A typecheck does not run the bundler, so a bundler or plugin update
+      # that breaks a site shows up only here. No secrets and no deploy.
+      - name: Production builds — apps/www, apps/app, apps/alpha05
+        run: |
+          pnpm --filter @vaipakam/www build
+          pnpm --filter @vaipakam/app build
+          pnpm --filter @vaipakam/alpha05 build
+
       # The shared wallet-list format both alpha05 and alpha06 import (#4811,
       # #4834): its own typecheck and tests, so a change to it is checked
       # where it is made, whichever app consumes it.
