@@ -1,10 +1,4 @@
 {
-  "contractError.RefinanceCarryOverCollateralShortfall": {
-    "source": "Refinance carry over collateral shortfall",
-    "locales": [
-      "hi"
-    ]
-  },
   "contractError.SaleListingActive": {
     "source": "Sale listing active",
     "locales": [

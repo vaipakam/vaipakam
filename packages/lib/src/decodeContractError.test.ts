@@ -424,7 +424,7 @@ describe('decodeContractError', () => {
       reason: 'execution reverted',
       data: SEL_HF_TOO_LOW,
     });
-    expect(msg).toMatch(/Health factor too low/);
+    expect(msg).toMatch(/health below the least it needs/);
   });
 
   it('prefers `reason` when there is no known selector', () => {
@@ -482,7 +482,7 @@ describe('decodeContractError', () => {
         shortMessage: 'from shortMessage',
         message: 'from message',
       }),
-    ).toMatch(/Health factor too low/i);
+    ).toMatch(/health below the least it needs/i);
   });
 
   // #2017 round 2 P2: the case above carries a STRING `data`, so it cannot
@@ -499,7 +499,7 @@ describe('decodeContractError', () => {
         shortMessage: 'from shortMessage',
         message: 'from message',
       }),
-    ).toBe('Health factor too low. Add collateral to bring it above 1.5.');
+    ).toBe("This would leave the loan's health below the least it needs. Add collateral, borrow less, or withdraw less.");
   });
 
   it('appends named revert onto generic "unknown custom error" texts', () => {
@@ -553,7 +553,7 @@ describe('decodeContractError', () => {
         message: 'execution reverted: exceeds max transaction gas limit',
         data: SEL_HF_TOO_LOW,
       });
-      expect(msg).toMatch(/Health factor too low/i);
+      expect(msg).toMatch(/health below the least it needs/i);
       expect(msg).not.toMatch(/could not estimate/i);
     });
 
@@ -609,19 +609,19 @@ describe('decodeContractError', () => {
 
     it('maps MaxLendingAboveCeiling to friendly copy', () => {
       expect(decodeContractError({ data: MAX_LENDING })).toMatch(
-        /collateral is too low/i,
+        /above what this collateral can back/i,
       );
     });
 
     it('maps MinCollateralBelowFloor to friendly copy', () => {
       expect(decodeContractError({ data: MIN_COLLATERAL })).toMatch(
-        /below the minimum/i,
+        /collateral is below the least/i,
       );
     });
 
     it('maps LenderCannotRepayOwnLoan to friendly copy', () => {
       expect(decodeContractError({ data: LENDER_REPAY })).toMatch(
-        /you are the lender/i,
+        /lender's side of this loan/i,
       );
     });
 
@@ -635,10 +635,10 @@ describe('decodeContractError', () => {
     // SimulationPreview, so this must resolve to plain-language risk copy.
     it('maps InitLtvAboveTier to friendly copy', () => {
       expect(decodeContractError({ data: '0x8eb7de56' })).toMatch(
-        /LTV limit for its risk tier/i,
+        /borrowing limit for its collateral/i,
       );
       expect(friendlyContractError({ name: 'InitLtvAboveTier' })).toMatch(
-        /LTV limit for its risk tier/i,
+        /borrowing limit for its collateral/i,
       );
     });
   });
@@ -650,7 +650,7 @@ describe('decodeContractError', () => {
     it('resolves a reachable custom error by its decoded name', () => {
       expect(
         decodeContractError({ revert: { name: 'MaxLendingAboveCeiling' } }),
-      ).toMatch(/collateral is too low/i);
+      ).toMatch(/above what this collateral can back/i);
     });
 
     it('keeps the base message for a generic Error(string) revert', () => {
@@ -688,7 +688,7 @@ describe('decodeContractError', () => {
           shortMessage: 'The contract function "acceptOffer" reverted.',
           cause: { data: { errorName: 'MaxLendingAboveCeiling' } },
         }),
-      ).toMatch(/collateral is too low/i);
+      ).toMatch(/above what this collateral can back/i);
     });
   });
 });
@@ -709,13 +709,13 @@ describe('humanizeErrorName', () => {
 describe('friendlyContractError', () => {
   it('returns curated copy by name', () => {
     expect(friendlyContractError({ name: 'MaxLendingAboveCeiling' })).toMatch(
-      /collateral is too low/i,
+      /above what this collateral can back/i,
     );
   });
 
   it('resolves the name from the selector', () => {
     expect(friendlyContractError({ selector: '0xa46539d8' })).toMatch(
-      /collateral is too low/i,
+      /above what this collateral can back/i,
     );
   });
 
@@ -733,13 +733,13 @@ describe('friendlyContractError', () => {
       name: 'HealthFactorTooLow',
       selector: SEL_HF_TOO_LOW,
     });
-    // #2017 round 1 P2: `/Health factor too low/i` alone proves nothing
+    // #2017 round 1 P2: `/health below the least it needs/i` alone proves nothing
     // here — that is EXACTLY what `HealthFactorTooLow` humanizes to, so
     // dropping the curated message (or resolving the name ahead of the
     // selector) would keep the old assertion green while silently losing
     // the actionable half. The curated copy's ADVICE is the part worth
     // pinning, and it cannot come from humanizing a name.
-    expect(viaSelector).toBe('Health factor too low. Add collateral to bring it above 1.5.');
+    expect(viaSelector).toBe("This would leave the loan's health below the least it needs. Add collateral, borrow less, or withdraw less.");
     expect(viaSelector).toMatch(/add collateral/i);
     expect(viaSelector).not.toBe(humanizeErrorName('HealthFactorTooLow'));
     // Identical to what the write-path decoder surfaces for that selector,
@@ -758,7 +758,7 @@ describe('friendlyContractError', () => {
         name: 'MaxLendingAboveCeiling',
         selector: '0x11223344',
       }),
-    ).toMatch(/collateral is too low/i);
+    ).toMatch(/above what this collateral can back/i);
   });
 
   it('lets the SELECTOR win when a conflicting name is supplied', () => {
@@ -770,7 +770,7 @@ describe('friendlyContractError', () => {
         name: 'MaxLendingAboveCeiling',
         selector: SEL_HF_TOO_LOW,
       }),
-    ).toBe('Health factor too low. Add collateral to bring it above 1.5.');
+    ).toBe("This would leave the loan's health below the least it needs. Add collateral, borrow less, or withdraw less.");
   });
 
   it('returns null when nothing identifies the error', () => {

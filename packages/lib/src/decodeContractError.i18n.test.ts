@@ -11,7 +11,7 @@ const SEL_HF_TOO_LOW = '0x62e82dca';
 
 describe('decodeContractError — translate hook', () => {
   it('returns English unchanged when no translator is passed (default)', () => {
-    expect(decodeContractError({ data: SEL_HF_TOO_LOW })).toMatch(/Health factor too low/i);
+    expect(decodeContractError({ data: SEL_HF_TOO_LOW })).toMatch(/health below the least it needs/i);
   });
 
   it('still accepts a bare string fallback (back-compat)', () => {
@@ -35,7 +35,7 @@ describe('decodeContractError — translate hook', () => {
     expect(seen).toHaveLength(1);
     const [key, english] = seen[0];
     expect(key).toBeTruthy();
-    expect(english).toMatch(/Health factor too low/i);
+    expect(english).toMatch(/health below the least it needs/i);
     // The localizer's return value is what surfaces to the caller.
     expect(out).toBe(`LOCALE:${key}`);
     // The key the decoder emits is exactly what the catalog exposes — so a
@@ -93,7 +93,7 @@ describe('decodeContractError — translate hook', () => {
   it('localizes the pre-sign friendly path via friendlyContractError(translate)', () => {
     // English by default (no translator).
     expect(friendlyContractError({ name: 'MaxLendingAboveCeiling' })).toMatch(
-      /collateral is too low/i,
+      /above what this collateral can back/i,
     );
     // With a translator: routed by the same stable key (the error name).
     expect(
@@ -124,7 +124,7 @@ describe('decodeContractError — translate hook', () => {
 describe('contractErrorCatalog', () => {
   it('exposes curated copy by stable key, including the gas-estimate key', () => {
     const cat = contractErrorCatalog();
-    expect(cat.MaxLendingAboveCeiling).toMatch(/collateral is too low/i);
+    expect(cat.MaxLendingAboveCeiling).toMatch(/above what this collateral can back/i);
     expect(cat[GAS_ESTIMATE_UNAVAILABLE_KEY]).toMatch(/could not estimate/i);
     // Curated (selector + name) plus a humanized fallback for every known
     // selector name, so translators see every key the decoder can emit.
@@ -138,7 +138,7 @@ describe('contractErrorCatalog', () => {
     expect(cat.SaleListingActive).toBe('Sale listing active');
     expect(cat.InvalidAsset).toBe('Invalid asset');
     // Curated copy still wins over the humanized fallback for the same name.
-    expect(cat.MaxLendingAboveCeiling).toMatch(/collateral is too low/i);
+    expect(cat.MaxLendingAboveCeiling).toMatch(/above what this collateral can back/i);
     expect(cat.MaxLendingAboveCeiling).not.toBe('Max lending above ceiling');
   });
 
