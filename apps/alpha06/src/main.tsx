@@ -41,6 +41,7 @@ const AtomicDialog = lazy(() => import('./AtomicDialog.tsx').then((m) => ({ defa
 const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ default: m.ReviewDialog })))
 import type { Trade } from './protocol.ts'
 import './style.css'
+import './accessibility.css'
 
 const tabs = [
   ['home', 'Home', House],
@@ -245,6 +246,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const portfolioPath = section === 'positions' ? 'portfolio' : 'portfolio/' + section
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
+      <button className="skipNav" type="button" onClick={() => {
+        const content = document.getElementById('alpha06-content')
+        content?.focus({preventScroll:true})
+        content?.scrollIntoView({block:'start'})
+      }}>
+        {t('Skip to content')}
+      </button>
       <header>
         <div className="wrap between">
           <div className="row navigation">
@@ -254,10 +262,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 <img className="wordmark" src={light ? '/logo-light.svg' : '/logo-dark.svg'} alt="" />
               </a>
             </div>
-            <nav>
+            <nav aria-label={t('Main navigation')}>
               {tabs.map(([key, title, Icon]) => (
                 <a key={key} href={'#/' + key} aria-current={page === key ? 'page' : undefined}>
-                  <Icon />
+                  <Icon aria-hidden />
                   {t(title)}
                 </a>
               ))}
@@ -302,7 +310,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </div>
         </div>
       </header>
-      <main className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
+      <main id="alpha06-content" tabIndex={-1} className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
         {prefs && (
           <Dialog topic="settings/preferences" title="Settings" close={() => settings(false)}>
             <div className="automation preferences">
