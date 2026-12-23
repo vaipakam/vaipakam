@@ -153,9 +153,9 @@ export function PinDelayActionFlow({ chain, own, action, onClose }: { chain: Sup
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => sameAction(a.action, b.action),
-    changed: (before, next) => factsKey(before.facts) !== factsKey(next.facts),
+    changed: (before, next) => (factsKey(before.facts) !== factsKey(next.facts) ? text('vaultCode.delayChanged') : null),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

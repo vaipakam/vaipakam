@@ -311,9 +311,9 @@ export function CancelSigned({
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => targetKey(a.target) === targetKey(b.target),
-    changed: (before, next) => signedCancelChanged(before, next, copy) !== null,
+    changed: (before, next) => signedCancelChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

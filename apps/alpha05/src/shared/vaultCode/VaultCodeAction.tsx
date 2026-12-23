@@ -166,9 +166,9 @@ export function VaultCodeActionFlow({ chain, own, action, onClose }: { chain: Su
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.action === b.action,
-    changed: (before, next) => factsKey(before.facts) !== factsKey(next.facts),
+    changed: (before, next) => (factsKey(before.facts) !== factsKey(next.facts) ? text('vaultCode.changed') : null),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -311,9 +311,9 @@ function ConsentFlow({
     review,
     read: (before) => readFor(before.identity, before.choice),
     sameSubject: () => true,
-    changed: (before, next) => consentChanged(before, next, copy) !== null,
+    changed: (before, next) => consentChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

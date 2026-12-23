@@ -171,9 +171,9 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
     review,
     read: (before) => readLoanClaimReview(own, diamond, before.loanId, before.side, before.identity, copy),
     sameSubject: (a, b) => a.loanId === b.loanId && a.side === b.side,
-    changed: (before, next) => loanClaimChanged(before, next, copy) !== null,
+    changed: (before, next) => loanClaimChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

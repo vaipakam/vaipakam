@@ -327,9 +327,9 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
     review,
     read: (before) => read(before.draft, before.identity),
     sameSubject: (a, b) => a.draft === b.draft,
-    changed: (before, next) => manageKey(before) !== manageKey(next) || manageRouteChanged(before, next),
+    changed: (before, next) => (manageKey(before) !== manageKey(next) || manageRouteChanged(before, next) ? text('autoLend.changed') : null),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   // Open the review once a draft is confirmed.

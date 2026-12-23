@@ -117,9 +117,9 @@ export function SellerClaim({ loanId, chain, own, meta, onClose }: SellerClaimPr
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId,
-    changed: (before, next) => sellerClaimChanged(before, next, copy) !== null,
+    changed: (before, next) => sellerClaimChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

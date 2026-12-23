@@ -225,10 +225,10 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     review,
     read: (before) => readRepayReview(own, diamond, before.loanId, before.identity, copy, keepOf(before)),
     sameSubject: (a, b) => a.loanId === b.loanId,
-    changed: (before, next) => changedBetween(before, next, copy) !== null,
+    changed: (before, next) => changedBetween(before, next, copy),
     setReview,
     // No consent to clear: the review itself shows what changed.
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

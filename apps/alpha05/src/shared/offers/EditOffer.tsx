@@ -395,9 +395,9 @@ function EditFlow({ id, chain, own, meta, terms, onChangeTerms, onClose }: EditO
     review,
     read: (before) => read(before.terms, before.identity),
     sameSubject: (a, b) => a.offerId === b.offerId && same(a.terms, b.terms),
-    changed: (before, next) => editChanged(before, next, copy) !== null,
+    changed: (before, next) => editChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

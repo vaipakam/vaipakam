@@ -96,9 +96,9 @@ export function SlotFill({ flowKey, offerId, collateral, slot, chain, own, onClo
     review,
     read: (before) => read(before.identity),
     sameSubject: same,
-    changed: (before, next) => slotFillChanged(before, next, copy) !== null,
+    changed: (before, next) => slotFillChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -202,9 +202,9 @@ function ExitFlow({ loanId, form, chain, own, meta, onClose }: { loanId: bigint;
     review,
     read: (before) => read(before.identity, before),
     sameSubject: (a, b) => a.read.loanId === b.read.loanId && a.form === b.form,
-    changed: (before, next) => exitChanged(before, next, copy) !== null,
+    changed: (before, next) => exitChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

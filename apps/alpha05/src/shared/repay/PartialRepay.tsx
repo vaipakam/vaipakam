@@ -358,9 +358,9 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     review,
     read: (before) => readPartialReview(own, diamond, before.loanId, before.amount, before.identity, copy, keepOf(before)),
     sameSubject: (a, b) => a.loanId === b.loanId && a.amount === b.amount,
-    changed: (before, next) => partialChanged(before, next, copy) !== null,
+    changed: (before, next) => partialChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);
