@@ -201,6 +201,10 @@ export class ArrivalFold {
   }
 }
 
+/** How providers word a range (or result) too large to serve. */
+const RANGE_REFUSAL =
+  /block range|range (is )?too (large|wide|big)|ranges over|limited to [^.]*block|exceeds? (the )?(max|limit)|too many (results|logs)|query returned more than|response size/i;
+
 /**
  * Whether `err` is a provider refusing a range as too large (or as returning
  * too many logs), the one failure a smaller range can cure. Read from the
@@ -215,11 +219,11 @@ export function isRangeRefusal(err: unknown): boolean {
     // Providers put the reason in different fields: the message, viem's
     // `details`, or the JSON-RPC error's `data` (Tenderly: "invalid params",
     // with the range limit in `data`).
-    const text = [o.details, o.message, o.data]
-      .filter((v): v is string => typeof v === 'string')
-      .join(' ')
-      .toLowerCase();
-    if (/block range|range (is )?too (large|wide|big)|ranges over|limited to [^.]*block|exceeds? (the )?(max|limit)|too many (results|logs)|query returned more than|response size/.test(text)) {
+    if (
+      (typeof o.message === 'string' && RANGE_REFUSAL.test(o.message)) ||
+      (typeof o.details === 'string' && RANGE_REFUSAL.test(o.details)) ||
+      (typeof o.data === 'string' && RANGE_REFUSAL.test(o.data))
+    ) {
       return true;
     }
     e = o.cause;
