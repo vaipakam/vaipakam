@@ -13,7 +13,9 @@ long list of one never holds up the other.
 
 The step applies exactly what the holder asked for, and never before the
 contract allows it. A holder can still withdraw a request until it is applied.
-No value moves, and the keeper pays only the gas.
+No value moves, and the keeper pays only the gas. A holder whose account has
+protected mode on is left out and counted: that account's owner finishes its
+own unlock.
 
 It ships switched off behind `POSITION_UNLOCK_ENABLED`, which also needs the
 protocol upkeep pass to be on.

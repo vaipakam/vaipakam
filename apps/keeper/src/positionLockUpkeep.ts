@@ -18,7 +18,10 @@
 //      `pendingDelayChanges`), a page of each, with each request's time. When
 //      a list is longer than a page, the page moves on each run and wraps.
 //   2. WHO IS DUE — the requests whose time has come by the chain's own clock,
-//      the longest waiting first.
+//      the longest waiting first. A holder whose account has protected mode
+//      (the Diamond's `isProtectionOn`) is left out and counted: loosening a
+//      protected account's settings is for its owner to finish. A holder whose
+//      protection could not be read is left for the next run.
 //   3. APPLY — each due request, simulated first and sent, within each list's
 //      own share of the pass's sends. A shorter wait and an unlock keep
 //      separate shares, so a long list of one never holds up the other. A
@@ -29,8 +32,9 @@
 // Ships disarmed.
 
 import { decodeEventLog, type Abi, type Address, type Hex, type PublicClient } from 'viem';
-import { PositionNFTABI } from '@vaipakam/contracts/abis';
+import { PositionNFTABI, ProtectedAccountFacetABI } from '@vaipakam/contracts/abis';
 import { boundedCall } from './passReader';
+import { settledChunkedRead } from './batchRead';
 import { shortErr } from './callErrors';
 import { priorStageCutoffMs, readCutoffMs } from './runWindow';
 import type { StepSender } from './stepSender';
@@ -51,11 +55,17 @@ export const POSITION_LOCK_ABI = (PositionNFTABI as Abi).filter(
   (x) => x.type === 'error' || (x.type === 'function' && FUNCTIONS.has(x.name)) || (x.type === 'event' && EVENTS.has(x.name)),
 ) as Abi;
 
+/** The Diamond's one answer on whether an account is protected. */
+const PROTECTION_ABI = (ProtectedAccountFacetABI as Abi).filter((x) => x.type === 'function' && x.name === 'isProtectionOn') as Abi;
+
 /** Refusals that mean the request was applied or withdrawn first. */
 export const POSITION_LOCK_RACES = ['NoUnlockPending', 'NoDelayChange'] as const;
 
 /** Holders one page of a list carries. */
 export const POSITION_LOCK_PAGE = 200;
+
+/** Protection reads batched into one call. */
+const PROTECTION_CHUNK = 100;
 
 /** The two lists, and how each is read and applied. */
 const LISTS = [
@@ -64,6 +74,8 @@ const LISTS = [
 ] as const;
 
 export interface PositionLockDeps {
+  /** The Diamond, which says whether a holder's account is protected. */
+  diamond: Address;
   /** Plain client; every read here carries its own cutoff. */
   readClient: PublicClient;
   sendDeadline: number;
@@ -75,9 +87,11 @@ export interface PositionLockDeps {
 export interface LockListReport {
   /** Requests the contract holds, or null when the list was not read. */
   pending: number | null;
-  /** Requests on the page read, and those whose time has come. */
+  /** Requests on the page read, and those whose time has come that this step may apply. */
   read: number;
   due: number;
+  /** Requests whose time has come, left to the owner of a protected account. */
+  ownerOnly: number;
   /** Holders whose request was applied, confirmed by the contract's event. */
   applied: string[];
   /** Landed, and the receipt showed no such event. */
@@ -91,7 +105,7 @@ export interface PositionLockReport {
   delays: LockListReport;
 }
 
-const emptyList = (): LockListReport => ({ pending: null, read: 0, due: 0, applied: [], landedUnread: [] });
+const emptyList = (): LockListReport => ({ pending: null, read: 0, due: 0, ownerOnly: 0, applied: [], landedUnread: [] });
 
 export function emptyPositionLockReport(): PositionLockReport {
   return { off: null, unlocks: emptyList(), delays: emptyList() };
@@ -103,6 +117,7 @@ export function describePositionLock(r: PositionLockReport | null): string[] {
   if (r.off !== null) return [`position-unlock=not worked (${r.off})`];
   const one = (name: string, l: LockListReport) => [
     l.pending === null ? `${name}=unread` : `${name}=${l.pending} waiting${l.read < l.pending ? ` (${l.read} read)` : ''}, ${l.due} due, applied ${l.applied.join(',') || 'none'}`,
+    ...(l.ownerOnly > 0 ? [`${name}-left-to-owner=${l.ownerOnly} (protected accounts)`] : []),
     ...(l.landedUnread.length > 0 ? [`${name}-event-unread=${l.landedUnread.join(',')}`] : []),
   ];
   return [...one('position-unlock', r.unlocks), ...one('position-delay', r.delays)];
@@ -131,7 +146,8 @@ export function appliedEvent(nft: Address, event: string, holder: string, logs: 
 /** One chain's step. */
 export async function applyPositionLocks(nft: Address, sender: StepSender, deps: PositionLockDeps): Promise<PositionLockReport> {
   const out = emptyPositionLockReport();
-  const pageCutoff = readCutoffMs(deps.sendDeadline);
+  const protectionCutoff = readCutoffMs(deps.sendDeadline);
+  const pageCutoff = priorStageCutoffMs(protectionCutoff);
   const countCutoff = priorStageCutoffMs(pageCutoff);
   const read = (functionName: string, args: readonly unknown[] = []) => deps.readClient.readContract({ address: nft, abi: POSITION_LOCK_ABI, functionName, args });
 
@@ -153,12 +169,30 @@ export async function applyPositionLocks(nft: Address, sender: StepSender, deps:
         const page = count === 0 ? null : ((await boundedCall(pageCutoff, list.what, () => read(list.page, [BigInt(pageOffset(count, deps.visit)), BigInt(POSITION_LOCK_PAGE)]))) as readonly (readonly unknown[])[]);
         const holders = (page?.[0] ?? []) as readonly string[];
         const times = (page?.[list.timeAt] ?? []) as readonly bigint[];
-        const ready = holders
+        const matured = holders
           .map((h, k) => ({ holder: h.toLowerCase(), at: BigInt(times[k]!) }))
           .filter((x) => x.at !== 0n && x.at <= now)
           .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
         report.pending = count;
         report.read = holders.length;
+        const protection = await settledChunkedRead(
+          deps.readClient,
+          matured,
+          PROTECTION_CHUNK,
+          (x) => ({ address: deps.diamond, abi: PROTECTION_ABI, functionName: 'isProtectionOn', args: [x.holder] }),
+          `${list.step} isProtectionOn`,
+          protectionCutoff,
+          deps.visit,
+        );
+        // Only a plain "not protected" lets a request through.
+        const says = (x: (typeof matured)[number]) => {
+          const r = protection.get(x);
+          return r?.status === 'success' ? r.result : null;
+        };
+        const ready = matured.filter((x) => says(x) === false);
+        report.ownerOnly = matured.filter((x) => says(x) === true).length;
+        const unread = matured.length - ready.length - report.ownerOnly;
+        if (unread > 0) sender.noteUnread(list.step, `whether ${unread} holder(s) of ${list.what} are protected`);
         report.due = ready.length;
         return ready;
       } catch (err) {

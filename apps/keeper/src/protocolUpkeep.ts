@@ -481,7 +481,7 @@ export async function upkeepOnce(chainId: number, diamond: Address, deps: Upkeep
       }
       report.positionLock = nft === null
         ? { ...emptyPositionLockReport(), off: 'the position NFT of this chain is not known' }
-        : await applyPositionLocks(nft, sender, { readClient: deps.readClient, sendDeadline: deps.sendDeadline, visit: deps.visit ?? 0 });
+        : await applyPositionLocks(nft, sender, { diamond, readClient: deps.readClient, sendDeadline: deps.sendDeadline, visit: deps.visit ?? 0 });
     }
   } catch (err) {
     if (!(err instanceof PastRunDeadline)) throw err;
