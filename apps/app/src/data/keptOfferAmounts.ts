@@ -27,7 +27,6 @@
  * is `null`, a line that could not be read is counted as unread, and lines
  * not read yet, or a list cut short, are stated.
  */
-import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { Address, PublicClient } from 'viem';
@@ -156,31 +155,20 @@ export async function readKeptAmount(
   };
 }
 
-/** Keeps one older part of a holder's list once it has been read: `part` 0 is
- *  the newest part as it was when the reader first went further back. */
-export type KeepPart = (
-  holder: Address,
-  part: number,
-  load: () => Promise<KeptAmountsBlock | null>,
-) => Promise<KeptAmountsBlock | null>;
-
-/** One holder's list, `steps` parts back. The newest part is read fresh each
- *  time; the older ones are kept, so a refresh does not read them all again.
- *  A kept line that was collected since is dropped by its chain read, and one
- *  pushed out of the newest part is still in the kept copy of it. */
-async function listFor(chainId: number, holder: Address, steps: number, keep: KeepPart) {
+/** One holder's list from the newest down, `steps` parts back. Every part is
+ *  read fresh and starts where the one before it ended, so the parts together
+ *  are one run with no gap, however many lines arrived since the last read. */
+async function listFor(chainId: number, holder: Address, steps: number): Promise<KeptAmountsBlock | null> {
   const newest = await fetchKeptOfferAmounts(chainId, holder);
-  if (newest === null || steps === 1) return newest;
+  if (newest === null) return null;
   const kept = [...newest.kept];
-  let next: string | null = null;
-  for (let part = 0; part < steps; part += 1) {
-    const from = next;
-    const got = await keep(holder, part, async () => (part === 0 ? newest : fetchKeptOfferAmounts(chainId, holder, from)));
+  let next = newest.nextBefore;
+  for (let part = 1; part < steps && next !== null; part += 1) {
+    const got = await fetchKeptOfferAmounts(chainId, holder, next);
     // What was read stays shown; the rest is still there to ask for.
-    if (got === null) return { kept, nextBefore: from ?? newest.nextBefore };
+    if (got === null) break;
     kept.push(...got.kept);
     next = got.nextBefore;
-    if (next === null) break;
   }
   return { kept, nextBefore: next };
 }
@@ -194,10 +182,9 @@ export async function readKeptAmounts(
   chainId: number,
   holders: readonly Address[],
   steps = 1,
-  keep: KeepPart = (_holder, _part, load) => load(),
 ): Promise<KeptOfferAmounts | null> {
   const limit = steps * KEPT_LINES_STEP;
-  const lists = await Promise.all(holders.map((h) => listFor(chainId, h, steps, keep)));
+  const lists = await Promise.all(holders.map((h) => listFor(chainId, h, steps)));
   const lines: { holder: Address; kept: IndexedKeptAmount; listed: boolean }[] = [];
   let truncated = false;
   for (const [i, list] of lists.entries()) {
@@ -243,9 +230,6 @@ export function managedToAsk(
 /** What is kept for the connected wallet and the accounts it manages, as far
  *  back as `steps` goes. `null` = it could not be checked. */
 export function useKeptOfferAmounts(steps = 1) {
-  // The older parts read so far, for as long as the card is open: together
-  // they are one unbroken list, so they are kept or dropped together.
-  const [parts] = useState(() => new Map<string, KeptAmountsBlock>());
   const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   const managed = useRetiredAccountsOf();
@@ -253,7 +237,9 @@ export function useKeptOfferAmounts(steps = 1) {
   return useQuery({
     queryKey: ['keptOfferAmounts', readChain.chainId, address?.toLowerCase(), accounts === null, accounts?.join(','), steps],
     enabled: Boolean(address) && Boolean(client) && accounts !== undefined,
-    refetchInterval: signalAware(REFRESH_MS),
+    // A list read further back asks more of the indexer, so it repeats less
+    // often in proportion.
+    refetchInterval: signalAware(REFRESH_MS * steps),
     // Asking for more lines keeps the ones shown; another wallet or network
     // starts a new card, which never shows them.
     placeholderData: steps > 1 ? keepPreviousData : undefined,
@@ -269,14 +255,6 @@ export function useKeptOfferAmounts(steps = 1) {
         readChain.chainId,
         [address as Address, ...accounts],
         steps,
-        async (holder, part, load) => {
-          const key = `${readChain.chainId}|${holder.toLowerCase()}|${part}`;
-          const had = parts.get(key);
-          if (had) return had;
-          const got = await load();
-          if (got) parts.set(key, got);
-          return got;
-        },
       );
     },
   });

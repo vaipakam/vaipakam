@@ -13,7 +13,7 @@ vi.mock('./assetTrust', () => ({ isListedToken: (_c: number, a: string) => a ===
 vi.mock('../contracts/positionNft', () => ({ POSITION_NFT_ABI: [], positionNftForDiamond: () => ({ nft: '0xnft' }) }));
 
 import { copy } from '../content/copy';
-import { KEPT_LINES_STEP, managedToAsk, readKeptAmounts, type KeepPart, type KeptCtx } from './keptOfferAmounts';
+import { KEPT_LINES_STEP, managedToAsk, readKeptAmounts, type KeptCtx } from './keptOfferAmounts';
 
 const A = `0x${'aa'.repeat(20)}` as Address;
 const B = `0x${'bb'.repeat(20)}` as Address;
@@ -136,22 +136,21 @@ it('goes back part by part with no last one, so a listed amount behind any numbe
   expect(all!.rows[0]).toMatchObject({ positionTokenId: 7n, listed: true });
 });
 
-it('keeps the older parts once read, and loses no line pushed out of the newest one', async () => {
-  const held = new Map<string, KeptAmountsBlock>();
-  const keep: KeepPart = async (h, part, load) => {
-    const had = held.get(`${h}|${part}`);
-    if (had) return had;
-    const got = await load();
-    if (got) held.set(`${h}|${part}`, got);
-    return got;
-  };
-  list(A, { kept: [listed({ positionTokenId: '3' })], nextBefore: '3:0' });
-  lists.set(`${A}|3:0`, { kept: [listed({ positionTokenId: '2' })], nextBefore: null });
-  await readKeptAmounts(ctx, 1, [A], 2, keep);
-  list(A, { kept: [listed({ positionTokenId: '4' })], nextBefore: '4:0' });
-  lists.delete(`${A}|3:0`);
-  const out = await readKeptAmounts(ctx, 1, [A], 2, keep);
-  expect(out!.rows.map((r) => r.positionTokenId)).toEqual([4n, 3n, 2n]);
+it('reads the parts as one run each time, so lines that arrive between two reads leave no gap', async () => {
+  const other = (n: number) => listed({ positionTokenId: String(n) });
+  list(A, { kept: [other(3)], nextBefore: '3:0' });
+  lists.set(`${A}|3:0`, { kept: [other(2)], nextBefore: null });
+  await readKeptAmounts(ctx, 1, [A], 2);
+  // More arrived than one part holds: 5 is newest, 4 is behind it.
+  list(A, { kept: [other(5)], nextBefore: '5:0' });
+  lists.set(`${A}|5:0`, { kept: [other(4)], nextBefore: '4:0' });
+  lists.set(`${A}|4:0`, { kept: [other(3)], nextBefore: '3:0' });
+  const two = await readKeptAmounts(ctx, 1, [A], 2);
+  expect(two!.rows.map((r) => r.positionTokenId)).toEqual([5n, 4n]);
+  expect(two!.truncated).toBe(true);
+  const four = await readKeptAmounts(ctx, 1, [A], 4);
+  expect(four!.rows.map((r) => r.positionTokenId)).toEqual([5n, 4n, 3n, 2n]);
+  expect(four!.truncated).toBe(false);
 });
 
 it('keeps what was read when an older part fails, and says there is more', async () => {
