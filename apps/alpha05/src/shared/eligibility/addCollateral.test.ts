@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addCollateralVerdict, checkTopUp, type AddCollateralInputs } from './addCollateral';
+import { addCollateralVerdict, checkTopUp, openedLiquid, PRICE_DIVERGENT, PRICE_PRICED, PRICE_UNAVAILABLE, type AddCollateralInputs } from './addCollateral';
 
 const copy = { text: (k: string) => k } as never;
 const ME = '0x00000000000000000000000000000000000000aa' as const;
 const OTHER = '0x00000000000000000000000000000000000000bb' as const;
 
-const base: AddCollateralInputs = { status: 0, assetType: 0, borrowerHolder: ME, borrowerLock: 0, assetPaused: false, collateralLiquid: true };
+const base: AddCollateralInputs = { status: 0, assetType: 0, borrowerHolder: ME, borrowerLock: 0, assetPaused: false, openedLiquid: true, priceStatus: PRICE_PRICED, collateralLiquidNow: null };
+const illiquidAtOpening: Partial<AddCollateralInputs> = { openedLiquid: false, priceStatus: null, collateralLiquidNow: true };
 const verdict = (over: Partial<AddCollateralInputs>) => addCollateralVerdict({ ...base, ...over }, ME, copy, 1);
 const code = (over: Partial<AddCollateralInputs>) => verdict(over).refusals[0]?.code;
 
@@ -23,14 +24,25 @@ describe('addCollateralVerdict', () => {
     expect(code({ borrowerHolder: OTHER })).toBe('NotNFTOwner');
     expect(code({ status: 1 })).toBe('LoanNotActive');
     expect(code({ assetType: 1 })).toBe('RentalCollateralNotAllowed');
-    expect(code({ assetPaused: true, collateralLiquid: false })).toBe('AssetPaused');
-    expect(code({ collateralLiquid: false })).toBe('IlliquidAsset');
+    expect(code({ assetPaused: true, priceStatus: PRICE_DIVERGENT })).toBe('AssetPaused');
+    expect(code({ priceStatus: PRICE_DIVERGENT })).toBe('PriceDistrusted');
+    expect(code({ priceStatus: PRICE_UNAVAILABLE })).toBe('PriceUnavailable');
+    expect(code({ ...illiquidAtOpening, collateralLiquidNow: false })).toBe('IlliquidAsset');
+  });
+  it('#4474: decides a loan liquid at opening on the price alone, never the live depth', () => {
+    // Liquid at opening, depth gone now: the price is trusted, so it is open.
+    expect(verdict({ collateralLiquidNow: false }).state).toBe('open');
+    // Illiquid at opening keeps the live check, and ignores the price read.
+    expect(verdict({ ...illiquidAtOpening, priceStatus: PRICE_DIVERGENT }).state).toBe('open');
+    expect(openedLiquid(0)).toBe(true);
+    expect(openedLiquid(1n)).toBe(false);
   });
   it('is unknown when an input is unread, never open', () => {
     expect(verdict({ borrowerHolder: null }).state).toBe('unknown');
     expect(verdict({ borrowerLock: null }).state).toBe('unknown');
     expect(verdict({ assetPaused: null }).state).toBe('unknown');
-    expect(verdict({ collateralLiquid: null }).state).toBe('unknown');
+    expect(verdict({ priceStatus: null }).state).toBe('unknown');
+    expect(verdict({ ...illiquidAtOpening, collateralLiquidNow: null }).state).toBe('unknown');
   });
   it('is not held by an offset lock or the pause (not an input)', () => {
     expect(verdict({ borrowerLock: 1 }).state).toBe('open');

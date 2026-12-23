@@ -2,7 +2,7 @@
  * LN-31 — what a top-up's review stands on, read in one go through the
  * wallet's connection: the loan as stored, who holds the borrower position
  * and its lock, whether governance has paused the collateral asset and
- * whether the protocol prices it now, the loan's health factor and
+ * the price check its opening class calls for (#4474), the loan's health factor and
  * loan-to-value now, the protocol pause (stated: it does not hold a
  * top-up), and the wallet's balance and allowance of the collateral asset.
  *
@@ -18,7 +18,7 @@ import { AdminFacetABI, LoanFacetABI, OracleFacetABI, RiskFacetABI } from '@vaip
 import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
-import { addCollateralVerdict, checkTopUp, type TopUpCheck } from '../eligibility/addCollateral';
+import { addCollateralVerdict, checkTopUp, openedLiquid, topUpReadsPrice, type TopUpCheck } from '../eligibility/addCollateral';
 import { STATUS_FALLBACK_PENDING } from '../eligibility/repay';
 import type { Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
@@ -47,7 +47,15 @@ export interface AddReview {
    *  null when none is pending or unread. */
   swapOrderDead: boolean | null;
   assetPaused: boolean | null;
-  collateralLiquid: boolean | null;
+  /** Whether the collateral was liquid at opening, which decides the price
+   *  check a top-up takes (#4474). */
+  openedLiquid: boolean;
+  /** For a loan liquid at opening, the price read now; null otherwise or
+   *  unread. */
+  priceStatus: number | null;
+  /** For a loan illiquid at opening, whether the protocol prices the
+   *  collateral now; null otherwise or unread. */
+  collateralLiquidNow: boolean | null;
   /** 1e18-scaled, as the protocol computes it; null when unread. */
   healthFactor: bigint | null;
   ltvBps: bigint | null;
@@ -70,18 +78,23 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
   const facts = await r(async (c) => {
     const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId] })) as LoanDetails;
     const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => answerOrNull(c.readContract({ address: diamond, abi, functionName, args }) as Promise<T>);
-    const [borrowerHolder, borrowerRoute, assetPaused, liquidity, healthFactor, ltvBps, paused] = await Promise.all([
+    // #4474: a loan liquid at opening takes a top-up on its price alone; one
+    // illiquid then keeps the live liquidity check. Only the read that
+    // decides is made.
+    const byPrice = topUpReadsPrice(openedLiquid(loan.collateralLiquidity));
+    const [borrowerHolder, borrowerRoute, assetPaused, liquidity, priceStatus, healthFactor, ltvBps, paused] = await Promise.all([
       // #3205: through the position-NFT door (the PositionNFT); a retired
       // token has no holder.
       readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
       readBorrowerRoute(c, diamond, loan.borrowerTokenId),
       read<boolean>(ADMIN, 'isAssetPaused', [loan.collateralAsset]),
-      read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then((v) => (v === null ? null : Number(v))),
+      byPrice ? null : read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then((v) => (v === null ? null : Number(v))),
+      byPrice ? read<readonly [number, bigint, number]>(ORACLE, 'getAssetPriceStatus', [loan.collateralAsset]).then((v) => (v === null ? null : Number(v[0]))) : null,
       read<bigint>(RISK, 'calculateHealthFactor', [loanId]),
       read<bigint>(RISK, 'calculateLTV', [loanId]),
       read<boolean>(ADMIN, 'paused'),
     ]);
-    return { loan, borrowerHolder, borrowerLock: borrowerRoute.lock, swapOrderDead: borrowerRoute.swapOrderDead, assetPaused, collateralLiquid: liquidity === null ? null : liquidity === LIQUID, healthFactor, ltvBps, paused };
+    return { loan, borrowerHolder, borrowerLock: borrowerRoute.lock, swapOrderDead: borrowerRoute.swapOrderDead, assetPaused, openedLiquid: byPrice, priceStatus, collateralLiquidNow: liquidity === null ? null : liquidity === LIQUID, healthFactor, ltvBps, paused };
   });
   const { loan } = facts;
   const asset = loan.collateralAsset;
@@ -104,7 +117,9 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
       assetPaused: facts.assetPaused,
-      collateralLiquid: facts.collateralLiquid,
+      openedLiquid: facts.openedLiquid,
+      priceStatus: facts.priceStatus,
+      collateralLiquidNow: facts.collateralLiquidNow,
     },
     account,
     copy,
@@ -119,7 +134,9 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
     borrowerLock: facts.borrowerLock,
     swapOrderDead: facts.swapOrderDead,
     assetPaused: facts.assetPaused,
-    collateralLiquid: facts.collateralLiquid,
+    openedLiquid: facts.openedLiquid,
+    priceStatus: facts.priceStatus,
+    collateralLiquidNow: facts.collateralLiquidNow,
     healthFactor: facts.healthFactor,
     ltvBps: facts.ltvBps,
     paused: facts.paused,

@@ -12,6 +12,7 @@
  * time; `getLoanDeadlines` is the one source).
  */
 import { type Abi, type PublicClient } from 'viem';
+import { openedLiquid, topUpReadsPrice } from '../eligibility/addCollateral';
 import {
   AdminFacetABI,
   ConfigFacetABI,
@@ -207,6 +208,10 @@ export interface LoanView {
    *  opening. */
   collateralPaused: boolean | null;
   collateralLiquidNow: boolean | null;
+  /** For a running ERC-20 loan liquid at opening, the protocol's price read
+   *  for its collateral now (`getAssetPriceStatus`), which decides a top-up
+   *  (#4474); null when unread, not asked, or illiquid at opening. */
+  collateralPriceStatus: number | null;
   /** For a running ERC-20 loan, the most collateral the protocol lets the
    *  borrower take back now (`calculateMaxWithdrawable`, rounded down, 0
    *  when nothing can be); it moves with prices. Null when unread or not
@@ -317,6 +322,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     refinance,
     collateralPaused,
     collateralLiquidity,
+    collateralPriceStatus,
     maxWithdrawable,
     lenderClaim,
     borrowerClaim,
@@ -340,6 +346,10 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     live ? answerOrNull(read<readonly [bigint, boolean]>(REFINANCE, 'getRefinanceRequest', [loanId])) : null,
     liveErc20 ? answerOrNull(read<boolean>(ADMIN, 'isAssetPaused', [loan.collateralAsset])) : null,
     liveErc20 ? answerOrNull(read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then(Number)) : null,
+    // #4474: a top-up of a loan liquid at opening reads the price alone.
+    liveErc20 && topUpReadsPrice(openedLiquid(loan.collateralLiquidity))
+      ? answerOrNull(read<readonly [number, bigint, number]>(ORACLE, 'getAssetPriceStatus', [loan.collateralAsset]).then((r) => Number(r[0])))
+      : null,
     liveErc20 ? answerOrNull(read<bigint>(PARTIAL_WITHDRAWAL, 'calculateMaxWithdrawable', [loanId])) : null,
     // #4537 C4 — read with the loan's state, so a basket close-out in kind
     // is read with the claim (a settled loan may still record lender shares).
@@ -401,6 +411,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     refinanceLive: refinance ? refinance[1] : null,
     collateralPaused,
     collateralLiquidNow: collateralLiquidity === null ? null : collateralLiquidity === LIQUID_NOW,
+    collateralPriceStatus,
     maxWithdrawable,
     claims: { lender: lenderClaim, borrower: borrowerClaim },
     heldForLender: runningLenderRow ? runningLenderRow.heldForLender : null,
