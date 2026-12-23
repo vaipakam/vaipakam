@@ -23,6 +23,7 @@ on:
     branches: [main]
     paths:
       - '.github/scripts/review-findings-check.mjs'
+      - 'contracts/script/lib/review-marks.mjs'
       - '.github/workflows/review-findings.yml'
 
 permissions:

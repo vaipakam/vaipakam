@@ -61,6 +61,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { MARKS } from '../../contracts/script/lib/review-marks.mjs';
 
 export const REVIEW_BASE_PREFIX = 'claude/review-';
 export const FINDING_LABEL = 'review-finding';
@@ -188,7 +189,7 @@ export function evaluate(s) {
  * The coverage report's JSON, produced by the coverage tooling:
  *   { "covered": <bytes of normalized declaration text with every mark>,
  *     "total": <bytes of all normalized declaration text>,
- *     "marks": [ the marks the report required, REQUIRED_MARKS at least ],
+ *     "marks": [ the marks the report required, every one in MARKS at least ],
  *     "uncovered": [ { "declaration": "<src path>:<label>",
  *                      "ownerAcceptance": { "reason": "...", "owner": "..." } | null } ] }
  * plus per-mark, per-area and per-file shares, exclusions and the
@@ -196,8 +197,6 @@ export function evaluate(s) {
  * when every uncovered declaration carries an acceptance (which includes the
  * 100% case, covered == total, where the list is empty).
  */
-export const REQUIRED_MARKS = ['firstRead', 'secondRead', 'reviewer', 'specification', 'crossReview'];
-
 export function coverageVerdict(c) {
   if (!c || typeof c !== 'object') {
     return { pass: false, reason: 'coverage report not available', summary: 'unknown' };
@@ -207,7 +206,7 @@ export function coverageVerdict(c) {
     return { pass: false, reason: 'coverage report unreadable', summary: 'unknown' };
   }
   // A report that did not ask for every mark would read complete too early.
-  const unasked = REQUIRED_MARKS.filter((m) => !Array.isArray(c.marks) || !c.marks.includes(m));
+  const unasked = MARKS.filter((m) => !Array.isArray(c.marks) || !c.marks.includes(m));
   if (unasked.length) return { pass: false, reason: `coverage report does not require: ${unasked.join(', ')}`, summary: 'unknown' };
   const pct = Math.floor((covered / total) * 10000) / 100;
   const unaccepted = uncovered.filter((u) => !isAccepted(u?.ownerAcceptance));
@@ -419,7 +418,7 @@ async function collect(env) {
 function selftest() {
   let failed = 0;
   const check = (name, cond) => { if (!cond) { failed++; console.error(`FAIL ${name}`); } else console.log(`ok   ${name}`); };
-  const full = { covered: 10, total: 10, marks: REQUIRED_MARKS, uncovered: [] };
+  const full = { covered: 10, total: 10, marks: MARKS, uncovered: [] };
   const base = (over = {}) => ({
     pulls: [], cards: { review: [], public: [] }, reviewCards: new Map(),
     isLaunched: (c) => c === 'abc1234', coverage: full, report: { committedDigest: null }, unreadable: [], ...over,
@@ -458,7 +457,7 @@ function selftest() {
   check('open card in review repo refuses', pass(base({ cards: { review: [{ number: 5 }], public: [] } })).verdict === 'refuse');
   check('open card in public repo refuses', pass(base({ cards: { review: [], public: [{ number: 6 }] } })).verdict === 'refuse');
   check('no answer refuses', pass(base({ unreadable: ['review repository (no token)'] })).verdict === 'refuse');
-  check('a report that asks for no second security read refuses', pass(base({ coverage: { ...full, marks: REQUIRED_MARKS.filter((m) => m !== 'secondRead') } })).verdict === 'refuse');
+  check('a report that asks for no second security read refuses', pass(base({ coverage: { ...full, marks: MARKS.filter((m) => m !== 'secondRead') } })).verdict === 'refuse');
   check('no coverage report refuses', pass(base({ coverage: null })).verdict === 'refuse');
   check('coverage below 100% unaccepted refuses', pass(base({ coverage: { ...full, covered: 9, uncovered: [{ declaration: 'x', ownerAcceptance: null }] } })).verdict === 'refuse');
   check('coverage below 100% all accepted passes', pass(base({ coverage: { ...full, covered: 9, uncovered: [{ declaration: 'x', ownerAcceptance: 'https://example.test/ok' }] } })).verdict === 'pass');

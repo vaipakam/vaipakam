@@ -63,6 +63,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findSolc } from './check-signer-seam.mjs';
 import { atCommit, declarationHashes, hashOf, KINDS, normalize, ownSpan, resolvedUnits, sourceIdAt } from './lib/declaration-hash.mjs';
+import { MARKS } from './lib/review-marks.mjs';
 import { mostDerived, routedCallAt } from './refactor-reports.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -380,12 +381,7 @@ export const areaOf = (path) => {
   return parts.length > 2 ? parts[1] : 'src';
 };
 
-/**
- * The five marks a declaration needs to be covered (design §2.1): the first
- * security read, the second security read, the outside reviewer's converged normal
- * pass, the specification mark (§3.5) and the cross review (§3.6).
- */
-export const MARKS = ['firstRead', 'secondRead', 'reviewer', 'specification', 'crossReview'];
+export { MARKS };
 
 /** `secondReadBy` of a second security read made by the outside reviewer's own security pass, once that has finished. */
 export const OUTSIDE_REVIEWER = 'outside-reviewer';
