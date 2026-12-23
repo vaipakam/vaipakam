@@ -60,7 +60,7 @@ function streamed(status: number, onCancel: () => void) {
 
 describe('what sendPush says it did', () => {
   it('makes no request, and says so, when the channel key is unset', async () => {
-    expect(await sendPush({}, payload)).toBe('not-requested');
+    expect(await sendPush({ offered: 'true' }, payload)).toBe('not-requested');
   });
 
   it('makes no request, and says so QUIETLY, when the channel key is MALFORMED', async () => {
