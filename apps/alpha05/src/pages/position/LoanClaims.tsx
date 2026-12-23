@@ -62,6 +62,11 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
     },
   );
 
+  // The last answer is not kept through a failed refresh: who collects is then
+  // unread, said so, and nothing is offered until a read succeeds.
+  const known = managers.error === null ? managers.data : null;
+  const reading = known === null && managers.error === null;
+
   const sides = (['lender', 'borrower'] as const).filter((s) => {
     const holder = v.holders[s];
     // #4537 C4: a lender holder with basket shares a token refused still
@@ -72,7 +77,7 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
     if (holder.toLowerCase() === own.account.toLowerCase()) return true;
     // A holder whose manager could not be read is said unread, never dropped:
     // the reader may be the one who collects for it.
-    return managers.state === 'failed' || (managers.data !== null && ['manager', 'unread'].includes(actingFor(holder, managers.data[s], own.account)));
+    return !reading && ['manager', 'unread'].includes(actingFor(holder, known?.[s] ?? null, own.account));
   });
   if (active === null && sides.length === 0) return null;
 
@@ -82,7 +87,7 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
       {active !== null ? (
         <LoanClaim loanId={loanId} side={active} chain={chain} own={own} meta={meta} onClose={() => flows[active].setOpen(null)} />
       ) : (
-        sides.map((s) => <SideRow key={s} side={s} view={v} manager={managers.data?.[s] ?? null} reading={managers.state === 'reading'} own={own} frozen={frozen} onOpen={(mode) => flows[s].start(mode)} />)
+        sides.map((s) => <SideRow key={s} side={s} view={v} manager={known?.[s] ?? null} reading={reading} own={own} frozen={frozen} onOpen={(mode) => flows[s].start(mode)} />)
       )}
     </section>
   );
