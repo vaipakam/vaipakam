@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -58,7 +60,7 @@ contract VaultOwedFiguresTest is InstantMarketBase {
         assertEq(_free(who, asset), 0, "nothing free in the vault");
         assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(who, asset), 0, "nothing to spend");
         vm.startPrank(who);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.AmountExceedsFree.selector, amount, 0));
         VaultDepositoryFacet(address(diamond)).withdrawFromVault(
             who, uint8(LibVaipakam.AssetType.ERC20), asset, 0, amount, who
         );
@@ -66,7 +68,14 @@ contract VaultOwedFiguresTest is InstantMarketBase {
         vm.stopPrank();
         try this.addToLendingBalance(who, asset, amount) {
             fail("the vault's balance was spent");
-        } catch {}
+        } catch (bytes memory why) {
+            // The whole amount is asked of the wallet, which approved none.
+            assertEq(
+                why,
+                abi.encodeWithSelector(IERC20Errors.ERC20InsufficientAllowance.selector, address(diamond), 0, amount),
+                "asks the wallet for all of it"
+            );
+        }
     }
 
     function addToLendingBalance(address who, address asset, uint256 amount) external {
