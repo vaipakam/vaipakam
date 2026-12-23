@@ -84,7 +84,9 @@ import { handleFailedTxHealth, handleFailedTxState, handleFailedTxWrite, pruneOl
 import { handleAssetRankings } from './assetRankings';
 import { handleKeeperHealth, handleKeeperSteps } from './keeperHealth';
 import { handleAssetIssuerPowers } from './issuerPowers';
-import { handlePublicFeed, handlePublicFeedPreflight, isPublicFeedPath } from './publicFeed';
+import { PUBLIC_FEED_PREFIX, handlePublicFeed, handlePublicFeedPreflight, isPublicFeedPath } from './publicFeed';
+import { withReplayEnvelope } from './replayEnvelope';
+import { requestedChainId } from './servedChain';
 import {
   RATE_CURVE_D1_PER_CHAIN,
   handleRateCurve,
@@ -762,323 +764,353 @@ const worker = {
       if (m && req.method === 'OPTIONS') return handleOffersPreflight();
     }
 
-    // ─── /metrics/loop-closure ──────────────────────────────────
-    // RL-2 (#1303) — reward loop-closure ratios (daily flow +
-    // cumulative stock) from the ingest-maintained retention ledger.
-    // Top-level on purpose (Codex #1310 P1): the /offers block below is
-    // guarded by a pathname prefix this route doesn't share.
-    if (url.pathname === '/metrics/loop-closure') {
-      if (req.method === 'OPTIONS') return handleOffersPreflight();
-      if (req.method === 'GET') return handleLoopClosure(req, resolved);
-      return new Response('Not found', { status: 404 });
+    // ─── /public/v1 — the feed's catalogue ──────────────────────
+    // It describes the feed and names no chain, so it is answered here and
+    // not among the chain reads below.
+    if (url.pathname === PUBLIC_FEED_PREFIX && req.method === 'GET') {
+      return handlePublicFeed(req, resolved);
     }
 
-    // ─── /rewards/claimed ───────────────────────────────────────
-    // RW-31 (#3216) — one wallet's lifetime claimed rewards on a chain,
-    // from the same ledger rows as the loop-closure metric.
-    if (url.pathname === '/rewards/claimed') {
-      if (req.method === 'OPTIONS') return handleOffersPreflight();
-      if (req.method === 'GET') return handleRewardsClaimed(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /intents/nearest (#3660) ───────────────────────────────
-    if (url.pathname === '/intents/nearest') {
-      if (req.method === 'OPTIONS') return handleOffersPreflight();
-      if (req.method === 'GET') return handleIntentNearest(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /terms/:address ────────────────────────────────────────
-    // #3734 — one wallet's Terms acceptances and standing on one network.
-    {
-      const terms = url.pathname.match(/^\/terms\/(0x[0-9a-fA-F]{40})$/);
-      if (terms) {
-        if (req.method === 'OPTIONS') return handleOffersPreflight();
-        if (req.method === 'GET') return handleTermsWallet(req, resolved, terms[1]);
-        return new Response('Not found', { status: 404 });
-      }
-    }
-
-    // ─── /offers/* ──────────────────────────────────────────────
-    if (url.pathname.startsWith('/offers')) {
-      if (req.method === 'OPTIONS') return handleOffersPreflight();
-      if (req.method === 'GET') {
-        if (url.pathname === '/offers/stats') {
-          return handleOffersStats(req, resolved);
-        }
-        if (url.pathname === '/offers/active') {
-          return handleOffersActive(req, resolved);
-        }
-        if (url.pathname === '/offers/markets') {
-          // Rate Desk (#1129) — market discovery for the pair/tenor chips.
-          return handleOffersMarkets(req, resolved);
-        }
-        if (url.pathname === '/offers/recent') {
-          return handleOffersRecent(req, resolved);
-        }
-        const byCreator = url.pathname.match(
-          /^\/offers\/by-creator\/(0x[0-9a-fA-F]{40})$/,
-        );
-        if (byCreator) return handleOffersByCreator(req, resolved, byCreator[1]);
-        const byHolder = url.pathname.match(
-          /^\/offers\/by-current-holder\/(0x[0-9a-fA-F]{40})$/,
-        );
-        if (byHolder) {
-          // #4358 — per-IP budget and a short edge cache (holderLookup.ts).
-          return serveHolderLookup(req, resolved, ctx, () =>
-            handleOffersByCurrentHolder(req, resolved, byHolder[1]),
-          );
-        }
-        const kept = url.pathname.match(/^\/offers\/kept-amounts\/(0x[0-9a-fA-F]{40})$/);
-        if (kept) {
-          return serveHolderLookup(req, resolved, ctx, () => handleOfferKeptAmounts(req, resolved, kept[1]));
-        }
-        const nearest = url.pathname.match(/^\/offers\/(\d+)\/nearest$/);
-        if (nearest) return handleOfferNearest(req, resolved, nearest[1]);
-        const byId = url.pathname.match(/^\/offers\/(\d+)$/);
-        if (byId) return handleOfferById(req, resolved, byId[1]);
-      }
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /signed-offers ─────────────────────────────────────────
-    // #1131 Rate Desk phase 3 — the gasless signed-offer book. POST
-    // publishes an EIP-712-signed order (verified locally before
-    // acceptance, rate-limited per IP); GET serves one (pair, tenor)
-    // market's active book for takers to replay on-chain.
-    // #4810 — one order's place in the book, by its hash: the maker's final
-    // withdrawal, and the publication and state read.
-    if (url.pathname === '/signed-offers/withdrawal') {
-      if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
-      if (req.method === 'POST') return handleSignedOfferWithdrawal(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-    if (url.pathname === '/signed-offers/status') {
-      if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
-      if (req.method === 'GET') return handleSignedOfferStatus(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-    if (url.pathname === '/signed-offers') {
-      if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
-      if (req.method === 'POST') return handleSignedOfferPost(req, resolved);
-      if (req.method === 'GET') return handleSignedOffersGet(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /loans/* ───────────────────────────────────────────────
-    if (url.pathname.startsWith('/loans')) {
-      if (req.method === 'OPTIONS') return handleLoansPreflight();
-      if (req.method === 'GET') {
-        if (url.pathname === '/loans/active') {
-          return handleLoansActive(req, resolved);
-        }
-        if (url.pathname === '/loans/recent') {
-          return handleLoansRecent(req, resolved);
-        }
-        if (url.pathname === '/loans/stats') {
-          return handleLoansStats(req, resolved);
-        }
-        if (url.pathname === '/loans/due-on') {
-          // #3822 — open loans of a pair due on one UTC date.
-          return handleLoansDueOn(req, resolved);
-        }
-        if (url.pathname === '/loans/timeseries') {
-          return handleLoansTimeseries(req, resolved);
-        }
-        if (url.pathname === '/loans/rate-candles') {
-          // Rate Desk phase 2 (#1130) — per-market executed-rate OHLC series.
-          return handleLoansRateCandles(req, resolved);
-        }
-        if (url.pathname === '/loans/slot-history') {
-          // One Auto-lend slot's history card (slotHistoryRoute.ts).
-          return handleSlotHistory(req, resolved);
-        }
-        if (url.pathname === '/loans/by-participant') {
-          // Rate Desk phase 2 (#1130) — historical-participation view (History
-          // tab): every loan the wallet EVER held a position of, all statuses.
-          return handleLoansByHistoricalParticipant(req, resolved);
-        }
-        const byLender = url.pathname.match(
-          /^\/loans\/by-lender\/(0x[0-9a-fA-F]{40})$/,
-        );
-        if (byLender) {
-          return handleLoansByParticipant(req, resolved, byLender[1], 'lender');
-        }
-        const byBorrower = url.pathname.match(
-          /^\/loans\/by-borrower\/(0x[0-9a-fA-F]{40})$/,
-        );
-        if (byBorrower) {
-          return handleLoansByParticipant(
-            req,
-            resolved,
-            byBorrower[1],
-            'borrower',
-          );
-        }
-        const byHolder = url.pathname.match(
-          /^\/loans\/by-current-holder\/(0x[0-9a-fA-F]{40})$/,
-        );
-        if (byHolder) {
-          // #4358 — per-IP budget and a short edge cache (holderLookup.ts).
-          return serveHolderLookup(req, resolved, ctx, () =>
-            handleLoansByCurrentHolder(req, resolved, byHolder[1]),
-          );
-        }
-        const byId = url.pathname.match(/^\/loans\/(\d+)$/);
-        if (byId) return handleLoanById(req, resolved, byId[1]);
-      }
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /public/v1* ────────────────────────────────────────────
-    // #3774 — the public data feed: a versioned, documented subset of the
-    // reads above, each wrapped with its block and its sources (publicFeed.ts).
-    if (isPublicFeedPath(url.pathname)) {
-      if (req.method === 'OPTIONS') return handlePublicFeedPreflight();
-      if (req.method === 'GET') return handlePublicFeed(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /rates/curve* ──────────────────────────────────────────
-    // #3751 — the public rate curve and its daily history (rateCurveRoutes.ts).
-    if (url.pathname === '/rates/curve' || url.pathname === '/rates/curve/history') {
-      if (req.method === 'OPTIONS') return handleRateCurvePreflight();
-      if (req.method === 'GET') {
-        return url.pathname === '/rates/curve'
-          ? handleRateCurve(req, resolved)
-          : handleRateCurveHistory(req, resolved);
-      }
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /lenders/wait ──────────────────────────────────────────
-    // #4145 — how long lender offers took to fill, per pair (lenderWaitRoutes.ts).
-    // #4145 part 2a — the share of Auto-lend money lent, per lending asset.
-    if (url.pathname === '/lenders/auto-lend-share') {
-      if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
-      if (req.method === 'GET') return handleAutoLendShare(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-    // #4147 — what one pair's Auto-lend slots, on-book lender offers and
-    // signed lender offers could lend now, per term range (lendBookRoute.ts).
-    if (url.pathname === '/market/lend-book') {
-      if (req.method === 'OPTIONS') return handleLendBookPreflight();
-      if (req.method === 'GET') return handleLendBook(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-    // #4147 — the open lender offers in one asset on one network, on-book and
-    // signed apart (assetDepthRoute.ts); the app reads the Auto-lend and
-    // already-lent figures from the chain's market ledger beside it.
-    if (url.pathname === '/market/asset-depth') {
-      if (req.method === 'OPTIONS') return handleLendBookPreflight();
-      if (req.method === 'GET') return handleAssetDepth(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-    if (url.pathname === '/lenders/wait') {
-      if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
-      if (req.method === 'GET') return handleLenderWait(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /repayment-record/{address} ────────────────────────────
-    // #3778 — a count of what an address did as a borrower or renter here,
-    // from the platform's own events, with its limits stated.
-    {
-      const m = url.pathname.match(/^\/repayment-record\/([^/]+)$/);
-      if (m) {
-        if (req.method === 'OPTIONS') return handleRepaymentRecordPreflight();
-        if (req.method === 'GET') return handleRepaymentRecord(req, resolved, m[1]);
-        return new Response('Not found', { status: 404 });
-      }
-    }
-
-    // ─── /statements/{address}/lender-share ─────────────────────
-    // #4145 part 2b — the wallet's own share of money lent over the period,
-    // shown beside its statement.
-    {
-      const m = url.pathname.match(/^\/statements\/([^/]+)\/lender-share$/);
-      if (m) {
-        if (req.method === 'OPTIONS') return handleStatementPreflight();
-        if (req.method === 'GET') return handleLenderShare(req, resolved, m[1]);
-        return new Response('Not found', { status: 404 });
-      }
-    }
-
-    // ─── /statements/{address}/flash-fees ───────────────────────
-    // #4547 — what single-transaction lending has paid the wallet, per
-    // lending asset, shown beside its Auto-lend balances.
-    {
-      const m = url.pathname.match(/^\/statements\/([^/]+)\/flash-fees$/);
-      if (m) {
-        if (req.method === 'OPTIONS') return handleStatementPreflight();
-        if (req.method === 'GET') return handleFlashFees(req, resolved, m[1]);
-        return new Response('Not found', { status: 404 });
-      }
-    }
-
-    // ─── /statements/{address} ──────────────────────────────────
-    // #4103 — one wallet's activity statement (CSV or JSON). An app read for
-    // the connected wallet, not part of the public feed catalogue.
-    {
-      const m = url.pathname.match(/^\/statements\/([^/]+)$/);
-      if (m) {
-        if (req.method === 'OPTIONS') return handleStatementPreflight();
-        if (req.method === 'GET') return handleStatement(req, resolved, m[1]);
-        return new Response('Not found', { status: 404 });
-      }
-    }
-
-    // ─── /activity ──────────────────────────────────────────────
-    if (url.pathname === '/activity') {
-      if (req.method === 'OPTIONS') return handleLoansPreflight();
-      if (req.method === 'GET') return handleActivity(req, resolved);
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /claim-candidates/:address ─────────────────────────────
-    // RPC read-diet PR C — additive claim-candidate hint (§4.2.3).
-    // Capture ANY single path segment and let the handler validate:
-    // an address-shaped regex here would 404 malformed addresses
-    // before the handler's documented 400 {error:'bad-address'} could
-    // ever run (Codex #1232 r3).
-    if (url.pathname.startsWith('/claim-candidates/')) {
-      if (req.method === 'OPTIONS') return handleLoansPreflight();
-      if (req.method === 'GET') {
-        const m = url.pathname.match(/^\/claim-candidates\/([^/]+)$/);
-        if (m) return handleClaimCandidates(req, resolved, m[1]);
-      }
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /claimables/:address ───────────────────────────────────
-    if (url.pathname.startsWith('/claimables/')) {
-      if (req.method === 'OPTIONS') return handleLoansPreflight();
-      if (req.method === 'GET') {
-        const m = url.pathname.match(/^\/claimables\/(0x[0-9a-fA-F]{40})$/);
-        if (m) return handleClaimables(req, resolved, m[1]);
-      }
-      return new Response('Not found', { status: 404 });
-    }
-
-    // ─── /notifications/:address ────────────────────────────────
-    // #1213 / E-11 — the in-app inbox feed (GET). Read/unread state is
-    // client-side (a per-wallet last-seen cursor), so there is no server
-    // mutation route.
-    if (url.pathname.startsWith('/notifications/')) {
-      if (req.method === 'OPTIONS') return handleLoansPreflight();
-      const feedMatch = url.pathname.match(
-        /^\/notifications\/(0x[0-9a-fA-F]{40})$/,
-      );
-      if (feedMatch && req.method === 'GET') {
-        return handleNotifications(req, resolved, feedMatch[1]);
-      }
-      return new Response('Not found', { status: 404 });
-    }
-
-    return new Response('Not found', { status: 404 });
+    // ─── every other route reads one chain's indexed rows ───────
+    // #3733 — a 200 JSON answer states that chain's replay state under
+    // `ingest` (replayEnvelope.ts), so a caller that never asks
+    // /health/ingest is still told when a list may be incomplete. Added
+    // here, once: a route added to `routeChainReads` carries it too. It
+    // wraps the holder lookups OUTSIDE their edge cache, so a cached answer
+    // still states the replay as it is now.
+    const read = await routeChainReads(req, url, resolved, ctx);
+    return req.method === 'GET' ? withReplayEnvelope(read, resolved.DB, requestedChainId(url)) : read;
   },
 } satisfies ExportedHandler<WorkerEnv>;
+
+/**
+ * The routes that read one chain's indexed rows. Each names its chain the one
+ * way, the `chainId` query read by `servedChain.requestedChainId`, which is
+ * what lets the caller attach that chain's replay state. A route that names
+ * its chain otherwise, or none, belongs in `fetch` above.
+ */
+async function routeChainReads(
+  req: Request,
+  url: URL,
+  resolved: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  // ─── /metrics/loop-closure ──────────────────────────────────
+  // RL-2 (#1303) — reward loop-closure ratios (daily flow +
+  // cumulative stock) from the ingest-maintained retention ledger.
+  // Top-level on purpose (Codex #1310 P1): the /offers block below is
+  // guarded by a pathname prefix this route doesn't share.
+  if (url.pathname === '/metrics/loop-closure') {
+    if (req.method === 'OPTIONS') return handleOffersPreflight();
+    if (req.method === 'GET') return handleLoopClosure(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /rewards/claimed ───────────────────────────────────────
+  // RW-31 (#3216) — one wallet's lifetime claimed rewards on a chain,
+  // from the same ledger rows as the loop-closure metric.
+  if (url.pathname === '/rewards/claimed') {
+    if (req.method === 'OPTIONS') return handleOffersPreflight();
+    if (req.method === 'GET') return handleRewardsClaimed(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /intents/nearest (#3660) ───────────────────────────────
+  if (url.pathname === '/intents/nearest') {
+    if (req.method === 'OPTIONS') return handleOffersPreflight();
+    if (req.method === 'GET') return handleIntentNearest(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /terms/:address ────────────────────────────────────────
+  // #3734 — one wallet's Terms acceptances and standing on one network.
+  {
+    const terms = url.pathname.match(/^\/terms\/(0x[0-9a-fA-F]{40})$/);
+    if (terms) {
+      if (req.method === 'OPTIONS') return handleOffersPreflight();
+      if (req.method === 'GET') return handleTermsWallet(req, resolved, terms[1]);
+      return new Response('Not found', { status: 404 });
+    }
+  }
+
+  // ─── /offers/* ──────────────────────────────────────────────
+  if (url.pathname.startsWith('/offers')) {
+    if (req.method === 'OPTIONS') return handleOffersPreflight();
+    if (req.method === 'GET') {
+      if (url.pathname === '/offers/stats') {
+        return handleOffersStats(req, resolved);
+      }
+      if (url.pathname === '/offers/active') {
+        return handleOffersActive(req, resolved);
+      }
+      if (url.pathname === '/offers/markets') {
+        // Rate Desk (#1129) — market discovery for the pair/tenor chips.
+        return handleOffersMarkets(req, resolved);
+      }
+      if (url.pathname === '/offers/recent') {
+        return handleOffersRecent(req, resolved);
+      }
+      const byCreator = url.pathname.match(
+        /^\/offers\/by-creator\/(0x[0-9a-fA-F]{40})$/,
+      );
+      if (byCreator) return handleOffersByCreator(req, resolved, byCreator[1]);
+      const byHolder = url.pathname.match(
+        /^\/offers\/by-current-holder\/(0x[0-9a-fA-F]{40})$/,
+      );
+      if (byHolder) {
+        // #4358 — per-IP budget and a short edge cache (holderLookup.ts).
+        return serveHolderLookup(req, resolved, ctx, () =>
+          handleOffersByCurrentHolder(req, resolved, byHolder[1]),
+        );
+      }
+      const kept = url.pathname.match(/^\/offers\/kept-amounts\/(0x[0-9a-fA-F]{40})$/);
+      if (kept) {
+        return serveHolderLookup(req, resolved, ctx, () => handleOfferKeptAmounts(req, resolved, kept[1]));
+      }
+      const nearest = url.pathname.match(/^\/offers\/(\d+)\/nearest$/);
+      if (nearest) return handleOfferNearest(req, resolved, nearest[1]);
+      const byId = url.pathname.match(/^\/offers\/(\d+)$/);
+      if (byId) return handleOfferById(req, resolved, byId[1]);
+    }
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /signed-offers ─────────────────────────────────────────
+  // #1131 Rate Desk phase 3 — the gasless signed-offer book. POST
+  // publishes an EIP-712-signed order (verified locally before
+  // acceptance, rate-limited per IP); GET serves one (pair, tenor)
+  // market's active book for takers to replay on-chain.
+  // #4810 — one order's place in the book, by its hash: the maker's final
+  // withdrawal, and the publication and state read.
+  if (url.pathname === '/signed-offers/withdrawal') {
+    if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
+    if (req.method === 'POST') return handleSignedOfferWithdrawal(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+  if (url.pathname === '/signed-offers/status') {
+    if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
+    if (req.method === 'GET') return handleSignedOfferStatus(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+  if (url.pathname === '/signed-offers') {
+    if (req.method === 'OPTIONS') return handleSignedOffersPreflight();
+    if (req.method === 'POST') return handleSignedOfferPost(req, resolved);
+    if (req.method === 'GET') return handleSignedOffersGet(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /loans/* ───────────────────────────────────────────────
+  if (url.pathname.startsWith('/loans')) {
+    if (req.method === 'OPTIONS') return handleLoansPreflight();
+    if (req.method === 'GET') {
+      if (url.pathname === '/loans/active') {
+        return handleLoansActive(req, resolved);
+      }
+      if (url.pathname === '/loans/recent') {
+        return handleLoansRecent(req, resolved);
+      }
+      if (url.pathname === '/loans/stats') {
+        return handleLoansStats(req, resolved);
+      }
+      if (url.pathname === '/loans/due-on') {
+        // #3822 — open loans of a pair due on one UTC date.
+        return handleLoansDueOn(req, resolved);
+      }
+      if (url.pathname === '/loans/timeseries') {
+        return handleLoansTimeseries(req, resolved);
+      }
+      if (url.pathname === '/loans/rate-candles') {
+        // Rate Desk phase 2 (#1130) — per-market executed-rate OHLC series.
+        return handleLoansRateCandles(req, resolved);
+      }
+      if (url.pathname === '/loans/slot-history') {
+        // One Auto-lend slot's history card (slotHistoryRoute.ts).
+        return handleSlotHistory(req, resolved);
+      }
+      if (url.pathname === '/loans/by-participant') {
+        // Rate Desk phase 2 (#1130) — historical-participation view (History
+        // tab): every loan the wallet EVER held a position of, all statuses.
+        return handleLoansByHistoricalParticipant(req, resolved);
+      }
+      const byLender = url.pathname.match(
+        /^\/loans\/by-lender\/(0x[0-9a-fA-F]{40})$/,
+      );
+      if (byLender) {
+        return handleLoansByParticipant(req, resolved, byLender[1], 'lender');
+      }
+      const byBorrower = url.pathname.match(
+        /^\/loans\/by-borrower\/(0x[0-9a-fA-F]{40})$/,
+      );
+      if (byBorrower) {
+        return handleLoansByParticipant(
+          req,
+          resolved,
+          byBorrower[1],
+          'borrower',
+        );
+      }
+      const byHolder = url.pathname.match(
+        /^\/loans\/by-current-holder\/(0x[0-9a-fA-F]{40})$/,
+      );
+      if (byHolder) {
+        // #4358 — per-IP budget and a short edge cache (holderLookup.ts).
+        return serveHolderLookup(req, resolved, ctx, () =>
+          handleLoansByCurrentHolder(req, resolved, byHolder[1]),
+        );
+      }
+      const byId = url.pathname.match(/^\/loans\/(\d+)$/);
+      if (byId) return handleLoanById(req, resolved, byId[1]);
+    }
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /public/v1* ────────────────────────────────────────────
+  // #3774 — the public data feed: a versioned, documented subset of the
+  // reads above, each wrapped with its block and its sources (publicFeed.ts).
+  if (isPublicFeedPath(url.pathname)) {
+    if (req.method === 'OPTIONS') return handlePublicFeedPreflight();
+    if (req.method === 'GET') return handlePublicFeed(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /rates/curve* ──────────────────────────────────────────
+  // #3751 — the public rate curve and its daily history (rateCurveRoutes.ts).
+  if (url.pathname === '/rates/curve' || url.pathname === '/rates/curve/history') {
+    if (req.method === 'OPTIONS') return handleRateCurvePreflight();
+    if (req.method === 'GET') {
+      return url.pathname === '/rates/curve'
+        ? handleRateCurve(req, resolved)
+        : handleRateCurveHistory(req, resolved);
+    }
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /lenders/wait ──────────────────────────────────────────
+  // #4145 — how long lender offers took to fill, per pair (lenderWaitRoutes.ts).
+  // #4145 part 2a — the share of Auto-lend money lent, per lending asset.
+  if (url.pathname === '/lenders/auto-lend-share') {
+    if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
+    if (req.method === 'GET') return handleAutoLendShare(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+  // #4147 — what one pair's Auto-lend slots, on-book lender offers and
+  // signed lender offers could lend now, per term range (lendBookRoute.ts).
+  if (url.pathname === '/market/lend-book') {
+    if (req.method === 'OPTIONS') return handleLendBookPreflight();
+    if (req.method === 'GET') return handleLendBook(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+  // #4147 — the open lender offers in one asset on one network, on-book and
+  // signed apart (assetDepthRoute.ts); the app reads the Auto-lend and
+  // already-lent figures from the chain's market ledger beside it.
+  if (url.pathname === '/market/asset-depth') {
+    if (req.method === 'OPTIONS') return handleLendBookPreflight();
+    if (req.method === 'GET') return handleAssetDepth(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+  if (url.pathname === '/lenders/wait') {
+    if (req.method === 'OPTIONS') return handleLenderWaitPreflight();
+    if (req.method === 'GET') return handleLenderWait(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /repayment-record/{address} ────────────────────────────
+  // #3778 — a count of what an address did as a borrower or renter here,
+  // from the platform's own events, with its limits stated.
+  {
+    const m = url.pathname.match(/^\/repayment-record\/([^/]+)$/);
+    if (m) {
+      if (req.method === 'OPTIONS') return handleRepaymentRecordPreflight();
+      if (req.method === 'GET') return handleRepaymentRecord(req, resolved, m[1]);
+      return new Response('Not found', { status: 404 });
+    }
+  }
+
+  // ─── /statements/{address}/lender-share ─────────────────────
+  // #4145 part 2b — the wallet's own share of money lent over the period,
+  // shown beside its statement.
+  {
+    const m = url.pathname.match(/^\/statements\/([^/]+)\/lender-share$/);
+    if (m) {
+      if (req.method === 'OPTIONS') return handleStatementPreflight();
+      if (req.method === 'GET') return handleLenderShare(req, resolved, m[1]);
+      return new Response('Not found', { status: 404 });
+    }
+  }
+
+  // ─── /statements/{address}/flash-fees ───────────────────────
+  // #4547 — what single-transaction lending has paid the wallet, per
+  // lending asset, shown beside its Auto-lend balances.
+  {
+    const m = url.pathname.match(/^\/statements\/([^/]+)\/flash-fees$/);
+    if (m) {
+      if (req.method === 'OPTIONS') return handleStatementPreflight();
+      if (req.method === 'GET') return handleFlashFees(req, resolved, m[1]);
+      return new Response('Not found', { status: 404 });
+    }
+  }
+
+  // ─── /statements/{address} ──────────────────────────────────
+  // #4103 — one wallet's activity statement (CSV or JSON). An app read for
+  // the connected wallet, not part of the public feed catalogue.
+  {
+    const m = url.pathname.match(/^\/statements\/([^/]+)$/);
+    if (m) {
+      if (req.method === 'OPTIONS') return handleStatementPreflight();
+      if (req.method === 'GET') return handleStatement(req, resolved, m[1]);
+      return new Response('Not found', { status: 404 });
+    }
+  }
+
+  // ─── /activity ──────────────────────────────────────────────
+  if (url.pathname === '/activity') {
+    if (req.method === 'OPTIONS') return handleLoansPreflight();
+    if (req.method === 'GET') return handleActivity(req, resolved);
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /claim-candidates/:address ─────────────────────────────
+  // RPC read-diet PR C — additive claim-candidate hint (§4.2.3).
+  // Capture ANY single path segment and let the handler validate:
+  // an address-shaped regex here would 404 malformed addresses
+  // before the handler's documented 400 {error:'bad-address'} could
+  // ever run (Codex #1232 r3).
+  if (url.pathname.startsWith('/claim-candidates/')) {
+    if (req.method === 'OPTIONS') return handleLoansPreflight();
+    if (req.method === 'GET') {
+      const m = url.pathname.match(/^\/claim-candidates\/([^/]+)$/);
+      if (m) return handleClaimCandidates(req, resolved, m[1]);
+    }
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /claimables/:address ───────────────────────────────────
+  if (url.pathname.startsWith('/claimables/')) {
+    if (req.method === 'OPTIONS') return handleLoansPreflight();
+    if (req.method === 'GET') {
+      const m = url.pathname.match(/^\/claimables\/(0x[0-9a-fA-F]{40})$/);
+      if (m) return handleClaimables(req, resolved, m[1]);
+    }
+    return new Response('Not found', { status: 404 });
+  }
+
+  // ─── /notifications/:address ────────────────────────────────
+  // #1213 / E-11 — the in-app inbox feed (GET). Read/unread state is
+  // client-side (a per-wallet last-seen cursor), so there is no server
+  // mutation route.
+  if (url.pathname.startsWith('/notifications/')) {
+    if (req.method === 'OPTIONS') return handleLoansPreflight();
+    const feedMatch = url.pathname.match(
+      /^\/notifications\/(0x[0-9a-fA-F]{40})$/,
+    );
+    if (feedMatch && req.method === 'GET') {
+      return handleNotifications(req, resolved, feedMatch[1]);
+    }
+    return new Response('Not found', { status: 404 });
+  }
+
+  return new Response('Not found', { status: 404 });
+}
 
 const ROUTE_WORDS: ReadonlySet<string> = new Set(routeWordList);
 
