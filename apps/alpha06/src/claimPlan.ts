@@ -82,7 +82,7 @@ export function plan(rows: ClaimRow[], to: Destination) {
       encodeFunctionData({ abi: batchAbi, functionName: 'addCollateralFromVault', args: [BigInt(loan.id), amount] }),
     )
   }
-  return { credits, calls: calls.map((callData) => ({ callData, allowFailure: false })) }
+  return { credits, calls: calls.map((callData, index) => ({ callData, allowFailure: to === 'wallet' && index >= rows.length })) }
 }
 
 export function payoutSummary(rows: ClaimRow[]) {
@@ -109,4 +109,14 @@ export function preference(
     /* Storage can be disabled. Reviews still work. */
   }
   return { mode: fallback, remember: false }
+}
+
+// Omit a refused or zero withdrawal from the transaction the user reviews.
+// Required claims and collateral steps must still succeed as a unit.
+export function reviewedCalls(calls: ReturnType<typeof plan>['calls'], results: readonly {success:boolean}[], amounts: bigint[]) {
+  const required = calls.length - amounts.length
+  if (required < 1 || results.length !== calls.length ||
+      calls.some((call,i)=>call.allowFailure !== (i>=required) || (!call.allowFailure && !results[i].success)))
+    throw Error('Incomplete preview')
+  return calls.filter((call,i)=>!call.allowFailure || (results[i].success && amounts[i-required]>0n))
 }

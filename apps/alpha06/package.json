@@ -16,7 +16,7 @@
     "test:access": "node --experimental-strip-types --test tests/positionRules.test.ts tests/channels.test.ts tests/accountNotices.test.ts tests/tokenChecks.test.ts tests/riskPolicy.test.ts tests/safeEmbed.test.ts tests/explicitWallet.test.ts tests/walletSession.test.ts tests/terms.test.ts tests/waitTime.test.ts tests/rules.test.ts tests/keeperScans.test.ts tests/readinessView.test.ts tests/conditional.test.ts tests/worker.test.ts tests/coverage.test.ts",
     "test:cache": "node --experimental-strip-types --test tests/forkCache.test.ts",
     "test:readiness": "node --experimental-strip-types scripts/readiness.mjs",
-    "dashboard": "node --experimental-strip-types scripts/dashboard.mjs",
+    "dashboard": "node --use-env-proxy --experimental-strip-types scripts/dashboard.mjs",
     "rehearse": "node scripts/rehearse.mjs",
     "test:keyboard": "node scripts/accessibility.mjs",
     "test:panels": "node --experimental-strip-types --test tests/panels.test.ts && node scripts/panelBudget.mjs",

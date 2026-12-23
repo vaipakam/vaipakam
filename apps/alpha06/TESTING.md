@@ -434,3 +434,9 @@ Run npm run rehearse in a clean Alpha06 checkout after installing the locked wor
 ### Missing liquidation threshold
 
 A zero or missing threshold for pledged ERC-20 collateral stops review before signing, even if the discount is zero. Recheck the bounds during construction. A positive threshold with zero discount remains valid. NFT collateral and rental exceptions are unchanged.
+
+### Claims with optional withdrawals
+
+For a batch with several assets, verify a refused or zero withdrawal is omitted from the review and the confirmed claims stand. A subsequent refusal cannot undo claims. Required claims and collateral additions must stay atomic. A changed payout plan during recheck requires a new review. No wallet amount is reported without corresponding receipt evidence.
+
+For a wallet claim, the gas budget must cover the withdrawal even when a lower budget would let only the required claims succeed. The fresh Anvil journey checks the wallet delta for the successful case and the free vault delta for a refused optional leg on the same snapshot. Run only one fixture deployment at a time per checkout because the deployment files are shared.

@@ -1,3 +1,6 @@
+import { previewClaims, submitClaims } from '../src/claimBatch.ts'
+import { batchAbi, plan as claimPlan } from '../src/claimPlan.ts'
+import { createWalletClient, encodeFunctionData } from 'viem'
 import { balances } from '../src/funds.ts'
 import { manage } from '../src/management.ts'
 import { confirmations } from '../src/confirmations.ts'
@@ -10,7 +13,7 @@ import * as privateLoan from '../src/privateOffer.ts'
 import { snapshot, submit } from '../src/automationData.ts'
 import {
   diamond,
-  prepare,
+  inspect, pay, prepare,
   execute, signAcceptance,
   inventory,
   recentOffers,
@@ -35,12 +38,21 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     ({
       request: async ({ method, params }: any) => {
         if (method === 'eth_accounts') return [account]
+        if (method === 'eth_sendTransaction') {
+          assert.equal(params[0].from.toLowerCase(), account.toLowerCase())
+          if (params[0].chainId !== undefined) assert.equal(Number(params[0].chainId),84532)
+          assert.equal(await c.getChainId(),84532)
+        }
         if (method === 'eth_sendTransaction' && !params[0].gas)
           params[0].gas = toHex((BigInt(await call('eth_estimateGas', params)) * 12n) / 10n + 20000n)
         return call(method, params)
       },
     }) as EIP1193Provider
   for (const [i, account] of accounts.slice(0, 3).entries()) {
+    // The harness changes chain ID after deploying. Anvil's unlocked
+    // transaction signer still uses 31337. Use local node dispatch for
+    // these disposable accounts only, retaining typed wallet signatures.
+    await call('anvil_impersonateAccount',[account])
     const provider = forAccount(account)
     wallets.push(provider)
     const terms = await walletTerms(account, provider)
@@ -255,4 +267,77 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.equal(instant.rateBps, 550n)
   assert.equal((await automatic(key)).rules[0].livePrincipal, amount)
   console.log('Instant borrowing confirmed')
+
+  // Disposable Anvil only. Exercise both a normal payout and a refusal
+  // of the optional leg on identical post-repayment state.
+  // The original wallet mint covers only principal. Fund interest on Anvil too.
+  await sender(borrower, bp, console.log)('mint', [borrower, parseEther('1')], assets.mUSDC, parseAbi(['function mint(address,uint256)']))
+  await pay(await inspect(loan), console.log, () => {})
+  const pending=async()=> (await inventory(lender,lp)).loans.find(l=>l.id===loan.id && !l.borrower)
+  const row=await pending()
+  assert.ok(row?.pending && row.credits?.length===1)
+  const credit=row.credits[0]
+  const assetsNow=async()=> (await balances(lender,lp)).tokens.find(t=>t.coin===credit.coin)!
+  const before=await assetsNow()
+  const restore=await call('evm_snapshot')
+  try {
+    const reviewed=await previewClaims([row],'wallet')
+    assert.equal(reviewed.transfers[0].amount,credit.amount)
+    await submitClaims(reviewed,console.log)
+    assert.equal((await assetsNow()).wallet,before.wallet+credit.amount)
+    assert.ok(!(await pending())?.pending)
+  } finally {
+    assert.ok(await call('evm_revert',[restore]))
+    await call('anvil_mine',['0x4'])
+  }
+  // Lock the disposable lender vault to refuse a real wallet withdrawal.
+  // The lender still owns the claim. Restore the fixture after the test.
+  const locked = await call('evm_snapshot')
+  try {
+    const vault = await c.readContract({address:diamond,
+      abi:parseAbi(['function getUserVaultAddress(address) view returns (address)']),
+      functionName:'getUserVaultAddress',args:[lender]})
+    const recovery = accounts[5]
+    const expiry = (await c.getBlock()).timestamp + 3600n
+    const wallet = createWalletClient({account:recovery,transport:http(url)})
+    const sig = await wallet.signTypedData({
+      domain:{name:'Vaipakam Vault',version:'1',chainId:84532,verifyingContract:vault},
+      types:{RecoveryProof:[{name:'account',type:'address'},{name:'diamond',type:'address'},
+        {name:'nonce',type:'uint256'},{name:'expiry',type:'uint64'}]},
+      primaryType:'RecoveryProof',message:{account:lender,diamond,nonce:0n,expiry}
+    })
+    const owner = [lender,0n,'0x'] as const
+    const protection = parseAbi([
+      'function requestRecoveryAddress(address,(address,uint64,bytes),(address,uint64,bytes))',
+      'function enable(uint32,(address,uint64,bytes))',
+      'function lock((address,uint64,bytes))'
+    ])
+    for(const data of [
+      encodeFunctionData({abi:protection,functionName:'requestRecoveryAddress',args:[recovery,owner,[recovery,expiry,sig]]}),
+      encodeFunctionData({abi:protection,functionName:'enable',args:[172800,owner]}),
+      encodeFunctionData({abi:protection,functionName:'lock',args:[owner]}),
+    ]) await sender(lender,lp,console.log)('protect',[data],vault,parseAbi(['function protect(bytes) returns (bytes)']))
+    const reviewed = await previewClaims([row],'wallet')
+    assert.equal(reviewed.transfers[0].amount,0n)
+    assert.equal(reviewed.request.args[0].length,1)
+    await submitClaims(reviewed,console.log)
+    const credited = await assetsNow()
+    assert.equal(credited.free,before.free+credit.amount)
+    assert.equal(credited.wallet,before.wallet)
+    assert.ok(!(await pending())?.pending)
+    console.log('Verified protected withdrawal refusal through claim review')
+  } finally {
+    assert.ok(await call('evm_revert',[locked]))
+    await call('anvil_mine',['0xa'])
+  }
+  const {calls}=claimPlan([row],'wallet')
+  assert.ok(calls[1].allowFailure)
+  // A deliberately unsupported asset kind makes the local withdrawal revert.
+  calls[1].callData=encodeFunctionData({abi:batchAbi,functionName:'withdrawCredited',args:[255,assets[credit.coin],0n]})
+  await sender(lender,lp,console.log)('multicall',[calls],diamond,batchAbi)
+  const after=await assetsNow()
+  assert.equal(after.free,before.free+credit.amount)
+  assert.equal(after.wallet,before.wallet)
+  assert.ok(!(await pending())?.pending)
+  console.log('Verified claim retained after refused withdrawal')
 }
