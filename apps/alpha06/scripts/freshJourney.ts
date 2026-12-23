@@ -146,15 +146,16 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.equal(prompts,1)
   assert.equal((message as Record<string, unknown>).minLiquidationLtvBps,line)
   assert.equal((message as Record<string, unknown>).maxLiqDiscountBps,0)
-  await execute(acceptance.review, console.log, false, acceptance.review.band.outside)
-  const opening = (kind: number) => {
-    const row = confirmations(borrower)?.[0]?.opened[0]
+  const directHash = await execute(acceptance.review, console.log, false, acceptance.review.band.outside)
+  // Anvil rollback restores chain state but leaves previous tab receipts in memory.
+  const opening = (kind: number, hash: string) => {
+    const row = confirmations(borrower)?.find(item=>item.hash===hash)?.opened[0]
     assert.ok(row?.sourceRef, 'Missing companion event')
     assert.equal(row.sourceKind, kind)
     assert.equal(row.lender.toLowerCase(), lender.toLowerCase())
     return row
   }
-  assert.equal(BigInt(opening(0).sourceRef!), BigInt(take.id))
+  assert.equal(BigInt(opening(0,directHash).sourceRef!), BigInt(take.id))
   const [loan] = (await inventory(borrower, bp)).loans
   assert.ok(loan.borrower && loan.principal === amount)
   assert.ok((await inventory(lender, lp)).loans.some((l) => l.id === loan.id && !l.borrower))
@@ -262,10 +263,10 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   await privateLoan.cancel(first.offer, lender, lp, console.log)
   await assert.rejects(privateLoan.check(first.offer, borrower, bp, first.signature), /Filled or cancelled/)
   const second = await invite()
-  await privateLoan.fill(await privateLoan.check(second.offer, borrower, bp, second.signature), console.log)
+  const privateHash = await privateLoan.fill(await privateLoan.check(second.offer, borrower, bp, second.signature), console.log)
   assert.equal((await inventory(borrower, bp)).loans.length, 2)
   // Signed fills currently accept a stored offer and report its ID.
-  assert.ok(BigInt(opening(0).sourceRef!) > 0n)
+  assert.ok(BigInt(opening(0,privateHash).sourceRef!) > 0n)
   console.log('Private cancellation and fill verified')
   const key = { account: lender, provider: lp, coin: 'mUSDC' as const }
   const funds = { kind: 'Add funds' as const, amount }
@@ -303,7 +304,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     { pair, amount, collateral: t.collateral, days: 3, apr: 600 },
   )
   const instant = await executeInstant(quote, quote.unusual, console.log)
-  assert.equal(BigInt(opening(2).sourceRef!), BigInt(rule.slot))
+  assert.equal(BigInt(opening(2,instant.openingHash).sourceRef!), BigInt(rule.slot))
   assert.equal(instant.amount, amount)
   assert.equal(instant.rateBps, 550n)
   assert.equal((await automatic(key)).rules[0].livePrincipal, amount)
