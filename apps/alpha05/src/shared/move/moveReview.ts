@@ -138,9 +138,17 @@ async function readSale(c: PublicClient, diamond: Hex, account: Hex, d: MoveDraf
   return { expected: p.expectedOut, least, share, charge, payoff, partRefusal: refused && !share?.full ? refusalFromData(part!.refusal, 0n) : null, opensAt };
 }
 
+/** Whether the least the owner is looking at still stands: the protocol
+ *  accepted it, and it is not below what their own percentage comes to at the
+ *  price now. A price that falls leaves the agreed least in place; one that
+ *  rises raises it, and the review says so. */
+export function keepsAgreed(prior: Pick<MoveReview, 'kind' | 'sale' | 'asked' | 'dryRun'>, leastNow: bigint): boolean {
+  return prior.kind === 'repay' && prior.sale !== null && prior.asked && prior.dryRun === null && leastNow <= prior.sale.least;
+}
+
 /** Reads the move. `prior` keeps the figures the owner is looking at (the
- *  least, what it pays and the route found) while the protocol still accepts
- *  them, so a price that moves each block does not rewrite the review. */
+ *  least, what it pays and the route found) while they still stand
+ *  (`keepsAgreed`), so a price that moves does not rewrite them needlessly. */
 export async function readMoveReview(own: OwnStateClient, diamond: Hex, draft: MoveDraft, identity: string, copy: Pick<CopyAccess, 'text'>, prior: MoveReview | null = null): Promise<MoveReview> {
   const account = own.account;
   const from = await readTakeBackReview(own, diamond, draft.from, draft.amount, identity, copy);
@@ -158,7 +166,7 @@ export async function readMoveReview(own: OwnStateClient, diamond: Hex, draft: M
         guarded ? c.getBlock({ blockTag: 'latest' }) : null,
         kind === 'repay' ? readSale(c, diamond, account, draft, sell, loan) : null,
       ]);
-      const kept = sale !== null && prior?.sale && prior.kind === 'repay' && prior.asked && prior.dryRun === null ? { ...sale, least: prior.sale.least, share: prior.sale.share } : sale;
+      const kept = sale !== null && prior !== null && keepsAgreed(prior, sale.least) ? { ...sale, least: prior.sale!.least, share: prior.sale!.share } : sale;
       const now = { healthFactor, ltvBps };
       const change =
         kind === 'add'
@@ -179,7 +187,7 @@ export async function readMoveReview(own: OwnStateClient, diamond: Hex, draft: M
   if (blockersBefore(base, { text: (k) => k, format: (k) => k }).length > 0) return base;
   if (base.sale) {
     const held = prior?.sale?.quote;
-    base.sale.quote = held?.route === 'found' && prior!.dryRun === null ? held : await quoteSale(own, diamond, { sellToken: sell, buyToken: base.to.loan.principalAsset as Hex, sellAmount: draft.amount });
+    base.sale.quote = held?.route === 'found' && prior!.dryRun === null && prior!.sale!.least === base.sale.least ? held : await quoteSale(own, diamond, { sellToken: sell, buyToken: base.to.loan.principalAsset as Hex, sellAmount: draft.amount });
     if (base.sale.quote.route !== 'found') return base;
   }
   const validUntil = base.sale ? await readValidUntil(own, 'swapToRepay') : 0n;

@@ -7,7 +7,9 @@ that receives, and the amount. Nothing is filled in for the reader.
 Where both loans use the same collateral token, the amount is added to the second
 loan. Where they differ, it is sold through the platform's swap routes and repays
 the second loan, in part or in full. The owner types how far below the platform's
-price the sale may go, and the platform's own limit still holds. Both parts go in
+price the sale may go, and the platform's own limit still holds. If the price rises
+during the review, the least the sale may bring rises with it, and the screen says
+the figures were read again. Both parts go in
 one transaction, so either both happen or nothing moves.
 
 The review shows both loans before and after, each with its own loan-to-value bar.

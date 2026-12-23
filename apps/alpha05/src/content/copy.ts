@@ -1212,6 +1212,7 @@ export const copy = {
     leftover: A('Whatever the sale brings beyond the repayment stays in your vault, in the token sold for.'),
     seen: A('A sale can be seen before it lands, and others may trade on it first. The least above limits what that costs you. If your wallet offers a private way to send, it keeps the sale out of public view.'),
     changedSale: B('What the sale may bring, or what it repays'),
+    updated: A('A price or a loan changed, so these figures were read again. Check them before you confirm.'),
     locked: A('Your account is locked, so a borrowing cannot be changed until you unlock it.'),
     protectionUnread: A('Whether your account is protected, or how much of it is ready to use, could not be read. The move is not offered yet.'),
     twoSteps: A('Your account is protected, so collateral you take back cannot be used at once. Ready to use now: {{ready}}. This takes two steps, with your account’s delay of {{wait}} between them.'),

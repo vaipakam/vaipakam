@@ -9,7 +9,7 @@ import { canMove } from './movable';
 import { soldAndRepaid } from './moveLog';
 import { askedPrincipal, leastOut, moveKind, parseBelow, repayShare, runOn } from './movePlan';
 import { moveReceipt } from './moveReceipt';
-import { moveBlockers, moveCall, moveChanged, type MoveReview, type MoveSale } from './moveReview';
+import { moveBlockers, moveCall, keepsAgreed, moveChanged, type MoveReview, type MoveSale } from './moveReview';
 
 const A = '0x00000000000000000000000000000000000000aa' as const;
 const B = '0x00000000000000000000000000000000000000bb' as const;
@@ -128,6 +128,19 @@ describe('the move itself', () => {
     expect(moveChanged(sell, { ...sell, to: { ...sell.to, loan: loan(2n, { collateralAsset: C, principal: 900n }) } }, copy)).toBe('repay.changedLoan');
     expect(moveChanged(sell, { ...sell, sale: { ...sale, least: 590n } }, copy)).toBe('move.changedSale');
     expect(moveChanged(add, { ...add, from: { ...from, loan: loan(1n, { collateralAmount: 90n }) } }, copy)).toBe('repay.changedLoan');
+  });
+});
+
+describe('the least while a price moves', () => {
+  it('stays as agreed when the price falls, and is made again when it rises', () => {
+    expect(keepsAgreed(sell, sale.least)).toBe(true);
+    expect(keepsAgreed(sell, sale.least - 1n)).toBe(true);
+    expect(keepsAgreed(sell, sale.least + 1n)).toBe(false);
+  });
+  it('is made again once the protocol refused it, or was not asked', () => {
+    expect(keepsAgreed({ ...sell, dryRun: refusal }, sale.least)).toBe(false);
+    expect(keepsAgreed({ ...sell, asked: false }, sale.least)).toBe(false);
+    expect(keepsAgreed(add, 0n)).toBe(false);
   });
 });
 
