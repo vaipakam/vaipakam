@@ -68,6 +68,10 @@ so the count above stays honest:
   format it does not recognise, comes back truncated, is rate limited and then
   refilled, is rate limited with a reset further away than the step is willing
   to wait, or is rate limited again after waiting.
+- `alert-issue-step.selftest.sh` does the same for the shared alert job
+  (`alert-issue.yml`): when an open condition is announced again, when it
+  stays silent, and that an unreadable issue is an error (#5124). It runs from
+  `alert-issue-fixtures.yml`.
 - `gh-trace-ratelimit-wait.sh` is what that step calls to decide whether to
   wait: it reads a `GH_DEBUG=api` trace and reports whether the LAST response
   matched a rate-limit shape it supports, and how long to wait. It exists

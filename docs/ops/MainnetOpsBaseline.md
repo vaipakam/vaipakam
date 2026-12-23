@@ -97,6 +97,13 @@ What the mainnet host adds:
 - [ ] **CI holds no production secret** beyond what its workflow needs, set
       as an environment secret behind a protected environment where GitHub
       allows it.
+- [ ] **Every scheduled check has worked at least once.** Each workflow that
+      reports through `alert-issue.yml` (find them with
+      `grep -l alert-issue.yml .github/workflows/*.yml`) has finished one run
+      in which it could read what it checks, for every network it covers. A
+      check that has never read anything is a failed setup, not a quiet one:
+      while its "not running" issue is open, this line is not met. The
+      repeated reminder does not stand in for it.
 - [ ] **Every production credential is in the rotation record** below,
       under a class name and a holder, never its value or a location an
       attacker could use.

@@ -1,0 +1,35 @@
+# Fixtures for the shared alert job (`alert-issue.yml`): when an open
+# condition is announced again and when it stays silent (#5124). The job only
+# runs once something is already wrong, so its silence would be noticed by
+# nobody. The fixtures extract the step from the workflow and run it against a
+# stubbed `gh`; the two files below are all they read.
+name: Alert issue fixtures
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/alert-issue.yml
+      - .github/workflows/alert-issue-fixtures.yml
+      - .github/scripts/alert-issue-step.selftest.sh
+  pull_request:
+    # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
+    branches: [main]
+    paths:
+      - .github/workflows/alert-issue.yml
+      - .github/workflows/alert-issue-fixtures.yml
+      - .github/scripts/alert-issue-step.selftest.sh
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    name: alert-issue step fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/alert-issue-step.selftest.sh
