@@ -172,7 +172,7 @@ export function Depth({
           </Dialog>
         )}
       </div>
-      {days > 0 && <DateSources pair={pair} rows={rows} date={date} account={account} viewer={viewer}
+      {days > 0 && <DateSources bookDays={days} pair={pair} rows={rows} date={date} account={account} viewer={viewer}
         now={now} auto={auto ? autoTotal : undefined}/>}
       <div className="bookViews" role="group" aria-label="Order book sides">
         {['Both', 'Lend offers', 'Borrow requests'].map(label =>

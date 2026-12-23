@@ -4,11 +4,11 @@ import type { Quote } from './model.ts'
 import type { Offer } from './protocol.ts'
 
 // Calendar comparison only. Never replace an offer's direct acceptance term.
-export function comparisonTerm(date: string, now: number) {
+export function comparisonTerm(date: string, now: number, bookDays: number) {
   const end = Date.parse(date + 'T23:59:59Z')
   if (!Number.isSafeInteger(end) || new Date(end).toISOString().slice(0, 10) !== date) return
   const view = offerTermView({ durationDays: 0, dueBy: BigInt(end / 1000) }, now)
-  if (view.termDays >= 1 && view.termDays <= 365) return view
+  if (view.termDays === bookDays && view.termDays >= 1 && view.termDays <= 365) return view
 }
 
 export function postedLenders(rows: Quote[], pair: string, now: number, viewer?: string) {

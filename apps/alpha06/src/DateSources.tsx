@@ -8,6 +8,7 @@ import './dateSources.css'
 
 type Props = {
   date: string
+  bookDays: number
   now: number
   rows: Quote[]
   pair: Pair
@@ -17,7 +18,7 @@ type Props = {
 }
 export function DateSources(props: Props) {
   const { date, now, rows, pair, viewer, account } = props
-  const term = comparisonTerm(date, now / 1000)
+  const term = comparisonTerm(date, now / 1000, props.bookDays)
   if (!term) return null
   const offers = postedLenders(rows, pair.id, now / 1000, viewer ?? account)
   const key = [

@@ -22,13 +22,15 @@ const base: Quote = {
 
 test('a UTC date stays constant across the local day and loses one day at midnight', () => {
   const now = Date.parse('2026-12-23T23:59:59Z') / 1000
-  const t = comparisonTerm('2026-12-30', now)!
+  const t = comparisonTerm('2026-12-30', now, 7)!
   assert.equal(t.termDays, 7)
+  // The book can still hold yesterday's capacity while the comparison clock crosses midnight.
+  assert.equal(comparisonTerm('2026-12-30', now + 1, 7), undefined)
   assert.equal(t.changesAt, BigInt(now + 1))
-  assert.equal(comparisonTerm('2026-12-30', now + 1)?.termDays, 6)
-  assert.equal(comparisonTerm('2026-12-24', now)?.termDays, 1)
-  assert.equal(comparisonTerm('2026-12-24', now + 1), undefined)
-  assert.equal(comparisonTerm('2027-02-29', now), undefined)
+  assert.equal(comparisonTerm('2026-12-30', now + 1, 6)?.termDays, 6)
+  assert.equal(comparisonTerm('2026-12-24', now, 1)?.termDays, 1)
+  assert.equal(comparisonTerm('2026-12-24', now + 1, 0), undefined)
+  assert.equal(comparisonTerm('2027-02-29', now, 1), undefined)
 })
 
 test('one snapshot excludes own, duplicate, expired and other-market offers and uses remaining amounts', () => {

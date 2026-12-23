@@ -29,6 +29,28 @@ Suggested borrower copy
 
 Track whether compatible amounts change with the selection using test fixtures. Do not assume one choice always offers more funding. Test that the same funds never appear twice in a total, fixed and dated requests at the same resolved term are matched identically, and a change of day updates every view.
 
+## Alternatives considered
+
+Removing fixed terms would change existing lender and borrower choices. Separate books would hide compatible offers. Changing the calendar helper globally would also change continuous lending and fixed-term planning. A date-only search can share a book without changing those contracts.
+
+## Recommendation
+
+Keep one book and one date selection. Use the shared protocol clock for dated terms, and compare against the calendar selection before displaying any capacity.
+
+## Root check
+
+The shared rule for a dated request is LibDueBy.term, exposed to the app by @vaipakam/lib/dueBy. It already resolves fractional clocks and term boundaries. The host for comparing the selected date with the book is Depth. The calendar and a dated contract order have different inputs. planning.termDays counts calendar days and has no signed deadline or fill timestamp. Changing it globally would alter unrelated calendar users and would lose the precise cutoff of an arbitrary signed order.
+
+| Consumers found in Alpha06 | Verdict |
+| --- | --- |
+| planning.termDays → Markets → Trade and Depth → useCapacity | Keep existing date selection and exact-day Auto-lend query. Depth passes its days to DateSources. |
+| planning.termDays → EndDate and its month picker in Trade and Auto | Keep existing calendar bounds and fixed-term drafts. |
+| planning.termDays → Auto maximum and planning.lendingWindow → Auto | Keep the existing latest maturity limit and continuous rule. |
+| Depth → DateSources → comparisonTerm → offerTermView | New read-only consumer. Convert the calendar date to UTC end of day here. Suppress the comparison if its term differs from the book, including a stale render at midnight. tests/termComparison.test.ts covers that boundary. |
+| DateSources → postedLenders, shorterConsent and forTerm | Compare the same posted rows at two terms. Only the current term can use the book estimate. No change to the direct take or instant loan. |
+| model, protocol, marketChanges, accountFilters, holders and Portfolio | Keep dated restrictions now. Later resolve real dated rows at a block before exposing them, including their status and cancellation. |
+| Trade, calendar, instant and loan confirmation | Existing signing, matching and receipts continue unchanged. Later dated review and acceptance need the actual deadline and block clock, with the checks below. |
+
 ## Implementation sequence
 
 1. **Read and classify.** Use the installed @vaipakam/lib/dueBy helpers with the chain block timestamp. Keep missing dates distinct from zero. Fetch missing borrower detail at a consistent block. Show open and expired orders in Portfolio, including cancellation. Do not infer a term from an unread date. Preserve basket exclusions. Keep execution disabled until review and signing support land.
