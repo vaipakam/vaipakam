@@ -14,6 +14,8 @@ const review: LoanClaimReview = {
   side: 'borrower',
   loan: { status: 1, assetType: 0, principalAsset: A, collateralAsset: A, lender: A, borrower: A, lenderTokenId: 1n, borrowerTokenId: 2n } as unknown as LoanDetails,
   holder: A,
+  manager: A,
+  managed: null,
   paused: false,
   claim: null,
   call: 'claimAsBorrower',
@@ -61,6 +63,21 @@ describe('loanClaimReceipt payout amount', () => {
   it('states zero only for a claim read open with nothing in it', () => {
     expect(amountRow({ ...review, claim: open, lanes: [] })).toEqual({ kind: 'text', text: 'loanClaim.zeroClaim' });
     expect(amountRow({ ...review, claim: { ...open, claimed: true }, lanes: [] })).toBeUndefined();
+  });
+});
+
+describe('loanClaimReceipt for an account the reader manages', () => {
+  const managed: LoanClaimReview = { ...review, manager: '0x00000000000000000000000000000000000000bb', managed: A, route: 'credit' };
+  it('names the account first and its vault as the place, never the reader’s own', () => {
+    const receipt = loanClaimReceipt(managed, null, copy);
+    expect(receipt.rows[0]).toMatchObject({ label: 'loanClaim.rowFor', value: { kind: 'text', text: 'loanClaim.forManaged' } });
+    expect(claimDestination(managed, copy)).toBe('payout.toCreditManaged');
+    expect(receipt.consequences).toEqual(expect.arrayContaining(['payout.creditManagedNote', 'loanClaim.mCloses']));
+    expect(receipt.consequences).not.toContain('payout.creditNote');
+    expect(receipt.rows.map((x) => x.label)).toContain('loanClaim.mLaneCollateral');
+  });
+  it('reopens when another wallet comes to manage the holder', () => {
+    expect(loanClaimChanged(managed, { ...managed, manager: A }, copy)).toBe('repay.changedHolders');
   });
 });
 

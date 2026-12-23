@@ -63,6 +63,8 @@ const review: LoanClaimReview = {
     borrowerTokenId: 2n,
   } as unknown as LoanDetails,
   holder: ME,
+  manager: ME,
+  managed: null,
   paused: false,
   claim: null,
   call: 'claimAsLender',
@@ -130,6 +132,22 @@ describe('measureLoanClaim with a claim-time match', () => {
   it('compares with the review when no match ran', () => {
     const legs = measureLoanClaim({ ...review, loan: { ...review.loan, status: 1 } as LoanDetails }, [claimed(50n), credit(WETH, 80n)], DIAMOND, ME, MY_VAULT, t, []);
     expect(legs.some((l) => l.status === 'unknown')).toBe(true);
+  });
+
+  it('names the managed account’s vault, and keeps the collecting wallet’s reward out of its figures', () => {
+    // VAULT stands for the managing wallet's own address: it is the matcher.
+    const logs = [matched(VAULT), claimed(99n), credit(WETH, 99n)];
+    const legs = measureLoanClaim({ ...review, manager: VAULT, managed: ME }, logs, DIAMOND, ME, MY_VAULT, t, [
+      { loanId: 7n, asset: WETH, amount: 1n },
+      { loanId: 9n, asset: TLIQ, amount: 2n },
+    ]);
+    expect(legs.every((l) => l.status === 'done')).toBe(true);
+    const labels = legs.map((l) => l.label);
+    expect(labels.some((l) => l.startsWith('payout.legCreditManaged') && l.includes('99 e1'))).toBe(true);
+    expect(labels.some((l) => l.startsWith('payout.legCredit{'))).toBe(false);
+    expect(labels.filter((l) => l.startsWith('loanClaim.legIncentive'))).toHaveLength(2);
+    // The reward's token is not missed in the account's vault.
+    expect(labels.some((l) => l.startsWith('payout.') && l.includes('e2'))).toBe(false);
   });
 
   it('states a reward whose token could not be read as unknown', () => {

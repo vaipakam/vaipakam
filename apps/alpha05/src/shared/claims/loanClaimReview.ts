@@ -5,8 +5,10 @@
  * records it (the lender's net of what past sellers are owed, with the
  * sellers' share read beside it; the borrower's with its held surplus and any
  * collateral still under the loan's lien in another token), the wallet's
- * protected account mode (which decides where the payment lands), and the
- * protocol's own dry run of this very claim, which also screens the wallet
+ * protected account mode (which decides where the payment lands), the wallet
+ * that manages the position's holder (the holder, or the wallet that replaced
+ * it: only that one may collect, and the payout is the holder's either way),
+ * and the protocol's own dry run of this very claim, which also screens the wallet
  * against the sanctions list and a frozen claim's recorded party.
  *
  * A claim moves nothing out of the wallet and asks no approval: the protocol
@@ -30,6 +32,7 @@ import { claimVerdict } from '../eligibility/claim';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal, Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
+import { managedBy, readManagerOf } from '../protection/manager';
 import { readProtection, type PayoutRoute, type Protection } from '../protection/payout';
 import { routeChanged } from '../protection/payoutCopy';
 import { frozenState, isFrozenRefusal, readSanctionsPosture, recordedRefusal, type FrozenState } from '../sanctions/posture';
@@ -74,6 +77,11 @@ export interface LoanClaimReview {
   side: ClaimSide;
   loan: LoanDetails;
   holder: Hex | null;
+  /** The wallet that manages that holder now; null when unread. */
+  manager: Hex | null;
+  /** The holder, when the reader collects for it as its manager; null when
+   *  the reader collects for themselves. */
+  managed: Hex | null;
   paused: boolean | null;
   claim: SideClaim | null;
   /** The call this claim runs: the side's claim, or, once the lender's claim
@@ -86,6 +94,7 @@ export interface LoanClaimReview {
    *  before the holder (already left out of the row); null when unread or
    *  the borrower side. */
   sellersShare: bigint | null;
+  /** The protected mode of the account the payout belongs to. */
   protection: Protection | null;
   /** Where the payment lands, from the wallet's mode and the paying vault. */
   route: PayoutRoute;
@@ -183,23 +192,26 @@ export async function readLoanClaimReview(
       const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) =>
         answerOrNull(c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>);
       const asked = sideReadStatus(side, Number(loan.status));
-      const [holder, paused, claim, sellersShare, protection, posture] = await Promise.all([
-        // #3205: the side's LIVE holder through the position-NFT door; a
-        // retired (or burned) token has none.
-        readLiveHolderOrNull(c, diamond, side === 'lender' ? loan.lenderTokenId : loan.borrowerTokenId, at.blockNumber),
+      // #3205: the side's LIVE holder through the position-NFT door; a
+      // retired (or burned) token has none.
+      const holder = await readLiveHolderOrNull(c, diamond, side === 'lender' ? loan.lenderTokenId : loan.borrowerTokenId, at.blockNumber);
+      const manager = holder === null ? null : await readManagerOf(c, diamond, holder, at.blockNumber);
+      const managed = managedBy(holder, manager, account);
+      const [paused, claim, sellersShare, protection, posture] = await Promise.all([
         read<boolean>(ADMIN, 'paused'),
         asked ? readSideClaim(c, diamond, loanId, side, at, { status: Number(loan.status), assetType: Number(loan.assetType) }) : null,
         side === 'lender' && asked ? read<bigint>(SELLER, 'getSellersShareOfLenderClaim', [loanId]) : null,
-        readProtection(c, diamond, account, at.blockNumber),
+        readProtection(c, diamond, managed ?? account, at.blockNumber),
+        // The protocol screens the wallet that collects.
         readSanctionsPosture(c, diamond, account, at.blockNumber),
       ]);
-      return { loan, holder, paused, claim, sellersShare, protection, frozen: frozenState(posture) };
+      return { loan, holder, manager, managed, paused, claim, sellersShare, protection, frozen: frozenState(posture) };
     })
     .then((x) => x.value);
   const readAt = Date.now();
   const { loan } = facts;
   const verdict = claimVerdict(
-    { side, status: Number(loan.status), loanAssetType: Number(loan.assetType), paused: facts.paused, holder: facts.holder, claim: facts.claim, frozen: facts.frozen },
+    { side, status: Number(loan.status), loanAssetType: Number(loan.assetType), paused: facts.paused, holder: facts.holder, manager: facts.manager, claim: facts.claim, frozen: facts.frozen },
     account,
     copy,
     readAt,
@@ -225,6 +237,8 @@ export async function readLoanClaimReview(
     side,
     loan,
     holder: facts.holder,
+    manager: facts.manager,
+    managed: facts.managed,
     paused: facts.paused,
     claim: facts.claim,
     call,
@@ -262,7 +276,7 @@ const laneKey = (l: ClaimLane) => `${l.kind}:${l.asset.toLowerCase()}:${l.assetT
 export function loanClaimChanged(a: LoanClaimReview, b: LoanClaimReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
   if (CLAIM_STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('repay.changedLoan');
-  if (a.holder !== b.holder || a.paused !== b.paused) return text('repay.changedHolders');
+  if (a.holder !== b.holder || a.manager !== b.manager || a.paused !== b.paused) return text('repay.changedHolders');
   if (a.call !== b.call) return text('loanClaim.changedPayout');
   if (a.frozen !== b.frozen) return text('repay.changedVerdict');
   if (a.lanes.map(laneKey).join('|') !== b.lanes.map(laneKey).join('|') || a.sellersShare !== b.sellersShare) return text('loanClaim.changedPayout');

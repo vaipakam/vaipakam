@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ContractFunctionRevertedError, type Abi } from 'viem';
 import { ProtectedAccountFacetABI } from '@vaipakam/contracts/abis';
-import { actingFor, readManagerOf } from './manager';
+import { actingFor, managedBy, readManagerOf, readRetiredAccountsOf } from './manager';
 
 type Hex = `0x${string}`;
 const A = '0x00000000000000000000000000000000000000Aa' as Hex;
@@ -15,6 +15,16 @@ describe('which wallet acts for an account', () => {
     expect(actingFor(A, B, B)).toBe('manager');
     expect(actingFor(A, B, A)).toBe('other');
     expect(actingFor(A, A, B)).toBe('other');
+  });
+  it('names the account a step is for only when that is not the reader', () => {
+    expect(managedBy(A, B, B)).toBe(A);
+    expect(managedBy(A, A, A)).toBeNull();
+    expect(managedBy(A, B, A)).toBeNull();
+    expect(managedBy(A, null, B)).toBeNull();
+    expect(managedBy(null, B, B)).toBeNull();
+  });
+  it('lists the accounts a wallet manages', async () => {
+    expect(await readRetiredAccountsOf(client(() => [B]), D, A)).toEqual([B]);
   });
   it('is not known while it could not be read', () => {
     expect(actingFor(A, null, A)).toBe('unread');

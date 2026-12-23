@@ -32,8 +32,10 @@ import { moved } from '../offers/acceptOutcome';
 import { readVault } from '../offers/reads';
 import type { AnchoredReader } from '../tx/anchored';
 import { payoutOutcomes, vaultCredit, type PayoutOutcome, type Protection } from '../protection/payout';
-import { payoutLegs, routedLeg } from '../protection/payoutCopy';
+import { forReader } from '../protection/managedCopy';
+import { creditLeg, payoutLegs, routedLeg } from '../protection/payoutCopy';
 import type { LegOutcome } from '../tx/outcome';
+import { shortAddress } from '../ui/format';
 import { basketRestReleased, basketSliceOutcome, claimRecorded, loanSettled, matchedInTx, nftArrived, surplusPaid } from './claimLog';
 import { ASSET_ERC20, type ClaimLane } from './loanClaim';
 import { laneLabel } from './loanClaimReceipt';
@@ -105,10 +107,10 @@ function basketLegs(r: LoanClaimReview, logs: readonly Log[], diamond: Hex, byTo
   if (r.side === 'lender' && slicesReviewed) {
     const { handedOver, kept } = basketSliceOutcome(logs, diamond, r.loanId);
     if (handedOver.length === 0 && kept.length === 0)
-      legs.push({ status: 'not-done', label: text('loanClaim.legSlices'), reason: text('loanClaim.slicesNone') });
+      legs.push({ status: 'not-done', label: text(forReader('loanClaim.legSlices', r.managed)), reason: text('loanClaim.slicesNone') });
     for (const h of handedOver) addToken(byToken, h.asset, h.amount);
     for (const k of kept)
-      legs.push({ status: 'not-done', label: format('loanClaim.legSliceKept', { amount: t.amount(k.asset, k.amount) }), reason: text('loanClaim.sliceKept') });
+      legs.push({ status: 'not-done', label: format(forReader('loanClaim.legSliceKept', r.managed), { amount: t.amount(k.asset, k.amount) }), reason: text(forReader('loanClaim.sliceKept', r.managed)) });
   }
   const rest = r.lanes.filter((l) => l.kind === 'basketRest');
   if (r.side === 'borrower' && rest.length > 0) {
@@ -116,7 +118,7 @@ function basketLegs(r: LoanClaimReview, logs: readonly Log[], diamond: Hex, byTo
     for (const m of released) addToken(byToken, m.asset, m.amount);
     for (const l of rest)
       if (!released.some((m) => m.asset.toLowerCase() === l.asset.toLowerCase()))
-        legs.push({ status: 'not-done', label: laneLabel('basketRest', r.side, t.copy), reason: text('loanClaim.restNotReleased') });
+        legs.push({ status: 'not-done', label: laneLabel('basketRest', r.side, t.copy, r.managed), reason: text('loanClaim.restNotReleased') });
   }
   return legs;
 }
@@ -136,7 +138,7 @@ function tokenLegs(
   const legs: LegOutcome[] = [];
   for (const { asset, amount: reviewed } of byToken.values()) {
     if (vault === null) {
-      if (reviewed > 0n) legs.push({ status: 'unknown', label: format('payout.legCredit', { what: t.amount(asset, reviewed) }), reason: text('payout.vaultUnread') });
+      if (reviewed > 0n) legs.push({ status: 'unknown', label: creditLeg(t.amount(asset, reviewed), t.copy, r.managed), reason: text('payout.vaultUnread') });
       continue;
     }
     const outcomes = claimOutcomes(logs, diamond, account, vault, asset, [r.loanId]);
@@ -152,9 +154,10 @@ function tokenLegs(
           protection: r.protection,
           what: (v) => t.amount(asset, v),
           exact: (v) => t.exact(asset, v),
-          walletLeg: (what) => format('loanClaim.legArrived', { amount: what }),
+          walletLeg: (what) => (r.managed === null ? format('loanClaim.legArrived', { amount: what }) : format('loanClaim.mLegArrived', { amount: what, address: shortAddress(r.managed) })),
+          routed: (o, what) => routedLeg(o, what, r.protection, t.copy, r.managed),
           walletOther: (got, want) => format('loanClaim.arrivedOther', { amount: got, expected: want }),
-          none: (what) => format('payout.legCredit', { what }),
+          none: (what) => creditLeg(what, t.copy, r.managed),
         },
         t.copy,
       ),
@@ -178,6 +181,13 @@ function measureSliceRetry(r: LoanClaimReview, logs: readonly Log[], diamond: He
   return legs;
 }
 
+/**
+ * The finish card's legs. `account` is whose payout it is: the reader, or the
+ * holder they collect for (`r.managed`), with that holder's `vault`. A
+ * matching reward is the collecting wallet's own, so one paid while collecting
+ * for another account is stated from the protocol's record and never counted
+ * in what that account's vault received.
+ */
 export function measureLoanClaim(
   r: LoanClaimReview,
   logs: readonly Log[],
@@ -230,7 +240,7 @@ export function measureLoanClaim(
     });
   const surplus = r.lanes.find((l) => l.kind === 'surplus');
   if (surplus && surplusPaid(logs, diamond, r.loanId) === null)
-    legs.push({ status: 'not-done', label: laneLabel('surplus', r.side, t.copy), reason: text('loanClaim.surplusNotPaid') });
+    legs.push({ status: 'not-done', label: laneLabel('surplus', r.side, t.copy, r.managed), reason: text('loanClaim.surplusNotPaid') });
 
   // Tokens, grouped: the claim row and held funds can share one. A basket's
   // shares and rest are added at what the transaction recorded moving.
@@ -249,7 +259,7 @@ export function measureLoanClaim(
       continue;
     }
     legs.push({ status: 'done', label: format('loanClaim.legIncentive', { amount: t.amount(i.asset, i.amount) }) });
-    addToken(byToken, i.asset, i.amount);
+    if (r.managed === null) addToken(byToken, i.asset, i.amount);
   }
   // A match can pay the loan's own tokens whatever the review named (the
   // match's proceeds come in the principal token through the funds held for
@@ -262,7 +272,7 @@ export function measureLoanClaim(
 
   for (const l of lanes) {
     if (l.assetType === ASSET_ERC20) continue;
-    legs.push(...nftLegs(logs, diamond, account, vault, [r.loanId], l, (n) => t.nft({ ...l, amount: n }), r.protection, t.copy));
+    legs.push(...nftLegs(logs, diamond, account, vault, [r.loanId], l, (n) => t.nft({ ...l, amount: n }), r.protection, t.copy, r.managed));
   }
 
   legs.push(...settledLegs(r, logs, diamond, t));
@@ -287,13 +297,14 @@ export function nftLegs(
   label: (amount: bigint) => string,
   protection: Protection | null,
   copy: Pick<CopyAccess, 'text' | 'format'>,
+  managed: Hex | null = null,
 ): LegOutcome[] {
-  if (vault === null) return [{ status: 'unknown', label: copy.format('payout.legCredit', { what: label(p.amount) }), reason: copy.text('payout.vaultUnread') }];
+  if (vault === null) return [{ status: 'unknown', label: creditLeg(label(p.amount), copy, managed), reason: copy.text('payout.vaultUnread') }];
   const routed = claimOutcomes(logs, diamond, account, vault, p.asset, refs, p.tokenId);
   const arrived = nftArrived(logs, p.asset, p.assetType, p.tokenId, account);
   const total = routed.reduce((t, o) => t + o.amount, 0n) + arrived;
-  if (total < p.amount) return [{ status: 'not-done', label: copy.format('payout.legCredit', { what: label(p.amount) }), reason: copy.text('loanClaim.nftNotArrived') }];
-  const out: LegOutcome[] = routed.map((o) => ({ status: 'done', label: routedLeg(o, label(o.amount), protection, copy) }));
-  if (arrived > 0n) out.push({ status: 'done', label: copy.format('loanClaim.legNft', { nft: label(arrived) }) });
+  if (total < p.amount) return [{ status: 'not-done', label: creditLeg(label(p.amount), copy, managed), reason: copy.text('loanClaim.nftNotArrived') }];
+  const out: LegOutcome[] = routed.map((o) => ({ status: 'done', label: routedLeg(o, label(o.amount), protection, copy, managed) }));
+  if (arrived > 0n) out.push({ status: 'done', label: managed === null ? copy.format('loanClaim.legNft', { nft: label(arrived) }) : copy.format('loanClaim.mLegArrived', { amount: label(arrived), address: shortAddress(managed) }) });
   return out;
 }
