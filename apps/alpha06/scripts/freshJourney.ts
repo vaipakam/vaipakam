@@ -95,8 +95,8 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   await visit('freshBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
   // Cross a whole-day boundary on an isolated deployment, then restore
   // the ordinary fixed-term flow and its original balances and approvals.
-  const before = [...(confirmations(borrower) ?? [])]
-  assert.ok(before.length, 'Borrower setup receipt missing')
+  const previousReceipts = [...(confirmations(borrower) ?? [])]
+  assert.ok(previousReceipts.length, 'Borrower setup receipt missing')
   const branch = await call('evm_snapshot')
   try {
     const now=Number((await c.getBlock()).timestamp)
@@ -121,6 +121,26 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     const live=await active()
     assert.equal(live.days,3)
     await visit('freshDated',{account:lender,provider:lp,pair},{orders:[live]})
+    // Roll over while the wallet prompt is open. Only the exact token approval
+    // may have been sent. The old acceptance must never be submitted.
+    let signed=false, sends=0
+    const delayWallet={request:async (payload:any)=>{
+      if(payload.method==='eth_sendTransaction') sends++
+      const answer=await lp.request(payload)
+      if(payload.method.startsWith('eth_sign')){
+        signed=true
+        await call('evm_setNextBlockTimestamp',[dueBy-3*86400+1])
+        await call('evm_mine')
+      }
+      return answer
+    }} as EIP1193Provider
+    const delayed=(await prepare({...t,days:3,take:live},lender,delayWallet)).review
+    assert.ok(!delayed.stop && !delayed.setup,delayed.stop||delayed.setup)
+    await assert.rejects(execute(delayed,console.log,false,delayed.band.outside),/window or term changed/)
+    assert.ok(signed)
+    assert.equal(sends,1)
+    assert.equal((await active()).days,2)
+    console.log('Verified cross-day signature refused before submission')
     await call('evm_setNextBlockTimestamp',[deadline.expiry])
     await call('evm_mine')
     const expired=(await inventory(borrower,bp)).orders.find(o=>o.id===held.id)
@@ -133,7 +153,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     // The node snapshot cannot roll back the harness tab's receipt history.
     // Restore the same pre-branch history so latest() still enforces its block.
     const history = confirmations(borrower)!
-    history.splice(0,history.length,...before)
+    history.splice(0,history.length,...previousReceipts)
     assert.ok(history[0].block <= (await c.getBlock()).number)
   }
   const acceptance = await prepare({ ...t, lend: false, take }, borrower, bp)
