@@ -24,7 +24,8 @@
     "test:wallet-modes": "node scripts/walletModes.mjs",
     "test:release": "npm test && npm run test:browser && npm run test:wallet-modes",
     "dashboard": "node --experimental-strip-types scripts/dashboard.mjs",
-    "test:panels": "node --experimental-strip-types --test tests/panels.test.ts && node scripts/panelBudget.mjs"
+    "test:panels": "node --experimental-strip-types --test tests/panels.test.ts && node scripts/panelBudget.mjs",
+    "test:keyboard": "node scripts/accessibility.mjs"
   },
   "dependencies": {
     "@vaipakam/wallet-lists": "workspace:*",

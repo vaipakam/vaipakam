@@ -427,3 +427,7 @@ Confirm two transactions in the same block. The balance view and first Activity 
 ### Initial page cost
 
 After npm run build, run npm run test:panels. Check that the market, order creator and alert settings modules have separate chunks. Load Home with a clean cache, then visit Markets and open Settings. The header stays usable while the route loads.
+
+### Keyboard and reduced motion
+
+Run npm run test:keyboard after building. Check the skip button with Tab and Enter, Settings with Escape and focus return, the dialog close target, and guide width in both themes and viewport sizes.
