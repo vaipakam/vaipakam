@@ -124,7 +124,7 @@ describe('a contract wallet as sender (#3770)', () => {
   it('keeps whether the call may have been sent, and what was put back, on a failure', () => {
     const signing = transition(transition({ kind: 'idle' }, { type: 'review' }), { type: 'sign' });
     expect(transition(signing, { type: 'failed', message: 'x' })).toEqual({ kind: 'failed', message: 'x' });
-    expect(transition(signing, { type: 'failed', message: 'x', maybeSent: true })).toMatchObject({ maybeSent: true });
+    expect(transition(signing, { type: 'failed', message: 'x', maybeSent: true, approvalLeft: true })).toMatchObject({ maybeSent: true, approvalLeft: true });
     expect(transition(signing, { type: 'failed', message: 'x', unwound: [{ status: 'done', label: 'back' }] })).toMatchObject({ unwound: [{ label: 'back' }] });
   });
 });

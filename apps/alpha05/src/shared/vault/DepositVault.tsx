@@ -774,6 +774,7 @@ function DepositFlow({
       }
     },
     // A sent deposit that did not take effect used none of the approval.
+    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

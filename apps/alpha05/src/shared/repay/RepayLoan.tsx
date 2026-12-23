@@ -155,6 +155,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
       }
     },
     // A sent repayment that did not take effect used none of the approval.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

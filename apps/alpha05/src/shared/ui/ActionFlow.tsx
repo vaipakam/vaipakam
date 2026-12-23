@@ -424,7 +424,8 @@ export function ActionFlow({
           {senderNote}
           {phase.maybeSent ? (
             <Notice tone="warn" tier="A">
-              {phase.message} {text('flow.approvalLeft')}
+              {phase.message}
+              {phase.approvalLeft ? ` ${text('flow.approvalLeft')}` : null}
             </Notice>
           ) : (
             <Notice tone="danger" tier="A">

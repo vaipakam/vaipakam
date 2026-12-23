@@ -349,6 +349,7 @@ function EditFlow({ id, chain, own, meta, terms, onChangeTerms, onClose }: EditO
       }
     },
     // A sent change that did not take effect used none of the approval.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

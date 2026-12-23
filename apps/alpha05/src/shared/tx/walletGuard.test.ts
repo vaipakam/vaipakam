@@ -128,6 +128,23 @@ describe('#1691: nothing for a wallet or network other than the reviewed one', (
     expect(events.at(-1)).toEqual({ type: 'failed', message: 'It may have been sent.', maybeSent: true });
   });
 
+  it('says an approval was left only when one stands', async () => {
+    const last = async (approvalStands?: () => boolean) => {
+      const events: unknown[] = [];
+      await sendReviewed({ frozen: { identity: `84532:${A}` }, liveIdentity: () => liveIdentity(config), apply: (e) => events.push(e), save: () => {}, send: async () => Promise.reject(new SubmissionUnknown('m', null)), failure: () => 'm', approvalStands });
+      return events.at(-1);
+    };
+    expect(await last(() => true)).toEqual({ type: 'failed', message: 'm', maybeSent: true, approvalLeft: true });
+    expect(await last(() => false)).toEqual({ type: 'failed', message: 'm', maybeSent: true });
+    expect(await last()).toEqual({ type: 'failed', message: 'm', maybeSent: true });
+  });
+  it('every flow that makes an approval says whether it stands', () => {
+    const files = import.meta.glob('../../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    const makes = Object.entries(files).filter(([, s]) => /\b(approvalLeft|grantLeft) = useRef/.test(s));
+    expect(makes.length).toBeGreaterThan(10);
+    expect(makes.filter(([, s]) => !s.includes('approvalStands:')).map(([f]) => f)).toEqual([]);
+  });
+
   it('the same wallet and network: the flow is saved, then sent', async () => {
     const save = vi.fn();
     const send = vi.fn(async () => '0xhash' as const);

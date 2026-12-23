@@ -161,6 +161,7 @@ export function RentAccept({ offerId, chain, own, meta, terms, onClose }: RentAc
         throw stoppedSend('AcceptStopped', e, (reason) => format('accept.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

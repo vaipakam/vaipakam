@@ -667,7 +667,7 @@ function PickResult({ pick, last, onOpen }: { pick: LendPick; last: TxPhase | nu
     return (
       <li data-testid={`lend-now-result-${id}`}>
         {phase.maybeSent
-          ? `${format('lendNow.resultMaybeSent', { id, why: phase.message })} ${text('flow.approvalLeft')}`
+          ? `${format('lendNow.resultMaybeSent', { id, why: phase.message })}${phase.approvalLeft ? ` ${text('flow.approvalLeft')}` : ''}`
           : format('lendNow.resultNotSent', { id, why: text('lendNow.resultFailed') })}
         {unwound.length > 0 && <ResultLegs legs={unwound} />}
       </li>

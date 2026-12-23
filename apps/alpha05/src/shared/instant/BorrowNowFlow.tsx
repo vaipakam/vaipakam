@@ -167,6 +167,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
         throw stoppedSend('BorrowStopped', e, (reason) => format('borrowNow.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

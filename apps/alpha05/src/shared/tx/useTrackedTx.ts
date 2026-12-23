@@ -67,6 +67,11 @@ export interface TrackedTxOptions {
    *  report a partly done action as one that changed nothing. Absent or
    *  empty for a one-transaction action. */
   landedBefore?: () => Promise<readonly LegOutcome[]>;
+  /** Whether an approval `send` made for its call stands now. Read when the
+   *  wallet does not say whether it sent the call, the one ending that puts
+   *  nothing back: only then does the page say an approval was left. A flow
+   *  that asks for no approval leaves it out. */
+  approvalStands?: () => boolean;
   /** Undo what `send` left standing before its call (an approval the call
    *  would have used), run by the tracker whenever that call did NOT take
    *  effect: `send` stopped before it, the wallet declined it, the receipt
@@ -244,6 +249,7 @@ export function useTrackedTx(opts: TrackedTxOptions): TrackedTx {
         save: (f) => store.update(key, (e) => ({ ...e, frozen: f, note: null })),
         send: opts.send,
         cleanUp: () => cleanUpAfterNoEffect(opts),
+        approvalStands: opts.approvalStands,
         precheck: async () => {
           await requireAccountCode(config, opts.chainId, opts.account);
           await requireKnownDelegationFor(config, opts.chainId, opts.account);

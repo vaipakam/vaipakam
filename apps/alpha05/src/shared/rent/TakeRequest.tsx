@@ -193,6 +193,7 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
         throw stoppedSend('TakeStopped', e, (reason) => format('accept.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

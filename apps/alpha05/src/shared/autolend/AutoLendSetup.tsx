@@ -182,6 +182,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
         throw stoppedSend('SetupStopped', e, (reason) => format('autoLend.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

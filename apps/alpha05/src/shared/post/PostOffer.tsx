@@ -272,6 +272,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
         throw stoppedSend('RequestStopped', e, (reason) => format(k.stoppedAfterApproval, { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

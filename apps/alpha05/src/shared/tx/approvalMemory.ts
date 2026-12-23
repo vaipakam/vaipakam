@@ -4,7 +4,8 @@
  * every approval a wallet gave, so Settings › Approvals checks these too:
  * an approval left behind for a token no position names is still found. It
  * records what was ASKED, never that an approval stands; the page reads that
- * from the chain. Per wallet and network, on this device only.
+ * from the chain. No row is dropped for its age: an old approval may still
+ * stand. Per wallet and network, on this device only.
  */
 type Hex = `0x${string}`;
 
@@ -14,7 +15,6 @@ export interface AskedApproval {
   tokenId: string | null;
 }
 
-const LIMIT = 200;
 const keyOf = (chainId: number, account: Hex) => `alpha05.askedApprovals.${chainId}.${account.toLowerCase()}`;
 
 function valid(x: unknown): x is AskedApproval {
@@ -35,7 +35,7 @@ export function rememberApproval(chainId: number, account: Hex, asset: Hex, toke
   const row: AskedApproval = { asset: asset.toLowerCase() as Hex, tokenId: tokenId === null ? null : tokenId.toString() };
   const rest = askedApprovals(chainId, account).filter((r) => r.asset.toLowerCase() !== row.asset || r.tokenId !== row.tokenId);
   try {
-    localStorage.setItem(keyOf(chainId, account), JSON.stringify([row, ...rest].slice(0, LIMIT)));
+    localStorage.setItem(keyOf(chainId, account), JSON.stringify([row, ...rest]));
   } catch {
     // Storage is unavailable: the list falls back to the chain's own records.
   }

@@ -219,6 +219,7 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
         throw stoppedSend('ManageStopped', e, (reason) => format('autoLend.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

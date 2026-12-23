@@ -260,6 +260,7 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
         throw stoppedSend('PartialStopped', e, (reason) => format('repay.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

@@ -462,6 +462,7 @@ function TopUpFlow({
       }
     },
     // A sent step that did not take effect used none of the approval.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

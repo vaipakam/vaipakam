@@ -124,6 +124,7 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
         throw stoppedSend('RepayAllStopped', e, (reason) => format('repay.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

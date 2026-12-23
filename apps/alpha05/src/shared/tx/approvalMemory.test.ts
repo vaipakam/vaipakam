@@ -21,6 +21,11 @@ describe('what this device asked the wallet to approve', () => {
     expect(askedApprovals(2, ME)).toEqual([]);
     expect(askedApprovals(1, YOU)).toEqual([]);
   });
+  it('drops none for its age', () => {
+    for (let i = 0n; i < 300n; i++) rememberApproval(1, ME, T, i);
+    expect(askedApprovals(1, ME)).toHaveLength(300);
+    expect(askedApprovals(1, ME).at(-1)).toEqual({ asset: T, tokenId: '0' });
+  });
   it('sits under the app’s own prefix, so the export and the erase cover it', () => {
     rememberApproval(1, ME, T);
     expect([...mem.keys()].every((k) => k.startsWith('alpha05.'))).toBe(true);

@@ -84,7 +84,7 @@ export async function signMessageFor(config: Config, chainId: number, parameters
 export async function sendReviewed<F extends { identity: string }>(o: {
   frozen: F;
   liveIdentity: () => string | null;
-  apply: (e: { type: 'sign' } | { type: 'failed'; message: string; maybeSent?: true; unwound?: readonly LegOutcome[] }) => void;
+  apply: (e: { type: 'sign' } | { type: 'failed'; message: string; maybeSent?: true; approvalLeft?: true; unwound?: readonly LegOutcome[] }) => void;
   save: (frozen: F) => void;
   send: () => Promise<Hex>;
   failure: (e: unknown) => string;
@@ -95,6 +95,8 @@ export async function sendReviewed<F extends { identity: string }>(o: {
    *  proves the call was not sent; a call that may have been sent may still
    *  use it, so then it is left and the failure says so. */
   cleanUp?: () => Promise<readonly LegOutcome[]>;
+  /** Whether an approval `send` made still stands, for that failure to say. */
+  approvalStands?: () => boolean;
 }): Promise<Hex | null> {
   o.apply({ type: 'sign' });
   if (o.liveIdentity() !== o.frozen.identity.toLowerCase()) {
@@ -111,7 +113,7 @@ export async function sendReviewed<F extends { identity: string }>(o: {
   try {
     return await o.send();
   } catch (e) {
-    if (submissionUnknown(e)) o.apply({ type: 'failed', message: o.failure(e), maybeSent: true });
+    if (submissionUnknown(e)) o.apply({ type: 'failed', message: o.failure(e), maybeSent: true, ...(o.approvalStands?.() ? { approvalLeft: true as const } : {}) });
     else o.apply({ type: 'failed', message: o.failure(e), unwound: (await o.cleanUp?.()) ?? [] });
     return null;
   }

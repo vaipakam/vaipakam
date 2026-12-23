@@ -169,6 +169,7 @@ export function RequestToRent({ draft, chain, own, meta, terms, onEdit, onClose 
         throw stoppedSend('RequestStopped', e, () => format('rentRequest.stoppedAfterApproval', { reason: requestRefusal(e, copy) }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

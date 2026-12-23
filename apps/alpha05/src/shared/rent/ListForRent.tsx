@@ -188,6 +188,7 @@ export function ListForRent({ draft, chain, own, meta, terms, onEdit, onClose }:
         throw stoppedSend('ListingStopped', e, () => format('rentList.stoppedAfterApproval', { reason: listRefusal(e, copy) }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

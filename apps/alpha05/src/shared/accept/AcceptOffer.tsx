@@ -271,6 +271,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
     // someone took the offer first, or the wallet cancelled or replaced it)
     // used none of the approval this flow made: the tracker runs this to put
     // it back, and the outcome says whether that happened.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
