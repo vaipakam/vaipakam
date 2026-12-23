@@ -8,6 +8,14 @@
  */
 import { A, B, C } from '../shared/copy/tiers';
 
+// #5042 — where what an offer holds goes when it is cancelled, lapses or
+// closes with something left: one wording for every screen that posts an
+// offer. `offerReturns.test.ts` refuses a second one.
+const OWN_VAULT = 'your own vault, free to use or withdraw';
+const OFFER_RETURNS =
+  'What an offer returns goes to the vault of whoever holds the offer’s position token, which is you unless you send it on. Taking it to a wallet is a separate step, Withdraw, under your account’s own rules.';
+const lapses = (what: string, closes: string) => `${what} in your vault until you, or anyone, closes ${closes}, then goes back to ${OWN_VAULT}`;
+
 export const copy = {
   shell: {
     brand: B('Vaipakam'),
@@ -4187,11 +4195,9 @@ export const copy = {
     stateUnknown: B('State unread'),
     offerNumber: B('Offer #{{id}}'),
     termsCleared: A('The protocol cleared this offer’s terms when it was cancelled, so only its number and state remain.'),
-    createdNotHeld: A('Another wallet holds this offer’s position token now. You created it, so you can still cancel it, and what it returns comes to you.'),
-    heldNotCreated: A(
-      'You hold this offer’s position token, but another wallet created it. Only that wallet can cancel it before it expires, and whatever it returns goes to that wallet.',
-    ),
-    expiredHolds: A('This offer expired, but what it locked stays in the vault until someone cleans it up. Anyone may; it always returns to the creator.'),
+    createdNotHeld: A('You posted this offer, and another wallet holds its position token now. Only that wallet can cancel it before it expires, and what it returns goes to that wallet’s vault.'),
+    heldNotCreated: A('Another wallet posted this offer, and you hold its position token now. You can cancel it, and what it returns goes to your own vault.'),
+    expiredHolds: A('This offer expired, but what it locked stays in the vault until someone cleans it up. Anyone may; it then goes to the vault of whoever holds the offer’s position token.'),
     filledNote: B('A filled offer became a loan; find it on Positions.'),
     soldNote: A(
       'Its collateral was sold through its marketplace listing before anyone accepted it, so no loan opened. The protocol credited the sale’s proceeds to the creator’s vault.',
@@ -5188,7 +5194,7 @@ export const copy = {
     tagYouNotCurrent: B('Cannot be taken now: accept the Terms here to reopen it'),
     whySummary: B('Where the book comes from'),
     why: C(
-      'The book lists the open offers the protocol’s index has recorded on this network, newest first. The index can lag the chain by a few minutes and only suggests what to look at: an offer’s page reads it from the chain before anything is offered, so its state and terms there are the protocol’s. An offer whose expiry has passed can no longer be accepted, but what it locked stays in its creator’s vault until someone cleans it up; anyone may, and it always returns to the creator. The filters apply to the offers read so far.',
+      'The book lists the open offers the protocol’s index has recorded on this network, newest first. The index can lag the chain by a few minutes and only suggests what to look at: an offer’s page reads it from the chain before anything is offered, so its state and terms there are the protocol’s. An offer whose expiry has passed can no longer be accepted, but what it locked stays in its creator’s vault until someone cleans it up; anyone may, and it then goes to the vault of whoever holds the offer’s position token. The filters apply to the offers read so far.',
       'offer-book',
     ),
   },
@@ -7792,14 +7798,14 @@ export const copy = {
     collateralHintRange: B('For the whole amount; a match lending a part asks a matching share of it.'),
     rangeSummary: B('Parts let matches lend your offer to several borrowers.'),
     rangeWhy: C(
-      'With parts, your offer still locks the whole amount, and a borrower taking it directly borrows all of it. While matching is on for the network, matchers may also lend it to several borrowers, each loan between the smallest part and what is left, at your rate. Each asks at least the share of your collateral that matches the part it lends, rounded down. Once a match has lent a part, no borrower can take the rest directly; only more matches can, and you can cancel to take it back. When less than the smallest part is left, the protocol returns it to your wallet and closes the offer.',
+      'With parts, your offer still locks the whole amount, and a borrower taking it directly borrows all of it. While matching is on for the network, matchers may also lend it to several borrowers, each loan between the smallest part and what is left, at your rate. Each asks at least the share of your collateral that matches the part it lends, rounded down. Once a match has lent a part, no borrower can take the rest directly; only more matches can, and you can cancel to take it back. When less than the smallest part is left, the protocol closes the offer and that rest goes back to ' + OWN_VAULT + '.',
       'lend-offer-parts',
     ),
     fillAon: B('All or none: one borrower for the whole amount'),
     fillIocOpen: A('Immediate or cancel needs the offer to lapse: choose how long it stays open.'),
     fillSummary: B('The fill mode is fixed once the offer is posted.'),
     fillWhy: C(
-      'Partial is the default: the offer may be lent over one or more loans until it is filled, cancelled or lapses. All or none admits one loan for the whole amount, so it takes no parts. Immediate or cancel fills like partial but only until the offer lapses, so it needs an expiry; what is not lent by then can no longer be taken, and returns to your wallet when you, or anyone, closes the offer. The protocol keeps the fill mode for the life of the offer.',
+      'Partial is the default: the offer may be lent over one or more loans until it is filled, cancelled or lapses. All or none admits one loan for the whole amount, so it takes no parts. Immediate or cancel fills like partial but only until the offer lapses, so it needs an expiry; what is not lent by then can no longer be taken, and goes back to ' + OWN_VAULT + ', when you, or anyone, closes the offer. The protocol keeps the fill mode for the life of the offer.',
       'lend-offer-parts',
     ),
     rowPartMin: B('Smallest part one match may lend'),
@@ -7811,7 +7817,7 @@ export const copy = {
     rowBackWhole: B('Back to you if all of it is repaid on the due date, after at most that share'),
     rowLtvAny: B("Loan-to-value of a loan from this offer, at today's prices"),
     loseRangeParts: A(
-      'A borrower taking your offer directly borrows all of it. Matches may instead lend it in parts of at least {{part}} each, at your rate, until less than that is left; the protocol then returns the rest to your wallet and closes the offer.',
+      'A borrower taking your offer directly borrows all of it. Matches may instead lend it in parts of at least {{part}} each, at your rate, until less than that is left; the protocol then closes the offer and the rest goes back to ' + OWN_VAULT + '.',
     ),
     loseRangeMatch: A("Matching is switched on for this network now, so anyone may match your offer with borrowers' requests, part by part."),
     loseRangeMatchOff: A(
@@ -7920,7 +7926,7 @@ export const copy = {
     rowLtv: B("Loan-to-value when a borrower takes it, at today's prices"),
     ltvWorthless: A("None: this collateral values to nothing at today's prices, so no loan can start against it"),
     loseLocked: A(
-      'The amount moves into your vault now and stays locked while the offer is open. You can cancel it from five minutes after posting, and the amount returns to your wallet.',
+      'The amount moves into your vault now and stays locked while the offer is open. You can cancel it from five minutes after posting, and the amount goes back to ' + OWN_VAULT + '.',
     ),
     manageElsewhere: A(
       "This app cannot follow or cancel an offer yet. Until its Offers page is built, you follow it, cancel it, or close it once lapsed on the current app's Offers page.",
@@ -7929,7 +7935,7 @@ export const copy = {
       'This app cannot follow or cancel an offer yet, and no other page for it could be found. The protocol still lets you cancel it from five minutes after posting.',
     ),
     loseOpen: A('The offer never lapses: it stays takeable until a borrower takes it or you cancel it.'),
-    loseLapse: A('When the offer lapses it can no longer be taken, but the amount stays in your vault until you, or anyone, closes it; it then returns only to your wallet.'),
+    loseLapse: A(`When the offer lapses it can no longer be taken. ${lapses('The amount stays', 'it')}.`),
     loseTaken: A('A borrower who takes the offer opens the loan at once, on these terms, without asking you again.'),
     loseMatch: A(
       "Matching is switched on for this network now, so anyone may also match your offer with a borrower's request: that loan lends your whole amount at your rate, against at least the collateral you ask for.",
@@ -7963,7 +7969,7 @@ export const copy = {
     noOffer: B('This transaction recorded no new offer from your wallet.'),
     postSummary: B('Wallet prompts for this offer'),
     postWhy: C(
-      "Posting an offer is one transaction, after an approval for exactly the amount you lend when your wallet's current approval does not cover it. Before your wallet opens, the app asks the protocol to try the offer as a dry run, and after any approval it tries it again: only an answer that it would go through lets the offer be sent. If anything stops it after an approval, the app asks your wallet to put the approval back to what it was, and says if that did not happen. Afterwards the app checks on the chain the offer it recorded and the amount that moved into your vault.",
+      "Posting an offer is one transaction, after an approval for exactly the amount you lend when your wallet's current approval does not cover it. Before your wallet opens, the app asks the protocol to try the offer as a dry run, and after any approval it tries it again: only an answer that it would go through lets the offer be sent. If anything stops it after an approval, the app asks your wallet to put the approval back to what it was, and says if that did not happen. Afterwards the app checks on the chain the offer it recorded and the amount that moved into your vault." + ' ' + OFFER_RETURNS,
       'lend-offer-review',
     ),
     feeSummary: B('How the initiation fee is paid'),
@@ -8772,7 +8778,7 @@ export const copy = {
     partialOption: B('Allow partial repayments'),
     optionsSummary: B('Most lenders look for full-term interest; the defaults are the common choice.'),
     optionsWhy: C(
-      "Full-term interest means the whole term's interest is owed even if you repay early, which is what most lenders ask for; pro-rata interest charges only for the time the loan is open. Allowing partial repayments lets you repay part of the loan early; with full-term interest, a partial repayment lowers the future interest on what it repays. How long the request stays open is your choice: a request that lapses can no longer be taken, and its collateral returns to your wallet when you or anyone closes it. The terms offered stop at the longest term this network allows, read from the protocol.",
+      "Full-term interest means the whole term's interest is owed even if you repay early, which is what most lenders ask for; pro-rata interest charges only for the time the loan is open. Allowing partial repayments lets you repay part of the loan early; with full-term interest, a partial repayment lowers the future interest on what it repays. How long the request stays open is your choice: a request that lapses can no longer be taken, and its collateral goes back to " + OWN_VAULT + ", when you or anyone closes it. The terms offered stop at the longest term this network allows, read from the protocol.",
       'borrow-request-terms',
     ),
     errEmpty: A('Enter an amount.'),
@@ -8815,7 +8821,7 @@ export const copy = {
     rowAmountMax: B('Largest amount a match may lend'),
     rangeFill: B('Taken directly: the smallest amount; by matches: up to the largest, at your rate'),
     rowFloor: B('Locked for the smallest loan'),
-    rowReturned: B('Back to your wallet if a lender takes it directly'),
+    rowReturned: B('Back to your own vault if a lender takes it directly'),
     rowFill: B('Fill mode'),
     fillModePartial: B('Partial: one or more matches until it is filled, cancelled or lapses'),
     fillModeAon: B('All or none: one fill of the whole amount'),
@@ -8843,7 +8849,7 @@ export const copy = {
       'A match locks only the collateral its lender asks for, so a matched loan can start riskier than shown here. The protocol refuses only a match below its start-of-loan limit.',
     ),
     loseMatchKeepsRest: A(
-      'Collateral a match does not lock stays with the request for later matches and comes back to your wallet only when the request closes or you cancel it, not after each match.',
+      'Collateral a match does not lock stays with the request for later matches and goes back to your own vault only when the request closes or you cancel it, not after each match.',
     ),
     proRataTermMatch: A('A match can pair this request with a lender’s pro-rata offer for a longer term; your loan still runs for exactly {{days}} days.'),
     loseDirectOver: A(
@@ -8887,12 +8893,12 @@ export const copy = {
     fillIocOpen: A('Immediate or cancel needs the request to lapse: choose how long it stays open.'),
     rangeSummary: B('A range lets lenders lend less than the most you ask.'),
     rangeWhy: C(
-      "With a range, your request names the smallest and the largest amount a lender may lend, at your one rate. A lender taking it directly lends the smallest amount, and locks only the collateral you set for the smallest loan; the rest of what you posted goes back to your wallet. While matching is on for the network, matchers may fill the request across several loans, each between the smallest and the largest amount, each locking more of your collateral, until what is left is below the smallest amount. The protocol refuses a largest amount your collateral does not support at today's prices, and checks every loan again at the prices of the moment it starts.",
+      "With a range, your request names the smallest and the largest amount a lender may lend, at your one rate. A lender taking it directly lends the smallest amount, and locks only the collateral you set for the smallest loan; the rest of what you posted goes back to your own vault. While matching is on for the network, matchers may fill the request across several loans, each between the smallest and the largest amount, each locking more of your collateral, until what is left is below the smallest amount. The protocol refuses a largest amount your collateral does not support at today's prices, and checks every loan again at the prices of the moment it starts.",
       'borrow-request-range',
     ),
     fillSummary: B('The fill mode is fixed once the request is posted.'),
     fillWhy: C(
-      'Partial is the default: matches may fill the request over one or more loans until it is filled, cancelled or lapses. All or none admits one fill of the whole amount, so it takes a single amount, not a range. Immediate or cancel fills like partial but only until the request lapses, so it needs an expiry; what is not filled by then lapses and can be closed by anyone, with the collateral going back to your wallet. The protocol keeps the fill mode for the life of the request.',
+      'Partial is the default: matches may fill the request over one or more loans until it is filled, cancelled or lapses. All or none admits one fill of the whole amount, so it takes a single amount, not a range. Immediate or cancel fills like partial but only until the request lapses, so it needs an expiry; what is not filled by then lapses and can be closed by anyone, with the collateral going back to your own vault. The protocol keeps the fill mode for the life of the request.',
       'borrow-request-fill',
     ),
     advancedCadence: B('an interest schedule'),
@@ -9061,10 +9067,10 @@ export const copy = {
     approvalOperator: B('Every {{collection}} token you hold, for this request only; one more wallet step takes it back after posting'),
     approvalOperatorEnough: B('Your wallet already lets the protocol move your {{collection}} tokens; left as you set it'),
     loseLocked: A(
-      'Your collateral moves into your vault now and stays locked while the request is open. You can cancel it from five minutes after posting, and the collateral returns to your wallet.',
+      'Your collateral moves into your vault now and stays locked while the request is open. You can cancel it from five minutes after posting, and the collateral goes back to ' + OWN_VAULT + '.',
     ),
     loseOpen: A('The request never lapses: it stays takeable until a lender takes it or you cancel it.'),
-    loseLapse: A('When the request lapses it can no longer be taken, but the collateral stays in your vault until you, or anyone, closes it; it then returns only to your wallet.'),
+    loseLapse: A(`When the request lapses it can no longer be taken. ${lapses('The collateral stays', 'it')}.`),
     loseTaken: A('A lender who takes the request opens the loan at once, on these terms, without asking you again.'),
     loseBinding: A('Posting records a binding offer: any lender may take it on these terms while it is open.'),
     /** Both posting reviews: a posted offer opens later, on that day's classes. */
@@ -9116,7 +9122,7 @@ export const copy = {
     manageLink: B("Open the current app's Offers page"),
     postSummary: B('Wallet prompts for this request'),
     postWhy: C(
-      "Posting a request is one transaction, after an approval for exactly the collateral when your wallet's current approval does not cover it. Before your wallet opens, the app asks the protocol to try the request as a dry run, and after any approval it tries it again: only an answer that it would go through lets the request be sent. If anything stops it after an approval, the app asks your wallet to put the approval back to what it was, and says if that did not happen. Afterwards the app checks on the chain the request it recorded and the collateral that moved into your vault.",
+      "Posting a request is one transaction, after an approval for exactly the collateral when your wallet's current approval does not cover it. Before your wallet opens, the app asks the protocol to try the request as a dry run, and after any approval it tries it again: only an answer that it would go through lets the request be sent. If anything stops it after an approval, the app asks your wallet to put the approval back to what it was, and says if that did not happen. Afterwards the app checks on the chain the request it recorded and the collateral that moved into your vault." + ' ' + OFFER_RETURNS,
       'borrow-request-review',
     ),
   },
@@ -9261,9 +9267,9 @@ export const copy = {
       Unrecognised: A('The protocol refused this request with a code this build cannot name.'),
     },
     loseHeld: A('The rent and buffer stay in your own vault while the request is open. You cannot withdraw them until you cancel it or it ends.'),
-    loseCancel: A('While no owner has taken it, you can cancel the request from its page after its first five minutes, and the rent and buffer come back to your wallet.'),
+    loseCancel: A(`While no owner has taken it, you can cancel the request from its page after its first five minutes, and the rent and buffer go back to ${OWN_VAULT}.`),
     loseOpen: A('The request never lapses: it stays open until an owner takes it or you cancel it.'),
-    loseLapse: A('When the request lapses no owner can take it, but the rent and buffer stay in your vault until you, or anyone, closes it; they then return only to your wallet.'),
+    loseLapse: A(`When the request lapses no owner can take it. The rent and buffer stay in your vault until you, or anyone, closes it, then go back to ${OWN_VAULT}.`),
     loseStart: A('An owner who takes the request starts the rental at once, with no further step from you, on exactly these terms.'),
     loseBufferRace: A(
       "The protocol takes the buffer setting in force when your request lands, and the request keeps it from then on. The app re-reads it just before sending, but governance could still change it in between. A higher buffer is then refused where your wallet approves exactly this amount, and taken where an earlier approval of yours already covers it. A lower one costs you less. The outcome states what moved.",
@@ -9279,7 +9285,7 @@ export const copy = {
     openRequest: B('Open request #{{id}}'),
     whySummary: B('How a request to rent works'),
     why: C(
-      'A request names the NFT you want to use, by its collection and token number, the token you pay in, the daily fee, the term and the rent rule. Posting it moves the rent for the whole term from your wallet into your own vault, plus a buffer, a share of the rent this request fixes at the protocol’s setting when you post it. Both stay there while the request is open; cancel it and they come back to your wallet. An owner who holds that NFT can take the request: the NFT moves into the owner’s own vault and you become its user at once, until the rental ends. You never own the NFT. The rent pays the owner as it falls due, less the protocol’s share. With pro-rata rent you pay only for the days used, a part day counted whole; with full-term rent the whole term is owed. Close the rental from its position page: closing late costs a late fee from the buffer, and if you do not close before the grace period ends it defaults, the rent goes to the owner and the buffer to the protocol. The protocol’s risk check looks only at the payment token.',
+      'A request names the NFT you want to use, by its collection and token number, the token you pay in, the daily fee, the term and the rent rule. Posting it moves the rent for the whole term from your wallet into your own vault, plus a buffer, a share of the rent this request fixes at the protocol’s setting when you post it. Both stay there while the request is open; cancel it and they are free in your own vault again. An owner who holds that NFT can take the request: the NFT moves into the owner’s own vault and you become its user at once, until the rental ends. You never own the NFT. The rent pays the owner as it falls due, less the protocol’s share. With pro-rata rent you pay only for the days used, a part day counted whole; with full-term rent the whole term is owed. Close the rental from its position page: closing late costs a late fee from the buffer, and if you do not close before the grace period ends it defaults, the rent goes to the owner and the buffer to the protocol. The protocol’s risk check looks only at the payment token.' + ' ' + OFFER_RETURNS,
       'rent-request',
     ),
   },
@@ -9386,9 +9392,9 @@ export const copy = {
     approvalToken: B('{{token}} only, never the rest of the collection; cleared when it moves into your vault'),
     approvalOperator: B('Every {{collection}} token you hold, for this listing only; one more wallet step takes it back after posting'),
     loseHeld: A('The NFT stays in your own vault while the listing is open and while it is rented. You cannot withdraw it until the listing or the rental ends.'),
-    loseCancel: A('While nobody has rented it, you can cancel the listing from its page after its first five minutes, and the NFT comes back to you.'),
+    loseCancel: A(`While nobody has rented it, you can cancel the listing from its page after its first five minutes, and the NFT goes back to ${OWN_VAULT}.`),
     loseOpen: A('The listing never lapses: it stays open until a renter takes it or you cancel it.'),
-    loseLapse: A('When the listing lapses it can no longer be rented, but the NFT stays in your vault until you, or anyone, closes the listing; it then returns only to your wallet.'),
+    loseLapse: A(`When the listing lapses it can no longer be rented. ${lapses('The NFT stays', 'the listing')}.`),
     loseUse: A('Once rented, the renter holds the right to use the NFT until the rental ends; you keep ownership, but cannot take that right back early.'),
     loseNoAutoClose: A('Once every agreed day has been settled, which anyone may do, the rental closes by itself and the renter can claim the buffer back. Until then the renter can close it, or after the grace period anyone can close it as a default.'),
     loseOperator: A('Your wallet lets the protocol move every {{collection}} token you hold until the step that takes it back confirms.'),
@@ -9420,7 +9426,7 @@ export const copy = {
     openListing: B('Open listing #{{id}}'),
     whySummary: B('How listing an NFT for rent works'),
     why: C(
-      'Listing moves your NFT from your wallet into your own vault, where it stays while the listing is open and while it is rented; you keep ownership throughout. A renter who takes the listing pays the daily fee for the whole term up front, plus a buffer, a share of the rent this listing fixes at the protocol’s setting when you post it. Both sit in the renter’s own vault and pay you as the rent falls due, less the protocol’s share, which is fixed when the rental starts. The renter becomes the NFT’s user until the rental ends, and you cannot take that right back early. With pro-rata rent the renter pays only for the days used, a part day counted whole; with full-term rent the whole term is owed. A renter who closes late pays a late fee from the buffer; one who does not close before the grace period ends defaults, the rent comes to you and the buffer goes to the protocol. When the rental or the listing ends, the NFT is free in your vault again. The protocol’s risk check looks only at the payment token.',
+      'Listing moves your NFT from your wallet into your own vault, where it stays while the listing is open and while it is rented; you keep ownership throughout. A renter who takes the listing pays the daily fee for the whole term up front, plus a buffer, a share of the rent this listing fixes at the protocol’s setting when you post it. Both sit in the renter’s own vault and pay you as the rent falls due, less the protocol’s share, which is fixed when the rental starts. The renter becomes the NFT’s user until the rental ends, and you cannot take that right back early. With pro-rata rent the renter pays only for the days used, a part day counted whole; with full-term rent the whole term is owed. A renter who closes late pays a late fee from the buffer; one who does not close before the grace period ends defaults, the rent comes to you and the buffer goes to the protocol. When the rental or the listing ends, the NFT is free in your vault again. The protocol’s risk check looks only at the payment token.' + ' ' + OFFER_RETURNS,
       'rent-list',
     ),
   },
