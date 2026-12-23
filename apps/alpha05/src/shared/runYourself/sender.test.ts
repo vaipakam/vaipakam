@@ -13,12 +13,14 @@ const COLL = '0x0000000000000000000000000000000000000002' as Hex;
 
 const refusal = (functionName: string) => new BaseError('refused', { cause: new ContractFunctionRevertedError({ abi: [], functionName }) });
 
-/** A chain whose screen answers `status` (0 clean, 1 flagged, 2 unreadable). */
-function chain(status: number, registered: boolean, answers: Record<string, unknown> = {}) {
+/** A chain whose screen answers `status` (0 clean, 1 flagged, 2 unreadable)
+ *  and whose protocol answers `barred` for the wallet. A bar can come
+ *  from the wallet or from the source its vault is barred for (VLT-173). */
+function chain(status: number, barred: boolean, answers: Record<string, unknown> = {}) {
   const seen: { fn: string; args: unknown; block: unknown }[] = [];
   const read = vi.fn(async (q: { functionName: string; args?: unknown; blockNumber?: bigint }) => {
     seen.push({ fn: q.functionName, args: q.args, block: q.blockNumber });
-    const all: Record<string, unknown> = { getSanctionsOracle: ORACLE, sanctionsStatus: status, isSanctionsConfirmedFlagged: registered, ...answers };
+    const all: Record<string, unknown> = { getSanctionsOracle: ORACLE, sanctionsStatus: status, isSanctionsConfirmedFlagged: false, isRecipientBarred: barred, ...answers };
     if (!(q.functionName in all)) throw refusal(q.functionName);
     return all[q.functionName];
   });
@@ -28,6 +30,17 @@ function chain(status: number, registered: boolean, answers: Record<string, unkn
   const client = { readContract: read, simulateContract, getBlockNumber: async () => 9n, getBlock: async () => ({ timestamp: 1_000n }) } as unknown as PublicClient;
   const own = { chainId: 1, account: ME, sources: [{ client }], read: async (fn: (c: PublicClient) => Promise<unknown>) => ({ value: await fn(client) }) } as never;
   return { client, own, seen, simulateContract };
+}
+
+/** A barred wallet's chain with an exit run due. */
+function exitChain(status: number) {
+  const preview = { set: true, due: true, skip: 0, form: 1, healthFactor: 1n, collateralToSell: 5n, minProceeds: 1n, debtToPay: 1n, calm: 0, waitOff: false, targetUsed: 0n, targetIsLtvCap: false, toleranceBps: 100, notBefore: 0n };
+  return chain(status, true, {
+    getLoanDetails: { principalAsset: LEND, collateralAsset: COLL, assetType: 0, collateralAssetType: 0, status: 0 },
+    borrowingOf: 3n,
+    previewExit: preview,
+    getExitInstruction: { owner: ME, inForce: { form: EXIT_FORM.Close, levelHf: 2n } },
+  });
 }
 
 describe('whether this wallet may send a step', () => {
@@ -60,18 +73,18 @@ describe('the reviews carry the bar', () => {
     expect((await readRunGate(settle.own, DIAMOND, { ...quote, step: 'settle' })).senderBar).toBe('flagged');
   });
   it('a settlement follows the same outage rule: only a wallet confirmed flagged before is barred', async () => {
-    const at = async (registered: boolean) => (await readRunGate(chain(2, registered).own, DIAMOND, { ...quote, step: 'settle' })).senderBar;
+    const at = async (barred: boolean) => (await readRunGate(chain(2, barred).own, DIAMOND, { ...quote, step: 'settle' })).senderBar;
     expect(await at(true)).toBe('outage');
     expect(await at(false)).toBeNull();
   });
+  it('a default and an exit run carry a bar that comes from the vault’s declared source, in an outage', async () => {
+    expect((await readRunGate(chain(2, true).own, DIAMOND, { ...quote, step: 'default' })).senderBar).toBe('outage');
+    const c = exitChain(2);
+    expect((await readExitReview(c.own, DIAMOND, 7n, EXIT_FORM.Close, 'x', null)).senderBar).toBe('outage');
+    expect(c.simulateContract).not.toHaveBeenCalled();
+  });
   it('an exit run by a flagged wallet carries the bar and tries no route or dry run', async () => {
-    const preview = { set: true, due: true, skip: 0, form: 1, healthFactor: 1n, collateralToSell: 5n, minProceeds: 1n, debtToPay: 1n, calm: 0, waitOff: false, targetUsed: 0n, targetIsLtvCap: false, toleranceBps: 100, notBefore: 0n };
-    const c = chain(1, true, {
-      getLoanDetails: { principalAsset: LEND, collateralAsset: COLL, assetType: 0, collateralAssetType: 0, status: 0 },
-      borrowingOf: 3n,
-      previewExit: preview,
-      getExitInstruction: { owner: ME, inForce: { form: EXIT_FORM.Close, levelHf: 2n } },
-    });
+    const c = exitChain(1);
     const r = await readExitReview(c.own, DIAMOND, 7n, EXIT_FORM.Close, 'x', null);
     expect(r.senderBar).toBe('flagged');
     expect(r.quote.route).toBe('not-found');

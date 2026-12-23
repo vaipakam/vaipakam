@@ -92,6 +92,8 @@ export const OPENING_FUNCTIONS: Readonly<Record<string, OpeningEntry>> = {
   acceptSignedBasketOffer: NOT_SENT,
   acceptSignedOfferWithPermit: NOT_SENT,
   addLendingBalance: NOT_SENT,
+  // Backs only loans not yet opened, so it is a new commitment (PLT-067).
+  addRateAuctionCollateral: NOT_SENT,
   bidRateAuction: NOT_SENT,
   borrowInstant: NOT_SENT,
   createAggregatorAdapter: NOT_SENT,

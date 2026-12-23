@@ -364,6 +364,13 @@ its own record"). Commit both files with the deploy.
 
 ## 3. Per-chain deploy
 
+**Every switch is stated.** The desired file says, for each on/off switch an
+admin can set and for each network, whether it is on or off and who decided:
+a row under `settings`, or an entry under `switches`. The plan and the
+readback refuse a file that leaves one out. Claim runs, grace-period sales,
+rate auctions and basket loans are off on purpose; each has a `settings` row
+that sets it off and reads it back. Turn one on by changing its row.
+
 **Rehearse first (#3891).** From `contracts/`, print the plan from the desired
 state and run it against local forks, with no key:
 

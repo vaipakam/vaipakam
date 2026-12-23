@@ -473,8 +473,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         // guard mirroring the offer-create gate. A rental offer created
         // BEFORE `vpfiToken` was configured (or while it was a different
         // address) could carry VPFI as its prepay asset and slip past
-        // the create-time gate. Rentals aren't liened (D-1), so a VPFI
-        // prepay pool would be drainable via `withdrawVPFIFromVault`.
+        // the create-time gate.
         // Refuse to bind such an offer into a loan.
         if (
             assetType != LibVaipakam.AssetType.ERC20 &&

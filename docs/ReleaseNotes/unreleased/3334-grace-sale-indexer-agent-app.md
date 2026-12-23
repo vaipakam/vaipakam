@@ -41,8 +41,9 @@ posted by anyone, opt the loan out of
 (or back into) the order anyone may post, and post their own order. Inside
 the grace period anyone can post the order anyone may post, with the route,
 the collateral and the start and end prices the network reads now. The card
-states that the collateral may not sell, and that the lender takes all of it
-at the end of the grace period if it has not. Cancelling one's own order is
+states that the collateral may not sell, that the loan can then be closed out
+as a default when the grace period ends, and what happens to the collateral
+in that default. Cancelling one's own order is
 allowed without current Terms, since that order holds back a repayment.
 
 Advances #3334.

@@ -48,7 +48,7 @@
 //
 // Gated by KEEPER_ENABLED + REWARD_SANCTIONS_KEEPER_ENABLED.
 
-import { BaseError, ContractFunctionRevertedError, formatUnits, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { BaseError, ContractFunctionRevertedError, formatUnits, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { sendSimulated, type SimulatedSend } from './attempt';
 import { ownReceipt } from './ownReceipt';
 import {

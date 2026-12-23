@@ -266,15 +266,14 @@ Three properties keep it safe:
   reads that snapshot, so a retune never retroactively loosens *or* tightens
   an open position's buffer.
 
-  **Two guards deliberately do NOT read it.** `RepayFacet.repayPartial`
-  and the partial swap-to-repay path enforce MONOTONICITY instead —
-  `hfAfter < hfBefore` reverts `PartialRepayWorsensHealthFactor`, with no
-  comparison against `minHealthFactorAtInit`. So a borrower already below
-  their admission floor may partially repay, improving health while
-  staying under that floor. That is intentional: refusing a repayment
-  that makes a distressed position safer would be perverse. Do not read
-  the snapshot as a floor every post-admission action re-asserts — for
-  these two it is a direction, not a level.
+  **Two steps deliberately do NOT read it.** `RepayFacet.repayPartial`
+  reads no price and no health factor at all: it lowers the debt and leaves
+  the collateral where it is. The partial swap-to-repay path sells
+  collateral, so it enforces a direction: a sale that would leave a lower
+  health factor reverts `PartialSwapWorsensHealthFactor`, with no comparison
+  against `minHealthFactorAtInit`. So a borrower already below their
+  admission floor may repay in part while staying under that floor. Do not
+  read the snapshot as a floor every post-admission action re-asserts.
 - **Branch-aware.** The dial moves only the non-tiered admission floor. The
   depth-tiered regime keeps its `1.0` not-born-liquidatable floor, and the
   liquidation trigger (`HF < 1.0`) is untouched in both regimes — so because

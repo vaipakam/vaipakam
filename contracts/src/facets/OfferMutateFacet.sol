@@ -807,7 +807,25 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 uint256 bufBps = LibVaipakam.effectiveRentalBufferBps(offer);
                 uint256 oldPrepay = _nftRentalPrepayTotal(oldAmount, offer.durationDays, bufBps);
                 uint256 newPrepay = _nftRentalPrepayTotal(newAmount, offer.durationDays, bufBps);
+                // The offer's lien follows its prepayment: lowered before a
+                // refund leaves, raised after an addition arrives.
+                if (newPrepay < oldPrepay) {
+                    LibFacet.crossFacetCall(
+                        abi.encodeWithSelector(
+                            EncumbranceMutateFacet.decrementOfferPrincipalLien.selector, offerId, oldPrepay - newPrepay
+                        ),
+                        bytes4(0)
+                    );
+                }
                 _pullOrRefundErc20(offerId, offer, offer.prepayAsset, oldPrepay, newPrepay);
+                if (newPrepay > oldPrepay) {
+                    LibFacet.crossFacetCall(
+                        abi.encodeWithSelector(
+                            EncumbranceMutateFacet.incrementOfferPrincipalLien.selector, offerId, newPrepay - oldPrepay
+                        ),
+                        bytes4(0)
+                    );
+                }
             }
             return;
         }

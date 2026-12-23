@@ -455,10 +455,9 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice What of `asset` / `tokenId` in `user`'s vault is not held by a
     ///         lien or an earmark: the tracked holding (for an ERC-20, never
-    ///         more than the vault holds) minus liens minus earmark. It counts balances the
-    ///         protocol keeps there for a loan, offer or claim without a lien,
-    ///         so it is an upper bound, not what the owner may withdraw (that
-    ///         is {withdrawableNow}).
+    ///         more than the vault holds) minus liens minus earmark. Never more than
+    ///         the owner's own holding ({getDepositoryHolding}) while the vault
+    ///         holds what it recorded; {withdrawableNow} is what may leave.
     function freeHolding(address user, uint8 kind, address asset, uint256 tokenId) public view returns (uint256) {
         // THE vault free-balance rule, shared with the outflow policy
         // (#3205 part 2): an ERC-20 capped at the vault's balance, an NFT at

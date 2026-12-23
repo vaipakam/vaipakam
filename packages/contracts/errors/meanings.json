@@ -145,6 +145,10 @@
       "actor": "user",
       "message": "A liquidity reading of this token could not decide one of the sizes it is measured at within its fixed reading limits, and that size decides the reading, so it is not recorded. Readings by anyone other than the keeper are refused in that case; nothing is written. Try again in a later block."
     },
+    "RentPrepayNotCovered": {
+      "actor": "user",
+      "message": "The renter's vault does not hold enough free money to set aside the whole prepaid rent and its buffer."
+    },
     "SourceRegisterUnreadable": {
       "actor": "operator",
       "message": "The register of price feeds could not be read, so whether this token's price source is still registered is not known. Its confidence record is left as it was; try again once the register answers."
@@ -896,10 +900,6 @@
       "actor": "user",
       "message": "This loan doesn't allow partial repayment — repay the full amount instead."
     },
-    "PartialRepayWorsensHealthFactor": {
-      "actor": "user",
-      "message": "This partial repayment would lower the loan health factor instead of improving it. A partial repay must not worsen HF — adjust the amount and try again."
-    },
     "PartialSwapWorsensHealthFactor": {
       "actor": "user",
       "message": "This collateral swap-to-repay would lower the loan health factor instead of improving it. Adjust the swap so it does not worsen HF."
@@ -1169,6 +1169,10 @@
     "ExitLevelAboveHealth": {
       "actor": "user",
       "message": "The loan's health is already below this level, so the instruction would run at once. Use a manual sell-and-repay instead, or choose a lower level. Nothing was changed."
+    },
+    "TopUpNotConsolidated": {
+      "actor": "user",
+      "message": "This loan is recorded in another vault than the one that holds the reserve and cannot be moved there now, so the top-up was skipped. Nothing was changed."
     },
     "ExitLevelNotBelowTopUp": {
       "actor": "user",

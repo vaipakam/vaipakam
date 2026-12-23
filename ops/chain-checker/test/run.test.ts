@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { choosePin, STALE_INDEX_SECONDS } from '../src/pin';
 import { confirmed, track } from '../src/debounce';
 import { NO_DEPLOYMENT, problems } from '../src/report';
+import { BASKET_SLOT_COLLATERAL } from '@vaipakam/lib/lendBookAnswer';
 import { RpcFailure } from '@vaipakam/lib/nodeRpc';
+import { IndexReadFailure } from '../src/indexApi';
 import { checkChain, notChecked, type ChainStatus } from '../src/run';
-import { agreeingModel, chainLoan, DIAMOND, POSITION_NFT, fakeChain, fakeIndex, indexLoan, LENDER, positionTransferLog, USDC, WETH, type Model } from './model';
+import { agreeingModel, BORROWER, chainLoan, DIAMOND, POSITION_NFT, fakeChain, fakeIndex, indexLoan, LENDER, positionTransferLog, USDC, WETH, type Model } from './model';
 
 const C = 84532;
-const run = (m: Model, previous: ChainStatus | null = null, armed: string[] = [], now = '2026-12-13T06:00:00Z') =>
-  checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain: fakeChain(m), index: fakeIndex(m), health: m.index.health[0], armed: new Set(armed), previous, now, random: () => 0 });
+const run = (m: Model, previous: ChainStatus | null = null, armed: string[] = [], now = '2026-12-13T06:00:00Z', index = fakeIndex(m)) =>
+  checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain: fakeChain(m), index, health: m.index.health[0], armed: new Set(armed), previous, now, random: () => 0 });
 
 describe('the pinned block', () => {
   const latest = { number: 120n, timestamp: 10_000n };
@@ -393,5 +395,65 @@ describe('Auto-lend in a whole chain', () => {
     const s = await run(m);
     expect(s.unchecked).toContain('Auto-lend: the indexer does not serve its lend book route');
     expect(s.findings).toEqual([]);
+  });
+
+  describe('with a basket slot and a pair the indexer refuses', () => {
+    const slot = (collateralAsset: string, n = 0) => ({ owner: OWNER, lendingAsset: USDC, collateralAsset, slot: n, maxExposure: 500n, minRateBps: 400, maxDurationDays: 30, minFillAmount: 10n, livePrincipal: 0n, lendUntil: 0 });
+    const funded = [{ owner: OWNER, lendingAsset: USDC, balance: 300n, activeSlots: 3 }];
+    /** The index with its lend book asked through `answer`; returns the pairs asked. */
+    async function checkWith(m: ReturnType<typeof agreeingModel>, refuse: (collateral: string) => Error | null, previous: ChainStatus | null = null) {
+      const index = fakeIndex(m);
+      const asked: string[] = [];
+      const lendBook = index.lendBook;
+      index.lendBook = async (c, l, collateral) => {
+        asked.push(collateral);
+        const no = refuse(collateral);
+        if (no) throw no;
+        return lendBook(c, l, collateral);
+      };
+      return { s: await run(m, previous, [], undefined, index), asked };
+    }
+    const wrong = [`autolend:${C}:${PAIR}:d1-7`, `autolend:${C}:${PAIR}:d8-30`];
+
+    it('never asks for a basket slot as a pair, says it is not compared, and still finds a wrong pair', async () => {
+      const m = agreeingModel();
+      m.funded = funded;
+      m.slots = [slot(BASKET_SLOT_COLLATERAL), slot(WETH)];
+      const { s, asked } = await checkWith(m, () => null);
+      expect(asked).toEqual([WETH]);
+      expect(s.findings.map((f) => f.key)).toEqual(wrong);
+      expect(s.unchecked).toContain('Auto-lend: 1 basket slot (the lend book answers pairs only)');
+      expect(s.line).toContain('1 basket slot');
+      expect(s.autoLendPairs).toEqual([PAIR]);
+      // One carried by a status written earlier is not asked for either.
+      const again = await checkWith(m, () => null, { ...s, autoLendPairs: [`${USDC}/${BASKET_SLOT_COLLATERAL}`, PAIR] });
+      expect(again.asked).toEqual([WETH]);
+    });
+
+    it('reports a refused pair by itself, compares the others, and carries its difference', async () => {
+      const m = agreeingModel();
+      m.funded = funded;
+      m.slots = [slot(WETH), slot(BORROWER)];
+      const other = `${USDC}/${BORROWER}`.toLowerCase();
+      const first = (await checkWith(m, () => null)).s;
+      const { s, asked } = await checkWith(m, (c) => (c === WETH ? new IndexReadFailure('/market/lend-book: HTTP 503') : null), first);
+      expect(asked).toEqual([WETH, BORROWER]);
+      expect(s.findings.find((f) => f.key === `unchecked:${C}:Auto-lend:${PAIR}`)?.text).toBe(`Auto-lend ${PAIR} not checked: /market/lend-book: HTTP 503`);
+      expect(s.findings.filter((f) => wrong.includes(f.key)).every((f) => f.carried)).toBe(true);
+      expect(s.findings.filter((f) => f.key.startsWith(`autolend:${C}:${other}:`) && !f.carried)).toHaveLength(2);
+      expect(s.autoLendPairs).toEqual([PAIR, other]);
+      expect(s.checked?.autoLendPairs).toBe(1);
+    });
+
+    it('ends the part when the indexer gives no answer, and keeps every pair for the next run', async () => {
+      const m = agreeingModel();
+      m.funded = funded;
+      m.slots = [slot(WETH), slot(BORROWER)];
+      const first = (await checkWith(m, () => null)).s;
+      const { s, asked } = await checkWith(m, () => new IndexReadFailure('/market/lend-book: the indexer did not answer', false), first);
+      expect(asked).toHaveLength(1);
+      expect(s.autoLendPairs).toEqual(first.autoLendPairs);
+      expect(s.findings.filter((f) => f.kind === 'autolend-capital').every((f) => f.carried)).toBe(true);
+    });
   });
 });

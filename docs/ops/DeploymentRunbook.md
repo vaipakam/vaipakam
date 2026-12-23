@@ -595,7 +595,7 @@ surface stays inert.
    needs every reward outflow stopped needs the reward facets paused, not
    a detach. Confirm with
    `getRewardRole()` (0 Canonical, 1 Mirror, 2 Unconfigured, 3 Detached).
-   On an in-place refresh, declare each chain's role with
+   On an in-place refresh (local forks only, UpgradeSafety.md), declare each chain's role with
    `REWARD_ROLE_EXPECTED_<PREFIX>` — the refresh reads the role back while
    paused and backfills a pre-field detached chain.
 
@@ -1164,6 +1164,17 @@ The deploy follows the list in three places:
   `basketRoutesCarried()`; a Diamond without that read counts as none. Until
   the row is on, do not turn on `setBasketsEnabled` on any network. The
   testnet desired file writes it as `false`.
+- **`vault-lien-increases`** (launch list, #3379) refuses a main network
+  until the vault code itself lets a lien grow only with the owner's
+  authorization, a draw on one, or a proven move of money already held, and
+  only as far as free balance covers it, with auction holds on records of
+  their own. It reads `LIEN_INCREASE_RULE()` from the vault's ledger code;
+  code that states no rule reads off.
+- **`grace-sales`** (launch list, #3334) is a switch that starts off. It
+  waits for card #3334: until that card closes, do not turn on
+  `setGraceSaleEnabled` on any network. The handover gate and the daily
+  launch check read `graceSaleEnabled()` and refuse a main network where it
+  is on.
 - **A feature switched on beside flash lending needs a flash-reach review
   first.** A flash loan reaches every other feature in the same transaction,
   so on a main network every other row that is `on` must name its review in

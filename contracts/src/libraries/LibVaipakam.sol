@@ -3880,11 +3880,17 @@ library LibVaipakam {
         ///      never receives interest the seller earned and was already paid.
         uint256 parkedInterestGross;
         uint256 parkedInterestNet;
-        /// @dev The part of `parkedInterestNet` held under the active-held
-        ///      reservation (`heldForLenderEncumbered`): the frozen parks. The
-        ///      rest (handover credits) carries no such reservation, so a sale
-        ///      releases only this part of it.
-        uint256 parkedInterestReservedNet;
+    }
+
+    /// @notice The lien on an NFT rental's prepaid rent and buffer.
+    /// @param user   The vault owner whose vault holds it (the borrower the
+    ///               loan records when the lien was last set).
+    /// @param asset  The rental's prepay asset.
+    /// @param amount What is still under the lien.
+    struct RentLien {
+        address user;
+        address asset;
+        uint256 amount;
     }
 
     /// @notice #1209 — one open seller claim: gross interest a lender who
@@ -5842,30 +5848,19 @@ library LibVaipakam {
         // See `PerLoanCollateralLien.md` §7.3.
         mapping(uint256 => Encumbrance) offerPrincipalLien;
 
-        // #585 — per-loan VPFI lender-PROCEEDS encumbrance. When an
-        // internal match settles a VPFI-principal loan, the lender's
-        // matched proceeds are deposited into the (possibly transferred-
-        // away) stored `loan.lender`'s vault and recorded as a
-        // `lenderClaims` row owed to the CURRENT lender-position holder.
-        // VPFI is the one principal asset with a user-facing tracked-
-        // balance exit (`VPFIDiscountFacet.withdrawVPFIFromVault`, the
-        // unstake path), so without a reservation the stored lender could
-        // front-run the holder's claim and unstake those proceeds. This
-        // map records the amount ticked into the shared `encumbered`
-        // aggregate for that loan, so `withdrawVPFIFromVault`'s
-        // free-balance guard excludes it until `ClaimFacet` releases it
-        // immediately before paying the rightful holder. Non-VPFI
-        // proceeds need no entry (no user-facing tracked-withdraw path).
-        // The same reservation should be extended to the other terminal
-        // lender-proceeds paths (Repay / Default / Preclose / Risk) — a
-        // pre-existing gap tracked as a follow-up; the release point in
-        // `ClaimFacet` already handles every path keyed off this map.
+        // Per-loan reservation of the lender's FINAL claim. What a closed loan
+        // owes its lender position rests in the stored `loan.lender`'s vault
+        // until the current position holder claims it, in whatever ERC-20 it
+        // was paid; this is the amount of it ticked into the shared
+        // `encumbered` aggregate, so the vault's owner can neither withdraw
+        // nor spend it. Written only by `LibLenderSide` through
+        // `LibEncumbrance.setLenderProceeds`, equal to the claim row's kept
+        // amount once the money has arrived, and released by the claim.
         mapping(uint256 => uint256) lenderProceedsEncumbered;
         // #592 — the ASSET each loan's lender-proceeds reservation was
         // recorded under (the asset actually deposited into the lender vault
         // at the terminal: `principalAsset` for cash-settled closes,
-        // `collateralAsset` for an in-kind/illiquid default — VPFI is
-        // collateral-eligible). The release MUST decrement the same aggregate
+        // `collateralAsset` for an in-kind/illiquid default). The release MUST decrement the same aggregate
         // it was reserved under, which is NOT always the loan's principal asset
         // nor the claim record's asset. A loan reserves lender-proceeds at its
         // single terminal, so this is written once per loan and cleared on
@@ -9900,6 +9895,18 @@ library LibVaipakam {
         ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
         ///      `BasketFacet.setBasketLowestTier`.
         uint8 basketLowestTier;
+        /// @dev VLT-522 — who co-signed each queued payout: payout id, then
+        ///      signer, to whether that signer gave its co-signature. Whether
+        ///      one counts is judged when it is used
+        ///      ({LibProtectedAccount.hasCountingCosign}), so nothing is
+        ///      removed when a signer is. Written only by
+        ///      `VaultPayoutFacet.cosignPayout`.
+        mapping(uint256 => mapping(address => bool)) payoutCosigns;
+        /// @dev An NFT rental's unspent prepayment and buffer, under a lien in
+        ///      the stored borrower's vault for as long as the rental can still
+        ///      use or return them: loan id to the lien. Written only by
+        ///      `LibEncumbrance.setRentLien`.
+        mapping(uint256 => RentLien) rentLien;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in
@@ -10092,9 +10099,6 @@ library LibVaipakam {
     /// @param collateralLien Whether the leg is the loan's collateral, still
     ///                      under the loan's collateral lien (an in-kind
     ///                      default), rather than a payment liened on its own.
-    /// @param reserveAll    #3396 — whether the released leg is reserved for
-    ///                      the holder in every ERC-20 (a voluntary close-out
-    ///                      that reserves all its proceeds), not only VPFI.
     /// @param interestGross #3396 — for an open-loan record, the holder's gross
     ///                      interest in `amount`, booked as held on release.
     /// @param interestNet   #3396 — the same interest net of the fee.
@@ -10110,7 +10114,6 @@ library LibVaipakam {
         bool collateralLien;
         uint256 tokenId;
         uint256 amount;
-        bool reserveAll;
         uint256 interestGross;
         uint256 interestNet;
         LegPurpose purpose;

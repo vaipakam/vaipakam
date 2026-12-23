@@ -321,6 +321,22 @@ contract FallbackCureTest is SetupTest, IVaipakamErrors {
         assertEq(loan.collateralAmount, COLLATERAL + topUp);
     }
 
+    /// @dev A cure needs both figures read: with either one unknown the
+    ///      collateral is added and the loan stays in fallback.
+    function testNoCureWhenEitherFigureIsUnread() public {
+        bytes4[2] memory reads = [RiskFacet.calculateHealthFactor.selector, RiskFacet.calculateLTV.selector];
+        ERC20Mock(mockCollateralERC20).mint(borrower, 200 ether);
+        for (uint256 i; i < 2; ++i) {
+            uint256 snap = vm.snapshotState();
+            vm.mockCallRevert(address(diamond), abi.encodeWithSelector(reads[i], loanId), "unread");
+            vm.prank(borrower);
+            AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+            assertEq(uint8(_loanStatus()), uint8(LibVaipakam.LoanStatus.FallbackPending), "not cured on an unknown");
+            assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, COLLATERAL + 100 ether);
+            vm.revertToState(snap);
+        }
+    }
+
     // ─── No-cure path: HF still below MIN_HEALTH_FACTOR ─────────────────────
 
     /// @dev When the cure predicate fails (HF < MIN_HEALTH_FACTOR), the

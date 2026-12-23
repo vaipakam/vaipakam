@@ -891,6 +891,7 @@ export const copy = {
     loseThirdPartyHolder: A('Repaying returns the collateral to {{holder}}, the holder of borrower position {{id}} when this was read, not to you.'),
     refinanceStays: A('Refinance request offer #{{id}} on this loan ends with the repayment but stays posted: its creator cancels it to take back what it holds.'),
     refinanceUnread: A('Whether this loan has a refinance request could not be read; a request never holds a full repayment.'),
+    orderTakenDown: A('A sale order for this loan’s collateral, posted in its grace period, is open. This repayment takes that order down, and none of the collateral is sold by it.'),
     cure: A('This loan is in fallback: repaying in full cancels it, and the collateral returns to the borrower side.'),
     loseBalance: A('Your wallet holds {{amount}}: enough now, but it may fall short if it confirms later.'),
     short: A('Your wallet is {{amount}} short of the payoff now, so repaying is not offered.'),
@@ -935,6 +936,7 @@ export const copy = {
     rowCollateralOf: B('Loan #{{id}} collateral back'),
     lendersGet: B('Each lender collects principal and interest on Claims'),
     allOrNone: A('All parts are repaid in one transaction, or none is: if any part is refused when it runs, nothing moves.'),
+    orderTakenDown: A('A sale order for loan #{{id}}’s collateral, posted in its grace period, is open. This repayment takes that order down, and none of the collateral is sold by it.'),
     cure: A('Loan #{{id}} is in fallback: repaying it in full cancels the fallback, and its collateral returns to the borrower side.'),
     refinanceUnread: A('Whether loan #{{id}} has a refinance request could not be read; a request never holds a full repayment.'),
     checkedAfterApproval: A('This token’s approval cannot be tried out before you give it, so which part might stop the transaction is checked after the approval and before the repayment is sent. If one would, nothing is sent and the approval is put back.'),
@@ -1038,9 +1040,8 @@ export const copy = {
     ),
     notBorrower: B('Only the holder of the borrower position can add collateral to this loan.'),
     rental: B('A rental has no collateral to add to.'),
-    assetPaused: A('The collateral token is paused on this network, so the protocol takes no top-up of it for now.'),
-    illiquid: A('The protocol takes a top-up only for collateral it prices, and it does not price this token now.'),
-    illiquidBoth: A('The protocol takes a top-up, or lets collateral be taken back, only for collateral it prices, and it does not price this token now.'),
+    nftCollateral: A('This loan is backed by an NFT, and the protocol adds collateral only to a loan backed by an ERC-20 token.'),
+    basket: A('This loan is backed by more than one token, and the protocol does not add collateral to it directly.'),
     formTitle: B('How much collateral to add'),
     amountLabel: B('Collateral to add ({{symbol}})'),
     amountHint: B('Your wallet holds {{balance}}.'),
@@ -1067,10 +1068,12 @@ export const copy = {
     rowLtvNow: B('Loan-to-value now'),
     approvalCovers: B('Your approval already covers the {{amount}} it takes'),
     approvalNeeded: B('Approve exactly the {{amount}} it takes'),
+    figuresUnread: A('The health factor or the loan-to-value cannot be read now, for example while the collateral has no price. The collateral can still be added.'),
+    orderTakenDown: A('A sale order for this loan’s collateral, posted in its grace period, is open. This top-up takes that order down, and none of the collateral is sold by it.'),
     afterFigures: A('No protocol view gives the health factor a top-up leads to ahead of time. The finish card shows the protocol’s own figures after it.'),
     takeBackLimit: A('Collateral you add stays locked to the loan. While it runs you can take back only what keeps it within the protocol’s limits.'),
     fallbackCure: A(
-      'This loan is in fallback. The top-up returns it to running only if it restores the protocol’s opening limits for health factor and loan-to-value; otherwise the collateral is added and the loan stays in fallback.',
+      'This loan is in fallback. The top-up returns it to running only if it restores the protocol’s opening limits for health factor and loan-to-value, which needs both to be readable; otherwise the collateral is added and the loan stays in fallback.',
     ),
     pauseOpen: A('Adding collateral stays open even while the protocol is paused.'),
     pausedOpen: A('The protocol is paused, and adding collateral stays open: a borrower can always lower their risk.'),
@@ -1079,7 +1082,7 @@ export const copy = {
     short: A('Your wallet is {{amount}} short of this amount.'),
     whySummary: B('What adding collateral does, and what it does not'),
     why: C(
-      'Adding collateral moves more of the same token from your wallet into your vault, locked to the loan. It raises the loan’s health factor and lowers its loan-to-value, which keeps it further from liquidation. The protocol takes a top-up only for collateral it prices, and only from the holder of the borrower position. It stays open while the protocol is paused. A loan in fallback returns to running if the top-up restores its opening limits.',
+      'Adding collateral moves more of the same token from your wallet into your vault, locked to the loan. It raises the loan’s health factor and lowers its loan-to-value, which keeps it further from liquidation. The protocol takes a top-up only from the holder of the borrower position, and only of the ERC-20 token the loan already holds. It needs no price: while the token has none, the health factor and loan-to-value are unknown and the top-up still goes through. It stays open while the protocol is paused. A loan in fallback returns to running if the top-up restores its opening limits and both figures can be read.',
       'add-collateral',
     ),
     stepApprove: B('approve exactly {{amount}} for the top-up.'),
@@ -1088,9 +1091,9 @@ export const copy = {
     notAdded: B('The transaction records no top-up of this loan.'),
     addedOther: A('The chain shows {{amount}} of collateral, not the {{expected}} this top-up leaves.'),
     legHf: B('Health factor after {{hf}}, loan-to-value {{ltv}}%'),
-    hfAfterNone: B('The protocol recorded no health factor after the top-up.'),
+    hfAfterNone: B('The protocol could not read the health factor and loan-to-value after the top-up.'),
     legCured: B('Loan #{{id}} back to running'),
-    notCured: A('The loan stays in fallback: the top-up did not restore the protocol’s opening limits.'),
+    notCured: A('The loan stays in fallback: the top-up did not restore the protocol’s opening limits, or they could not be checked.'),
     legMoved: B('{{amount}} left your wallet'),
     movedOther: A('The transaction took {{amount}} from your wallet, not the {{expected}} reviewed.'),
   },
@@ -1113,6 +1116,7 @@ export const copy = {
     notBorrower: B('Only the holder of the borrower position can take back collateral from this loan.'),
     notRunning: B('This loan is not running, so no collateral can be taken back from it now.'),
     illiquid: A('The protocol lets collateral be taken back only when it prices it, and it does not price this token now.'),
+    basket: A('This loan is backed by more than one token, and its collateral cannot be taken back while it runs.'),
     nothing: A('Nothing can be taken back now: all of this loan’s collateral is needed to keep it within the protocol’s limits at today’s prices.'),
     formTitle: B('How much collateral to take back'),
     amountLabel: B('Collateral to take back ({{symbol}})'),
@@ -1203,6 +1207,7 @@ export const copy = {
     // carries a deadline thirty minutes ahead of the chain's clock, and one
     // that lands later is refused whole.
     deadlinePassed: A('This transaction waited too long before it was included, so it expired without doing anything. Review it again and send it again.'),
+    screenUnavailable: A('The sanctions screen cannot be read right now, so the protocol refused this step. Try again later.'),
     // A flagged wallet's step, or a counterparty's (`SanctionedAddress`).
     flaggedWallet: A(
       'The protocol refused this step because the sanctions screen flags a wallet in it. While the screen cannot be read, a flag confirmed earlier still counts.',
@@ -1765,7 +1770,7 @@ export const copy = {
       'The sanctions screen flags this wallet. Nothing held for it is taken: each payout stays locked where its loan keeps it, in a vault, and is released once the wallet is de-listed. Repayments and close-outs still run, and the other party still receives what its side recovers. Each payout below shows what is held.',
     ),
     noticeOutage: A(
-      'The sanctions screen cannot be read right now, and this wallet was confirmed flagged before. A payout frozen for it stays locked until the screen can show the wallet de-listed, and a payment due to it in this time is parked the same way, since the protocol still treats it as flagged. An outage alone never freezes a wallet never confirmed flagged.',
+      'The sanctions screen cannot be read right now, and this wallet, or a source declared in an adoption, was confirmed flagged before. A payout frozen for it stays locked until the screen can show the wallet de-listed, and a payment due to it in this time is parked the same way, since the protocol still treats it as flagged. An outage alone never freezes a wallet never confirmed flagged.',
     ),
     noticeUnknown: A('Whether the sanctions screen flags this wallet could not be read, so nothing here is shown as frozen or as free of it. Each claim’s dry run still decides.'),
     claimFlagged: A(
@@ -2020,7 +2025,7 @@ export const copy = {
     overdueSettleBarred: A('This interest period is past its grace and the platform’s automatic runner has not settled it yet.'),
     senderFlagged: A('The sanctions screen flags this wallet, so the protocol refuses this step from it. Anyone the screen does not flag can still send it.'),
     senderOutage: A(
-      'The sanctions screen cannot be read right now, and this wallet was confirmed flagged before, so the protocol refuses this step from it. Anyone else not confirmed flagged can still send it.',
+      'The sanctions screen cannot be read right now, and this wallet, or a source declared in an adoption, was confirmed flagged before. The protocol refuses this step from it. Anyone else not confirmed flagged can still send it.',
     ),
     overdueSettle: A(
       'This interest period is past its grace and the platform’s automatic runner has not settled it yet. The step is open to anyone, so you can send it from your own wallet.',
@@ -2509,6 +2514,7 @@ export const copy = {
     dryRunRefused: A('The protocol’s own check refused this step, so it was not sent. {{reason}}'),
     notSent: A('The step was not sent. {{reason}}'),
     changed: B('The top-up for this loan'),
+    borrowingMoved: A('The borrowing this loan counts in has changed. Review the step again.'),
     pickLeg: B('Pick a token.'),
     pickLegLabel: B('Top-up token'),
     pickLegHint: B('One of this basket’s collateral tokens with a price the protocol reads.'),
@@ -5434,6 +5440,7 @@ export const copy = {
     codeCapacity: B('your wallet’s matching capacity cannot cover a match now.'),
     codePaused: B('the protocol is paused.'),
     codeSanctioned: B('your wallet is flagged, so it cannot match.'),
+    codeScreenUnavailable: B('the sanctions screen cannot be read right now, so nothing can match.'),
     codeSwitch: B('matching is switched off on this network.'),
     codeTerms: B('they differ on how the loan runs: interest, repayment or listing terms.'),
     codeCadence: B('the loan’s interest schedule is not allowed at this amount now.'),
@@ -5931,6 +5938,7 @@ export const copy = {
     changeHint: B('You can change this Auto-lend’s limits with Change limits below.'),
     intentPaused: B('The platform is paused.'),
     intentScreened: B('A wallet in this fill is screened out by the platform.'),
+    intentScreenUnavailable: B('The sanctions screen cannot be read right now, so nothing can be lent.'),
     intentMatchOff: B('Matching is off on this network.'),
     intentAutoLendOff: B('Auto-lend is switched off on this network.'),
     intentHeld: B('This Auto-lend is held by the service it lends through.'),
@@ -6392,6 +6400,8 @@ export const copy = {
       'The protocol is paused, and a deposit is closed until it resumes. Full and partial repayment and adding collateral stay open; new positions, deposits, claims, withdrawals, liquidations and defaults are stopped.',
     ),
     flagged: A('The sanctions screen flags this wallet, and the protocol takes no deposit from a flagged wallet.'),
+    screenUnavailable: A('The sanctions screen cannot be read right now, and the protocol takes no deposit until it answers. Try again later.'),
+    screenUnreadStop: A('The sanctions screen’s answer for this wallet could not be read, so depositing is not offered yet. Try again in a moment.'),
     retired: A('A replacement retired this wallet, so it can no longer deposit. Use the wallet that replaced it.'),
     noToken: A('No NFT with this token id exists in the collection.'),
     notHeld: A('Your wallet does not hold this NFT.'),
@@ -8353,6 +8363,7 @@ export const copy = {
       // #3328 — this app has no collection-offer fill, and says so.
       CollectionParent: A('This is a collection offer. It opens one loan per token of a collection and can be taken only through the protocol’s collection-offer fill, which this app does not offer, not by taking it directly.'),
       // #3744 — the offer's position token now sits with a flagged wallet.
+      ScreenUnavailable: A('The sanctions screen cannot be read right now for you or the other side, so this offer can’t be taken. Nothing was sent. Try again later.'),
       SanctionedOfferHolder: A('The wallet now holding this offer’s position token is flagged by the sanctions screen, so the offer cannot be taken. Nothing was sent.'),
     },
     changedOffer: B('The offer'),

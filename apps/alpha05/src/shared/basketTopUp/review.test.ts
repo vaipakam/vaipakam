@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BasketTopUpRead } from '@vaipakam/lib/basketTopUpRead';
-import { runNowText } from './review';
+import { runNowText, sameBorrowingNow, type TopUpChoice } from './review';
 
 type Hex = `0x${string}`;
 const LEG = '0x0000000000000000000000000000000000000003' as Hex;
@@ -27,5 +27,29 @@ describe('basket top-up: what a run now would do', () => {
     expect(runNowText(read({}), LEG, w, copy)).toBe('basketTopUp.runNowNone');
     expect(runNowText(read({}), null, w, copy)).toBeNull();
     expect(runNowText(null, LEG, w, copy)).toBeNull();
+  });
+});
+
+describe('basket top-up: the borrowing a step acts on', () => {
+  const on = (borrowingId: bigint, choice: TopUpChoice = { action: 'fund', amount: 5n }) => ({ choice, loanId: 42n, read: { facts: { borrowingId } } as BasketTopUpRead });
+  const chain = (answer: bigint | Error) => ({ readContract: async () => { if (answer instanceof Error) throw answer; return answer; } }) as never;
+
+  it('is the one the review names', async () => {
+    expect(await sameBorrowingNow(chain(7n), LEG, on(7n))).toBe(true);
+    expect(await sameBorrowingNow(chain(0n), LEG, on(0n))).toBe(true);
+  });
+
+  it('is not the reviewed one once the loan counts elsewhere, in one opened since, or in none', async () => {
+    expect(await sameBorrowingNow(chain(8n), LEG, on(7n))).toBe(false);
+    expect(await sameBorrowingNow(chain(8n), LEG, on(0n))).toBe(false);
+    expect(await sameBorrowingNow(chain(0n), LEG, on(7n))).toBe(false);
+  });
+
+  it('is not asked for a step that names the borrowing itself', async () => {
+    for (const action of ['clear', 'withdraw'] as const) expect(await sameBorrowingNow(chain(new Error('down')), LEG, on(7n, { action }))).toBe(true);
+  });
+
+  it('is never assumed when the chain cannot be read', async () => {
+    await expect(sameBorrowingNow(chain(new Error('down')), LEG, on(7n))).rejects.toThrow('down');
   });
 });

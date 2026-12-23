@@ -11,11 +11,14 @@
  * - no screen configured: nothing is frozen on this chain;
  * - the screen flags the wallet: every claim refuses it now (each claim
  *   screens its caller first), so what is held for it waits, locked, not lost;
- * - the screen cannot be read, and the wallet was confirmed flagged before
- *   (the protocol's registry): a payout frozen for it stays locked until the
- *   screen answers again (release is fail-closed), while a payout never frozen
- *   still pays, because an outage alone never freezes anyone;
+ * - the screen cannot be read, and the wallet, or the source its vault is
+ *   barred for (VLT-173), was confirmed flagged before: a payout frozen for it
+ *   stays locked until the screen answers again (release is fail-closed),
+ *   while a payout never frozen still pays, because an outage alone never
+ *   freezes anyone;
  * - otherwise nothing is frozen for this wallet.
+ * Whether the wallet is barred is the protocol's own answer
+ * (`isRecipientBarred`); the screen's status says why.
  *
  * What it cannot say: which loan sides recorded this wallet as their frozen
  * party (the protocol keeps that per loan with no view), so a claim on a side
@@ -43,9 +46,10 @@ export interface SanctionsPosture {
   /** The screen's answer for the wallet; null when unread or not asked
    *  (no screen configured). */
   read: SanctionsRead | null;
-  /** The protocol's registry of wallets confirmed flagged while the screen
-   *  could be read; null when unread or not asked. */
-  registered: boolean | null;
+  /** The protocol's own answer to "is this wallet barred now": flagged, or
+   *  confirmed flagged before (itself or its vault's declared source) while
+   *  the screen cannot be read; null when unread or not asked. */
+  barred: boolean | null;
 }
 
 /** The wallet's posture at one block (or the head). Every read is a
@@ -56,16 +60,16 @@ export async function readSanctionsPosture(c: PublicClient, diamond: Hex, accoun
   const read = <T>(functionName: string, args: readonly unknown[] = []) =>
     answerOrNull(c.readContract({ address: diamond, abi: PROFILE, functionName, args, ...at }) as Promise<T>);
   const oracle = await read<Hex>('getSanctionsOracle');
-  if (oracle === null) return { configured: null, read: null, registered: null };
-  if (oracle.toLowerCase() === ZERO) return { configured: false, read: null, registered: null };
-  const [status, registered] = await Promise.all([read<number | bigint>('sanctionsStatus', [account]), read<boolean>('isSanctionsConfirmedFlagged', [account])]);
-  return { configured: true, read: status === null ? null : (READS[Number(status)] ?? null), registered };
+  if (oracle === null) return { configured: null, read: null, barred: null };
+  if (oracle.toLowerCase() === ZERO) return { configured: false, read: null, barred: null };
+  const [status, barred] = await Promise.all([read<number | bigint>('sanctionsStatus', [account]), read<boolean>('isRecipientBarred', [account])]);
+  return { configured: true, read: status === null ? null : (READS[Number(status)] ?? null), barred };
 }
 
 /** What the posture means for money held for the wallet:
  *  - `flagged`: the screen flags it, so nothing can be collected now;
- *  - `outage`: the screen cannot be read and the wallet was confirmed
- *    flagged before, so anything frozen for it stays locked until it can;
+ *  - `outage`: the screen cannot be read and the wallet (or its vault's
+ *    declared source) was confirmed flagged before, so anything frozen for it stays locked until it can;
  *  - `unknown`: the posture could not be read;
  *  - null: nothing is frozen for this wallet. */
 export type FrozenState = 'flagged' | 'outage' | 'unknown' | null;
@@ -73,10 +77,35 @@ export type FrozenState = 'flagged' | 'outage' | 'unknown' | null;
 export function frozenState(p: SanctionsPosture | null | undefined): FrozenState {
   if (!p || p.configured === null) return 'unknown';
   if (!p.configured) return null;
-  if (p.read === null) return 'unknown';
-  if (p.read === 'flagged') return 'flagged';
-  if (p.read === 'unavailable') return p.registered === null ? 'unknown' : p.registered ? 'outage' : null;
-  return null;
+  if (p.barred === null || p.read === null) return 'unknown';
+  if (!p.barred) return null;
+  return p.read === 'unavailable' ? 'outage' : 'flagged';
+}
+
+/** The answer the protocol acts on when the wallet opens something: a
+ *  deposit into its vault, an adoption, an offer. It covers the whole screen,
+ *  so it can refuse a wallet whose own money is not frozen
+ *  ({@link frozenState} answers for that: withdrawals, claims, repayments).
+ *  - `flagged` and `unavailable` are both refused;
+ *  - `unknown`: the answer could not be read;
+ *  - null: the screen lets the step go, also where no screen is set. */
+export type OpeningState = 'flagged' | 'unavailable' | 'unknown' | null;
+
+export async function readOpeningState(c: PublicClient, diamond: Hex, account: Hex, blockNumber?: bigint): Promise<OpeningState> {
+  const at = blockNumber === undefined ? {} : { blockNumber };
+  const status = await answerOrNull(
+    c.readContract({ address: diamond, abi: PROFILE, functionName: 'openingSanctionsStatus', args: [account], ...at }) as Promise<number>,
+  );
+  const read = status === null ? undefined : READS[Number(status)];
+  return read === undefined ? 'unknown' : read === 'clean' ? null : read;
+}
+
+/** Whether a preview's one "screened" answer for these wallets means the
+ *  screen can't be read, not that one of them is flagged. A preview of an
+ *  opening step reports both with the same code. */
+export async function screenOutage(c: PublicClient, diamond: Hex, wallets: readonly Hex[], blockNumber?: bigint): Promise<boolean> {
+  const states = await Promise.all(wallets.map((w) => readOpeningState(c, diamond, w, blockNumber)));
+  return !states.includes('flagged') && states.includes('unavailable');
 }
 
 /** The errors with which a claim refuses a frozen party: the caller is

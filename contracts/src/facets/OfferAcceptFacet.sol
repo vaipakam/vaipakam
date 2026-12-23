@@ -553,9 +553,10 @@ contract OfferAcceptFacet is
     ///      don't double-count the aggregate and block the residual
     ///      refund). The match path (`fill.isMatch`) is excluded —
     ///      OfferMatchFacet decrements the lock per fill and releases the
-    ///      remainder at dust-close. Gated to the ERC20-borrow +
-    ///      ERC20-collateral shape (the only one that pre-vaults a
-    ///      fungible collateral lock at create). Extracted so its locals
+    ///      remainder at dust-close. Gated to the two borrower
+    ///      shapes that carry a lien from creation: an ERC-20 borrow against
+    ///      ERC-20 collateral, and a rental's prepayment (handed to the
+    ///      rental's own lien as the loan opens, in this transaction). Extracted so its locals
     ///      stay out of `_acceptOffer`'s stack frame.
     function _releaseBorrowerOfferCollateralLockOnDirectAccept(
         uint256 offerId,
@@ -565,8 +566,8 @@ contract OfferAcceptFacet is
         if (
             isMatch ||
             offer.offerType != LibVaipakam.OfferType.Borrower ||
-            offer.assetType != LibVaipakam.AssetType.ERC20 ||
-            LibLoanCollateral.assetTypeMem(offer) != LibVaipakam.AssetType.ERC20
+            (offer.assetType == LibVaipakam.AssetType.ERC20 &&
+                LibLoanCollateral.assetTypeMem(offer) != LibVaipakam.AssetType.ERC20)
         ) return;
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(

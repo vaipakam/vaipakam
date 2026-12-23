@@ -66,6 +66,18 @@ test('a write is not a read, but the value read on its right-hand side is', () =
   assert.deepEqual(reads(u), { 'src/facets/X.sol:X.f': 1 });
 });
 
+test('a compound assignment or an increment uses the old value, so it is a read', () => {
+  const offerMem = 'struct LibVaipakam.Offer memory';
+  const step = (operator) => stmt({ nodeType: 'UnaryOperation', operator, subExpression: member('collateralAmount', offerMem) });
+  const u = unit('src/facets/X.sol', 'X', 'f', [
+    stmt({ ...assign(member('collateralAmount', LOAN_MEM)), operator: '+=' }),
+    step('++'),
+    step('--'),
+  ]);
+  assert.deepEqual(reads(u), { 'src/facets/X.sol:X.f': 3 });
+  assert.equal(verdict(collateralReadSites([u])).length, 1);
+});
+
 test("other structs' same-named fields and other loan fields are not counted", () => {
   const u = unit('src/facets/X.sol', 'X', 'f', [stmt(member('collateralAsset', PARAMS_CD)), stmt(member('principal'))]);
   assert.deepEqual(reads(u), {});

@@ -18,6 +18,7 @@ import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibRentLien} from "../libraries/LibRentLien.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
@@ -40,7 +41,6 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
 import {VaultRepayFacet} from "./VaultRepayFacet.sol";
 import {VaultAssetRepayFacet} from "./VaultAssetRepayFacet.sol";
-import {RiskFacet} from "./RiskFacet.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
 
@@ -207,13 +207,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
     ///         is consent to the borrower's create-time request).
     ///         Default-false: every loan must opt in explicitly.
     error PartialRepayNotAllowed();
-    /// @notice Pass-2 A2 (#1190) — reverted when a partial repayment would
-    ///         LOWER the loan's health factor. A partial reduces principal and
-    ///         resets accrued interest with collateral still liened, so HF
-    ///         strictly improves in practice; this is a defensive monotonicity
-    ///         guard replacing the old (inverted) `HF >= 1.5 admission floor`
-    ///         gate, which blocked exactly the deleveraging the lender wants.
-    error PartialRepayWorsensHealthFactor(uint256 hfBefore, uint256 hfAfter);
 
     /**
      * @notice Repays an active loan in full.
@@ -343,10 +336,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // that collateral (via `withdrawVPFIFromVault`) before a
         // transferee claimant claims it. The release is now done
         // atomically inside `claimAsBorrower`, immediately before the
-        // claim withdrawal. The NFT-rental branch below never had a lien
-        // to release (D-1: rentals are not liened — its `prepayAsset`
-        // withdrawals see `encumbered == 0` at the guard), so dropping
-        // the pre-branch release is a no-op for rentals.
+        // claim withdrawal. The NFT-rental branch below releases the
+        // rent lien itself, before it pays anything out of the prepay.
 
         if (loan.assetType == LibVaipakam.AssetType.ERC20) {
             // ERC20 loan: Interest + late fee. Build the immutable settlement
@@ -432,7 +423,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // recorded centrally at the `Repaid` transition (terminalizeFromAny).
 
             // Record lender's claimable (principal + interest). heldForLender handled by ClaimFacet.
-            uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+            LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
                 asset: loan.principalAsset,
                 amount: plan.lenderDue,
                 assetType: LibVaipakam.AssetType.ERC20,
@@ -440,18 +431,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 quantity: 0,
                 claimed: false
             }));
-            // #592 — the lender proceeds were just deposited into the
-            // (possibly transferred-away) stored lender's vault and are owed to
-            // the CURRENT lender-position holder via the claim above. VPFI is
-            // the one principal asset with a user-facing tracked-balance exit
-            // (`withdrawVPFIFromVault`), so reserve the proceeds against that
-            // unstake path until the holder claims (released path-agnostically
-            // in `ClaimFacet._claimAsLenderImpl`). No-op for non-VPFI principal.
-            if (!parked && loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(
-                    loanId, loan.lender, loan.principalAsset, lenderKept
-                );
-            }
 
             // Record borrower's claimable (collateral stays in borrower's vault)
             s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
@@ -544,6 +523,10 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 loan,
                 totalDue
             );
+
+            // The rental's lien keeps only the refund, for the borrower
+            // position's claim.
+            LibRentLien.set(loanId, loan.prepayAmount + loan.bufferAmount - totalDue);
 
             // The rental's two legs leave the prepay through the settlement
             // host (SettlementLegFacet.payRentalLegs), sourced from the STORED
@@ -719,7 +702,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
      *      Distributes accrued fees. After the due date it also charges the
      *      late fee on the principal it retires ({LibVaipakam.lateFeeOnPrincipal}),
      *      split like interest; the rest of the principal keeps its own.
-     *      Checks post-HF >= min. Reverts if insufficient or past grace.
+     *      Reads no price: the debt falls and the collateral stays where it
+     *      is, so the outcome depends on none. Reverts if past grace.
      *      Emits PartialRepaid.
      *      ERC20: callable by anyone not on the lender side (#3779); NFT rental: the renter only.
      *      Open during a global pause (#668 / #935, owner decision D2):
@@ -767,32 +751,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // are the one rule in {LibPartialRepay}, which `previewPartialRepay`
         // reports, so the preview and this entry cannot disagree.
         LibPartialRepay.revertFor(LibPartialRepay.refusal(loan, partialAmount));
-
-        // Pass-2 A2 (#1190) — capture the PRE-partial health factor for the
-        // monotonicity gate at the end. Only liquid-on-both-legs loans carry an
-        // HF (illiquid/NFT-rental legs have none), matching the post-repay gate.
-        //
-        // #3410 — not inside a sequencer outage or its recovery window. The
-        // price read refuses there, and the grace end that fell inside the
-        // window has moved to the window's end so the borrower can still repay
-        // in full or in part. The gate is defensive only: a partial lowers the
-        // debt and leaves the collateral where it is, so it raises the HF at
-        // any price, and its verdict never depends on the price it cannot
-        // read. Skipping it while the read refuses keeps the repayment the
-        // window exists for open; everywhere else the gate runs as before.
-        bool hfGated = loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
-            loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
-            !LibLoanClock.inOutageWindow();
-        uint256 hfBefore;
-        if (hfGated) {
-            hfBefore = abi.decode(
-                LibFacet.crossFacetStaticCall(
-                    abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-                    HealthFactorCalculationFailed.selector
-                ),
-                (uint256)
-            );
-        }
 
         uint256 accrued;
         if (loan.assetType == LibVaipakam.AssetType.ERC20) {
@@ -946,9 +904,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 }
             }
 
-            // #569 D-1 (2026-06-13) — NFT rentals carry no collateral
-            // lien (the prepay pool is drained by this very mechanism,
-            // not protected by a lien), so no decrement here.
+            // The rent paid now leaves the rental's lien before the vault.
+            LibRentLien.set(loan.id, loan.prepayAmount + loan.bufferAmount - accrued);
 
             // #3629 — the lender's prepay share moves from the STORED
             // `loan.borrower`'s vault (where the rental prepay lives; after a
@@ -1021,28 +978,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 LibVaipakam.remainingRentalDays(loan),
                 /* accruedInterest */ 0
             );
-        }
-
-        if (hfGated) {
-            // Pass-2 A2 (#1190) — MONOTONICITY gate, not an admission floor. The
-            // old check reverted unless post-repay HF >= the 1.5 ADMISSION floor,
-            // which was INVERTED: a partial reduces principal + resets accrued
-            // interest with collateral still liened, so HF strictly improves —
-            // the floor could only bind when the loan was already sub-1.5 and the
-            // partial didn't fully restore it, blocking exactly the deleveraging
-            // the lender most wants (HF 1.2 → a partial lifting it to 1.4 would
-            // revert). Spec §1161-1164 grants partial repayment with no
-            // post-payment HF condition; §1362's directional rule is "strictly
-            // improve HF", never re-admit at 1.5. So assert only that the partial
-            // does not WORSEN HF (defensive; it never should in practice).
-            uint256 hfAfter = abi.decode(
-                LibFacet.crossFacetStaticCall(
-                    abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-                    HealthFactorCalculationFailed.selector
-                ),
-                (uint256)
-            );
-            if (hfAfter < hfBefore) revert PartialRepayWorsensHealthFactor(hfBefore, hfAfter);
         }
     }
 
