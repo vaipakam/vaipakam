@@ -64,6 +64,7 @@ import {
   useTokenBalance,
   useTokenMeta,
 } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { useActiveOffers, useOffer } from '../data/hooks';
 import { useProtocolFees, readLiveProtocolFees } from '../data/fees';
 import { formatLifRate, sameLifTerms } from '../lib/initiationFee';
@@ -171,6 +172,7 @@ import {
   pickGuidedMatches,
 } from './guidedMatches';
 import {
+  permit2RouteOpen,
   makeStepper,
   plannedApprovePrompts,
   readAllowance,
@@ -193,7 +195,6 @@ import { FailedReadNote } from './ServiceReference';
 import { LenderWaitFacts } from './LenderWaitFacts';
 import { offerTermNow } from '../lib/dueBy';
 import { useOfferTermView } from '../lib/useOfferTermView';
-import { beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 /** #4475 — the stamp bound every PREVIEW of a posting carries (the receipt,
  *  the locked amount, the cadence terms, the dry runs). `createOffer` only
@@ -1871,7 +1872,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
   // Inner helpers THROW on missing prerequisites and return the tx
   // hash — the success screen only ever renders behind a real
   // transaction.
-  async function submitPost(stepper: Stepper, flow: ReadGeneration): Promise<`0x${string}`> {
+  async function submitPost(stepper: Stepper, flow: ApprovalFlow): Promise<`0x${string}`> {
     if (!receipt || !address || !walletChain || !walletClient || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
@@ -1999,42 +2000,19 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // without a vault signs against the address the post itself creates it
     // at (the same transaction), so there is no separate vault step.
     const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
-    // Permit2 first (#1038): one gasless signature replaces the
-    // approval TRANSACTION (and leaves no standing Diamond allowance
-    // behind). Two preconditions, read live in one round-trip:
-    //  - the Diamond allowance is exactly zero (or unreadable). Zero
-    //    means classic would need a fresh approval — the case permit
-    //    beats. A covering allowance means classic is the commitment
-    //    signature and the transaction, no more prompts than the
-    //    permit route (the #1037 roadmap counted it); a non-zero-but-SHORT
-    //    allowance routes classic too, so its zero-first reset still
-    //    clears the stale approval instead of leaving it standing;
-    //  - the wallet holds a standing token→Permit2 approval covering
-    //    the amount. SignatureTransfer executes the transferFrom AS
-    //    the Permit2 contract, so without that approval every
-    //    Permit2-proven post categorically reverts — engaging permit
-    //    there would burn a doomed transaction. Wallets that have
-    //    used any Permit2 app (Uniswap et al) hold the near-universal
-    //    max approval; everyone else keeps the classic path with zero
-    //    degradation.
+    // Permit2 first (#1038): one gasless signature replaces the approval
+    // TRANSACTION and leaves no standing Diamond allowance behind, when
+    // `permit2RouteOpen` says both of its conditions are read as met.
     if (permit2.canSign && permitCanCarry(stake)) {
-      const [cur, permit2Cur] = await Promise.all([
-        readAllowance({
-          publicClient,
-          token,
-          owner: address,
-          spender: walletChain.diamondAddress,
-        }),
-        readAllowance({
-          publicClient,
-          token,
-          owner: address,
-          spender: permit2.permit2Address,
-        }),
-      ]);
-      const freshApprovalNeeded = cur === undefined || cur === 0n;
-      const permit2Funded = permit2Cur !== undefined && permit2Cur >= amount;
-      if (freshApprovalNeeded && permit2Funded) {
+      const viaPermit2 = await permit2RouteOpen({
+        publicClient,
+        token,
+        owner: address,
+        spender: walletChain.diamondAddress,
+        permit2: permit2.permit2Address,
+        amount,
+      });
+      if (viaPermit2) {
         // Phase 1 — the signature: a Permit2 witness transfer with the
         // creator's VAULT as spender and the post's commitment as the
         // witness (#3379 B3 part 2c), so this one signature proves the
@@ -2123,7 +2101,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     return hash;
   }
 
-  async function submitAccept(stepper: Stepper, flow: ReadGeneration): Promise<`0x${string}`> {
+  async function submitAccept(stepper: Stepper, flow: ApprovalFlow): Promise<`0x${string}`> {
     if (!selected || !address || !walletChain || !walletClient || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
@@ -2406,27 +2384,15 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       // AcceptTerms signature already collected above rides along
       // unchanged — acceptOfferWithPermit takes BOTH signatures.
       if (permit2.canSign && selected.offerType === 0 && !acceptIsLoanSale) {
-        const [cur, permit2Cur] = await Promise.all([
-          readAllowance({
-            publicClient,
-            token: payToken,
-            owner: address,
-            spender: walletChain.diamondAddress,
-          }),
-          readAllowance({
-            publicClient,
-            token: payToken,
-            owner: address,
-            spender: permit2.permit2Address,
-          }),
-        ]);
-        // Zero-only (not merely short): a non-zero-but-short allowance
-        // routes classic so its zero-first reset clears the stale
-        // approval instead of leaving it standing.
-        const freshApprovalNeeded = cur === undefined || cur === 0n;
-        const permit2Funded =
-          permit2Cur !== undefined && permit2Cur >= payAmount;
-        if (freshApprovalNeeded && permit2Funded) {
+        const viaPermit2 = await permit2RouteOpen({
+          publicClient,
+          token: payToken,
+          owner: address,
+          spender: walletChain.diamondAddress,
+          permit2: permit2.permit2Address,
+          amount: payAmount,
+        });
+        if (viaPermit2) {
           // Phase 1 — the permit signature: any failure is
           // pre-transaction, fall to classic unconditionally; the
           // consumed step is added back to the plan (#1037 honesty).
@@ -2530,8 +2496,19 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
   }
 
   async function submit() {
-    // The step starts on this click (#4431): every send below carries it.
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError: setSubmitError,
+        setBusy: (on) => {
+          submitLockRef.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     // #1028 — kill switch backstop: canSign already holds the button,
     // but the switch must also stop a submission entered through any
     // other path.

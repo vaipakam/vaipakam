@@ -20,6 +20,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { borrowingUnchanged } from '@vaipakam/lib/borrowingTarget';
+import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
 import { fetchActivity } from './indexer';
@@ -505,6 +507,14 @@ export async function readLoanBorrowing(ctx: Ctx, loanId: number, blockNumber?: 
     args: [BigInt(loanId)],
     blockNumber,
   })) as bigint;
+}
+
+/** Refuse a step on a loan that no longer counts in the borrowing its review
+ *  showed (`0n` = in none), before anything is signed. */
+export async function assertBorrowingReviewed(ctx: Ctx, loanId: number, reviewed: bigint): Promise<void> {
+  if (!(await borrowingUnchanged(ctx.client, ctx.diamond, BigInt(loanId), reviewed))) {
+    throw new Error(copy.autoExtend.reserve.borrowingChanged);
+  }
 }
 
 /** `holder`'s reserve for `borrowingId` and the loans counting in it, at

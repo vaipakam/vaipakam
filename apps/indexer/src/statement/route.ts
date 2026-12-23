@@ -219,6 +219,7 @@ export function openingOf(args: Record<string, unknown>, at: number): LoanOpenin
     collateralQuantity: d.collateralQuantity === undefined ? null : String(d.collateralQuantity),
     assetType: int(d.assetType),
     interestRateBps: int(d.interestRateBps),
+    // stored-term: a loan's own term, not an offer's.
     durationDays: int(d.durationDays),
     dueTimestamp: int(d.dueTimestamp),
     openedAt: at,

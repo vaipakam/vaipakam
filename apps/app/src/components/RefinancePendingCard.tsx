@@ -29,6 +29,7 @@ import { captureTxError } from '../lib/errors';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { ensureAllowance, revokeAllowance, type TokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, approvalsUsed, withApprovals } from '../contracts/approvalFlow';
 import {
   graceEndOf,
   LOAN_STATUS_ACTIVE,
@@ -203,7 +204,10 @@ export function RefinancePendingCard({
   }
 
   async function reapprove() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, reapproveSteps);
+  }
+
+  async function reapproveSteps(flow: ApprovalFlow) {
     // #1961 review round 8 P1 — RESTORE is not cancellation.
     //
     // I left these cards alone last round on the reasoning that their
@@ -331,6 +335,8 @@ export function RefinancePendingCard({
           graceSeconds: graceSec,
         }),
       });
+      // The approval is what this button asks for: the posted request uses it.
+      approvalsUsed(flow);
       setDone(copy.refinance.reapproved);
       void queryClient.invalidateQueries({ queryKey: ['refinancePending'] });
     } catch (err) {

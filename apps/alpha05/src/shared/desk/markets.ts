@@ -69,6 +69,7 @@ function addr(v: unknown): Hex {
 }
 
 export function marketFrom(o: Json): Market {
+  // stored-term: a market's term, resolved by the index.
   const durationDays = count(o.durationDays);
   if (durationDays === 0) throw new Error('no term');
   return {
