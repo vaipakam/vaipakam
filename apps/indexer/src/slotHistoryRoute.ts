@@ -23,7 +23,9 @@
  *              comparison: { enough: true, loanCount, borrowerCount,
  *                             lowestBps, highestBps, halfAmountBps }
  *                        | { enough: false },
- *              excluded: { selfLoans, belowMinimumFill, partiesUnknown },
+ *              excluded: { selfLoans, belowMinimumFill, partiesUnknown, amountUnknown },
+ *              unplaced: { count, capped },   // loans on the pair in the period
+ *                             // whose terms are not confirmed, of any term
  *              truncated },
  *   }
  *
@@ -36,6 +38,7 @@
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import type { Env } from './env';
+import { readUnplacedCount, unplacedOnPairStatement } from './marketPlacement';
 import { BASKET_COLLATERAL } from './pairScope';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 import { chainNotServed, requestedChainId } from './servedChain';
@@ -133,13 +136,13 @@ export async function handleSlotHistory(req: Request, env: Env, nowSec = Math.fl
 
     const ratesFrom = asOf - SLOT_HISTORY_WINDOW_DAYS * 86_400;
     const period = lentSharePeriod(terms, asOf);
-    const [loanRows, liveRows, balanceRows, withinRows] = await env.DB.batch([
+    const [loanRows, unplacedRows, liveRows, balanceRows, withinRows] = await env.DB.batch([
       env.DB.prepare(
-        `SELECT l.loan_id, l.init_rate_bps, l.init_principal, l.init_lender, l.init_borrower
+        `SELECT l.loan_id, l.init_rate_bps, l.init_principal, l.init_principal_unbacked, l.init_lender, l.init_borrower
            FROM loans l
           WHERE l.chain_id = ? AND l.lending_asset = ? AND l.collateral_asset = ?
             AND l.start_at >= ? AND l.start_at < ?
-            AND l.init_terms_unbacked = 0 AND l.init_principal_unbacked = 0
+            AND l.init_terms_unbacked = 0
             AND l.is_sale_vehicle = 0 AND l.asset_type = 0 AND l.collateral_asset_type = 0
             AND l.init_duration_days <= ?
           ORDER BY l.start_at DESC, l.loan_id DESC
@@ -153,6 +156,7 @@ export async function handleSlotHistory(req: Request, env: Env, nowSec = Math.fl
         terms.maxDurationDays,
         COMPARABLE_SCAN_CAP + 1,
       ),
+      unplacedOnPairStatement(env.DB, chainId, key.lendingAsset, key.collateralAsset, ratesFrom, asOf),
       env.DB.prepare(
         `SELECT kind, block_number, log_index, block_at, args_json
            FROM activity_events
@@ -222,6 +226,7 @@ export async function handleSlotHistory(req: Request, env: Env, nowSec = Math.fl
         minBorrowers: MIN_COMPARABLE_BORROWERS,
         comparison,
         excluded,
+        unplaced: readUnplacedCount(unplacedRows as D1Result<{ n: number }>),
         truncated,
       },
     });

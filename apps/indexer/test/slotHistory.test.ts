@@ -109,7 +109,7 @@ describe('slotTermsFrom', () => {
 });
 
 function loan(id: number, rate: number, principal: string, borrower: string, lender = '0xL'): ComparableCandidate {
-  return { loan_id: id, init_rate_bps: rate, init_principal: principal, init_lender: lender, init_borrower: borrower };
+  return { loan_id: id, init_rate_bps: rate, init_principal: principal, init_principal_unbacked: 0, init_lender: lender, init_borrower: borrower };
 }
 
 describe('compareRates', () => {
@@ -142,10 +142,11 @@ describe('compareRates', () => {
         loan(2, 500, '100', '0xAA', '0xaa'),
         loan(3, 600, '99', '0xb3'),
         { ...loan(4, 700, '100', '0xb1'), init_borrower: null },
+        { ...loan(6, 700, '100', '0xb1'), init_principal_unbacked: 1 },
       ],
       '100',
     );
-    expect(excluded).toEqual({ selfLoans: 1, belowMinimumFill: 1, partiesUnknown: 1 });
+    expect(excluded).toEqual({ selfLoans: 1, belowMinimumFill: 1, partiesUnknown: 1, amountUnknown: 1 });
     expect(comparison).toEqual({ enough: false });
   });
 
@@ -305,7 +306,7 @@ describe('GET /loans/slot-history', () => {
   }
 
   it('serves the terms, the comparison and the share from the ledger', async () => {
-    const { event, loanRow, call } = harness();
+    const { h, event, loanRow, call } = harness();
     event('LenderIntentSet', NOW - 40 * DAY, setArgs());
     // Another slot of the same owner, and another owner: never read.
     event('LenderIntentSet', NOW - 40 * DAY, setArgs({ slot: 1, minRateBps: '900' }));
@@ -325,8 +326,14 @@ describe('GET /loans/slot-history', () => {
     loanRow(20, 100, '200', 90, NOW - DAY);
     loanRow(21, 100, '200', 30, NOW - DAY, 1);
     loanRow(22, 100, '200', 30, NOW - 31 * DAY);
+    // Not confirmed: the terms of one, the amount of another.
+    loanRow(23, 100, '200', 30, NOW - DAY);
+    loanRow(24, 100, '200', 30, NOW - DAY);
+    h.db.exec('UPDATE loans SET init_terms_unbacked = 1 WHERE loan_id = 23; UPDATE loans SET init_principal_unbacked = 1 WHERE loan_id = 24');
     const { status, body } = await call();
     expect(status).toBe(200);
+    expect(body.rates.unplaced).toEqual({ count: 1, capped: false });
+    expect(body.rates.excluded).toEqual({ selfLoans: 0, belowMinimumFill: 0, partiesUnknown: 0, amountUnknown: 1 });
     expect(body.basis).toBe('past-loans-not-a-forecast');
     expect(body.terms).toMatchObject({ state: 'open', minRateBps: 500 });
     expect(body.rates.slotMinimumBps).toBe(500);

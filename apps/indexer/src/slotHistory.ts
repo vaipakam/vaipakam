@@ -25,7 +25,9 @@
  *   longest), its amount is at least the slot's smallest fill, and its lender
  *   and borrower at opening were different wallets (`figureRules.ts`'s rule 2,
  *   from the opening parties on the loans row; a loan whose row does not hold
- *   them is counted and left out). Fewer than `MIN_COMPARABLE_LOANS` loans, or fewer
+ *   them is counted and left out). A loan whose terms or amount are not
+ *   confirmed is counted and left out too, so a range never hides that its
+ *   record is incomplete. Fewer than `MIN_COMPARABLE_LOANS` loans, or fewer
  *   than `MIN_COMPARABLE_BORROWERS` borrowers, states "not enough" and no
  *   figure at all.
  *
@@ -236,7 +238,9 @@ export function slotTermsFrom(rows: readonly SlotEventRow[], complete = true): S
 export interface ComparableCandidate {
   loan_id: number;
   init_rate_bps: number;
-  init_principal: string;
+  init_principal: string | null;
+  /** 0 only when the opening amount is confirmed (migration 0056). */
+  init_principal_unbacked: number;
   init_lender: string | null;
   init_borrower: string | null;
 }
@@ -263,6 +267,8 @@ export interface ComparisonExclusions {
   belowMinimumFill: number;
   /** The index does not hold who the parties were at opening. */
   partiesUnknown: number;
+  /** The amount at opening is not confirmed. */
+  amountUnknown: number;
 }
 
 /**
@@ -275,7 +281,7 @@ export function compareRates(
   minFillAmount: string,
 ): { comparison: RateComparison; excluded: ComparisonExclusions } {
   const minFill = BigInt(minFillAmount);
-  const excluded: ComparisonExclusions = { selfLoans: 0, belowMinimumFill: 0, partiesUnknown: 0 };
+  const excluded: ComparisonExclusions = { selfLoans: 0, belowMinimumFill: 0, partiesUnknown: 0, amountUnknown: 0 };
   const kept: Array<{ rate: number; principal: bigint; borrower: string }> = [];
   for (const c of candidates) {
     const lender = c.init_lender?.toLowerCase() ?? null;
@@ -290,8 +296,8 @@ export function compareRates(
       excluded.selfLoans += 1;
       continue;
     }
-    if (!/^\d+$/.test(c.init_principal)) {
-      excluded.partiesUnknown += 1;
+    if (c.init_principal_unbacked !== 0 || c.init_principal === null || !/^\d+$/.test(c.init_principal)) {
+      excluded.amountUnknown += 1;
       continue;
     }
     const principal = BigInt(c.init_principal);
