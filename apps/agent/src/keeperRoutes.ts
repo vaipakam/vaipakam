@@ -52,6 +52,14 @@ export const KEEPER_BODY_MAX = 64 * 1024;
 export const KEEPER_POLL_MAX = 50;
 /** Most alerts one request carries. */
 export const KEEPER_ALERTS_MAX = 25;
+/**
+ * How long after an alert request arrives a channel may still START a send.
+ * One send ends within five seconds, so the route answers for both channels
+ * inside the ten seconds the keeper waits (`AGENT_REQUEST_TIMEOUT_MS` in the
+ * keeper). An alert not started by then answers `retry`: it was not sent, and
+ * the keeper keeps the answers of those that were.
+ */
+export const KEEPER_SEND_WINDOW_MS = 4_000;
 
 /** What a channel did with one message, in the keeper's own terms
  *  (`alertDelivery.ts`): `sent`, `retry` (refused for now, or nothing
@@ -185,7 +193,9 @@ async function lockHandled(dep: ChainDeployment, body: Record<string, unknown>, 
  * and language are this agent's own reads; the keeper only asks.
  *
  * The two channels run side by side and each answers for every alert, so a
- * failure on one never costs the keeper the other's answer.
+ * failure on one never costs the keeper the other's answer. Neither does a
+ * slow one: a send has a time limit, and none starts after
+ * {@link KEEPER_SEND_WINDOW_MS}.
  */
 async function alerts(chainId: number, body: Record<string, unknown>, d: KeeperRouteDeps): Promise<Response> {
   const list = body.alerts;
@@ -198,15 +208,22 @@ async function alerts(chainId: number, body: Record<string, unknown>, d: KeeperR
     const m = parseAddressedAlert(raw);
     return m && m.chainId === chainId ? m : null;
   });
+  const until = Date.now() + KEEPER_SEND_WINDOW_MS;
   const [results, push] = await Promise.all([
-    byTelegram(chainId, parsed, d),
-    asked === undefined ? undefined : byPush(parsed, asked as boolean[], d),
+    byTelegram(chainId, parsed, d, until),
+    asked === undefined ? undefined : byPush(parsed, asked as boolean[], d, until),
   ]);
   return reply(push === undefined ? { results } : { results, push }, 200);
 }
 
-/** Each alert to the chat linked to its recipient, in order. */
-async function byTelegram(chainId: number, parsed: readonly (AddressedAlert | null)[], d: KeeperRouteDeps): Promise<KeeperChannelResult[]> {
+/** Each alert to the chat linked to its recipient, in order; none is started
+ *  after `until`. */
+async function byTelegram(
+  chainId: number,
+  parsed: readonly (AddressedAlert | null)[],
+  d: KeeperRouteDeps,
+  until: number,
+): Promise<KeeperChannelResult[]> {
   const recipients = parsed.flatMap((m) => (m ? [{ wallet: recipientOf(m), chainId }] : []));
   let chats: (string | null)[] | null;
   try {
@@ -228,7 +245,7 @@ async function byTelegram(chainId: number, parsed: readonly (AddressedAlert | nu
     }
     const chatId = chats[next++] ?? null;
     try {
-      results.push(chatId === null ? 'off' : await deliver(m, chatId, d));
+      results.push(chatId === null ? 'off' : Date.now() > until ? 'retry' : await deliver(m, chatId, d));
     } catch (err) {
       warn('Telegram alert not sent', err);
       results.push('retry');
@@ -237,11 +254,17 @@ async function byTelegram(chainId: number, parsed: readonly (AddressedAlert | nu
   return results;
 }
 
-/** Each alert the keeper asked for by Push, in order. */
-async function byPush(parsed: readonly (AddressedAlert | null)[], asked: readonly boolean[], d: KeeperRouteDeps): Promise<KeeperChannelResult[]> {
+/** Each alert the keeper asked for by Push, in order; none is started after
+ *  `until`. */
+async function byPush(
+  parsed: readonly (AddressedAlert | null)[],
+  asked: readonly boolean[],
+  d: KeeperRouteDeps,
+  until: number,
+): Promise<KeeperChannelResult[]> {
   const results: KeeperChannelResult[] = [];
   for (const [i, m] of parsed.entries()) {
-    results.push(!m ? 'refused' : asked[i] ? await d.push(recipientOf(m), m) : 'off');
+    results.push(!m ? 'refused' : !asked[i] ? 'off' : Date.now() > until ? 'retry' : await d.push(recipientOf(m), m));
   }
   return results;
 }

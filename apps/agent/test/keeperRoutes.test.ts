@@ -5,10 +5,11 @@
  * alerts that parse.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { handleKeeperRoute, channelResult, type KeeperRouteDeps } from '../src/keeperRoutes';
+import { handleKeeperRoute, channelResult, KEEPER_SEND_WINDOW_MS, type KeeperRouteDeps } from '../src/keeperRoutes';
+import { PUSH_REQUEST_TIMEOUT_MS } from '@vaipakam/push';
 import type { KeeperStatePort } from '../src/telegramLinks';
 import { TelegramStateStore } from '../src/telegramState/store';
-import type { TelegramOutcome } from '../src/telegram';
+import { sendMessage, TELEGRAM_REQUEST_TIMEOUT_MS, type TelegramOutcome } from '../src/telegram';
 import { sqliteDo } from './helpers/sqliteDo';
 
 const TOKEN = 'keeper-route-secret';
@@ -290,6 +291,45 @@ describe('alerts route', () => {
       const out = await harness({ state }).call('/keeper/alerts', { ...ask, alerts: [alert(W), bad], push: [true, false] });
       expect(out.body).toEqual({ results: ['retry', 'refused'], push: ['sent', 'refused'] });
       warn.mockRestore();
+    });
+
+    it('answers in the keeper’s time when Telegram never does: retry there, and sent for the Push that arrived', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      // Telegram takes the request and never answers: only the send's own
+      // signal ends it. The timer is real, shortened; the limit asked is kept.
+      const limits: number[] = [];
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (limits.push(ms), timeout(20)));
+      vi.stubGlobal('fetch', (_: string, init: RequestInit) =>
+        new Promise((_ok, no) => init.signal!.addEventListener('abort', () => no(init.signal!.reason))));
+      try {
+        const { call, link } = harness({ send: (chat, text) => sendMessage('bot-token', chat, text) });
+        link(W, '42');
+        const out = await call('/keeper/alerts', { ...base, alerts: [alert(W)], push: [true] });
+        expect(out).toEqual({ status: 200, body: { results: ['retry'], push: ['sent'] } });
+        expect(limits).toEqual([TELEGRAM_REQUEST_TIMEOUT_MS]);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('starts no send late in a request, so a full list is answered in time too', async () => {
+      // The last send may start at the end of the window and take its whole
+      // limit; the keeper waits ten seconds.
+      expect(KEEPER_SEND_WINDOW_MS + Math.max(TELEGRAM_REQUEST_TIMEOUT_MS, PUSH_REQUEST_TIMEOUT_MS)).toBeLessThan(10_000);
+      let clock = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => clock);
+      try {
+        let sends = 0;
+        const { call, link } = harness({ send: async () => (sends++, (clock += TELEGRAM_REQUEST_TIMEOUT_MS), 'unknown') });
+        link(W, '42');
+        const out = await call('/keeper/alerts', { ...base, alerts: [alert(W), alert(W), alert(B)] });
+        expect(out.body).toEqual({ results: ['retry', 'retry', 'off'] });
+        expect(sends).toBe(1);
+      } finally {
+        vi.restoreAllMocks();
+      }
     });
 
     it('runs the two channels side by side', async () => {
