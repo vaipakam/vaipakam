@@ -235,7 +235,7 @@ jobs:
       # The coverage report comes from the coverage tooling's JSON command
       # (contracts/script/review-coverage.mjs). Until that tool lands there is
       # no report, and the check refuses with "coverage report not available".
-      - uses: ./.github/actions/setup-solc # cached + digest-pinned
+      - uses: ./.github/actions/setup-solc # digest-pinned, no cache
       - name: Coverage report
         run: |
           if [ -f contracts/script/review-coverage.mjs ]; then
