@@ -1160,7 +1160,7 @@ contract DefaultedFacetTest is Test {
         //     does NOT lift — the lender's own claim reverts fail-closed.
         m.setRevertOnRead(true);
         vm.prank(lender);
-        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
 
         // (3) De-list (oracle recovers, holder cleared) → the real release
@@ -1276,7 +1276,7 @@ contract DefaultedFacetTest is Test {
         );
         // And the claim stays fail-closed while the oracle is down.
         vm.prank(lender);
-        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
     }
 
@@ -1393,7 +1393,7 @@ contract DefaultedFacetTest is Test {
         // fail-closed at the release gate (before any distribution runs).
         m.setRevertOnRead(true);
         vm.prank(lender);
-        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
 
         vm.clearMockedCalls();
