@@ -387,7 +387,7 @@ function TopUpFlow({
       const r = review;
       const total = topUpPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
       let approved = false;
       let since: bigint | null = null;
