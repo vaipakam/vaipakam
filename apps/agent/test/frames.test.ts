@@ -62,7 +62,7 @@ async function card(env: Env) {
   );
   const html = await res.text();
   const image = /og:image" content="([^"]+)"/.exec(html)![1]!.replaceAll('&amp;', '&');
-  const svg = await handleActiveLoansFrameImage(new Request(image)).text();
+  const svg = await handleActiveLoansFrameImage(new Request(image), env).text();
   return { html, svg };
 }
 
@@ -125,6 +125,7 @@ describe('the active-loans card', () => {
   it('an image address that states no network result is not drawn as "no loans"', async () => {
     const svg = await handleActiveLoansFrameImage(
       new Request(`https://agent.example/frames/active-loans/image?state=result&addr=${WALLET}&count=0`),
+      {} as Env,
     ).text();
     expect(svg).not.toContain('No active loans');
     expect(svg).toContain('This card is out of date.');
@@ -138,10 +139,39 @@ describe('the words for a summary', () => {
     expect(loansWords(summariseLoans([read('A', 1), read('B', 2)])).headline).toBe('3 active loans');
   });
   it('writes every unread network in the image, however many there are', async () => {
-    const names = Array.from({ length: 12 }, (_, i) => `Network number ${i + 1}`);
+    const names = networks.map((n) => n.name);
     const q = new URLSearchParams({ state: 'result', addr: WALLET, count: '0', withoutHf: '0', nothingRead: '0', unread: names.join('|') });
-    const svg = await handleActiveLoansFrameImage(new Request(`https://agent.example/i?${q}`)).text();
+    const svg = await handleActiveLoansFrameImage(new Request(`https://agent.example/i?${q}`), {} as Env).text();
     const text = [...svg.matchAll(/>([^<]+)<\/text>/g)].map((m) => m[1]).join(' ');
     for (const n of names) expect(text).toContain(n);
+  });
+});
+
+describe('the picture draws only its own words', () => {
+  const words = 'Send funds to 0xdead';
+  const [first] = networks;
+  const good = { state: 'result', addr: WALLET, count: '1', withoutHf: '0', nothingRead: '0', unread: '', breakdown: `${first!.name}:1` };
+  const draw = (q: Record<string, string>) =>
+    handleActiveLoansFrameImage(new Request(`https://agent.example/i?${new URLSearchParams(q)}`), {} as Env).text();
+
+  it('draws a card made of our networks', async () => {
+    expect(await draw(good)).toContain(`${first!.name}: 1 loan`);
+  });
+  it.each([
+    ['an unread network', { unread: words }],
+    ['a network with loans', { breakdown: `${words}:1` }],
+    ['a network named twice', { unread: first!.name }],
+    ['a network with no count', { breakdown: first!.name }],
+    ['the wallet', { addr: words }],
+  ])('refuses the whole card for %s that is not ours', async (_what, change) => {
+    const svg = await draw({ ...good, ...change });
+    expect(svg).not.toContain('Send');
+    expect(svg).toContain('This card is out of date.');
+  });
+  it('an error card says one of its own sentences, whatever the address says', async () => {
+    const svg = await draw({ state: 'error', err: words });
+    expect(svg).not.toContain('Send');
+    expect(await draw({ state: 'error', err: 'toString' })).toContain('This card is out of date.');
+    expect(await draw({ state: 'error', err: 'address' })).toContain('Address must be');
   });
 });

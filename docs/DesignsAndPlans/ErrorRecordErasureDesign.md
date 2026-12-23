@@ -256,7 +256,8 @@ The three actions:
 
 - **place** — `{action, wallet, holdReason, legalDocSha256}` +
   the PDF, sent as `multipart/form-data`. Erasure now skips this
-  wallet's records. `holdReason` is the human label; the uploaded
+  wallet's records. `holdReason` is the human label, one line of at
+  most 300 characters (`disclosureNote` below: one line, 1,000); the uploaded
   document is hashed + filed by the Worker, which auto-fills
   `legal_doc_ref` + `legal_doc_sha256` (§4.5). **The document is
   mandatory** — a `place` without it is rejected.

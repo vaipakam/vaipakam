@@ -41,6 +41,16 @@ const MAX_FRAME_POST_BYTES = 16 * 1024;
 const DIAMOND_FRAME_LOANS_ABI = MetricsFacetABI;
 const DIAMOND_FRAME_RISK_ABI = RiskFacetABI;
 
+/** What an error card can say. Its picture is drawn from its address, which
+ *  anyone can write, so the address carries a name from this list and never
+ *  the words. */
+const FRAME_ERRORS = {
+  payload: 'Invalid Frame payload.',
+  address: 'Address must be a 0x-prefixed 40-character hex string.',
+  outdated: 'This card is out of date.',
+} as const;
+type FrameError = keyof typeof FRAME_ERRORS;
+
 const HEX_ADDR = /^0x[0-9a-fA-F]{40}$/;
 
 interface FramePostBody {
@@ -144,15 +154,11 @@ export async function handleActiveLoansFramePost(
 ): Promise<Response> {
   const baseUrl = _baseUrl(req);
   const read = await readJsonBody(req, MAX_FRAME_POST_BYTES);
-  if (!read.ok) return _errorFrame(baseUrl, env, 'Invalid Frame payload.');
+  if (!read.ok) return _errorFrame(baseUrl, env, 'payload');
   const body = read.value as FramePostBody;
   const inputText = (body.untrustedData?.inputText ?? '').trim();
   if (!HEX_ADDR.test(inputText)) {
-    return _errorFrame(
-      baseUrl,
-      env,
-      'Address must be a 0x-prefixed 40-character hex string.',
-    );
+    return _errorFrame(baseUrl, env, 'address');
   }
   const wallet = inputText as Address;
 
@@ -268,9 +274,15 @@ async function readNetworkLoans(
   return { chain: chain.name, read: true, count: loanIds.length, lowestHf, withoutHf };
 }
 
-/** The summary back out of an image address, or `null` when it is not
- *  one a result card writes. */
-function summaryFromQuery(q: URLSearchParams): LoansSummary | null {
+/** The wallet and summary back out of an image address, or `null` when it is
+ *  not one a result card writes. Every word drawn is ours: a network is one
+ *  of `networks`, named at most once, and the wallet is an address. */
+function resultFromQuery(
+  q: URLSearchParams,
+  networks: readonly string[],
+): { wallet: string; summary: LoansSummary } | null {
+  const wallet = q.get('addr') ?? '';
+  if (!HEX_ADDR.test(wallet)) return null;
   const whole = (name: string): number | null => {
     const v = q.get(name);
     return v !== null && /^\d{1,9}$/.test(v) ? Number(v) : null;
@@ -282,16 +294,26 @@ function summaryFromQuery(q: URLSearchParams): LoansSummary | null {
   if (count === null || withoutHf === null || unread === null) return null;
   if (nothingRead !== '0' && nothingRead !== '1') return null;
   const hf = q.get('hf');
+  const names = (list: string) => list.split('|').filter((n) => n !== '');
+  const unreadNames = names(unread);
+  const breakdown = names(q.get('breakdown') ?? '').map((part) => {
+    const at = part.lastIndexOf(':');
+    const n = part.slice(at + 1);
+    return { chain: part.slice(0, Math.max(at, 0)), count: /^\d{1,9}$/.test(n) ? Number(n) : NaN };
+  });
+  const named = [...unreadNames, ...breakdown.map((b) => b.chain)];
+  if (named.some((n) => !networks.includes(n)) || new Set(named).size !== named.length) return null;
+  if (breakdown.some((b) => Number.isNaN(b.count))) return null;
   return {
-    count,
-    withoutHf,
-    nothingRead: nothingRead === '1',
-    lowestHf: hf !== null && /^\d+(\.\d+)?$/.test(hf) ? hf : null,
-    unread: unread.split('|').filter((n) => n !== ''),
-    breakdown: (q.get('breakdown') ?? '').split('|').flatMap((part) => {
-      const [chain, n] = part.split(':');
-      return chain && n && /^\d{1,9}$/.test(n) ? [{ chain, count: Number(n) }] : [];
-    }),
+    wallet,
+    summary: {
+      count,
+      withoutHf,
+      nothingRead: nothingRead === '1',
+      lowestHf: hf !== null && /^\d{1,21}(\.\d{1,2})?$/.test(hf) ? hf : null,
+      unread: unreadNames,
+      breakdown,
+    },
   };
 }
 
@@ -300,20 +322,19 @@ function summaryFromQuery(q: URLSearchParams): LoansSummary | null {
  * Stateless: renders from the query string passed by the Frame's
  * own metadata. Most Farcaster clients accept image/svg+xml.
  */
-export function handleActiveLoansFrameImage(req: Request): Response {
+export function handleActiveLoansFrameImage(req: Request, env: Env): Response {
   const url = new URL(req.url);
   const state = url.searchParams.get('state') ?? 'initial';
-  const addr = url.searchParams.get('addr') ?? '';
-  const errMsg = url.searchParams.get('err') ?? '';
+  const err = url.searchParams.get('err') ?? '';
 
   let svg: string;
   if (state === 'error') {
-    svg = _errorSvg(errMsg);
+    svg = _errorSvg(Object.hasOwn(FRAME_ERRORS, err) ? (err as FrameError) : 'outdated');
   } else if (state === 'initial') {
     svg = _initialSvg();
   } else {
-    const summary = summaryFromQuery(url.searchParams);
-    svg = summary ? _resultSvg(addr, summary) : _errorSvg('This card is out of date.');
+    const result = resultFromQuery(url.searchParams, getDeployedNetworks(env).map((n) => n.name));
+    svg = result ? _resultSvg(result.wallet, result.summary) : _errorSvg('outdated');
   }
 
   return new Response(svg, {
@@ -389,10 +410,10 @@ function _initialSvg(): string {
   ]);
 }
 
-function _errorSvg(msg: string): string {
+function _errorSvg(err: FrameError): string {
   return _svgFrame([
     { y: 140, size: 32, weight: 700, text: 'Vaipakam — Error', color: '#ef4444' },
-    { y: 280, size: 22, weight: 400, text: _truncate(msg, 60), color: '#e5e7eb' },
+    { y: 280, size: 22, weight: 400, text: FRAME_ERRORS[err], color: '#e5e7eb' },
     { y: 350, size: 20, weight: 400, text: 'Try again with a 0x-prefixed wallet address.', color: '#9ca3af' },
   ]);
 }
@@ -490,11 +511,11 @@ function _baseUrl(req: Request): string {
   return `${url.protocol}//${url.host}`;
 }
 
-function _errorFrame(baseUrl: string, env: Env, msg: string): Response {
+function _errorFrame(baseUrl: string, env: Env, err: FrameError): Response {
   const html = _frameHtml({
     title: 'Vaipakam — Error',
-    description: msg,
-    image: `${baseUrl}/frames/active-loans/image?state=error&err=${encodeURIComponent(msg)}`,
+    description: FRAME_ERRORS[err],
+    image: `${baseUrl}/frames/active-loans/image?state=error&err=${err}`,
     inputPlaceholder: 'Try again — 0x address',
     buttons: [{ label: 'Retry' }],
     postUrl: `${baseUrl}/frames/active-loans`,
@@ -524,8 +545,4 @@ function _wrap(s: string, max: number): string[] {
     else out.push(word);
   }
   return out;
-}
-
-function _truncate(s: string, max: number): string {
-  return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }

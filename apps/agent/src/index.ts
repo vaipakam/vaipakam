@@ -541,7 +541,7 @@ const worker = {
       return handleActiveLoansFramePost(req, resolved);
     }
     if (url.pathname === '/frames/active-loans/image' && req.method === 'GET') {
-      return handleActiveLoansFrameImage(req);
+      return handleActiveLoansFrameImage(req, resolved);
     }
 
     // Every route below is a page-facing route, and the one origin rule in

@@ -545,6 +545,34 @@ interface LegalHoldRequest {
 /** SHA-256 hex digest: 64 lowercase/uppercase hex chars. */
 const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/;
 
+/** The longest reason and disclosure note a request may carry. */
+export const HOLD_REASON_MAX = 300;
+export const DISCLOSURE_NOTE_MAX = 1000;
+
+/** What a one-line text may not hold: control characters and every kind of
+ *  line break, and the marks that reorder text on a screen. */
+const NOT_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+
+/**
+ * One free-text field of a legal-hold request. The signed message gives each
+ * field one line, so a field is one line: that is what makes a message stand
+ * for exactly one request. Absent and empty read the same there, so they are
+ * the same here.
+ */
+function oneLineField(
+  value: unknown,
+  name: string,
+  max: number,
+): { ok: true; value: string | undefined } | { ok: false; reason: string } {
+  if (value === undefined || value === null || value === '') return { ok: true, value: undefined };
+  if (typeof value !== 'string') return { ok: false, reason: `${name} must be text` };
+  if (value.length > max) return { ok: false, reason: `${name} must be at most ${max} characters` };
+  if (NOT_ONE_LINE.test(value)) {
+    return { ok: false, reason: `${name} must be one line with no control characters` };
+  }
+  return { ok: true, value };
+}
+
 /**
  * The exact message an operator signs to authorise a legal-hold
  * action. Its words are frozen. Every field that affects the outcome — action, target
@@ -590,7 +618,11 @@ function parseLegalHoldRequest(
   if (!isHexAddress(b.wallet)) {
     return { ok: false, reason: 'wallet must be a valid address' };
   }
-  if (b.action === 'place' && (typeof b.holdReason !== 'string' || !b.holdReason)) {
+  const holdReason = oneLineField(b.holdReason, 'holdReason', HOLD_REASON_MAX);
+  if (!holdReason.ok) return holdReason;
+  const disclosureNote = oneLineField(b.disclosureNote, 'disclosureNote', DISCLOSURE_NOTE_MAX);
+  if (!disclosureNote.ok) return disclosureNote;
+  if (b.action === 'place' && holdReason.value === undefined) {
     return { ok: false, reason: 'holdReason is required to place a hold' };
   }
   if (
@@ -630,11 +662,10 @@ function parseLegalHoldRequest(
     req: {
       action: b.action,
       wallet: b.wallet,
-      holdReason: typeof b.holdReason === 'string' ? b.holdReason : undefined,
+      holdReason: holdReason.value,
       disclosureAllowed:
         typeof b.disclosureAllowed === 'boolean' ? b.disclosureAllowed : undefined,
-      disclosureNote:
-        typeof b.disclosureNote === 'string' ? b.disclosureNote : undefined,
+      disclosureNote: disclosureNote.value,
       legalDocSha256:
         typeof b.legalDocSha256 === 'string' ? b.legalDocSha256 : undefined,
       issuedAt: Math.floor(b.issuedAt),

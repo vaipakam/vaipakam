@@ -5,6 +5,8 @@ import {
   buildErasureMessage,
   buildErasureStatusMessage,
   buildLegalHoldMessage,
+  DISCLOSURE_NOTE_MAX,
+  HOLD_REASON_MAX,
   handleDiagErasure,
   handleDiagErasureStatus,
   handleDiagLegalHold,
@@ -1020,6 +1022,48 @@ describe('handleDiagLegalHold', () => {
       CORS,
     );
     expect(res.status).toBe(400);
+  });
+
+  describe('the reason and the note are one line each', () => {
+    const send = async (fields: { holdReason?: string; disclosureNote?: string; disclosureAllowed?: boolean }) => {
+      const pdf = pdfBytes('one line');
+      const payload = await signedLegalHold(ACCOUNT_A, {
+        action: 'place',
+        wallet: ACCOUNT_B.address,
+        legalDocSha256: await sha256Hex(pdf),
+        ...fields,
+      });
+      const res = await handleDiagLegalHold(postMultipart('/diag/legal-hold', payload, pdf), makeEnv(db), CORS);
+      return { status: res.status, text: await res.text(), payload };
+    };
+
+    it('so a signed message stands for one request only', async () => {
+      const one = await send({
+        holdReason: 'a',
+        disclosureAllowed: true,
+        disclosureNote: 'b\nDisclosure allowed: false\nDisclosure note: ',
+      });
+      const two = await send({
+        holdReason: 'a\nDisclosure allowed: true\nDisclosure note: b',
+        disclosureAllowed: false,
+        disclosureNote: '',
+      });
+      expect(one.status).toBe(400);
+      expect(one.text).toContain('disclosureNote must be one line');
+      expect(two.status).toBe(400);
+      expect(two.text).toContain('holdReason must be one line');
+    });
+
+    it.each(['\r', '\n', '\t', '\u0000', '\u0085', '\u2028', '\u2029', '\u202e'])('refuses %j in either', async (mark) => {
+      expect((await send({ holdReason: `a${mark}b` })).status).toBe(400);
+      expect((await send({ holdReason: 'a', disclosureNote: `a${mark}b` })).status).toBe(400);
+    });
+
+    it('holds both to a length, and accepts any script within it', async () => {
+      expect((await send({ holdReason: 'a'.repeat(HOLD_REASON_MAX + 1) })).status).toBe(400);
+      expect((await send({ holdReason: 'a', disclosureNote: 'a'.repeat(DISCLOSURE_NOTE_MAX + 1) })).status).toBe(400);
+      expect((await send({ holdReason: 'நீதிமன்ற உத்தரவு', disclosureNote: 'a'.repeat(DISCLOSURE_NOTE_MAX) })).status).toBe(200);
+    });
   });
 
   it('rejects a signer who is not on the operator list with 403', async () => {
