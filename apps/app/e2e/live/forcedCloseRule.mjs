@@ -43,6 +43,42 @@ const LIQUIDITY_LIQUID = 0;
 /** `lib/types.AssetType.ERC20`. */
 const ASSET_ERC20 = 0;
 
+/** `forcedCloseReads` price statuses (`OracleFacet.getAssetPriceStatus`). */
+const PRICE_STATUS_PRICED = 0;
+const PRICE_STATUS_UNAVAILABLE = 1;
+const PRICE_STATUS_DIVERGENT = 2;
+/** `LibNumeraireValue.MAX_TOKEN_DECIMALS`. */
+const MAX_TOKEN_DECIMALS = 36;
+
+/** The ERC-20 `decimals()` fragment the page reads each token with
+ *  (viem's `erc20Abi`, the one entry the plan calls). */
+export const ERC20_DECIMALS_ABI = [
+  {
+    type: 'function',
+    name: 'decimals',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ type: 'uint8' }],
+  },
+];
+
+/** `forcedCloseReads.PRICE_GUARD_CLOSE_OUT_ABI`. */
+export const PRICE_GUARD_CLOSE_OUT_ABI = [
+  {
+    type: 'function',
+    name: 'getAssetPriceCloseOut',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'address', internalType: 'address' }],
+    outputs: [
+      { name: 'price', type: 'uint256', internalType: 'uint256' },
+      { name: 'decimals', type: 'uint8', internalType: 'uint8' },
+    ],
+  },
+];
+const CLOSE_OUT_REFUSED = 'refused';
+const CLOSE_OUT_UNASKED = 'unasked';
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
 /** `forcedCloseReads.MULTICALL3_BLOCK_NUMBER_ABI`. */
 export const MULTICALL3_BLOCK_NUMBER_ABI = [
   {
@@ -60,7 +96,8 @@ export const MULTICALL3_BLOCK_NUMBER_ABI = [
  * the page is built with.
  *
  * @param {{ diamond: string, diamondAbi: readonly unknown[], multicall3: string,
- *   loanId: bigint, collateralAsset: string | undefined }} input
+ *   loanId: bigint, collateralAsset: string | undefined,
+ *   principalAsset: string | undefined, priceGuard?: string | undefined }} input
  */
 export function forcedCloseReadPlan(input) {
   const d = { address: input.diamond, abi: input.diamondAbi };
@@ -77,11 +114,21 @@ export function forcedCloseReadPlan(input) {
     { key: 'match', contract: { ...d, functionName: 'hasInternalMatchCandidate', args: [input.loanId] } },
     { key: 'matchConfig', contract: { ...d, functionName: 'getInternalMatchConfigBundle' } },
   ];
-  if (input.collateralAsset !== undefined) {
-    plan.push({
-      key: 'liquidity',
-      contract: { ...d, functionName: 'checkLiquidityOnActiveNetwork', args: [input.collateralAsset] },
-    });
+  if (input.collateralAsset !== undefined && input.principalAsset !== undefined) {
+    plan.push(
+      { key: 'priceCollateral', contract: { ...d, functionName: 'getAssetPriceStatus', args: [input.collateralAsset] } },
+      { key: 'pricePrincipal', contract: { ...d, functionName: 'getAssetPriceStatus', args: [input.principalAsset] } },
+      { key: 'decimalsCollateral', contract: { address: input.collateralAsset, abi: ERC20_DECIMALS_ABI, functionName: 'decimals' } },
+      { key: 'decimalsPrincipal', contract: { address: input.principalAsset, abi: ERC20_DECIMALS_ABI, functionName: 'decimals' } },
+      { key: 'priceGuard', contract: { ...d, functionName: 'getPriceGuard' } },
+    );
+    if (input.priceGuard !== undefined) {
+      const g = { address: input.priceGuard, abi: PRICE_GUARD_CLOSE_OUT_ABI, functionName: 'getAssetPriceCloseOut' };
+      plan.push(
+        { key: 'closeOutCollateral', contract: { ...g, args: [input.collateralAsset] } },
+        { key: 'closeOutPrincipal', contract: { ...g, args: [input.principalAsset] } },
+      );
+    }
   }
   plan.push(
     { key: 'ltv', contract: { ...d, functionName: 'calculateLTV', args: [input.loanId] } },
@@ -101,7 +148,8 @@ export const FORCED_CLOSE_FACTS = Object.freeze([
   'paused',
   'lenderKycAdmitted',
   'internalMatchCandidate',
-  'collateralIlliquid',
+  'liquidAtOpening',
+  'pairPrice',
   'ltvCollapsed',
 ]);
 
@@ -139,7 +187,6 @@ export function forcedCloseFacts(plan, slots) {
   const kycRaw = ok.get('kyc');
   const matchRaw = ok.get('match');
   const matchConfigRaw = ok.get('matchConfig');
-  const liquidityRaw = ok.get('liquidity');
   const ltvRaw = ok.get('ltv');
   const riskRaw = ok.get('risk');
   const loan = loanRaw !== null && typeof loanRaw === 'object' ? loanRaw : undefined;
@@ -147,12 +194,19 @@ export function forcedCloseFacts(plan, slots) {
   const status = enumField(loan?.status);
   const principalType = enumField(loan?.assetType);
   const collateralType = enumField(loan?.collateralAssetType);
-  const askedAsset = plan.find((e) => e.key === 'liquidity')?.contract.args?.[0];
-  const structAsset = loan?.collateralAsset;
-  const liquidityAboutThisLoan =
-    typeof askedAsset === 'string' &&
-    typeof structAsset === 'string' &&
-    askedAsset.toLowerCase() === structAsset.toLowerCase();
+  const collateralLiquidity = enumField(loan?.collateralLiquidity);
+  const principalLiquidity = enumField(loan?.principalLiquidity);
+  const askedOf = (key) => plan.find((e) => e.key === key)?.contract.args?.[0];
+  const sameAddress = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+  const pairAboutThisLoan =
+    sameAddress(askedOf('priceCollateral'), loan?.collateralAsset) &&
+    sameAddress(askedOf('pricePrincipal'), loan?.principalAsset);
+  const guardAsked = plan.find((e) => e.key === 'closeOutCollateral')?.contract.address;
+  const guardIsTheDiamonds = sameAddress(guardAsked, ok.get('priceGuard')) && !sameAddress(guardAsked, ZERO_ADDRESS);
+  const closeOutOf = (key) => {
+    if (!guardIsTheDiamonds || !plan.some((e) => e.key === key)) return CLOSE_OUT_UNASKED;
+    return ok.has(key) ? ok.get(key) : CLOSE_OUT_REFUSED;
+  };
   return {
     block: blockRaw,
     active: status === undefined ? undefined : status === LOAN_STATUS_ACTIVE,
@@ -167,13 +221,64 @@ export function forcedCloseFacts(plan, slots) {
     internalMatchCandidate: Array.isArray(matchRaw) ? Boolean(matchRaw[0]) : undefined,
     internalMatchEnabled:
       Array.isArray(matchConfigRaw) && typeof matchConfigRaw[0] === 'boolean' ? matchConfigRaw[0] : undefined,
-    collateralIlliquid:
-      liquidityRaw === undefined || !liquidityAboutThisLoan ? undefined : Number(liquidityRaw) !== LIQUIDITY_LIQUID,
+    liquidAtOpening:
+      collateralLiquidity === undefined || principalLiquidity === undefined
+        ? undefined
+        : collateralLiquidity === LIQUIDITY_LIQUID && principalLiquidity === LIQUIDITY_LIQUID,
+    pairPrice: pairAboutThisLoan
+      ? pairPriceOf({
+          collateral: ok.get('priceCollateral'),
+          principal: ok.get('pricePrincipal'),
+          collateralDecimals: ok.get('decimalsCollateral'),
+          principalDecimals: ok.get('decimalsPrincipal'),
+          collateralCloseOut: closeOutOf('closeOutCollateral'),
+          principalCloseOut: closeOutOf('closeOutPrincipal'),
+        })
+      : undefined,
     ltvCollapsed:
       typeof ltvRaw === 'bigint' && Array.isArray(riskRaw) && typeof riskRaw[0] === 'bigint'
         ? ltvRaw > riskRaw[0]
         : undefined,
   };
+}
+
+/** `forcedCloseReads.pairPriceOf`: the pair's price as the default reads
+ *  it (#4474). `undefined` on any read that did not answer in shape. */
+export function pairPriceOf(raw) {
+  const leg = (v) => {
+    if (!Array.isArray(v) || typeof v[1] !== 'bigint') return undefined;
+    const status = typeof v[0] === 'number' ? v[0] : typeof v[0] === 'bigint' ? Number(v[0]) : undefined;
+    if (status !== PRICE_STATUS_PRICED && status !== PRICE_STATUS_UNAVAILABLE && status !== PRICE_STATUS_DIVERGENT) {
+      return undefined;
+    }
+    return { status, price: v[1] };
+  };
+  const decimals = (v) => (typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : undefined);
+  const c = leg(raw.collateral);
+  const p = leg(raw.principal);
+  const cd = decimals(raw.collateralDecimals);
+  const pd = decimals(raw.principalDecimals);
+  if (c === undefined || p === undefined || cd === undefined || pd === undefined) return undefined;
+  if (
+    c.status === PRICE_STATUS_UNAVAILABLE ||
+    p.status === PRICE_STATUS_UNAVAILABLE ||
+    cd > MAX_TOKEN_DECIMALS ||
+    pd > MAX_TOKEN_DECIMALS
+  ) {
+    return 'unpriced';
+  }
+  const closeOut = (l, answer) => {
+    if (l.status !== PRICE_STATUS_DIVERGENT) return l;
+    if (answer === CLOSE_OUT_REFUSED) return l;
+    if (Array.isArray(answer) && typeof answer[0] === 'bigint') return { status: PRICE_STATUS_PRICED, price: answer[0] };
+    return undefined;
+  };
+  const cc = closeOut(c, raw.collateralCloseOut);
+  const pc = closeOut(p, raw.principalCloseOut);
+  if (cc === undefined || pc === undefined) return undefined;
+  if (cc.status === PRICE_STATUS_DIVERGENT || pc.status === PRICE_STATUS_DIVERGENT) return 'distrusted';
+  if (cc.price === 0n || pc.price === 0n) return 'unpriced';
+  return 'priced';
 }
 
 /** `forcedClose.decideForcedClose`: same gates, same order. */
@@ -194,9 +299,12 @@ export function decideForcedClose(input) {
   if (input.assetType === 'rental') return 'ready-rental';
   if (input.collateralIsNft === undefined) return 'unknown';
   if (input.collateralIsNft) return inKindIfConsented(input.consentFromBoth);
-  if (input.collateralIlliquid === undefined) return 'unknown';
-  if (input.collateralIlliquid) return inKindIfConsented(input.consentFromBoth);
-  if (input.ltvCollapsed === undefined) return 'unknown';
+  if (input.liquidAtOpening === undefined) return 'unknown';
+  if (!input.liquidAtOpening) return inKindIfConsented(input.consentFromBoth);
+  if (input.pairPrice === undefined) return 'unknown';
+  if (input.pairPrice === 'unpriced') return 'ready-unpriced-fallback';
+  if (input.pairPrice === 'distrusted') return 'blocked-price-distrusted';
+  if (input.ltvCollapsed === undefined) return 'value-unread';
   if (input.ltvCollapsed) return 'ready-in-kind';
   return 'ready-needs-route';
 }
@@ -207,7 +315,7 @@ function inKindIfConsented(consentFromBoth) {
 }
 
 /** The values a fact can take on chain. `assetType` is the one non-boolean. */
-const DOMAIN = Object.freeze({ assetType: ['erc20', 'rental'] });
+const DOMAIN = Object.freeze({ assetType: ['erc20', 'rental'], pairPrice: ['priced', 'unpriced', 'distrusted'] });
 const domainOf = (k) => DOMAIN[k] ?? [false, true];
 
 /**
@@ -248,7 +356,8 @@ const VIEW_OF = Object.freeze({
   paused: 'paused',
   lenderKycAdmitted: 'defaultKycAdmission',
   internalMatchCandidate: 'hasInternalMatchCandidate',
-  collateralIlliquid: 'checkLiquidityOnActiveNetwork',
+  liquidAtOpening: 'getLoanDetails',
+  pairPrice: 'getAssetPriceStatus / decimals / getAssetPriceCloseOut',
   ltvCollapsed: 'calculateLTV / getRiskConfig',
 });
 

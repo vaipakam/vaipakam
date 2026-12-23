@@ -46,7 +46,7 @@ async function session(b, opts, label) {
   } else {
     await t
       .getByTestId('desk-ticket-mode')
-      .getByRole('radio', { name: /For one wallet you know/ })
+      .getByRole('radio', { name: /For wallets you know/ })
       .check();
     const blocker = t.getByTestId('desk-ticket-blocker');
     await t.getByTestId('desk-ticket-amount').fill('0.001');
@@ -92,7 +92,7 @@ async function session(b, opts, label) {
   console.log(`offer-book POSTs = ${posts.length}`);
 
   // A damaged link is refused with its reason.
-  await p.goto(new URL('private#v=1&c=84532&o=AAAA&s=0x00', BASE).href, { waitUntil: 'networkidle' });
+  await p.goto(new URL('private#v=2&c=84532&o=AAAA&s=0x00', BASE).href, { waitUntil: 'networkidle' });
   const page = p.getByTestId('private-page');
   await page.waitFor({ timeout: 30000 }).catch(() => {});
   console.log(`----- damaged link: state=${await page.getAttribute('data-state')} problem=${await page.getAttribute('data-problem')}\n${await text(page)}`);

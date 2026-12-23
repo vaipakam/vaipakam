@@ -15,6 +15,8 @@ import { lifFeeOf, type LifTerms } from '../lib/initiationFee';
 import { AssetType, LoanStatus } from '../lib/types';
 
 const DAY = 86_400n;
+/** The request's signed commitment (#3379 B3 part 2c). */
+const PROOF = { proof: 1, nonce: 5n, deadline: 99n, sig: '0x01' as const };
 const reads = vi.hoisted(() => ({
   live: {} as Record<string, unknown>,
   now: 0n,
@@ -37,6 +39,10 @@ const reads = vi.hoisted(() => ({
   saleBlock: null as string | null,
   offsetBlock: null as string | null,
   payloads: [] as unknown[],
+  // #4475 — what getOpeningStamp answers, and whether the collateral
+  // reads illiquid.
+  stamp: [8000, 500] as [number, number],
+  illiquid: false,
 }));
 
 vi.mock('../contracts/loanLive', () => ({
@@ -81,6 +87,7 @@ vi.mock('../contracts/preflights', () => ({
   assertPositionNftHeldLive: vi.fn(async () => undefined),
   assertAssetNotPausedLive: vi.fn(async () => undefined),
   readGraceSecondsLive: vi.fn(async () => reads.grace),
+  isAssetIlliquidLive: vi.fn(async () => reads.illiquid),
 }));
 vi.mock('./sanctions', () => ({
   assertWalletNotSanctionedLive: vi.fn(async () => {
@@ -98,6 +105,7 @@ vi.mock('./closeOutPlan', () => ({
   offsetLockRefusal: vi.fn(async () => reads.offsetBlock),
 }));
 vi.mock('../lib/offerSchema', () => ({
+  NO_STAMP_BOUND: Object.freeze({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 }),
   toRefinanceOfferPayload: (_live: unknown, loanId: number, opts: unknown) => {
     const payload = { loanId, ...(opts as object) };
     reads.payloads.push(payload);
@@ -112,6 +120,7 @@ import {
   planRefinanceForBatch,
   refinanceCalls,
   refinancePostRefusal,
+  refinanceRequestStake,
   refinanceStatements,
   reviewedBoundMoved,
   type RefinanceBatchPlan,
@@ -124,7 +133,8 @@ const HOLDER = '0x00000000000000000000000000000000000000b0' as const;
 const ctx: RefinanceCtx = {
   publicClient: {
     getBlock: async () => ({ timestamp: reads.now }),
-    readContract: async () => reads.caps,
+    readContract: async (a: { functionName: string }) =>
+      a.functionName === 'getOpeningStamp' ? reads.stamp : reads.caps,
   } as unknown as PublicClient,
   diamond: '0x000000000000000000000000000000000000d1a0',
   holder: HOLDER,
@@ -158,7 +168,11 @@ beforeEach(() => {
     endTime: 200n * DAY,
     durationDays: 100n,
     periodicInterestCadence: 0,
+    collateralAssetType: AssetType.ERC20,
+    collateralAsset: '0x00000000000000000000000000000000000000a2',
   };
+  reads.stamp = [8000, 500];
+  reads.illiquid = false;
   reads.caps = { enabled: false, maxRateBps: 0, maxNewExpiry: 0n };
   reads.fees = { ...FEES };
   reads.grace = 3n * DAY;
@@ -228,18 +242,43 @@ describe('checkRefinanceRequest', () => {
     reads.caps = { enabled: true, maxRateBps: 1_000, maxNewExpiry: 10_000n * DAY };
     const plan = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
     expect(plan.caps).toBeNull();
-    expect(refinanceCalls(plan, 99n).map((c) => c.functionName)).toEqual(['createOffer']);
+    expect(refinanceCalls(plan, 99n, PROOF).map((c) => c.functionName)).toEqual(['createOffer']);
   });
 
   it('puts the guardrail write before the request it needs, the deadline last on the request', async () => {
     const plan = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
-    expect(refinanceCalls(plan, 99n)).toEqual([
+    expect(refinanceCalls(plan, 99n, PROOF)).toEqual([
       {
         functionName: 'setAutoRefinanceCaps',
         args: [7n, true, 900, plan.caps!.maxNewExpiry],
       },
-      { functionName: 'createOffer', args: [plan.payload, 99n] },
+      { functionName: 'createOffer', args: [plan.payload, 99n, PROOF] },
     ]);
+  });
+
+  // #3379 B3 part 2c — a refinance request sets nothing new aside: the
+  // holder's commitment names the loan's collateral at amount zero.
+  it('commits a refinance request as a carry-over: the collateral asset, nothing set aside', () => {
+    const payload = {
+      offerType: 1,
+      lendingAsset: '0x4200000000000000000000000000000000000006',
+      amount: 5n,
+      collateralAsset: '0x00000000000000000000000000000000000000c0',
+      collateralAmount: 100n,
+      collateralAmountMax: 100n,
+      durationDays: 30n,
+      assetType: 0,
+      tokenId: 0n,
+      quantity: 1n,
+      prepayAsset: '0x4200000000000000000000000000000000000006',
+      collateralAssetType: 0,
+      collateralTokenId: 0n,
+      collateralQuantity: 0n,
+      amountMax: 5n,
+      refinanceTargetLoanId: 7n,
+    };
+    const stake = refinanceRequestStake({ payload } as unknown as RefinanceRequestReady);
+    expect(stake).toEqual({ asset: payload.collateralAsset, erc20: true, tokenId: 0n, amount: 0n });
   });
 
   it('states the headroom and a request clamped to the grace end', async () => {
@@ -309,6 +348,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     expect(rederived.bound).toBeGreaterThan(review.bound);
     const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(send.kind).toBe('ready');
     expect(send.bound).toBe(review.bound);
@@ -330,6 +370,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     reads.bound = review.bound + 1n;
     const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(send.requestExpiry).toBe(review.requestExpiry);
     expect(reviewedBoundMoved(send, review)).toBe(true);
@@ -337,6 +378,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     reads.bound = review.bound - 1n;
     const shrunk = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(reviewedBoundMoved(shrunk, review)).toBe(false);
   });
@@ -346,6 +388,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     reads.route = 'approval';
     const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(send.bound).toBe(review.bound);
     expect(reviewedBoundMoved(send, review)).toBe(true);
@@ -354,7 +397,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
   it('forces a re-review once the review is older than the stated chain-time age', async () => {
     expect(REFINANCE_REVIEW_MAX_AGE_SECONDS).toBe(600n);
     const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
-    const pin = { requestExpiry: review.requestExpiry };
+    const pin = { requestExpiry: review.requestExpiry, openingStamp: review.openingStamp };
     reads.now = review.requestExpiry - WINDOW + REFINANCE_REVIEW_MAX_AGE_SECONDS;
     expect(await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, pin)).toMatchObject({ kind: 'ready' });
     reads.now += 1n;
@@ -371,6 +414,7 @@ describe('checkRefinanceRequest at a reviewed request (#3311)', () => {
     reads.now -= 12n;
     const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
       requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
     })) as RefinanceRequestReady;
     expect(send.kind).toBe('ready');
     expect(send.payload).toMatchObject({ expiresAt: review.requestExpiry });
@@ -397,6 +441,7 @@ describe('planRefinanceForBatch', () => {
     expect(plan.kind).toBe('ready');
     expect(plan.notes).toEqual([
       copy.refinance.whenEndsComposed(copy.refinance.expiresAfterDays(30)),
+      copy.acceptTerms.stampSummary('80%', '5%'),
     ]);
   });
 
@@ -523,5 +568,82 @@ describe('refinanceStatements', () => {
       keepPeriodsCurrent: copy.refinance.periodicWarning,
       cadenceChange: copy.refinance.cadenceChangeNote,
     });
+  });
+});
+
+// #4475 — a refinance request is a borrower's offer, so it carries the
+// bound on the new loan's opening stamp: the figures its review showed.
+describe('the opening-stamp bound on a refinance request (#4475)', () => {
+  it('reads the stamp at review and posts it as the bound', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    expect(review.openingStamp).toEqual({ liquidationLtvBps: 8000, liqDiscountBps: 500 });
+    expect(review.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 8000, maxLiqDiscountBps: 500 },
+    });
+  });
+
+  it('signs the reviewed figures when the live stamp improved', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    reads.stamp = [8200, 300];
+    const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
+    })) as RefinanceRequestReady;
+    expect(send.kind).toBe('ready');
+    expect(send.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 8000, maxLiqDiscountBps: 500 },
+    });
+  });
+
+  it.each([
+    ['a lower line', [7900, 500]],
+    ['a larger discount', [8000, 600]],
+  ] as const)('refuses a send when the live stamp moved to %s', async (_label, live) => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    reads.stamp = [...live];
+    const send = await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
+    });
+    expect(send).toMatchObject({ kind: 'refused', reason: copy.match.termsChanged });
+  });
+
+  it('refuses a send whose review showed no stamp for a collateral that stamps now', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    const send = await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: null,
+    });
+    expect(send).toMatchObject({ kind: 'refused', reason: copy.match.termsChanged });
+  });
+
+  it('carries no bound for illiquid collateral', async () => {
+    reads.illiquid = true;
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    expect(review.openingStamp).toBeNull();
+    expect(review.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 },
+    });
+  });
+
+  it('keeps the reviewed bound when the collateral turned illiquid before the send', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    reads.illiquid = true;
+    const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
+    })) as RefinanceRequestReady;
+    expect(send.kind).toBe('ready');
+    expect(send.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 8000, maxLiqDiscountBps: 500 },
+    });
+  });
+
+  it('states the stamp in the batch notes', async () => {
+    const plan = (await planRefinanceForBatch(ctx, LOAN, TERMS, FEES)) as Ready;
+    expect(plan.notes.at(-1)).toBe(copy.acceptTerms.stampSummary('80%', '5%'));
+    reads.stamp = [8000, 0];
+    const none = (await planRefinanceForBatch(ctx, LOAN, TERMS, FEES)) as Ready;
+    expect(none.notes.at(-1)).toBe(copy.acceptTerms.stampSummaryNoDiscount('80%'));
   });
 });

@@ -15,7 +15,6 @@ import {
   decodeFunctionResult,
   encodeFunctionData,
   erc20Abi,
-  http,
   keccak256,
   parseAbi,
   parseAbiItem,
@@ -29,7 +28,8 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { assertEpochsHold, EpochFenceRefusal } from '../src/epochFence';
 import { LeaseLapsedBeforeBroadcast, requireLeaseForBroadcast, signGuarded, SigningRefused } from '../src/signingGuard';
-import { sendTransport, type ProviderList } from '../src/providers';
+import { confirmRead, sendTransport, type ProviderList } from '../src/providers';
+import { broadcastPublic } from '../src/publicSends';
 import { withGasLimitRule } from '../src/submissionQueue';
 import { DIAMOND_ABI_VIEM, PriceGuardABI, VaipakamTimelockABI, VaultBeaconABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -125,8 +125,6 @@ export interface AutoPauseChainOptions {
   chainId: number;
   name: string;
   providers: ProviderList;
-  /** A second endpoint that confirms a code change, when set. */
-  secondRpc?: string;
   diamond: Address;
   privateKey: Hex;
   /** The recorded admin (the bundle's `admin`). */
@@ -143,9 +141,9 @@ export interface AutoPauseChainOptions {
 
 export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
   const account = privateKeyToAccount(opts.privateKey);
-  const transport = sendTransport(opts.providers, { timeout: 15_000, retryCount: 1 });
+  const bounds = { timeout: 15_000, retryCount: 1 };
+  const transport = sendTransport(opts.providers, bounds);
   const client = createPublicClient({ transport }) as PublicClient;
-  const second = opts.secondRpc ? (createPublicClient({ transport: http(opts.secondRpc, { timeout: 15_000, retryCount: 1 }) }) as PublicClient) : null;
   const diamond = opts.diamond;
   const anchor: CodeAnchor | null = opts.anchorJson === undefined ? null : parseAnchor(opts.anchorJson);
   const anchorMissing =
@@ -382,10 +380,12 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
       return compare(client, block);
     },
 
-    async checkCodeSecond(): Promise<CodeCheck | null> {
-      if (second === null) return null;
-      await sameNetwork(second);
-      return compare(second, await second.getBlockNumber());
+    async confirmCode(): Promise<readonly [CodeCheck, CodeCheck] | null> {
+      const read = await confirmRead(opts.providers, bounds, async (c, block) => {
+        await sameNetwork(c);
+        return compare(c, block);
+      });
+      return read.kind === 'one-provider' ? null : read.answers;
     },
 
     async codeChanges(from: bigint, to: bigint): Promise<ChangeTx[]> {
@@ -562,7 +562,19 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
         if (!(err instanceof LeaseLapsedBeforeBroadcast)) throw err;
         return { kind: 'refused', reason: 'the run no longer holds its lease with the broadcast margin left; the signed pause was discarded' };
       }
-      const hash = await client.sendRawTransaction({ serializedTransaction: serialized });
+      // A provider that does not answer hands the same signed pause to the
+      // next one. The nonce above is the serving provider's own, with no wait
+      // behind an earlier send: a pause must never queue.
+      const hash = await broadcastPublic({
+        client,
+        chainId: opts.chainId,
+        address: account.address,
+        serialized,
+        guard: async () => {
+          await assertEpochsHold();
+          await requireLeaseForBroadcast(opts.chainId);
+        },
+      });
       // Sent: whatever the receipt wait says, the hash is recorded, so a
       // failed wait never hides a transaction already on its way.
       try {

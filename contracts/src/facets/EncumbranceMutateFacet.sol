@@ -305,13 +305,16 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
     /// @notice Create the offer-principal lock at offer-create
     ///         (`OfferCreateFacet._pullCreatorAssetsClassic`, Lender+ERC20
     ///         branch). See {LibEncumbrance.createOfferPrincipalLien}.
+    ///         `rowOpened`: the creator's vault already opened the lien's row
+    ///         under the creator's commitment (#3379 B3 part 2c).
     function createOfferPrincipalLien(
         uint256 offerId,
         address creator,
         address lendingAsset,
-        uint256 amount
+        uint256 amount,
+        bool rowOpened
     ) external onlyDiamondInternal {
-        LibEncumbrance.createOfferPrincipalLien(offerId, creator, lendingAsset, amount);
+        LibEncumbrance.createOfferPrincipalLien(offerId, creator, lendingAsset, amount, rowOpened);
     }
 
     /// @notice Decrement the offer-principal lock by `consumed` on each

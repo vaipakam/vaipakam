@@ -17,6 +17,9 @@ import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { allowanceSteps } from '../tx/approval';
 import { addSplit } from '../vault/spendable';
 import { askThrough } from '../tx/simulate';
+import { chainValidUntil } from '../tx/deadline';
+import { assumedProof, assumeSignedOverride } from '../post/vaultCommit';
+import { renewalRows } from './autoLendReview';
 import { manageBlocks, manageCall, readManageFacts, type ManageBlock, type ManageDraft, type ManageFacts } from './manage';
 
 type Hex = `0x${string}`;
@@ -65,7 +68,15 @@ export async function readManageReview(own: OwnStateClient, diamond: Hex, draft:
     // again with the approval in place before the write.
     verdict = { kind: 'needs-approval' };
   } else {
-    const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...manageCall(draft, account), account }));
+    // #3379 B3 part 2c-3a — an addition carries the owner's LendingBalance
+    // commitment, signed only at the send: the dry run assumes it (the
+    // wallet's address answers the vault's signature check in this one
+    // simulation), so every other check runs as it will.
+    const dry = await askThrough(own, async (c) => {
+      if (draft.kind !== 'add') return c.simulateContract({ address: diamond, ...manageCall(draft, account), account });
+      const validUntil = await chainValidUntil(c, 'autoLendSetup');
+      return c.simulateContract({ address: diamond, ...manageCall(draft, account, assumedProof(validUntil)), account, stateOverride: assumeSignedOverride(account) });
+    });
     verdict = judgeDryRun(dry, true);
   }
   return { draft, identity, readAt: Date.now(), facts, blocks, approvalSteps, route, verdict };
@@ -146,8 +157,10 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
     rows.push({ label: text('autoLend.rowFromVault'), value: amount(split.fromVault), binding: false });
     rows.push({ label: text('autoLend.rowFromWallet'), value: amount(split.fromWallet), binding: false });
     rows.push({ label: text('autoLend.mRowUnlentAfter'), value: amount(f.unlent + d.amount), binding: false });
+    rows.push(...renewalRows(d.renewal, d.lending, copy));
     if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(split.fromWallet), binding: true, movesOut: true });
     consequences.push(text('autoLend.loseVault'));
+    consequences.push(format('autoLend.loseRenewalTerms', { asset: assetName(d.lending, meta) }));
     // Money above the most at once waits until loans end.
     if (f.intent !== null && f.lent !== null && f.lent + f.unlent + d.amount > f.intent.maxExposure)
       consequences.push(format('autoLend.mLoseAboveCap', { cap: tokenAmount(f.intent.maxExposure, d.lending, meta, format) }));
@@ -175,5 +188,6 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
     if (d.pair === null) consequences.push(text('autoLend.mLoseBalanceOnly'));
     else if (f.lent !== null && f.lent > 0n) consequences.push(format('autoLend.mLoseLent', { amount: tokenAmount(f.lent, d.lending, meta, format) }));
   }
-  return { title: text(TITLE[d.kind]), rows, consequences, prompts: r.approvalSteps + 1, readAt: r.readAt };
+  // An addition asks one more prompt: the signature on its commitment.
+  return { title: text(TITLE[d.kind]), rows, consequences, prompts: r.approvalSteps + (d.kind === 'add' ? 2 : 1), readAt: r.readAt };
 }

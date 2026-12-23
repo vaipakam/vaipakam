@@ -20,6 +20,7 @@ import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {ServiceCapacityFacet} from "../../src/facets/ServiceCapacityFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title  PriorityRoutingPerkLiveForkTest
@@ -251,7 +252,7 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         vm.prank(lender);
         IERC20(weth).approve(diamond, fund);
         vm.prank(lender);
-        LendingBalanceFacet(diamond).addLendingBalance(weth, fund);
+        LibTestOfferPost.addLendingBalance(address(diamond), weth, fund);
     }
 
     function _postBorrowerOffer() internal returns (uint256 offerId) {
@@ -260,7 +261,7 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         vm.prank(borrower);
         IERC20(collateral).approve(diamond, collateralAmount);
         vm.prank(borrower);
-        offerId = OfferCreateFacet(diamond).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -292,7 +293,10 @@ contract PriorityRoutingPerkLiveForkTest is Test {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

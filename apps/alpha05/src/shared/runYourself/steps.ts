@@ -87,9 +87,15 @@ export const ON_PLAN: Readonly<Record<OnPlanStep, { signature: string; pass: str
 /** Steps on one loan that a later part of #4428 will offer. The in-place
  *  extension (#3934, K3) runs by rule inside its window and is open to
  *  anyone, so it belongs on the loan's page; until that part builds its
- *  due time and preview, it is listed here rather than offered. */
+ *  due time and preview, it is listed here rather than offered. The same
+ *  holds for the grace-period sale order (#3334). */
 export const LATER: Readonly<Record<string, string>> = {
   'AutoLifecycleFacet.extendLoanInPlace(uint256)': 'autoLifecycle',
+  // #3334 — the grace-period sale order of a loan's ERC-20 collateral. Open
+  // to anyone during the grace period, so it belongs on the loan's page; it
+  // needs a signed order from a relay quote, which this page cannot build
+  // yet, so it is listed here rather than offered.
+  'GraceSaleFacet.postGraceSaleByAnyone(uint256,uint256,uint256,bytes)': 'graceSale',
 };
 
 /** Why a keeper-backed step is not offered on a loan's page. */
@@ -140,6 +146,10 @@ export const NOT_OFFERED_PASSES: Readonly<Record<string, NotOfferedReason>> = {
 export const NOT_OFFERED_STEPS: Readonly<Record<string, NotOfferedReason>> = {
   'OfferMatchFacet.matchOffers': 'matching',
   'OfferMatchIntentFacet.matchIntent': 'matching',
+  // #4537 part D: the matcher's basket steps pair a basket offer with an
+  // offer or a basket slot, as market making, not a step on one loan.
+  'BasketMatchFacet.matchBasketOffers': 'matching',
+  'BasketSlotMatchFacet.matchBasketSlot': 'matching',
   'LenderIntentFacet.recommitHeldToIntent': 'ownStepElsewhere',
   'LenderIntentFacet.rollIntentLoan': 'claimInstead',
 };

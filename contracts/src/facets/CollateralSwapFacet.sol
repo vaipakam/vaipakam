@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
@@ -91,8 +92,17 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
     error CollateralSwapPartialFill(uint256 spent, uint256 offered);
     /// @notice The preview's run, unwound with what it found. Never raised by
     ///         {swapCollateral}.
+    ///         `liquidationLtvBps` and `liqDiscountBps` are the stamps the new
+    ///         collateral would record (#4475), for the caller's bound.
     error CollateralSwapSimulated(
-        uint256 newAmount, uint256 ltvBps, uint256 healthFactor, uint256 capBps, uint256 slotMaxLtvBps, bytes refusal
+        uint256 newAmount,
+        uint256 ltvBps,
+        uint256 healthFactor,
+        uint256 capBps,
+        uint256 slotMaxLtvBps,
+        bytes refusal,
+        uint256 liquidationLtvBps,
+        uint256 liqDiscountBps
     );
 
     /**
@@ -102,6 +112,10 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
      * @param slot         The lender position holder's slot on (the loan's
      *                     lending asset, `newAsset`) that agreed.
      * @param minOut       The caller's least acceptable output.
+     * @param bound        #4475 — the holder's bound on the stamps the new
+     *                     collateral records (the lowest liquidation line and
+     *                     the largest discount accepted); a stamp outside it
+     *                     reverts {LibCollateralStamp.OpeningStampBelowBound}.
      * @param adapterCalls The routes to try, in order.
      * @param validUntil   The caller's deadline (a swap is price-exposed).
      */
@@ -110,17 +124,20 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         address newAsset,
         uint8 slot,
         uint256 minOut,
+        LibCollateralStamp.Bound calldata bound,
         LibSwap.AdapterCall[] calldata adapterCalls,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        // #4537 — the new asset names a pair slot; a basket key is refused.
+        LibBasketSlot.requirePairKey(newAsset);
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         // Who may swap is the first of the shared checks
         // ({CollateralSwapCheckFacet.requireSwapOpen}), which the preview runs too.
         (address lender, uint256 slotMaxLtvBps) = _openFor(loanId, msg.sender, newAsset, slot);
 
-        address oldAsset = loan.collateralAsset;
-        uint256 oldAmount = loan.collateralAmount;
+        address oldAsset = LibLoanCollateral.asset(loan);
+        uint256 oldAmount = LibLoanCollateral.amount(loan);
         (, uint256 floor) = CollateralSwapCheckFacet(address(this)).expectedSwapOut(oldAsset, newAsset, oldAmount);
         if (minOut > floor) floor = minOut;
 
@@ -136,7 +153,7 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         if (spent != oldAmount) revert CollateralSwapPartialFill(spent, oldAmount);
         LibVaultArrival.heldExact(loan.borrower, LibFacet.getOrCreateVault(loan.borrower), newAsset, out);
 
-        _rebase(loan, loanId, newAsset, out, lender, slot);
+        _rebase(loan, loanId, newAsset, out, lender, slot, bound);
         CollateralSwapCheckFacet(address(this)).requireSwapAdmissible(loanId, slotMaxLtvBps);
 
         emit CollateralSwapped(
@@ -162,7 +179,9 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         (address lender, uint256 slotMaxLtvBps) = _openFor(loanId, caller, newAsset, slot);
         _releaseLien(loanId);
-        _rebase(loan, loanId, newAsset, amountOut, lender, slot);
+        // #4475 — the preview stamps against the bound of none and reports
+        // what the stamp recorded, so the caller can set their bound.
+        _rebase(loan, loanId, newAsset, amountOut, lender, slot, LibCollateralStamp.none());
         uint256 ltv = RiskFacet(address(this)).calculateLTV(loanId);
         uint256 hf = RiskFacet(address(this)).calculateHealthFactor(loanId);
         (uint256 cap,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(newAsset);
@@ -171,7 +190,9 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         catch (bytes memory r) {
             refusal = r;
         }
-        revert CollateralSwapSimulated(amountOut, ltv, hf, cap, slotMaxLtvBps, refusal);
+        revert CollateralSwapSimulated(
+            amountOut, ltv, hf, cap, slotMaxLtvBps, refusal, loan.liquidationLtvBpsAtInit, loan.liqDiscountBpsAtInit
+        );
     }
 
     /// @dev Consolidate the borrower side into its holder's vault (the
@@ -197,7 +218,8 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         address newAsset,
         uint256 amount,
         address lender,
-        uint8 slot
+        uint8 slot,
+        LibCollateralStamp.Bound memory bound
     ) private {
         // #4164 (PRC-540, PRC-541) — the swap is new exposure in the new
         // asset and counts there in full: its exposure limit is asked here,
@@ -211,7 +233,12 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(CollateralLienFacet.recreateCollateralLien.selector, loanId), bytes4(0)
         );
-        LibCollateralStamp.stamp(loan, LibVaipakam.LiquidityStatus.Liquid, false);
+        // #3379 B3 part 2c-3c — state the loan to the borrower's vault on the
+        // new row.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.stateCollateralTerms.selector, loanId), bytes4(0)
+        );
+        LibCollateralStamp.stamp(loan, LibVaipakam.LiquidityStatus.Liquid, false, bound);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (s.intentOrigin[loanId].owner != address(0)) {
             LibFacet.crossFacetCall(

@@ -5,6 +5,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibPausable} from "./LibPausable.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 /**
@@ -178,7 +179,9 @@ library LibPeriodicInterest {
     ///      Annual→slot 4) — since `gracePeriod(d)` returns the grace
     ///      for the first bucket whose `maxDurationDays > d`, we shift
     ///      by one so that e.g. a 30-day Monthly cadence lands in
-    ///      slot 1 (maxDays=30, default 1 day) and not slot 2.
+    ///      slot 1 (maxDays=30, default 1 day) and not slot 2. A grace end
+    ///      inside the latest sequencer outage window moves to the window's
+    ///      end, as {LibLoanClock.graceEnd} does.
     function settleAllowedFromAt(
         LibVaipakam.Loan storage loan
     ) internal view returns (uint256) {
@@ -191,7 +194,11 @@ library LibPeriodicInterest {
         // than slot 2 (< 90d → 3 days). Slot 4 (≥ 365d → 30 days,
         // governs post-maturity) is reserved for post-maturity grace
         // and does NOT govern any cadence checkpoint.
-        return boundary + LibVaipakam.gracePeriod(days_ - 1);
+        // #4455 / #3525 — like the loan's own grace end, a period's grace
+        // end inside the latest sequencer outage window moves to the
+        // window's end (PLT-091): nobody settles against a borrower for a
+        // period they could not pay in.
+        return LibLoanClock.outageMoved(boundary + LibVaipakam.gracePeriod(days_ - 1));
     }
 
     /// @dev The current period's shortfall: {periodShortfall} at the next
@@ -218,6 +225,34 @@ library LibPeriodicInterest {
         if (loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None) return 0;
         if (block.timestamp < settleAllowedFromAt(loan)) return 0;
         return currentShortfall(loan);
+    }
+
+    /// @notice The ONE precondition of a periodic settlement run by anyone
+    ///         (#4537 C3): periodic interest enabled, the loan Active on a
+    ///         cadence, the period's grace over. Read by the single-asset
+    ///         entry (`RepayPeriodicFacet.settlePeriodicInterest`) and the
+    ///         basket one (`BasketOpenStepFacet.settleBasketPeriodicInterest`),
+    ///         so they refuse alike.
+    /// @return boundary  The current period's end ({periodEndAt}).
+    /// @return shortfall What the period is short at it ({periodShortfall}).
+    function requireSettleDue(LibVaipakam.Loan storage loan, uint256 loanId)
+        internal
+        view
+        returns (uint256 boundary, uint256 shortfall)
+    {
+        if (!LibVaipakam.storageSlot().protocolCfg.periodicInterestEnabled) {
+            revert IVaipakamErrors.PeriodicInterestDisabled();
+        }
+        if (loan.status != LibVaipakam.LoanStatus.Active)
+            revert IVaipakamErrors.PeriodicSettleNotApplicable(loanId);
+        if (loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None)
+            revert IVaipakamErrors.PeriodicSettleNotApplicable(loanId);
+        uint256 graceEndsAt = settleAllowedFromAt(loan);
+        boundary = periodEndAt(loan);
+        if (block.timestamp < graceEndsAt) {
+            revert IVaipakamErrors.PeriodicSettleNotDue(loanId, boundary, graceEndsAt);
+        }
+        shortfall = periodShortfall(loan, boundary);
     }
 
     /// @dev True when the current period's boundary has passed and nothing

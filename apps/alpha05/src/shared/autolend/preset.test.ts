@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeEventTopics, encodeAbiParameters, type Abi, type Log } from 'viem';
 import { LendingBalanceFacetABI } from '@vaipakam/contracts/abis';
 import { autoLendDraft, INTENT, setupCall, setupSteps, type ParsedAutoLend } from './autoLend';
+import { NO_RENEWAL } from './renewal';
 import { lendConsentForm } from './consentForm';
-import { openEndedSections } from './autoLendReview';
+import { autoLendReceipt, openEndedSections, type AutoLendReview } from './autoLendReview';
 import { copyEntry } from '../copy/useCopy';
 import {
   INSTANT,
@@ -141,16 +142,19 @@ const parsed: ParsedAutoLend = {
   minFill: null,
   lendUntilDate: null,
   acceptsProRata: true,
+  renewal: NO_RENEWAL,
 };
+/** A signed LendingBalance commitment, as the send carries it. */
+const PROOF = { proof: 1, nonce: 7n, deadline: 99n, sig: '0x12' as Hex };
 
 describe('the one batch (#3761 §3.4)', () => {
   const draft = autoLendDraft(USDC, WETH, parsed, false, 0, PRESELECTED);
   const e = effectivePreset(PRESELECTED, ready, 'available');
 
   it('sets the terms, adds the money, then the consents and the re-lend setting, every step required', () => {
-    const names = setupSteps(draft, 100n, true, 99n, null, e).map((s) => s.functionName);
+    const names = setupSteps(draft, 100n, true, 99n, null, e, PROOF).map((s) => s.functionName);
     expect(names).toEqual(['setLenderIntent', 'addLendingBalance', 'setInstantSlot', 'setRelendReturns']);
-    const call = setupCall(draft, 100n, 99n, null, false, e);
+    const call = setupCall(draft, 100n, 99n, null, false, e, PROOF);
     expect(call.functionName).toBe('multicall');
     const calls = (call.args as unknown as [{ callData: Hex; allowFailure: boolean }[]])[0];
     expect(calls.every((c) => c.allowFailure === false)).toBe(true);
@@ -177,6 +181,42 @@ describe('the one batch (#3761 §3.4)', () => {
     expect(steps[0]!.args).toEqual([USDC, WETH, 0, false]);
     const none = effectivePreset({ ...PRESELECTED, proRata: false }, { kind: 'vpfi' }, 'available');
     expect(presetSteps(none, USDC, WETH, 0, 99n)).toEqual([]);
+  });
+});
+
+describe('the setup review: the signed renewal limit beside the re-lend setting (#4944)', () => {
+  const copy = { text: (k: string) => k, format: (k: string) => k } as never;
+  const review = (renewal: ParsedAutoLend['renewal'], relend: boolean) => {
+    const preset = { ...PRESELECTED, relend };
+    return autoLendReceipt(
+      {
+        draft: autoLendDraft(USDC, WETH, { ...parsed, renewal }, false, 0, preset),
+        identity: 'x', readAt: 0, handover: true, rates: [], base: null, minFill: 1n, blocks: [], approvalSteps: 0, posture: 'open', risk: null,
+        roll: relend ? 'allowed' : 'not-allowed', ltvCap: null, calm: null, instantRecord: null, instantCleared: false, verdict: { kind: 'ok' },
+        preset: { relend: ready, instant: 'available', roll: 'running' },
+        effective: effectivePreset(preset, ready, 'available'),
+        facts: { chainNow: 0n, minTermsAgeSec: 0n, unlent: 0n, lent: 0n, vaultSpendable: 0n, priority: false },
+      } as unknown as AutoLendReview,
+      null,
+      copy,
+      'running' as never,
+    );
+  };
+  const value = (r: ReturnType<typeof review>, label: string) => r.rows.find((x) => x.label === label)?.value;
+
+  it('states a limit of 0 as none allowed and re-lending as on, with the note that only re-lending decides now', () => {
+    const r = review(NO_RENEWAL, true);
+    expect(value(r, 'autoLend.rowRenewCeiling')).toEqual({ kind: 'text', text: 'autoLend.renewNone' });
+    expect(value(r, 'autoLend.rowRelend')).toEqual({ kind: 'text', text: 'autoLend.relendOn' });
+    expect(r.consequences).toContain('autoLend.loseRenewalTerms');
+  });
+  it('states a limit above 0 as its amount, with the same note, whatever the re-lend setting', () => {
+    for (const relend of [true, false]) {
+      const r = review({ ceiling: 5000n, interest: false, until: 99n }, relend);
+      expect(value(r, 'autoLend.rowRenewCeiling')).toEqual({ kind: 'amount', asset: USDC, amount: 5000n });
+      expect(value(r, 'autoLend.rowRelend')).toEqual({ kind: 'text', text: relend ? 'autoLend.relendOn' : 'autoLend.relendOff' });
+      expect(r.consequences).toContain('autoLend.loseRenewalTerms');
+    }
   });
 });
 

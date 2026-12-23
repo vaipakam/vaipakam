@@ -11,6 +11,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -20,6 +21,10 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title TakeoverOfferTest — #3844
 /// @notice An obligation handover consumes only a borrower offer posted to
@@ -75,14 +80,17 @@ contract TakeoverOfferTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
     function _lenderOffer(uint256 durationDays) internal returns (uint256 offerId) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, durationDays), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -104,7 +112,7 @@ contract TakeoverOfferTest is SetupTest {
     function _ordinaryRequest(address who) internal returns (uint256 offerId) {
         _fund(who);
         vm.prank(who);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), offerId);
@@ -113,7 +121,7 @@ contract TakeoverOfferTest is SetupTest {
     function _takeoverOffer(address who, uint256 loanId) internal returns (uint256 offerId) {
         _fund(who);
         vm.prank(who);
-        offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             loanId, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), offerId);
@@ -173,7 +181,7 @@ contract TakeoverOfferTest is SetupTest {
 
         _fund(incoming);
         vm.prank(incoming);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             loanId, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), offerId);
@@ -194,7 +202,7 @@ contract TakeoverOfferTest is SetupTest {
         _fund(incoming);
         vm.recordLogs();
         vm.prank(incoming);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             loanId, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         bytes32 topic = TakeoverOfferPosted.selector;
@@ -239,7 +247,7 @@ contract TakeoverOfferTest is SetupTest {
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
 
-        LibOfferMatch.MatchResult memory r = OfferMatchFacet(address(diamond)).previewMatch(
+        LibOfferMatch.MatchResult memory r = MatchPreviewFacet(address(diamond)).previewMatch(
             lenderOfferId, borrowerOfferId, address(this), address(this)
         );
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.TakeoverOffer), "preview names it");
@@ -255,7 +263,7 @@ contract TakeoverOfferTest is SetupTest {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSelector(OfferCreateFacet.InvalidTakeoverOffer.selector, loanId));
-        OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             loanId, _params(LibVaipakam.OfferType.Lender, 30), type(uint64).max
         );
     }
@@ -268,13 +276,13 @@ contract TakeoverOfferTest is SetupTest {
         p.refinanceTargetLoanId = loanId;
         vm.prank(incoming);
         vm.expectRevert(abi.encodeWithSelector(OfferCreateFacet.InvalidTakeoverOffer.selector, loanId));
-        OfferCreateFacet(address(diamond)).createTakeoverOffer(loanId, p, type(uint64).max);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);
 
         p = _params(LibVaipakam.OfferType.Borrower, 30);
         p.allowsParallelSale = true;
         vm.prank(incoming);
         vm.expectRevert(abi.encodeWithSelector(OfferCreateFacet.InvalidTakeoverOffer.selector, loanId));
-        OfferCreateFacet(address(diamond)).createTakeoverOffer(loanId, p, type(uint64).max);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);
     }
 
     function test_post_refusesALoanThatIsNotActive() public {
@@ -282,8 +290,72 @@ contract TakeoverOfferTest is SetupTest {
         _fund(incoming);
         vm.prank(incoming);
         vm.expectRevert(abi.encodeWithSelector(OfferCreateFacet.InvalidTakeoverOffer.selector, uint256(999)));
-        OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             999, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
+    }
+
+    // ── The creator's commitment names the loan (#3379 B3 part 2c) ───────
+
+    /// @dev A signature proof of `who`'s `TakeoverPost` commitment to
+    ///      `loanId` and `p`, signed with `pk` in its vault's domain.
+    function _signedTakeover(address who, uint256 pk, uint256 loanId, LibVaipakam.CreateOfferParams memory p)
+        internal
+        returns (LibVaultCommitmentTypes.VaultProof memory proof)
+    {
+        address vault = OfferCreateFacet(address(diamond)).getUserVault(who);
+        proof.proof = LibVaultCommitmentTypes.PROOF_SIG;
+        proof.nonce = 7;
+        proof.deadline = block.timestamp + 1 days;
+        bytes32 h = OfferPostCommit.takeoverCommitment(address(diamond), loanId, p, proof.nonce, proof.deadline);
+        (uint8 v, bytes32 r, bytes32 sg) = vm.sign(pk, OfferPostCommit.digest(vault, h));
+        proof.sig = abi.encodePacked(r, sg, v);
+    }
+
+    function test_post_refusesAnOrdinaryRequestCommitmentAsATakeover() public {
+        uint256 loanId = _openLoan();
+        (address incoming, uint256 pk) = makeAddrAndKey("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        // Signed as an ordinary borrow request: never a promise to take on a debt.
+        LibVaultCommitmentTypes.VaultProof memory proof =
+            LibTestOfferPost.signed(address(diamond), incoming, pk, p);
+        vm.prank(incoming);
+        vm.expectPartialRevert(VaultCommitments.CommitmentNotProven.selector);
+        OfferCreateFacet(address(diamond)).createTakeoverOffer(loanId, p, type(uint64).max, proof);
+    }
+
+    function test_post_refusesATakeoverCommitmentNamingAnotherLoan() public {
+        uint256 loanA = _openLoan();
+        uint256 loanB = _openLoan();
+        (address incoming, uint256 pk) = makeAddrAndKey("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        LibVaultCommitmentTypes.VaultProof memory proof = _signedTakeover(incoming, pk, loanA, p);
+        vm.prank(incoming);
+        vm.expectPartialRevert(VaultCommitments.CommitmentNotProven.selector);
+        OfferCreateFacet(address(diamond)).createTakeoverOffer(loanB, p, type(uint64).max, proof);
+    }
+
+    function test_post_refusesATakeoverCommitmentAsAnOrdinaryRequest() public {
+        uint256 loanId = _openLoan();
+        (address incoming, uint256 pk) = makeAddrAndKey("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        LibVaultCommitmentTypes.VaultProof memory proof = _signedTakeover(incoming, pk, loanId, p);
+        vm.prank(incoming);
+        vm.expectPartialRevert(VaultCommitments.CommitmentNotProven.selector);
+        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max, proof);
+    }
+
+    function test_post_takesASignedTakeoverCommitment() public {
+        uint256 loanId = _openLoan();
+        (address incoming, uint256 pk) = makeAddrAndKey("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        LibVaultCommitmentTypes.VaultProof memory proof = _signedTakeover(incoming, pk, loanId, p);
+        vm.prank(incoming);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(loanId, p, type(uint64).max, proof);
+        assertEq(OfferCreateFacet(address(diamond)).getTakeoverOfferLoan(offerId), loanId);
     }
 }

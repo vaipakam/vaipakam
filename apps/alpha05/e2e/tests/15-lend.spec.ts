@@ -91,7 +91,7 @@ test('a lender funds a borrow request whole: signed terms, an exact approval, an
   await expect(confirm).toBeEnabled();
 
   const sent = flags.sentTransactions;
-  const signed = flags.typedDataRequests.AcceptTerms ?? 0;
+  const signed = flags.typedDataRequests.Accept ?? 0;
   const before = await wethOf(sc, lender);
   await confirm.click();
   const finish = review.locator('[data-phase="measured"]');
@@ -99,7 +99,7 @@ test('a lender funds a borrow request whole: signed terms, an exact approval, an
   await expect(finish).toContainText('with you as the lender');
   await expect(finish).toContainText('left your wallet for the loan');
   await expect(finish).not.toContainText("of the borrower's fee arrived in your wallet");
-  expect(flags.typedDataRequests.AcceptTerms ?? 0).toBe(signed + 1);
+  expect(flags.typedDataRequests.Accept ?? 0).toBe(signed + 1);
   expect(flags.sentTransactions).toBe(sent + 2);
 
   // The chain agrees: the request is taken, the wallet paid the whole

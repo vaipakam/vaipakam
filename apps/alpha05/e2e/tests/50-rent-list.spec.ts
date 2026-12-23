@@ -90,7 +90,7 @@ test('an owner lists an NFT for rent: a token not held is refused in the review,
   await expect(receipt).toContainText('the buffer goes to the protocol');
   await expect(receipt).toContainText('None: a rental has no collateral and no health factor');
   await expect(receipt).toContainText('You cannot withdraw it until the listing or the rental ends');
-  await expect(receipt).toContainText('Wallet prompts: 2.');
+  await expect(receipt).toContainText('Wallet prompts: 3.');
   await fitsWidth(page);
 
   await flow.getByTestId('rent-list-consent').check();

@@ -21,7 +21,7 @@ import {LibPriceGuard} from "./LibPriceGuard.sol";
  *           - `ok = true` ⇒ a valid reading; the aggregator includes
  *             it in the per-asset median.
  *
- *         All reads use low-level `staticcall` + `abi.decode` rather
+ *         All reads use low-level `staticcall` + word-position reads rather
  *         than direct interface calls — handles the "asset not listed"
  *         case for protocols (Compound V3 in particular) that REVERT
  *         on unlisted assets, without the revert bubbling up and
@@ -97,21 +97,16 @@ library LibPeerLTV {
         // above — see the interface) → 10 fields × 32 = 320 bytes.
         if (!success || data.length < 320) return (false, 0, 0);
 
-        (
-            ,                               // decimals (skipped)
-            uint256 ltv,
-            uint256 liquidationThreshold,
-            ,                               // liquidationBonus (skipped)
-            ,                               // reserveFactor (skipped)
-            ,                               // usageAsCollateralEnabled
-            ,                               // borrowingEnabled
-            ,                               // stableBorrowRateEnabled
-            bool isActive,
-            bool isFrozen
-        ) = abi.decode(
-            data,
-            (uint256, uint256, uint256, uint256, uint256, bool, bool, bool, bool, bool)
-        );
+        // venue-read rule: read by position (LibPriceGuard.venueWord), never
+        // `abi.decode`d: a flag that is not 0 or 1 reads as not-ok instead
+        // of reverting the refresh.
+        (, uint256 ltv) = LibPriceGuard.venueWord(data, 1);
+        (, uint256 liquidationThreshold) = LibPriceGuard.venueWord(data, 2);
+        (, uint256 activeWord) = LibPriceGuard.venueWord(data, 8);
+        (, uint256 frozenWord) = LibPriceGuard.venueWord(data, 9);
+        if (activeWord > 1 || frozenWord > 1) return (false, 0, 0);
+        bool isActive = activeWord == 1;
+        bool isFrozen = frozenWord == 1;
 
         if (!isActive || isFrozen) return (false, 0, 0);
         if (
@@ -161,19 +156,23 @@ library LibPeerLTV {
         // (Solidity ABI pads each field to a full word).
         if (!success || data.length < 256) return (false, 0, 0);
 
-        IComet.AssetInfo memory info = abi.decode(data, (IComet.AssetInfo));
+        // venue-read rule: the words this needs, read by position and range-checked
+        // (LibPriceGuard.venueWord), never `abi.decode`d: AssetInfo's
+        // word 1 is `asset`, words 4 and 5 the two uint64 factors.
+        (, uint256 assetWord) = LibPriceGuard.venueWord(data, 1);
+        (, uint256 borrowCf) = LibPriceGuard.venueWord(data, 4);
+        (, uint256 liquidateCf) = LibPriceGuard.venueWord(data, 5);
+        if (borrowCf >> 64 != 0 || liquidateCf >> 64 != 0) return (false, 0, 0);
 
         // Sanity: the returned struct's `asset` field must match the
         // queried address — defends against a peer state where
         // getAssetInfoByAddress somehow returns a struct for a
         // different asset.
-        if (info.asset != asset) return (false, 0, 0);
+        if (assetWord != uint256(uint160(asset))) return (false, 0, 0);
 
         // Convert 1e18-scaled CFs to BPS.
-        uint256 borrowBps = uint256(info.borrowCollateralFactor) /
-            COMET_FACTOR_TO_BPS_DIVISOR;
-        uint256 liquidateBps = uint256(info.liquidateCollateralFactor) /
-            COMET_FACTOR_TO_BPS_DIVISOR;
+        uint256 borrowBps = borrowCf / COMET_FACTOR_TO_BPS_DIVISOR;
+        uint256 liquidateBps = liquidateCf / COMET_FACTOR_TO_BPS_DIVISOR;
 
         if (
             borrowBps < MIN_PLAUSIBLE_LTV_BPS ||

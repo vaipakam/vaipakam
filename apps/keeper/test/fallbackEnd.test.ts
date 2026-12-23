@@ -402,7 +402,7 @@ describe('the notices', () => {
     expect(r.holdersUnread).toBe(1);
   });
 
-  it('leaves a notice unstamped when no channel took it and one may later, and stamps one with no channel', async () => {
+  it('leaves a notice unstamped when no channel took it whether or not one may now, and sends it once one can', async () => {
     const d = new FakeDiamond();
     inFallback(d, 7n, 20 * DAY_SEC);
     const store = new MemoryStore();
@@ -413,8 +413,25 @@ describe('the notices', () => {
 
     const none = notifier({ telegram: 'off', push: 'off' });
     const r2 = await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { store, notify: none.notify }));
-    expect(r2.noticesNoChannel).toBe(2);
-    expect(store.rows.size).toBe(2);
+    expect([r2.noticesNoChannel, r2.noticesSent]).toEqual([2, 0]);
+    expect(store.rows.size).toBe(0);
+
+    const back = notifier({ telegram: 'sent', push: 'off' });
+    expect((await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { store, notify: back.notify }))).noticesSent).toBe(2);
+    expect((await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { store, notify: back.notify }))).noticesSent).toBe(0);
+    expect(back.sent).toHaveLength(2);
+  });
+
+  it('reaches every notice although none of them goes', async () => {
+    const d = new FakeDiamond();
+    const loans = MAX_NOTICES_PER_RUN;
+    for (let i = 1n; i <= BigInt(loans); i++) inFallback(d, i, 20 * DAY_SEC);
+    const n = notifier({ telegram: 'off', push: 'off' });
+    for (let visit = 0; visit < 6; visit += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { notify: n.notify, visit }));
+    }
+    expect(new Set(n.sent.map((s) => `${s.loanId}:${s.role}`)).size).toBe(2 * loans);
   });
 
   it('caps the notices a run', async () => {

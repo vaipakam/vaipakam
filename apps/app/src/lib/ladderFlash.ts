@@ -10,6 +10,7 @@
  * ids — loading a fresh market must not strobe every row.
  */
 import type { DeskLadder, LadderLevel } from '../data/desk';
+import { offerTermNow } from './dueBy';
 
 export interface LadderSnapshot {
   /** Identity of the (chain, pair, tenor) the sizes belong to;
@@ -38,7 +39,7 @@ export function ladderMarketKey(
 ): string | null {
   const first = ladder?.asks[0]?.offers[0] ?? ladder?.bids[0]?.offers[0];
   if (!first) return null;
-  return `${chainId}:${first.lendingAsset.toLowerCase()}:${first.collateralAsset.toLowerCase()}:${first.durationDays}`;
+  return `${chainId}:${first.lendingAsset.toLowerCase()}:${first.collateralAsset.toLowerCase()}:${offerTermNow(first)}`;
 }
 
 /** Capture the ladder's per-level sizes for the next render's diff. */

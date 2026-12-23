@@ -7,6 +7,7 @@ import { formatBps, formatSpan, shortAddress } from '../ui/format';
 import { fundingOf, openingHealthBps, pickOf, sameSource, slotKey, slotLends, waitedSeconds, walletRateBps, type LendPick, type RouteLimits, type RouteOutside, type Source, type WaitingRequest } from './model';
 import { slotVerdictText } from './slotFill';
 import type { PriceRisk } from '../whatIf/whatIf';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -108,7 +109,7 @@ export function WaitingRow({ row, time, block, walletBalance, meta, picks, onPic
           // The wallet's preview rate where read: for a rate-linked request it
           // is the effective rate now, not the stored endpoint.
           rate: formatBps(walletRateBps(row) ?? row.rateBps),
-          days: o.durationDays.toString(),
+          days: BigInt(offerTermNow(o)).toString(),
           collateral: amt(o.collateralAsset, o.collateralAmount),
         })}
       </p>

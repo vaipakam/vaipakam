@@ -2,6 +2,7 @@
   "name": "@vaipakam/failed-tx-pass",
   "private": true,
   "version": "0.0.0",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "The failed transaction pass (#3919): finds failed transactions sent to the platform's contracts, decodes them while the node still holds the state, and writes them through the indexer's /internal/failed-tx route. Runs on the keeper machine as its own unit, with no signing key and no database binding.",
   "scripts": {

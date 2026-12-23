@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
@@ -101,6 +103,10 @@ contract OfferBookFacet is IVaipakamErrors {
         if (s.saleVehicleCreate) LibTerms.requireNetworkOpen(s);
         else LibTerms.requireMayOpen(offer.creator);
         LibOfferAdmission.enforceLifecycleFlex(offer, route);
+        // #4734 — the due-by date's creation rule (a borrower's ERC-20
+        // request only, never a refinance or takeover offer, at least a day
+        // left, an end at least a day before the date).
+        LibDueBy.admitOnBook(s, offerId);
         LibOfferAdmission.enforceBounds(offer, route);
         // #3635 A / #3713 — the rate terms, through their one host: a link the
         // offer may not carry is refused, and a checked rate outside the
@@ -196,11 +202,21 @@ contract OfferBookFacet is IVaipakamErrors {
         OfferCreateFacet.OfferCreatedFields memory f;
         f.offerType = offer.offerType;
         f.assetType = offer.assetType;
-        f.collateralAssetType = offer.collateralAssetType;
+        // #4537 — a basket offer names no single collateral here (its legs
+        // are in `BasketLegsOffered`, emitted in the same step), and always
+        // states its own `amountMax`.
+        bool basket = LibLoanCollateral.isBasket(offer);
         f.amount = offer.amount;
         f.tokenId = offer.tokenId;
-        f.collateralAsset = offer.collateralAsset;
-        f.collateralAmount = offer.collateralAmount;
+        address cAsset;
+        uint256 cAmount;
+        if (!basket) {
+            f.collateralAssetType = LibLoanCollateral.assetType(offer);
+            cAsset = LibLoanCollateral.asset(offer);
+            cAmount = LibLoanCollateral.amount(offer);
+        }
+        f.collateralAsset = cAsset;
+        f.collateralAmount = cAmount;
         f.interestRateBps = offer.interestRateBps;
         f.durationDays = offer.durationDays;
         // Issue #102 / ADR-0010 §3 — indexers see the LOGICAL borrower
@@ -210,21 +226,21 @@ contract OfferBookFacet is IVaipakamErrors {
         // init-LTV cap`. Apply the same collapse here so the event payload
         // mirrors what `previewMatch` sees. Lender offers always have
         // `amountMax > 0`, so the conditional is a no-op for them.
-        if (offer.amountMax == 0 && offer.offerType == LibVaipakam.OfferType.Borrower) {
-            uint8 effTier = OracleFacet(address(this)).getEffectiveLiquidityTier(offer.collateralAsset);
+        if (!basket && offer.amountMax == 0 && offer.offerType == LibVaipakam.OfferType.Borrower) {
+            uint8 effTier = OracleFacet(address(this)).getEffectiveLiquidityTier(cAsset);
             // #3685 — the new-loan cap from its one host (asset ceiling,
             // tier cap in the tiered regime, concentration step), then the
             // tier cap as this payload has always applied it.
-            (uint256 maxLtv,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(offer.collateralAsset);
+            (uint256 maxLtv,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(cAsset);
             uint256 tierCap = uint256(LibVaipakam.effectiveTierMaxInitLtvBps(effTier));
             uint256 cap = maxLtv < tierCap ? maxLtv : tierCap;
             uint256 borrowerCollMax = offer.collateralAmountMax == 0
-                ? offer.collateralAmount
+                ? cAmount
                 : offer.collateralAmountMax;
             f.amountMax = LibRiskMath.maxLendingForLtvCap(
                 borrowerCollMax,
                 offer.lendingAsset,
-                offer.collateralAsset,
+                cAsset,
                 cap
             );
         } else {
@@ -235,7 +251,7 @@ contract OfferBookFacet is IVaipakamErrors {
         // storage default: a single-value offer leaves `collateralAmountMax`
         // at 0, which every read site collapses to `collateralAmount`.
         f.collateralAmountMax = offer.collateralAmountMax == 0
-            ? offer.collateralAmount
+            ? cAmount
             : offer.collateralAmountMax;
         f.creatorRiskAndTermsConsent = offer.creatorRiskAndTermsConsent;
         f.allowsPartialRepay = offer.allowsPartialRepay;

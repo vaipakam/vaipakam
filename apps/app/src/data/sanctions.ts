@@ -64,7 +64,8 @@ export function useSanctionsCheck(): SanctionsState {
   return { flagged: data?.flagged ?? false, ready: isFetched, reasons: data?.reasons ?? [] };
 }
 
-/** The REWARD claims' bar (#1566): `ProfileFacet.isRecipientBarred(who)` —
+/** The reward claims' bar (#1566), and the sender's bar on a default (#4537)
+ *  and an interest settlement (#4944 r7): `ProfileFacet.isRecipientBarred(who)` —
  *  flagged now, OR carrying a committed flag (the #1123 marker) while the
  *  oracle is unreachable. Both reward claim entries refuse exactly this
  *  predicate, so the reward surfaces read it rather than the plain oracle
@@ -85,13 +86,13 @@ export async function readRecipientBarred(
   })) as boolean;
 }
 
-/** The cached reward-bar check for the reward surfaces (same cadence and
+/** The cached bar check for those surfaces (same cadence and
  *  error policy as {@link useSanctionsCheck}: a failed refresh keeps its last
  *  answer, only a never-answered check falls open). `known` is false while no
  *  answer has EVER arrived — a first read that failed settles `ready` (the
  *  button stays fail-open, the contract decides) but must not be described as
  *  "ready to claim" (security review of #2489): the copy says only "set aside". */
-export function useRewardBarCheck(): { barred: boolean; ready: boolean; known: boolean } {
+export function useRecipientBarCheck(): { barred: boolean; ready: boolean; known: boolean } {
   const { readChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   const { data, isFetched } = useQuery({
@@ -106,10 +107,10 @@ export function useRewardBarCheck(): { barred: boolean; ready: boolean; known: b
   return { barred: data ?? false, ready: isFetched, known: data !== undefined };
 }
 
-/** LIVE submit-time re-read of the reward bar, fail-open on a read error
- *  (the contract screens the claim itself); throws the user-facing message
+/** LIVE submit-time re-read of that bar, fail-open on a read error
+ *  (the contract screens the step itself); throws the user-facing message
  *  when barred. */
-export async function assertRewardRecipientNotBarredLive(
+export async function assertRecipientNotBarredLive(
   publicClient: PublicClient,
   diamondAddress: `0x${string}`,
   wallet: `0x${string}`,
