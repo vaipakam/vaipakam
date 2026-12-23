@@ -132,9 +132,9 @@ export function KeptCollect({ line, managed, chain, own, meta, onClose }: { line
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => sameLine(a.line, b.line),
-    changed: (before, next) => keptChanged(before, next, copy) !== null,
+    changed: (before, next) => keptChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);
