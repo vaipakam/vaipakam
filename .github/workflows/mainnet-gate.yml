@@ -132,8 +132,11 @@ jobs:
           submodules: recursive
 
       - name: Install Foundry
-        uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
+        uses: ./.github/actions/setup-foundry  # digest-pinned; see its header
         with:
+          # The release gate uses no cache: the pinned release is downloaded
+          # and its digest and provenance checked on every run.
+          cache: 'false'
           # PINNED by number, never `stable` (#1984, owner decision
           # 2026-10-28): the release gate's compiler must not change without a
           # commit. v1.8.6 ran the last green sharded full regression
@@ -242,6 +245,7 @@ jobs:
       # The coverage report comes from the coverage tooling's JSON command
       # (contracts/script/review-coverage.mjs). Until that tool lands there is
       # no report, and the check refuses with "coverage report not available".
+      - uses: ./.github/actions/setup-solc # digest-pinned, no cache
       - name: Coverage report
         run: |
           if [ -f contracts/script/review-coverage.mjs ]; then

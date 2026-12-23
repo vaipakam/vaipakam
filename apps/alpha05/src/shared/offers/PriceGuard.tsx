@@ -202,7 +202,7 @@ function GuardActionFlow({ id, chain, own, bps, onClose }: FlowProps) {
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account: own.account }));
       if (dry.kind === 'reverted') return stop(format('safety.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text(bps === 0 ? 'priceGuard.stepClear' : 'priceGuard.stepSet') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text(bps === 0 ? 'priceGuard.stepClear' : 'priceGuard.stepSet') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account: own.account });
     },
     measure: async (receipt) => (review ? measureGuard(review, receipt.logs, diamond, copy) : []),

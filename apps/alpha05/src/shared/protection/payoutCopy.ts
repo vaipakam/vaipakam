@@ -25,7 +25,8 @@ export function queuedWallet(protection: Protection | null, copy: Copy, to?: Hex
 }
 
 /** Where a payment the mode routes away from the wallet lands, or null for
- *  the plain wallet route (the flow names it) and for an unread mode. A
+ *  the plain wallet route (the flow names it), for an unread mode, and for a
+ *  recovery address (the flow names the address it read). A
  *  queued release that needs a secondary signer says so. */
 export function routedDestination(route: PayoutRoute, protection: Protection | null, copy: Copy): string | null {
   switch (route) {
@@ -40,6 +41,9 @@ export function routedDestination(route: PayoutRoute, protection: Protection | n
       return copy.text('payout.toVault');
     case 'credit':
       return copy.text('payout.toCredit');
+    case 'closed':
+      return copy.text('payout.toClosed');
+    case 'recovery':
     case 'wallet':
     case 'unknown':
       return null;
@@ -67,6 +71,10 @@ export function routeNotes(route: PayoutRoute, protection: Protection | null, co
       ];
     case 'unknown':
       return [copy.text('payout.protectionUnread')];
+    case 'recovery':
+      return [copy.text('payout.recoveryNote')];
+    case 'closed':
+      return [copy.text('payout.closedNote')];
     case 'wallet':
       return [];
   }

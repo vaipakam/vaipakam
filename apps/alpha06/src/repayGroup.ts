@@ -1,3 +1,5 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
 import borrowing from '@vaipakam/contracts/abis/BorrowingFacet.json'
 import { encodeFunctionData, isAddressEqual, parseAbi, parseEventLogs, type Abi, type Address } from 'viem'
 import { clients, diamond, inspect, sender, type Progress } from './protocol.ts'
@@ -101,6 +103,7 @@ export async function repayGroup(review: GroupQuote, progress: Progress) {
   await guard()
   progress('Confirm repayment of all reviewed parts')
   const hash = await wallet.writeContract(request)
+  submitted(submissionNetwork, diamond, account, diamond, hash)
   progress('Waiting for repayment', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (

@@ -108,7 +108,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       const fund = addSplit(r.draft.parsed.fund, r.facts.vaultSpendable).fromWallet;
       // The approvals, the commitment's signature when money is added, the send.
       counter.current = { n: 0, total: r.approvalSteps + (r.draft.parsed.fund > 0n ? 2 : 1) };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
 
       // 1. The approval, when needed: exactly the wallet's part, judged by

@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import { Identity } from './ui.tsx'
 import { Help } from './help/Guide.tsx'
 import { limited } from './discovery.ts'
@@ -86,7 +87,7 @@ export function Overview({ books, title }: { books: Books; title: string }) {
         const save = (value: ReturnType<typeof counters> | null) => {
           if (!controller.signal.aborted) set((s) => ({ ...s, [id]: value }))
         }
-        await fetch(indexer + '/loans/stats?chainId=' + id, {
+        await indexed(id, indexer + '/loans/stats?chainId=' + id, {
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),

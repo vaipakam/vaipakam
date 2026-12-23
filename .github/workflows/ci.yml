@@ -2140,15 +2140,8 @@ jobs:
         with:
           node-version: '22'
 
-      # solc 0.8.29, the version the contracts pin, checked against the
-      # checksum the Solidity project publishes for this build.
-      - name: Install solc 0.8.29 (parse only)
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/solc" \
-            https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.29+commit.ab55807c
-          echo "18d418a40dc04d17656b1b5c8a7b35cfbab8942b51f38d005d5b59e8aa6637e0  $RUNNER_TEMP/solc" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/solc"
-          echo "SOLC=$RUNNER_TEMP/solc" >> "$GITHUB_ENV"
+      # solc 0.8.29, the version the contracts pin (parse only).
+      - uses: ./.github/actions/setup-solc
 
       - name: The catalogue, the tag readers and the gap report
         run: node --test packages/canonical-spec/test/catalogue.test.mjs
