@@ -237,8 +237,18 @@ Keys and accounts:
 ### 1.4 Cloudflare
 
 - Secrets Store `1e66429d0fa24aa38a27bc05b7bcf63e` must already hold
-  `RPC_BASE_SEPOLIA`, `RPC_ARB_SEPOLIA`, `RPC_BNB_TESTNET` with `--scopes
-  workers`. Verify (lists names only):
+  one RPC entry per service and network, each with `--scopes workers`,
+  **before any Worker is published** (wrangler refuses a binding to an entry
+  the store does not hold):
+  - indexer: `RPC_BASE_SEPOLIA`, `RPC_ARB_SEPOLIA`, `RPC_BNB_TESTNET`
+  - agent: `RPC_AGENT_BASE_SEPOLIA`, `RPC_AGENT_ARB_SEPOLIA`,
+    `RPC_AGENT_BNB_TESTNET`
+  - mesh watcher: `RPC_MESH_BASE_SEPOLIA`, `RPC_MESH_ARB_SEPOLIA`,
+    `RPC_MESH_BNB_TESTNET`
+  - apps' proxy: `RPC_PROXY_BASE_SEPOLIA`, `RPC_PROXY_ARB_SEPOLIA`,
+    `RPC_PROXY_BNB_TESTNET`
+
+  Verify (lists names only):
   `npx wrangler secrets-store secret list 1e66429d0fa24aa38a27bc05b7bcf63e --remote --per-page 100`
   (DeploymentRunbook "Prerequisites: one-time Worker RPC-secret setup"). The
   `cf-*` phases hard-fail if missing (`lib/worker-secrets.sh`).

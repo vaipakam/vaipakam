@@ -296,6 +296,12 @@ npx wrangler secrets-store secret create 1e66429d0fa24aa38a27bc05b7bcf63e \
     --name RPC_BASE_SEPOLIA --scopes workers --remote
 ```
 
+**One entry per service.** On a network with a deployment the indexer, the
+agent, the mesh watcher and the apps' proxy each read an entry of their own:
+`RPC_<NETWORK>`, `RPC_AGENT_<NETWORK>`, `RPC_MESH_<NETWORK>` and
+`RPC_PROXY_<NETWORK>`. The binding names inside the Workers are unchanged,
+and the deploy check looks up whichever entry a Worker's own config names.
+
 The full name set the deploy scripts expect, per chain slug (see the
 `EXPECTED_RPC_SECRET` maps in `deploy-{chain,testnet,mainnet}.sh`):
 testnets `RPC_BASE_SEPOLIA` / `RPC_ARB_SEPOLIA` / `RPC_OP_SEPOLIA` /
