@@ -1,9 +1,9 @@
 /**
  * The speed tier (#4443 part 2): the common tasks on a mid-range phone over
  * a slow mobile network (`lib/measure.ts`), against the built app served
- * compressed (`lib/static-server.mjs`) and the same local chain as the
- * scenario suite. Each test drives one task the way its scenario spec does,
- * with fewer checks on the copy (the scenario suite holds those), and
+ * compressed over HTTP/2 (`lib/static-server.mjs`) and the same local chain
+ * as the scenario suite. Each test drives one task the way its scenario spec
+ * does, with fewer checks on the copy (the scenario suite holds those), and
  * records:
  *
  * - `<task>.signatures`, `<task>.transactions`: the wallet's prompts;
@@ -14,10 +14,9 @@
  * - `<task>.confirmToScreenMs`: from the app's read of the last receipt to
  *   the finish card showing the measured outcome.
  *
- * The app's root page is left to settle before a task starts (`lib/page.ts`).
- * A task's page then opens and its wallet connects before the profile applies,
- * so the connect step's own retries are not timed; the reads of opening
- * the page are counted. `firstLoad` is measured cold, with the profile on
+ * A task's page opens once (`lib/page.ts`) and its wallet connects before the
+ * profile applies, so the connect step's own retries are not timed; the reads
+ * of opening the page are counted. `firstLoad` is measured cold, with the profile on
  * from the start. The figures are checked by `scripts/perf-budget.mjs
  * --source tasks` against `perf/budgets.json`.
  */
@@ -27,7 +26,7 @@ import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet } from '../lib/wallet';
-import { PageMeter, TaskMeter, record, throttle } from './lib/measure';
+import { record, throttle } from './lib/measure';
 import { expect, test } from './lib/page';
 
 const SLOW = 180_000;
@@ -38,32 +37,36 @@ test.describe.configure({ mode: 'serial' });
 test.setTimeout(600_000);
 
 test('first load: what a cold visit downloads before the first screen can act, and how long it takes', async ({ launchWallet }) => {
-  const { page } = await launchWallet('visitor', { preAuthorized: false });
-  const cdp = await page.context().newCDPSession(page);
-  await throttle(page);
-  // The response events below fire only once the Network domain is on.
-  await cdp.send('Network.enable');
-  // Cold: no HTTP cache and no service worker copy from the fixture's first visit.
-  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
-  await cdp.send('Network.setBypassServiceWorker', { bypass: true });
-  const scripts = new Set<string>();
   let scriptBytes = 0;
   let counting = true;
-  cdp.on('Network.responseReceived', (e) => {
-    if (e.type === 'Script') scripts.add(e.requestId);
+  let start = 0;
+  // A new browser context, so nothing is cached, and the profile is on before
+  // the one navigation there is.
+  const { page } = await launchWallet('visitor', {
+    preAuthorized: false,
+    beforeOpen: async ({ page }) => {
+      page.setDefaultNavigationTimeout(SLOW);
+      const cdp = await page.context().newCDPSession(page);
+      await throttle(page);
+      const scripts = new Set<string>();
+      cdp.on('Network.responseReceived', (e) => {
+        if (e.type === 'Script') scripts.add(e.requestId);
+      });
+      cdp.on('Network.loadingFinished', (e) => {
+        if (counting && scripts.has(e.requestId)) scriptBytes += e.encodedDataLength;
+      });
+      // The response events fire only once the Network domain is on.
+      await cdp.send('Network.enable');
+      start = Date.now();
+    },
   });
-  cdp.on('Network.loadingFinished', (e) => {
-    if (counting && scripts.has(e.requestId)) scriptBytes += e.encodedDataLength;
-  });
-  const start = Date.now();
-  await page.goto('/', { waitUntil: 'commit' });
   await expect(page.getByRole('button', { name: /^connect wallet$/i }).first()).toBeEnabled({ timeout: SLOW });
   const timeMs = Date.now() - start;
   counting = false;
   record({ 'firstLoad.timeMs': timeMs, 'firstLoad.scriptBytes': scriptBytes });
 });
 
-test('borrow: take a lender offer whole', async ({ launchWallet }) => {
+test('borrow: take a lender offer whole', async ({ openTask }) => {
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const offerId = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.4', collateralTliq: '2000', rateBps: 450, days: 30 });
@@ -71,9 +74,7 @@ test('borrow: take a lender offer whole', async ({ launchWallet }) => {
   await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, parseEther('2000')]);
   await sc.write('borrower', tliq, erc20Abi, 'approve', [sc.diamond, 0n]);
 
-  const { page, flags } = await launchWallet('borrower');
-  const task = new TaskMeter('borrow', await PageMeter.on(page), flags);
-  await page.goto('/borrow');
+  const { page, task } = await openTask('borrow', 'borrower', '/borrow');
   await connectWallet(page);
   await throttle(page);
   await page.getByTestId('pick-lending').locator('select').selectOption(WETH, { timeout: SLOW });
@@ -88,10 +89,10 @@ test('borrow: take a lender offer whole', async ({ launchWallet }) => {
   await review.getByTestId('accept-consent').check();
   await review.getByRole('button', { name: 'Confirm in wallet' }).click();
   await expect(review.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: SLOW });
-  task.finished();
+  await task.finished();
 });
 
-test('lend: set up Auto-lend', async ({ launchWallet }) => {
+test('lend: set up Auto-lend', async ({ openTask }) => {
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
@@ -99,9 +100,7 @@ test('lend: set up Auto-lend', async ({ launchWallet }) => {
   await sc.write('lender', WETH, TOKEN_ABI, 'deposit', [], parseEther('0.5'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, 0n]);
 
-  const { page, flags } = await launchWallet('lender');
-  const task = new TaskMeter('lend', await PageMeter.on(page), flags);
-  await page.goto('/lend');
+  const { page, task } = await openTask('lend', 'lender', '/lend');
   await connectWallet(page);
   await throttle(page);
   await page.getByTestId('pick-lending').locator('select').selectOption(WETH, { timeout: SLOW });
@@ -121,18 +120,16 @@ test('lend: set up Auto-lend', async ({ launchWallet }) => {
   await setup.getByTestId('autolend-consent').check();
   await setup.getByRole('button', { name: 'Confirm in wallet' }).click();
   await expect(setup.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: SLOW });
-  task.finished();
+  await task.finished();
 });
 
-test('repay: repay a loan in full', async ({ launchWallet }) => {
+test('repay: repay a loan in full', async ({ openTask }) => {
   const sc = scenario();
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', principalWeth: '0.3', collateralTliq: '1500', rateBps: 600, days: 30 });
   await sc.write('borrower', WETH, TOKEN_ABI, 'deposit', [], parseEther('0.35'));
   await sc.write('borrower', WETH, erc20Abi, 'approve', [sc.diamond, 0n]);
 
-  const { page, flags } = await launchWallet('borrower');
-  const task = new TaskMeter('repay', await PageMeter.on(page), flags);
-  await page.goto(`/positions/${loanId}`);
+  const { page, task } = await openTask('repay', 'borrower', `/positions/${loanId}`);
   await connectWallet(page);
   await throttle(page);
   await page.getByRole('region', { name: 'Actions' }).getByTestId('repay-open').click({ timeout: SLOW });
@@ -140,17 +137,15 @@ test('repay: repay a loan in full', async ({ launchWallet }) => {
   await expect(flow.locator('.receipt')).toContainText('Wallet prompts:', { timeout: SLOW });
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   await expect(flow.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: SLOW });
-  task.finished();
+  await task.finished();
 });
 
-test('claim: the lender collects the payout of a repaid loan', async ({ launchWallet }) => {
+test('claim: the lender collects the payout of a repaid loan', async ({ openTask }) => {
   const sc = scenario();
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', principalWeth: '0.05', collateralTliq: '1500', rateBps: 500, days: 30 });
   await repayInFull(sc, 'borrower', loanId);
 
-  const { page, flags } = await launchWallet('lender');
-  const task = new TaskMeter('claim', await PageMeter.on(page), flags);
-  await page.goto(`/positions/${loanId}`);
+  const { page, task } = await openTask('claim', 'lender', `/positions/${loanId}`);
   await connectWallet(page);
   await throttle(page);
   const section = page.getByRole('region', { name: 'Your payout' });
@@ -160,19 +155,17 @@ test('claim: the lender collects the payout of a repaid loan', async ({ launchWa
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   // The claim alone; the withdrawal it then offers is the withdraw task's.
   await expect(flow.locator(':scope > [data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: SLOW });
-  task.finished();
+  await task.finished();
 });
 
-test('withdraw: free WETH from the vault to the wallet', async ({ launchWallet }) => {
+test('withdraw: free WETH from the vault to the wallet', async ({ openTask }) => {
   const sc = scenario({ borrower: 'freshBorrower' });
   const amount = parseEther('0.03');
   await sc.write('borrower', WETH, TOKEN_ABI, 'deposit', [], amount);
   await sc.write('borrower', WETH, TOKEN_ABI, 'approve', [sc.diamond, amount]);
   await sc.diamondWrite('borrower', 'depositToVault', [0, WETH, 0n, amount]);
 
-  const { page, flags } = await launchWallet('freshBorrower');
-  const task = new TaskMeter('withdraw', await PageMeter.on(page), flags);
-  await page.goto('/vault');
+  const { page, task } = await openTask('withdraw', 'freshBorrower', '/vault');
   await connectWallet(page);
   await throttle(page);
   await page.getByTestId(`vault-withdraw-open-${WETH_KEY}`).click({ timeout: SLOW });
@@ -183,5 +176,5 @@ test('withdraw: free WETH from the vault to the wallet', async ({ launchWallet }
   await expect(flow.locator('.receipt')).toContainText('Wallet prompts:', { timeout: SLOW });
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   await expect(flow.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: SLOW });
-  task.finished();
+  await task.finished();
 });
