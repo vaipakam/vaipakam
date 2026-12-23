@@ -38,7 +38,7 @@ import {
   assertAssetNotPausedLive,
   assertPositionNftHeldLive,
 } from '../contracts/preflights';
-import { assertWalletNotSanctionedLive } from './sanctions';
+import { assertMayOpenLive } from './sanctions';
 import { saleSettlementNow } from './loanSalePending';
 import { readSellerBoundsQuote } from './sellerBoundsQuote';
 import { FEE_MODE_FULL, readFeeEntitlement } from './tariff';
@@ -163,7 +163,7 @@ export async function checkSaleListing(
   const { publicClient, diamond, holder } = ctx;
   // Tier-1 — the listing routes the buyer's principal to the seller;
   // re-screen live.
-  await assertWalletNotSanctionedLive(publicClient, diamond, holder);
+  await assertMayOpenLive(publicClient, diamond, holder);
   const [, liveLoan, latestBlock] = await Promise.all([
     assertPositionNftHeldLive({
       publicClient,

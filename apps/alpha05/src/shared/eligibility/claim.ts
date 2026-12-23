@@ -9,10 +9,11 @@
  *
  * What it holds, and why:
  * - the protocol pause: claims stop under it (RB-SWITCH class 2);
- * - a wallet the sanctions screen flags: every claim screens its caller
- *   first, so what is held for it stays frozen until it is de-listed
- *   (RB-FROZEN; the screen's outage alone never blocks a claim, and a side
- *   frozen for a recorded party is the dry run's to refuse);
+ * - a wallet the sanctions screen flags, or flagged before while the screen
+ *   cannot be read: every claim screens its caller first, so what is held for
+ *   it stays frozen until it is de-listed (RB-FROZEN; the screen's outage
+ *   alone never blocks anyone else's claim, and a side frozen for a recorded
+ *   party is the dry run's to refuse);
  * - a loan state the side cannot claim in: a running loan, a settled one,
  *   and for the borrower a loan in fallback (the lender's claim, or a cure,
  *   resolves it first);
@@ -25,7 +26,7 @@
  */
 import type { CopyAccess } from '../copy/useCopy';
 import { sideClaimableStatus, sideOpen, slicesOnly, type ClaimSide, type SideClaim } from '../claims/loanClaim';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -56,7 +57,8 @@ export function claimVerdict(i: ClaimInputs, caller: Hex, copy: Pick<CopyAccess,
     closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], switchClass, readAt, 'own');
   if (i.paused === null) return unknownVerdict(text('loanClaim.unread'));
   if (i.paused) return refuse('EnforcedPause', text('loanClaim.paused'), '2');
-  if (i.frozen === 'flagged') return closed([frozenRefusal('flagged', copy)], null, readAt, 'own');
+  const bar = callerBar(i.frozen);
+  if (bar !== null) return closed([frozenRefusal(bar, copy)], null, readAt, 'own');
   // The basket retry asks no loan state of its own: a settled loan may still
   // record lender shares a token refused.
   const retry = i.claim !== null && slicesOnly(i.side, i.claim);

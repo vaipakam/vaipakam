@@ -589,6 +589,17 @@
   //                                separated by commas. Unset, or with an
   //                                entry that is not a wallet address,
   //                                nobody may (503 by name).
+  //   - GRACE_SALE_RELAY_ENABLED — "true" arms the grace-period sale relay
+  //                                pass (#3334, src/graceSaleRelay.ts).
+  //                                Separate from the keeper's
+  //                                GRACE_SALE_ENABLED, which posts the
+  //                                orders. Ships unset.
+  //   - VAULT_OUTFLOW_ALERTS_ENABLED — "true" arms the owner vault-outflow
+  //                                alerts (#3434). Ships unset.
+  //   - DELEGATION_WATCH_ENABLED — "true" arms the EIP-7702 delegation
+  //                                watch (#3434). Ships unset.
+  //   - VAULT_CODE_ALERTS_ENABLED — "true" arms the vault code change
+  //                                alerts (#3422). Ships unset.
   "vars": {
     "TG_BOT_USERNAME": "VaipakamBot",
     // ORDER IS LOAD-BEARING: frames.ts derives its link host from

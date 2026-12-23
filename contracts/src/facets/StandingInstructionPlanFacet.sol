@@ -270,7 +270,7 @@ contract StandingInstructionPlanFacet {
             if (last != 0 && block.timestamp < uint256(last) + interval) continue;
             (bool ok, TopUpItem memory it) = _topUpNeed(br, loanId, loan);
             uint8 why = accountSkip;
-            if (why == 0) why = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
+            if (why == 0) why = LibStandingInstructions.commonSkip(s, loanId, loan, holder, true);
             if (why == 0 && !ok) why = SKIP_PRICE_UNAVAILABLE;
             if (why == 0 && it.healthFactor >= br.instructions.topUpTriggerHf) continue;
             if (why != 0) {
@@ -330,7 +330,7 @@ contract StandingInstructionPlanFacet {
             PaymentItem memory it = _paymentFor(loan, loanId, ins);
             if (it.kind == 0) continue;
             uint8 why = accountSkip;
-            if (why == 0) why = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
+            if (why == 0) why = LibStandingInstructions.commonSkip(s, loanId, loan, holder, true);
             if (why != 0) {
                 skips[nSkips++] = WalkSkip({loanId: loanId, reason: why, missing: 0, instruction: it.kind});
                 continue;

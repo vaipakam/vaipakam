@@ -7,16 +7,19 @@ import type { Holding } from '../src/protocol.ts'
 
 const row: ClaimRow = { id: 18, borrower: true, status: 1, pending: true, credits: [{ coin: 'mWETH', amount: 9n }] }
 const loan = { id: 19, status: 0, borrower: true, pair: pairs.find((p) => p.pledge === 'mWETH') } as Holding
-test('batch claims are atomic, preserve sides and only withdraw new credits once per token', () => {
+test('batch claims are atomic, preserve sides and leave withdrawal for a separate transaction', () => {
   const { calls, credits } = plan([row, { ...row, borrower: false, id: 17 }], 'wallet')
   assert.deepEqual(credits, [{ coin: 'mWETH', amount: 18n }])
   assert.ok(calls.every((c) => !c.allowFailure))
   const decoded = calls.map((c) => decodeFunctionData({ abi: batchAbi, data: c.callData }))
   assert.deepEqual(
     decoded.map((c) => c.functionName),
-    ['claimAsBorrower', 'claimAsLender', 'withdrawCredited'],
+    ['claimAsBorrower', 'claimAsLender'],
   )
-  assert.deepEqual(decoded[2].args, [0, assets.mWETH, 0n])
+  assert.deepEqual(plan([row], 'wallet'), plan([row], 'vault'))
+  const mixed = plan([row, { ...row, id: 20, credits: [{coin: 'mUSDC', amount: 3n}] }], 'wallet')
+  assert.equal(mixed.calls.length, 2)
+  assert.equal(mixed.credits.length, 2)
   assert.equal(plan([row], 'vault').calls.length, 1)
 })
 test('invalid or duplicate selections cannot submit', () => {

@@ -69,7 +69,7 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 | reserves, limits | Reject excess deposits, fund and release a payment reserve, require an end date and confirm a refinance limit. |
 | backup, recovery | Reject the same account and an invalid proof. Sign as a backup, then register a valid proof from the fork setup as the owner. |
 | refinance | Reject an unknown request and fund the real replacement loan. |
-| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the wallet. |
+| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the vault, then review a separate withdrawal. |
 | vault, release | Reject excess funds, queue a protected payout and confirm delivery after the delay. |
 
 To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
@@ -384,3 +384,38 @@ Do not publish until the final event definitions, fresh addresses, token identit
 - Run `npm run test:markets` for price scales, directional rounding, the conditional order minimum, unavailable bounds, over-cap inputs including fractions of one basis point, price scenarios and partial-payment limits.
 - Run `npm run test:fresh` with the Wave 9 contracts. Check both wallets at 1366 and 390 pixels in light and dark themes. The opening cap must appear before an amount is entered. Switch the fixed amount and edit LTV or health using the keyboard. An over-cap entry stays visible. Returning the slider to the cap must edit only the unfixed field. Check the price scenarios, per-fill health and the actual transaction confirmations. In Portfolio, set targets for extra collateral and a partial payment, review the payment and confirm it on the disposable chain.
 - For network checks, browse without a wallet and with a wallet on a different chain. Missing prices must leave manual entry available without an estimate. Compare the block and thresholds with the selected deployment. In Auto-lend only the rule limit changes. In refinancing the principal and collateral remain fixed.
+
+### Managing one loan
+
+- Run `npm run test:portfolio` for stage boundaries, partial charges including a late fee, unknown and exceeded release limits, search and contextual help.
+- Run `npm run test:fresh` for lender and borrower dialogs on the disposable deployment. Each scenario starts at its own snapshot. Check both themes at 390 and 1366 pixels. Verify the listing quote, open and close help, return from review, confirm the rate survives while consent clears, and submit a listing. Check the partial debit and confirm repayment. Reject an oversized collateral release and submit an eligible release. Move only the local clock to grace and beyond, check both roles and ensure ordinary repayment closes.
+- Provider discovery depends on funded slots and the advance switch. Verify missing pages are reported as incomplete, changed amounts invalidate results, and each source gets a fresh review. See docs/LoanManagementPreviews.md for limits on available data.
+- Sale regression: open manual entry once, verify the number field is visible, refuse an invalid number without a transaction, then complete a discovered sale.
+- Before reverting each release snapshot, verify pledged collateral fell by 0.001 mWETH, free collateral in the borrower vault rose by that amount and principal stayed unchanged.
+
+### Loan actions and settlement
+
+- Run the portfolio tests for the full payoff boundary, missing or invalid totals, first refusal, stale permissions, unavailable funding and excessive fee.
+- Run the fresh deployment suite using the local lender, borrower and independent buyer. Verify payment and renewal shortcuts, keyboard focus, light and dark modes, invalid manual buyer input and a wallet rejection with no transaction. Returning to the listing must retain editable amounts and clear consent.
+- Verify the two completed price records before testing a funded sale. Check transfer of holder rights and the seller vault credit. Check the advance switch off, then on with slot consent on the disposable chain. Verify the listing restriction and partial and capped payoff. Verify renewal changes the due time and preserves principal.
+- Move only the isolated chain to grace and beyond. Disable the local test adapter inside a snapshot. Check borrower refusal, in-kind completion, direct claim and retry, including the lender vault credit. Restore snapshots and keep subsequent block numbers above the recorded receipt height. External indexing, keeper operation and production notification delivery are outside this suite.
+- Check scheduled interest refusal even for fully paid periods, catalogue selectors for renewal, collateral-denominated and principal-denominated claims, unknown claims and empty claims.
+
+### Separate withdrawals after a claim
+
+- Run the portfolio tests and check both claim modes encode only the selected claim calls. A collateral addition remains an explicit atomic choice.
+- On fresh Anvil, verify borrower collateral release estimates in the review, including an unavailable reading in the calculation tests. In both themes at 390 and 1366 pixels, confirm a lender claim, review the credited amount and reject the wallet withdrawal. Check the retired position, vault credit, unchanged wallet and single submitted transaction.
+- With a protected vault, verify a refused withdrawal leaves the claim intact. With the restriction removed on the isolated fixture, verify the withdrawal has a different transaction hash and moves the credited amount once.
+- For long decimal credits, verify that the withdrawal label and amount fit inside the button on both the single and batch claim screens.
+
+### Combined Wave 9 rehearsal
+
+Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 48 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
+
+### Deployment dashboard
+
+Run npm run --silent dashboard > /tmp/alpha06.html. Each network uses a separate block for contract reads. Verify the address and block time, seven selectors, feature switches, previous two hourly records, index agreement and recent network scans. Missing evidence is Unknown. The dashboard cannot determine contract version from selectors or replace a test transaction and manual notification check.
+
+### Interrupted transactions
+
+Activity → My activity → Submitted in this tab. Reload after submission. Check the original receipt on the matching wallet and chain. A rejection before submission saves nothing. Missing, mismatched or replaced receipts must stay unverified. Clearing this tab's list must not affect the wallet or remove existing duplicate-submission guards. No automatic signing or retry.

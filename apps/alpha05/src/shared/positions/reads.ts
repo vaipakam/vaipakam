@@ -30,7 +30,7 @@ import {
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
 import { scanAll } from '../reads/scan';
-import { readOfferDueBys } from '../offers/reads';
+import { readOfferDueBys } from '@vaipakam/lib/offerDueByRead';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_DEFAULTED, LOAN_STATUS_SETTLED, isLiveStatus, positionKey, type Deadlines, type EndedLoanRow, type LiveLoanRow, type LoanSummary } from './model';
 
 const DASHBOARD = MetricsDashboardFacetABI as Abi;

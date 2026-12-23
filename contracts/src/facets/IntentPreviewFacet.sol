@@ -205,8 +205,8 @@ contract IntentPreviewFacet {
             );
         }
         if (
-            LibVaipakam.isSanctionedAddress(s.offers[counterpartyOfferId].creator)
-            || LibVaipakam.isSanctionedAddress(boHolder)
+            LibVaipakam.openingScreenBlocks(s.offers[counterpartyOfferId].creator)
+            || LibVaipakam.openingScreenBlocks(boHolder)
             || s.offerConsumedBySale[counterpartyOfferId]
             || kycBlocked
         ) {

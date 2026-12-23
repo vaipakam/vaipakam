@@ -1770,11 +1770,26 @@ dialog .switch {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
-.claimRow small,
-.claimEta {
+.claimRow small {
   display: block;
   margin-top: 4px;
   color: var(--muted);
+}
+button.claimWithdrawal {
+  flex-wrap: wrap;
+  height: auto;
+  white-space: normal;
+  gap: 2px 8px;
+  padding-block: 10px;
+}
+.claimWithdrawal span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.claimWithdrawal span + span {
+  font-size: 0.92em;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 .claimModes {
   flex-wrap: wrap;
@@ -2813,7 +2828,7 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .management section { padding-block:10px }
 .management :is(select,input:not([type=checkbox])) { background:var(--bg); border:1px solid var(--line); color:inherit; border-radius:10px; min-width:0; width:100%; padding:12px; font:inherit }
 .management label:has(input[type=checkbox]) { display:flex; align-items:start; font-size:14px }
-.management button:not(.primary):not(.icon) { white-space:normal; min-height:44px; border:1px solid var(--line); border-radius:10px; color:var(--green); padding:10px }
+.management button:not(.primary):not(.icon):not(.topicInfo) { white-space:normal; min-height:44px; border:1px solid var(--line); border-radius:10px; color:var(--green); padding:10px }
 .management p { margin:4px 0; font-size:14px }
 .loanClock { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr)); gap:10px }
 .loanClock span { font-size:13px; color:var(--green); border-left:2px solid currentColor; padding-left:10px }
@@ -2849,3 +2864,28 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .riskTrack span { width:17px; height:17px; border-radius:50%; background:var(--tone); border:2px solid var(--panel) }
 .draftRisk details p { margin:6px 0; font-size:.85rem }
 .positionTarget { margin-block: 12px }
+
+.loanFacts dl { display:grid; gap:9px; margin:10px 0; font-size:14px }
+.loanFacts dl > div { display:flex; align-items:center; flex-wrap:wrap; gap:2px 10px; min-width:0 }
+.loanFacts dt { color:var(--muted) }
+.loanFacts dd { text-align:end; margin:0; margin-inline-start:auto; max-width:100%; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; font-weight:600 }
+.loanJourney { list-style:none; display:flex; margin:4px 0; padding:0; gap:5px; font-size:12px; color:var(--muted) }
+.loanJourney li { flex:1; border-top:3px solid var(--line); padding-top:5px }
+.loanJourney li[aria-current] { color:var(--green); border-color:currentColor; font-weight:700 }
+.management .topicInfo { vertical-align:middle }
+.management .loanClock { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.management fieldset { min-width:0 }
+.releaseLoan { border:1px solid var(--line); border-radius:14px; padding:14px; margin-top:8px; overflow-wrap:anywhere }
+.releaseLoan summary { cursor:pointer; font-weight:600 }
+.releaseLoan[open] { display:grid; gap:10px }
+.releaseLoan[open] > * + * { margin-top:8px }
+.releaseLoan button { width:100%; white-space:normal }
+.releaseLoan small { display:block }
+
+.management .loanTasks { display:flex; flex-wrap:wrap; gap:6px; padding-block:6px }
+.management .loanTasks button[type=button]:not(.primary):not(.icon):not(.topicInfo) {
+  flex:1 1 7rem; background:var(--bg); padding:7px; font-size:14px; line-height:1.3
+}
+.management .loanTasks button:hover { border-color:var(--green) }
+.managementFrame :is([data-task],summary) { scroll-margin-top:16px }
+.managementFrame [data-task]:focus-visible { outline:2px solid var(--green); outline-offset:3px }

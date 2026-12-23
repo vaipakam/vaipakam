@@ -39,7 +39,7 @@ import { moved } from '../offers/acceptOutcome';
 import { payoutOutcomes, payoutRoute, type PayoutRoute, type Protection } from '../protection/payout';
 import { payoutLegs, routedDestination, routeChanged, routeNotes } from '../protection/payoutCopy';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 import type { LegOutcome } from '../tx/outcome';
 import { claimRecorded, surplusPaid } from './claimLog';
 import { claimOutcomes, nftLegs, type ClaimantVault } from './claimOutcome';
@@ -416,12 +416,12 @@ export function optInText(l: ClaimAllLeg, copy: Copy): string | null {
 }
 
 /** What stops the whole batch before any leg is asked: the pause, then a
- *  flagged wallet (RB-FROZEN); null when nothing does. Unread is said. */
+ *  wallet the protocol bars (RB-FROZEN); null when nothing does. Unread is said. */
 export function batchStop(list: Pick<ClaimAllList, 'paused' | 'frozen'>, copy: Pick<CopyAccess, 'text'>): Refusal | null {
   if (list.paused === null) return { code: 'Unread', reason: copy.text('claimAll.unread'), reopensAt: null, remedy: null };
   if (list.paused) return { code: 'EnforcedPause', reason: copy.text('claimAll.paused'), reopensAt: null, remedy: null };
-  if (list.frozen === 'flagged') return frozenRefusal('flagged', copy);
-  return null;
+  const bar = callerBar(list.frozen);
+  return bar === null ? null : frozenRefusal(bar, copy);
 }
 
 // ─── The review ───────────────────────────────────────────────────────────

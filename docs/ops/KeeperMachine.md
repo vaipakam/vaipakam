@@ -1040,7 +1040,9 @@ journalctl -u vaipakam-keeper -f
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
-   `GRACE_SALE_ENABLED` (`graceSale`, every minute),
+   `GRACE_SALE_ENABLED` (`graceSale`, every minute; the agent sends an order
+   the book did not take again only while its own switch,
+   `GRACE_SALE_RELAY_ENABLED` on the agent Worker, is `true`, so arm both),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
    alerts `PROTECTED_ALERTS_ENABLED`. Since #3379 Stage B2 protected mode is

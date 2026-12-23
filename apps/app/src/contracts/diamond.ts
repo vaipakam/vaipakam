@@ -29,7 +29,7 @@ import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } f
 import { assertFiguresReadThroughWallet, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 import { assertCopyCarriesTerms } from '../chainOnly/copyTerms';
 import { flowSettled } from '../chainOnly/standingApprovals';
-import { approvalsUsed, flowNotRun, flowSubmitted } from './approvalFlow';
+import { approvalsUsed, flowNotRun, flowSubmitted, runStepCheck } from './approvalFlow';
 
 export { DIAMOND_ABI_VIEM };
 
@@ -335,6 +335,9 @@ export function useDiamondWrite() {
         });
         if (!proceed) throw new NetworkFeeCancelledError();
       }
+      // What the step checked before its first prompt, once more: approvals
+      // mined and prompts were held since.
+      await runStepCheck(flow);
       // A single write: the read node's estimate plus the shared margin.
       // When the estimate itself fails (the call would revert now), no
       // limit is set and the wallet estimates: it then reports the same

@@ -1,3 +1,4 @@
+import {Help} from "./help/Guide.tsx"
 import { useState } from 'react'
 import { exact, parse } from './model.ts'
 import { positionAmount, positionEstimate, healthTextAtOpen } from './ltv.ts'
@@ -27,7 +28,7 @@ export function PositionTarget({
   const n = positionAmount(adding, base, size, parse(target))
   return (
     <section className="draftRisk positionTarget">
-      <strong>Current health {healthTextAtOpen(hf)}</strong>
+      <strong>Current health {healthTextAtOpen(hf)} <Help topic="borrowing/adjust"/></strong>
       {amount > 0n && <span>Estimated after · {healthTextAtOpen(positionEstimate(adding, base, size, amount))}</span>}
       <label>
         Target health factor

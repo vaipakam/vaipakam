@@ -177,12 +177,13 @@ describe('the Claim everything list', () => {
     expect(list.gaps.map((g) => g.kind)).toEqual(['loan', 'rewards', 'intent', 'vpfi', 'payroll']);
   });
 
-  it('stops the whole batch for the pause, then for a flagged wallet, and says an unread pause', () => {
+  it('stops the whole batch for the pause, then for a barred wallet, and says an unread pause', () => {
     expect(batchStop({ paused: null, frozen: null }, copy)?.code).toBe('Unread');
     expect(batchStop({ paused: true, frozen: 'flagged' }, copy)?.code).toBe('EnforcedPause');
     expect(batchStop({ paused: false, frozen: 'flagged' }, copy)?.code).toBe('SanctionedAddress');
-    // An outage is the dry run's to decide, payout by payout.
-    expect(batchStop({ paused: false, frozen: 'outage' }, copy)).toBeNull();
+    // Flagged before, while the screen cannot be read: every claim refuses it.
+    expect(batchStop({ paused: false, frozen: 'outage' }, copy)?.reason).toBe('frozen.claimOutage');
+    expect(batchStop({ paused: false, frozen: 'unknown' }, copy)).toBeNull();
   });
 });
 

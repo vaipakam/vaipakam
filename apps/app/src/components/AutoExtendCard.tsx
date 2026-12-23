@@ -31,7 +31,7 @@ import { readTxValidUntil } from '../contracts/txDeadline';
 import { signReserveProof } from '../contracts/vaultFundingProof';
 import { borrowingTarget } from '@vaipakam/lib/borrowingTarget';
 import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertMayOpenLive, assertRecipientNotBarredLive } from '../data/sanctions';
 import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
@@ -177,7 +177,7 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
         borrowingId,
         kind,
         write: (fn, args) => write(flow, fn, args),
-        screen: () => assertWalletNotSanctionedLive(client as PublicClient, diamond, address as Address),
+        screen: () => assertRecipientNotBarredLive(client as PublicClient, diamond, address as Address),
       });
       if (logs === null) {
         setError(copy.autoExtend.reserve.nothingLeft);
@@ -318,7 +318,7 @@ function ReservePanel({
           fundingVerdict.kind === 'retired' ? r.retired(shortAddress(fundingVerdict.controller)) : r.protectionUnknown,
         );
       }
-      await assertWalletNotSanctionedLive(publicClient, diamond, owner);
+      await assertRecipientNotBarredLive(publicClient, diamond, owner);
       // The deposit goes to the borrowing this panel shows.
       const reviewed = borrowing?.borrowingId ?? 0n;
       await assertBorrowingReviewed({ client: publicClient, diamond }, loanId, reviewed);
@@ -575,7 +575,9 @@ function LimitsEditor({
     setError(null);
     setDone(null);
     try {
-      await assertWalletNotSanctionedLive(publicClient, walletChain.diamondAddress, address);
+      // Turning the setting on commits the wallet to more, so it asks the
+      // opening screen; turning it off asks only whether the wallet is barred.
+      await (enabled ? assertMayOpenLive : assertRecipientNotBarredLive)(publicClient, walletChain.diamondAddress, address);
       // The borrower's limits go to the borrowing this card's scope was read
       // from, whether or not it holds other loans.
       const reviewed = scope.borrowingId;
@@ -774,7 +776,10 @@ type AutoExtendCardProps = {
   isRental: boolean;
   /** The loan's interest schedule; `undefined` while unknown. */
   cadence: number | undefined;
-  principalAsset: Address;
+  /** The loan's own token; absent until it is read (and on a rental). */
+  principalAsset: Address | undefined;
+  /** The read of the loan's tokens failed. */
+  tokensUnread: boolean;
   /** The page's shared write lock. */
   busy: boolean;
   setBusy: (b: boolean) => void;
@@ -796,6 +801,7 @@ function AutoExtendCardBody({
   isRental,
   cadence,
   principalAsset,
+  tokensUnread,
   busy,
   setBusy,
 }: AutoExtendCardProps) {
@@ -821,7 +827,7 @@ function AutoExtendCardBody({
         kind={PAYMENT_RESERVE}
         reserved={reserved}
         meta={meta}
-        metaFailed={metaQuery.isError}
+        metaFailed={metaQuery.isError || tokensUnread}
         busy={busy}
         setBusy={setBusy}
       />
@@ -902,7 +908,7 @@ function AutoExtendCardBody({
         funding={funding.data}
         borrowing={borrowing.data}
         meta={meta}
-        metaFailed={metaQuery.isError}
+        metaFailed={metaQuery.isError || tokensUnread}
         canFund={canFund}
         phase={phase}
         busy={busy}

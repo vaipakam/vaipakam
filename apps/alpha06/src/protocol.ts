@@ -1,3 +1,5 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
 import {openingHealth} from "./ltv.ts"
 import { expiredTerm } from './accountFilters.ts'
 import { requireTokens, legs } from './tokenChecks.ts'
@@ -677,6 +679,7 @@ export function sender(
         ' in your wallet',
     )
     const hash = await wallet.writeContract(nonce === undefined ? request : { ...request, nonce })
+    submitted(submissionNetwork, diamond, account, address, hash)
     if (nonce !== undefined) saveAccess(account, { hash, nonce })
     progress('Waiting for confirmation', hash)
     const result = await client.waitForTransactionReceipt({
@@ -717,6 +720,7 @@ export function sender(
 }
 
 export type LiveLoan = {
+  treasuryFeeBpsAtInit?: number
   offerId: bigint
   liquidationLtvBpsAtInit: number
   id: bigint

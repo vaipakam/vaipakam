@@ -121,6 +121,10 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
             LibProtectedAccount.cancelPayout(id, address(this));
             return 0;
         }
+        // Anyone may run a release but a flagged wallet (VLT-511). Asked
+        // after the cancel above: a dead row stays anyone's to clear, since
+        // nothing leaves the vault then.
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         // #3206 — the withdrawal limit: the whole row, or the part the rooms
         // allow now (the rest keeps its place); refused while the price is
         // not vouched for. The escape pays the whole row and is counted.
@@ -162,7 +166,13 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
         // a signer never co-signs a payout to itself, whichever order made it
         // both a signer and a destination.
         if (p.recipient == msg.sender) revert LibProtectedAccount.CannotCosignOwnPayout(id);
+        // A flagged signer gives nothing; a list that cannot be read is asked
+        // again at the release, where the signer must read clean. Each
+        // signer's own is kept: another may sign at any time, also while an
+        // earlier one still counts.
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         p.cosigned = true;
+        s.payoutCosigns[id][msg.sender] = true;
         emit PayoutCosigned(p.user, id, msg.sender);
     }
 
@@ -246,9 +256,12 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
 
     // ─── Views ───────────────────────────────────────────────────────────
 
-    /// @notice Payout row `id`, in whatever state it is.
-    function getPendingPayout(uint256 id) external view returns (LibVaipakam.PendingPayout memory) {
-        return LibVaipakam.storageSlot().pendingPayouts[id];
+    /// @notice Payout row `id`, in whatever state it is. For a queued row,
+    ///         `cosigned` says whether its co-signature counts NOW, by the rule
+    ///         the release applies ({LibProtectedAccount.hasCountingCosign}).
+    function getPendingPayout(uint256 id) external view returns (LibVaipakam.PendingPayout memory row) {
+        row = LibVaipakam.storageSlot().pendingPayouts[id];
+        if (row.state == LibProtectedAccount.ROW_QUEUED) row.cosigned = LibProtectedAccount.hasCountingCosign(id);
     }
 
     /// @notice Whether queued payout `id` needs a secondary signer's
