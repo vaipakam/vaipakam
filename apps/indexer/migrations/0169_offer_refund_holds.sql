@@ -8,8 +8,8 @@
 --
 -- `holder` is the token's holder of record: the one the event named, then the
 -- receiver of each later transfer of the token, a retired token's included
--- (the contract lets that holder collect). `asset_kind` is 0 ERC-20,
--- 1 ERC-721, 2 ERC-1155; NULL when the offer's row was not known.
+-- (the contract lets that holder collect). The asset's kind is not in the
+-- event; the read takes it from the offer's row.
 CREATE TABLE IF NOT EXISTS offer_refund_holds (
   chain_id          INTEGER NOT NULL,
   block_number      INTEGER NOT NULL,
@@ -17,17 +17,17 @@ CREATE TABLE IF NOT EXISTS offer_refund_holds (
   offer_id          INTEGER NOT NULL,
   position_token_id TEXT NOT NULL,
   asset             TEXT NOT NULL,
-  asset_kind        INTEGER,
   token_id          TEXT NOT NULL,
   amount            TEXT NOT NULL,
   held_at           INTEGER NOT NULL,
   holder            TEXT NOT NULL,
-  -- The event the holder was last read from.
-  holder_block      INTEGER NOT NULL,
-  holder_log_index  INTEGER NOT NULL,
   -- When the holder collected it. NULL while it is still kept.
   collected_block   INTEGER,
   collected_at      INTEGER,
+  -- The event that last changed the row (src/lastEvent.ts).
+  last_event_block     INTEGER,
+  last_event_tx_index  INTEGER,
+  last_event_log_index INTEGER,
   PRIMARY KEY (chain_id, block_number, log_index)
 );
 

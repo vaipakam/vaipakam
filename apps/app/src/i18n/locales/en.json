@@ -2885,6 +2885,25 @@
       "unread": "We couldn’t read your claim on loan #{{id}} right now.",
       "truncated": "Only the loans named by your most recent seller-claim records are checked here, so a claim from an older sale may not be listed."
     },
+    "keptOfferAmounts": {
+      "title": "Offer amounts kept for you",
+      "lede": "An offer’s amount belongs to whoever holds the offer’s position token. When part of it was returned by a step someone else started and the holder couldn’t be paid right then, it was kept for the token, in the vault of the wallet that made the offer and apart from that wallet’s own balance. Collecting moves it into the holder’s vault as free balance.",
+      "from": "From offer #{{offer}}, kept for position token #{{token}}",
+      "toYou": "Goes to your vault.",
+      "toManaged": "Goes to the vault of {{account}}, an account your wallet manages.",
+      "unknownAsset": "An amount of {{asset}}",
+      "collect": "Collect into vault",
+      "collecting": "Collecting…",
+      "collected": "Collected from offer #{{offer}}. It is now free balance in the vault it was kept for; a withdrawal from that vault moves it to a wallet.",
+      "refused": "It can’t be collected right now: {{reason}}",
+      "kindUnknown": "We can’t tell yet whether this is a coin or an NFT, so it can’t be collected here right now. Try again shortly.",
+      "checkFailed": "We couldn’t check whether it can be collected right now. Try again shortly.",
+      "gone": "Nothing is kept for this position token any more, or the token has moved to another wallet. Nothing was sent.",
+      "changed": "The amount kept has changed. Nothing was sent; check the new amount and collect again.",
+      "unavailable": "We couldn’t check whether offer amounts are kept for you right now. Try again shortly.",
+      "unread": "Kept amounts we couldn’t read right now: {{count}}. Try again shortly.",
+      "truncated": "There may be more kept amounts than are listed here."
+    },
     "autoExtend": {
       "title": "Automatic extension",
       "lede": "Before this loan is due, it can be rolled forward in place, at terms both of you agreed to in advance. An extension first settles the interest so far, and any late fee, from the borrower’s vault, then restarts the loan at the new rate and term. No new loan is opened and both positions carry on.",

@@ -4476,6 +4476,25 @@
       "unread": "Nous n’avons pas pu lire votre créance sur le prêt #{{id}} pour le moment.",
       "truncated": "Seuls les prêts nommés par vos enregistrements de créances de vendeur les plus récents sont vérifiés ici ; une créance issue d’une vente plus ancienne peut donc ne pas être listée."
     },
+    "keptOfferAmounts": {
+      "title": "Montants d’offres conservés pour vous",
+      "lede": "Le montant d’une offre appartient à qui détient le jeton de position de l’offre. Quand une partie en a été rendue par une action lancée par quelqu’un d’autre et que le détenteur n’a pas pu être payé à ce moment-là, elle a été conservée pour le jeton, dans le vault du portefeuille qui a créé l’offre et à part du solde de ce portefeuille. L’encaisser la place dans le vault du détenteur, en solde libre.",
+      "from": "De l’offre n° {{offer}}, conservé pour le jeton de position n° {{token}}",
+      "toYou": "Va dans votre vault.",
+      "toManaged": "Va dans le vault de {{account}}, un compte géré par votre portefeuille.",
+      "unknownAsset": "Un montant de {{asset}}",
+      "collect": "Encaisser dans le vault",
+      "collecting": "Encaissement…",
+      "collected": "Encaissé depuis l’offre n° {{offer}}. C’est maintenant du solde libre dans le vault pour lequel il était conservé ; un retrait de ce vault l’envoie vers un portefeuille.",
+      "refused": "Impossible de l’encaisser pour le moment : {{reason}}",
+      "kindUnknown": "Nous ne savons pas encore s’il s’agit d’une monnaie ou d’un NFT, il ne peut donc pas être encaissé ici pour le moment. Réessayez dans un instant.",
+      "checkFailed": "Nous n’avons pas pu vérifier s’il peut être encaissé maintenant. Réessayez dans un instant.",
+      "gone": "Plus rien n’est conservé pour ce jeton de position, ou le jeton est passé dans un autre portefeuille. Rien n’a été envoyé.",
+      "changed": "Le montant conservé a changé. Rien n’a été envoyé ; vérifiez le nouveau montant et encaissez à nouveau.",
+      "unavailable": "Nous n’avons pas pu vérifier si des montants d’offres sont conservés pour vous. Réessayez dans un instant.",
+      "unread": "Montants conservés que nous n’avons pas pu lire : {{count}}. Réessayez dans un instant.",
+      "truncated": "Il peut y avoir plus de montants conservés que ceux affichés ici."
+    },
     "assetKind": {
       "label": "Type d’actif",
       "token": "Jeton (ERC-20)",

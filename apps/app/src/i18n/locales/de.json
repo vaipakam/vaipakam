@@ -4476,6 +4476,25 @@
       "unread": "Ihr Anspruch auf Kredit #{{id}} konnte gerade nicht gelesen werden.",
       "truncated": "Hier werden nur die Kredite geprüft, die Ihre jüngsten Verkäuferanspruch-Einträge nennen, daher wird ein Anspruch aus einem älteren Verkauf möglicherweise nicht aufgeführt."
     },
+    "keptOfferAmounts": {
+      "title": "Für dich aufbewahrte Angebotsbeträge",
+      "lede": "Der Betrag eines Angebots gehört dem, der den Positionstoken des Angebots hält. Wurde ein Teil davon durch einen Schritt zurückgegeben, den jemand anderes ausgelöst hat, und konnte der Inhaber in dem Moment nicht bezahlt werden, wurde er für den Token aufbewahrt: im Vault der Wallet, die das Angebot erstellt hat, getrennt von deren eigenem Guthaben. Beim Einziehen wandert er als freies Guthaben in den Vault des Inhabers.",
+      "from": "Aus Angebot #{{offer}}, aufbewahrt für Positionstoken #{{token}}",
+      "toYou": "Geht in deinen Vault.",
+      "toManaged": "Geht in den Vault von {{account}}, einem Konto, das deine Wallet verwaltet.",
+      "unknownAsset": "Ein Betrag in {{asset}}",
+      "collect": "In den Vault einziehen",
+      "collecting": "Wird eingezogen…",
+      "collected": "Aus Angebot #{{offer}} eingezogen. Es ist jetzt freies Guthaben in dem Vault, für den es aufbewahrt wurde; eine Auszahlung aus diesem Vault bringt es in eine Wallet.",
+      "refused": "Kann gerade nicht eingezogen werden: {{reason}}",
+      "kindUnknown": "Wir können noch nicht erkennen, ob es sich um einen Coin oder ein NFT handelt, daher kann es hier gerade nicht eingezogen werden. Versuche es in Kürze erneut.",
+      "checkFailed": "Wir konnten gerade nicht prüfen, ob es eingezogen werden kann. Versuche es in Kürze erneut.",
+      "gone": "Für diesen Positionstoken wird nichts mehr aufbewahrt, oder der Token liegt jetzt in einer anderen Wallet. Es wurde nichts gesendet.",
+      "changed": "Der aufbewahrte Betrag hat sich geändert. Es wurde nichts gesendet; prüfe den neuen Betrag und ziehe ihn erneut ein.",
+      "unavailable": "Wir konnten gerade nicht prüfen, ob Angebotsbeträge für dich aufbewahrt werden. Versuche es in Kürze erneut.",
+      "unread": "Aufbewahrte Beträge, die wir gerade nicht lesen konnten: {{count}}. Versuche es in Kürze erneut.",
+      "truncated": "Es kann mehr aufbewahrte Beträge geben, als hier aufgeführt sind."
+    },
     "assetKind": {
       "label": "Asset-Typ",
       "token": "Token (ERC-20)",

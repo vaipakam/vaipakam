@@ -377,6 +377,27 @@ export interface HolderOffersPage {
 /** Offers whose position NFT the wallet CURRENTLY holds — the manage/
  *  cancel surface must key on this, not the immutable creator, so a
  *  transferred offer NFT follows its new owner. */
+/** #3744 — one offer amount the indexer lists as kept for an offer token's
+ *  holder: what one `collectOfferRefund` call collects. A client reads the
+ *  amount and the token's holder on chain before it offers that step. */
+export interface IndexedKeptAmount {
+  positionTokenId: string;
+  offerId: number;
+  /** 0 ERC-20, 1 ERC-721, 2 ERC-1155; null = the indexer does not know. */
+  assetKind: 0 | 1 | 2 | null;
+  asset: string;
+  tokenId: string;
+  amount: string;
+  heldSince: number;
+}
+
+export function fetchKeptOfferAmounts(
+  chainId: number,
+  holder: string,
+): Promise<{ kept: IndexedKeptAmount[]; truncated: boolean } | null> {
+  return getJson(`/offers/kept-amounts/${holder.toLowerCase()}?${new URLSearchParams({ chainId: String(chainId) })}`);
+}
+
 export function fetchOffersByCurrentHolder(
   chainId: number,
   holder: string,

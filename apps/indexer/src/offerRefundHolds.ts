@@ -22,6 +22,7 @@
 import type { Env } from './env';
 import { jsonResponse } from './offerRoutes';
 import { chainNotServed, requestedChainId } from './servedChain';
+import { LAST_EVENT_SET, eventPosition, lastEventBinds } from './lastEvent';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -30,6 +31,7 @@ interface FoldLog {
   eventName: string;
   args: unknown;
   blockNumber: bigint;
+  transactionIndex?: number | null;
   logIndex: number;
 }
 
@@ -47,21 +49,20 @@ export async function recordOfferRefundHolds(
     const a = log.args as Record<string, unknown>;
     const block = Number(log.blockNumber);
     const index = Number(log.logIndex);
+    const position = lastEventBinds(eventPosition(log));
     if (log.eventName === 'OfferRefundHeld') {
-      const asset = String(a.asset).toLowerCase();
-      const tokenId = String(a.tokenId as bigint);
-      const holder = String(a.holder).toLowerCase();
       statements.push(
         db
           .prepare(
             `INSERT OR IGNORE INTO offer_refund_holds
-               (chain_id, block_number, log_index, offer_id, position_token_id, asset, asset_kind,
-                token_id, amount, held_at, holder, holder_block, holder_log_index)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, (${assetKindSql('?1', '?4', '?6', '?7')}), ?7, ?8, ?9, ?10, ?2, ?3)`,
+               (chain_id, block_number, log_index, offer_id, position_token_id, asset, token_id, amount,
+                held_at, holder, last_event_block, last_event_tx_index, last_event_log_index)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
-            chainId, block, index, Number(a.offerId as bigint), String(a.positionToken as bigint), asset,
-            tokenId, String(a.amount as bigint), timeOf(blockTimestamps, log.blockNumber), holder,
+            chainId, block, index, Number(a.offerId as bigint), String(a.positionToken as bigint),
+            String(a.asset).toLowerCase(), String(a.tokenId as bigint), String(a.amount as bigint),
+            timeOf(blockTimestamps, log.blockNumber), String(a.holder).toLowerCase(), ...position,
           ),
       );
     } else if (log.eventName === 'OfferRefundCollected') {
@@ -70,13 +71,14 @@ export async function recordOfferRefundHolds(
       statements.push(
         db
           .prepare(
-            `UPDATE offer_refund_holds SET collected_block = ?1, collected_at = ?2
-              WHERE chain_id = ?3 AND position_token_id = ?4 AND asset = ?5 AND token_id = ?6
-                AND collected_block IS NULL AND (block_number, log_index) < (?1, ?7)`,
+            `UPDATE offer_refund_holds SET collected_block = ?, collected_at = ?, ${LAST_EVENT_SET}
+              WHERE chain_id = ? AND position_token_id = ? AND asset = ? AND token_id = ?
+                AND collected_block IS NULL AND (block_number, log_index) < (?, ?)`,
           )
           .bind(
-            block, timeOf(blockTimestamps, log.blockNumber), chainId, String(a.positionToken as bigint),
-            String(a.asset).toLowerCase(), String(a.tokenId as bigint), index,
+            block, timeOf(blockTimestamps, log.blockNumber), ...position, chainId,
+            String(a.positionToken as bigint), String(a.asset).toLowerCase(), String(a.tokenId as bigint),
+            block, index,
           ),
       );
     } else if (log.eventName === 'Transfer' && a.tokenId !== undefined && String(a.from).toLowerCase() !== ZERO) {
@@ -85,11 +87,11 @@ export async function recordOfferRefundHolds(
       statements.push(
         db
           .prepare(
-            `UPDATE offer_refund_holds SET holder = ?1, holder_block = ?2, holder_log_index = ?3
-              WHERE chain_id = ?4 AND position_token_id = ?5 AND collected_block IS NULL
-                AND (holder_block, holder_log_index) < (?2, ?3)`,
+            `UPDATE offer_refund_holds SET holder = ?, ${LAST_EVENT_SET}
+              WHERE chain_id = ? AND position_token_id = ? AND collected_block IS NULL
+                AND (last_event_block, last_event_log_index) < (?, ?)`,
           )
-          .bind(String(a.to).toLowerCase(), block, index, chainId, String(a.tokenId as bigint)),
+          .bind(String(a.to).toLowerCase(), ...position, chainId, String(a.tokenId as bigint), block, index),
       );
     }
   }
@@ -101,18 +103,6 @@ function timeOf(times: ReadonlyMap<bigint, number>, block: bigint): number {
   const t = times.get(block);
   if (t === undefined) throw new Error(`no time for block ${block}`);
   return t;
-}
-
-/** The kind of `asset` on its offer (0 ERC-20, 1 ERC-721, 2 ERC-1155), as a
- *  scalar subquery. The event does not state it. Only an offer's own lent or
- *  offered NFT is not an ERC-20; NULL when the offer's row is not known. */
-function assetKindSql(chain: string, offer: string, asset: string, tokenId: string): string {
-  return `SELECT CASE
-            WHEN o.asset_type <> 0 AND lower(o.lending_asset) = ${asset} AND o.token_id = ${tokenId} THEN o.asset_type
-            WHEN o.collateral_asset_type <> 0 AND lower(o.collateral_asset) = ${asset}
-                 AND o.collateral_token_id = ${tokenId} THEN o.collateral_asset_type
-            ELSE 0 END
-          FROM offers o WHERE o.chain_id = ${chain} AND o.offer_id = ${offer} AND o.is_stub = 0`;
 }
 
 /** The most kept amounts one answer reads. They are rare; a holder past this
@@ -183,10 +173,20 @@ export async function handleOfferKeptAmounts(req: Request, env: Env, addrRaw: st
   const notServed = chainNotServed(env, chainId);
   if (notServed) return notServed;
   try {
+    // The event does not state the asset's kind. Only the offer's own lent or
+    // pledged NFT is not an ERC-20; not known while the offer's row is missing.
     const found = await env.DB.prepare(
       `SELECT h.offer_id, h.position_token_id, h.asset, h.token_id, h.amount, h.held_at,
-              COALESCE(h.asset_kind, (${assetKindSql('h.chain_id', 'h.offer_id', 'h.asset', 'h.token_id')})) AS asset_kind
+              CASE
+                WHEN o.offer_id IS NULL THEN NULL
+                WHEN o.asset_type <> 0 AND lower(o.lending_asset) = h.asset AND o.token_id = h.token_id
+                  THEN o.asset_type
+                WHEN o.collateral_asset_type <> 0 AND lower(o.collateral_asset) = h.asset
+                     AND o.collateral_token_id = h.token_id THEN o.collateral_asset_type
+                ELSE 0
+              END AS asset_kind
          FROM offer_refund_holds h
+         LEFT JOIN offers o ON o.chain_id = h.chain_id AND o.offer_id = h.offer_id AND o.is_stub = 0
         WHERE h.chain_id = ? AND h.holder = ? AND h.collected_block IS NULL
         ORDER BY h.block_number, h.log_index
         LIMIT ?`,

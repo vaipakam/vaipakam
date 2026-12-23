@@ -4476,6 +4476,25 @@
       "unread": "हम अभी loan #{{id}} पर आपका claim पढ़ नहीं पाए।",
       "truncated": "यहाँ केवल वे loans जाँचे जाते हैं जिनका नाम आपके सबसे हाल के seller claim records में है, इसलिए किसी पुरानी बिक्री का claim शायद सूची में न दिखे।"
     },
+    "keptOfferAmounts": {
+      "title": "आपके लिए रखी गई offer राशियाँ",
+      "lede": "किसी offer की राशि उसी की होती है जिसके पास उस offer का position token है। जब किसी और के शुरू किए step से उसका कुछ हिस्सा लौटाया गया और उस समय holder को भुगतान नहीं हो सका, तो वह हिस्सा token के लिए रखा गया, offer बनाने वाले wallet के vault में और उस wallet के अपने balance से अलग। Collect करने पर वह holder के vault में free balance के रूप में चला जाता है।",
+      "from": "Offer #{{offer}} से, position token #{{token}} के लिए रखी गई",
+      "toYou": "आपके vault में जाती है।",
+      "toManaged": "{{account}} के vault में जाती है, यह account आपका wallet संभालता है।",
+      "unknownAsset": "{{asset}} की एक राशि",
+      "collect": "Vault में collect करें",
+      "collecting": "Collect हो रहा है…",
+      "collected": "Offer #{{offer}} से collect हो गई। यह अब उस vault में free balance है जिसके लिए रखी गई थी; उस vault से withdraw करने पर यह किसी wallet में जाती है।",
+      "refused": "अभी collect नहीं की जा सकती: {{reason}}",
+      "kindUnknown": "हम अभी नहीं बता सकते कि यह coin है या NFT, इसलिए अभी इसे यहाँ collect नहीं किया जा सकता। थोड़ी देर में फिर कोशिश करें।",
+      "checkFailed": "हम अभी जाँच नहीं सके कि इसे collect किया जा सकता है या नहीं। थोड़ी देर में फिर कोशिश करें।",
+      "gone": "इस position token के लिए अब कुछ नहीं रखा है, या token किसी दूसरे wallet में चला गया है। कुछ नहीं भेजा गया।",
+      "changed": "रखी गई राशि बदल गई है। कुछ नहीं भेजा गया; नई राशि देखकर फिर collect करें।",
+      "unavailable": "हम अभी जाँच नहीं सके कि आपके लिए offer राशियाँ रखी गई हैं या नहीं। थोड़ी देर में फिर कोशिश करें।",
+      "unread": "रखी गई राशियाँ जो हम अभी पढ़ नहीं सके: {{count}}। थोड़ी देर में फिर कोशिश करें।",
+      "truncated": "यहाँ दिखाई गई राशियों से अधिक राशियाँ रखी हो सकती हैं।"
+    },
     "assetKind": {
       "label": "एसेट का प्रकार",
       "token": "टोकन (ERC-20)",
