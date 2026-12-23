@@ -4,7 +4,8 @@
  * docs/DesignsAndPlans/BackupSecurityDesign.md §5 and §9).
  *
  * Runs LOCALLY, on the owner's workstation, with the account master key from
- * the repo `.env` (BACKBLAZE_MASTER_KEY_ID + BACKBLAZE_MASTER_APP_KEY), and
+ * the environment or the repo `.env` (BACKBLAZE_MASTER_KEY_ID +
+ * BACKBLAZE_MASTER_APP_KEY), and
  * with `gh` signed in as an account that can set this repository's secrets.
  * Idempotent; each step says what it found:
  *
@@ -29,7 +30,7 @@
  * A new key is ADDED beside any older one and never replaces it here: the old
  * key keeps working until the owner revokes it, after a run with the new one
  * has passed. Each new key's name ends with the UTC time it was made, which is
- * how the owner tells the two apart in the B2 console. If a new key cannot be
+ * how the owner tells the two apart in the list `npm run backup:keys` prints. If a new key cannot be
  * stored whole, it is revoked and a half-replaced pair removed, so the
  * workflow never signs in with one key's id and another key's secret; a pair
  * the failed run did not change is left working.
@@ -40,12 +41,12 @@
  *   node scripts/setup-backup-ledger.mjs [--repo owner/name] [--new-keys]
  */
 
-import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { authorize, call, isMasterKey, keyScopeDrift } from './lib/b2-native.mjs';
+import { authorize, call, isMasterKey, keyScopeDrift, listKeys } from './lib/b2-native.mjs';
+import { masterPair } from './lib/env-file.mjs';
 import { datedKeyName, isKeyOf, needsNewKey, pairChanged, secretLines } from './lib/ledger-setup.mjs';
 import { ARCHIVE_KEY_SCOPE, LEDGER_KEY_SCOPE } from './backup-ledger.mjs';
 
@@ -74,34 +75,10 @@ function fail(msg) {
   process.exit(1);
 }
 
-function parseDotEnv(path) {
-  const out = {};
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)\s*$/);
-    if (!m) continue;
-    let v = m[2];
-    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
-    out[m[1]] = v;
-  }
-  return out;
-}
-
 function gh(args, input) {
   const r = spawnSync('gh', args, { input, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
   if (r.error) fail(`could not run gh: ${r.error.message}`);
   return r;
-}
-
-async function listKeysOf(auth, base) {
-  const found = [];
-  let start;
-  for (let page = 0; page < 1000; page++) {
-    const data = await call(auth, 'b2_list_keys', { accountId: auth.accountId, maxKeyCount: 10000, ...(start ? { startApplicationKeyId: start } : {}) });
-    found.push(...(data.keys ?? []).filter((k) => isKeyOf(base, k.keyName)));
-    start = data.nextApplicationKeyId;
-    if (!start) return found;
-  }
-  fail(`b2_list_keys did not finish while looking for ${base}`);
 }
 
 async function bucketByName(auth, bucketName) {
@@ -123,11 +100,11 @@ async function main() {
   }
   const stored = secretLines(probe.stdout);
 
-  const env = parseDotEnv(resolve(REPO_ROOT, '.env'));
-  if (!env.BACKBLAZE_MASTER_KEY_ID || !env.BACKBLAZE_MASTER_APP_KEY) {
-    fail('BACKBLAZE_MASTER_KEY_ID and BACKBLAZE_MASTER_APP_KEY must both be set in the repo .env; creating a bucket and keys needs the master key.');
+  const pair = masterPair(resolve(REPO_ROOT, '.env'));
+  if (!pair) {
+    fail('BACKBLAZE_MASTER_KEY_ID and BACKBLAZE_MASTER_APP_KEY must both be set, in the environment or in the repo .env; creating a bucket and keys needs the master key.');
   }
-  const auth = await authorize(env.BACKBLAZE_MASTER_KEY_ID, env.BACKBLAZE_MASTER_APP_KEY);
+  const auth = await authorize(...pair);
   if (!isMasterKey(auth)) {
     fail('the key in BACKBLAZE_MASTER_* is not the account master key (it lacks writeKeys or is confined to a bucket).');
   }
@@ -158,14 +135,14 @@ async function main() {
   const inUse = [];
   let made = 0;
   for (const k of KEYS) {
-    const existing = await listKeysOf(auth, k.name);
+    const existing = (await listKeys(auth)).filter((key) => isKeyOf(k.name, key.keyName));
     const idStored = stored.has(k.idSecret);
     const secretStored = stored.has(k.keySecret);
     if (!needsNewKey({ idStored, secretStored, existing, forced })) {
       for (const key of existing) {
         const drift = keyScopeDrift(key, { bucketId: bucketIds[k.bucket], capabilities: k.caps });
         if (drift.length > 0) {
-          fail(`key ${key.keyName} exists with a different scope (${drift.join('; ')}). Run this again with --new-keys, then revoke that key in the B2 console.`);
+          fail(`key ${key.keyName} exists with a different scope (${drift.join('; ')}). Run this again with --new-keys, then revoke that key: npm run backup:keys -- --revoke ${key.applicationKeyId} --name ${key.keyName}`);
         }
       }
       log(`key ${k.name} exists with the expected scope, and ${ENVIRONMENT} holds ${k.idSecret} and ${k.keySecret}. Nothing to make.`);
@@ -173,7 +150,9 @@ async function main() {
         // The stored id cannot be read back, and the newest key need not be
         // the stored one: a creation whose answer was lost leaves a newer,
         // unused key. So nothing is named for revocation here.
-        log(`  ${existing.length} keys exist for this purpose, and GitHub cannot say which one is stored. Revoke none of them yet: run this again with --new-keys, which stores a new key and then names the others.`);
+        log(`  ${existing.length} keys exist for this purpose, and GitHub cannot say which one is stored:`);
+        for (const key of existing) log(`    ${key.keyName} (${key.applicationKeyId})`);
+        log('  The run that stored one named it with "keep". If you have that name and a "Backup ledger" run made after it is green, revoke the others. If not, revoke none: run this again with --new-keys, which stores a new key and then names the others.');
       }
       continue;
     }
@@ -184,7 +163,7 @@ async function main() {
       if (set.status !== 0) await undo(auth, k, key, at, stored, `could not store ${name} (${set.stderr.trim().slice(0, 200)})`);
     }
     made += 1;
-    older.push(...existing.map((e) => e.keyName));
+    older.push(...existing);
     inUse.push(keyName);
     log(`created key ${keyName} and stored ${k.idSecret} and ${k.keySecret} in the ${ENVIRONMENT} environment of ${repo}.`);
   }
@@ -196,8 +175,8 @@ async function main() {
   log('  2. Only then, delete any copies of these four names under Settings, Secrets and variables, Actions, "Repository secrets":');
   log(`     ${KEYS.flatMap((k) => [k.idSecret, k.keySecret]).join(', ')}`);
   if (older.length > 0) {
-    log('  3. Then revoke the older keys in the B2 console (Application Keys). REVOKE these, by name:');
-    for (const name of older) log(`     revoke  ${name}`);
+    log('  3. Then REVOKE the older keys, one command each. The B2 web page may not list every key, so use these:');
+    for (const key of older) log(`     npm run backup:keys -- --revoke ${key.applicationKeyId} --name ${key.keyName}`);
     log('     Keep every other key. This run made and stored:');
     for (const name of inUse) log(`     keep    ${name}`);
   }
@@ -228,7 +207,7 @@ async function undo(auth, k, key, at, before, why) {
     await call(auth, 'b2_delete_key', { applicationKeyId: key.applicationKeyId });
     done.push('the new key was revoked');
   } catch {
-    byHand.push(`revoke ${key.keyName} in the B2 console`);
+    byHand.push(`revoke the new key: npm run backup:keys -- --revoke ${key.applicationKeyId} --name ${key.keyName}`);
   }
   fail(`${why}. ${done.length > 0 ? `Done: ${done.join('; ')}. ` : ''}${byHand.length > 0 ? `By hand: ${byHand.join('; ')}. ` : ''}Then run this again.`);
 }

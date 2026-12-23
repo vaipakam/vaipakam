@@ -381,11 +381,12 @@ then deploy.
    >   is not a credential and needs no rotation.
    > - **`BACKUP_ENCRYPTION_KEY` + `B2_*`** — rotate the B2 keys **FIRST**,
    >   before anything else in this branch, so no further attacker uploads
-   >   can land while you are restoring. **Rotate KEY-ONLY, via the B2
-   >   console's App Keys page (or the B2 CLI's key create/delete
-   >   commands — check `b2 help`, the subcommand names differ across
-   >   CLI major versions) — do NOT re-run `setup-backblaze.mjs` to
-   >   rotate.** That script is
+   >   can land while you are restoring. **Rotate KEY-ONLY: create the new
+   >   key on the B2 console's App Keys page (or with the B2 CLI's key
+   >   create command — check `b2 help`, the subcommand names differ across
+   >   CLI major versions), and revoke the old one with
+   >   `npm run backup:keys` (below) — do NOT re-run
+   >   `setup-backblaze.mjs` to rotate.** That script is
    >   bucket-provisioning, not key rotation: it calls
    >   `setLifecycleRules()` before it touches either key, overwriting
    >   whatever rules are live on the bucket with this tree's
@@ -395,8 +396,19 @@ then deploy.
    >   are about to go looking for (#1450 r28).
    >
    >   **ENUMERATE THE KEYS FIRST, and account for every one.** List every
-   >   application key on the account (`b2 key list`, or the console's App
-   >   Keys page) before you delete anything. The predecessor Worker,
+   >   application key on the account before you delete anything, with the
+   >   master key in the repo `.env`:
+   >
+   >   ```bash
+   >   cd ops/offchain-data-warm
+   >   npm run backup:keys                                   # list
+   >   npm run backup:keys -- --revoke <key id> --name <key name>
+   >   ```
+   >
+   >   **Don't enumerate on the console page** (#5140). Backblaze documents
+   >   that API versions before 4 leave out keys confined to a list of
+   >   buckets, so a page or tool on an older version may not show them, and
+   >   a key you never saw is a key you never revoked. The predecessor Worker,
    >   `vaipakam-offchain-data-archive`, was deleted on 2026-10-28 and its
    >   bucket on 2026-11-29 (#1977), so the warm Worker should be the only
    >   holder of a write key. A key you cannot place, including any left
