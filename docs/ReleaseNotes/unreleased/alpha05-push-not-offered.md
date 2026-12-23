@@ -1,4 +1,4 @@
-## alpha05 — the Alerts page says when push alerts are not offered yet (PR #TBD)
+## alpha05 — the Alerts page says when push alerts are not offered yet (PR #5160)
 
 When the alert service says push alerts are not offered, the Alerts page says "Push alerts aren't offered yet". It shows no switch and no channel to join. Telegram and the alerts inside the app work as before.
 

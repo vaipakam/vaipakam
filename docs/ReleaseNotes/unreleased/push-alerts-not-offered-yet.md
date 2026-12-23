@@ -1,4 +1,4 @@
-## Thread — Push alerts aren't offered yet, and the marker is an emoji (PR #TBD)
+## Thread — Push alerts aren't offered yet, and the marker is an emoji (PR #5160)
 
 Alerts reach people by Telegram, which is free, and in the app. Push alerts are not offered for now, and the app says exactly that. It no longer describes push as something this deployment fails to send.
 

@@ -1,4 +1,4 @@
-## Thread — The alert service sends Push notifications itself (PR #TBD)
+## Thread — The alert service sends Push notifications itself (PR #5160)
 
 The alert service (`apps/agent`) can now send a keeper alert as a Push notification as well as to the linked Telegram chat. The keeper hands over the alert as data, as before, and may say for each alert that Push is wanted. The service itself reads whether the recipient opted in to Push on that network and in which language, writes the notification from the shared wording and sends it. A request that does not mention Push works exactly as it did.
 
