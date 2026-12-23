@@ -185,7 +185,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
       const asset = r.loan.collateralAsset;
       const total = addPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
 
       const io = allowanceIo(asset, (v, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('addColl.stepApprove', { amount: exact(asset, v) })));

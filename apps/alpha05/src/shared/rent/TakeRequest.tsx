@@ -122,7 +122,7 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
       const r = review;
       const o = r.offer;
       counter.current = { n: 0, total: takePromptCount(r) };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
       grantLeft.current = null;
       const multi = r.holding.kind === 'erc1155';
@@ -212,7 +212,7 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
       const left = grantLeft.current;
       grantLeft.current = null;
       if (!left) return null;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       const after = await operator(left.token, left.tokenId, say).revoke(left.since);
       return cleanUpLeg(after, format('operatorApproval.leg', { collection: assetName(left.token, meta) }));
     },

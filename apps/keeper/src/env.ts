@@ -142,12 +142,21 @@ interface BaseEnv {
   REWARD_REMIT_LANE_CAP?: string;
   /** #2960 — smallest part (wei) that may leave its day owing (default 1000e18; a completing part is exempt). */
   REWARD_REMIT_MIN_PART?: string;
+  /** The most one budget remittance pays as its message fee, in the
+   *  `REWARD_DAY_CLOSE_MAX_FEE_WEI` format (`src/messageFees.ts`). A plain var. */
+  REWARD_REMIT_MAX_FEE_WEI?: string;
+  /** The most one remittance acknowledgement pays as its message fee, in the
+   *  `REWARD_DAY_CLOSE_MAX_FEE_WEI` format (`src/messageFees.ts`). A plain var. */
+  REWARD_REMIT_ACK_MAX_FEE_WEI?: string;
 
   // #1222 M3 B2-d1 — mirror→Base commitment-report pass knobs.
   /** 'true' arms the commitment-report pass (in addition to KEEPER_ENABLED; the keeper EOA needs on-chain KEEPER_ROLE). */
   REWARD_COMMIT_ENABLED?: string;
   /** recent-day window re-scanned for un-reported commitments each tick (default 14). */
   REWARD_COMMIT_LOOKBACK_DAYS?: string;
+  /** The most one commitment report pays as its message fee, in the
+   *  `REWARD_DAY_CLOSE_MAX_FEE_WEI` format (`src/messageFees.ts`). A plain var. */
+  REWARD_COMMIT_MAX_FEE_WEI?: string;
 
   // #2450 — the #1566 sanctions-hold observer (`rewardSanctionsHold.ts`).
   /** 'true' arms the sanctions-hold observer (in addition to KEEPER_ENABLED). `secret_text`, like the flags above. */
@@ -784,6 +793,8 @@ export const PLAIN_VAR_KEYS = [
   'REWARD_REMIT_LOOKBACK_DAYS',
   'REWARD_REMIT_LANE_CAP',
   'REWARD_REMIT_MIN_PART',
+  'REWARD_REMIT_MAX_FEE_WEI',
+  'REWARD_REMIT_ACK_MAX_FEE_WEI',
   'REWARD_COMMIT_ENABLED',
   'REWARD_SANCTIONS_KEEPER_ENABLED',
   'REWARD_HORIZON_HEARTBEAT_ENABLED',
@@ -793,6 +804,7 @@ export const PLAIN_VAR_KEYS = [
   'TG_OPS_BOT_TOKEN',
   'TG_OPS_CHAT_ID',
   'REWARD_COMMIT_LOOKBACK_DAYS',
+  'REWARD_COMMIT_MAX_FEE_WEI',
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
@@ -1043,6 +1055,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     REWARD_REMIT_LOOKBACK_DAYS: raw.REWARD_REMIT_LOOKBACK_DAYS,
     REWARD_REMIT_LANE_CAP: raw.REWARD_REMIT_LANE_CAP,
     REWARD_REMIT_MIN_PART: raw.REWARD_REMIT_MIN_PART,
+    REWARD_REMIT_MAX_FEE_WEI: raw.REWARD_REMIT_MAX_FEE_WEI,
+    REWARD_REMIT_ACK_MAX_FEE_WEI: raw.REWARD_REMIT_ACK_MAX_FEE_WEI,
     REWARD_COMMIT_ENABLED: raw.REWARD_COMMIT_ENABLED,
     REWARD_SANCTIONS_KEEPER_ENABLED: raw.REWARD_SANCTIONS_KEEPER_ENABLED,
     REWARD_HORIZON_HEARTBEAT_ENABLED: raw.REWARD_HORIZON_HEARTBEAT_ENABLED,
@@ -1052,6 +1066,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TG_OPS_BOT_TOKEN: raw.TG_OPS_BOT_TOKEN,
     TG_OPS_CHAT_ID: raw.TG_OPS_CHAT_ID,
     REWARD_COMMIT_LOOKBACK_DAYS: raw.REWARD_COMMIT_LOOKBACK_DAYS,
+    REWARD_COMMIT_MAX_FEE_WEI: raw.REWARD_COMMIT_MAX_FEE_WEI,
     GRACE_DEFAULT_ENABLED: raw.GRACE_DEFAULT_ENABLED,
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,

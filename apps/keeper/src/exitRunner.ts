@@ -80,6 +80,7 @@ import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from
 import { readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { rotate } from './rotate';
+import { ItemTurns, turnsOf } from './itemTurns';
 import { readClient } from './providers';
 import { gateOf, withAttempt } from './attempt';
 
@@ -96,7 +97,8 @@ export const PASS_CADENCE_SEC = 60;
 const READ_CHUNK = 100;
 
 /** Attempts per chain per run: each is a route build, a simulation and a
- *  send. A due loan not taken is first in a later run (the order rotates). */
+ *  send. A due loan tried and still due goes after the others (`itemTurns.ts`),
+ *  so the ones not taken have the next runs. */
 export const MAX_ATTEMPTS_PER_RUN = 1;
 
 /** Requests one chain's run may make, all told: the grace-default pass's
@@ -210,18 +212,23 @@ export function sortPreviews(ids: readonly bigint[], read: (id: bigint) => ExitP
  * first, by previewed health factor, lowest first (BorrowingDesign §5,
  * ExitBeforeLiquidationDesign §4.1). Equal health factors keep the run's
  * rotation, so a capped run does not always serve the same loan among equals.
- * A loan with no health factor read sorts last. Pure.
+ * A loan with no health factor read sorts last. `turns` then puts a loan tried
+ * lately after those that were not: an exit no route can fill at its holder's
+ * tolerance stays due and closest to liquidation, and would otherwise take
+ * every run's attempt. Every second attempt goes to the due loan that has
+ * waited longest, so no number of exits below it keeps one out.
  */
 export function pickDueByHealth(
   due: readonly bigint[],
   healthOf: (id: bigint) => bigint | undefined,
   round: number,
   width: number,
+  turns: ItemTurns = new ItemTurns(),
 ): { picked: bigint[]; deferred: bigint[] } {
   // The rotation the capped batch has always taken (`pickBatch`, rotate.ts).
   const rotated = due.length <= width ? [...due] : rotate(due, round * width);
   const rank = new Map(rotated.map((id, i) => [id, i]));
-  const ordered = [...rotated].sort((a, b) => {
+  const byHealth = [...rotated].sort((a, b) => {
     const ha = healthOf(a);
     const hb = healthOf(b);
     if (ha !== hb) {
@@ -231,6 +238,7 @@ export function pickDueByHealth(
     }
     return (rank.get(a) ?? 0) - (rank.get(b) ?? 0);
   });
+  const ordered = turns.alternate(byHealth, String);
   return { picked: ordered.slice(0, width), deferred: ordered.slice(width) };
 }
 
@@ -241,11 +249,15 @@ export function executorFor(form: number): 'runExit' | 'runReduce' | null {
   return null;
 }
 
+/** A skip; `keeperBusy` when an unmined send of the keeper's own stopped it
+ *  before the loan was looked at. */
+type ExitSkipped = Skipped & { keeperBusy?: true };
+
 /** What happened to one candidate: the log line, and what tests assert. */
 export type ExitOutcome =
   | { kind: 'submitted'; tx: string; fn: string; sell: bigint; calls: number }
   | { kind: 'unconfirmed'; tx: string; fn: string; sell: bigint; calls: number; reason: string }
-  | Skipped;
+  | ExitSkipped;
 
 /** Everything one loan's attempt needs, injected so the decision is testable
  *  without an RPC. */
@@ -336,7 +348,8 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
       }),
   };
 
-  const { picked, deferred } = pickDueByHealth(due, (id) => dueHealth.get(id), window.round, MAX_ATTEMPTS_PER_RUN);
+  const turns = turnsOf('exitRunner', chain.id, ctx.diamond, { everyMs: PASS_CADENCE_SEC * 1000, windows: window.count });
+  const { picked, deferred } = pickDueByHealth(due, (id) => dueHealth.get(id), window.round, MAX_ATTEMPTS_PER_RUN, turns);
   const lines: string[] = [];
   for (const loanId of picked) {
     if (Date.now() >= readCutoff) {
@@ -350,6 +363,9 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     } catch (err) {
       outcome = { kind: 'skipped', reason: attemptErrorReason(err) };
     }
+    // An unmined send of the keeper's own stops the run before the loan is
+    // looked at, so the loan keeps its turn.
+    if (!(outcome.kind === 'skipped' && outcome.keeperBusy)) turns.tried(String(loanId));
     if (budget.exhausted() && outcome.kind === 'skipped') outcome = { kind: 'skipped', reason: BUDGET_SPENT };
     lines.push(describeOutcome(loanId, outcome));
   }
@@ -428,7 +444,7 @@ interface JudgedExit {
   validUntil: bigint;
 }
 
-async function judgeExit(deps: ExitDeps, client: PublicClient, loanId: bigint): Promise<JudgedExit | Skipped> {
+async function judgeExit(deps: ExitDeps, client: PublicClient, loanId: bigint): Promise<JudgedExit | ExitSkipped> {
   const { wallet, diamond } = deps;
   const keeper = wallet.account?.address;
   if (!keeper) return { kind: 'skipped', reason: 'no-keeper-account' };
@@ -436,7 +452,7 @@ async function judgeExit(deps: ExitDeps, client: PublicClient, loanId: bigint): 
   // A send from an earlier run may still be unmined; the exit then still
   // reads due, and a second run would revert once the first lands.
   const pending = await keeperTxPending(client, keeper, deps.chainId);
-  if (pending !== null) return { kind: 'skipped', reason: pending };
+  if (pending !== null) return { kind: 'skipped', reason: pending, keeperBusy: true };
 
   const early = await readDueExit(client, diamond, loanId);
   if (early.kind === 'skipped') return early;

@@ -332,8 +332,14 @@ export async function visit(
         await entry.getByRole('button',{name:'Check receipt'}).click()
         await entry.getByText(/Transaction confirmed/).waitFor({timeout:10000})
         assert.ok((await entry.locator('a').getAttribute('href')).endsWith('/tx/'+tx[1]))
+        const activityReceipt = page.locator('.alertRow a[href$="/tx/'+tx[1]+'"]')
+        await activityReceipt.waitFor({timeout:10000})
+        await entry.getByRole('button',{name:'Check receipt'}).click()
+        await entry.getByText(/Transaction confirmed/).waitFor()
+        assert.equal(await activityReceipt.count(),1)
         await history.getByRole('button',{name:'Clear this tab’s list'}).click()
         await history.waitFor({state:'hidden'})
+        assert.equal(await activityReceipt.count(),1)
         assert.equal(walletWrites,writes)
       }
     }

@@ -1,10 +1,8 @@
-import { ChannelSettings, RecentEvents } from './Channels.tsx'
 import { AccountNotices, useAccountNotices } from './AccountNotices.tsx'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
 import { Guide, Help } from './help/Guide.tsx'
-import { CreateOrder } from './CreateOrder.tsx'
 import { recentLoans } from './discovery.ts'
 import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
@@ -26,8 +24,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity, Bell, BriefcaseBusiness, Settings, LayoutGrid, RefreshCw, Wallet, Layers3 } from 'lucide-react'
 import { load, pairs, short, type Feed } from './model.ts'
-import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History, Identity } from './ui.tsx'
+const ChannelSettings = lazy(() => import('./Channels.tsx').then(m => ({ default: m.ChannelSettings })))
+const RecentEvents = lazy(() => import('./Channels.tsx').then(m => ({ default: m.RecentEvents })))
+const CreateOrder = lazy(() => import('./CreateOrder.tsx').then(m => ({ default: m.CreateOrder })))
+const Book = lazy(() => import('./Markets.tsx').then(m => ({ default: m.Book })))
+const Market = lazy(() => import('./Markets.tsx').then(m => ({ default: m.Market })))
+const Markets = lazy(() => import('./Markets.tsx').then(m => ({ default: m.Markets })))
 const SettingsCenter = lazy(() => import('./Security.tsx').then((m) => ({ default: m.ProtectionCenter })))
 const ItemVault = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ItemVault })))
 const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
@@ -38,6 +41,7 @@ const AtomicDialog = lazy(() => import('./AtomicDialog.tsx').then((m) => ({ defa
 const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ default: m.ReviewDialog })))
 import type { Trade } from './protocol.ts'
 import './style.css'
+import './accessibility.css'
 
 const tabs = [
   ['home', 'Home', House],
@@ -242,6 +246,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const portfolioPath = section === 'positions' ? 'portfolio' : 'portfolio/' + section
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
+      <button className="skipNav" type="button" onClick={() => {
+        const content = document.getElementById('alpha06-content')
+        content?.focus({preventScroll:true})
+        content?.scrollIntoView({block:'start'})
+      }}>
+        {t('Skip to content')}
+      </button>
       <header>
         <div className="wrap between">
           <div className="row navigation">
@@ -251,10 +262,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 <img className="wordmark" src={light ? '/logo-light.svg' : '/logo-dark.svg'} alt="" />
               </a>
             </div>
-            <nav>
+            <nav aria-label={t('Main navigation')}>
               {tabs.map(([key, title, Icon]) => (
                 <a key={key} href={'#/' + key} aria-current={page === key ? 'page' : undefined}>
-                  <Icon />
+                  <Icon aria-hidden />
                   {t(title)}
                 </a>
               ))}
@@ -299,7 +310,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </div>
         </div>
       </header>
-      <main className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
+      <main id="alpha06-content" tabIndex={-1} className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
         {prefs && (
           <Dialog topic="settings/preferences" title="Settings" close={() => settings(false)}>
             <div className="automation preferences">
@@ -365,7 +376,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   available or reserved assets on one network.
                 </p>
               </details>
-              <ChannelSettings key={account} account={account} />
+              <Suspense fallback={<p role="status">Loading alert preferences…</p>}><ChannelSettings key={account} account={account} /></Suspense>
               <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
                 <ArrowUpRight aria-hidden /> Terms and risks
               </a>
@@ -432,6 +443,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <button onClick={refresh}>Retry</button>
           </p>
         )}
+        <Suspense fallback={<p role="status">Loading page…</p>}>
         {directory && (
           <div className="directoryTools">
             <NetworkFilters data={networks} all={t('All networks')} />
@@ -442,7 +454,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>}
           </div>
         )}
-            {account && notices.page && <RecentEvents key={account} wallet={account} rows={notices.page.events} visible={inbox}/>}
+            {account && notices.page && <Suspense fallback={null}><RecentEvents key={account} wallet={account} rows={notices.page.events} visible={inbox}/></Suspense>}
         {page === 'activity' && (
           <>
             <h1>{t('Activity')}<Help topic="settings/activity"/></h1>
@@ -659,6 +671,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <span>{network.name} · Four test tokens · Indexing can lag</span>
           </footer>
         )}
+        </Suspense>
       </main>
       {trade && account && trade.route?.atomic ? (
         <AtomicDialog key={account} trade={trade} account={account} close={() => review(undefined)} refresh={refresh} />

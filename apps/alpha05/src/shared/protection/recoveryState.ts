@@ -42,6 +42,6 @@ export async function readRecovery(c: Pick<PublicClient, 'readContract'>, vault:
 }
 
 /** The account's vault on this Diamond (the zero address when it has none). */
-export async function readVaultOf(c: Pick<PublicClient, 'readContract'>, diamond: Hex, account: Hex): Promise<Hex> {
-  return (await c.readContract({ address: diamond, abi: VaultFactoryFacetABI as Abi, functionName: 'getUserVaultAddress', args: [account] })) as Hex;
+export async function readVaultOf(c: Pick<PublicClient, 'readContract'>, diamond: Hex, account: Hex, blockNumber?: bigint): Promise<Hex> {
+  return (await c.readContract({ address: diamond, abi: VaultFactoryFacetABI as Abi, functionName: 'getUserVaultAddress', args: [account], ...(blockNumber === undefined ? {} : { blockNumber }) })) as Hex;
 }

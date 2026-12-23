@@ -109,7 +109,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       const t = r.terms;
       const token = t.collateral;
       counter.current = { n: 0, total: r.approvalSteps + 1 };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
 
       // 1. The approval of exactly the wallet's part, when needed, judged by

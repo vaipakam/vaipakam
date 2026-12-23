@@ -1,3 +1,4 @@
+import { confirmed, confirmations } from './confirmations.ts'
 import {useEffect,useState} from 'react'
 import type {Address} from 'viem'
 import {networkId,network} from './chains.ts'
@@ -31,6 +32,10 @@ export function Recovery({account}:{account:string}) {
      await guard()
      const state=receiptState(account,row,receipt)
      if(state==='unknown')throw Error()
+     if(state==='confirmed' && receipt.to?.toLowerCase()===diamond.toLowerCase() &&
+       !confirmations(account)?.some(r=>r.submission===row.hash || r.hash===row.hash)) {
+       confirmed(account,diamond,row.hash,receipt,'recovered')
+     }
      // A wallet proposal may have a different execution hash.
      const execution=receipt.logs[0]?.transactionHash
      if(execution && /^0x[0-9a-f]{64}$/i.test(execution) &&

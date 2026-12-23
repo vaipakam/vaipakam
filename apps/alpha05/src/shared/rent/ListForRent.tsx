@@ -115,7 +115,7 @@ export function ListForRent({ draft, chain, own, meta, terms, onEdit, onClose }:
       const r = review;
       const d = r.draft;
       counter.current = { n: 0, total: listPromptCount(r) };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
       grantLeft.current = null;
 
@@ -207,7 +207,7 @@ export function ListForRent({ draft, chain, own, meta, terms, onEdit, onClose }:
       const left = grantLeft.current;
       grantLeft.current = null;
       if (!left) return null;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       const after = await operator(left.token, left.tokenId, say).revoke(left.since);
       return cleanUpLeg(after, format('operatorApproval.leg', { collection: assetName(left.token, meta) }));
     },
