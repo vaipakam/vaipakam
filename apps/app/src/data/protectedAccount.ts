@@ -569,7 +569,8 @@ function useProtectedAccountQueryOptions() {
  * Every retired account the connected wallet now manages (it became each
  * one's controller through a replacement; a wallet may manage several), or
  * an empty list. Undefined while unread; a failed read is an error state,
- * never "none".
+ * never "none". Read again on a timer: another wallet's step can add an
+ * account, and nothing in this app tells of it.
  */
 export function useRetiredAccountsOf() {
   const { address, walletChain, onSupportedChain } = useActiveChain();
@@ -578,6 +579,7 @@ export function useRetiredAccountsOf() {
   return useQuery({
     queryKey: ['protectedAccount', 'retiredAccountsOf', chainId, address?.toLowerCase()],
     enabled: Boolean(publicClient) && Boolean(address) && onSupportedChain && Boolean(walletChain?.diamondAddress),
+    refetchInterval: 60_000,
     queryFn: async (): Promise<readonly `0x${string}`[]> => {
       try {
         return (await publicClient!.readContract({

@@ -3,6 +3,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { processOfferLogs, refreshStubOffers } from '../src/chainIndexer';
+import { createBudget } from '../src/subrequestBudget';
 import { pruneOldCancelledOffers } from '../src/cancelledOfferRetention';
 import { handleOfferKeptAmounts, recordOfferRefundHolds, KEPT_AMOUNTS_PAGE } from '../src/offerRefundHolds';
 import type { Env } from '../src/env';
@@ -143,6 +145,46 @@ describe('offer amounts kept for the token holder', () => {
     // The offer's row arrives later: the kind is then known.
     seedOffer(h, 6);
     expect((await kept(h, HOLDER)).kept.map((k) => k.assetKind)).toEqual([0, 0, 1]);
+  });
+
+  it('knows the kind of an offer cancelled unfilled before it was indexed, which the chain no longer holds', async () => {
+    const h = harness();
+    const DIAMOND = '0x0000000000000000000000000000000000000001' as const;
+    const gone = { readContract: async () => ({ creator: ZERO }) } as never;
+    const index = async (offerId: bigint, described: boolean) => {
+      const logs = [
+        ev('OfferCreated', { offerId, creator: HOLDER, offerType: 1 }, 10, 0),
+        ev('OfferCreatedDetails', {
+          offerId, creator: HOLDER, lendingAsset: COIN,
+          fields: {
+            offerType: 1, assetType: 0, collateralAssetType: 2, amount: 500n, tokenId: 0n, collateralAsset: NFT,
+            collateralAmount: 1n, interestRateBps: 700n, durationDays: 30n, amountMax: 500n,
+            interestRateBpsMax: 700n, linkKind: 0,
+          },
+        }, 10, 1),
+        ev('OfferCanceled', { offerId, creator: HOLDER, by: BUYER }, 11, 0),
+      ].filter((l) => described || l.eventName !== 'OfferCreatedDetails');
+      await processOfferLogs(logs as never, h.env, CHAIN, new Map([[10n, 1_010], [11n, 1_011]]), gone, DIAMOND);
+    };
+    const kinds = async () => (await kept(h, HOLDER)).kept.map((k) => [k.tokenId, k.assetKind]);
+    await index(5n, true);
+    await index(6n, false);
+    await record(
+      h,
+      held(11, { asset: NFT, tokenId: 3n, amount: 1n }, 1),
+      held(11, { offerId: 6n, positionToken: 10n, asset: NFT, tokenId: 4n, amount: 1n }, 2),
+    );
+    // Without the creation details nothing names the assets: not known, never a guess.
+    expect(await kinds()).toEqual([['4', null], ['3', 2]]);
+    const row = () => h.db.prepare('SELECT * FROM offers WHERE offer_id = 5').get();
+    expect(row()).toMatchObject({
+      status: 'cancelled', is_stub: 1, lending_asset: COIN, collateral_asset: NFT, amount: '500',
+      interest_rate_bps: 700, collateral_amount: '1', duration_days: 30,
+    });
+    const budget = createBudget('test', { external: 1_000, d1Queries: 1_000 });
+    await refreshStubOffers(gone, DIAMOND, CHAIN, h.env, budget, 12n);
+    expect(row()).toMatchObject({ is_stub: 0, collateral_asset_type: 2 });
+    expect(await kinds()).toEqual([['4', null], ['3', 2]]);
   });
 
   it('serves whole lines in pages, newest first, and the cursor reaches every one once', async () => {

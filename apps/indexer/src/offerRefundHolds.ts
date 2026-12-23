@@ -176,7 +176,8 @@ export async function handleOfferKeptAmounts(req: Request, env: Env, addrRaw: st
     // same token, asset and id. So a page holds whole lines, never part of one.
     //
     // The event does not state the asset's kind. Only the offer's own lent or
-    // pledged NFT is not an ERC-20; not known while the offer's row is missing.
+    // pledged NFT is not an ERC-20, and a contract is of one kind whatever the
+    // token id; not known while no row names the offer's assets.
     const found = await env.DB.prepare(
       `SELECT h.block_number, h.log_index, h.offer_id, h.position_token_id, h.asset, h.token_id,
               (SELECT group_concat(s.amount) FROM offer_refund_holds s
@@ -187,14 +188,13 @@ export async function handleOfferKeptAmounts(req: Request, env: Env, addrRaw: st
                   AND s.asset = h.asset AND s.token_id = h.token_id AND s.collected_block IS NULL) AS held_since,
               CASE
                 WHEN o.offer_id IS NULL THEN NULL
-                WHEN o.asset_type <> 0 AND lower(o.lending_asset) = h.asset AND o.token_id = h.token_id
-                  THEN o.asset_type
+                WHEN o.asset_type <> 0 AND lower(o.lending_asset) = h.asset THEN o.asset_type
                 WHEN o.collateral_asset_type <> 0 AND lower(o.collateral_asset) = h.asset
-                     AND o.collateral_token_id = h.token_id THEN o.collateral_asset_type
+                  THEN o.collateral_asset_type
                 ELSE 0
               END AS asset_kind
          FROM offer_refund_holds h
-         LEFT JOIN offers o ON o.chain_id = h.chain_id AND o.offer_id = h.offer_id AND o.is_stub = 0
+         LEFT JOIN offers o ON o.chain_id = h.chain_id AND o.offer_id = h.offer_id AND o.lending_asset <> '0x'
         WHERE h.chain_id = ? AND h.holder = ? AND h.collected_block IS NULL
           AND (h.block_number, h.log_index) < (?, ?)
           AND NOT EXISTS (

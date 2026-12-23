@@ -232,8 +232,7 @@ export function managedToAsk(
 export function useKeptOfferAmounts(steps = 1) {
   const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
-  const managed = useRetiredAccountsOf();
-  const accounts = managedToAsk(managed);
+  const accounts = managedToAsk(useRetiredAccountsOf());
   return useQuery({
     queryKey: ['keptOfferAmounts', readChain.chainId, address?.toLowerCase(), accounts === null, accounts?.join(','), steps],
     enabled: Boolean(address) && Boolean(client) && accounts !== undefined,
@@ -244,12 +243,9 @@ export function useKeptOfferAmounts(steps = 1) {
     // starts a new card, which never shows them.
     placeholderData: steps > 1 ? keepPreviousData : undefined,
     queryFn: async (): Promise<KeptOfferAmounts | null> => {
-      if (!address || !client || !accounts) {
-        // Nothing else repeats a failed read of the managed accounts. Once it
-        // works, the key above changes and the list is read.
-        if (accounts === null) await managed.refetch();
-        return null;
-      }
+      // The read of the managed accounts repeats by itself; once it works, the
+      // key above changes and the list is read.
+      if (!address || !client || !accounts) return null;
       return readKeptAmounts(
         { client: client as PublicClient, diamond: readChain.diamondAddress as Address, wallet: address as Address },
         readChain.chainId,
