@@ -14,7 +14,7 @@ const FIXED = 'b'.repeat(40);
 const HEAD = 'c'.repeat(40);
 const SIDE = 'd'.repeat(40);
 
-const d = (label, hash = `h-${label}`, lines = 100) => ({ path: 'src/facets/A.sol', label, hash, hashes: [{ hash, contracts: ['A'] }], contracts: ['A'], lines, size: 10, contractKind: 'contract' });
+const d = (label, hash = `h-${label}`, lines = 100) => ({ path: 'src/facets/A.sol', start: label, label, hash, hashes: [{ hash, contracts: ['A'] }], contracts: ['A'], lines, size: 10, contractKind: 'contract' });
 const k = (label) => `src/facets/A.sol:${label}`;
 const TREE = [d('A.f'), d('A.g'), d('A.h')];
 
@@ -48,7 +48,7 @@ test('every declaration in a complete clean run on its present text: pass', () =
 });
 
 test('first-round marks on every declaration do not stand in for the second round', () => {
-  const entries = Object.fromEntries(TREE.map((x) => [x.hash, { reader: 'R1', reviewer: 'V1', specification: 'S', crossReview: 'X1', commit: OLD }]));
+  const entries = Object.fromEntries(TREE.map((x) => [x.hash, { firstRead: 'R1', secondRead: 'R2', reviewer: 'V1', specification: 'S', crossReview: 'X1', commit: OLD }]));
   assert.equal(buildReport(TREE, { entries }, {}).covered, 30, 'coverage is full');
   refused({ rec: record({ frozenCommit: null, runs: [] }), ledger: { entries, plantedRuns: PROVED } }, /has not started/);
   refused({ rec: record({ runs: [] }), ledger: { entries, plantedRuns: PROVED } }, /3 of 3 declarations/);
@@ -99,9 +99,9 @@ test('a run that is not complete and clean, or carries another field, is refused
 });
 
 test('a run by a first-round thread, or under a first-round review number, is refused', () => {
-  const e = { reader: 'R1', readerThread: 't-new', commit: OLD };
+  const e = { firstRead: 'R1', firstReaderThread: 't-new', commit: OLD };
   // The hash it was read under may be gone: the code was edited since.
-  for (const entries of [{ 'h-A.f': e }, { 'h-before-the-refactor': e }, { x: { fixThread: 't-new' } }, { x: { crossReviewThread: 't-new' } }]) {
+  for (const entries of [{ 'h-A.f': e }, { 'h-before-the-refactor': e }, { x: { secondReaderThread: 't-new' } }, { x: { fixThread: 't-new' } }, { x: { crossReviewThread: 't-new' } }]) {
     refused({ ledger: { entries, plantedRuns: PROVED } }, /took part in round 1/);
   }
   refused({ ledger: { entries: { other: { reviewer: 'S1', commit: OLD } }, plantedRuns: PROVED } }, /round 1 review number/);
@@ -154,7 +154,7 @@ test('no solc is a refusal, never a pass', () => {
 });
 
 test('the launch check reads the coverage report the tool writes (#3937)', () => {
-  const entry = { reader: 'R', reviewer: 'V', specification: 'S', crossReview: 'X' };
+  const entry = { firstRead: 'R', secondRead: 'R2', reviewer: 'V', specification: 'S', crossReview: 'X' };
   const all = buildReport(TREE, { entries: Object.fromEntries(TREE.map((x) => [x.hash, entry])) }, {});
   assert.equal(coverageVerdict(all).pass, true);
   assert.match(coverageVerdict(buildReport(TREE, { entries: {} }, {})).reason, /coverage 0%: 3 uncovered/);

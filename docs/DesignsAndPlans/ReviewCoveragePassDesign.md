@@ -7,9 +7,10 @@ the review-only pull requests run in a private review repository and that
 every finding is fixed or explicitly closed before mainnet (section 8).
 He also confirmed the refactor's structure (a new structure built fresh,
 the rules carried across), decided that today's facets are reviewed as
-well as the new ones (stage 3 of section 6), and approved a canonical specification that the reader pass checks the code
+well as the new ones (stage 3 of section 6), and approved a canonical specification that the reader checks the code
 against (section 3.5) and a cross review that cuts the same code a second
-way (section 3.6).
+way (section 3.6). On 2026-12-23 he decided that each unit gets two security
+reads of our own, beside the outside reviewer (section 2).
 Companion: [`RefactorRulesDesign.md`](RefactorRulesDesign.md).
 
 ## 1. The problem
@@ -38,34 +39,43 @@ review.
 
 ## 2. The coverage rule
 
-**A piece of code is covered when its present text passed two layers,
-inside a review no larger than the size limit (about 1,500 contract lines
-today), holds every approved statement of the specification that governs
-it (section 3.5), and has had its cross review (section 3.6):**
+**A piece of code is covered when its present text passed two security reads
+and the outside reviewer, inside a review no larger than the size limit
+(1,000 lines, section 2.3), holds every approved statement of the
+specification that governs it (section 3.5), and has had its cross review
+(section 3.6):**
 
-1. **A reader pass:** an adversarial read by a thread that did not write the
-   code, against the five lenses of the review policy (fund movement and
-   accounting, access and authority, re-entry and outside calls, upgrade and
-   storage safety, off-chain trust and secrets), written up with what was
-   checked and found sound as well as what was found wrong. The reader
-   pass also carries a sixth lens, the specification: whether the code
-   holds each approved statement that governs it (section 3.5).
-2. **A converged reviewer loop** at `full security-critical`, with the
-   cross-cutting rules of section 3.4 put in front of the reviewer.
+1. **The first security read:** an adversarial read by a thread that did not
+   write the code, against the five lenses of the review policy (fund
+   movement and accounting, access and authority, re-entry and outside calls,
+   upgrade and storage safety, off-chain trust and secrets), written up with
+   what was checked and found sound as well as what was found wrong. It also
+   carries a sixth lens, the specification: whether the code holds each
+   approved statement that governs it (section 3.5).
+2. **The second security read:** a second full read, by another thread that
+   did not write the code either. It is handed in before that thread sees
+   what the first read or the outside reviewer found, so it doesn't start
+   from their conclusions. The two take different routes: one starts from
+   the attacker, the other goes function by function, in the file's own
+   order. Where the outside reviewer's own security pass finishes on the
+   unit, that pass counts as this read.
+3. **The outside reviewer's normal pass, converged,** with the cross-cutting
+   rules of section 3.4 put in front of it.
 
-(The limit is counted as lines added or changed under `contracts/src`,
-and moves only by the measured ladder of section 2.3.
-**Default** both layers.)
+(**Default** all three.)
 
-Two layers because the trial showed each catches what the other does not
-(section 7). The reviewer reported every planted fault of P1 weight, on the
-right line, and followed its effect across facets and libraries, so a clean
-round means something for P1 and P2. It reported none of the four
-lower-severity design points the reader pass found in the same file, and it
-missed a rule the unit simply left out until the rules were listed for it.
-So the reviewer loop is relied on for P1 and P2, the reader pass for design
-points and for what the reviewer filters out, and the gate check of
-section 3.4 for a rule that is missing.
+The first form of this rule had one read of our own and counted on the
+outside reviewer's security pass for the second. The outside reviewer's
+security pass is not always available, so a rule that needs it could leave
+code uncovered for a reason that has nothing to do with the code. Two reads
+of our own never depend on it, and it still counts whenever it finishes.
+
+Three rather than one because each catches what another does not
+(section 7). The reviewer's clean round means something for P1 and P2, and
+it filters out the lower-severity design points a reader reports. One reader
+has one blind spot, and a second who starts elsewhere doesn't share it. A
+rule the code simply leaves out is what all of them miss most easily, so the
+checklist and the gate check of section 3.4 stand behind the three.
 
 - **Converged** keeps its meaning from the review policy: a round on the
   final text with no P1 and no P2 finding.
@@ -73,8 +83,8 @@ section 3.4 for a rule that is missing.
   Its code is covered later, by this pass.
 - **A later change counts** when its own pull request meets the rule. A
   change in a larger pull request, or one merged without a converged
-  security-critical round, leaves the code it touched uncovered until the
-  pass reaches it.
+  round and both security reads, leaves the code it touched uncovered until
+  the pass reaches it.
 
 ### 2.1 What "a piece of code" is
 
@@ -133,14 +143,21 @@ modifiers, types, constants and inherited functions behind it are the same
 too. An upgrade-authorisation function written identically in two
 contracts, each with its own owner check, is two items.
 
-The record is a **ledger** of hashes, each with four marks: the reader
-pass it passed in, the reviewer loop it passed in, the specification mark
-of section 3.5 and the cross review of section 3.6. Each mark names the
-contract the declaration was reviewed in, and the report lists every other
+The record is a **ledger** of hashes, each with five marks: the first
+security read, the second security read, the outside reviewer's converged
+normal pass, the specification mark of section 3.5 and the cross review of
+section 3.6. Each mark names the contract the declaration was reviewed in, and the report lists every other
 place the same hash appears, so what is being counted once is visible.
 
+**The two reads are two threads.** The second read's entry names the thread
+that made it, or says it was the outside reviewer's security pass. It is
+refused when that thread made the first read of any of the same code, or
+wrote the fix under review. The second read also carries the date and time
+it was handed in, as its own, because that date is what a planted-fault run
+is measured against (section 2.3).
+
 Coverage of the tree is the share of declaration code whose hash carries
-all four marks. The report shows each mark's share beside it, so code that
+all five marks. The report shows each mark's share beside it, so code that
 has had one and not another is visible as that.
 
 Three things follow, and they are the reason for this choice over counting
@@ -167,11 +184,14 @@ report states this limit on its first line.
 
 ### 2.3 The size limit is measured, not chosen
 
-The limit started at the size the owner approved, about 1,000 lines. It
-stands at **about 1,500, provisional**: one planted-fault run on a unit of
-1,442 lines was caught in full on 2026-11-22, and a step up needs two. It
-moves only on evidence:
+The limit is **1,000 lines**, the size the owner approved. It was
+provisionally about 1,500 while the second layer was the outside reviewer
+alone. That layer has changed, so its measurements don't carry over and the
+ladder starts again. It moves only on evidence:
 
+- **What a run measures** is the two security reads. A planted fault is
+  **missed** when neither of them reported it. The outside reviewer's normal
+  pass is run on the same unit and its result is recorded beside theirs.
 - **Up one rung** (1,000, then 1,500, then 2,000) on **two** planted-fault
   runs at the next size, each caught in full and each with a fault of the
   missing-rule kind, which between them cover all five lenses and all
@@ -179,10 +199,17 @@ moves only on evidence:
 - **Provisional** between the first such run and the second. Reviews may
   proceed at a provisional limit, the report says so beside the figure,
   and a miss in the second run is a miss like any other: one rung down,
-  and the units converged at the provisional size are reviewed again.
+  and the units read at the provisional size are read again.
 - **Down one rung** when any planted fault at the current size is missed.
-  The units that converged since the last run that was caught in full lose
-  their reviewer mark and are reviewed again at the smaller size.
+  The units whose second security read was made since the last run that was
+  caught in full lose that mark and are read again at the smaller size.
+  **Default** only the second read goes: the first read keeps its own
+  record, and one fresh read is what makes the pair whole again.
+- **A fault both readers missed is a blind spot of both.** So the rule
+  written from it is run by hand over every unit read since the last full
+  catch, by either reader, and the review index notes that it was done.
+- **No second-read mark comes before the first full catch.** Until one run
+  caught in full is recorded, nothing says what the pair of readers sees.
 - The aim is **one facet per review**. A facet under the current limit is
   one unit with the library functions it reaches. A facet over it is
   sliced.
@@ -235,7 +262,18 @@ repository.
 
 ### 3.2 The unit
 
-One review holds at most the current limit of section 2.3 in declarations:
+One review holds at most the current limit of section 2.3.
+
+**The limit counts the file's lines as they stand,** comments, imports and
+blank lines included, because a reader reads those too. Every line of a file
+belongs to exactly one of its declarations, so the parts of a file add up to
+the file: the opening lines (licence, imports) count once, with the first
+declaration, and never again in a later slice.
+
+**One file stays one unit where it fits.** A file longer than the limit is
+cut between whole declarations. A unit of several files that is over the
+limit is cut between files first, and inside a file only when that file is
+longer than the limit by itself.
 
 | Kind | The unit |
 | --- | --- |
@@ -252,8 +290,8 @@ unit, what calls it, and the cross-cutting rules checklist of section 3.4
 with the unit's entry points listed against it.
 
 A file that fits no unit by itself (the three largest libraries) is
-sliced by whole declarations. Its storage structs form their own unit, read
-first, because every later slice depends on them.
+sliced by whole declarations. Its storage structs then form their own unit,
+read first, because every later slice depends on them.
 
 **A declaration larger than the limit is reviewed in parts.** One exists
 today: the main storage struct is several thousand lines by itself. Such a
@@ -269,7 +307,7 @@ part inside the limit), and the ledger holds it as its parts:
 - Its cross review is the closing read of the whole (section 3.6), by one
   reader, which looks for what the parts cannot show each other. Its mark is
   recorded on the whole struct, never on a part, and the reader is none of
-  the threads that read a part first.
+  the threads that made a security read of a part.
 
 Each part takes as many fields as the limit in force allows, and its entry
 records which fields it held. A mark therefore stands for those fields, not
@@ -282,12 +320,13 @@ than the limit is not cut: it is a finding, and it is split in the code.
 
 ### 3.3 The loop on one unit
 
-1. The reader pass comes first, by the security thread or by another
-   thread that did not write the unit. A P1 or P2 it finds is fixed on the
-   unit's fix branch before the pull request is opened. Its write-up is
+1. The two security reads come first, by two threads that did not write the
+   unit, each handed in before its reader sees the other's. A P1 or P2
+   either finds is fixed on the
+   unit's fix branch before the pull request is opened. Both write-ups are
    posted on the pull request in the review repository, each finding as a
    thread and the list of what was checked and found sound as one comment.
-2. The reviewer runs at `full security-critical`, asked to check each
+2. The outside reviewer runs, asked for `full security-critical` and to check each
    entry point of the unit against the checklist in the description.
 3. Every finding gets one of the three answers the policy allows: accepted
    and fixed, refuted with the code quoted, or deferred to a card that
@@ -333,7 +372,7 @@ which may be called only by the Diamond itself.
 
 **Use 1: the checklist.** The tool writes the rules into every review-only
 pull request's description, with the unit's entry points listed against
-each. The reader pass works from the same list.
+each. Both security reads work from the same list.
 
 **Use 2: the gate check.** A mechanical check reads the compiler's syntax
 tree, lists the checks each entry point carries (its modifiers and the
@@ -360,7 +399,7 @@ numbered statement with a permanent id. Its form, its folder and the tests
 generated from it are a design of their own, which follows this one. This
 section says only what the review does with it.
 
-**The statements are in front of both layers.** The description of a
+**The statements are in front of every reader.** The description of a
 review-only pull request carries, beside the rules checklist, every
 approved statement that governs the unit, by id and text, and the rows of
 the lifecycle model the unit's entry points take part in. The reader works
@@ -397,11 +436,11 @@ listed as **the specification is silent**.
   removed. A behaviour never enters the specification because the code was
   found doing it.
 
-**The specification mark.** The ledger gains a mark beside the reader's
-and the reviewer's: the specification mark, written when every statement
+**The specification mark.** The ledger gains a mark beside the two
+reads' and the reviewer's: the specification mark, written when every statement
 that governs the declaration has a verdict of holds, and nothing the
-declaration does is still on the silent list. So the two
-safety layers and the specification check can be reported one by one, and a
+declaration does is still on the silent list. So the
+security reads, the reviewer and the specification check can be reported one by one, and a
 unit read before its statements were approved shows exactly what it still
 owes.
 
@@ -419,7 +458,7 @@ report cannot read complete against a rule nobody has checked.
 **Order.** A domain's statements are approved one step ahead of the review
 of its code, so a unit of stages 1 to 3 is opened with its statements in
 the description. The units of the trial were read before any statement
-existed. They keep their two marks, and the reader returns to each with the
+existed. They keep the marks they earned, and the reader returns to each with the
 trace table when its domain is approved. The reviewer runs again only if a
 verdict changes the code, which changes the hash and reopens the unit as
 any change does.
@@ -443,7 +482,7 @@ grouping would cost as much again and look from the same angle. The owner
 asked on 2026-11-22 for a review that cuts across the first, and approved
 this form the same day.
 
-**Every line is reviewed in two groupings, by two readers: once with its
+**Every line is reviewed in two groupings, by different readers: once with its
 file, and once with the user action that runs through it.**
 
 | Code | First review | Cross review |
@@ -459,17 +498,18 @@ already reads, as a review-only pull request cut the other way. The size
 limit applies. An action too long for one review is cut where it calls back
 into the platform's own entry points.
 
-**What form it takes.** For an action that moves funds: a reader pass and a
-converged reviewer loop, as for a first review. For a read-only view: the
-reader pass alone.
+**What form it takes.** For an action that moves funds: one security
+read and the outside reviewer's converged normal pass, on the new grouping.
+For a read-only view: the read alone. A second read is not asked for here:
+the text has had its two, and this read is for how the pieces meet.
 
-**The reader of a cross review is never the reader of the first review of
-the same code.** The tool that writes the mark refuses when the two are the
-same thread.
+**The reader of a cross review is neither of the readers of the first review
+of the same code.** The tool that writes the mark refuses when it is a
+thread that made either security read.
 
-**The fourth mark.** The ledger carries the cross review as its own mark,
-beside the reader's, the reviewer's and the specification's. Covered means
-all four.
+**The fifth mark.** The ledger carries the cross review as its own mark,
+beside the two security reads', the reviewer's and the specification's.
+Covered means all five.
 
 **A declaration on no action's path is listed.** It is dead code, or
 behaviour nobody specified, and each one becomes a question.
@@ -522,7 +562,7 @@ part.
   hash is taken over the fields a signing path reads and their shape, and
   a redeploy to new addresses shows as a listed change that the unit's
   reviewer confirms, not as a silent pass.
-- **The same two layers,** inside the same size limit, with the planted
+- **The same two reads and outside reviewer,** inside the same size limit, with the planted
   runs, the cross reader and the closing lines of section 8.
 - **Six lenses of its own:** keys and secrets; what is signed and for
   whom; trust in what the code reads (the indexer, a node's answer, the
@@ -611,14 +651,14 @@ house. The audit firm reads the rule files as part of its first pass.
 
 | Record | Where | Holds |
 | --- | --- | --- |
-| The ledger | This repository, beside the contracts | Each hash with its four marks: the reader pass, the reviewer loop, the specification and the cross review, each as an opaque review number. No finding, no description |
-| The coverage report | Generated, printed by one command and by CI | Per area and per file: the share that carries each mark and the share that carries all four, each uncovered declaration by name, and the trace counts for each domain |
+| The ledger | This repository, beside the contracts | Each hash with its five marks: the first and the second security read, the outside reviewer's normal pass, the specification and the cross review, each as an opaque review number. No finding, no description |
+| The coverage report | Generated, printed by one command and by CI | Per area and per file: the share that carries each mark and the share that carries all five, each uncovered declaration by name, and the trace counts for each domain |
 | The stored-value table | Generated, in this repository | Each stored figure that holds funds or status, every writer and reader of it, and the statement that permits each writer (section 3.6) |
 | The trace tables | The review repository, one for each unit | Each statement that governs the unit, where the code holds it, its tests and its verdict (section 3.5) |
 | The order list | This repository, beside the ledger | The areas, their order and their state: waiting, in review, converged |
 | The findings | The review-only pull requests, in the review repository | Every finding is a review thread: its round, its severity, how it was answered and how it was closed (section 8) |
 | The findings report | Generated by one command from those threads, kept in the review repository | Every finding of the pass in one table. Fixed at the audit freeze and handed to the auditors privately |
-| The review index | The review repository | Each review number: its pull request, its unit, its reading thread, its mode and rounds |
+| The review index | The review repository | Each review number: its pull request, its unit, its reading threads, its mode and rounds |
 
 **What this repository shows is areas and status, never findings.** The
 ledger says code was reviewed and nothing about what was found. The report
@@ -632,7 +672,9 @@ them and is never edited by hand, so the two cannot disagree.
 recomputes the hashes from the reviewed head, and a check in CI refuses an
 entry whose hash matches no declaration in the tree at the commit it names.
 It also refuses a mark that names a contract which does not carry the code
-there, a reader or cross-review mark that names no thread, and a part that is not a run of its struct's fields.
+there, a security read or cross-review mark that names no thread, a second
+read by the thread that made the first, and a part that is not a run of its
+struct's fields.
 
 **How that is checked without a build for each commit.** The hash needs the
 compiler to resolve names, and nothing else. Asked for the syntax tree
@@ -705,14 +747,14 @@ today's code is reviewed too. The reasons are sound ones:
 
 **3a, today's facets.** Each is a unit like any other: by file, inside the
 size limit, with the rules checklist and the statements in the
-description, a reader pass by a thread that did not write it and a
-converged `full security-critical` loop. Its cross review is by user
+description, two security reads by threads that did not write it and the
+outside reviewer's converged pass. Its cross review is by user
 action (section 3.6). A facet the batch touches waits for its wave.
 
 **3b, the new facets.** Each is written in pull requests that meet the
 coverage rule themselves: inside the size limit, with the checklist and
-the statements in the description, a reader pass by a thread that did not
-write it, and a converged loop. Every line of the new tree is covered as
+the statements in the description, two security reads by threads that did
+not write it, and the outside reviewer's converged pass. Every line of the new tree is covered as
 it is written. Their cross review is by file.
 
 Three things keep 3b honest:
@@ -785,7 +827,8 @@ P1 and P2.
 
 **Third result.** A unit of 1,442 lines with three planted faults: all three
 reported as P1, on the right lines, in about three minutes. The size limit
-moved to about 1,500 (section 2.3).
+moved to about 1,500, and returned to 1,000 when the second security read
+was added (section 2.3).
 
 **Fourth result.** A second run on the same head, with the first run's
 threads still open, reported nothing: the reviewer does not repeat what it
@@ -805,7 +848,7 @@ with fixes) and one slice of a large library remain.
 
 ### 7.1 The planted-fault run
 
-A clean round means only as much as the reviewer is known to catch. So
+A clean read means only as much as the readers are known to catch. So
 units with faults planted in them are reviewed, on branches made for that
 and never merged:
 
@@ -823,17 +866,23 @@ and never merged:
 - **Every run includes a missing-rule fault:** a check removed from an
   entry point that no sibling in the unit carries, so nothing in the unit
   contradicts it. It is the kind the reviewer missed on a plain run.
-- The result is a table: each planted fault, and whether the reviewer
-  reported it, whether the reader pass reported it (run by a thread that
-  did not plant it), and in which round.
+- **The readers don't know.** Neither security read is made by the thread
+  that planted the faults, and neither reader is told what was planted, how
+  many there are, or what the other found.
+- The result is a table: each planted fault, and whether the first read, the
+  second read and the outside reviewer each reported it. A fault neither
+  security read reported is a miss (section 2.3). The table says which
+  reader missed what even when the other caught it, and it stays private.
+  The public ledger holds the run's unit, its size and its counts.
 - **It repeats by itself.** After every ten units (**Default**), and
   before any step up the size ladder, the tool opens a planted-fault pull
   request at the current size with faults drawn from a kept set and new
-  ones added by the security thread. No unit's reviewer mark is written to
-  the ledger while the latest run has a miss.
-- A fault the reviewer missed is kept in the set for every later run.
+  ones added by the security thread. The ten are counted by their second
+  security read. No second-read mark is written to the ledger while the
+  latest run has a miss.
+- A fault any of them missed is kept in the set for every later run.
 
-The **Default** values after the trial: one clean round, about 1,500 lines
+The **Default** values after the trial: one clean round, 1,000 lines
 a unit, a planted-fault run every ten units.
 
 ## 8. Every finding closed before mainnet
@@ -972,12 +1021,12 @@ round was done was rejected: it is not a proof the check can read.
 4. A ledger entry whose hash matches no declaration at its commit is
    refused in CI.
 5. The sweep records a contract change of 400 lines with a converged
-   security-critical round, and lists the declarations of a change of 3,000
+   round and two security reads, and lists the declarations of a change of 3,000
    lines as uncovered.
 6. The report's total equals covered declaration code over all declaration
    code, and every exclusion appears with its reason.
 7. The trial's known-answer unit is reported by the pass, and the
-   planted-fault table states, per fault, which layer reported it.
+   planted-fault table states, per fault, which of the three reported it.
 8. The launch check refuses with one open review-only pull request; with
    one unresolved thread; with a resolved thread that has no closing line;
    with a closing line whose commit is not an ancestor of the launched
@@ -988,16 +1037,21 @@ round was done was rejected: it is not a proof the check can read.
 10. The findings report lists exactly the threads of the review-only pull
     requests, and a thread added after the report was generated makes the
     committed report stale and the check say so.
-11. A hash with the reviewer's mark and no reader mark is reported as not
-    covered, and so is the reverse. The ledger's entry check refuses a
-    reader mark whose reading thread is the thread that wrote the fix
-    under review.
+11. A hash that lacks any one of the first read, the second read and the
+    reviewer's mark is reported as not covered. The ledger's entry check
+    refuses a security read whose thread wrote the fix under review, and a
+    second read by the thread that made the first, over any of the same
+    struct fields included. A second read that names the outside reviewer
+    in place of a thread is accepted. One that names both, or neither, is
+    refused, and so is one that carries no date of its own. A cross review
+    by the thread that wrote the fix under review is refused.
 12. A planted-fault pull request is not counted by the launch check and
     its branches cannot be opened against `main`.
-13. With a miss in the latest planted-fault run, the ledger's entry check
-    refuses a new reviewer mark, the limit steps down one rung, and the
-    units converged since the last full catch are listed as needing review
-    again. A step up is refused without a full catch at the next size.
+13. The ledger's entry check refuses a second-read mark until one
+    planted-fault run caught in full is recorded. With a miss in the latest
+    run it refuses every one made since the last full catch, the limit steps down one rung, and the
+    units read a second time since the last full catch are listed as
+    needing that read again. A step up is refused without a full catch at the next size.
 14. The tool deletes the branches of a review-only pull request it closes,
     leaves those of an open one, and reports a `claude/review-` branch with
     no open pull request.
@@ -1019,7 +1073,7 @@ round was done was rejected: it is not a proof the check can read.
     generates is refused.
 20. A planted-fault run with no missing-rule fault does not count toward a
     step up the size ladder.
-21. A declaration with a reader mark and a reviewer mark and no
+21. A declaration with both security reads and the reviewer's mark and no
     specification mark is reported as not covered, and names the statements
     it still owes a verdict on.
 22. A trace table with a blank verdict, or a row whose statement id is not
@@ -1035,8 +1089,8 @@ round was done was rejected: it is not a proof the check can read.
     table as differs.
 26. A declaration with every mark but the cross review is reported as not
     covered.
-27. A cross-review mark whose reader is the reader of the same
-    declaration's first review is refused.
+27. A cross-review mark whose reader made either security read of the same
+    declaration is refused.
 28. The unit tool, given a user action, builds a review whose declarations
     are exactly those the action reaches, and cuts it at the platform's own
     entry points when it is over the size limit.
@@ -1060,7 +1114,13 @@ round was done was rejected: it is not a proof the check can read.
     refused by the scope check. Off-chain coverage falls when a covered
     file changes by more than its comments, and the contracts' coverage
     is unchanged by it.
-36. A proof of a rounding direction fails when the direction is reversed
+36. The lines of a file's declarations add up to the file's length, with
+    comments, imports and blank lines counted once. A file at the limit is
+    one slice, and a file one line longer is cut between whole
+    declarations.
+37. The launch check refuses a coverage report that does not say it asked
+    for all five marks.
+38. A proof of a rounding direction fails when the direction is reversed
     in the library. A property proved only at a reduced width is listed
     as bounded, and one the tool did not finish is listed as not finished
     and reported as sampled. Neither is ever listed as proved.
@@ -1078,14 +1138,19 @@ round was done was rejected: it is not a proof the check can read.
 ## 11. Residuals
 
 - **Text, not combinations** (section 2.2).
-- **Two layers, both ours.** The pass is a reader pass and a Codex loop.
-  It does not replace the outside audit and is not presented as one.
-- **Either layer can miss.** The planted-fault run measures the reviewer
-  throughout the pass, and the report states the catch rate beside the
-  coverage figure. A coverage figure is never shown without it. Nothing
-  measures the reader pass the same way: a planted fault is known to the
-  team that reads. Its check is the reviewer and the outside audit.
-- **Planted faults are ours.** The reviewer is measured on the kinds of
+- **Two reads of our own, and one reviewer.** They do not replace the
+  outside audit and are not presented as one.
+- **The outside reviewer's security pass is not always available.** Coverage
+  never waits for it. A unit it did not finish has two reads of ours in its
+  place, and the ledger says which one stood as the second read.
+- **Our two readers work from the same rules.** They take different routes
+  and don't see each other's results, but they share the lenses and the
+  rules file. The outside reviewer and the outside audit are the check on
+  what those leave out.
+- **Any of them can miss.** The planted-fault run measures them throughout
+  the pass, and the report states the catch rate beside the coverage figure.
+  A coverage figure is never shown without it.
+- **Planted faults are ours.** The readers are measured on the kinds of
   fault we thought to plant.
 - **A rule nobody wrote down is checked by no one.** The checklist and the
   gate check cover the rules in the rules file. A rule missing from the
@@ -1135,10 +1200,10 @@ round was done was rejected: it is not a proof the check can read.
 10. **Recognise review-only pull requests by a label.** Rejected: a
     forgotten label hides a pull request from the launch check. The base
     branch's name cannot be forgotten.
-11. **The reviewer loop alone.** Rejected on the trial: it reported every
+11. **The outside reviewer alone.** Rejected on the trial: it reported every
     planted P1 and none of the reader's four design points.
-12. **The reader pass alone.** Rejected: one reader shares one blind spot,
-    and the loop costs minutes per unit.
+12. **The security reads alone.** Rejected: two readers of ours work from one
+    set of rules, and the reviewer costs minutes per unit.
 13. **Choose the size by judgement.** Rejected: a planted-fault run takes
     three minutes and measures it.
 14. **A second clean round for units that move funds.** Dropped on the
@@ -1164,7 +1229,7 @@ round was done was rejected: it is not a proof the check can read.
     readers, and the second would start from the first's conclusions. The
     reader who has the code open is the one placed to say where a rule is
     held.
-21. **Fold the specification check into the reader mark.** Rejected: the
+21. **Fold the specification check into a security read's mark.** Rejected: the
     units of the trial would lose a mark they earned, and the report could
     not say which of the two a declaration still owes.
 22. **Wait for the whole specification before any review.** Rejected: it
@@ -1179,9 +1244,9 @@ round was done was rejected: it is not a proof the check can read.
     correct functions is seen only by following the sequence.
 25. **The cross review by the same reader.** Rejected: the second read
     would start from the first's conclusions.
-26. **A reviewer loop on every cross review, views included.** Rejected: a
+26. **The outside reviewer on every cross review, views included.** Rejected: a
     view moves nothing, and the first review already put it through the
-    loop. The reader pass alone is kept for it.
+    loop. The read alone is kept for it.
 27. **Leave the stored-value cut to the four checks that exist.** Rejected:
     four figures are guarded and the rest are not, and nothing says which.
 28. **Review all off-chain code, or leave it to the outside audit.** All
@@ -1192,6 +1257,18 @@ round was done was rejected: it is not a proof the check can read.
     is practical only on code with no storage and no calls out. Tests
     sample, and the arithmetic every loan rests on is small enough to
     examine in full.
+30. **Keep the outside reviewer's security pass as the required second
+    read.** Rejected: it is not always available, and coverage would wait on
+    something we don't control. It counts whenever it finishes.
+31. **Let the reviewer's normal pass stand for the second read.** Rejected:
+    it filters out what a reader reports, and it is kept as a mark of its
+    own so the report shows which code has had which.
+32. **One mark that counts two reads.** Rejected: the report could not say
+    which read a declaration still owes, and nothing could check that the
+    two were made by different threads.
+33. **Count only the declarations' own lines toward the limit.** This was
+    the tool's first form. Rejected: a reader reads the comments too, and
+    the count came out smaller than the reading.
 
 ## 13. Recommendation
 
@@ -1213,13 +1290,13 @@ check of section 8.
 | The planted-fault run that repeats by itself, the size ladder, the branch clean-up | Test tooling, with the security thread's fault set | With the unit tool |
 | The ledger, the report, the CI warning, the entry check | Test tooling | Now |
 | The order list, with the batch's changed files | Security, with the batch assembler's file list | Now |
-| The pass, stages 1 and 2: the reader pass and the reviewer loop on each unit | Security leads. A unit is not read or triaged by the thread that wrote it | After the trial |
+| The pass, stages 1 and 2: the two security reads and the outside reviewer on each unit | Security leads, with a second reading thread. A unit is not read or triaged by a thread that wrote it | After the trial |
 | The weekly sweep | Issue hygiene | When the ledger exists |
 | The launch check `review findings closed`, the findings report, the `review-finding` label | Governance, with test tooling | Before the pass starts |
 | The policy text: the rule, the size limit, the closing lines, the freeze gate | Governance | With the ledger |
 | Stage 3a, today's facets | Security leads, with readers from threads that did not write each facet | After each facet's wave has landed |
 | Stage 3b, the new facets | The threads that write the new facets, each read by another | With the refactor pass (#3926) |
-| The cross review: the unit tool's cut by action, the fourth mark, the list of declarations on no path | Test tooling builds. Security leads the reading, with a second reader for each unit | After the first reviews of stage 1 |
+| The cross review: the unit tool's cut by action, the cross-review mark, the list of declarations on no path | Test tooling builds. Security leads the reading, with a second reader for each unit | After the first reviews of stage 1 |
 | The stored-value table and its check | Test tooling. Design rules on a disputed writer | With the gate check (#3944) |
 | The specification lens: statements in the description, the trace table, the specification mark, the counts in the report | Security reads. Test tooling builds the table's check and the description | With the first approved domain |
 | Off-chain code that can move funds (section 3.7): the scope check, the ledger's file rows, the reading | Test tooling builds the check. Security leads the reading, the deploy scripts first | After the standalone contracts. Before the audit tag |

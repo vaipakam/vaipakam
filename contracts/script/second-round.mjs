@@ -48,12 +48,14 @@ import {
   CONTRACTS_DIR,
   excludedReason,
   LEDGER_FILE,
+  linesIn,
   MARKS,
   partsOf,
   readJson,
   RECORD_DIR,
   treesAt,
 } from './review-coverage.mjs';
+import { THREAD_FIELDS } from './lib/review-marks.mjs';
 
 export const SECOND_ROUND_FILE = join(RECORD_DIR, 'second-round.json');
 
@@ -107,7 +109,7 @@ export function recordProblems(record, ledger, declsAt) {
   const planted = ledger?.plantedRuns ?? [];
   const entries = ledger?.entries ?? {};
   const firstRound = new Set(Object.values(entries).flatMap((e) => MARKS.map((m) => e[m]).filter(Boolean)));
-  const firstThreads = new Set(Object.values(entries).flatMap((e) => [e.readerThread, e.fixThread, e.crossReviewThread].filter(Boolean)));
+  const firstThreads = new Set(Object.values(entries).flatMap((e) => THREAD_FIELDS.map((f) => e[f]).filter(Boolean)));
   const seen = new Set();
   for (const run of runs) {
     const name = `run ${isText(run?.review) ? run.review : '(no review number)'}`;
@@ -147,7 +149,7 @@ export function recordProblems(record, ledger, declsAt) {
     const limit = limitAt(planted, at);
     if (limit.reason) bad(limit.reason);
     else {
-      const lines = read.reduce((n, d) => n + d.lines, 0);
+      const lines = linesIn(read);
       // The one cut the first round allows: a struct, at its fields (design §3.2).
       const cut = read.length === 1 ? partsOf(read[0], limit.lines) : [];
       if (run.parts !== undefined) {
