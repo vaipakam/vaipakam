@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { DisplayLanguage, useAdvancedText, useTransactionText } from './displayContext.ts'
 import {ManageItem} from './ItemPosition.tsx'
 import { Management } from './LenderOptions.tsx'
 import { manage, reviewManagement, submitManagement, type State, type Intent, type Review } from './management.ts'
@@ -28,7 +28,7 @@ import { Alerts, Insights, Health } from './Insights.tsx'
 import { estimate, type Funds } from './funds.ts'
 import { Balances, Transfer } from './Balances.tsx'
 import { subscribe, confirmations } from './confirmations.ts'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { assets, type Feed, type Pair, exact, parse, pct, short } from './model.ts'
 import { Dialog, History, Identity, Pages } from './ui.tsx'
@@ -431,6 +431,8 @@ function Manage({
   account: Address
   close: () => void
 }) {
+  const language = useContext(DisplayLanguage)
+  const a = useAdvancedText()
   const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const [credits, credit] = useState<ReturnType<typeof claimedFunds>>([])
@@ -629,11 +631,12 @@ function Manage({
         <>
           <Identity pair={position.pair} />
           {plan ? <section className="management">
-            <strong>{plan.title} · {network.name}</strong>
-            {plan.details.map((d,i)=><p key={i}>{d}</p>)}
-            <small>Block {String(plan.block)} · Review expires {localTime(plan.deadline)}. The transaction uses the state at execution.</small>
-            <button className="primary" disabled={busy} onClick={()=>operation(plan.intent,true)}>{plan.title}</button>
-            <button disabled={busy} onClick={()=>{preview(undefined);refresh(n=>n+1)}}>Back to position</button>
+            <strong>{a(plan.intent.kind)} · {network.name}</strong>
+            {language !== 'en' && <p>{plan.intent.kind === 'claim' && position.status === 4 ? a('claimFallback') : a(`${plan.intent.kind}Note` as const)}</p>}
+            {plan.details.map((d,i)=><p key={i} lang="en" dir="ltr">{d}</p>)}
+            <small>{a('block')} {String(plan.block)} · {a('expiry',{date:localTime(plan.deadline)})}</small>
+            <button className="primary" disabled={busy} onClick={()=>operation(plan.intent,true)}>{a(plan.intent.kind)}</button>
+            <button disabled={busy} onClick={()=>{preview(undefined);refresh(n=>n+1)}}>{language === 'en' ? 'Back to position' : a('back')}</button>
           </section> : !r ? (
             <>
               {position.status!==1 && (state ? <fieldset className="managementFrame" disabled={busy}>
@@ -817,7 +820,7 @@ function Manage({
               {position.borrower && (
                 <>
                   <p>
-                    {source} balance · {r.available === undefined ? "Unavailable" : exact(r.available)} {token}
+                    {txText(source)} · {r.available === undefined ? txText('Unavailable') : exact(r.available)} {token}
                   </p>
                   <FundFlow from={source} to={purpose === 'Add collateral' ? 'Pledged collateral' : 'Loan settlement'}
                     caption="At review" amount={exact(r.due)+' '+token}
@@ -825,30 +828,27 @@ function Manage({
                   {purpose === 'Add collateral' && (
                     <div className="access">
                       <b>
-                        Collateral after adding funds · {exact(r.l.collateralAmount + r.part)} {token}
+                        {txText('Collateral')} · {exact(r.l.collateralAmount + r.part)} {token}
                       </b>
                       <p>
-                        Health factor · {healthText(r.hf)} →{' '}
-                        {healthText(projectedHealth(r.hf, r.l.collateralAmount, r.part))} estimated at current prices.
-                        Values below 1 risk liquidation. Added funds stay pledged and can be lost.
+                        HF · {txText(healthText(r.hf))} → ≈ {txText(healthText(projectedHealth(r.hf, r.l.collateralAmount, r.part)))} · {a('health')}
                       </p>
                     </div>
                   )}
                   {purpose === 'Partial repayment' && (
                     <p>
-                      Remaining principal · {exact(r.l.principal - r.part)} {token}. Payment includes{' '}
-                      {exact(r.due - r.part)} {token} in interest and any late fees.
+                      {a('partialDue',{amount:exact(r.l.principal - r.part)+' '+token,fees:exact(r.due - r.part)+' '+token})}
                     </p>
                   )}
                   {source === 'Vault' ? (
                     <p>
-                      No token approval.{' '}
+                      {a('noApproval')}{' '}
                       {purpose !== 'Add collateral' &&
-                        'The final debit can increase as interest and late fees accrue. The contract does not cap the vault debit.'}
+                        a('uncapped')}
                     </p>
                   ) : (
                     <p>
-                      Approve up to {exact(r.cap)} {token}. An unused approval remains until spent or reset.
+                      {a('upTo',{amount:exact(r.cap)+' '+token})}
                     </p>
                   )}
                   {source === 'Wallet' && r.allowance > 0n ? (

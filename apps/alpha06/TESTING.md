@@ -372,3 +372,9 @@ After the production build, run `npm run test:languages` with Chromium available
 ### Transaction language
 
 Run `npm run test:transaction-languages` with Chromium installed. Set `CHROMIUM_PATH` to select a local executable and `LOCALE_OUTPUT` to save the review screenshots. The offline fixture renders the order review with a deterministic preparation result, checks the source amount, numeric rows, overflow and initial consent, and checks that acceptance enables the button. It never submits. Cover both sides in every language at 375 and 1280 pixels in light and dark mode. Check that each movement explanation has translations and unknown messages pass through unchanged. The screenshots cover standard order reviews only. Keep signed content and wallet errors verbatim.
+
+### Advanced transaction language
+
+Run `npm run test:advanced-languages` in Alpha06 with Chromium available. Use `CHROMIUM_PATH` for a local executable and `LOCALE_OUTPUT` for screenshots. Local in-memory fixtures exercise lender and borrower limits, partial fills, scheduled funding, refinancing, separate and atomic opening, mixed routing, private offers from either side, withdrawal queues and releases, and adding or reclaiming lending funds. All ten languages run in light and dark themes at 375 and 1280 pixels. Check that unsupported external calls stay blocked, an unusual rate still requires a second acknowledgement, figures match English and every screen fits horizontally. The test stops before submission. Continue running the fork suite for execution checks.
+
+Review translations of a whole-collection permission separately from a single NFT permission. When changing reserve instructions verify the trigger and target, source and destination, automatic spending, and the effect of a release. Compare partial payments and spending limits against their actual reviewed token amounts. Tests must fail for missing values or omitted placeholders.

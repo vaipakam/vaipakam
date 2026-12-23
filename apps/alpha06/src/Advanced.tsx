@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -31,6 +31,7 @@ export function Workflow({
   close: () => void
   children: (review: (t: Task) => void) => ReactNode
 }) {
+  const a = useAdvancedText()
   const txText = useTransactionText()
   const [ack, accept] = useState(false),
     [task, set] = useState<Task>(),
@@ -72,7 +73,7 @@ export function Workflow({
         )}
         {task ? (
           <>
-            <h3>Review on {network.name}</h3>
+            <h3>{a('review')} · {network.name}</h3>
             <p>{task.label}</p>
             {task.warning && (
               <label>
@@ -83,7 +84,7 @@ export function Workflow({
               {txText('Confirm in wallet')}
             </button>
             <button disabled={busy} onClick={() => set(undefined)}>
-              Back
+              {a('back')}
             </button>
           </>
         ) : (
@@ -198,6 +199,8 @@ function Options({
   )
 }
 function Sale({ d, review }: Props) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const {
     p: {
       pair: { pledge, coin },
@@ -234,21 +237,13 @@ function Sale({ d, review }: Props) {
               review(
                 action(
                   d,
-                  'Sell up to ' +
-                    exact(cap) +
-                    ' ' +
-                    pledge +
-                    ' to repay in full. Current minimum proceeds ' +
-                    exact(sale[1]) +
-                    ' ' +
-                    coin +
-                    '. The protocol recalculates the amount at execution. Claim remaining collateral after settlement.',
+                  a('sale',{amount:exact(cap)+' '+pledge, net:exact(sale[1])+' '+coin}),
                   { name: 'swapToRepayFull', args: [d.s.id, d.routes, cap, d.now + 300n] },
                 ),
               )
             }
           >
-            Review collateral sale
+            {a('reviewSale')}
           </button>
         </>
       ) : (
@@ -293,6 +288,8 @@ function Sale({ d, review }: Props) {
   )
 }
 function Refinance({ d, review }: Props) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const { s, p, old, caps, offerId, live, offer, payment, approval } = d,
     coin = p.pair.coin
   const [checking, check] = useState(false),
@@ -309,8 +306,7 @@ function Refinance({ d, review }: Props) {
   return (
     <>
       <p>
-        Replace this loan with a new fixed-rate loan. The same principal and collateral carry over. Your wallet pays
-        interest and any fee shortfall. Existing automation does not transfer.
+        {a('carry')}
       </p>
       <p>
         Payoff now · {exact(payment[1])} {coin}. Wallet share now · {exact(payment[3])} {coin}.
@@ -355,9 +351,9 @@ function Refinance({ d, review }: Props) {
                     </p>
                     <button
                       disabled={s.funds[0].balance < payment[4] || (!!approval && approval !== payment[4])}
-                      onClick={() => review(permitTask(d))}
+                      onClick={() => review({...permitTask(d),label:a('permit',{amount:exact(payment[4])+' '+coin,id:String(offerId)})})}
                     >
-                      Review payoff authorization
+                      {a('review')} · {a('authorization')}
                     </button>
                     {s.funds[0].balance < payment[4] && <p>Insufficient {coin} in wallet.</p>}
                   </>
@@ -369,15 +365,13 @@ function Refinance({ d, review }: Props) {
                     review(
                       action(
                         d,
-                        'Remove payoff permission from request #' +
-                          offerId +
-                          '. This does not reset the token approval.',
+                        a('remove',{id:String(offerId)}),
                         { name: 'clearRefinancePayoffPermit', args: [offerId] },
                       ),
                     )
                   }
                 >
-                  Review removing permission
+                  {a('review')} · {a('turnOff')} · {a('authorization')}
                 </button>
               )}
             </>
@@ -401,17 +395,13 @@ function Refinance({ d, review }: Props) {
               review(
                 action(
                   d,
-                  'Allow refinance requests up to ' +
-                    pct(bps) +
-                    ' APR ending by ' +
-                    stamp(limit) +
-                    '. This only sets limits.',
+                  a('bounds',{ rate:pct(bps), date:stamp(limit) }),
                   { name: 'setAutoRefinanceCaps', args: [s.id, true, bps, limit] },
                 ),
               )
             }
           >
-            Review rate and date limits
+            {a('reviewLimits')}
           </button>
           {caps.enabled && (
             <>
@@ -456,21 +446,21 @@ function Refinance({ d, review }: Props) {
                     .finally(() => check(false))
                 }}
               >
-                {checking ? 'Checking rate…' : 'Review request'}
+                {checking ? a('checkRate') : txText('Review request')}
               </button>
               {failed && <p role="alert">Unable to verify the rate. Refresh the loan and try again.</p>}
               {!!s.funds[1].allowance && <p>Reset the protocol collateral approval in Portfolio first.</p>}
               <button
                 onClick={() =>
                   review(
-                    action(d, 'Turn off refinancing limits for this loan.', {
+                    action(d, a('turnOff') + ' · ' + a('limits'), {
                       name: 'setAutoRefinanceCaps',
                       args: [s.id, false, 0, 0n],
                     }),
                   )
                 }
               >
-                Review disabling limits
+                {a('review')} · {a('turnOff')} · {a('limits')}
               </button>
             </>
           )}
@@ -482,18 +472,14 @@ function Refinance({ d, review }: Props) {
             review(
               action(
                 d,
-                'Reset the entire Permit2 approval of ' +
-                  exact(approval) +
-                  ' ' +
-                  coin +
-                  '. This also affects other applications.',
+                a('permitReset',{amount:exact(approval)+' '+coin}),
                 { name: 'approve', args: [permit2, 0n] },
                 s.tokens[0],
               ),
             )
           }
         >
-          Review resetting Permit2 approval
+          {a('review')} · Permit2 · {txText('Reset token allowance to zero')}
         </button>
       )}
     </>

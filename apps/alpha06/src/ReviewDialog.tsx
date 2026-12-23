@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
@@ -44,6 +44,7 @@ export function ReviewDialog({
   close: () => void
   refresh: () => void
 }) {
+  const a = useAdvancedText()
   const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const terms = useContext(TermsContext)
@@ -154,12 +155,12 @@ export function ReviewDialog({
           {!data.setup && <FundFlow from="Your wallet" amount={exact(data.stake)+' '+(lend ? pair.coin : pair.pledge)}
             to={take ? lend ? 'Loan funding' : 'Pledged collateral' : 'Reserved in your vault'}
             effect={take ? 'Approval alone opens no loan. Acceptance uses the order terms below.' : 'Posting reserves funds. Each match opens a separate loan. Approval alone does not post the order.'}/>}
-          {data.setup === 'Risk level' && <strong>Applies to your entire vault · no funds move yet</strong>}
+          {data.setup === 'Risk level' && <strong>{a('scope')}</strong>}
           {data.floor !== undefined && data.amountCap !== undefined && (
             <p className={amount > data.amountCap || collateral < data.floor ? 'risk' : undefined}>
-              Minimum collateral for {exact(amount)} {pair.coin} · {exact(data.floor)} {pair.pledge}
+              {a('floor', {amount: exact(amount) + ' ' + pair.coin})} · {exact(data.floor)} {pair.pledge}
               <br />
-              Maximum loan with {exact(collateral)} {pair.pledge} · {exact(data.amountCap)} {pair.coin}
+              {a('cap', {amount: exact(collateral) + ' ' + pair.pledge})} · {exact(data.amountCap)} {pair.coin}
             </p>
           )}
           {lend && (
@@ -169,8 +170,7 @@ export function ReviewDialog({
           )}
           {data.stake > data.balance && (
             <p className="risk">
-              Wallet short by {exact(data.stake - data.balance)} {lend ? pair.coin : pair.pledge}. Obtain {network.name}
-              test tokens before continuing.
+              {a('short', { amount: exact(data.stake - data.balance) + ' ' + (lend ? pair.coin : pair.pledge), network: network.name })}
             </p>
           )}
           {!lend && !trade.refinance && (
@@ -182,36 +182,26 @@ export function ReviewDialog({
       )}
       {trade.route && trade.route.orders.length > 1 && (
         <p className="risk">
-          Loan {trade.route.index + 1} of {trade.route.orders.length}. Each confirmation opens a separate loan. Closing
-          stops the remaining steps. Confirmed loans stay open.
+          {a('separate', { n: trade.route.index + 1, count: trade.route.orders.length })}
         </p>
       )}
       {trade.refinance !== undefined && (
         <p>
-          Refinance loan #{String(trade.refinance)}. This opens a new loan with the existing collateral. Proceeds settle
-          the previous lender. The borrower covers any shortfall.
+          {a('refi', { id: String(trade.refinance) })}
         </p>
       )}
       {data && !done && (
         <>
           {trade.limit && (
             <p>
-              Matching can improve your rate within {lend ? pct(rate) + '–100%' : '0%–' + pct(rate)}. A direct take uses
-              your stated rate. {lend ? 'Matching can also shorten the term. ' : ''}Figures below assume a single fill
-              at your limit for the full term.
+              {a('range', {range: lend ? pct(rate) + '–100%' : '0%–' + pct(rate)})}{' '}
+              {lend && a('shorter')}{' '}{a('assume')}
             </p>
           )}
           {trade.minimum && (
             <p className="risk">
-              You may {lend ? 'lend' : 'borrow'} less than requested. Each fill opens a separate loan with its own fee,
-              collateral and due date. A remainder below your minimum can close unfilled.{' '}
-              {lend
-                ? 'A direct borrower takes the full amount.'
-                : 'A direct lender can fund only the minimum, using ' +
-                  exact(orderBounds(trade).collateralAmount) +
-                  ' ' +
-                  pair.pledge +
-                  ' collateral, and close the order. Matched loans can use more collateral up to your posted total.'}
+              {a('partial')}{' '}
+              {lend ? a('directBorrow') : a('directLend', {amount: exact(orderBounds(trade).collateralAmount) + ' ' + pair.pledge})}
             </p>
           )}
           <dl className="reviewFigures">
@@ -283,34 +273,26 @@ export function ReviewDialog({
                 terms.open()
               }}
             >
-              Review risks and terms
+              {a('terms')}
             </button>
           ) : data.setup === 'Risk level' ? (
             <p>
-              This changes your entire vault to level {data.risk?.level} (
-              {data.risk?.level === 2 ? 'all assets including illiquid tokens' : 'liquid assets'}), across all markets.
-              It may expand existing trading permissions after a delay. No funds move in this step.
+              {a('level', {level: data.risk?.level ?? txText('Unknown')})} · {a(data.risk?.level === 2 ? 'allAssets' : 'liquid')}
             </p>
           ) : data.setup === 'Strict pair acknowledgement' ? (
             <p>
-              Your strict mode requires acknowledgement for this specific pair. A waiting period can apply. This does
-              not move funds.
+              {a('strict')}
             </p>
           ) : data.setup ? (
             <p>
-              This grants standing high-risk consent for this pair. Collateral may be difficult to sell and can be worth
-              less than the debt. No funds move in this step.
+              {a('high')}
             </p>
           ) : (
             <p>
               {take
                 ? txText('Signing binds these terms for up to ten minutes.')
                 : trade.schedule
-                  ? 'Funding must arrive before ' +
-                    displayTime(trade.schedule.cutoff) +
-                    '. Each fill is due on ' +
-                    trade.schedule.due +
-                    ' UTC at its funding time. Pauses and approved extensions can move repayment later. Cancel any unfilled balance to release collateral.'
+                  ? a('scheduled', { cutoff: displayTime(trade.schedule.cutoff), due: trade.schedule.due })
                   : txText('This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. The term starts at funding. A later fill can move the due date past your target.')}{' '}
               {txText('Approve exactly {amount} if needed, then confirm. A failed transaction can leave an approval.', { amount: exact(data.stake) + ' ' + (lend ? pair.coin : pair.pledge) })}
             </p>
@@ -321,7 +303,7 @@ export function ReviewDialog({
           {!data.setup && (
             <p>
               {data.band.available
-                ? 'Term average ' + pct(Number(data.band.termAverage1e18) / 1e14) + ' APR'
+                ? a('average') + ' ' + pct(Number(data.band.termAverage1e18) / 1e14) + ' APR'
                 : txText('No term average available for comparison.')}
             </p>
           )}
@@ -329,9 +311,8 @@ export function ReviewDialog({
             <>
               {!data.setup && data.band.outside && (
                 <label className="check risk">
-                  <input type="checkbox" checked={ack} onChange={(e) => acknowledge(e.target.checked)} />I accept{' '}
-                  {pct(rate)} APR, outside the usual range and {String(data.band.distanceBps)} basis points{' '}
-                  {data.band.above ? 'above' : 'below'} the term average.
+                  <input type="checkbox" checked={ack} onChange={(e) => acknowledge(e.target.checked)} />
+                  {a('outside', { rate: pct(rate) })} · <bdi dir="ltr">{data.band.above ? '+' : '−'}{String(data.band.distanceBps)}</bdi>
                 </label>
               )}
               <label className="check">

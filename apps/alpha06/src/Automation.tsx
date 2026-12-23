@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
@@ -43,6 +43,7 @@ export function ReserveLookup({ account, refresh }: { account: Address; refresh:
   )
 }
 export function Automation({ source, close }: { source: Source; close: () => void }) {
+  const a = useAdvancedText()
   const txText = useTransactionText()
   const [s, set] = useState<State>(),
     [error, fail] = useState(false),
@@ -130,7 +131,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                       : 'No active members') +
                     '.'
                   : 'First change opens a borrowing for this loan.'}{' '}
-                Reserves and borrower settings are shared by all loans in this borrowing, including future members.
+                {a('shared')}
               </p>
             )}
             {s.paused !== false && (
@@ -143,15 +144,14 @@ export function Automation({ source, close }: { source: Source; close: () => voi
             {s.loan && <KeeperScans borrower={s.borrower} state={s} />}
             {change ? (
               <section className="panel">
-                <h3>Review change</h3>
+                <h3>{a('change')}</h3>
                 <p>{change.label}</p>
                 <p>
-                  {network.name} · {short(diamond)}. Settings can take effect immediately. Only confirm if the loans
-                  above still match your intent.
+                  {network.name} · {short(diamond)}. {a('immediate')}
                 </p>
                 <div className="between">
                   <button disabled={busy} onClick={() => review(undefined)}>
-                    Back
+                    {a('back')}
                   </button>
                   <button className="primary" disabled={busy} onClick={confirm}>
                     {txText('Confirm in wallet')}
@@ -192,6 +192,8 @@ export function Automation({ source, close }: { source: Source; close: () => voi
 }
 const scope = (s: State) => [s.b, s.b ? 0n : s.id]
 function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const draft = refill(s.cushion?.gap ?? 0n, s.funds[1].balance)
   const [kind, pick] = useState(prepare ? 1 : 0),
     [release, toggle] = useState(!s.loan),
@@ -253,7 +255,7 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
               set('')
             }}
           >
-            {t}
+            {i ? txText('Collateral') : a('payReserve')}
           </button>
         ))}
       </div>
@@ -268,7 +270,7 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
                 set('')
               }}
             >
-              {t}
+              {a(i ? 'releaseAction' : 'add')}
             </button>
           ))}
         </div>
@@ -285,7 +287,7 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
       <p>
         {release
           ? 'Released funds return to the vault. This can leave automatic actions short.'
-          : 'Funding alone does not turn automation on. Active instructions may spend these funds immediately.'}
+          : a('active')}
       </p>
       {reset ? (
         <button
@@ -295,15 +297,11 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
               args: [diamond, 0n],
               token: s.tokens[kind],
               label:
-                'Reset existing ' +
-                exact(allowance) +
-                ' ' +
-                unit +
-                ' approval to zero. This affects other pending actions too.',
+                a('resetAmount',{amount:exact(allowance)+' '+unit}),
             })
           }
         >
-          Review approval reset
+          {a('review')} · {txText('Reset token allowance to zero')}
         </button>
       ) : (
         <button
@@ -316,38 +314,30 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
                     name: 'withdrawBorrowingReserve',
                     args: [s.source.account, s.b, kind, amount],
                     label:
-                      'Release ' + exact(amount) + ' ' + unit + ' to your vault. Automatic actions may run short.',
+                      a('release',{amount:exact(amount)+' '+unit}),
                   }
                 : {
                     name: 'fundBorrowingReserve',
                     args: [...scope(s), kind, amount],
                     deposit: { kind, amount },
                     label:
-                      (allowance
-                        ? 'Use existing approval'
-                        : 'Approve exactly ' +
-                          exact(amount) +
-                          ' ' +
-                          unit +
-                          ', then confirm a second transaction') +
-                      ' to move ' +
-                      exact(amount) +
-                      ' ' +
-                      unit +
-                      ' from your wallet to the ' +
-                      (kind ? 'collateral' : 'payment') +
-                      ' reserve. Active rules can spend it immediately.',
+                      [
+                        allowance ? txText('The transaction uses an existing permission.') : a('second',{amount:exact(amount)+' '+unit}),
+                        txText('Your wallet'), exact(amount)+' '+unit, a(kind ? 'collReserve' : 'payReserve'), a('active')
+                      ].join(' · '),
                   },
             )
           }
         >
-          Review {release ? 'release' : 'funding'}
+          {a(release ? 'reviewRelease' : 'reviewFund')}
         </button>
       )}
     </>
   )
 }
 function Protection({ s, review, fund }: Props & { fund: () => void }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const old = s.group?.instructions,
     l = s.loan!,
     c = s.config
@@ -428,7 +418,7 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
       ) : (
         <label className="check">
           <input type="checkbox" checked={top} onChange={() => toggle(!top)} />
-          Add collateral when health falls
+          {a('top')}
         </label>
       )}
       {top && (
@@ -463,18 +453,23 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
             name: clear ? 'clearStandingInstructions' : 'setStandingInstructions',
             args: clear ? [s.b] : [...scope(s), r],
             label:
-              'Replace payment and collateral instructions. ' +
-              describe(r) +
-              '. Only reserved funds are available. Insufficient funds or delays can still lead to liquidation.',
+              [
+                a('rules'),
+                a('periodic') + ' · ' + a(r.payInterest ? 'yes' : 'no'),
+                a('repay') + ' · ' + (r.repayAtDue ? a('lead',{seconds:r.repayLeadSeconds}) : a('no')),
+                a('top') + ' · ' + (r.topUpTriggerHf ? a('topRule',{trigger:exact(r.topUpTriggerHf),target:exact(r.topUpTargetHf)}) : a('no')),
+              ].join(' · '),
           })
         }
       >
-        Review automation
+        {a('automation')}
       </button>
     </>
   )
 }
 function Renewal({ s, review }: Props) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const { l, bc, lc, due, bound, window, funding, preview } = s.loan!,
     mine = s.borrower ? bc : lc
   const [min, low] = useState(String(mine.enabled ? mine.minRateBps / 100 : Number(l.interestRateBps) / 100)),
@@ -491,17 +486,14 @@ function Renewal({ s, review }: Props) {
       name: s.borrower ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps',
       args: s.borrower ? [...scope(s), ...args, enable ? caps!.maxExtensionFee : 0n] : [s.id, ...args],
       label: enable
-        ? 'Allow repeated renewals · ' +
-          summary(caps!, s.borrower ? s.pair.coin : undefined) +
-          (s.automated === true
-            ? ''
-            : s.automated === false
-              ? '. Automated renewal is switched off. Consent can still allow direct renewal and future automation.'
-              : '. Automated renewal status is unknown.') +
-          (s.borrower
-            ? '. Interest is extra. Your vault can be charged beyond the reserve.'
-            : '. Your funds can stay lent until the agreed end.')
-        : 'Turn off your renewal consent.',
+        ? [
+            a('renew'), pct(caps!.minRateBps)+' – '+pct(caps!.maxRateBps)+' APR',
+            a('end')+' '+stamp(caps!.maxNewExpiry),
+            s.borrower && a('feeCap')+' '+exact(caps!.maxExtensionFee)+' '+s.pair.coin,
+            s.automated === false ? a('off') : s.automated !== true && a('unknownRenewal'),
+            a(s.borrower ? 'extra' : 'lent'),
+          ].filter(Boolean).join(' · ')
+        : a('disableRenew'),
     })
   }
   return (
@@ -562,12 +554,12 @@ function Renewal({ s, review }: Props) {
         </p>
       )}
       {(mine.enabled || (s.borrower && !!pending)) && (
-        <button onClick={() => save(false)}>Review turning off renewal</button>
+        <button onClick={() => save(false)}>{a('review')} · {a('disableRenew')}</button>
       )}
       {blocked ? (
         <p>Turn off full repayment under Rules first.</p>
       ) : l.periodicInterestCadence ? (
-        <p>Periodic loans cannot renew.</p>
+        <p>{a('periodicNo')}</p>
       ) : (
         <>
           <h3>Your renewal limits</h3>
@@ -580,12 +572,12 @@ function Renewal({ s, review }: Props) {
             <input inputMode="decimal" value={max} onChange={(e) => high(e.target.value)} />%
           </label>
           <label className="input">
-            Latest end (UTC)
+            {a('end')} (UTC)
             <input type="date" value={date} onChange={(e) => end(e.target.value)} />
           </label>
           {s.borrower && (
             <label className="input">
-              Fee cap per renewal
+              {a('feeCap')}
               <input inputMode="decimal" value={fee} onChange={(e) => set(e.target.value)} />
               {s.pair.coin}
             </label>
@@ -595,7 +587,7 @@ function Renewal({ s, review }: Props) {
             {s.borrower && 'Zero fee allows fee-free renewals only. Protected accounts may have a delay.'}
           </p>
           <button className="primary" disabled={!caps} onClick={() => save(true)}>
-            Review renewal
+            {a('renewal')}
           </button>
           {s.borrower && (
             <p>

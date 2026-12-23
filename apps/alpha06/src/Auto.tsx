@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -449,6 +449,11 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
   )
 }
 function Confirm({ data, action, close }: { data: Data; action: Action; close: () => void }) {
+  const a = useAdvancedText()
+  const actionName = {
+    'Add funds': a('add'), 'Take back': a('take'), 'Create rule': a('create'),
+    'Stop rule': a('stop'), Reinvest: a('again'), 'Stop reinvesting': a('stopAgain'),
+  }[action.kind]
   const txText = useTransactionText()
   const [preview, set] = useState<Awaited<ReturnType<typeof previewAuto>>>(),
     [message, status] = useState(''),
@@ -494,7 +499,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
     }
   }
   return (
-    <Dialog topic="lending/auto-lend" title={action.kind + ' · ' + data.coin} close={busy ? undefined : close}>
+    <Dialog topic="lending/auto-lend" title={actionName + ' · ' + data.coin} close={busy ? undefined : close}>
       {!hash && (
         <>
           <Stops data={data} />
@@ -502,8 +507,8 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
             <p>
               {exact(action.amount)} {data.coin} ·{' '}
               {action.kind === 'Take back'
-                ? 'Take out unlent funds. Check wallet, vault and pending payouts after confirmation. Recovery rules can redirect payments.'
-                : 'Use eligible vault funds first and wallet funds for the rest. Every active rule on this asset can use these funds.'}
+                ? a('unlent')
+                : a('addRule')}
             </p>
           )}
           {'rule' in action && (
@@ -511,28 +516,24 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
               {terms(action.rule)}
               <p>
                 {action.kind === 'Stop rule'
-                  ? 'Ends matching for this rule and removes its settings. Existing loans continue.'
+                  ? a('stopRule')
                   : action.kind === 'Reinvest'
-                    ? 'Anyone can return eligible repayments to your lending balance for new loans.'
-                    : 'Only you may recommit returns. The rule can still lend available funds.'}
+                    ? a('recommit')
+                    : a('manual')}
               </p>
             </>
           )}
           {p && (
             <>
               <p>
-                Lend up to {exact(p.cap)} {data.coin} · At least {exact(p.min)} per loan · {p.pair.pledge} collateral
+                {txText('Maximum principal')} · {exact(p.cap)} {data.coin} · {txText('Minimum per fill')} · {exact(p.min)} {data.coin} · {txText('Collateral')} · {p.pair.pledge}
               </p>
               <p>
-                {pct(p.rate)} minimum gross APR · {pct(p.ltv)} max loan to value · Up to {p.days} days per loan ·{' '}
-                {p.continuous ? 'No end date' : 'Agreed maturity by ' + new Date(Number(p.until) * 1000).toUTCString()}
+                {a('autoLimits',{rate:pct(p.rate),ltv:pct(p.ltv),days:p.days})} ·{' '}
+                {p.continuous ? a('noEnd') : a('end')+' '+new Date(Number(p.until) * 1000).toUTCString()}
               </p>
               <p>
-                Anyone can match this rule against your lending balance after the waiting period. Allows full-term and
-                pro-rata interest and partial repayment.{' '}
-                {p.continuous
-                  ? 'Reinvestment starts on. You can turn it off separately. Stopping the rule leaves existing loans in place.'
-                  : 'Reinvestment starts off. Turn it on separately.'}
+                {a('autoRule')} {a(p.continuous ? 'continuous' : 'noReinvest')}
               </p>
             </>
           )}
@@ -540,16 +541,15 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           {preview?.gate === false && <GateNotice />}
           {preview?.fee !== undefined && (
             <p>
-              Current protocol share · {pct(Number(preview.fee))} of interest. Each loan uses the fee in effect when it
-              opens. Your net return can be lower than the gross APR.
+              {a('shareNow',{rate:pct(Number(preview.fee))})}
             </p>
           )}
           {preview?.route && <p className="destination">Expected route · {preview.route}</p>}
           {preview && action.kind === 'Add funds' && (
             <p>
-              Wallet contribution up to {exact(preview.debit)} {data.coin}.{' '}
+              {a('walletCap')} · {exact(preview.debit)} {data.coin}.{' '}
               {preview.token
-                ? 'This step only approves the wallet amount. Adding funds needs a second review. Reset unused approvals after any change.'
+                ? a('approveOnly')
                 : ''}
             </p>
           )}
@@ -557,19 +557,17 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
             <>
               {p?.continuous && (
                 <label className="check">
-                  <input type="checkbox" checked={recycle} onChange={(e) => consent(e.target.checked)} />I allow ongoing
-                  matching and reinvestment of eligible returns into my lending balance.
+                  <input type="checkbox" checked={recycle} onChange={(e) => consent(e.target.checked)} />{a('reinvest')}
                 </label>
               )}
               {preview.warning && (
                 <label className="check">
                   <input type="checkbox" checked={ack} onChange={(e) => check(e.target.checked)} />
-                  {preview.warning} I accept this rate.
+                  {preview.warning} {a('rate')}
                 </label>
               )}
               <label className="check">
-                <input type="checkbox" checked={agree} onChange={(e) => accept(e.target.checked)} />I accept these terms
-                and risks. Loans can run late, collateral can lose value and I can lose funds.
+                <input type="checkbox" checked={agree} onChange={(e) => accept(e.target.checked)} />{a('lateRisk')}
               </label>
             </>
           )}
@@ -579,10 +577,10 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
             onClick={run}
           >
             {!preview
-              ? 'Check availability'
+              ? a('check')
               : preview.token
-                ? 'Approve wallet amount'
-                : 'Confirm ' + action.kind.toLowerCase()}
+                ? a('approveAmount')
+                : txText('Confirm') + ' ' + (actionName === action.kind ? actionName.toLowerCase() : actionName)}
           </button>
         </>
       )}

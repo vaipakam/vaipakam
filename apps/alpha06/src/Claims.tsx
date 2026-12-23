@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useState } from 'react'
@@ -15,6 +15,7 @@ function amounts(rows: Credit[]) {
   return rows.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')
 }
 export function Claims({ loans, first, close }: { loans: Holding[]; first?: Holding; close: () => void }) {
+  const a = useAdvancedText()
   const txText = useTransactionText()
   // Freeze the selection while the portfolio polls. Simulate again before signing.
   const [all] = useState(loans)
@@ -254,10 +255,8 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           )}
           <p>
             {mode === 'wallet'
-              ? 'Only newly released funds can be withdrawn. Any remainder stays in your vault. Limits or withdrawal settings may queue a payout. Return to Pending payouts to release it when eligible. Emergency recovery can redirect it.'
-              : mode === 'add'
-                ? 'This locks a fixed amount from your available vault funds as collateral. It can use existing funds if your claim delivers less. Collateral can be liquidated.'
-                : 'Funds stay in your vault. Withdraw later from Your funds.'}
+              ? a('newOnly') + ' ' + a('limitsNotice')
+              : mode === 'add' ? a('claimLock') : a('stay')}
           </p>
           {review && (
               <FundFlow from="Selected positions" caption="Selected" amount={String(selected.length)} to={mode==='add'?'Your vault and pledged collateral':mode==='wallet'?'Your vault, then withdrawal':'Your vault'}
@@ -274,7 +273,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                 status('')
               }}
             >
-              Back
+              {a('back')}
             </button>
           )}
           <button className="primary" disabled={invalid || busy} onClick={run}>
