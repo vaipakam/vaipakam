@@ -18,6 +18,7 @@
     "test:readiness": "node --experimental-strip-types scripts/readiness.mjs",
     "dashboard": "node --experimental-strip-types scripts/dashboard.mjs",
     "test:panels": "node scripts/panelBudget.mjs",
+    "rehearse": "node scripts/rehearse.mjs",
     "test:keyboard": "node scripts/accessibility.mjs",
     "test:recent": "node scripts/anvil.mjs --recent",
     "test:anvil": "node scripts/anvil.mjs",
