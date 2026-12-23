@@ -2864,8 +2864,10 @@ about the machine.
      the channel the AGENT reports from `GET /push/status` (#2251) —
      the channel it actually posts as. There is no app-side setting for
      it any more; `VITE_PUSH_CHANNEL_ADDRESS` is retired.
-   - Optional, recommended: set `PUSH_CHANNEL_ADDRESS` to this address
-     as a plain var on the agent (#1456). Unset, the agent posts as the
+   - Wherever Push is meant to be sent, set `PUSH_CHANNEL_ADDRESS` to this
+     address as a plain var on the agent (#1456): it is also how the agent
+     tells a missing signer from Push switched off (both unset = off on
+     purpose). Unset, the agent posts as the
      signer's own address, which is this channel only while the signer
      IS the channel owner. Set, the signer may instead be a delegate of
      the channel (Push `addDelegate`), which is what lets a later key

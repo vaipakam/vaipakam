@@ -6,7 +6,9 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { handleKeeperRoute, channelResult, KEEPER_SEND_WINDOW_MS, type KeeperRouteDeps } from '../src/keeperRoutes';
-import { PUSH_REQUEST_TIMEOUT_MS } from '@vaipakam/push';
+import { PUSH_REQUEST_TIMEOUT_MS, sendPush } from '@vaipakam/push';
+import { makeOwnerAlertPush } from '../src/ownerAlertPush';
+import { pushMeant, pushRailConfigOf } from '../src/pushRail';
 import type { KeeperStatePort } from '../src/telegramLinks';
 import { TelegramStateStore } from '../src/telegramState/store';
 import { sendMessage, TELEGRAM_REQUEST_TIMEOUT_MS, type TelegramOutcome } from '../src/telegram';
@@ -153,7 +155,7 @@ describe('LOCK routes', () => {
     expect(sent).toEqual([]);
   });
 
-  it('names a refusal, and answers off when the wallet is unlinked or no bot can send', async () => {
+  it('names a refusal, answers off when the wallet is unlinked, and retry when no bot token is set', async () => {
     const { store, sent, call, link } = harness();
     link(W, '42');
     store.keeperPoll(DEP, NOW, 1);
@@ -165,11 +167,13 @@ describe('LOCK routes', () => {
     store.commit(W, CHAIN, [{ chainId: CHAIN, chatId: '42' }], [{ op: 'clear', chainId: CHAIN }], 0);
     expect((await call('/keeper/lock/handled', { ...base, wallet: W, upToId: 2, outcome: 'expired' })).body).toEqual({ recorded: true, telegram: 'off' });
 
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const noBot = harness({ send: undefined });
     noBot.link(W, '42');
     noBot.store.keeperPoll(DEP, NOW, 1);
     noBot.store.recordLockRequests('42', 1, NOW, NOW - 300, OURS);
-    expect((await noBot.call('/keeper/lock/handled', { ...base, wallet: W, upToId: 1, outcome: 'locked' })).body).toEqual({ recorded: true, telegram: 'off' });
+    expect((await noBot.call('/keeper/lock/handled', { ...base, wallet: W, upToId: 1, outcome: 'locked' })).body).toEqual({ recorded: true, telegram: 'retry' });
+    error.mockRestore();
   });
 });
 
@@ -330,6 +334,58 @@ describe('alerts route', () => {
       } finally {
         vi.restoreAllMocks();
       }
+    });
+
+    describe('when this agent is not set up to send', () => {
+      const KEY = `0x${'11'.repeat(32)}`;
+      const CHANNEL = '0x6F5847A0CA1F2cB1bbEf944124cE5995988a1D6b';
+      // Every wallet opted in; the real sender on the real rail.
+      const db = {
+        prepare: () => ({ bind: () => ({ first: async () => ({ push_channel: 'subscribed', locale: null }) }) }),
+      } as unknown as D1Database;
+      const pushOf = (env: { PUSH_CHANNEL_PK?: string; PUSH_CHANNEL_ADDRESS?: string }) =>
+        makeOwnerAlertPush({
+          db,
+          appOrigin: 'https://app.example',
+          chainName: () => 'Base Sepolia',
+          meant: pushMeant(env),
+          send: (n) => sendPush(pushRailConfigOf(env), n),
+        });
+      const two = { ...base, alerts: [alert(W), alert(B)], push: [true, true] };
+
+      it('keeps the alert for another try while a setting of ours is missing or malformed', async () => {
+        const fetched = vi.fn();
+        vi.stubGlobal('fetch', fetched);
+        const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          for (const env of [
+            { PUSH_CHANNEL_PK: 'not-a-key' },
+            { PUSH_CHANNEL_PK: 'not-a-key', PUSH_CHANNEL_ADDRESS: CHANNEL },
+            { PUSH_CHANNEL_PK: KEY, PUSH_CHANNEL_ADDRESS: '0x12' },
+            { PUSH_CHANNEL_ADDRESS: CHANNEL },
+          ]) {
+            const { call } = harness({ push: pushOf(env) });
+            expect((await call('/keeper/alerts', two)).body.push, JSON.stringify(env)).toEqual(['retry', 'retry']);
+          }
+          const noBot = harness({ send: undefined });
+          noBot.link(W, '42');
+          // B has no chat: that one is the owner's own answer.
+          expect((await noBot.call('/keeper/alerts', { ...base, alerts: [alert(W), alert(B)] })).body).toEqual({ results: ['retry', 'off'] });
+          expect(fetched).not.toHaveBeenCalled();
+        } finally {
+          vi.unstubAllGlobals();
+          quiet.mockRestore();
+        }
+      });
+
+      it('with Push off on purpose, answers refused and goes on to the next owner', async () => {
+        for (const env of [{}, { PUSH_CHANNEL_PK: '', PUSH_CHANNEL_ADDRESS: ' ' }]) {
+          const { sent, call, link } = harness({ push: pushOf(env) });
+          link(B, '77');
+          expect((await call('/keeper/alerts', two)).body).toEqual({ results: ['off', 'sent'], push: ['refused', 'refused'] });
+          expect(sent.map((m) => m.chat)).toEqual(['77']);
+        }
+      });
     });
 
     it('runs the two channels side by side', async () => {

@@ -12,6 +12,16 @@ export function pushRailConfigOf(env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNE
 }
 
 /**
+ * Whether this deployment means to send Push: the signer or the channel is
+ * set. With both unset Push is off on purpose. With either set, a rail that
+ * cannot send is a fault in our own settings, which somebody will fix, and
+ * never an answer about the recipient.
+ */
+export function pushMeant(env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>): boolean {
+  return Boolean(env.PUSH_CHANNEL_PK || env.PUSH_CHANNEL_ADDRESS?.trim());
+}
+
+/**
  * What `GET /push/status` answers, and what a new opt-in is judged against:
  * this Worker's own rail.
  *

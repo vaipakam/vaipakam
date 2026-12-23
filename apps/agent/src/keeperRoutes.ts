@@ -62,10 +62,12 @@ export const KEEPER_ALERTS_MAX = 25;
 export const KEEPER_SEND_WINDOW_MS = 4_000;
 
 /** What a channel did with one message, in the keeper's own terms
- *  (`alertDelivery.ts`): `sent`, `retry` (refused for now, or nothing
- *  answered), `refused` (refused for good, or the alert was malformed), `off`
- *  (no chat linked or no Push opt-in, Push not asked for, or this agent has no
- *  bot token). For Push, `refused` also says this agent's rail cannot send. */
+ *  (`alertDelivery.ts`): `sent`, `retry` (refused for now, nothing
+ *  answered, or this agent's own settings are missing or malformed), `refused`
+ *  (refused for good, or the alert was malformed), `off` (no chat linked or no
+ *  Push opt-in, or Push not asked for). For Push, `refused` also says this
+ *  deployment sends no Push at all. `off` and `refused` let the keeper pass an
+ *  alert over, so a fault of ours never answers either. */
 export type KeeperChannelResult = AlertChannelResult;
 
 /** An outcome the keeper records without a message (a request found more
@@ -299,7 +301,11 @@ function warn(what: string, err: unknown): void {
 
 /** Render `m` in its recipient's language and send it to `chatId`. */
 export async function deliver(m: AddressedAlert, chatId: string, d: KeeperRouteDeps): Promise<KeeperChannelResult> {
-  if (!d.send) return 'off';
+  if (!d.send) {
+    // The owner linked a chat, so this is our missing token, not their choice.
+    console.error('[keeper-routes] no Telegram bot token: an alert to a linked chat was not sent');
+    return 'retry';
+  }
   const recipient = recipientOf(m);
   const [locale] = await d.locales([{ wallet: recipient, chainId: m.chainId }]);
   const { text } = renderTelegramAlert(m, { locale, chainName: d.chainName(m.chainId), appOrigin: d.appOrigin });

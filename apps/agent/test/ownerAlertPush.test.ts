@@ -47,7 +47,7 @@ describe('owner alert Push caller (#4889)', () => {
       const sent: OwnerPushNotice[] = [];
       const push = makeOwnerAlertPush({
         db: fakeDb(true).db,
-        appOrigin: ORIGIN,
+        appOrigin: ORIGIN, meant: true,
         chainName: () => 'Base Sepolia',
         send: async (n) => {
           sent.push(n);
@@ -58,13 +58,13 @@ describe('owner alert Push caller (#4889)', () => {
       const want = renderPushAlert(m, { locale: null, chainName: 'Base Sepolia', appOrigin: ORIGIN });
       expect(sent).toEqual([{ subscriber: WALLET, title: want.title, body: want.body, deepLinkUrl: want.link }]);
       const n = sent[0]!;
-      expect(alertContentProblems(`${n.title}\n${n.body}\n${n.deepLinkUrl}`, { appOrigin: ORIGIN, english: true }), m.alert.kind).toEqual([]);
+      expect(alertContentProblems(`${n.title}\n${n.body}\n${n.deepLinkUrl}`, { appOrigin: ORIGIN, meant: true, english: true }), m.alert.kind).toEqual([]);
     }
   });
 
   it('carries neither the alert phrase nor its marker (#4888): Push takes no mark', async () => {
     const sent: OwnerPushNotice[] = [];
-    const push = makeOwnerAlertPush({ db: fakeDb(true).db, appOrigin: ORIGIN, chainName: () => 'Base Sepolia', send: async (n) => (sent.push(n), 'accepted') });
+    const push = makeOwnerAlertPush({ db: fakeDb(true).db, appOrigin: ORIGIN, meant: true, chainName: () => 'Base Sepolia', send: async (n) => (sent.push(n), 'accepted') });
     for (const m of alerts) await push(WALLET, m);
     expect(sent.length).toBe(alerts.length);
     for (const n of sent) {
@@ -77,7 +77,7 @@ describe('owner alert Push caller (#4889)', () => {
   it('sends no link when the configured origin cannot be linked', async () => {
     for (const appOrigin of ['', 'https://app.example/path', 'javascript:alert(1)']) {
       const sent: OwnerPushNotice[] = [];
-      const push = makeOwnerAlertPush({ db: fakeDb(true).db, appOrigin, chainName: () => 'Base Sepolia', send: async (n) => (sent.push(n), 'accepted') });
+      const push = makeOwnerAlertPush({ db: fakeDb(true).db, appOrigin, meant: true, chainName: () => 'Base Sepolia', send: async (n) => (sent.push(n), 'accepted') });
       for (const m of alerts) await push(WALLET, m);
       for (const n of sent) {
         expect('deepLinkUrl' in n, appOrigin).toBe(false);
@@ -88,21 +88,23 @@ describe('owner alert Push caller (#4889)', () => {
 
   it('sends nothing to a wallet not opted in, and counts only an accepted send', async () => {
     const sent: OwnerPushNotice[] = [];
-    const off = makeOwnerAlertPush({ db: fakeDb(false).db, appOrigin: ORIGIN, chainName: () => 'x', send: async (n) => (sent.push(n), 'accepted') });
+    const off = makeOwnerAlertPush({ db: fakeDb(false).db, appOrigin: ORIGIN, meant: true, chainName: () => 'x', send: async (n) => (sent.push(n), 'accepted') });
     expect(await off(WALLET, alerts[0]!)).toBe('off');
     expect(sent).toEqual([]);
     const { db, seen } = fakeDb(true);
-    const failed = makeOwnerAlertPush({ db, appOrigin: ORIGIN, chainName: () => 'x', send: async () => 'failed' });
+    const failed = makeOwnerAlertPush({ db, appOrigin: ORIGIN, meant: true, chainName: () => 'x', send: async () => 'failed' });
     expect(await failed(WALLET, alerts[0]!)).toBe('retry');
     expect(seen[0]).toEqual([WALLET.toLowerCase(), 84532]);
-    const cannot = makeOwnerAlertPush({ db, appOrigin: ORIGIN, chainName: () => 'x', send: async () => 'not-requested' });
-    expect(await cannot(WALLET, alerts[0]!)).toBe('refused');
+    const cannot = makeOwnerAlertPush({ db, appOrigin: ORIGIN, meant: true, chainName: () => 'x', send: async () => 'not-requested' });
+    expect(await cannot(WALLET, alerts[0]!)).toBe('retry');
+    const none = makeOwnerAlertPush({ db, appOrigin: ORIGIN, meant: false, chainName: () => 'x', send: async () => 'not-requested' });
+    expect(await none(WALLET, alerts[0]!)).toBe('refused');
   });
 
   it('writes in the language the recipient saved', async () => {
     const m = parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'hf', band: 'critical', loanId: 7, hf: 1.01 } })!;
     const sent: OwnerPushNotice[] = [];
-    const push = makeOwnerAlertPush({ db: fakeDb(true, 'es').db, appOrigin: ORIGIN, chainName: () => 'x', send: async (n) => (sent.push(n), 'accepted') });
+    const push = makeOwnerAlertPush({ db: fakeDb(true, 'es').db, appOrigin: ORIGIN, meant: true, chainName: () => 'x', send: async (n) => (sent.push(n), 'accepted') });
     await push(WALLET, m);
     const as = (locale: string) => renderPushAlert(m, { locale, chainName: 'x', appOrigin: ORIGIN }).body;
     expect(sent[0]!.body).toBe(as('es'));
@@ -113,7 +115,7 @@ describe('owner alert Push caller (#4889)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const db = { prepare: () => { throw new Error('D1 is unavailable'); } } as unknown as D1Database;
     const send = vi.fn(async () => 'accepted' as const);
-    const push = makeOwnerAlertPush({ db, appOrigin: ORIGIN, chainName: () => 'x', send });
+    const push = makeOwnerAlertPush({ db, appOrigin: ORIGIN, meant: true, chainName: () => 'x', send });
     expect(await push(WALLET, alerts[0]!)).toBe('retry');
     expect(send).not.toHaveBeenCalled();
     expect(warn.mock.calls.flat().join(' ')).not.toContain(WALLET);

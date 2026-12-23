@@ -16,8 +16,9 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 import type { PushAttempt } from '@vaipakam/push';
 
 /** What a channel did with one alert: `sent`; `retry` (no settled answer, so
- *  another try is worth it); `refused` (this service cannot send it as it is);
- *  `off` (the recipient does not take this channel). */
+ *  another try is worth it, a fault in our own settings included); `refused`
+ *  (this service will not send it, now or later); `off` (the recipient does
+ *  not take this channel). */
 export type AlertChannelResult = 'sent' | 'retry' | 'refused' | 'off';
 
 /** What a Push send receives: the subscriber and the rendered notice. */
@@ -35,6 +36,10 @@ export interface OwnerAlertPushDeps {
   /** The app origin from configuration, never from event data. */
   appOrigin: string;
   chainName: (chainId: number) => string;
+  /** Whether this deployment means to send Push (`pushMeant`). When it does
+   *  not, an alert is `refused` and the caller moves on; when it does and the
+   *  rail cannot send, the alert is kept for another try. */
+  meant: boolean;
   /** Resolves 'accepted' only when the Push service took the notice, and
    *  'not-requested' when this agent's Push rail cannot send at all. */
   send: (notice: OwnerPushNotice) => Promise<PushAttempt>;
@@ -56,7 +61,7 @@ export function makeOwnerAlertPush(d: OwnerAlertPushDeps): OwnerAlertPush {
       const notice: OwnerPushNotice = { subscriber: recipient, title: push.title, body: push.body };
       if (push.link !== null) notice.deepLinkUrl = push.link;
       const attempt = await d.send(notice);
-      return attempt === 'accepted' ? 'sent' : attempt === 'not-requested' ? 'refused' : 'retry';
+      return attempt === 'accepted' ? 'sent' : attempt === 'not-requested' && !d.meant ? 'refused' : 'retry';
     } catch (err) {
       console.warn(`[owner-alert-push] chain=${m.chainId} kind=${m.alert.kind}: not sent: ${redactedError(err, { stack: false }).slice(0, 200)}`);
       return 'retry';

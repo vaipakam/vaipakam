@@ -206,7 +206,7 @@ const CURRENT_DIAMONDS: Record<number, string> = Object.fromEntries(
 import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDelivery, sendMessage, type TelegramUpdate } from './telegram';
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
-import { pushRailConfigOf } from './pushRail';
+import { pushMeant, pushRailConfigOf } from './pushRail';
 import { makeOwnerAlertPush, type OwnerAlertPush } from './ownerAlertPush';
 import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
@@ -1359,6 +1359,7 @@ function ownerAlertPush(env: Env): OwnerAlertPush {
     db: env.DB,
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
+    meant: pushMeant(env),
     send: (notice) => sendPush(pushRailConfigOf(env), notice),
   });
 }
