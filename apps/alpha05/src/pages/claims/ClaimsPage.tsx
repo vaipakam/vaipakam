@@ -11,6 +11,7 @@ import { useTokenMeta } from '../../shared/reads/tokens';
 import { reviewIdentity } from '../../shared/ui/ActionFlow';
 import { PayoutQueue } from '../../shared/protection/PayoutQueue';
 import { SellerClaims } from '../../shared/claims/SellerClaims';
+import { KeptAmounts } from '../../shared/claims/KeptAmounts';
 import { Reserves } from '../../shared/claims/Reserves';
 import { ClaimAll } from '../../shared/claims/ClaimAll';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
@@ -31,11 +32,12 @@ type Hex = `0x${string}`;
  * claim's rule deciding whether it is offered (RB-ELIG). Rewards follow, the
  * same section Home shows. Between them, the interest a position the wallet
  * sold still owes it (LN-52), the extension reserves it can take back
- * (LN-62), and a protected account's payout queue (LN-54, LN-55, LN-56): what
+ * (LN-62), the offer money set apart for a position token it holds (#3744),
+ * and a protected account's payout queue (LN-54, LN-55, LN-56): what
  * waits, under which request code, and the release, cancel and co-sign
  * actions this wallet may take. An account the wallet manages since it
- * replaced that account's wallet has its own part: its loan payouts and its
- * borrowing reserves, collected into that account's vault and never counted
+ * replaced that account's wallet has its own part: its loan payouts, its
+ * borrowing reserves and its set-apart offer money, collected into that account's vault and never counted
  * among the wallet's own.
  *
  * When the sanctions screen flags the wallet (LN-53, RB-FROZEN), the page
@@ -105,6 +107,7 @@ export function ClaimsPage() {
           </section>
           <SellerClaims own={own} chain={book.chain} frozen={frozen} />
           <Reserves own={own} chain={book.chain} frozen={frozen} />
+          <KeptAmounts own={own} chain={book.chain} frozen={frozen} />
           <ManagedAccounts own={own} chain={book.chain} frozen={frozen} />
           <PayoutQueue own={own} chain={book.chain} />
           <RewardsWidget />

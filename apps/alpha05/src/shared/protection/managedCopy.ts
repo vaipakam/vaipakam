@@ -52,6 +52,13 @@ export const TWIN: Partial<Record<CopyKey, CopyKey>> = {
   'reserve.chainFailed': 'reserve.mChainFailed',
   'reserve.empty': 'reserve.mEmpty',
   'reserve.lookupNothing': 'reserve.mLookupNothing',
+  'kept.reading': 'kept.mReading',
+  'kept.discoveryFailed': 'kept.mDiscoveryFailed',
+  'kept.discoveryStale': 'kept.mDiscoveryStale',
+  'kept.rowsFailed': 'kept.mRowsFailed',
+  'kept.empty': 'kept.mEmpty',
+  'kept.action': 'kept.mAction',
+  'kept.moved': 'kept.mMoved',
 };
 
 /** `key`, or its twin when the reader acts for an account they manage. */

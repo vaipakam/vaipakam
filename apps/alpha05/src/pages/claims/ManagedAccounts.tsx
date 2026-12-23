@@ -1,8 +1,8 @@
 /**
  * Claims, for the accounts this wallet manages: when a wallet is replaced,
  * its account keeps its positions and its vault, and the wallet that replaced
- * it acts for it. Each such account is listed with its loan payouts and its
- * borrowing reserves, read as the account's own, through the same cards and
+ * it acts for it. Each such account is listed with its loan payouts, its
+ * borrowing reserves and the offer money set apart for it, read as the account's own, through the same cards and
  * flows as the wallet's own. Everything is paid into that account's vault;
  * none of it is counted in the wallet's totals or in Claim everything.
  *
@@ -12,6 +12,7 @@
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { readLoanClaimRows } from '../../shared/claims/loanClaimRows';
+import { KeptAmounts, useManagedKeptAccounts } from '../../shared/claims/KeptAmounts';
 import { useManagedReserveAccounts, Reserves } from '../../shared/claims/Reserves';
 import { useCopy } from '../../shared/copy/useCopy';
 import { readPositionBook } from '../../shared/positions/reads';
@@ -40,7 +41,8 @@ export function ManagedAccounts({ own, chain, frozen }: ManagedProps) {
   const identity = reviewIdentity(own);
   const heldClaims = useHeldClaims(identity).flatMap((h) => (h.managed === null ? [] : [h.managed]));
   const heldReserves = useManagedReserveAccounts(identity);
-  const accounts = [...new Map([...(list.data ?? []), ...heldClaims, ...heldReserves].map((a) => [a.toLowerCase(), a])).values()];
+  const heldKept = useManagedKeptAccounts(identity);
+  const accounts = [...new Map([...(list.data ?? []), ...heldClaims, ...heldReserves, ...heldKept].map((a) => [a.toLowerCase(), a])).values()];
   return (
     <>
       {list.error !== null && (
@@ -87,6 +89,7 @@ function ManagedAccount({ account, own, chain, frozen }: ManagedProps & { accoun
       )}
       {claims.data !== null && !claims.data.complete && <p className="tier-a">{text('claims.managedIncomplete')}</p>}
       <Reserves own={own} chain={chain} frozen={frozen} account={account} />
+      <KeptAmounts own={own} chain={chain} frozen={frozen} account={account} />
     </section>
   );
 }
