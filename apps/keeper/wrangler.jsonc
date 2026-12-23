@@ -542,6 +542,12 @@
   //     finishFallbackInKind for loans past their end, simulated first: the
   //     recorded split lands as vault claims and the loan becomes Defaulted;
   //     pays only gas. Both ship unset.
+  //   - HELD_LEG_RELEASE_ENABLED — 'true' arms the #3396 held-leg release
+  //     pass, hourly at :36 after the fallback-end pass: for each open-loan
+  //     lender payment a token refused and left parked in the payer's vault
+  //     (HeldLegParked), the permissionless releaseParkedHeldLeg once its
+  //     simulation succeeds, moving the record into the lender side's vault
+  //     and held store. The destination is fixed; pays only gas. Ships unset.
   //   - ASSET_RANKINGS_ENABLED — 'true' arms the #3446 asset rankings pass,
   //     hourly at :56: once a UTC day per source and mainnet chain, the top
   //     500 tokens by market-cap rank from two public market-data sources,

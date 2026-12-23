@@ -410,6 +410,11 @@ interface BaseEnv {
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
   FALLBACK_FINISH_ENABLED?: string;
+  /** #3396 — arms the held-leg release pass: `releaseParkedHeldLeg(loanId,
+   *  payer)` for each open-loan lender payment a token refused and left parked
+   *  in the payer's vault, simulated first so nothing is sent while the token
+   *  still refuses. The destination is fixed; pays only gas. Ships unset. */
+  HELD_LEG_RELEASE_ENABLED?: string;
   /** #4425 — arms the pre-grace watcher's automatic-step notices: the
    *  borrower-position holder is told when the repayment steps open and a
    *  continuation they set has not run, and at the due date when no
@@ -842,6 +847,7 @@ export const PLAIN_VAR_KEYS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'HELD_LEG_RELEASE_ENABLED',
   'AUTOMATION_NOTICE_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
@@ -1101,6 +1107,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
+    HELD_LEG_RELEASE_ENABLED: raw.HELD_LEG_RELEASE_ENABLED,
     AUTOMATION_NOTICE_ENABLED: raw.AUTOMATION_NOTICE_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
     MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,

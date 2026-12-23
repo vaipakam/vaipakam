@@ -56,6 +56,7 @@ import { PASS_CADENCE_SEC as PROTECTED_ACCOUNT_CADENCE_SEC, runProtectedAccount 
 import { PASS_CADENCE_SEC as STANDIN_REFRESH_CADENCE_SEC, runSanctionsStandInRefresh } from './sanctionsStandInRefresh';
 import { PASS_CADENCE_SEC as POSITION_UPKEEP_CADENCE_SEC, runPositionUpkeep } from './positionUpkeep';
 import { runFallbackEnd } from './fallbackEnd';
+import { runHeldLegRelease } from './heldLegRelease';
 import { PASS_CADENCE_SEC as REWARD_STAGING_UPKEEP_CADENCE_SEC, runRewardStagingUpkeep } from './rewardStagingUpkeep';
 import { PASS_CADENCE_SEC as EXPIRED_TEARDOWN_CADENCE_SEC, runExpiredTeardown } from './expiredTeardown';
 import { PASS_CADENCE_SEC as VAULT_BEACON_UPKEEP_CADENCE_SEC, runVaultBeaconUpkeep } from './vaultBeaconUpkeep';
@@ -396,9 +397,14 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // module with its own flags (FALLBACK_END_ENABLED, FALLBACK_FINISH_ENABLED),
     // so arming one does not arm the other. Sequential, never side by side:
     // both sign from the one keeper key on each chain's nonce lane.
+    // #3396 — the held-leg release pass (`heldLegRelease.ts`) runs last in
+    // the same slot for the same reasons, under its own flag
+    // (HELD_LEG_RELEASE_ENABLED): a parked open-loan record waits on its
+    // token, not on a deadline, so an hour is not material.
     run: async (env, tick) => {
       await runPositionUpkeep(env, tick);
       await runFallbackEnd(env, tick);
+      await runHeldLegRelease(env, tick);
     },
   },
   {

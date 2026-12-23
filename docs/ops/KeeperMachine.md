@@ -1067,6 +1067,9 @@ journalctl -u vaipakam-keeper -f
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`
    arming its `finishFallbackInKind` sends for loans past that end,
+   `HELD_LEG_RELEASE_ENABLED` (`heldLegRelease`, hourly at :36 after
+   `fallbackEnd`: releases each open-loan lender payment a token refused and
+   left parked in the payer's vault, once its simulation succeeds, #3396),
    `AUTOMATION_NOTICE_ENABLED` (inside `preGraceWatcher`, every 15 minutes:
    tells a borrower once when an automatic step they set has not run as the
    repayment steps open, and once at the due date; read-only, #4425),
