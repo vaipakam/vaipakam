@@ -22,6 +22,7 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibRentLien} from "../libraries/LibRentLien.sol";
 import {LibTierRecord} from "../libraries/LibTierRecord.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -472,8 +473,8 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // the lien — by the time a claim is paid the terminal upstream
         // has already released it, so the claim withdraw runs against a
         // freed aggregate (see EncumbranceLifecycleMap.md §4.5).
-        // #569 D-1 — only ERC-20 LOANS are liened here; NFT rentals are
-        // not (the gate lives in `LibEncumbrance.createCollateralLien`).
+        // Only ERC-20 loans take a collateral lien; a rental's prepaid rent
+        // and buffer take the loan's rent lien ({LibRentLien}).
         //
         // See `docs/DesignsAndPlans/EncumbranceLifecycleMap.md` +
         // `PerLoanCollateralLien.md` §§2-6.
@@ -718,6 +719,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         loan.prepayAmount = prepayAmount;
         loan.bufferAmount = buffer;
         loan.lastDeductTime = block.timestamp;
+        // The prepaid rent sits in the renter's own vault from here on under
+        // the loan's lien. A lender-sale vehicle set nothing aside.
+        if (s.saleOfferToLoanId[offer.id] == 0) LibRentLien.set(loanId, prepayAmount + buffer);
     }
 
     /**

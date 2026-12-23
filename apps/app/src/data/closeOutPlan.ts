@@ -37,7 +37,7 @@ import {
   assertPositionNftHeldLive,
   readGraceSecondsLive,
 } from '../contracts/preflights';
-import { assertWalletNotSanctionedLive } from './sanctions';
+import { assertRecipientNotBarredLive } from './sanctions';
 import { probeSaleHoldLive } from './saleListingHold';
 import { discoverRefinanceRequest } from './refinanceDiscovery';
 import { liveRefinanceVerdict } from './refinanceInterlock';
@@ -298,7 +298,7 @@ export async function planPreclose(
   loan: CloseOutLoan,
 ): Promise<CloseOutPlan> {
   const { publicClient, diamond, holder } = ctx;
-  await assertWalletNotSanctionedLive(publicClient, diamond, holder);
+  await assertRecipientNotBarredLive(publicClient, diamond, holder);
   const [, live, calcDue, latestBlock] = await Promise.all([
     assertPositionNftHeldLive({
       publicClient,

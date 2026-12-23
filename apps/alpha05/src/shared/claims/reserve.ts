@@ -29,7 +29,7 @@ import type { LoanDetails } from '../positions/loanView';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE } from '../positions/model';
 import { answerOrNull } from '../reads/answer';
 import type { IndexerClient } from '../reads/world/indexerClient';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 
 type Hex = `0x${string}`;
 
@@ -180,8 +180,8 @@ export function reserveRowShown(row: ReserveRow): boolean {
 /**
  * RB-ELIG for `withdrawBorrowingReserve` (either kind), in the order it checks: the protocol
  * pause (the withdrawal is one of the withdrawals a pause stops); the
- * sanctions screen on the caller, which here is fail-open in an outage, so
- * only a flagged wallet is refused (RB-FROZEN); then whether anything is
+ * sanctions screen on the caller, which refuses a flagged wallet and, in an
+ * outage, one confirmed flagged before (RB-FROZEN); then whether anything is
  * reserved. The account-manager check is the dry run's.
  */
 export function reserveVerdict(row: ReserveRow, paused: boolean | null, copy: Pick<CopyAccess, 'text'>, readAt: number, frozen?: FrozenState): Verdict {
@@ -190,7 +190,8 @@ export function reserveVerdict(row: ReserveRow, paused: boolean | null, copy: Pi
     closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], switchClass, readAt, 'own');
   if (paused === null) return unknownVerdict(text('reserve.unread'));
   if (paused) return refuse('EnforcedPause', text('reserve.paused'), '2');
-  if (frozen === 'flagged') return closed([frozenRefusal('flagged', copy)], null, readAt, 'own');
+  const bar = callerBar(frozen);
+  if (bar !== null) return closed([frozenRefusal(bar, copy)], null, readAt, 'own');
   if (row.reserve === null) return unknownVerdict(text('reserve.unread'));
   if (row.reserve.reserved === 0n) return refuse('LoanReserveZeroAmount', text('reserve.nothing'));
   return { ...OPEN, readAt, rail: 'own' };

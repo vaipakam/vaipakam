@@ -47,6 +47,7 @@ import { useConfig, useEnsName, usePublicClient } from 'wagmi';
 import { getPublicClient } from 'wagmi/actions';
 import type { PublicClient } from 'viem';
 import { BadgeCheck, Lock, ShieldAlert, ShieldCheck, ShieldQuestion, ShieldX, Wallet } from 'lucide-react';
+import { readRecipientBarred } from '../data/sanctions';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DEFAULT_CHAIN, SUPPORTED_CHAINS, getSupportedChain, type SupportedChain } from '../chain/chains';
@@ -548,14 +549,7 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
       // claims stay frozen while flagged. An OTC buyer relying on
       // this page must see that; a failed check reads as UNKNOWN,
       // never as clean.
-      const holderFlagged = (await readClient!
-        .readContract({
-          address: diamond,
-          abi: DIAMOND_ABI_VIEM,
-          functionName: 'isSanctionedAddress',
-          args: [owner],
-        })
-        .catch(() => null)) as boolean | null;
+      const holderFlagged = await readRecipientBarred(readClient!, diamond, owner as `0x${string}`).catch(() => null);
       // In-kind default disclosure for LENDER claims: if the linked
       // loan is Active and its collateral is an NFT or a live-illiquid
       // ERC-20, default hands over the raw collateral — not the lent
