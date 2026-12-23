@@ -795,6 +795,9 @@ const copySource = {
     privacyChatName:
       'It also keeps the chat’s name as Telegram sends it (your @username or name, or a group’s title), so a status check can show you which account is linked.',
     linkButton: 'Link Telegram',
+    /* Said before the wallet signs: what the signature leads to. */
+    linkSignEffect:
+      'Signing starts linking a Telegram chat to this wallet. The chat that then sends our bot the code we show you is the one that will receive this wallet’s alerts.',
     linkSignNote:
       'Your wallet will first ask you to sign a short message — it’s free, it’s not a transaction, and it proves this request really comes from you.',
     linkIssued:
@@ -879,6 +882,8 @@ const copySource = {
       'Telegram is linked: the alert service sends this wallet’s alerts on this network to your chat. Checked {{date}}.',
       ['date'],
     ),
+    linkStatusSince: tmpl('This chat has been linked since {{date}}.', ['date']),
+    linkStatusSinceUnknown: 'The alert service gave no date for when this chat was linked.',
     linkStatusLinkedByTest:
       'The alert service accepted the test alert for your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.',
     /* Which account or group the alerts go to, as the alert service's last

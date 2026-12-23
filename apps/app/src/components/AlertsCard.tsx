@@ -647,6 +647,9 @@ export function AlertsCard() {
                   is only the optimistic state after a handshake; a read that
                   could not be made says so, and nothing stands in for it. */}
               <TelegramStatusLines read={linkRead} locallyLinked={prefs.telegramLinked} />
+              {showLinkButton ? (
+                <p style={{ margin: 0 }} data-testid="telegram-link-effect">{copy.alerts.linkSignEffect}</p>
+              ) : null}
               <div className="cluster" style={{ alignItems: 'center' }}>
                 {showLinkButton ? (
                   <button
@@ -969,10 +972,18 @@ function TelegramStatusLines({ read, locallyLinked }: { read: LinkRead; locallyL
       </p>
     );
   }
-  const { pending, chat } = read.status;
+  const { linkedAt, pending, chat } = read.status;
   return (
     <div className="stack" style={{ gap: 4 }} data-testid="telegram-link-status-linked">
       <span>{read.source === 'test' ? copy.alerts.linkStatusLinkedByTest : copy.alerts.linkStatusLinked(checked)}</span>
+      {/* The date is the service's; a test alert it accepted carries none. */}
+      {read.source === 'service' ? (
+        <span data-testid="telegram-link-status-since">
+          {linkedAt === null
+            ? copy.alerts.linkStatusSinceUnknown
+            : copy.alerts.linkStatusSince(new Date(linkedAt * 1000).toLocaleString())}
+        </span>
+      ) : null}
       {chat ? (
         <span data-testid="telegram-link-status-chat" data-kind={chat.kind}>
           {linkedChatLine(chat)} {copy.alerts.linkStatusWrongAccount}
