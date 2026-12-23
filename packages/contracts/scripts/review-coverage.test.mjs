@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildReport,
+  linesIn,
   declarationsOf,
   ledgerProblems,
   marksReader,
@@ -66,29 +67,31 @@ test('every kind of declaration is listed, and a contract header is its own entr
   assert.ok(decls('src/Iface.sol').some((d) => d.label === 'LibText.using LibText for uint256'));
 });
 
-test('the report: code with all four marks over all code, each mark beside it, exclusions with reasons (design §2.1, §10.6, §10.11, §10.21, §10.26)', () => {
+test('the report: code with all five marks over all code, each mark beside it, exclusions with reasons (design §2.1, §10.6, §10.11, §10.21, §10.26)', () => {
   const all = [...decls('src/Original.sol'), ...decls('src/Iface.sol')];
   const add = all.find((d) => d.label === 'Original.add(uint256)');
   const total = all.find((d) => d.label === 'Original.total');
   const head = all.find((d) => d.label === 'Original (header)');
-  const four = { reader: 'R1', reviewer: 'V1', specification: 'S1', crossReview: 'X1', crossReviewThread: 't-x', commit: 'abcdef1' };
+  const five = { firstRead: 'R1', secondRead: 'Q1', reviewer: 'V1', specification: 'S1', crossReview: 'X1', crossReviewThread: 't-x', commit: 'abcdef1' };
   const ledger = {
     entries: {
-      [add.hash]: four,
-      [total.hash]: { reader: 'R1', reviewer: 'V1', specification: 'S1', commit: 'abcdef1' }, // no cross review: not covered
-      [head.hash]: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1' }, // no specification mark: not covered
+      [add.hash]: five,
+      [total.hash]: { firstRead: 'R1', secondRead: 'Q1', reviewer: 'V1', specification: 'S1', commit: 'abcdef1' }, // no cross review: not covered
+      [head.hash]: { firstRead: 'R1', reviewer: 'V1', commit: 'abcdef1' }, // one security read only: not covered
     },
   };
   const r = buildReport(all, ledger, { declarations: {} });
   const counted = all.filter((d) => d.contractKind !== 'interface');
   assert.equal(r.total, counted.reduce((a, d) => a + d.size, 0));
   assert.equal(r.covered, add.size);
+  assert.equal(r.coveredSecondRead, add.size + total.size);
+  assert.deepEqual(r.marks, ['firstRead', 'secondRead', 'reviewer', 'specification', 'crossReview'], 'the launch check reads which marks were required');
   assert.equal(r.coveredReviewer, add.size + total.size + head.size);
   assert.equal(r.coveredSpecification, add.size + total.size);
   assert.equal(r.coveredCrossReview, add.size);
   const unc = Object.fromEntries(r.uncovered.map((u) => [u.declaration, u.marks]));
-  assert.deepEqual(unc['src/Original.sol:Original.total'], { reader: true, reviewer: true, specification: true, crossReview: false }, 'every mark but the cross review is not coverage');
-  assert.equal(unc['src/Original.sol:Original (header)'].specification, false, 'reader and reviewer without the specification mark is not coverage');
+  assert.deepEqual(unc['src/Original.sol:Original.total'], { firstRead: true, secondRead: true, reviewer: true, specification: true, crossReview: false }, 'every mark but the cross review is not coverage');
+  assert.equal(unc['src/Original.sol:Original (header)'].secondRead, false, 'one security read and the reviewer is not coverage');
   assert.ok(!unc['src/Original.sol:Original.add(uint256)']);
   assert.ok(!r.uncovered.some((u) => u.declaration.includes('IAdder')), 'an interface is excluded, not uncovered');
   const iface = r.exclusions.find((x) => x.prefix === '(any interface)');
@@ -99,8 +102,8 @@ test('the report: code with all four marks over all code, each mark beside it, e
 test('a cross-review mark made by the first reader thread, or naming no thread, is refused (§10.27)', () => {
   const [d] = decls('src/Original.sol');
   const at = [d];
-  const e = { reader: 'R1', readerThread: 't-a', crossReview: 'X1', commit: 'abcdef1', ...made('Original', 'reader', 'crossReview') };
-  assert.match(lp({ entries: { [d.hash]: { ...e, crossReviewThread: 't-a' } } }, () => at).join(), /cross review was made by the thread that made the first reader pass/);
+  const e = { firstRead: 'R1', firstReaderThread: 't-a', crossReview: 'X1', commit: 'abcdef1', ...made('Original', 'firstRead', 'crossReview') };
+  assert.match(lp({ entries: { [d.hash]: { ...e, crossReviewThread: 't-a' } } }, () => at).join(), /cross review was made by a thread that read the same code in its first review/);
   assert.match(lp({ entries: { [d.hash]: e } }, () => at).join(), /names no thread/);
   assert.deepEqual(lp({ entries: { [d.hash]: { ...e, crossReviewThread: 't-b' } } }, () => at), []);
 });
@@ -121,12 +124,12 @@ test('entry check: a hash that matches no declaration at its commit is refused (
   const good = fn('src/Original.sol', 'add(uint256)').hash;
   const stale = fn('src/Edited.sol', 'add(uint256)').hash;
   const p = lp(
-    { entries: { [good]: { reader: 'R1', readerThread: 'T1', reviewer: 'V1', commit: 'abcdef1', ...made('Original', 'reader', 'reviewer') }, [stale]: { reader: 'R1', readerThread: 'T1', reviewer: 'V1', commit: 'abcdef1' } } },
+    { entries: { [good]: { firstRead: 'R1', firstReaderThread: 'T1', reviewer: 'V1', commit: 'abcdef1', ...made('Original', 'firstRead', 'reviewer') }, [stale]: { firstRead: 'R1', firstReaderThread: 'T1', reviewer: 'V1', commit: 'abcdef1' } } },
     () => at,
   );
   assert.equal(p.length, 1);
   assert.match(p[0], /matches no declaration at abcdef1/);
-  const unknown = lp({ entries: { [good]: { reader: 'R1', readerThread: 'T1', commit: 'deadbee' } } }, () => {
+  const unknown = lp({ entries: { [good]: { firstRead: 'R1', firstReaderThread: 'T1', commit: 'deadbee' } } }, () => {
     throw new Error('unknown revision');
   });
   assert.match(unknown[0], /cannot be read/);
@@ -135,30 +138,85 @@ test('entry check: a hash that matches no declaration at its commit is refused (
 test('entry check: a reader mark by the thread that wrote the fix is refused (design §10.11)', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
   const at = decls('src/Original.sol');
-  const p = lp({ entries: { [good]: { reader: 'R1', readerThread: 't-a', fixThread: 't-a', commit: 'abcdef1' } } }, () => at);
+  const p = lp({ entries: { [good]: { firstRead: 'R1', firstReaderThread: 't-a', fixThread: 't-a', commit: 'abcdef1' } } }, () => at);
   assert.match(p[0], /thread that wrote the fix/);
 });
 
 test('entry check: a reader mark that names no thread is refused', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
-  const e = { reader: 'R1', commit: 'abcdef1', ...made('Original', 'reader') };
-  assert.match(lp({ entries: { [good]: e } }, () => decls('src/Original.sol')).join(), /a reader mark names no thread/);
-  assert.deepEqual(lp({ entries: { [good]: { ...e, readerThread: 't-a' } } }, () => decls('src/Original.sol')), []);
+  const e = { firstRead: 'R1', commit: 'abcdef1', ...made('Original', 'firstRead') };
+  assert.match(lp({ entries: { [good]: e } }, () => decls('src/Original.sol')).join(), /a first security read names no thread/);
+  assert.deepEqual(lp({ entries: { [good]: { ...e, firstReaderThread: 't-a' } } }, () => decls('src/Original.sol')), []);
 });
 
-test('entry check: a reviewer mark recorded while the latest planted-fault run has a miss is refused (design §10.13)', () => {
+test('entry check: a second security read recorded while the latest planted-fault run has a miss is refused (design §10.13)', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
   const at = decls('src/Original.sol');
   const ledger = {
     plantedRuns: [{ id: 'P1', at: '2026-11-22T00:00:00Z', missed: 1 }],
-    entries: { [good]: { reviewer: 'V2', commit: 'abcdef1', recordedAt: '2026-11-23T00:00:00Z' } },
+    entries: { [good]: { secondRead: 'Q2', secondReaderThread: 't-b', commit: 'abcdef1', recordedAt: '2026-11-23T00:00:00Z' } },
   };
   assert.match(lp(ledger, () => at)[0], /planted-fault run \(P1\) has a miss/);
 });
 
+test('entry check: the second security read is another thread\'s, or the outside reviewer\'s own, and never the fix\'s writer (§2)', () => {
+  const good = fn('src/Original.sol', 'add(uint256)').hash;
+  const p = (e) => lp({ entries: { [good]: { firstRead: 'R1', firstReaderThread: 't-a', secondRead: 'Q1', commit: 'abcdef1', ...made('Original', 'firstRead', 'secondRead'), ...e } } }, () => decls('src/Original.sol')).join('\n');
+  assert.equal(p({ secondReaderThread: 't-b' }), '');
+  assert.equal(p({ secondReadBy: 'outside-reviewer' }), '', 'its security pass counts once it has finished');
+  assert.match(p({ secondReaderThread: 't-a' }), /second security read was made by the thread that made the first/);
+  assert.match(p({ secondReaderThread: 't-b', fixThread: 't-b' }), /second security read was made by the thread that wrote the fix/);
+  assert.match(p({}), /names the thread that made it, or the outside reviewer's/);
+  assert.match(p({ secondReaderThread: 't-b', secondReadBy: 'outside-reviewer' }), /never both/);
+  assert.match(p({ secondReadBy: 'someone' }), /secondReadBy is only ever/);
+  assert.match(p({ secondReaderThread: 't-b', crossReview: 'X1', crossReviewThread: 't-b', ...made('Original', 'firstRead', 'secondRead', 'crossReview') }), /cross review was made by a thread that read the same code/);
+});
+
+test('parts: two threads may take turns as first and second reader of different parts, never of the same fields', () => {
+  const ledger = (secondOfB) => {
+    const [a, ea] = part(BIG, 1, 2, ONCE);
+    const [b, eb] = part(BIG, 3, 5, ONCE);
+    return lp({ entries: { [a]: { ...ea, firstReaderThread: 'T1', secondReaderThread: 'T2' }, [b]: { ...eb, firstReaderThread: 'T2', secondReaderThread: secondOfB } } }, () => BEFORE).join('\n');
+  };
+  assert.equal(ledger('T1'), '');
+  assert.match(ledger('T2'), /second security read was made by the thread that made the first/);
+  // A part cut elsewhere, at another limit, still holds some of the same fields.
+  const [a, ea] = part(BIG, 1, 3, ['firstRead']);
+  const [b, eb] = part(BIG, 3, 5, ['secondRead']);
+  assert.match(lp({ entries: { [a]: ea, [b]: { ...eb, secondReaderThread: 'T1' } } }, () => BEFORE).join('\n'), /made by the thread that made the first/);
+});
+
+test('the limit counts a file\'s lines as they stand: every line once, comments, imports and blank lines included (§3.2)', () => {
+  for (const [path, list] of [['src/Lib.sol', BEFORE.filter((d) => d.path === 'src/Lib.sol')], ['src/Code.sol', BEFORE.filter((d) => d.path === 'src/Code.sol')]]) {
+    const total = readFileSync(join(HERE, 'fixtures', 'declaration-hash', 'before', path), 'utf8').replace(/\n$/, '').split('\n').length;
+    assert.equal(linesIn(list), total, path);
+    assert.equal(linesIn([...list, ...list]), total, 'text listed for two meanings counts once');
+  }
+});
+
+test('unit: a file that fits the limit stays in one slice, and a library that fits is not cut at its types (§3.2)', () => {
+  const g = graph(join(HERE, 'fixtures', 'declaration-hash', 'before'), []);
+  const at = (limit, name) => deriveUnit(name, { ...g, ledger: { entries: {} }, limit }).slices;
+  const whole = at(1000, 'LibStore');
+  assert.equal(whole.length, 1, 'types and functions together');
+  assert.equal(at(whole[0].lines, 'LibStore').length, 1, 'exactly at the limit still fits');
+  assert.ok(at(whole[0].lines - 1, 'LibStore').length > 1, 'one line over is cut');
+  // Two files that do not fit together are cut between them, not inside one.
+  const facet = graph();
+  const [all] = deriveUnit('AFacet', { ...facet, ledger: { entries: {} } }).slices;
+  const paths = [...new Set(all.declarations.map((d) => d.path))];
+  for (const limit of [all.lines - 1]) {
+    for (const p of paths) {
+      const own = linesIn(all.declarations.filter((d) => d.path === p));
+      if (own > limit) continue;
+      assert.equal(deriveUnit('AFacet', { ...facet, ledger: { entries: {} }, limit }).slices.filter((s) => s.declarations.some((d) => d.path === p)).length, 1, p);
+    }
+  }
+});
+
 test('entry check: the ledger holds marks only, never a finding', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
-  const p = lp({ entries: { [good]: { reader: 'R1', readerThread: 'T1', commit: 'abcdef1', finding: 'x' } } }, () => decls('src/Original.sol'));
+  const p = lp({ entries: { [good]: { firstRead: 'R1', firstReaderThread: 'T1', commit: 'abcdef1', finding: 'x' } } }, () => decls('src/Original.sol'));
   assert.match(p[0], /unknown field finding/);
 });
 
@@ -219,7 +277,7 @@ test('unit: the facet with the library functions its code reaches, not what it r
 test('unit: covered declarations are dropped, and a shared library is left to its own slices', () => {
   const g = graph();
   const did = [...g.decls.byKey.values()].find((d) => d.label === 'LibLoud.did()');
-  const covered = deriveUnit('AFacet', { ...g, ledger: { entries: { [did.hash]: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1' } } } });
+  const covered = deriveUnit('AFacet', { ...g, ledger: { entries: { [did.hash]: { firstRead: 'R1', secondRead: 'Q1', reviewer: 'V1', commit: 'abcdef1' } } } });
   assert.equal(covered.dropped, 1);
   assert.ok(!covered.slices.flatMap((s) => s.declarations).some((d) => d.label === 'LibLoud.did()'));
   const shared = deriveUnit('AFacet', { ...g, ledger: { entries: {} }, shared: ['LibLoud'] });
@@ -319,23 +377,23 @@ test('review-only pull requests: recognised by the base name; never against main
   assert.match(reviewPrProblems({ ...ok, unitPaths: [] }).join(), /outside the unit's files/);
 });
 
-test('ladder: a miss steps down and removes reviewer marks since the last full catch (design §10.13)', () => {
+test('ladder: a miss steps down and removes second security reads since the last full catch (design §10.13)', () => {
   const ledger = {
     sizeLimit: { lines: 1500, setBy: 'P1' },
     plantedRuns: [{ id: 'P1', at: '2026-11-20T00:00:00Z', size: 1500, planted: 3, missed: 0 }],
     entries: {
-      a: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1', recordedAt: '2026-11-19T00:00:00Z' },
-      b: { reader: 'R2', reviewer: 'V2', commit: 'abcdef1', recordedAt: '2026-11-21T00:00:00Z' },
-      c: { reviewer: 'V3', commit: 'abcdef1', recordedAt: '2026-11-21T00:00:00Z' },
+      a: { firstRead: 'R1', secondRead: 'Q1', reviewer: 'V1', commit: 'abcdef1', recordedAt: '2026-11-19T00:00:00Z' },
+      b: { firstRead: 'R2', secondRead: 'Q2', secondReaderThread: 't-b', reviewer: 'V2', contracts: { firstRead: 'A', secondRead: 'A' }, commit: 'abcdef1', recordedAt: '2026-11-21T00:00:00Z' },
+      c: { secondRead: 'Q3', secondReadBy: 'outside-reviewer', commit: 'abcdef1', recordedAt: '2026-11-21T00:00:00Z' },
     },
   };
   const r = applyPlantedRun(ledger, { id: 'P2', at: '2026-11-22T00:00:00Z', size: 1500, planted: 4, missed: 1, missingRule: 1 });
   assert.deepEqual(r.ledger.sizeLimit, { lines: 1000, setBy: 'P2' });
-  assert.deepEqual(r.reReview, ['V2', 'V3']);
-  assert.equal(r.ledger.entries.a.reviewer, 'V1', 'converged before the last full catch: kept');
-  assert.equal(r.ledger.entries.b.reviewer, undefined);
+  assert.deepEqual(r.reReview, ['Q2', 'Q3']);
+  assert.equal(r.ledger.entries.a.secondRead, 'Q1', 'converged before the last full catch: kept');
+  assert.deepEqual(r.ledger.entries.b, { firstRead: 'R2', reviewer: 'V2', contracts: { firstRead: 'A' }, commit: 'abcdef1', recordedAt: '2026-11-21T00:00:00Z' }, 'only the second read and what names it go');
   assert.equal(r.ledger.entries.c, undefined, 'an entry left with no mark is removed');
-  assert.equal(ledger.entries.b.reviewer, 'V2', 'pure: the input is unchanged');
+  assert.equal(ledger.entries.b.secondRead, 'Q2', 'pure: the input is unchanged');
 });
 
 test('ladder: a step up needs two qualifying runs AT the next rung, provisional in between (§2.3, §10.20)', () => {
@@ -360,8 +418,8 @@ test('ladder: a step up needs two qualifying runs AT the next rung, provisional 
   assert.throws(() => r(base, { id: 'P1', size: 1500, lenses: ['speed'] }), /unknown lens/);
 });
 
-test('the planted-fault run repeats after ten converged units', () => {
-  const entries = Object.fromEntries([...Array(10).keys()].map((i) => [`h${i}`, { reviewer: `V${i}`, commit: 'abcdef1', recordedAt: '2026-11-23T00:00:00Z' }]));
+test('the planted-fault run repeats after ten units had their second read', () => {
+  const entries = Object.fromEntries([...Array(10).keys()].map((i) => [`h${i}`, { secondRead: `Q${i}`, commit: 'abcdef1', recordedAt: '2026-11-23T00:00:00Z' }]));
   const ledger = { plantedRuns: [{ id: 'P1', at: '2026-11-22T00:00:00Z', size: 1000, planted: 3, missed: 0 }], entries };
   assert.equal(plantedRunDue(ledger).due, true);
   delete entries.h9;
@@ -545,9 +603,9 @@ test('hash: inherited code has one hash per contract whose override differs, and
   assert.deepEqual(at(BEFORE, 'Guarded.authorize(address)').hashes.map((h) => h.contracts), [['One', 'Two']]);
   assert.equal(piecesOf(open, 1000).length, 2, 'each meaning owes its own marks');
   // A mark on one meaning is not a mark on the other.
-  const r = buildReport(BEFORE, { entries: { [hashIn(BEFORE, 'Guarded.isOpen()', 'One')]: { reader: 'R1' } } }, {});
+  const r = buildReport(BEFORE, { entries: { [hashIn(BEFORE, 'Guarded.isOpen()', 'One')]: { firstRead: 'R1' } } }, {});
   const rows = r.uncovered.filter((u) => u.declaration.endsWith(':Guarded.isOpen()'));
-  assert.deepEqual(rows.map((u) => [u.contracts[0], u.marks.reader]), [['One', true], ['Two', false]]);
+  assert.deepEqual(rows.map((u) => [u.contracts[0], u.marks.firstRead]), [['One', true], ['Two', false]]);
 });
 
 test('hash: an edit to code the pass leaves out reaches the code that uses it, and no other (§2.1)', () => {
@@ -589,16 +647,16 @@ test('hash: functions that call each other change together, and stay two items',
 
 test('hash: the report lists every place a reviewed hash sits', () => {
   const d = at(BEFORE, 'Guarded.plain(uint256)');
-  const r = buildReport(BEFORE, { entries: { [d.hash]: { reader: 'R1', ...made('One', 'reader') } } }, {});
-  assert.deepEqual(r.places.map((p) => [p.reviewedIn.reader, p.at.map((x) => x.contract)]), [['One', ['One', 'Two']]]);
+  const r = buildReport(BEFORE, { entries: { [d.hash]: { firstRead: 'R1', ...made('One', 'firstRead') } } }, {});
+  assert.deepEqual(r.places.map((p) => [p.reviewedIn.firstRead, p.at.map((x) => x.contract)]), [['One', ['One', 'Two']]]);
 });
 
 test('entry check: each mark names a contract that carries the code at the commit', () => {
   const h = hashIn(BEFORE, 'Guarded.isOpen()', 'One');
-  const p = (e) => lp({ entries: { [h]: { reader: 'R1', readerThread: 'T1', commit: 'abcdef1', ...e } } }, () => BEFORE);
-  assert.deepEqual(p(made('One', 'reader')), []);
-  assert.match(p({})[0], /reader mark names no contract/);
-  assert.match(p(made('Two', 'reader'))[0], /Two does not carry it/, 'the other meaning');
+  const p = (e) => lp({ entries: { [h]: { firstRead: 'R1', firstReaderThread: 'T1', commit: 'abcdef1', ...e } } }, () => BEFORE);
+  assert.deepEqual(p(made('One', 'firstRead')), []);
+  assert.match(p({})[0], /firstRead mark names no contract/);
+  assert.match(p(made('Two', 'firstRead'))[0], /Two does not carry it/, 'the other meaning');
 });
 
 test('unit: a declaration with several meanings is listed for each, cut once, and read back as recorded (§2.1, §3.2)', () => {
@@ -626,11 +684,12 @@ const BIG = at(BEFORE, 'LibStore.Big');
 
 test('parts: a struct over the limit is cut at its fields, in order, whole and once, each part inside the limit (§3.2)', () => {
   assert.equal(partsOf(BIG, 1000).length, 1);
-  const parts = partsOf(BIG, 4);
+  const parts = partsOf(BIG, 5);
   assert.deepEqual(parts.map((p) => p.range), [[1, 2], [3, 4], [5, 5]]);
-  assert.ok(parts.length > 1 && parts.every((p) => p.lines <= 4 && p.of === BIG.hash));
+  assert.ok(parts.length > 1 && parts.every((p) => p.lines <= 5 && p.of === BIG.hash));
   assert.equal(parts[0].start, BIG.start);
   assert.equal(parts.at(-1).end, BIG.end);
+  assert.equal(parts.reduce((a, p) => a + p.lines, 0), BIG.lines, 'the parts hold the struct\'s lines once, the comment above it included');
   for (let i = 1; i < parts.length; i++) {
     assert.equal(parts[i].start, parts[i - 1].end);
     assert.equal(parts[i].range[0], parts[i - 1].range[1] + 1);
@@ -640,53 +699,53 @@ test('parts: a struct over the limit is cut at its fields, in order, whole and o
   assert.match(src.subarray(parts[0].start, parts[0].end).toString(), /uint256 b; \/\/ beside b\n$/, 'a comment beside a field stays with it');
 });
 
-const part = (d, first, last, marks) => [partHash(d.hash, first, last), { of: d.hash, fields: [first, last], commit: 'abcdef1', readerThread: 'T1', ...Object.fromEntries(marks.map((m) => [m, 'R1'])), ...made('LibStore', ...marks) }];
-const THREE = ['reader', 'reviewer', 'specification'];
+const part = (d, first, last, marks) => [partHash(d.hash, first, last), { of: d.hash, fields: [first, last], commit: 'abcdef1', firstReaderThread: 'T1', secondReaderThread: 'T9', ...Object.fromEntries(marks.map((m) => [m, 'R1'])), ...made('LibStore', ...marks) }];
+const ONCE = ['firstRead', 'secondRead', 'reviewer', 'specification']; // every mark a part can carry
 /** The closing read of the whole struct: one entry, on the struct itself. */
 const closing = (d, thread = 'X1') => [d.hash, { crossReview: 'C1', crossReviewThread: thread, commit: 'abcdef1', ...made('LibStore', 'crossReview') }];
 
 test('parts: not covered while any part lacks a mark, nor after an edit to any field (§10.34)', () => {
-  const ledger = (entries) => ({ sizeLimit: { lines: 4 }, entries: Object.fromEntries(entries) });
+  const ledger = (entries) => ({ sizeLimit: { lines: 5 }, entries: Object.fromEntries(entries) });
   const rows = (list, l) => buildReport(list, l, {}).uncovered.filter((u) => u.declaration.includes(':LibStore.Big'));
-  const count = partsOf(BIG, 4).length;
+  const count = partsOf(BIG, 5).length;
   assert.equal(rows(BEFORE, ledger([])).length, count, 'the report counts the parts');
-  assert.equal(rows(BEFORE, ledger([part(BIG, 1, 2, THREE), closing(BIG)])).length, count - 1);
-  assert.ok(rows(BEFORE, ledger([part(BIG, 1, 2, THREE), part(BIG, 3, 5, THREE.slice(0, 2)), closing(BIG)])).length > 0, 'one mark missing');
-  const all = ledger([part(BIG, 1, 2, THREE), part(BIG, 3, 5, THREE), closing(BIG)]);
+  assert.equal(rows(BEFORE, ledger([part(BIG, 1, 2, ONCE), closing(BIG)])).length, count - 1);
+  assert.ok(rows(BEFORE, ledger([part(BIG, 1, 2, ONCE), part(BIG, 3, 5, ONCE.slice(0, 3)), closing(BIG)])).length > 0, 'one mark missing');
+  const all = ledger([part(BIG, 1, 2, ONCE), part(BIG, 3, 5, ONCE), closing(BIG)]);
   assert.deepEqual(rows(BEFORE, all), []);
   assert.equal(rows(EDITED, all).length, count, 'an edit to one field takes every part\'s marks');
 });
 
 test('parts: the cross review is one closing read of the whole, never put together from parts (§3.2)', () => {
-  const four = [...THREE, 'crossReview'];
-  const parts = [part(BIG, 1, 2, four), part(BIG, 3, 5, four)];
+  const five = [...ONCE, 'crossReview'];
+  const parts = [part(BIG, 1, 2, five), part(BIG, 3, 5, five)];
   const marks = marksReader(Object.fromEntries(parts));
-  for (const p of partsOf(BIG, 4)) assert.equal(marks(p).crossReview, false, p.label);
+  for (const p of partsOf(BIG, 5)) assert.equal(marks(p).crossReview, false, p.label);
   const p = (...entries) => lp({ entries: Object.fromEntries(entries) }, () => BEFORE).join('\n');
   assert.match(p([parts[0][0], { ...parts[0][1], crossReviewThread: 'X1' }]), /cross-review mark on a part/);
-  const read = (first, last, thread) => { const [k, e] = part(BIG, first, last, THREE); return [k, { ...e, readerThread: thread }]; };
+  const read = (first, last, thread) => { const [k, e] = part(BIG, first, last, ONCE); return [k, { ...e, firstReaderThread: thread }]; };
   assert.equal(p(read(1, 2, 'T1'), read(3, 5, 'T2'), closing(BIG)), '');
-  assert.match(p(read(1, 2, 'T1'), read(3, 5, 'T2'), closing(BIG, 'T2')), /made by the thread that made the first reader pass/);
+  assert.match(p(read(1, 2, 'T1'), read(3, 5, 'T2'), closing(BIG, 'T2')), /made by a thread that read the same code in its first review/);
 });
 
 test('parts: marks outlive a change of the size limit', () => {
-  const entries = Object.fromEntries([part(BIG, 1, 2, THREE), part(BIG, 3, 5, THREE), closing(BIG)]);
+  const entries = Object.fromEntries([part(BIG, 1, 2, ONCE), part(BIG, 3, 5, ONCE), closing(BIG)]);
   const marks = marksReader(entries);
-  for (const limit of [1000, 7, 3]) for (const p of partsOf(BIG, limit)) assert.ok(marks(p).reader && marks(p).crossReview, `${limit}: ${p.label}`);
+  for (const limit of [1000, 7, 3]) for (const p of partsOf(BIG, limit)) assert.ok(marks(p).firstRead && marks(p).crossReview, `${limit}: ${p.label}`);
 });
 
 test('parts: an entry that is not a run of the struct\'s fields is refused', () => {
   const p = (key, e) => lp({ entries: { [key]: e } }, () => BEFORE);
-  const [key, e] = part(BIG, 1, 2, ['reader']);
+  const [key, e] = part(BIG, 1, 2, ['firstRead']);
   assert.deepEqual(p(key, e), []);
   assert.match(p(key, { ...e, fields: [1, 3] })[0], /not a run of fields/);
-  assert.match(p(...part(BIG, 4, 9, ['reader']))[0], /not a run of fields/);
+  assert.match(p(...part(BIG, 4, 9, ['firstRead']))[0], /not a run of fields/);
   assert.match(p(key, { ...e, of: undefined })[0], /not a run of fields/);
 });
 
 test('parts: a head records a part by name, and it is found and cut again there', () => {
-  const [first] = partsOf(BIG, 4);
+  const [first] = partsOf(BIG, 5);
   const byPath = new Map([[BIG.path, BEFORE.filter((d) => d.path === BIG.path)]]);
-  const u = unitFromRecord({ unit: 'LibStore', slice: 1, of: 2, limit: 4, members: [[first.path, first.label]] }, { unit: 'LibStore', slice: 1 }, { byPath });
+  const u = unitFromRecord({ unit: 'LibStore', slice: 1, of: 2, limit: 5, members: [[first.path, first.label]] }, { unit: 'LibStore', slice: 1 }, { byPath });
   assert.deepEqual(u.slices[0].declarations.map((d) => [d.start, d.end]), [[first.start, first.end]]);
 });

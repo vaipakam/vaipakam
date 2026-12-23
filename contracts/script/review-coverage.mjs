@@ -3,10 +3,10 @@
  * review-coverage.mjs — the review coverage record (#3936,
  * ReviewCoveragePassDesign §2, §4).
  *
- * A piece of contract code is COVERED when its present text carries four
- * marks: a reader pass and a converged reviewer loop, each inside a review no
- * larger than the size limit, the specification mark (design §3.5) and the
- * cross review (§3.6). Coverage is recorded per DECLARATION: each
+ * A piece of contract code is COVERED when its present text carries five
+ * marks: a first and a second security read and the outside reviewer's
+ * converged normal pass, each inside a review no larger than the size limit,
+ * the specification mark (design §3.5) and the cross review (§3.6). Coverage is recorded per DECLARATION: each
  * function, modifier, state variable, struct, enum, event, error, `using`
  * directive and contract header under contracts/src, identified by a hash of
  * what it means: its code with comments and spacing removed, and the hash of
@@ -28,7 +28,7 @@
  * (the entry check does).
  *
  * Records, beside the contracts in contracts/review-coverage/:
- *   ledger.json    each hash with its marks: `reader`, `reviewer`,
+ *   ledger.json    each hash with its marks: `firstRead`, `secondRead`, `reviewer`,
  *                  `specification` and `crossReview`, each an opaque review
  *                  number, the contract each was made in, and the commit the
  *                  hash was taken at. A struct's part also names the struct's
@@ -51,7 +51,7 @@
  *
  * `report --json <path>` writes the shape the launch check reads (#3937):
  *   { covered, total, uncovered: [{ declaration, marks, ownerAcceptance }], ... }
- * where `covered` (code with all four marks) and `total` are amounts of
+ * where `covered` (code with all five marks) and `total` are amounts of
  * declaration CODE (bytes of normalized text), so the share is code covered
  * over all code (design §10.6). Extra fields (per-mark shares, counts,
  * exclusions) may be added; those three keep their meaning.
@@ -172,8 +172,9 @@ function fieldRows(node, bytes, line) {
 
 /**
  * Every declaration of one source unit: `{ path, label, kind, size, start, end,
- * lineStart, lineEnd, lines }`, where `size` is the length of the normalized
- * code and `start`/`end` are byte offsets. A contract's header is its text up
+ * lineStart, lineEnd, lines, leadLines, tailLines }`, where `size` is the
+ * length of the normalized code and `start`/`end` are byte offsets. `lines` is
+ * what the size limit counts ({@link countLines}). A contract's header is its text up
  * to the opening brace (name, kind, inheritance); its members are their own
  * entries. A struct also carries its `fields` ({@link fieldRows}).
  *
@@ -199,7 +200,6 @@ export function declarationsOf(path, ast, bytes, hashesFor) {
       contract: contract?.name ?? null,
       contractKind: contract?.contractKind ?? (node.nodeType === 'ContractDefinition' ? node.contractKind : null),
     };
-    d.lines = d.lineEnd - d.lineStart + 1;
     if (node.nodeType === 'StructDefinition') d.fields = fieldRows(node, bytes, line);
     if (hashesFor) {
       d.hashes = hashesFor(node);
@@ -213,8 +213,34 @@ export function declarationsOf(path, ast, bytes, hashesFor) {
       for (const m of n.nodes ?? []) if (KINDS.has(m.nodeType)) take(m, n);
     } else if (KINDS.has(n.nodeType)) take(n, null);
   }
+  countLines(out, bytes.length ? line(bytes.length - 1) : 0);
   return out;
 }
+
+/**
+ * Give each declaration of one file its share of the file's lines as they
+ * stand, comments and blank lines included (design §3.2): the lines from the
+ * end of the declaration before it to its own end, so the file's head (licence,
+ * imports) goes with its first declaration, and what follows the last goes with
+ * the last. The shares of a file add up to the file's length, so a file is one
+ * unit exactly when it fits the limit, and no line counts twice.
+ */
+function countLines(list, total) {
+  let before = 0;
+  for (const d of list) {
+    d.leadLines = Math.max(0, d.lineStart - before - 1);
+    d.lines = Math.max(0, d.lineEnd - before);
+    d.tailLines = 0;
+    before = Math.max(before, d.lineEnd);
+  }
+  const last = list.at(-1);
+  if (!last) return;
+  last.tailLines = total - before;
+  last.lines += last.tailLines;
+}
+
+/** The lines a list of declarations holds: text listed twice, once for each meaning, counts once. */
+export const linesIn = (list) => [...new Map(list.map((d) => [`${d.path}:${d.start}`, d.lines])).values()].reduce((a, n) => a + n, 0);
 
 // ─── Pieces: what one review marks ───────────────────────────────────────
 
@@ -224,15 +250,19 @@ export const partHash = (whole, first, last) => hashOf(`part of ${whole}\nfields
 /**
  * A declaration as what a review can hold at `limit` lines: itself, or, for a
  * struct over the limit, runs of its fields, each as long as the limit allows.
+ * The comment above the struct counts with its first part.
  * Each part names the whole's hash in `of` and its fields in `range`.
  */
 export function partsOf(d, limit) {
   if (!d.fields?.length || d.lines <= limit) return [d];
+  // Each run counts from the end of the run before it, so no line counts twice.
+  const linesOf = (first, last) =>
+    d.fields[last].lineEnd - (first ? d.fields[first - 1].lineEnd : d.lineStart - 1 - (d.leadLines ?? 0)) + (last === d.fields.length - 1 ? d.tailLines ?? 0 : 0);
   const runs = [];
   for (let i = 0; i < d.fields.length; i++) {
     const f = d.fields[i];
     const run = runs.at(-1);
-    if (run && f.lineEnd - d.fields[run.first].lineStart + 1 <= limit) run.last = i;
+    if (run && linesOf(run.first, i) <= limit) run.last = i;
     else runs.push({ first: i, last: i });
   }
   return runs.map(({ first, last }) => {
@@ -251,7 +281,7 @@ export function partsOf(d, limit) {
       end: rows.at(-1).end,
       lineStart,
       lineEnd,
-      lines: lineEnd - lineStart + 1,
+      lines: linesOf(first, last),
     };
   });
 }
@@ -351,16 +381,19 @@ export const areaOf = (path) => {
 };
 
 /**
- * The four marks a declaration needs to be covered (design §2.1): the reader
- * pass, the reviewer loop, the specification mark (§3.5) and the cross
- * review (§3.6).
+ * The five marks a declaration needs to be covered (design §2.1): the first
+ * security read, the second security read, the outside reviewer's converged normal
+ * pass, the specification mark (§3.5) and the cross review (§3.6).
  */
-export const MARKS = ['reader', 'reviewer', 'specification', 'crossReview'];
+export const MARKS = ['firstRead', 'secondRead', 'reviewer', 'specification', 'crossReview'];
+
+/** `secondReadBy` of a second security read made by the outside reviewer's own security pass, once that has finished. */
+export const OUTSIDE_REVIEWER = 'outside-reviewer';
 
 /**
  * The coverage report. `ledger.entries` maps hash → its marks and commit;
  * `accepted.declarations` maps a declaration's label → { reason, owner }.
- * A declaration is covered only with all four marks; each mark's share is
+ * A declaration is covered only with all five marks; each mark's share is
  * reported beside it. What is counted is the piece ({@link piecesOf}): a
  * declaration that means two things counts twice, and a struct over the limit
  * counts as its parts. `places` lists every hash that carries a mark and sits
@@ -373,7 +406,7 @@ export function buildReport(decls, ledger, accepted) {
   const counted = decls.filter((d) => !excludedReason(d)).flatMap((d) => piecesOf(d, limitOf(ledger)));
   const marksOf = marksReader(entries);
   const placed = new Map();
-  const z = () => ({ total: 0, reader: 0, reviewer: 0, specification: 0, crossReview: 0, all: 0, declarations: 0, declarationsAll: 0 });
+  const z = () => ({ total: 0, firstRead: 0, secondRead: 0, reviewer: 0, specification: 0, crossReview: 0, all: 0, declarations: 0, declarationsAll: 0 });
   const totals = z();
   const byArea = {};
   const byFile = {};
@@ -411,9 +444,11 @@ export function buildReport(decls, ledger, accepted) {
     limit: LIMIT_LINE,
     sizeLimit: ledger?.sizeLimit ?? null,
     unit: 'bytes of declaration code with comments and spacing removed',
+    marks: MARKS,
     covered: totals.all,
     total: totals.total,
-    coveredReader: totals.reader,
+    coveredFirstRead: totals.firstRead,
+    coveredSecondRead: totals.secondRead,
     coveredReviewer: totals.reviewer,
     coveredSpecification: totals.specification,
     coveredCrossReview: totals.crossReview,
@@ -432,8 +467,8 @@ const pct = (a, b) => (b ? ((100 * a) / b).toFixed(1) : '100.0');
 export function printReport(r, log = console.log) {
   log(r.limit);
   log(`Size limit: ${r.sizeLimit ? `${r.sizeLimit.lines} lines, set by ${r.sizeLimit.setBy}${r.sizeLimit.provisional ? ', PROVISIONAL until a second qualifying run' : ''}` : 'not yet set by a planted-fault run'}`);
-  log(`Covered (all four marks): ${pct(r.covered, r.total)}% of declaration code (${r.declarationsCovered}/${r.declarations} declarations); reader pass ${pct(r.coveredReader, r.total)}%, reviewer loop ${pct(r.coveredReviewer, r.total)}%, specification ${pct(r.coveredSpecification, r.total)}%, cross review ${pct(r.coveredCrossReview, r.total)}%`);
-  log('By area (covered / reader / reviewer / specification / cross review):');
+  log(`Covered (all five marks): ${pct(r.covered, r.total)}% of declaration code (${r.declarationsCovered}/${r.declarations} declarations); first security read ${pct(r.coveredFirstRead, r.total)}%, second security read ${pct(r.coveredSecondRead, r.total)}%, reviewer normal pass ${pct(r.coveredReviewer, r.total)}%, specification ${pct(r.coveredSpecification, r.total)}%, cross review ${pct(r.coveredCrossReview, r.total)}%`);
+  log('By area (covered / first read / second read / reviewer / specification / cross review):');
   for (const [a, t] of Object.entries(r.byArea).sort()) {
     log(`  ${a.padEnd(14)} ${[t.all, ...MARKS.map((m) => t[m])].map((x) => `${pct(x, t.total).padStart(5)}%`).join(' ')}  (${t.declarations} declarations)`);
   }
@@ -450,9 +485,10 @@ export function printReport(r, log = console.log) {
  * Problems with the ledger itself (design §4, §10.4, §10.11, §10.13). Each
  * entry's hash must be one a declaration has at the commit it names, in the
  * contract each mark names; `declsAt(commit)` returns that tree's declarations
- * (or throws when the commit cannot be read). A reader mark whose reading
- * thread is the thread that wrote the fix under review is refused, and so is a
- * reviewer mark recorded while the latest planted-fault run has a miss. A
+ * (or throws when the commit cannot be read). A first or a
+ * second security read whose thread wrote the fix under review is refused. So
+ * is a second read by the thread that made the first of the same code,
+ * and one recorded while the latest planted-fault run has a miss. A
  * cross-review mark sits on a whole declaration, never on a struct's part, and
  * its thread is none of those that read the declaration or a part of it first.
  */
@@ -463,8 +499,16 @@ export function ledgerProblems(ledger, declsAt) {
   for (const [hash, e] of Object.entries(entries)) {
     const whole = e.of ?? hash;
     if (!readers.has(whole)) readers.set(whole, new Set());
-    if (e.readerThread) readers.get(whole).add(e.readerThread);
+    for (const t of [e.firstReaderThread, e.secondReaderThread]) if (t) readers.get(whole).add(t);
   }
+  // The threads that made the first security read of the code an entry holds: its own,
+  // and that of any entry of the same declaration whose fields overlap it.
+  const firstReaders = (hash, e) => {
+    const [first, last] = Array.isArray(e.fields) ? e.fields : [1, Infinity];
+    return Object.entries(entries)
+      .filter(([h, x]) => (x.of ?? h) === (e.of ?? hash) && x.firstRead && (!Array.isArray(x.fields) || (x.fields[0] <= last && first <= x.fields[1])))
+      .map(([, x]) => x.firstReaderThread);
+  };
   const cache = new Map();
   const planted = ledger?.plantedRuns ?? [];
   const latestMiss = planted.length && planted[planted.length - 1].missed > 0 ? planted[planted.length - 1] : null;
@@ -475,18 +519,28 @@ export function ledgerProblems(ledger, declsAt) {
       continue;
     }
     if (!MARKS.some((m) => e[m])) problems.push(`entry ${hash.slice(0, 12)}: carries no mark`);
-    for (const k of Object.keys(e)) if (![...MARKS, 'commit', 'readerThread', 'fixThread', 'crossReviewThread', 'recordedAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
-    if (e.reader && !e.readerThread) problems.push(`entry ${hash.slice(0, 12)}: a reader mark names no thread`);
+    for (const k of Object.keys(e)) if (![...MARKS, 'commit', 'firstReaderThread', 'secondReaderThread', 'secondReadBy', 'fixThread', 'crossReviewThread', 'recordedAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
+    if (e.firstRead && !e.firstReaderThread) problems.push(`entry ${hash.slice(0, 12)}: a first security read names no thread`);
+    if (e.secondReadBy !== undefined && e.secondReadBy !== OUTSIDE_REVIEWER) problems.push(`entry ${hash.slice(0, 12)}: secondReadBy is only ever ${OUTSIDE_REVIEWER}`);
+    if (e.secondRead && Boolean(e.secondReaderThread) === (e.secondReadBy === OUTSIDE_REVIEWER)) {
+      problems.push(`entry ${hash.slice(0, 12)}: a second security read names the thread that made it, or the outside reviewer's finished security pass, and never both`);
+    }
+    if (e.secondRead && e.secondReaderThread && firstReaders(hash, e).includes(e.secondReaderThread)) {
+      problems.push(`entry ${hash.slice(0, 12)}: the second security read was made by the thread that made the first`);
+    }
+    if (e.secondRead && e.secondReaderThread && e.secondReaderThread === e.fixThread) {
+      problems.push(`entry ${hash.slice(0, 12)}: the second security read was made by the thread that wrote the fix under review`);
+    }
     if (e.crossReview && !e.crossReviewThread) problems.push(`entry ${hash.slice(0, 12)}: a cross-review mark names no thread`);
     if (e.crossReview && e.of !== undefined) problems.push(`entry ${hash.slice(0, 12)}: a cross-review mark on a part: the closing read is of the whole struct, so its mark goes on the struct's own entry`);
     if (e.crossReview && e.crossReviewThread && readers.get(e.of ?? hash).has(e.crossReviewThread)) {
-      problems.push(`entry ${hash.slice(0, 12)}: the cross review was made by the thread that made the first reader pass`);
+      problems.push(`entry ${hash.slice(0, 12)}: the cross review was made by a thread that read the same code in its first review`);
     }
-    if (e.reader && e.readerThread && e.fixThread && e.readerThread === e.fixThread) {
-      problems.push(`entry ${hash.slice(0, 12)}: the reader pass was made by the thread that wrote the fix under review`);
+    if (e.firstRead && e.firstReaderThread && e.fixThread && e.firstReaderThread === e.fixThread) {
+      problems.push(`entry ${hash.slice(0, 12)}: the first security read was made by the thread that wrote the fix under review`);
     }
-    if (e.reviewer && latestMiss && e.recordedAt && e.recordedAt > latestMiss.at) {
-      problems.push(`entry ${hash.slice(0, 12)}: a reviewer mark recorded while the latest planted-fault run (${latestMiss.id}) has a miss`);
+    if (e.secondRead && latestMiss && e.recordedAt && e.recordedAt > latestMiss.at) {
+      problems.push(`entry ${hash.slice(0, 12)}: a second security read recorded while the latest planted-fault run (${latestMiss.id}) has a miss`);
     }
     let at = cache.get(e.commit);
     if (!at) {
@@ -605,9 +659,10 @@ function directCallees(fn, ctx, walk, lineage = ctx.contractOf.get(fn.id)?.linea
  * its own declarations (and those of its non-library bases), plus the library
  * functions and modifiers it reaches that are not covered yet and do not
  * belong to a shared library (which is reviewed in slices of its own).
- * Covered declarations are dropped. Over `limit` lines, the unit is split into
- * slices of whole declarations, the contract's own first, in file order; a
- * struct over the limit is listed as its parts. Inherited code is taken as it
+ * Covered declarations are dropped. Lines are the files' own as they stand,
+ * comments included. Over `limit` lines, the unit is split into slices of whole
+ * declarations, the contract's own first, in file order, and one file's
+ * declarations stay in one slice where they fit; a struct over the limit is listed as its parts. Inherited code is taken as it
  * means in this contract, so a review here never stands for another meaning.
  *
  * `ctx` comes from refactor-reports' makeContext; `reachFn` is its reach.
@@ -626,7 +681,7 @@ export function deriveUnit(name, { ctx, reachFn, walk, decls, ledger, shared = [
   const marksOf = marksReader(entries);
   const covered = (d) => {
     const m = marksOf(d);
-    return m.reader && m.reviewer;
+    return m.firstRead && m.secondRead && m.reviewer;
   };
   // A contract that cannot be deployed carries nothing itself: its code is
   // listed with each meaning it has.
@@ -674,35 +729,36 @@ export function deriveUnit(name, { ctx, reachFn, walk, decls, ledger, shared = [
   const libs = [...reachedLib.values()].sort((a, b) => (a.d.path === b.d.path ? a.d.start - b.d.start : a.d.path < b.d.path ? -1 : 1));
   const all = [...own.filter((d) => !excludedReason(d)), ...libs.map((x) => x.d)].flatMap(pieces);
   let members = all.filter((d) => !covered(d));
-  // A library's storage structs and enums are read first, as their own
-  // slice, because every later slice depends on them (design §3.2).
-  if (c?.contractKind === 'library') {
+  // A library too long for one slice has its storage structs and enums read
+  // first, as their own slice, because every later slice depends on them
+  // (design §3.2).
+  const typeSlice = c?.contractKind === 'library' && linesIn(members) > limit;
+  if (typeSlice) {
     const types = members.filter((d) => d.kind === 'StructDefinition' || d.kind === 'EnumDefinition');
     if (types.length) members = [...types, ...members.filter((d) => !types.includes(d))];
   }
-  const lines = (d) => d.lines;
+  const inFile = new Map(); // path → its lines in this unit
+  for (const p of new Set(members.map((d) => d.path))) inFile.set(p, linesIn(members.filter((d) => d.path === p)));
   const slices = [];
   let cur = [];
-  let size = 0;
-  const typeSlice = c?.contractKind === 'library';
   for (const d of members) {
     const isType = d.kind === 'StructDefinition' || d.kind === 'EnumDefinition';
     const endTypes = typeSlice && cur.length && !isType && (cur[cur.length - 1].kind === 'StructDefinition' || cur[cur.length - 1].kind === 'EnumDefinition');
-    if (cur.length && (size + lines(d) > limit || endTypes)) {
+    const nextFile = cur.length && cur[cur.length - 1].path !== d.path && !cur.some((x) => x.path === d.path);
+    const splitsFile = nextFile && inFile.get(d.path) <= limit && linesIn(cur) + inFile.get(d.path) > limit;
+    if (cur.length && (linesIn([...cur, d]) > limit || endTypes || splitsFile)) {
       slices.push(cur);
       cur = [];
-      size = 0;
     }
     cur.push(d);
-    size += lines(d);
   }
   if (cur.length) slices.push(cur);
   return {
     name,
     limit,
     dropped: all.length - members.length,
-    lines: members.reduce((a, d) => a + lines(d), 0),
-    slices: slices.map((s) => ({ lines: s.reduce((a, d) => a + lines(d), 0), declarations: s, oversize: s.length === 1 && lines(s[0]) > limit })),
+    lines: linesIn(members),
+    slices: slices.map((s) => ({ lines: linesIn(s), declarations: s, oversize: linesIn(s) > limit })),
     sharedSkipped: [...sharedSet],
   };
 }
@@ -790,8 +846,9 @@ export const DEPTHS = ['single', 'pair', 'library'];
  * `{ ledger, changed: string[], reReview: string[] }`. A run records its
  * size, how many faults were planted and missed, how many were of the
  * missing-rule kind, and the lenses and depths its faults covered.
+ * - A fault is missed when neither security read reported it.
  * - A miss at any size steps the limit down one rung (not below the first),
- *   and every reviewer mark recorded since the last run caught in full is
+ *   and every second security read recorded since the last run caught in full is
  *   removed: those units, including any converged at a provisional size,
  *   are reviewed again at the smaller size.
  * - A run qualifies toward a step up only when it is caught in full and
@@ -825,10 +882,11 @@ export function applyPlantedRun(ledger, run) {
     const lower = RUNGS[Math.max(0, idx - 1)];
     const lastFull = [...(ledger.plantedRuns ?? [])].reverse().find((r) => r.missed === 0);
     for (const [hash, e] of Object.entries(next.entries ?? {})) {
-      if (e.reviewer && (!lastFull || !e.recordedAt || e.recordedAt > lastFull.at)) {
-        reReview.push(e.reviewer);
-        delete e.reviewer;
-        if (!e.reader && !e.specification && !e.crossReview) delete next.entries[hash];
+      if (e.secondRead && (!lastFull || !e.recordedAt || e.recordedAt > lastFull.at)) {
+        reReview.push(e.secondRead);
+        for (const k of ['secondRead', 'secondReaderThread', 'secondReadBy']) delete e[k];
+        if (e.contracts) delete e.contracts.secondRead;
+        if (!MARKS.some((m) => e[m])) delete next.entries[hash];
       }
     }
     next.sizeLimit = { lines: lower, setBy: run.id };
@@ -857,12 +915,12 @@ export function applyPlantedRun(ledger, run) {
   return { ledger: next, changed, reReview };
 }
 
-/** Whether a planted-fault run is due: ten units have converged since the last one. */
+/** Whether a planted-fault run is due: ten units had their second security read since the last one. */
 export function plantedRunDue(ledger, interval = PLANTED_INTERVAL) {
   const last = (ledger.plantedRuns ?? []).at(-1);
   const since = new Set();
   for (const e of Object.values(ledger.entries ?? {})) {
-    if (e.reviewer && (!last || (e.recordedAt && e.recordedAt > last.at))) since.add(e.reviewer);
+    if (e.secondRead && (!last || (e.recordedAt && e.recordedAt > last.at))) since.add(e.secondRead);
   }
   return { due: !last || since.size >= interval, unitsSince: since.size, interval };
 }
@@ -1040,7 +1098,7 @@ export function makeReviewBranches({ clone, unit, slice, pinned, fix, fixBase, s
   const decls = locateInHead(unit.slices[slice].declarations, files, parse, unit.limit);
   // The size bound holds on the tree actually reviewed: a fix may have grown
   // a declaration past it.
-  const headLines = decls.reduce((a, d) => a + d.lines, 0);
+  const headLines = linesIn(decls);
   if (headLines > unit.limit) {
     git(['checkout', '-q', '--detach', pinned]);
     git(['branch', '-q', '-D', work]);
@@ -1148,9 +1206,9 @@ export function unitFromRecord(record, { unit, slice }, decls) {
     return found[0];
   });
   if (problems.length) throw new Error(`the head's recorded slice does not match its sources: ${problems.join('; ')}`);
-  const lines = declarations.reduce((a, d) => a + d.lines, 0);
+  const lines = linesIn(declarations);
   const slices = Array.from({ length: record.of }, () => undefined);
-  slices[slice - 1] = { lines, declarations, oversize: declarations.length === 1 && record.limit !== undefined && lines > record.limit };
+  slices[slice - 1] = { lines, declarations, oversize: record.limit !== undefined && lines > record.limit };
   return { name: unit, limit: record.limit, slices };
 }
 
@@ -1174,8 +1232,8 @@ export function locateInHead(decls, files, parse, limit = DEFAULT_LIMIT) {
       return d;
     }
     // The head's hash is not known here: a parse alone resolves no name.
-    const { start, end, lineStart, lineEnd, lines } = found[0];
-    return { ...d, start, end, lineStart, lineEnd, lines, hash: undefined };
+    const { start, end, lineStart, lineEnd, lines, leadLines, tailLines } = found[0];
+    return { ...d, start, end, lineStart, lineEnd, lines, leadLines, tailLines, hash: undefined };
   });
   if (missing.length) throw new Error(`the slice no longer matches the head: ${missing.join('; ')}. Derive the unit again from the head`);
   return out;
@@ -1269,7 +1327,7 @@ async function reviewRepoCommand(cmd, rest) {
       });
       writeFileSync(LEDGER_FILE, `${JSON.stringify(r.ledger, null, 2)}\n`);
       for (const c of r.changed) console.log(`  · ${c}`);
-      if (r.reReview.length) console.log(`  ⚠ reviewer marks removed, to review again at the smaller size: ${r.reReview.join(', ')}`);
+      if (r.reReview.length) console.log(`  ⚠ second security reads removed, to read again at the smaller size: ${r.reReview.join(', ')}`);
       return 0;
     }
     if (cmd === 'branches') {
