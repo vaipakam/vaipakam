@@ -1,0 +1,25 @@
+/**
+ * The decisions of `setup-backup-ledger.mjs`, apart from its network calls, so
+ * they can be tested: how the watcher's keys are named, which keys on the
+ * account are the watcher's, and when a run makes a new one.
+ */
+
+/** A key's own name plus the moment it was made: the console then shows which key is the older. */
+export function datedKeyName(base, now) {
+  return `${base}-${now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}`;
+}
+
+/** Whether `keyName` is `base` (a key made before names carried a date) or `base` with a date. */
+export function isKeyOf(base, keyName) {
+  return keyName === base || (keyName.startsWith(`${base}-`) && /^\d{8}-\d{6}$/.test(keyName.slice(base.length + 1)));
+}
+
+/**
+ * Whether a run makes a new key. B2 shows a key's secret once, so a key whose
+ * two secrets are not BOTH stored in the environment is of no use to the
+ * workflow, and a stored pair whose key is gone from the account is dead.
+ * `forced` is the owner's rotation.
+ */
+export function needsNewKey({ idStored, secretStored, existing, forced }) {
+  return forced || !idStored || !secretStored || existing.length === 0;
+}
