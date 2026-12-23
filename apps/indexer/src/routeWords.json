@@ -64,7 +64,9 @@
   "terms",
   "thresholds",
   "timeseries",
+  "unrecognised",
   "v1",
+  "vaults",
   "wait",
   "withdrawal",
   "ws"

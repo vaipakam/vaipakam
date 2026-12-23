@@ -148,6 +148,7 @@ import routeWordList from './routeWords.json';
 // entry so `wrangler.jsonc`'s `durable_objects` binding can resolve the class.
 export { ChainIngestDO } from './chainIngestDO';
 import { DO_PATH_CADENCE_MINUTES, scanCadenceSec, shouldRunCronTick } from './cronRouting';
+import { handleVaultArrivals, runVaultArrivalCron } from './vaultArrivals';
 
 /**
  * #757 — is the DO ingest path active? The DEFINITION moved to `env.ts`
@@ -522,6 +523,14 @@ const worker = {
       sweepUnpublishedListings(resolved, budget).catch((err) => {
         // eslint-disable-next-line no-console
         console.error('[indexer] sweepUnpublishedListings pass failed:', redactedError(err));
+      }),
+    );
+    // #3435 — keep the vaults whose arrivals were asked about current. Last
+    // in the post-ingest queue, and it asks the live budget before each range.
+    afterIngestPass(() =>
+      runVaultArrivalCron(resolved, budget).catch((err) => {
+        // eslint-disable-next-line no-console
+        console.error('[indexer] runVaultArrivalCron pass failed:', redactedError(err));
       }),
     );
     // WHAT THE TICK ACTUALLY SPENT, once every pass has settled. `allSettled`
@@ -1016,6 +1025,15 @@ const worker = {
         if (req.method === 'GET') return handleStatement(req, resolved, m[1]);
         return new Response('Not found', { status: 404 });
       }
+    }
+
+    // ─── /vaults/:chainId/:owner/unrecognised ───────────────────
+    // #3435 — token arrivals in the owner's vault (vaultArrivals.ts).
+    if (url.pathname.startsWith('/vaults/')) {
+      if (req.method === 'OPTIONS') return handleLoansPreflight();
+      const m = url.pathname.match(/^\/vaults\/([^/]+)\/([^/]+)\/unrecognised$/);
+      if (m && req.method === 'GET') return handleVaultArrivals(req, resolved, m[1]!, m[2]!);
+      return new Response('Not found', { status: 404 });
     }
 
     // ─── /activity ──────────────────────────────────────────────

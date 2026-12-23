@@ -185,6 +185,8 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
   },
+  vault_arrival_scan: { class: 'replay-derived', reason: 'per-vault arrival scan state; rebuilt lazily from token logs (#3435)' },
+  vault_arrival_candidates: { class: 'replay-derived', reason: 'token arrivals into a vault, rebuilt lazily from token logs (#3435)' },
   loan_lifecycle_state: {
     class: 'replay-derived',
     reason: 'the status each loan last announced, read off LoanInitiated / LoanStatusChanged (#2337)',
