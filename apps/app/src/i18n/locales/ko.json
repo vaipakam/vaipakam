@@ -5762,6 +5762,7 @@
     "SanctionedAddress": "이 wallet(또는 offer creator)은 on-chain sanctions oracle에 의해 flagged되었습니다. protocol은 sanctioned address와 당신을 pair할 수 없습니다. 오류라고 생각하면 sanctions-oracle operator에게 직접 문의하세요. Vaipakam은 자체 sanctions list를 유지하지 않습니다.",
     "SelfCollateralizedOffer": "self-collateralized offer입니다. principal asset과 collateral asset은 달라야 합니다.",
     "AssetPaused": "이 asset은 현재 governance에 의해 paused 상태입니다. pause가 해제된 뒤 다시 시도하세요.",
+    "RentPrepayNotCovered": "임차인의 볼트에 선불 대여료 전액과 그 여유분을 따로 떼어 둘 만큼 사용할 수 있는 돈이 충분하지 않습니다.",
     "_gasEstimateUnavailable": "wallet이 이 transaction을 estimate할 수 없어, sign하면 실패할 가능성이 큽니다. 이것은 실제 gas shortage가 아닙니다. review step이 특정 reason을 flagged했다면 그것이 실제 원인입니다. 그렇지 않으면 보통 missing token approval(정확한 amount를 approve하고 retry) 또는 deployed contract와 call shape가 맞지 않는 stale app build(최신 버전 로드를 위해 hard-reload)가 원인입니다. 계속되면 diagnostics export를 support에 공유하세요.",
     "ListingFloorBelowReviewed": "검토하신 뒤 이 등록이 보장할 최소 금액이 낮아졌습니다(시간이 지났거나 대출이 바뀌었습니다). 아무것도 등록되지 않았습니다. 현재 수치를 보려면 등록을 다시 검토하세요.",
     "ListingHeldAboveReviewed": "등록을 검토하신 뒤 이 대출에서 대출자 몫으로 마련된 금액이 늘었습니다. 아무것도 등록되지 않았습니다. 현재 수치를 보려면 등록을 다시 검토하세요.",
