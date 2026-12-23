@@ -134,6 +134,7 @@ export const copy = {
     replayUnknown: A('The index did not say whether it is rebuilding its records, so lists and figures may be incomplete.'),
     listRebuilding: A('These records are being rebuilt, so what is listed here may be incomplete.'),
     listBehind: A('The index is {{blocks}} blocks behind the chain, so recent changes may be missing here.'),
+    noneSoFar: B('Nothing found so far. The index cannot confirm that its records are complete.'),
     pushLive: B('Push live.'),
     pushConnecting: B('Push connecting.'),
     pushInactive: B('Push off for this chain, polling.'),
@@ -4075,6 +4076,7 @@ export const copy = {
     chainSearch: {
       title: B('Search the chain'),
       lead: B('The index cannot be read, so this searches the chain itself, {{span}} blocks at a time, newest first.'),
+      leadShort: B('The index may be incomplete. This searches the chain itself, {{span}} blocks at a time, newest first.'),
       limits: A(
         'It reads through our read service, never through your wallet. It finds events whose details name your wallet and position tokens sent to it. An event on a loan you held that does not name you is not found, and no amounts are shown.',
       ),
@@ -5005,6 +5007,11 @@ export const copy = {
     unread: A('{{count}} offers in the index could not be read here, so they are left out of this list.'),
     chainReading: B('The offer index did not answer, so the book is being read from the chain…'),
     chainFailed: A('The offer book could not be read from the index or from the chain, so nothing here means no offers.'),
+    chainReadingToo: B('The offer index may be incomplete, so the book is being read from the chain as well…'),
+    chainFailedToo: A('The chain could not be read either, so this list may be incomplete.'),
+    indexRebuilding: B('the offer index is rebuilding its records.'),
+    indexBehind: B('the offer index is behind the chain.'),
+    indexUnproven: B('the offer index cannot confirm that its records are complete.'),
     fromChain: A('This list was read from the chain at block {{block}}, because {{reason}}'),
     chainUnchecked: A(
       'Read from the chain, this list cannot say whether an offer\'s position has moved since it was posted, or whether its maker has accepted the current Terms. Both are unknown here, not cleared.',
@@ -10413,6 +10420,7 @@ export const copy = {
     listFailed: A('The waiting requests could not be read: {{reason}}'),
     fromChain: A('The index could not answer ({{reason}}), so this list is read from the chain and holds only the newest requests.'),
     indexPartial: A('More requests are waiting than this list read. The oldest ones may be missing.'),
+    alsoChain: B('The newest requests were read from the chain as well.'),
     rowsFailed: A('The requests could not be read at one block: {{reason}}'),
     unread: A('{{count}} requests could not be read and are not shown: {{ids}}.'),
     counts: B('{{shown}} shown of {{read}} read; {{skipped}} left out as not takeable here.'),

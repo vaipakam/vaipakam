@@ -7,7 +7,9 @@ import { amountLine } from '../../shared/activity/amountLine';
 import { activityReason, kindKey, useWalletActivity } from '../../shared/activity/useWalletActivity';
 import { useCopy, type CopyAccess, type CopyKey } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
-import { IndexNote } from '../../shared/ui/IndexNote';
+import { indexMayMiss, indexWhole } from '../../shared/reads/world/ingestHealth';
+import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
+import { IndexNote, NoneFound } from '../../shared/ui/IndexNote';
 import { ASSET_ERC20 } from '../../shared/positions/model';
 import { useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { formatUtc, shortAddress } from '../../shared/ui/format';
@@ -44,12 +46,17 @@ export function ActivityPage() {
   const pending = pages[0]?.pending;
   const walletComplete = pages[0]?.walletComplete;
   const lines = activityLines(events, repairs);
-  const claims = historyClaims(query.data?.pages, query.hasNextPage, lines.length);
+  const world = useWorldRail();
+  const freshness = chain === null ? null : world.freshnessFor(chain.chainId);
+  const whole = freshness !== null && indexWhole(freshness);
+  const claims = historyClaims(query.data?.pages, query.hasNextPage, lines.length, whole);
   const pendingLines = pending ? activityLines(pending.events) : [];
   const assets = [...events, ...(pending?.events ?? [])].flatMap((e) => (e.asset !== null && e.assetType === ASSET_ERC20 ? [e.asset] : []));
   const meta = useTokenMeta(assets).data ?? null;
 
   const failed = !indexed || query.status === 'error';
+  // An index that answers but may leave records out opens the search too.
+  const mayMiss = !failed && freshness !== null && indexMayMiss(freshness);
   // The search stays open through the index's retries: a retry turns the
   // query pending for a moment, which must not unmount a search in progress.
   // It closes only when the index answers again.
@@ -75,7 +82,7 @@ export function ActivityPage() {
               {format(query.data ? 'activity.failedCached' : 'activity.failed', { reason })}
             </p>
           )}
-          {(failed || outage) && <ChainSearch key={`${chain.chainId}:${account}`} chain={chain} wallet={account} />}
+          {(failed || outage || mayMiss) && <ChainSearch key={`${chain.chainId}:${account}`} chain={chain} wallet={account} indexAnswers={mayMiss} />}
           {!failed && query.data === undefined && <p className="tier-b">{text('activity.reading')}</p>}
           <IndexNote chainId={chain.chainId} />
           {walletComplete === false && (
@@ -121,6 +128,11 @@ export function ActivityPage() {
           {claims.empty && (
             <p className="tier-b home-empty" data-testid="activity-empty">
               {format('activity.empty', { chain: chain.name })}
+            </p>
+          )}
+          {!whole && !failed && query.data !== undefined && !query.hasNextPage && lines.length === 0 && pendingLines.length === 0 && (
+            <p className="tier-b home-empty" data-testid="activity-none-so-far">
+              <NoneFound chainId={chain.chainId}>{null}</NoneFound>
             </p>
           )}
           {lines.length > 0 && (

@@ -22,7 +22,8 @@ import { inFlight, useStoredValue, useTxEntries, useTxEntry, useTxStore } from '
 import { transition } from '../../shared/tx/track';
 import type { LegOutcome, TxPhase } from '../../shared/tx/outcome';
 import { Notice } from '../../shared/ui/Notice';
-import { IndexNote } from '../../shared/ui/IndexNote';
+import { IndexNote, NoneFound } from '../../shared/ui/IndexNote';
+import { indexMayMiss } from '../../shared/reads/world/ingestHealth';
 import { reviewIdentity } from '../../shared/ui/ActionFlow';
 import { formatBps, shortAddress } from '../../shared/ui/format';
 import {
@@ -172,7 +173,8 @@ export function LendNowPage() {
 
   const base = connected && chain !== null && own !== null;
   const ready = base && asset !== null;
-  const ids = useOwnRead(['lendNow', 'ids', asset?.toLowerCase()], (c) => readRequestIds(world.indexerFor(chain!.chainId), chain!.chainId, c, diamond, asset!), {
+  const mayMiss = chain !== null && indexMayMiss(world.freshnessFor(chain.chainId));
+  const ids = useOwnRead(['lendNow', 'ids', asset?.toLowerCase(), mayMiss], (c) => readRequestIds(world.indexerFor(chain!.chainId), chain!.chainId, c, diamond, asset!, mayMiss), {
     enabled: ready,
   });
   const batch = ids.data?.ids.slice(0, shown) ?? [];
@@ -409,8 +411,9 @@ export function LendNowPage() {
               {format('lendNow.fromChain', { reason: ids.data.indexError ?? '' })}
             </Notice>
           )}
-          {ids.data?.source === 'index' && chain !== null && <IndexNote chainId={chain.chainId} />}
-          {ids.data?.source === 'index' && ids.data.partial && (
+          {ids.data !== null && ids.data.source !== 'chain' && chain !== null && <IndexNote chainId={chain.chainId} />}
+          {ids.data?.source === 'both' && <p className="tier-b">{text('lendNow.alsoChain')}</p>}
+          {ids.data !== null && ids.data.source !== 'chain' && ids.data.partial && (
             <Notice tone="warn" tier="A">
               {text('lendNow.indexPartial')}
             </Notice>
@@ -434,7 +437,11 @@ export function LendNowPage() {
               })}
             </p>
           )}
-          {data && data.rows.length === 0 && <p className="tier-b">{text('lendNow.none')}</p>}
+          {data && data.rows.length === 0 && chain !== null && (
+            <p className="tier-b">
+              {ids.data?.source === 'index' ? <NoneFound chainId={chain.chainId}>{text('lendNow.none')}</NoneFound> : text('lendNow.none')}
+            </p>
+          )}
           {data && (
             <ul className="lend-now-list">
               {listed.map((r) => (

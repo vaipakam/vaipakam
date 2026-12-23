@@ -8,8 +8,9 @@ import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import { useTokenMeta, type TokenMetaMap } from '../reads/tokens';
 import { worldKey } from '../reads/identityKey';
 import { IndexerUnavailable } from '../reads/world/indexerClient';
+import { indexMayMiss, type Freshness } from '../reads/world/ingestHealth';
 import { useWorldRail } from '../reads/world/WorldRailContext';
-import { IndexNote } from '../ui/IndexNote';
+import { IndexNote, NoneFound, useIndexWhole } from '../ui/IndexNote';
 import { formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { listedInBook, useBookLinks } from './bookLinks';
@@ -46,6 +47,11 @@ export function indexReason(e: unknown, text: CopyAccess['text']): string {
   return (e as Error | null)?.message ?? '';
 }
 
+/** Why the chain is asked while the index answers (#3733). */
+function shortReason(f: Freshness): CopyKey {
+  return f.kind === 'rebuilding' ? 'offerBook.indexRebuilding' : f.kind === 'behind' ? 'offerBook.indexBehind' : 'offerBook.indexUnproven';
+}
+
 /**
  * The offer book (OFF-39, OFF-40, OFF-43): every open offer on the screen's
  * network, newest first, from the index (the world rail), in two tabs
@@ -55,7 +61,9 @@ export function indexReason(e: unknown, text: CopyAccess['text']): string {
  * detail page, which reads it from the chain before anything is offered.
  * Older offers are read a page at a time with "Show more"; a filter applies
  * to what has been read so far, and the page says how many that is. A
- * failed read is a degraded-source warning, never an empty book.
+ * failed read is a degraded-source warning, never an empty book. While the
+ * index answers but may leave records out, the chain's own list is shown, with
+ * the index's older offers below what that read reached.
  */
 export function OfferBook({ viewer, rentals = false, empty, token = null, onShowAll }: { viewer: Hex; rentals?: boolean; empty?: ReactNode; token?: { asset: Hex; tokenId: bigint } | null; onShowAll?: () => void }) {
   const copy = useCopy();
@@ -82,35 +90,50 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
   const failed = world.indexer.origin === null || book.status === 'error';
   // #4427 A3: with the index down and nothing cached from it, the book is
   // read from the protocol's own list of open offers instead of showing
-  // nothing. That read already leaves out loan-bound and takeover offers.
+  // nothing; so it is while the index says that it may miss records (#3733).
+  // That read already leaves out loan-bound and takeover offers.
+  const freshness = world.freshnessFor(chain.chainId);
+  const whole = useIndexWhole(chain.chainId);
+  const mayMiss = indexMayMiss(freshness);
+  const askChain = mayMiss || (failed && book.data === undefined);
   const chainBook = useChainRead(['chainBook', chain.diamondAddress], (c) => readChainBook(c, chain.diamondAddress as Hex), {
     chain,
-    enabled: failed && book.data === undefined,
+    enabled: askChain,
   });
-  const fromChain = failed && book.data === undefined ? chainBook.data : null;
+  const fromChain = askChain ? chainBook.data : null;
   const pages = book.data?.pages ?? [];
-  const all = fromChain ? fromChain.rows : pages.flatMap((p) => p.rows);
-  const unread = fromChain ? fromChain.unread : pages.reduce((n, p) => n + p.unread, 0);
+  // Beside a chain read that did not reach every offer, the index still
+  // supplies the offers older than the ones that read reached.
+  const indexUsed = fromChain === null || fromChain.notRead > 0n;
+  const oldest = fromChain?.oldestRead ?? null;
+  const indexRows = pages.flatMap((p) => p.rows).filter((r) => fromChain === null || (indexUsed && oldest !== null && r.id < oldest));
+  const all = [...(fromChain?.rows ?? []), ...indexRows];
+  const indexUnread = indexUsed ? pages.reduce((n, p) => n + p.unread, 0) : 0;
+  const unread = (fromChain?.unread ?? 0) + indexUnread;
+  const chainNotRead = fromChain === null ? 0n : fromChain.notRead > BigInt(indexRows.length) ? fromChain.notRead - BigInt(indexRows.length) : 0n;
   // The chain's own records keep a loan-bound offer or a takeover request
   // (#3844) out of the book, whatever the index returned.
-  const links = useBookLinks(chain, fromChain ? [] : all);
-  const kept = all.filter((r) => listedInBook(links.data?.get(r.id.toString())));
-  const hidden = fromChain ? fromChain.heldBack : all.length - kept.length;
+  const links = useBookLinks(chain, indexRows);
+  const kept = indexRows.filter((r) => listedInBook(links.data?.get(r.id.toString())));
+  const hidden = (fromChain?.heldBack ?? 0) + indexRows.length - kept.length;
   // #4427 item 6: each index row is read again from the chain; a row the
   // chain reads differently is shown with the chain's answer and a notice,
-  // never dropped. The chain-read book needs no second read.
-  const checks = useBookChecks(chain, fromChain ? [] : kept);
-  const listed = kept.map((r): CheckedRow => {
-    // The chain-read book is the chain's own answer.
-    if (fromChain) return { row: r, status: 'checked', disagrees: [], chainState: null };
-    return checkRow(r, readingFor(checks, r.id));
-  });
+  // never dropped. A row read from the chain is the chain's own answer and
+  // needs no second read.
+  const checks = useBookChecks(chain, kept);
+  const listed: CheckedRow[] = [
+    ...(fromChain?.rows ?? []).map((r): CheckedRow => ({ row: r, status: 'checked', disagrees: [], chainState: null })),
+    ...kept.map((r) => checkRow(r, readingFor(checks, r.id))),
+  ];
   const rows = listed.filter((c) => inBook(c.row, { tab, side, hide: hideMine ? viewer : null, token }));
   /** What this tab holds before the side and hide-mine filters: the book is
    *  empty only when this is, otherwise the filters hide what there is. */
   const inTab = listed.filter((c) => inBook(c.row, { tab, side: 'all', hide: null, token })).length;
   const meta = useTokenMeta(all.flatMap((r) => [r.lendingAsset, r.collateralAsset, r.prepayAsset])).data;
-  const reason = world.indexer.origin === null ? text('offerBook.noIndex') : indexReason(book.error, text);
+  // "Nothing listed" only from a complete, current read with every record
+  // understood; otherwise the failure or unread notice stands.
+  const allRead = unread === 0 && (fromChain ? fromChain.notRead === 0n && chainBook.error === null : !failed && !book.hasNextPage);
+  const reason = !failed ? text(shortReason(freshness)) : world.indexer.origin === null ? text('offerBook.noIndex') : indexReason(book.error, text);
   // Whole seconds, as the contracts count them (Codex #4884 r4).
   const nowSec = Math.floor(useNow() / 1000);
 
@@ -158,10 +181,10 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           {format(book.data ? 'offerBook.failedCached' : 'offerBook.failed', { reason })}
         </p>
       )}
-      {failed && book.data === undefined && chainBook.state === 'reading' && <p className="tier-b">{text('offerBook.chainReading')}</p>}
-      {failed && book.data === undefined && chainBook.state === 'failed' && (
+      {askChain && chainBook.state === 'reading' && <p className="tier-b">{text(mayMiss ? 'offerBook.chainReadingToo' : 'offerBook.chainReading')}</p>}
+      {askChain && chainBook.state === 'failed' && (
         <p className="tier-a" data-testid="offer-book-chain-failed">
-          {text('offerBook.chainFailed')}
+          {text(mayMiss ? 'offerBook.chainFailedToo' : 'offerBook.chainFailed')}
         </p>
       )}
       {fromChain !== null && (
@@ -179,22 +202,23 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           {format('offerBook.chainRefreshFailed', { block: fromChain.block.toString() })}
         </p>
       )}
-      {fromChain === null && <IndexNote chainId={chain.chainId} />}
-      {!failed && book.data === undefined && <p className="tier-b">{text('offerBook.reading')}</p>}
+      {indexUsed && <IndexNote chainId={chain.chainId} />}
+      {!failed && book.data === undefined && fromChain === null && <p className="tier-b">{text('offerBook.reading')}</p>}
       {listed.some((c) => c.status === 'pending') && (
         <p className="tier-b" data-testid="offer-book-checking">
           {text('offerBook.chainChecking')}
         </p>
       )}
-      {unread > 0 && <p className="tier-a">{format(fromChain ? 'offerBook.chainUnread' : 'offerBook.unread', { count: String(unread) })}</p>}
+      {fromChain !== null && fromChain.unread > 0 && <p className="tier-a">{format('offerBook.chainUnread', { count: String(fromChain.unread) })}</p>}
+      {indexUnread > 0 && <p className="tier-a">{format('offerBook.unread', { count: String(indexUnread) })}</p>}
       {(book.data !== undefined || fromChain !== null) && (
         <>
           <p className="tier-b" data-testid="offer-book-count">
             {fromChain
-              ? format(fromChain.notRead > 0n ? 'offerBook.chainCountMore' : 'offerBook.chainCountAll', {
+              ? format(chainNotRead > 0n ? 'offerBook.chainCountMore' : 'offerBook.chainCountAll', {
                   shown: String(rows.length),
                   total: fromChain.total.toString(),
-                  notRead: fromChain.notRead.toString(),
+                  notRead: chainNotRead.toString(),
                 })
               : format(book.hasNextPage ? 'offerBook.countMore' : 'offerBook.countAll', { shown: String(rows.length), read: String(all.length) })}
           </p>
@@ -203,9 +227,11 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
               {format('offerBook.heldBack', { count: String(hidden) })}
             </p>
           )}
-          {/* "Nothing listed" only from a complete, current read with every
-              record understood; otherwise the failure or unread notice stands. */}
-          {rows.length === 0 && !book.hasNextPage && (!failed || (fromChain !== null && fromChain.notRead === 0n && chainBook.error === null)) && unread === 0 && inTab === 0 && (token !== null ? (
+          {rows.length === 0 && allRead && inTab === 0 && (fromChain === null && !whole ? (
+            <p className="tier-b home-empty" data-testid="offer-book-none-so-far">
+              <NoneFound chainId={chain.chainId}>{null}</NoneFound>
+            </p>
+          ) : token !== null ? (
             <p className="tier-b" data-testid="offer-book-token-none">
               {format('offerBook.tokenNone', { chain: chain.name })}
             </p>
@@ -224,7 +250,7 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
               ))}
             </ul>
           )}
-          {book.hasNextPage && (
+          {indexUsed && book.hasNextPage && (
             <button type="button" className="btn" disabled={book.isFetchingNextPage} onClick={() => void book.fetchNextPage()} data-testid="offer-book-more">
               {text(book.isFetchingNextPage ? 'offerBook.reading' : 'offerBook.more')}
             </button>
