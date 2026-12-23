@@ -7,6 +7,7 @@
  * are kept, so a run the deadline stops still fills from what it reached and
  * leaves the previews and sends their time.
  */
+import { SendBudget } from '../src/sendBudget';
 import { describe, expect, it, vi } from 'vitest';
 import { listActiveIntents, registryReadWindow, runIntentFillPass } from '../src/matcher';
 import { priorStageCutoffMs, readCutoffMs } from '../src/runWindow';
@@ -140,7 +141,7 @@ describe('listActiveIntents — one read deadline for the walk and the slot read
       // then not read, and no further page is listed.
       if (calls[0]?.functionName === 'getFundedBalances' && (calls[0].args[1] as bigint) > 0n) clock = DEADLINE;
     });
-    await quietly(() => clock, () => runIntentFillPass(c.ctx, [] as never, () => false, 0, 0, new Set(), false));
+    await quietly(() => clock, () => runIntentFillPass(c.ctx, [] as never, () => false, new SendBudget(25), 0, new Set(), false));
     expect(c.pageReads).toEqual([0n]);
     expect(c.slotReads, 'nothing is read past the deadline').toHaveLength(0);
   });

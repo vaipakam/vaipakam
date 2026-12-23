@@ -1,81 +1,81 @@
 {
   "$comment": "Written by the translation scripts (--stale). Each entry is the git blob of an English source at the last run that translated every target language; the next run retranslates what changed since. Each translations entry names the English a translated file was last completed against and the file as that run left it, so a later change to it is known as a hand edit. Do not edit by hand.",
   "sources": {
-    "content/userguide/Advanced.en.md": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-    "content/userguide/Basic.en.md": "75cb4093fd9168caa6ea2e87643fa65379098559"
+    "content/userguide/Advanced.en.md": "19a275847511219088b9a2d09cd0d7b46517b585",
+    "content/userguide/Basic.en.md": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8"
   },
   "translations": {
     "content/userguide/Advanced.ar.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "fd10afae70e6b809c6662ad9ef9d3c41e2f6647a"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "618aec0cebf5a75a8f051f718e2d994553d9e83c"
     },
     "content/userguide/Advanced.de.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "d34dac6eb8cff1598b61e37fd7286abbf382f4db"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "1bc881727965723031027fbcd72d642444b8bd11"
     },
     "content/userguide/Advanced.es.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "4b4d20df2ab1195d5bdd3efdc612292f8929c29f"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "8a12df9dc7972df732a4be89ed2df674d3b29214"
     },
     "content/userguide/Advanced.fr.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "c69823a7cea6ea803ef9fca1ff461770ae9b36b1"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "2a3d08308ba8273967a5a9dde2580966b91ee3a4"
     },
     "content/userguide/Advanced.hi.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "3e81d320fdb7e731601d6b79a400d0d4ff017570"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "b6de6725993cf678c81205359fa4f5d6a425b721"
     },
     "content/userguide/Advanced.ja.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "ec8a85df88b9cf6415dadd20013f607d843ec052"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "dfba79fbbc62a2e8ba0f3bdc3e70c0ea818be953"
     },
     "content/userguide/Advanced.ko.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "3db22b6ac7cda52debbe877a0f8afa97dfd6a500"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "44b2a54e20d30c73475702c5851c416783f0a3e3"
     },
     "content/userguide/Advanced.ta.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "a5b4364d6c7ff8779c7dc67b63590e4b313add20"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "0c60efdde4af449c8ed3004eed9bd8ac84a52a04"
     },
     "content/userguide/Advanced.zh.md": {
-      "source": "c0f17f5ac86195912159b9bb03c167c6bff8aa07",
-      "file": "f67e428613612437d3754a7cba6187f5f45ef224"
+      "source": "19a275847511219088b9a2d09cd0d7b46517b585",
+      "file": "0fb70de0106302c33b018c95f595e5140f2dafcf"
     },
     "content/userguide/Basic.ar.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "a676b08982a3ca23e14a9e425464da44d0bc74cb"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "60345a160f9ed27b0548a018ff66870dfdca5247"
     },
     "content/userguide/Basic.de.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "cac1f5097dc6b72b31126156d8927b66aa0af315"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "cde8075e2df997f69bba7ae1d34ea05df9d3a441"
     },
     "content/userguide/Basic.es.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "d35c91c1e2830ec8c2354d9d86b97ff76814dd58"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "ee6b8fb089959f98a143d18f08a2a4522af47621"
     },
     "content/userguide/Basic.fr.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "b151dd62229642d9ed6c34d4b30fad7e4df32d26"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "fbd5904fc4745d5334a560297234c28aaebb9f94"
     },
     "content/userguide/Basic.hi.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "e9fc9879e2dd5f90ee399965eeee273be4f438e7"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "b70b9b44f89c16f6937bb77490ad171d4a68d4f5"
     },
     "content/userguide/Basic.ja.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "45028ecc5afafe512226d1508b465bf466524342"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "6be1a3cd2e8825d46dfb07b7d09d8c593521340d"
     },
     "content/userguide/Basic.ko.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "477027031d17279b8145cc18fece60b57aaf70a0"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "86590ebd902858afdf84c7044eb3fe1783ac6672"
     },
     "content/userguide/Basic.ta.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "6b5d7917894a992d99bfefba35563d2a40781ccb"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "1690ea0e81b8de23690499d3cd4f8ab215ec7db5"
     },
     "content/userguide/Basic.zh.md": {
-      "source": "75cb4093fd9168caa6ea2e87643fa65379098559",
-      "file": "6746c68393612f24282d12446918c2f6a4cefa62"
+      "source": "b97b0cc791b02f09f0f1ae1120b4670daca2f0a8",
+      "file": "1c6895b39409424037d55b149d21ae91694a7f5f"
     }
   }
 }

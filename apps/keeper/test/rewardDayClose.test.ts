@@ -1529,7 +1529,9 @@ describe('a run', () => {
     expect(mirror.sent.slice(0, MAX_SENDS_PER_RUN).map((s) => s.day), 'the newest days are closed from the first run').toEqual(Array.from({ length: MAX_SENDS_PER_RUN }, (_, i) => stuck + i));
     expect(mirror.sent.map((s) => s.day), 'and every one of them by the second').toEqual(Array.from({ length: LOOKBACK_DAYS }, (_, i) => stuck + i));
     expect(owed().filter((d) => d < stuck), 'every stuck day is still owed').toHaveLength(stuck);
-  });
+    // Four whole runs over a long backlog: about 2 s alone, over the default 5 s
+    // when the suite's shards share a machine.
+  }, 30_000);
 
   it('a mirror whose reward clock differs from Base\'s closes no day, and says so until they match', async () => {
     mirror.launch = base.launch + 3600;

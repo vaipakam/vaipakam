@@ -34,6 +34,7 @@
 // keeper's private database (migration 0018), so a process restart in the
 // middle of a takeover still finds it pending.
 
+import { ALREADY_KNOWN } from './sendErrors';
 import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 import { createPublicClient, http, keccak256 } from 'viem';
 import type { KeeperD1 } from './env';
@@ -256,7 +257,7 @@ export async function reconcileNetwork(deps: ReconcileDeps): Promise<ReconcileRe
  *  "transaction underpriced" (the fee is below the node's floor) says nothing
  *  about the nonce, so it is not one of these: the fill stays unknown and the
  *  takeover pending. */
-const TAKEN = /already known|known transaction|replacement transaction underpriced/i;
+const TAKEN = new RegExp(`${ALREADY_KNOWN.source}|replacement transaction underpriced`, 'i');
 /** A node's answer that the nonce is already mined. */
 const MINED = /nonce too low/i;
 
