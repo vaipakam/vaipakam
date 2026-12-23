@@ -56,6 +56,10 @@
 //      allowed anyone to run, into the holder's own vault, paying the keeper
 //      nothing (`claimRunUpkeep.ts`, #4738). Off unless CLAIM_RUN_ENABLED is
 //      also set.
+//  10. POSITION LOCK — apply each position-token unlock, and each shorter
+//      waiting time, that its holder asked for once its wait is over
+//      (`positionLockUpkeep.ts`, #5066). Off unless POSITION_UNLOCK_ENABLED is
+//      also set.
 //
 // Every call is simulated on the current state first and waits for its
 // receipt before the next (`stepSender.ts`). None carries value from the
@@ -66,7 +70,8 @@
 // PREPAY_SALE_SANCTIONS_SYNC_ENABLED, step 4 by TIER_PUSH_RETRY_ENABLED, step 5
 // by TIER_EXCLUSION_REFRESH_ENABLED, step 6 by REWARD_INDEX_COMPACT_ENABLED,
 // step 7 by SANCTIONS_FLAG_REFRESH_ENABLED, step 8 by PLEDGE_SHORT_ALERT_ENABLED
-// and PLEDGE_COUNT_ENABLED, step 9 by CLAIM_RUN_ENABLED). No sub-step has a cadence of its
+// and PLEDGE_COUNT_ENABLED, step 9 by CLAIM_RUN_ENABLED, step 10 by
+// POSITION_UNLOCK_ENABLED). No sub-step has a cadence of its
 // own, and every one shares the pass's sends. Ships disarmed.
 
 import { decodeEventLog, encodeFunctionData, type Abi, type Address, type Hex, type PublicClient } from 'viem';
@@ -89,6 +94,8 @@ import { compactRewardIndexes, describeRewardIndex, emptyRewardIndexReport, REWA
 import { describeSanctionsFlags, emptySanctionsFlagReport, refreshSanctionsFlags, type SanctionsFlagReport } from './sanctionsFlagRefresh';
 import { describePledgeRecord, emptyPledgeRecordReport, PLEDGE_ABI, SHORT_ALERT_INTERVAL_SEC, shortAlertText, upkeepPledgeRecords, type PledgeRecordReport, type PledgeState } from './pledgeRecordUpkeep';
 import { CLAIM_RUN_ABI, CLAIM_RUN_RACES, describeClaimRun, emptyClaimRunReport, runClaimRuns, type ClaimRunReport } from './claimRunUpkeep';
+import { applyPositionLocks, describePositionLock, emptyPositionLockReport, POSITION_LOCK_ABI, POSITION_LOCK_RACES, type PositionLockReport } from './positionLockUpkeep';
+import { positionNftForDiamond } from './positionNft';
 import { resolveOpsAlert, sendOpsAlert } from './opsAlert';
 import { listLoanPartiesAfter } from './db';
 import { runIndex } from './runWindow';
@@ -104,6 +111,7 @@ export const ABI = [
   ...REWARD_INDEX_ABI,
   ...PLEDGE_ABI,
   ...CLAIM_RUN_ABI,
+  ...POSITION_LOCK_ABI,
   ...(VaipakamDiamondABI as Abi).filter((x) => x.type === 'error'),
 ] as Abi;
 
@@ -128,6 +136,8 @@ export const STEP_SENDS = {
   'sanctions-flag': 2,
   'pledge-count': 3,
   'claim-run': 3,
+  'position-unlock': 5,
+  'position-delay': 3,
 } as const satisfies Record<string, number>;
 /** Sends per chain per run: the steps' shares together. */
 export const MAX_SENDS_PER_RUN = Object.values(STEP_SENDS).reduce((a, b) => a + b, 0);
@@ -149,7 +159,7 @@ export const DEFAULT_REFRESH_AFTER_SEC = 7 * 24 * 60 * 60;
 export const TIERS = [1, 2, 3] as const;
 
 /** Refusals that mean another caller got there first. */
-export const RACES = new Set(['BuybackOrderNotPending', ...SALE_RACES, ...CLAIM_RUN_RACES]);
+export const RACES = new Set(['BuybackOrderNotPending', ...SALE_RACES, ...CLAIM_RUN_RACES, ...POSITION_LOCK_RACES]);
 export const PAUSED_REFUSAL = 'EnforcedPause';
 
 /** What one chain's run reads and signs with. Injected so a run is testable. */
@@ -181,6 +191,10 @@ export interface UpkeepDeps {
   pledgeCount?: boolean;
   /** Step 9, the collection run (CLAIM_RUN_ENABLED, #4738). Off when absent. */
   claimRun?: boolean;
+  /** Step 10, the position lock (POSITION_UNLOCK_ENABLED, #5066). Off when absent. */
+  positionLock?: boolean;
+  /** Step 10's contract: the chain's PositionNFT. Required while it is on. */
+  positionNft?: () => Address;
   /** Step 8's assets: the chain's ERC-20 collateral assets the indexer has
    *  seen. Required while step 8 is on. */
   collateralAssets?: () => Promise<readonly string[]>;
@@ -190,7 +204,7 @@ export interface UpkeepDeps {
   /** Step 6's universe: the chain's loan parties after `after`, at most
    *  `limit` (`db.ts` `listLoanPartiesAfter`). Required while step 6 is on. */
   loanParties?: (after: string, limit: number) => Promise<string[]>;
-  /** Which run this is (`runIndex`), for the rotated reads of steps 3 to 9. */
+  /** Which run this is (`runIndex`), for the rotated reads of steps 3 to 10. */
   visit?: number;
 }
 
@@ -218,6 +232,8 @@ export interface UpkeepReport {
   pledgeRecord: PledgeRecordReport | null;
   /** Step 9's figures; null when the step is off. */
   claimRun: ClaimRunReport | null;
+  /** Step 10's figures; null when the step is off. */
+  positionLock: PositionLockReport | null;
   refused: Map<string, string>;
   unread: Map<string, string>;
   stopped: string | null;
@@ -237,6 +253,7 @@ export async function runProtocolUpkeep(env: Env, tick: PassTick): Promise<void>
   const pledgeAlert = subStepArmed(env, 'protocolUpkeep', 'step 8 (pledge record alert)', 'PLEDGE_SHORT_ALERT_ENABLED');
   const pledgeCount = subStepArmed(env, 'protocolUpkeep', 'step 8 (pledge record count)', 'PLEDGE_COUNT_ENABLED');
   const claimRun = subStepArmed(env, 'protocolUpkeep', 'step 9 (collection run)', 'CLAIM_RUN_ENABLED');
+  const positionLock = subStepArmed(env, 'protocolUpkeep', 'step 10 (position lock)', 'POSITION_UNLOCK_ENABLED');
   const visit = runIndex(tick, PASS_CADENCE_SEC * 1000);
   const resolved = env.KEEPER_PRIVATE_KEY ? resolveKeeperAccount(env.KEEPER_PRIVATE_KEY) : null;
   const keeper = resolved && 'account' in resolved ? resolved.account.address : null;
@@ -265,6 +282,8 @@ export async function runProtocolUpkeep(env: Env, tick: PassTick): Promise<void>
           pledgeAlert,
           pledgeCount,
           claimRun,
+          positionLock,
+          positionNft: () => positionNftForDiamond(chain.diamond as Address).nft,
           collateralAssets: () => listCollateralAssets(env, chain.id),
           pledgeAlertSend: async (asset, state) => {
             await sendOpsAlert(env, pledgeAlertKey(chain.id, asset), shortAlertText(chain.id, asset, state), SHORT_ALERT_INTERVAL_SEC, undefined, chain.id);
@@ -320,6 +339,7 @@ export function describeReport(r: UpkeepReport): string {
     ...describeSanctionsFlags(r.sanctionsFlags),
     ...describePledgeRecord(r.pledgeRecord),
     ...describeClaimRun(r.claimRun),
+    ...describePositionLock(r.positionLock),
     ...(r.refused.size > 0 ? [`refused=${[...r.refused].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.unread.size > 0 ? [`unread=${[...r.unread].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.stopped ? [`stopped=${r.stopped}`] : []),
@@ -359,6 +379,7 @@ export async function upkeepOnce(chainId: number, diamond: Address, deps: Upkeep
     sanctionsFlags: deps.sanctionsFlags === true ? { ...emptySanctionsFlagReport(), off: 'not reached this run' } : null,
     pledgeRecord: deps.pledgeAlert === true || deps.pledgeCount === true ? { ...emptyPledgeRecordReport(), off: 'not reached this run' } : null,
     claimRun: deps.claimRun === true ? { ...emptyClaimRunReport(), off: 'not reached this run' } : null,
+    positionLock: deps.positionLock === true ? { ...emptyPositionLockReport(), off: 'not reached this run' } : null,
     refused: sender.refused,
     unread: sender.unread,
     stopped: null,
@@ -450,6 +471,17 @@ export async function upkeepOnce(chainId: number, diamond: Address, deps: Upkeep
         ledger: deps.ledger,
         finalized: r.finalized,
       });
+    }
+    if (deps.positionLock === true) {
+      let nft: Address | null = null;
+      try {
+        nft = deps.positionNft?.() ?? null;
+      } catch (err) {
+        sender.noteUnread('position-unlock', shortErr(err));
+      }
+      report.positionLock = nft === null
+        ? { ...emptyPositionLockReport(), off: 'the position NFT of this chain is not known' }
+        : await applyPositionLocks(nft, sender, { readClient: deps.readClient, sendDeadline: deps.sendDeadline, visit: deps.visit ?? 0 });
     }
   } catch (err) {
     if (!(err instanceof PastRunDeadline)) throw err;
