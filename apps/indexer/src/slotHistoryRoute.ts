@@ -11,8 +11,9 @@
  * → {
  *     chainId, owner, lendingAsset, collateralAsset, slot,
  *     basis: 'past-loans-not-a-forecast',
+ *     asOf,   // the time the index has read to; no period ends later
  *     terms: { state, minRateBps, maxDurationDays, minFillAmount, maxExposure,
- *              maxInitLtvBps, lendUntil, linkKind, linkMarginBps, termsSince,
+ *              maxInitLtvBps, lendUntil, linkKind, linkMarginBps, termsSince | null,
  *              lastChangedAt, cancelledAt | null },
  *     lentShare: { available: true, periodStart, periodEnd, daysOfRecord,
  *                  shareBps | null, fundedSeconds }
@@ -29,12 +30,14 @@
  * 404 `slot-not-indexed` when the ledger holds no readable set for the slot
  * (its terms are then unknown, so nothing can be compared against them);
  * 400 on a malformed parameter, and `basket-slot-not-covered` for a basket
- * slot (collateral asset zero); 503 when the chain is not indexed here.
+ * slot (collateral asset zero); 503 when the chain is not indexed here, and
+ * `index-incomplete` before the index has first caught up with it.
  */
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import type { Env } from './env';
 import { BASKET_COLLATERAL } from './pairScope';
+import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 import { chainNotServed, requestedChainId } from './servedChain';
 import {
   COMPARABLE_SCAN_CAP,
@@ -102,32 +105,38 @@ export async function handleSlotHistory(req: Request, env: Env, nowSec = Math.fl
   const notServed = chainNotServed(env, chainId);
   if (notServed) return notServed;
   try {
-    const termRows = await env.DB.prepare(
-      `SELECT kind, block_number, log_index, block_at, args_json
-         FROM activity_events
-        WHERE chain_id = ? AND kind IN ('LenderIntentSet', 'LenderIntentRateTermsSet', 'LenderIntentCancelled')
-          AND lower(json_extract(args_json, '$.owner')) = ?
-          AND lower(json_extract(args_json, '$.lendingAsset')) = ?
-          AND lower(json_extract(args_json, '$.collateralAsset')) = ?
-          AND CAST(json_extract(args_json, '$.slot') AS INTEGER) = ?
-        ORDER BY block_number DESC, log_index DESC
-        LIMIT ?`,
-    )
-      .bind(chainId, ...slotBinds(key), SLOT_EVENT_SCAN_CAP + 1)
-      .all<SlotEventRow>();
-    const events = termRows.results ?? [];
-    const termsTruncated = events.length > SLOT_EVENT_SCAN_CAP;
-    const terms = slotTermsFrom(termsTruncated ? events.slice(0, SLOT_EVENT_SCAN_CAP) : events);
+    // The index's own time is read with the first rows, before the ledger, so
+    // every later read holds at least what happened before it.
+    const [cursorRes, termRes] = await env.DB.batch([
+      env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`).bind(chainId, INGESTED_BEFORE_TIME_KIND),
+      env.DB.prepare(
+        `SELECT kind, block_number, log_index, block_at, args_json
+           FROM activity_events
+          WHERE chain_id = ? AND kind IN ('LenderIntentSet', 'LenderIntentRateTermsSet', 'LenderIntentCancelled')
+            AND lower(json_extract(args_json, '$.owner')) = ?
+            AND lower(json_extract(args_json, '$.lendingAsset')) = ?
+            AND lower(json_extract(args_json, '$.collateralAsset')) = ?
+            AND CAST(json_extract(args_json, '$.slot') AS INTEGER) = ?
+          ORDER BY block_number DESC, log_index DESC
+          LIMIT ?`,
+      ).bind(chainId, ...slotBinds(key), SLOT_EVENT_SCAN_CAP + 1),
+    ]);
+    const ingestedBefore = (cursorRes!.results as Array<{ last_block: number }>)[0]?.last_block;
+    if (typeof ingestedBefore !== 'number') return json({ error: 'index-incomplete' }, 503, 'no-store');
+    const asOf = Math.min(nowSec, ingestedBefore);
+    const events = termRes!.results as SlotEventRow[];
+    const complete = events.length <= SLOT_EVENT_SCAN_CAP;
+    const terms = slotTermsFrom(events.slice(0, SLOT_EVENT_SCAN_CAP), complete);
     if (!terms) return json({ error: 'slot-not-indexed' }, 404);
 
-    const ratesFrom = nowSec - SLOT_HISTORY_WINDOW_DAYS * 86_400;
-    const period = lentSharePeriod(terms, nowSec);
+    const ratesFrom = asOf - SLOT_HISTORY_WINDOW_DAYS * 86_400;
+    const period = lentSharePeriod(terms, asOf);
     const [loanRows, liveRows, balanceRows, withinRows] = await env.DB.batch([
       env.DB.prepare(
         `SELECT l.loan_id, l.init_rate_bps, l.init_principal, l.init_lender, l.init_borrower
            FROM loans l
           WHERE l.chain_id = ? AND l.lending_asset = ? AND l.collateral_asset = ?
-            AND l.start_at >= ?
+            AND l.start_at >= ? AND l.start_at <= ?
             AND l.init_terms_unbacked = 0 AND l.init_principal_unbacked = 0
             AND l.is_sale_vehicle = 0 AND l.asset_type = 0 AND l.collateral_asset_type = 0
             AND l.init_duration_days <= ?
@@ -138,6 +147,7 @@ export async function handleSlotHistory(req: Request, env: Env, nowSec = Math.fl
         key.lendingAsset,
         key.collateralAsset,
         ratesFrom,
+        asOf,
         terms.maxDurationDays,
         COMPARABLE_SCAN_CAP + 1,
       ),
@@ -184,25 +194,26 @@ export async function handleSlotHistory(req: Request, env: Env, nowSec = Math.fl
 
     const within = (withinRows.results ?? []) as SlotLedgerRow[];
     let lentShare: LentShare;
-    if (termsTruncated || within.length > SLOT_LEDGER_SCAN_CAP) {
+    if (within.length > SLOT_LEDGER_SCAN_CAP) {
       lentShare = { available: false, ...period, reason: 'record-too-long' };
     } else {
       const before = {
         live: ((liveRows.results ?? []) as SlotLedgerRow[])[0] ?? null,
         balance: ((balanceRows.results ?? []) as SlotLedgerRow[])[0] ?? null,
       };
-      lentShare = lentShareFrom(terms, before, within, nowSec);
+      lentShare = lentShareFrom(terms, before, within, asOf);
     }
 
     return json({
       chainId,
       ...key,
       basis: 'past-loans-not-a-forecast',
+      asOf,
       terms,
       lentShare,
       rates: {
         periodStart: ratesFrom,
-        periodEnd: nowSec,
+        periodEnd: asOf,
         slotMinimumBps: terms.minRateBps,
         slotMinimumLinked: terms.linkKind !== 0,
         minLoans: MIN_COMPARABLE_LOANS,

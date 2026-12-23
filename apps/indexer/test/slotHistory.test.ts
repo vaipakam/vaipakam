@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../src/env';
 import {
+  SLOT_EVENT_SCAN_CAP,
   compareRates,
   lentShareFrom,
   lentSharePeriod,
@@ -86,6 +87,15 @@ describe('slotTermsFrom', () => {
       ev('LenderIntentRateTermsSet', 300, link({ linkKind: 2, linkMarginBps: '-25' })),
     ]);
     expect(t).toMatchObject({ termsSince: 300, linkKind: 2, linkMarginBps: -25 });
+  });
+
+  it('leaves the start unknown when older events were left out, unless a change or a cancel shows it', () => {
+    const same = [ev('LenderIntentSet', 100, setArgs()), ev('LenderIntentSet', 200, setArgs())];
+    expect(slotTermsFrom(same, false)).toMatchObject({ state: 'open', minRateBps: 500, termsSince: null, lastChangedAt: 200 });
+    const changed = [...same, ev('LenderIntentSet', 300, setArgs({ minRateBps: '600' }))];
+    expect(slotTermsFrom(changed, false)).toMatchObject({ termsSince: 300 });
+    const reopened = [...same, ev('LenderIntentCancelled', 250, setArgs()), ev('LenderIntentSet', 300, setArgs())];
+    expect(slotTermsFrom(reopened, false)).toMatchObject({ termsSince: 300 });
   });
 
   it('is unknown with no set, or a set it cannot read', () => {
@@ -249,10 +259,14 @@ const ALL_MIGRATIONS = readdirSync(MIGRATIONS_DIR)
   .map((f) => readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
 
 describe('GET /loans/slot-history', () => {
-  function harness(admit = true) {
+  function harness(admit = true, readTo: number | null = NOW) {
     const limiter = { limit: async () => ({ success: admit }) };
     const h = createSqliteD1(ALL_MIGRATIONS);
     const env = { DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9', LENDER_WAIT_RATELIMIT: limiter } as unknown as Env;
+    if (readTo !== null)
+      h.db
+        .prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, 0)`)
+        .run(CHAIN_ID, readTo);
     let block = 0;
     const event = (kind: string, at: number, args: Record<string, unknown>, loanId: number | null = null) => {
       block += 1;
@@ -321,6 +335,38 @@ describe('GET /loans/slot-history', () => {
       halfAmountBps: 600,
     });
     expect(body.lentShare).toMatchObject({ available: true, daysOfRecord: 30, shareBps: 5_000 });
+  });
+
+  it('ends every period at the time the index has read to, and says so', async () => {
+    const readTo = NOW - 10 * DAY;
+    const { event, call, loanRow } = harness(true, readTo);
+    event('LenderIntentSet', NOW - 20 * DAY, setArgs());
+    event('SlotLedgerSet', NOW - 20 * DAY, { owner: OWNER, lendingAsset: LEND, collateralAsset: COLL, slot: 0, loanId: '0', live: '0' });
+    event('LendingBalanceSet', NOW - 20 * DAY, { owner: OWNER, lendingAsset: LEND, balance: '1000', openRoom: '1000' });
+    event('SlotLedgerSet', NOW - 15 * DAY, { owner: OWNER, lendingAsset: LEND, collateralAsset: COLL, slot: 0, loanId: '7', live: '1000' });
+    event('LendingBalanceSet', NOW - 15 * DAY, { owner: OWNER, lendingAsset: LEND, balance: '0', openRoom: '0' });
+    // Five loans inside the period, and one past what the index can vouch for.
+    [400, 500, 600, 700, 800].forEach((r, i) => loanRow(i + 1, r, '200', 30, readTo - DAY, 0, ['0xl', `0xb${i % 3}`]));
+    loanRow(9, 100, '200', 30, readTo + DAY);
+    const { body } = await call();
+    expect(body.asOf).toBe(readTo);
+    // Five days unlent, five days lent: the ten unread days count for nothing.
+    expect(body.lentShare).toMatchObject({ available: true, periodEnd: readTo, daysOfRecord: 10, shareBps: 5_000 });
+    expect(body.rates).toMatchObject({ periodStart: readTo - 30 * DAY, periodEnd: readTo, comparison: { loanCount: 5, lowestBps: 400 } });
+  });
+
+  it('answers no figure before the index has first caught up', async () => {
+    const { event, call } = harness(true, null);
+    event('LenderIntentSet', NOW - 5 * DAY, setArgs());
+    expect(await call()).toEqual({ status: 503, body: { error: 'index-incomplete' } });
+  });
+
+  it('states no start and no share when a slot has more terms events than it reads', async () => {
+    const { event, call } = harness();
+    for (let i = 0; i <= SLOT_EVENT_SCAN_CAP; i += 1) event('LenderIntentSet', NOW - 20 * DAY + i, setArgs());
+    const { body } = await call();
+    expect(body.terms).toMatchObject({ state: 'open', termsSince: null });
+    expect(body.lentShare).toMatchObject({ available: false, reason: 'record-too-long' });
   });
 
   it('says the share is unavailable when the ledger holds no move of the slot', async () => {

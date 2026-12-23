@@ -11,7 +11,9 @@
  *   with it (`LenderIntentRateTermsSet`) and whether a `LenderIntentCancelled`
  *   came after it. `termsSince` is when the terms in
  *   force were first set: a re-set with the same terms does not move it, a
- *   change to any term does, and a set after a cancel starts again.
+ *   change to any term does, and a set after a cancel starts again. When the
+ *   events read do not reach back to that moment it is null, never the
+ *   oldest one read.
  *
  * - **The rate comparison**: loans opened on the same pair over the last 30
  *   days that the slot could have made, stated as a range — the lowest rate,
@@ -36,8 +38,9 @@
  *   contract's own rule (`LibMarketLedger.slotCouldFill`): the lesser of its
  *   unused exposure and that balance, zero below its smallest fill. Time
  *   with nothing behind it counts for nothing (it is left out of both sides,
- *   never read as zero). The period ends now, or when the slot stopped
- *   lending (its cancel, or the close of its lend-until window) when that is
+ *   never read as zero). The period ends at the time the index has read
+ *   to (`asOf`, never the server's clock: what happened since is not known),
+ *   or when the slot stopped lending (its cancel, or the close of its lend-until window) when that is
  *   earlier: past that only running loans would be left, and the share would
  *   read as full. It covers up to 30 days before that end, never from before
  *   the terms in force. The share needs both figures at the start of the
@@ -97,8 +100,9 @@ export interface SlotTerms {
    *  `minRateBps`, and more when the linked rate is higher. */
   linkKind: number;
   linkMarginBps: number;
-  /** When the terms in force were first set (unix seconds). */
-  termsSince: number;
+  /** When the terms in force were first set (unix seconds), or null when the
+   *  events read do not reach back that far. */
+  termsSince: number | null;
   /** When the slot's last set or cancel landed (unix seconds). */
   lastChangedAt: number;
   /** When the slot was cancelled (unix seconds), or null while it stands. */
@@ -137,14 +141,18 @@ function amount(v: unknown): string | null {
 
 /**
  * Fold one slot's terms events (any order) into its terms in force.
+ * `complete` is false when older events of the slot exist that `rows` leaves
+ * out: the start of the terms is then known only if `rows` holds the change
+ * or the cancel they followed.
  * Null when the ledger holds no set for the slot, or the last set cannot be
  * read: the terms are then unknown, never guessed.
  */
-export function slotTermsFrom(rows: readonly SlotEventRow[]): SlotTerms | null {
+export function slotTermsFrom(rows: readonly SlotEventRow[], complete = true): SlotTerms | null {
   const ordered = [...rows].sort((a, b) => a.block_number - b.block_number || a.log_index - b.log_index);
   let last: Record<string, unknown> | null = null;
   let lastKey: string | null = null;
   let termsSince = 0;
+  let startKnown = complete;
   let lastChangedAt = 0;
   let cancelledAt: number | null = null;
   let link = { kind: 0, margin: 0 };
@@ -153,6 +161,7 @@ export function slotTermsFrom(rows: readonly SlotEventRow[]): SlotTerms | null {
     lastChangedAt = row.block_at;
     if (row.kind === 'LenderIntentCancelled') {
       cancelledAt ??= row.block_at;
+      startKnown = true;
       lastKey = null; // a set after a cancel starts the record again
       linkKey = null;
       continue;
@@ -171,13 +180,19 @@ export function slotTermsFrom(rows: readonly SlotEventRow[]): SlotTerms | null {
       const margin = signedInt(args.linkMarginBps);
       if (kind === null || margin === null) return null;
       const next = `${kind}:${margin}`;
-      if (next !== linkKey) termsSince = row.block_at;
+      if (next !== linkKey) {
+        termsSince = row.block_at;
+        if (linkKey !== null) startKnown = true;
+      }
       link = { kind, margin };
       linkKey = next;
       continue;
     }
     const key = termsKey(args);
-    if (key !== lastKey) termsSince = row.block_at;
+    if (key !== lastKey) {
+      termsSince = row.block_at;
+      if (lastKey !== null) startKnown = true;
+    }
     last = args;
     lastKey = key;
     cancelledAt = null;
@@ -209,7 +224,7 @@ export function slotTermsFrom(rows: readonly SlotEventRow[]): SlotTerms | null {
     lendUntil,
     linkKind: link.kind,
     linkMarginBps: link.margin,
-    termsSince,
+    termsSince: startKnown ? termsSince : null,
     lastChangedAt,
     cancelledAt,
   };
@@ -313,14 +328,15 @@ export function compareRates(
 }
 
 /** The period the share of time lent covers: up to 30 days before the slot
- *  stopped lending (or now, while it lends), never from before the terms in
- *  force were set. */
-export function lentSharePeriod(terms: SlotTerms, nowSec: number): { periodStart: number; periodEnd: number; daysOfRecord: number } {
-  let end = nowSec;
+ *  stopped lending (or `asOf`, the time the index has read to, while it
+ *  lends), never from before the terms in force were set. */
+export function lentSharePeriod(terms: SlotTerms, asOf: number): { periodStart: number; periodEnd: number; daysOfRecord: number } {
+  let end = asOf;
   if (terms.cancelledAt !== null) end = Math.min(end, terms.cancelledAt);
   if (terms.lendUntil !== 0) end = Math.min(end, terms.lendUntil - MIN_LEND_WINDOW_SEC);
-  const periodEnd = Math.max(end, terms.termsSince);
-  const periodStart = Math.max(periodEnd - SLOT_HISTORY_WINDOW_DAYS * 86_400, terms.termsSince);
+  const since = terms.termsSince ?? 0;
+  const periodEnd = Math.max(end, since);
+  const periodStart = Math.max(periodEnd - SLOT_HISTORY_WINDOW_DAYS * 86_400, since);
   return { periodStart, periodEnd, daysOfRecord: Math.floor((periodEnd - periodStart) / 86_400) };
 }
 
@@ -357,7 +373,8 @@ export type LentShare =
        *  slot's figures at the period's start.
        *  `unreadable-record`: a record could not be read.
        *  `record-too-long`: the period holds more moves than one response
-       *  reads (`SLOT_LEDGER_SCAN_CAP`). */
+       *  reads (`SLOT_LEDGER_SCAN_CAP`), or the slot more terms events
+       *  (`SLOT_EVENT_SCAN_CAP`) than reach the start of its terms. */
       reason: 'no-record-at-period-start' | 'unreadable-record' | 'record-too-long';
     };
 
@@ -389,14 +406,15 @@ export function lentShareFrom(
   terms: SlotTerms,
   before: { live: SlotLedgerRow | null; balance: SlotLedgerRow | null },
   within: readonly SlotLedgerRow[],
-  nowSec: number,
+  asOf: number,
 ): LentShare {
-  const period = lentSharePeriod(terms, nowSec);
+  const period = lentSharePeriod(terms, asOf);
   const refused = (reason: Extract<LentShare, { available: false }>['reason']): LentShare => ({
     available: false,
     ...period,
     reason,
   });
+  if (terms.termsSince === null) return refused('record-too-long');
   if (!before.live || !before.balance) return refused('no-record-at-period-start');
   let live = ledgerFigure(before.live)?.live;
   let balance = ledgerFigure(before.balance)?.balance;
