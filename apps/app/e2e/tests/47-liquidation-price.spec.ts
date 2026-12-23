@@ -12,7 +12,7 @@
  *  way the protocol reads it (the empty word is its USD default).
  */
 import { hexToString, type Hex } from 'viem';
-import { test, expect } from '../lib/wallet-fixture';
+import { test, expect, connectWallet } from '../lib/wallet-fixture';
 import { seedDeskOffer, acceptOfferDirect } from '../lib/desk';
 import { pub, DIAMOND, DIAMOND_ABI_VIEM, ERC20_MIN_ABI } from '../lib/chain';
 
@@ -109,7 +109,10 @@ test('the loan page states the liquidation price the chain implies', async ({ la
   await expect(detail).toBeVisible();
   expectLoanToValue((await detail.textContent()) ?? '', /Loan-to-value ([\d.]+)%/, ltvBps);
 
+  // The desk lists the connected wallet's loans, under its Positions tab.
   await page.goto('/desk', { waitUntil: 'domcontentloaded' });
+  await connectWallet(page);
+  await page.getByRole('button', { name: 'Positions', exact: true }).click();
   const badge = page
     .locator('.item-row')
     .filter({ has: page.locator(`a[href="/positions/${loanId}"]`) })
