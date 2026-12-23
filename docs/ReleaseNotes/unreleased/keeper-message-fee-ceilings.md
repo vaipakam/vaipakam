@@ -1,4 +1,4 @@
-## Thread — Every message the keeper pays for has a fee ceiling (PR #<n>)
+## Thread — Every message the keeper pays for has a fee ceiling (PR #5095)
 
 The keeper pays the fee of the reward messages it sends between networks from
 its own wallet. Each of those messages is now held to a ceiling at one place:
