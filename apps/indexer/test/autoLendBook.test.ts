@@ -688,6 +688,10 @@ describe('GET /market/lend-book', () => {
          VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '100', '1', '2', 0, 0, 0, '0', 'active', ?, ?, '30', 1100, 1)`,
       )
       .run(CHAIN, '0x' + '04'.repeat(32), OWNER, lc(USDC), lc(WETH), now, now);
+    // While it is not in the book yet, it holds nothing back.
+    t.h.db.prepare('UPDATE signed_offers SET public_from = NULL').run();
+    expect((await handleLendBook(new Request(url()), t.env)).status).toBe(200);
+    t.h.db.prepare('UPDATE signed_offers SET public_from = 0').run();
     const held = await handleLendBook(new Request(url()), t.env);
     expect(held.status).toBe(503);
     expect(((await held.json()) as { error: string }).error).toBe('lend-book-catching-up');

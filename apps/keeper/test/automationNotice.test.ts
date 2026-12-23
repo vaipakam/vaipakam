@@ -3,7 +3,7 @@
  * windows it reads from `LoanClockFacet.getDueWindow` (#4424).
  */
 import { describe, expect, it } from 'vitest';
-import { encodeErrorResult, type Abi, type Address } from 'viem';
+import { ContractFunctionRevertedError, encodeErrorResult, type Abi, type Address } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
@@ -117,6 +117,7 @@ describe('reasons', () => {
 // Base Sepolia's recorded Diamond: the pass finds its PositionNFT in the
 // deployment record, so a fixed address goes stale at the next fresh deploy.
 const DIAMOND = getDeployment(84532)!.diamond as Address;
+const BLOCK = 1_234n;
 const KEEPER = '0x00000000000000000000000000000000000000Ce' as Address;
 
 interface FakeLoan {
@@ -126,12 +127,17 @@ interface FakeLoan {
   window: DueWindow;
   status: number;
   retired?: boolean;
+  /** Auto-refinance set for the present holder. */
+  refinance?: boolean;
+  holder?: Address;
+  /** The recorded refinance request, and what acceptance would say of it. */
+  request?: { offerId: bigint; live: boolean; check?: unknown };
 }
 
 type Answer = { status: 'success'; result: unknown } | { status: 'failure'; error: unknown };
 const yes = (result: unknown): Answer => ({ status: 'success', result });
 
-function fakeClient(loans: Map<bigint, FakeLoan>, opts: { switchOn?: boolean; skips?: unknown[]; failing?: Set<string> } = {}) {
+function fakeClient(loans: Map<bigint, FakeLoan>, opts: { switchOn?: boolean; skips?: unknown[]; failing?: Set<string>; onHead?: (loans: Map<bigint, FakeLoan>) => void } = {}) {
   const answer = (c: { functionName: string; args: readonly unknown[] }): Answer => {
     const id = c.args[0] as bigint;
     if (opts.failing?.has(`${c.functionName}:${String(id)}`)) return { status: 'failure', error: new Error('read failed') };
@@ -152,7 +158,13 @@ function fakeClient(loans: Map<bigint, FakeLoan>, opts: { switchOn?: boolean; sk
       case 'getLoanDetails':
         return yes({ status: loan!.status, borrowerTokenId: id * 10n });
       case 'ownerOf':
-        return yes(HOLDER);
+        return yes(loans.get(id / 10n)?.holder ?? HOLDER);
+      case 'getAutoRefinanceCaps':
+        return yes({ enabled: loan?.refinance ?? false });
+      case 'getRefinanceRequest':
+        return yes([loan?.request?.offerId ?? 0n, loan?.request?.live ?? false]);
+      case 'checkRefinanceRequest':
+        return loan?.request?.check === undefined ? yes(undefined) : { status: 'failure', error: loan.request.check };
       case 'isPositionRetired':
         return yes(loans.get((c.args[0] as bigint) / 10n)?.retired ?? false);
       case 'getAutoExtendEnabled':
@@ -173,9 +185,12 @@ function fakeClient(loans: Map<bigint, FakeLoan>, opts: { switchOn?: boolean; sk
   };
   const read: string[] = [];
   const client = {
-    async multicall({ contracts }: { contracts: { functionName: string; args: readonly unknown[] }[] }) {
+    async multicall({ contracts, blockNumber }: { contracts: { functionName: string; args: readonly unknown[] }[]; blockNumber?: bigint }) {
+      // The one read at the head is the check just before a send.
+      if (blockNumber === undefined) opts.onHead?.(loans);
+      else expect(blockNumber).toBe(BLOCK);
       return contracts.map((c) => {
-        read.push(c.functionName);
+        if (blockNumber !== undefined) read.push(c.functionName);
         return answer(c);
       });
     },
@@ -215,13 +230,16 @@ async function run(
     running?: { extend: boolean; repay: boolean };
     failing?: Set<string>;
     refinanceUnread?: bigint[];
+    onHead?: (loans: Map<bigint, FakeLoan>) => void;
   } = {},
 ) {
-  const { client, read } = fakeClient(loans, { skips: o.skips, failing: o.failing });
+  for (const id of o.refinanceOn ?? []) loans.get(id)!.refinance = true;
+  const { client, read } = fakeClient(loans, { skips: o.skips, failing: o.failing, onHead: o.onHead });
   const store = o.store ?? memStore();
   const sent: DueNotice[] = [];
   const report = await automationNoticesOnce(84532, DIAMOND, {
     client,
+    blockNumber: BLOCK,
     loanIds: [...loans.keys()],
     refinanceOn: new Set(o.refinanceOn ?? []),
     refinanceUnread: new Set(o.refinanceUnread ?? []),
@@ -248,6 +266,51 @@ const due = (maturity: bigint, extra: Partial<FakeLoan> = {}): FakeLoan => ({
 });
 
 describe('automationNoticesOnce', () => {
+  const NEW_HOLDER = '0x00000000000000000000000000000000000000bb' as Address;
+  it.each<[string, (l: FakeLoan) => void]>([
+    ['the position moved to another wallet', (l) => { l.holder = NEW_HOLDER; l.refinance = false; }],
+    ['the loan was extended', (l) => { l.window = windowFor(1n, NOW + 30n * DAY); }],
+    ['the refinance limits were switched off', (l) => { l.refinance = false; }],
+    ['the extension was switched off', (l) => { l.extend = false; }],
+    ['the repayment at the due date was switched off', (l) => { l.repayAtDue = false; }],
+    ['the loan left its borrowing', (l) => { l.borrowing = 0n; }],
+    ['its position was retired', (l) => { l.retired = true; }],
+  ])('sends and records nothing when, before it goes, %s', async (_label, change) => {
+    const store = memStore();
+    const loan = () => due(NOW - HOUR, { extend: true, borrowing: 5n, repayAtDue: true });
+    const r = await run(new Map([[1n, loan()]]), { store, refinanceOn: [1n], onHead: (l) => change(l.get(1n)!) });
+    expect(r.sent).toHaveLength(0);
+    expect(store.keys).toHaveLength(0);
+    expect(r.report.changed).toBe(1);
+    // Unchanged, the same notice goes.
+    const same = await run(new Map([[1n, loan()]]), { store, refinanceOn: [1n] });
+    expect(same.sent).toHaveLength(1);
+  });
+
+  it('says why a refinance has not run from the recorded request, not from the limits alone', async () => {
+    const refusal = (errorName: string, args: readonly unknown[] = []) =>
+      new ContractFunctionRevertedError({
+        abi: DIAMOND_ABI_VIEM as Abi,
+        functionName: 'checkRefinanceRequest',
+        data: encodeErrorResult({ abi: DIAMOND_ABI_VIEM as Abi, errorName, args }),
+      });
+    const cases: [FakeLoan['request'], string][] = [
+      [undefined, 'noRequest'],
+      [{ offerId: 9n, live: false }, 'requestEnded'],
+      [{ offerId: 9n, live: true }, 'noMatch'],
+      [{ offerId: 9n, live: true, check: refusal('RefinanceRequestTokenMoved', [1n, 9n]) }, 'requestBlocked'],
+      [{ offerId: 9n, live: true, check: refusal('FunctionDoesNotExist') }, 'unread'],
+      [{ offerId: 9n, live: true, check: new Error('timed out') }, 'unread'],
+    ];
+    for (const [request, reason] of cases) {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await run(new Map([[1n, due(NOW + HOUR, { request })]]), { refinanceOn: [1n] });
+      expect(r.sent[0].steps).toEqual([{ step: 'refinance', reason }]);
+    }
+    const failing = await run(new Map([[1n, due(NOW + HOUR)]]), { refinanceOn: [1n], failing: new Set(['getRefinanceRequest:1']) });
+    expect(failing.sent[0].steps).toEqual([{ step: 'refinance', reason: 'unread' }]);
+  });
+
   it('tells a pending extension, with its reason, once the repayment steps open', async () => {
     const loans = new Map([[1n, due(NOW + 2n * HOUR, { extend: true })]]);
     const { report, sent } = await run(loans);
@@ -272,7 +335,7 @@ describe('automationNoticesOnce', () => {
     const plan = { borrowing: 5n, repayAtDue: true };
     const before = await run(new Map([[1n, due(NOW + HOUR, plan)]]));
     expect(before.sent).toHaveLength(0);
-    const after = await run(new Map([[1n, due(NOW - HOUR, plan)]]), {
+    const after = await run(new Map([[1n, due(NOW - HOUR, { ...plan, request: { offerId: 9n, live: true } })]]), {
       refinanceOn: [1n],
       skips: [{ loanId: 1n, reason: 3, instruction: 3 }],
     });

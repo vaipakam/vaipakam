@@ -49,7 +49,6 @@ import { pathToFileURL } from 'node:url';
 import {
   RE_DERIVABLE_TABLES,
   RestoreError,
-  archivedMigrations,
   assertVersion,
   fail,
   judgeR2Object,
@@ -147,7 +146,7 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
     fail('archive is missing the required d1.archive section — truncated or not a backup archive');
   }
   const entries = [];
-  const migrations = archivedMigrations(archive);
+  const { migrations } = archive.d1;
   const sections = [
     {
       tables: archive.d1.archive,

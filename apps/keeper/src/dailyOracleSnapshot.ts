@@ -183,6 +183,8 @@ async function captureForChain(env: Env, chain: ChainConfig): Promise<void> {
   const publicClient = readClient(chain.providers);
 
   try {
+    // Nothing is read before this send, so it is the whole attempt (#4921): its
+    // own estimate, nonce and fees are on one provider.
     const hash = await wallet.writeContract({
       address: chain.diamond as `0x${string}`,
       abi: CAPTURE_ABI,

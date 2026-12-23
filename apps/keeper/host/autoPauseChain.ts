@@ -30,6 +30,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { assertEpochsHold, EpochFenceRefusal } from '../src/epochFence';
 import { LeaseLapsedBeforeBroadcast, requireLeaseForBroadcast, signGuarded, SigningRefused } from '../src/signingGuard';
 import { sendTransport, type ProviderList } from '../src/providers';
+import { broadcastPublic } from '../src/publicSends';
 import { withGasLimitRule } from '../src/submissionQueue';
 import { DIAMOND_ABI_VIEM, PriceGuardABI, VaipakamTimelockABI, VaultBeaconABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -562,7 +563,19 @@ export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
         if (!(err instanceof LeaseLapsedBeforeBroadcast)) throw err;
         return { kind: 'refused', reason: 'the run no longer holds its lease with the broadcast margin left; the signed pause was discarded' };
       }
-      const hash = await client.sendRawTransaction({ serializedTransaction: serialized });
+      // A provider that does not answer hands the same signed pause to the
+      // next one. The nonce above is the serving provider's own, with no wait
+      // behind an earlier send: a pause must never queue.
+      const hash = await broadcastPublic({
+        client,
+        chainId: opts.chainId,
+        address: account.address,
+        serialized,
+        guard: async () => {
+          await assertEpochsHold();
+          await requireLeaseForBroadcast(opts.chainId);
+        },
+      });
       // Sent: whatever the receipt wait says, the hash is recorded, so a
       // failed wait never hides a transaction already on its way.
       try {
