@@ -15,7 +15,8 @@
  *   - `offer_terms` — an offer created (`OfferCreatedDetails`) or edited
  *     (`OfferModified`), to the offer's creator;
  *   - `slot_terms` — a lending slot's rate terms set
- *     (`LenderIntentRateTermsSet`), to the slot's owner;
+ *     (`LenderIntentRateTermsSet`, or a basket slot's `BasketSlotSet`), to
+ *     the slot's owner;
  *   - `protection_lowered` — a step that lowers the user's protection:
  *     an illiquid pair consent given, the wallet's asset access raised, NFT
  *     protection or protected mode switched off, keeper access switched on,
@@ -75,6 +76,10 @@ export const TERMS_ALERT_EVENTS = Object.freeze([
   'OfferCreatedDetails',
   'OfferModified',
   'LenderIntentRateTermsSet',
+  // #4537 — a basket offer's assets (read beside its `OfferCreatedDetails`)
+  // and a basket lending slot's own terms.
+  'BasketLegsOffered',
+  'BasketSlotSet',
   'IlliquidPairConsentSet',
   'VaultRiskTierSet',
   'ProtectNftsSet',
@@ -151,12 +156,50 @@ function termsMarks(src) {
 }
 
 /**
- * The terms bag for a `loan_matched` row, from the loan's `LoanInitiated`
- * (the amounts) and `LoanInitiatedDetails` (assets, rate, term, integrator,
- * warnings) logs. Either may be missing; the bag then states what the other
- * carries. Returns null when neither carries anything.
+ * #4537 — a basket's assets, from the event that names them (one entry per
+ * asset, in the event's order). A cap or line of 0 is "none set" on every one
+ * of these events, and an amount of 0 is a lender's side, which names no
+ * amount: those keys are left out. Null when the event names no asset.
  */
-export function loanOpenedTermsData(initiatedArgs, detailsArgs) {
+function basketLegs(assets, columns) {
+  if (!Array.isArray(assets) || assets.length === 0) return null;
+  const legs = [];
+  for (let i = 0; i < assets.length; i++) {
+    const asset = addr(assets[i]);
+    // A leg that cannot be read makes the whole statement unusable: a list
+    // one asset short would read as the full basket.
+    if (asset === null) return null;
+    const leg = { asset };
+    for (const [key, values] of Object.entries(columns)) {
+      const v = Array.isArray(values) ? (key === 'amount' ? dec(values[i]) : num(values[i])) : null;
+      if (v !== null && v !== '0' && v !== 0) leg[key] = v;
+    }
+    legs.push(leg);
+  }
+  return legs;
+}
+
+/** The collateral facts of a basket: its assets, or, when the event that
+ *  names them is not at hand, that they are not stated. */
+function basketCollateral(legs) {
+  return legs === null ? { collateralNotStated: true } : { collateralLegs: legs };
+}
+
+/** Whether an event's single-collateral fields say "a basket": an ERC-20
+ *  collateral at the zero address. No single-asset loan or offer has one. */
+function namesBasket(asset, assetType) {
+  return typeof asset === 'string' && ADDR_RE.test(asset) && addr(asset) === null && (assetType === null || assetType === 0);
+}
+
+/**
+ * The terms bag for a `loan_matched` row, from the loan's `LoanInitiated`
+ * (the amounts), `LoanInitiatedDetails` (assets, rate, term, integrator,
+ * warnings) and, for a basket loan, `BasketLegsOpened` (its assets) logs. Any
+ * may be missing; the bag then states what the others carry, and says so when
+ * a basket's assets are what is missing. Returns null when none carries
+ * anything.
+ */
+export function loanOpenedTermsData(initiatedArgs, detailsArgs, legsArgs) {
   const d = detailsArgs && typeof detailsArgs.details === 'object' && detailsArgs.details !== null
     ? detailsArgs.details
     : null;
@@ -166,11 +209,14 @@ export function loanOpenedTermsData(initiatedArgs, detailsArgs) {
   // it describes: an ERC-20 leg's zero id and quantity say nothing.
   const assetType = d ? num(d.assetType) : null;
   const collateralAssetType = d ? num(d.collateralAssetType) : null;
+  const legs = legsArgs ? basketLegs(legsArgs.assets, { amount: legsArgs.amounts, capBps: legsArgs.openingCapsBps }) : null;
+  const basket = Boolean(legsArgs) || (d !== null && namesBasket(d.collateralAsset, collateralAssetType));
   const lendIsNft = assetType !== null && assetType !== 0;
   const collIsNft = collateralAssetType !== null && collateralAssetType !== 0;
   const bag = compact({
     principal: initiatedArgs ? dec(initiatedArgs.principal) : null,
-    collateralAmount: initiatedArgs ? dec(initiatedArgs.collateralAmount) : d ? dec(d.collateralAmount) : null,
+    // A basket's single amount reads 0 on the event: its assets carry theirs.
+    collateralAmount: basket ? null : initiatedArgs ? dec(initiatedArgs.collateralAmount) : d ? dec(d.collateralAmount) : null,
     principalAsset: d ? addr(d.principalAsset) : null,
     collateralAsset: d ? addr(d.collateralAsset) : null,
     assetType,
@@ -185,6 +231,7 @@ export function loanOpenedTermsData(initiatedArgs, detailsArgs) {
     dueAt: d ? num(d.dueTimestamp) : null,
     rateFromLink: d && typeof d.rateFromLink === 'boolean' ? d.rateFromLink : null,
     ...(d ? termsMarks(d) : {}),
+    ...(basket ? basketCollateral(legs) : {}),
   });
   return Object.keys(bag).length === 0 ? null : bag;
 }
@@ -200,6 +247,7 @@ function planOne(log, ctx) {
     case 'OfferCreatedDetails': {
       const f = typeof a.fields === 'object' && a.fields !== null ? a.fields : {};
       const offerAssetType = num(f.assetType);
+      const basket = namesBasket(f.collateralAsset, num(f.collateralAssetType));
       return {
         kind: 'offer_terms',
         recipient: addr(a.creator),
@@ -218,16 +266,19 @@ function planOne(log, ctx) {
           amountMax: dec(f.amountMax),
           rateBps: num(f.interestRateBps),
           rateBpsMax: num(f.interestRateBpsMax),
-          collateralAmount: dec(f.collateralAmount),
-          collateralAmountMax: dec(f.collateralAmountMax),
+          collateralAmount: basket ? null : dec(f.collateralAmount),
+          collateralAmountMax: basket ? null : dec(f.collateralAmountMax),
           durationDays: num(f.durationDays),
           ...termsMarks(f),
+          ...(basket ? basketCollateral(ctx.offeredLegs.get(dec(a.offerId)) ?? null) : {}),
         }),
       };
     }
     case 'OfferModified': {
       // #3719 row 8: the edit names its own assets and term in `subject`.
       const sub = typeof a.subject === 'object' && a.subject !== null ? a.subject : {};
+      // An edit restates no basket: the row says its assets are not stated.
+      const basket = namesBasket(sub.collateralAsset, null);
       return {
         kind: 'offer_terms',
         recipient: addr(a.creator),
@@ -238,12 +289,31 @@ function planOne(log, ctx) {
           amountMax: dec(a.amountMax),
           rateBps: num(a.interestRateBps),
           rateBpsMax: num(a.interestRateBpsMax),
-          collateralAmount: dec(a.collateralAmount),
-          collateralAmountMax: dec(a.collateralAmountMax),
+          collateralAmount: basket ? null : dec(a.collateralAmount),
+          collateralAmountMax: basket ? null : dec(a.collateralAmountMax),
           lendingAsset: addr(sub.lendingAsset),
           collateralAsset: addr(sub.collateralAsset),
           durationDays: num(sub.durationDays),
           ...termsMarks(a),
+          ...(basket ? basketCollateral(null) : {}),
+        }),
+      };
+    }
+    case 'BasketSlotSet': {
+      // One event carries the whole slot: its terms, its rate link and the
+      // assets it accepts, each with the owner's own cap.
+      const t = typeof a.terms === 'object' && a.terms !== null ? a.terms : {};
+      return {
+        kind: 'slot_terms',
+        recipient: addr(a.owner),
+        data: compact({
+          step: 'basket_slot',
+          slot: num(a.slot),
+          lendingAsset: addr(a.lendingAsset),
+          minRateBps: num(t.minRateBps),
+          maxDurationDays: num(t.maxDurationDays),
+          ...termsMarks(a),
+          ...basketCollateral(basketLegs(a.assets, { lenderCapBps: a.lenderCapsBps })),
         }),
       };
     }
@@ -401,11 +471,22 @@ function planStep(log, blockTime, replaced) {
 export function planTermsAlertNotifications(chainId, logs, ctx, blockTimestamps, nowSec) {
   const rows = [];
   const seen = new Set();
+  // A basket offer's assets are in `BasketLegsOffered`, emitted in the same
+  // step as the offer's own events, so both are in the one set of logs.
+  const offeredLegs = new Map();
+  for (const log of logs) {
+    if (log.eventName !== 'BasketLegsOffered') continue;
+    const a = log.args ?? {};
+    const id = dec(a.offerId);
+    const legs = basketLegs(a.assets, { amount: a.amounts, lenderCapBps: a.lenderCapsBps, minLineBps: a.minLinesBps });
+    if (id !== null && legs !== null) offeredLegs.set(id, legs);
+  }
+  const full = { ...ctx, offeredLegs };
   // A role change restating a specific step in the same transaction is
   // dropped, so the inbox holds the fact once (#4890).
   const { logs: kept, replaced } = withoutDuplicateRoleChanges(logs);
   for (const log of kept) {
-    const planned = planOne(log, ctx) ?? planStep(log, blockTimestamps.get(log.blockNumber), replaced);
+    const planned = planOne(log, full) ?? planStep(log, blockTimestamps.get(log.blockNumber), replaced);
     if (!planned || !planned.recipient) continue;
     const blockNumber = Number(log.blockNumber);
     const dedupKey = `${chainId}:${planned.recipient}:${planned.kind}:${blockNumber}:${log.logIndex}`;

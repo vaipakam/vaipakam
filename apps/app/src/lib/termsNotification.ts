@@ -95,6 +95,36 @@ export interface TermsBag {
   role?: number;
   oldAddr?: string;
   newAddr?: string;
+  /** A basket slot's lowest rate (`slot_terms`, #4537). */
+  minRateBps?: number;
+  /** A basket's assets (#4537). */
+  collateralLegs?: BasketLegTerms[];
+  /** The row is about a basket whose assets its events did not give. */
+  collateralNotStated?: true;
+}
+
+/** One asset of a basket, as the row states it: what is pledged, the share of
+ *  its value it counts at, the lender's own cap and the borrower's lowest
+ *  liquidation line. An absent key is one the event says is not set. */
+export type BasketLegTerms = import('@vaipakam/lib/termsAlertNotifications').BasketLegTerms;
+
+/** The bag's basket assets, or undefined when they cannot all be read: a list
+ *  one asset short would read as the whole basket. */
+function legsOf(v: unknown): BasketLegTerms[] | undefined {
+  if (!Array.isArray(v) || v.length === 0) return undefined;
+  const out: BasketLegTerms[] = [];
+  for (const raw of v as unknown[]) {
+    const l = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+    if (typeof l.asset !== 'string' || !ADDR_RE.test(l.asset)) return undefined;
+    const leg: BasketLegTerms = { asset: l.asset.toLowerCase() };
+    if (typeof l.amount === 'string' && DEC_RE.test(l.amount)) leg.amount = l.amount;
+    for (const k of ['capBps', 'lenderCapBps', 'minLineBps'] as const) {
+      const n = l[k];
+      if (typeof n === 'number' && Number.isSafeInteger(n)) leg[k] = n;
+    }
+    out.push(leg);
+  }
+  return out;
 }
 
 const ADDR_KEYS = [
@@ -138,6 +168,7 @@ const INT_KEYS = [
   'previousLevel',
   'usableFrom',
   'role',
+  'minRateBps',
 ] as const;
 
 /**
@@ -172,6 +203,9 @@ export function termsBagOf(row: Pick<IndexedNotification, 'data'>): TermsBag | n
     const v = d[k];
     if (typeof v === 'number' && Number.isSafeInteger(v)) out[k] = v;
   }
+  const legs = legsOf(d.collateralLegs);
+  if (legs) out.collateralLegs = legs;
+  else if (d.collateralNotStated === true || d.collateralLegs !== undefined) out.collateralNotStated = true;
   return Object.keys(out).length === 0 ? null : out;
 }
 
@@ -311,10 +345,11 @@ export function warningsOf(mask: number): {
  * Whether the row's event carries the integrator field at all. The loan,
  * offer and slot events that name an integrator carry the warnings mask
  * beside it, so a bag with a mask and no integrator means "none named";
- * a bag without either says nothing about one.
+ * a bag without either says nothing about one. A basket slot's event is the
+ * exception: it carries the mask and has no integrator field.
  */
 export function statesIntegrator(bag: TermsBag): boolean {
-  return bag.warnings !== undefined;
+  return bag.warnings !== undefined && bag.step !== 'basket_slot';
 }
 
 /** The amount the triggering step states, for the small-value check. */

@@ -359,6 +359,24 @@ export class PastRunDeadline extends Error {
   }
 }
 
+/** How each bounded client was made: what it wraps, and the same bound for
+ *  another client. */
+const guards = new WeakMap<object, { inner: object; again: <T extends object>(client: T) => T }>();
+
+function guarded<T extends object>(client: T, again: <C extends object>(client: C) => C, handler: ProxyHandler<T>): T {
+  const proxy = new Proxy(client, handler);
+  guards.set(proxy, { inner: client, again });
+  return proxy;
+}
+
+/** `to`, under every time bound `from` carries ({@link deadlineClient},
+ *  {@link readPhaseClient}): a client made in place of a bounded one keeps
+ *  its bounds (#4921). */
+export function sameBounds<T extends object>(from: object, to: T): T {
+  const g = guards.get(from);
+  return g ? g.again(sameBounds(g.inner, to)) : to;
+}
+
 /** The client READ methods a pass uses, each refused past the deadline. */
 const DEADLINE_GUARDED = new Set(['readContract', 'multicall', 'simulateContract', 'call', 'getLogs', 'getCode', 'getBytecode', 'getStorageAt']);
 
@@ -371,7 +389,7 @@ const DEADLINE_GUARDED = new Set(['readContract', 'multicall', 'simulateContract
  * NOT guarded: a sent transaction's outcome is still worth knowing.
  */
 export function deadlineClient<T extends object>(client: T, deadline: number): T {
-  return new Proxy(client, {
+  return guarded(client, (c) => deadlineClient(c, deadline), {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
       if (typeof value !== 'function') return value;
@@ -393,7 +411,7 @@ export function deadlineClient<T extends object>(client: T, deadline: number): T
  * that sends or waits for a receipt.
  */
 export function readPhaseClient<T extends object>(client: T, cutoff: number): T {
-  return new Proxy(client, {
+  return guarded(client, (c) => readPhaseClient(c, cutoff), {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
       if (typeof value !== 'function') return value;

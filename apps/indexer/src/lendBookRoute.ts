@@ -51,7 +51,8 @@ import {
 } from '@vaipakam/lib/lendBookAnswer';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { CURSOR_KIND } from './chainIndexer';
-import { BASKET_SLOT_COLLATERAL, BOOK_SEED_CURSOR_KIND, instantConsentLive } from './autoLendBook';
+import { isBasketCollateral } from './pairScope';
+import { BOOK_SEED_CURSOR_KIND, instantConsentLive } from './autoLendBook';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 import { INDEX_STALE_AFTER_SEC } from './lenderWaitRoutes';
 
@@ -192,7 +193,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
   // are the owners' basket slots on the lending asset, which accept two or
   // three assets each. Read as a pair, they would show as lending against an
   // asset at address zero, so the pair read refuses it by name.
-  if (collateral.toLowerCase() === BASKET_SLOT_COLLATERAL) {
+  if (isBasketCollateral(collateral)) {
     return json(
       {
         error: 'basket-slots-not-a-pair',
@@ -230,7 +231,8 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                   COALESCE((SELECT MAX(x.last_event_block) FROM offers x
                              WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1),
                   COALESCE((SELECT MAX(x.last_event_block) FROM signed_offers x
-                             WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6), -1)
+                             WHERE x.chain_id = c.chain_id AND x.lending_asset = ?5 AND x.collateral_asset = ?6
+                               AND ${signedOfferPublicSql('x')}), -1)
                 ) AS written_through,
                 (SELECT COUNT(*) FROM offers u
                   WHERE u.chain_id = c.chain_id AND u.lending_asset = ?5 AND u.collateral_asset = ?6

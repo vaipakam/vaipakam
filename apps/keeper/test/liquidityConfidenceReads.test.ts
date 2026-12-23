@@ -285,6 +285,10 @@ function install(
       });
       if (req.method === 'eth_chainId') return ok('0x14a34');
       if (req.method === 'eth_blockNumber') return ok('0x1312d00');
+      // The head the hold's gate is pinned to.
+      if (req.method === 'eth_getBlockByNumber') {
+        return ok({ number: '0x1312d00', timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}`, transactions: [] });
+      }
       if (req.method !== 'eth_call') return ok(null);
       const call = (req.params?.[0] ?? {}) as { to?: string; data?: string };
       const to = (call.to ?? '').toLowerCase();

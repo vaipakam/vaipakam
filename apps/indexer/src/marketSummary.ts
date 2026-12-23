@@ -53,6 +53,7 @@
  */
 
 import { signedTakeableSql, signedTermAtSql, signedUnexpiredSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { pairCollateralSql } from './pairScope';
 import { signedOfferPublicSql } from './signedOfferPublic';
 
 export interface MarketPair {
@@ -157,7 +158,6 @@ const TOUCHED_PAIRS = `
  *  basket (two or three collateral legs, `collateralLegs.ts`). A basket is
  *  not a pair (design: a pair slot never fills a basket), so it never counts
  *  toward a pair's depth or best rates here. A fixed literal, not input. */
-const ZERO_COLLATERAL = '0x0000000000000000000000000000000000000000';
 
 /** The exact discovery aggregate over every market a trusted predicate on
  *  `(lending_asset, collateral_asset)` names (a SQL literal from this
@@ -186,7 +186,7 @@ function recomputeWhere(inScope: string): string {
                 FROM offers o
                WHERE o.chain_id = ?1 AND o.status = 'active'
                  AND ${OFFER_QUOTABLE}
-                 AND o.collateral_asset <> '${ZERO_COLLATERAL}'
+                 AND ${pairCollateralSql('o.collateral_asset')}
                  AND (o.expires_at = 0 OR o.expires_at > ?3)
                  AND ${storedTakeableSql('o.', '?3')})
        WHERE term >= 1
@@ -206,7 +206,7 @@ function recomputeWhere(inScope: string): string {
                  AND ${signedUnexpiredSql('s.', '?3')}
                  AND ${signedOfferPublicSql('s')}
                  AND ${signedTakeableSql('s.', '?3')}
-                 AND s.collateral_asset <> '${ZERO_COLLATERAL}')
+                 AND ${pairCollateralSql('s.collateral_asset')})
        WHERE term >= 1
          AND ${inScope}
        GROUP BY lending_asset, collateral_asset, term

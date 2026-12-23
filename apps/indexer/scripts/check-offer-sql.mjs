@@ -8,7 +8,8 @@
  *    list until a stated time. Until anyone may take it, no public read may
  *    show it: anyone can call any route for any address. So a statement that
  *    reads `signed_offers` applies the one publication rule,
- *    `signedOfferPublicSql` (`src/signedOfferPublic.ts`), or says why it may
+ *    `signedOfferPublicSql` (`src/signedOfferPublic.ts`), in EACH query of the
+ *    statement that reads the table, or says why it may
  *    read held orders in a `signed-offer-read: <reason>` comment (the
  *    indexer's own ingest, the signer's own authenticated route, a figure
  *    that applies the hold in code).
@@ -60,10 +61,41 @@ const ACTIVE = /\bstatus\s*=\s*'active'/i;
 const TAKEABLE_RULE = /\b(?:storedTakeableSql|signedTakeableSql)\(/;
 export const TAKEABLE_MARKER = /takeable-term:\s*\S/;
 const RAW_DEADLINE = /\bdeadline\s*(?:=|<|>)/i;
-const PUBLIC_RULE = 'signedOfferPublicSql(';
 const TERM_RULE = /\b(?:storedTermAtSql|signedTermAtSql)\(/;
 export const PUBLIC_MARKER = /signed-offer-read:\s*\S/;
 export const TERM_MARKER = /stored-term:\s*\S/;
+
+/** Words that can follow the table name and are not its alias. */
+const NOT_ALIAS = new Set(['WHERE', 'ON', 'JOIN', 'LEFT', 'INNER', 'CROSS', 'ORDER', 'GROUP', 'LIMIT', 'UNION', 'INDEXED', 'NOT', 'SET', 'AND']);
+
+/**
+ * The reads of `signed_offers` in one statement that do not apply the
+ * publication rule THEMSELVES. A statement can hold several (a subquery for a
+ * count beside one for a latest block), and the rule on one filters nothing
+ * in another, so each read is judged in its own query: the innermost
+ * parentheses around it, and the rule named with that read's own alias.
+ */
+export function readsWithoutPublicRule(sql) {
+  const out = [];
+  for (const m of sql.matchAll(/\b(?:FROM|JOIN)\s+signed_offers\b(?:\s+(?:AS\s+)?([A-Za-z_]\w*))?/gi)) {
+    const alias = m[1] && !NOT_ALIAS.has(m[1].toUpperCase()) ? m[1] : '';
+    let depth = 0;
+    let start = m.index;
+    for (; start > 0; start--) {
+      const c = sql[start - 1];
+      if (c === ')') depth++;
+      else if (c === '(' && depth-- === 0) break;
+    }
+    depth = 0;
+    let end = m.index;
+    for (; end < sql.length; end++) {
+      if (sql[end] === '(') depth++;
+      else if (sql[end] === ')' && depth-- === 0) break;
+    }
+    if (!sql.slice(start, end).includes(`signedOfferPublicSql('${alias}')`)) out.push(m[0].replace(/\s+/g, ' '));
+  }
+  return out;
+}
 
 /** Every statement in `text` (file `name`) that breaks a rule. */
 export function scanSource(name, text) {
@@ -79,7 +111,8 @@ export function scanSource(name, text) {
       const at = `${name}:${line + 1}`;
       // A DELETE names the table it writes, which reads nothing.
       const reads = sql.replace(/\bDELETE\s+FROM\s+signed_offers\b/gi, '');
-      if (READS_SIGNED.test(reads) && !sql.includes(PUBLIC_RULE) && !PUBLIC_MARKER.test(near)) {
+      const open = PUBLIC_MARKER.test(near) ? [] : readsWithoutPublicRule(reads);
+      if (open.length > 0) {
         bad.push(`${at}: reads signed_offers without signedOfferPublicSql (a held order would show before it opens)`);
       }
       if (READS_BOOK.test(sql) && STORED_TERM.test(sql) && !TERM_RULE.test(sql) && !TERM_MARKER.test(near)) {

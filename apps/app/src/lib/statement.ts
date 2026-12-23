@@ -418,6 +418,7 @@ export const KIND_KEYS: Readonly<Record<string, string>> = {
   'Collateral bought': 'collateralBought',
   'Collateral handed over': 'collateralHandedOver',
   'Collateral handed over (match)': 'collateralHandedOverMatch',
+  'Collateral lost in transfer': 'collateralLostInTransfer',
   'Collateral moved to the position’s new holder': 'collateralMovedToNewHolder',
   'Collateral received': 'collateralReceived',
   'Collateral received (liquidation)': 'collateralReceivedLiquidation',

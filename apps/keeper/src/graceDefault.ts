@@ -217,9 +217,10 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     chainId: chain.id,
     notAfterMs: ctx.notAfterMs,
     readCutoff,
+    over: ctx.over,
     // The route's reads and quotes are the attempt's: none starts past its cutoff.
-    buildRoute: (loan, sellAmount, cutoff) =>
-      orchestrateServerQuotes(env, readPhaseClient(client, cutoff), {
+    buildRoute: (loan, sellAmount, cutoff, reads) =>
+      orchestrateServerQuotes(env, readPhaseClient(reads, cutoff), {
         chainId: chain.id,
         diamond: ctx.diamond,
         sellToken: loan.collateralAsset,

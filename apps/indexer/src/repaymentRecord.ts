@@ -55,10 +55,14 @@
  *    late fee, so it is on time only when no later than the due date stated
  *    at the start, and unclassified otherwise.
  *  - PERIODS. `PeriodicInterestSettled` is a period closed with no sale of
- *    collateral, unless a collateral sale paid it: a `SwapToRepayPartialExecuted`
- *    or `LoanPartiallyLiquidated` in the same transaction makes it a period
- *    paid by a sale (`paidBySale`). `PeriodicInterestAutoLiquidated` is one
- *    collected by a sale after the grace.
+ *    collateral, unless a collateral sale paid it: a `SwapToRepayPartialExecuted`,
+ *    `LoanPartiallyLiquidated`, `BasketReduced` or part `BasketRepaySettled` in
+ *    the same transaction makes it a period paid by a sale (`paidBySale`).
+ *    `PeriodicInterestAutoLiquidated` and `BasketPeriodicInterestSettled` are
+ *    one collected by a sale after the grace.
+ *  - BASKET LOANS (#4537, version 2). A full `BasketRepaySettled` is a
+ *    repayment by sale, `BasketLiquidated` a liquidation and `BasketDefaulted`
+ *    a default; a reduction or a part repayment closes nothing.
  *  - INTEREST EVENTS ARE FILED WITHOUT A LOAN. `LoanInterestPaid` and
  *    `LoanInterestUndelivered` are companion statements, stored with no
  *    `loan_id` (`activityRefsPolicy.json`); the read takes their loan from
@@ -87,11 +91,12 @@
  */
 import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { CURSOR_KIND } from './chainIndexer';
 import { openingPartiesOf } from './figureRules';
 
-export const RECORD_VERSION = 'repayment-record/1';
+export const RECORD_VERSION = 'repayment-record/2';
 
 /** The statements every view of a record carries (design §4.2). */
 export const RECORD_STATEMENTS = Object.freeze([
@@ -124,6 +129,9 @@ const REPAY_ROUTE_KINDS = [
   'SwapToRepayExecuted',
   'SwapToRepayIntentFilled',
   'PrepayCollateralSaleSettled',
+  // #4537 — a basket loan's sale-paid repayment; a close only for the kinds
+  // `basketSettlementForm` reads as one.
+  'BasketRepaySettled',
 ] as const;
 const FORCED_KINDS = [
   'HFLiquidationTriggered',
@@ -131,6 +139,8 @@ const FORCED_KINDS = [
   'LoanDefaulted',
   'LoanFallbackPending',
   'LiquidationFallback',
+  'BasketLiquidated',
+  'BasketDefaulted',
 ] as const;
 const OTHER_KINDS = [
   'LoanStatusChanged',
@@ -144,6 +154,8 @@ const OTHER_KINDS = [
   'LoanInterestUndelivered',
   'PeriodicInterestSettled',
   'PeriodicInterestAutoLiquidated',
+  'BasketReduced',
+  'BasketPeriodicInterestSettled',
 ] as const;
 export const RECORD_EVENT_KINDS: readonly string[] = Object.freeze([
   ...REPAY_ROUTE_KINDS,
@@ -225,10 +237,21 @@ export interface RepaymentRecordFigures {
 
 const OPEN_STATUSES = new Set(['active', 'fallback_pending']);
 
+/** An interest period collected by a sale of collateral after its grace. */
+const PERIOD_BY_SALE_KINDS = new Set(['PeriodicInterestAutoLiquidated', 'BasketPeriodicInterestSettled']);
+
+/** Whether the event is a sale of collateral that left the loan open: a
+ *  period closed in its transaction was paid by that sale. */
+const isOpenLoanSale = (e: RecordEvent): boolean =>
+  e.kind === 'SwapToRepayPartialExecuted' ||
+  e.kind === 'LoanPartiallyLiquidated' ||
+  e.kind === 'BasketReduced' ||
+  (e.kind === 'BasketRepaySettled' && basketSettlementForm(e.args.kind) === 'partial');
+
 /** The events counted for the holder at their own time. */
 const ATTRIBUTED_KINDS = new Set([
   'PeriodicInterestSettled',
-  'PeriodicInterestAutoLiquidated',
+  ...PERIOD_BY_SALE_KINDS,
   'LoanInterestPaid',
   'LoanInterestUndelivered',
 ]);
@@ -311,7 +334,8 @@ export function classifyClose(
   const isClosingRepay = (e: RecordEvent) =>
     dailyCompletion(e) ||
     ((REPAY_ROUTE_KINDS as readonly string[]).includes(e.kind) &&
-      (e.kind !== 'LoanRepaid' || CLOSING_REPAID_STATUSES.has(num(e.args.newStatus) ?? -1)));
+      (e.kind !== 'LoanRepaid' || CLOSING_REPAID_STATUSES.has(num(e.args.newStatus) ?? -1)) &&
+      (e.kind !== 'BasketRepaySettled' || basketSettlementForm(e.args.kind) === 'close'));
   // A fully matched internal liquidation states its close only as a
   // status edge to InternalMatched (5).
   const matchedEdge = (e: RecordEvent) => e.kind === 'LoanStatusChanged' && num(e.args.to) === 5;
@@ -328,6 +352,7 @@ export function classifyClose(
       case 'SwapToRepayExecuted':
       case 'SwapToRepayIntentFilled':
       case 'PrepayCollateralSaleSettled':
+      case 'BasketRepaySettled':
         return { cls: 'repaidBySale', at };
       default:
         // A full `LoanRepaid`, a preclose (which may land in the grace) or
@@ -341,10 +366,10 @@ export function classifyClose(
   const lastCure = sorted.reduce((i, e, k) => (e.kind === 'LoanCuredFromFallback' ? k : i), -1);
   const forced = sorted.slice(lastCure + 1).find((e) => (FORCED_KINDS as readonly string[]).includes(e.kind));
   if (forced) {
-    if (forced.kind === 'HFLiquidationTriggered' || forced.kind === 'LiquidationDiscounted') {
+    if (forced.kind === 'HFLiquidationTriggered' || forced.kind === 'LiquidationDiscounted' || forced.kind === 'BasketLiquidated') {
       return { cls: 'liquidated', at };
     }
-    if (forced.kind === 'LoanDefaulted' || forced.kind === 'LoanFallbackPending') {
+    if (forced.kind === 'LoanDefaulted' || forced.kind === 'LoanFallbackPending' || forced.kind === 'BasketDefaulted') {
       return { cls: 'defaulted', at };
     }
     // LiquidationFallback: the default route emits its own default event in
@@ -471,7 +496,7 @@ export function deriveRecord(
 
     // Transactions in which a collateral sale paid interest mid-loan.
     const saleTx = new Set(
-      evs.filter((e) => e.kind === 'SwapToRepayPartialExecuted' || e.kind === 'LoanPartiallyLiquidated').map((e) => e.tx),
+      evs.filter(isOpenLoanSale).map((e) => e.tx),
     );
     for (const e of evs) {
       if (!ATTRIBUTED_KINDS.has(e.kind)) continue;
@@ -481,7 +506,7 @@ export function deriveRecord(
       if (e.kind === 'PeriodicInterestSettled') {
         if (saleTx.has(e.tx)) out.interestPeriods.paidBySale++;
         else out.interestPeriods.closedWithoutSale++;
-      } else if (e.kind === 'PeriodicInterestAutoLiquidated') out.interestPeriods.collectedBySale++;
+      } else if (PERIOD_BY_SALE_KINDS.has(e.kind)) out.interestPeriods.collectedBySale++;
       else if (e.kind === 'LoanInterestPaid' || e.kind === 'LoanInterestUndelivered') {
         const asset = typeof e.args.asset === 'string' ? e.args.asset.toLowerCase() : null;
         const gross = big(e.args.gross);

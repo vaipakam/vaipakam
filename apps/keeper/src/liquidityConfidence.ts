@@ -57,13 +57,15 @@ import { reportSendError } from './submissionQueue';
 import { readCutoffMs, runIndex, RUN_DEADLINE_MARGIN_MS } from './runWindow';
 import { pagedWalk, pickBatch, rotate } from './rotate';
 import { getChainConfigs } from './env';
-import { buildKeeperContext, describeFlagValue, isKeeperEnabled } from './keeper';
+import { gateOf, openingHead, sendChecked, withAttempt, type Attemptable } from './attempt';
+import { buildKeeperContext, describeFlagValue, isKeeperEnabled, type KeeperContext } from './keeper';
 import {
   orchestrateServerQuotes,
   readKeeperRouteStanding,
   type RosterStanding,
 } from './serverQuotes';
 import { batchedRead, settleBy } from './batchRead';
+import { boundedCall } from './passReader';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { describePostures, MARKET_DATA_SETTINGS, sourcePostures } from './marketDataSources';
 import {
@@ -455,6 +457,36 @@ function baseUnitsForSizePad(
   return num / (padPrice * 1_000_000n);
 }
 
+/** What a send is made with. */
+type SendContext = Attemptable & Pick<KeeperContext, 'notAfterMs'>;
+
+/** One asset's tier record. */
+async function readConfidenceView(client: PublicClient, diamond: Address, asset: Address): Promise<ConfidenceView> {
+  return toConfidenceView(
+    (await client.readContract({
+      address: diamond,
+      abi: RELAY_ABI,
+      functionName: 'getConfidenceTier',
+      args: [asset],
+    })) as Record<string, unknown>,
+  );
+}
+
+/** Whether there is a hold to judge (PRC-547): the asset reads above none, or
+ *  one is in force. */
+function hasHoldToJudge(v: ConfidenceView): boolean {
+  return v.readsAs !== 0 || v.holdInForce;
+}
+
+/** What one asset's hold was judged on. */
+interface HoldJudgement {
+  /** The tier record the hold was judged on. */
+  view: ConfidenceView;
+  routeTier: number | null;
+  readings: Awaited<ReturnType<typeof readOutsideSources>>;
+  holding: ReturnType<typeof holdingSources>;
+}
+
 /**
  * The aggregator-confirmed tier (0..3) for `asset` on `chain` — the
  * highest tier whose simulated-sell size clears `slippageBps`, best
@@ -805,6 +837,10 @@ async function runRelayForChain(
   // signer of readings, steps and holds. Reads work without the key (0x is
   // then not asked); every send needs `isKeeperEnabled` and its own switch.
   const ctx = buildKeeperContext(env, chain, client, { notAfterMs: deadlineMs });
+  // What an asset's hold is judged with. A keeper that cannot sign still judges
+  // it, on one provider like any attempt, and `holdBlocker` stops the send.
+  const unsigned = (on: PublicClient) => ({ client: on, wallet: undefined as never, notAfterMs: deadlineMs });
+  const signer: SendContext = ctx ?? { ...unsigned(client), over: unsigned };
   const cannotSign = !isKeeperEnabled(env) || ctx === null ? 'the keeper cannot sign' : null;
   const readingBlocker =
     cannotSign ??
@@ -927,21 +963,13 @@ async function runRelayForChain(
   let submits = 0;
 
   /** Send `fn`; true once a hash came back. */
-  const send = async (fn: 'recordReading' | 'callStep' | 'holdTier', args: readonly unknown[], said: string): Promise<boolean> => {
+  const send = async (fn: 'recordReading' | 'callStep' | 'holdTier', args: readonly unknown[], said: string, on: SendContext = ctx!): Promise<boolean> => {
     if (submits >= MAX_SUBMITS_PER_TICK) {
       console.log(`${said}; not sent: submit cap reached`);
       return false;
     }
     try {
-      const account = ctx!.wallet.account!;
-      const hash = await ctx!.wallet.writeContract({
-        address: diamond,
-        abi: RELAY_ABI,
-        functionName: fn,
-        args: args as never,
-        account,
-        chain: ctx!.wallet.chain,
-      });
+      const hash = await sendChecked(on, { address: diamond, abi: RELAY_ABI, functionName: fn, args });
       submits += 1;
       console.log(`${said}; ${fn} tx=${hash}`);
       return true;
@@ -1010,14 +1038,7 @@ async function runRelayForChain(
     const key = asset.toLowerCase();
     let view: ConfidenceView;
     try {
-      view = toConfidenceView(
-        (await client.readContract({
-          address: diamond,
-          abi: RELAY_ABI,
-          functionName: 'getConfidenceTier',
-          args: [asset],
-        })) as Record<string, unknown>,
-      );
+      view = await readConfidenceView(client, diamond, asset);
     } catch {
       continue;
     }
@@ -1062,43 +1083,60 @@ async function runRelayForChain(
       else await send('callStep', [asset], `${head}: step`);
     }
     // 3. The hold (PRC-547): only where the asset reads above none.
-    if (view.readsAs === 0 && !view.holdInForce) {
+    if (!hasHoldToJudge(view)) {
       // No hold to judge; the alert still reports a cap change the chain shows.
       alert(asset, { ...seen0(view), measured: null, routeTier: null, chainTier: null }, null);
       continue;
     }
-    const routeTier = await aggregatorConfirmedTier(
-      env,
-      client,
-      chain,
-      diamond,
-      txOrigin,
-      asset,
-      cfg.slippageBps,
-      cfg.sizesPad,
-      cache,
-      await standingOnce(),
-    );
-    // Outside sources are read only when the routes reach the top tier, the
-    // one step they can hold back.
-    let outside = '';
-    let outsideHolds = false;
-    let outsideHold: string | null = null;
-    if (routeTier === MAX_TIER) {
-      const readings = await readOutsideSources(env, chain.id, asset);
-      tallyReadings(shared.tally, readings);
-      const holding = holdingSources(readings);
-      outsideHolds = holding.length > 0;
-      if (outsideHolds) {
-        outsideHold = `held by outside market data: ${holding.map((src) => MARKET_DATA_SETTINGS[src].name).join(', ')}`;
-      }
-      outside =
-        ' outside=' +
-        readings
-          .map((r) => `${MARKET_DATA_SETTINGS[r.source].name}:${r.asked ? r.answer : 'not asked'}`)
-          .join(',');
+    // One provider for the measurement, the gate and the send (#4921). The
+    // chain cannot check what the hold rests on, so it is judged on the tier
+    // record read again at one block after the last quote. The route prices
+    // are not read again: they size the quotes, and a hold can only lower the
+    // tier the asset reads.
+    let judged: HoldJudgement;
+    try {
+      const quotable = await standingOnce();
+      const cutoffMs = readCutoffMs(deadlineMs);
+      judged = await withAttempt(signer, { cutoffMs }, async (on): Promise<HoldJudgement> => {
+        await boundedCall(cutoffMs, 'the opening head', () => openingHead(on.client));
+        const routeTier = await aggregatorConfirmedTier(
+          env,
+          on.client,
+          chain,
+          diamond,
+          txOrigin,
+          asset,
+          cfg.slippageBps,
+          cfg.sizesPad,
+          cache,
+          quotable,
+        );
+        // Outside sources are read only when the routes reach the top tier, the
+        // one step they can hold back.
+        const readings = routeTier === MAX_TIER ? await readOutsideSources(env, chain.id, asset) : [];
+        const holding = holdingSources(readings);
+        const now = await readConfidenceView(gateOf(on.client), diamond, asset);
+        const target = hasHoldToJudge(now) ? holdDecision(now, routeTier, holding.length > 0, Math.floor(Date.now() / 1000)) : null;
+        const outside = readings.length
+          ? ' outside=' + readings.map((r) => `${MARKET_DATA_SETTINGS[r.source].name}:${r.asked ? r.answer : 'not asked'}`).join(',')
+          : '';
+        const said = `${head} routes=${routeTier ?? 'unanswered'}${outside}`;
+        if (target === null) console.log(`${said} (hold unchanged)`);
+        else if (holdBlocker !== null) console.log(`${said}; would hold at ${target.tier} (${target.why}; not sent: ${holdBlocker})`);
+        else await send('holdTier', [asset, target.tier, target.reason], `${said}; hold at ${target.tier} (${target.why})`, on);
+        return { view: now, routeTier, readings, holding };
+      });
+    } catch (err) {
+      console.log(`${head} hold not judged, left as it is: ${redactedError(err, { stack: false }).slice(0, 250)}`);
+      judged = { view, routeTier: null, readings: [], holding: [] };
     }
-    const target = holdDecision(view, routeTier, outsideHolds, nowSec);
+    view = judged.view;
+    const { routeTier } = judged;
+    if (judged.readings.length) tallyReadings(shared.tally, judged.readings);
+    const outsideHolds = judged.holding.length > 0;
+    const outsideHold = outsideHolds
+      ? `held by outside market data: ${judged.holding.map((src) => MARKET_DATA_SETTINGS[src].name).join(', ')}`
+      : null;
     if (alertDeps !== null) {
       // The chain's own depth measurement, for the alert's evidence line only.
       let chainTier: number | null = null;
@@ -1119,16 +1157,6 @@ async function runRelayForChain(
       const measured = routeTier === null ? null : outsideHolds && view.readsAs >= MAX_TIER ? MAX_TIER - 1 : routeTier;
       alert(asset, { ...seen0(view), measured, routeTier, chainTier }, outsideHold);
     }
-    const said = `${head} routes=${routeTier ?? 'unanswered'}${outside}`;
-    if (target === null) {
-      console.log(`${said} (hold unchanged)`);
-      continue;
-    }
-    if (holdBlocker !== null) {
-      console.log(`${said}; would hold at ${target.tier} (${target.why}; not sent: ${holdBlocker})`);
-      continue;
-    }
-    await send('holdTier', [asset, target.tier, target.reason], `${said}; hold at ${target.tier} (${target.why})`);
   }
   // PLT-123: readings this network could not send privately, said once a
   // run and posted to the ops chat (every six hours while it lasts).
