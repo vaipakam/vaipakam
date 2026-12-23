@@ -3811,6 +3811,8 @@ const copySource = {
     release: 'Release',
     cosign: 'Co-sign',
     codeHint: 'Every alert names the request code. If you see a code here you don’t recognise, cancel it and lock your vault.',
+    payoutsLimitNote:
+      'With vault protection off, a withdrawal waits here only when it goes over the platform’s withdrawal limit. Once it is ready, anyone can release it to the address shown. If the limit has little room at that moment, part is paid and the rest keeps waiting. Cancelling keeps the asset in your vault.',
     cooldownNote: tmpl(
       'This wallet took over the account recently. Until {{at}} it cannot ask for any change that loosens protection: an unlock, a shorter delay, co-signing or NFT protection off, a new payout address or signer, a signer removal, or switching off. Each of those then waits the delay as usual.',
       ['at'],

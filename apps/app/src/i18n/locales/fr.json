@@ -4605,6 +4605,7 @@
       "release": "Libérer",
       "cosign": "Cosigner",
       "codeHint": "Chaque alerte indique le code de demande. Si vous voyez ici un code que vous ne reconnaissez pas, annulez-le et verrouillez votre coffre.",
+      "payoutsLimitNote": "Quand la protection du coffre est désactivée, un retrait n’attend ici que s’il dépasse la limite de retrait de la plateforme. Une fois prêt, n’importe qui peut le libérer vers l’adresse indiquée. S’il reste peu de marge dans la limite à ce moment-là, une partie est versée et le reste continue d’attendre. Si vous l’annulez, l’actif reste dans votre coffre.",
       "cooldownNote": "Ce portefeuille a repris le compte récemment. Jusqu’au {{at}}, il ne peut demander aucun changement qui assouplit la protection : déverrouillage, délai plus court, cosignature ou protection des NFT désactivée, nouvelle adresse de paiement ou nouveau signataire, retrait d’un signataire, ou désactivation. Chacun attend ensuite le délai habituel.",
       "lockedLoosenNote": "Tant que le compte est verrouillé, aucune modification qui assouplit la protection ne peut être demandée. Demandez d’abord le déverrouillage ; les modifications qui la renforcent s’appliquent toujours immédiatement.",
       "signerLockHoldsMove": "Un signataire de récupération a verrouillé ce compte : ce portefeuille ne peut donc ni annuler le transfert proposé ni en proposer un autre. Les signataires de récupération peuvent l’annuler.",

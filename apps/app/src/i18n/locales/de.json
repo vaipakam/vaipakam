@@ -4605,6 +4605,7 @@
       "release": "Freigeben",
       "cosign": "Mitunterzeichnen",
       "codeHint": "Jede Benachrichtigung nennt den Anfragecode. Siehst du hier einen Code, den du nicht kennst, brich ihn ab und sperre deinen Vault.",
+      "payoutsLimitNote": "Bei ausgeschaltetem Vault-Schutz wartet eine Abhebung hier nur, wenn sie das Abhebungslimit der Plattform überschreitet. Sobald sie bereit ist, kann jeder sie an die angezeigte Adresse freigeben. Ist dann im Limit nur wenig Spielraum, wird ein Teil ausgezahlt und der Rest wartet weiter. Beim Abbrechen bleibt der Vermögenswert in deinem Vault.",
       "cooldownNote": "Diese Wallet hat das Konto kürzlich übernommen. Bis {{at}} kann sie keine Änderung beantragen, die den Schutz lockert: Entsperren, kürzere Verzögerung, Mitzeichnung oder NFT-Schutz aus, neue Auszahlungsadresse oder neuer Unterzeichner, Entfernen eines Unterzeichners oder Abschalten. Danach wartet jede davon wie üblich die Verzögerung ab.",
       "lockedLoosenNote": "Solange das Konto gesperrt ist, kann keine Änderung beantragt werden, die den Schutz lockert. Beantrage zuerst die Entsperrung; verschärfende Änderungen gelten weiterhin sofort.",
       "signerLockHoldsMove": "Ein Wiederherstellungs-Unterzeichner hat dieses Konto gesperrt, daher kann diese Wallet den vorgeschlagenen Wechsel weder abbrechen noch einen anderen vorschlagen. Die Wiederherstellungs-Unterzeichner können ihn abbrechen.",
