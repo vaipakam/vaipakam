@@ -1,3 +1,4 @@
+import { confirmed, confirmations } from './confirmations.ts'
 import {useEffect,useState} from 'react'
 import type {Address} from 'viem'
 import {networkId,network} from './chains.ts'
@@ -29,6 +30,10 @@ export function Recovery({account}:{account:string}) {
      await guard()
      const state=receiptState(account,row,receipt)
      if(state==='unknown')throw Error()
+     if(state==='confirmed' && receipt.to?.toLowerCase()===diamond.toLowerCase() &&
+       !confirmations(account)?.some(r=>r.submission===row.hash || r.hash===row.hash)) {
+       confirmed(account,diamond,row.hash,receipt,'recovered')
+     }
      write((state==='confirmed'?'Transaction confirmed':'Transaction reverted')+' · '+receipt.blockNumber)
    }catch{write('Receipt unverified. The transaction may still be pending or replaced.')}
  }
