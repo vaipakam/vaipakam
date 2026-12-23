@@ -1,4 +1,4 @@
-## Thread — The launch check reaches its verdict (PR #<n>)
+## Thread — The launch check reaches its verdict (PR #5153)
 
 The daily launch check reads a network and compares it with the launch list. It stopped after the first part on every network and reported "not running". It reads each fallible value through a call to itself, so that one failed read is reported as unknown and doesn't end the run. The Foundry version in use refuses such a call when the contract making it is the script.
 
