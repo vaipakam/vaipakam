@@ -167,16 +167,18 @@ describe('recordedRun hands the switch decision to the posture report', () => {
   });
 });
 
-describe('a schedule slot with two runners', () => {
+describe('a schedule slot with several runners', () => {
   // The real slot and the real gates; the runners find no network to serve.
   const slot = KEEPER_PASSES.find((p) => p.name === 'positionUpkeep')!;
   const base = { KEEPER_ENABLED: 'true', KEEPER_PRIVATE_KEY: `0x${'a'.repeat(64)}` };
   it.each([
-    [{ POSITION_UPKEEP_ENABLED: 'true' }, 1, 0],
-    [{ FALLBACK_END_ENABLED: 'true' }, 0, 1],
-    [{ POSITION_UPKEEP_ENABLED: 'true', FALLBACK_END_ENABLED: 'true' }, 1, 1],
-    [{}, 0, 0],
-  ])('reports each runner by its own switch: %o', async (flags, position, fallback) => {
+    [{ POSITION_UPKEEP_ENABLED: 'true' }, 1, 0, 0],
+    [{ FALLBACK_END_ENABLED: 'true' }, 0, 1, 0],
+    [{ HELD_LEG_RELEASE_ENABLED: 'true' }, 0, 0, 1],
+    [{ POSITION_UPKEEP_ENABLED: 'true', FALLBACK_END_ENABLED: 'true' }, 1, 1, 0],
+    [{ POSITION_UPKEEP_ENABLED: 'true', FALLBACK_END_ENABLED: 'true', HELD_LEG_RELEASE_ENABLED: 'true' }, 1, 1, 1],
+    [{}, 0, 0, 0],
+  ])('reports each runner by its own switch: %o', async (flags, position, fallback, heldLeg) => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const keeper = createKeeperD1();
     armDecisionRecord(keeper.d1 as never, [{ id: CHAIN, diamond: DIAMOND }], () => NOW * 1000);
@@ -190,12 +192,14 @@ describe('a schedule slot with two runners', () => {
     );
     expect(rows().map((r) => [r.pass, r.armed])).toEqual([
       ['fallbackEnd', fallback],
+      ['heldLegRelease', heldLeg],
       ['positionUpkeep', position],
     ]);
     const run = keeper.db.prepare('SELECT switch, held_by, ended FROM keeper_pass_run').get() as { switch: string; held_by: string | null; ended: string };
-    expect(run.switch).toBe(position + fallback > 0 ? 'on' : 'off');
-    expect(run.ended).toBe(position + fallback > 0 ? 'done' : 'switched-off');
+    expect(run.switch).toBe(position + fallback + heldLeg > 0 ? 'on' : 'off');
+    expect(run.ended).toBe(position + fallback + heldLeg > 0 ? 'done' : 'switched-off');
     if (position === 1 && fallback === 0) expect(run.held_by).toMatch(/^fallbackEnd: FALLBACK_END_ENABLED/);
+    if (position === 1 && fallback === 1 && heldLeg === 0) expect(run.held_by).toMatch(/^heldLegRelease: HELD_LEG_RELEASE_ENABLED/);
   });
 });
 

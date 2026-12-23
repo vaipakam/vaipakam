@@ -394,9 +394,11 @@
       "why": "moves treasury shares a token refused at a close-out from the payer's vault to the treasury the vault code names, once the token allows it; the destination is fixed. The keeper pass (read TreasuryShareParked rows, retry while getParkedTreasury is non-zero, shipped disarmed) lands with the contract batch"
     },
     "SettlementLegFacet.releaseParkedHeldLeg(uint256,address)": {
-      "class": "gap",
-      "issue": "#3396",
-      "why": "moves a held lender payment a token refused on an open loan from the payer's vault into the stored lender's vault; the destination is fixed and the lender side's terminal claim waits until every record is released. The keeper pass (read HeldLegParked rows, retry while getParkedHeldLeg reports an open record, shipped disarmed) lands with the contract batch"
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "HELD_LEG_RELEASE_ENABLED",
+      "evidence": "apps/keeper/src/heldLegRelease.ts",
+      "note": "#3396: moves a held lender payment a token refused on an open loan from the payer's vault into the stored lender's vault and held store; the destination is fixed and the lender side's terminal claim waits until every record is released. The pass reads the Diamond's HeldLegParked logs, checks each record with getParkedHeldLeg, and sends only when the simulation succeeds (a token still refusing sends nothing); hourly in positionUpkeep's slot, shipped disarmed"
     },
     "SignedOfferMatchFacet.matchSignedOffer(struct:LibSignedOffer.SignedOffer,bytes,struct:LibSignedOffer.OfferSet,uint256,uint256,struct:LibSignedOffer.FillAuth)": {
       "class": "alternative",
