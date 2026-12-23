@@ -121,12 +121,12 @@ test('entry check: a hash that matches no declaration at its commit is refused (
   const good = fn('src/Original.sol', 'add(uint256)').hash;
   const stale = fn('src/Edited.sol', 'add(uint256)').hash;
   const p = lp(
-    { entries: { [good]: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1', ...made('Original', 'reader', 'reviewer') }, [stale]: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1' } } },
+    { entries: { [good]: { reader: 'R1', readerThread: 'T1', reviewer: 'V1', commit: 'abcdef1', ...made('Original', 'reader', 'reviewer') }, [stale]: { reader: 'R1', readerThread: 'T1', reviewer: 'V1', commit: 'abcdef1' } } },
     () => at,
   );
   assert.equal(p.length, 1);
   assert.match(p[0], /matches no declaration at abcdef1/);
-  const unknown = lp({ entries: { [good]: { reader: 'R1', commit: 'deadbee' } } }, () => {
+  const unknown = lp({ entries: { [good]: { reader: 'R1', readerThread: 'T1', commit: 'deadbee' } } }, () => {
     throw new Error('unknown revision');
   });
   assert.match(unknown[0], /cannot be read/);
@@ -137,6 +137,13 @@ test('entry check: a reader mark by the thread that wrote the fix is refused (de
   const at = decls('src/Original.sol');
   const p = lp({ entries: { [good]: { reader: 'R1', readerThread: 't-a', fixThread: 't-a', commit: 'abcdef1' } } }, () => at);
   assert.match(p[0], /thread that wrote the fix/);
+});
+
+test('entry check: a reader mark that names no thread is refused', () => {
+  const good = fn('src/Original.sol', 'add(uint256)').hash;
+  const e = { reader: 'R1', commit: 'abcdef1', ...made('Original', 'reader') };
+  assert.match(lp({ entries: { [good]: e } }, () => decls('src/Original.sol')).join(), /a reader mark names no thread/);
+  assert.deepEqual(lp({ entries: { [good]: { ...e, readerThread: 't-a' } } }, () => decls('src/Original.sol')), []);
 });
 
 test('entry check: a reviewer mark recorded while the latest planted-fault run has a miss is refused (design §10.13)', () => {
@@ -151,7 +158,7 @@ test('entry check: a reviewer mark recorded while the latest planted-fault run h
 
 test('entry check: the ledger holds marks only, never a finding', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
-  const p = lp({ entries: { [good]: { reader: 'R1', commit: 'abcdef1', finding: 'x' } } }, () => decls('src/Original.sol'));
+  const p = lp({ entries: { [good]: { reader: 'R1', readerThread: 'T1', commit: 'abcdef1', finding: 'x' } } }, () => decls('src/Original.sol'));
   assert.match(p[0], /unknown field finding/);
 });
 
@@ -543,6 +550,14 @@ test('hash: inherited code has one hash per contract whose override differs, and
   assert.deepEqual(rows.map((u) => [u.contracts[0], u.marks.reader]), [['One', true], ['Two', false]]);
 });
 
+test('hash: an edit to code the pass leaves out reaches the code that uses it, and no other (§2.1)', () => {
+  const changed = (label, c) => hashIn(EDITED, label, c) !== hashIn(BEFORE, label, c);
+  // An interface as a type; its function; a library's struct, by a field; its function, by its full name; a base.
+  for (const f of ['feed', 'typed()', 'called()', 'field()', 'byLibrary(uint256)']) assert.ok(changed(`Uses.${f}`, 'Uses'), f);
+  assert.ok(changed('Inherits (header)', 'Inherits'), 'a base the pass leaves out');
+  for (const [l, c] of [['Uses.quiet(IQuiet)', 'Uses'], ['Uses (header)', 'Uses'], ['Inherits.other()', 'Inherits'], ['Inherits._seen()', 'Inherits']]) assert.ok(!changed(l, c), l);
+});
+
 test('hash: `this.f()` leads to what answers the call in each contract, a public variable\'s getter included (§2.1)', () => {
   // `limit` is declared by the abstract contract, `cap` by an interface.
   for (const f of ['twice', 'half']) {
@@ -580,7 +595,7 @@ test('hash: the report lists every place a reviewed hash sits', () => {
 
 test('entry check: each mark names a contract that carries the code at the commit', () => {
   const h = hashIn(BEFORE, 'Guarded.isOpen()', 'One');
-  const p = (e) => lp({ entries: { [h]: { reader: 'R1', commit: 'abcdef1', ...e } } }, () => BEFORE);
+  const p = (e) => lp({ entries: { [h]: { reader: 'R1', readerThread: 'T1', commit: 'abcdef1', ...e } } }, () => BEFORE);
   assert.deepEqual(p(made('One', 'reader')), []);
   assert.match(p({})[0], /reader mark names no contract/);
   assert.match(p(made('Two', 'reader'))[0], /Two does not carry it/, 'the other meaning');
@@ -625,7 +640,7 @@ test('parts: a struct over the limit is cut at its fields, in order, whole and o
   assert.match(src.subarray(parts[0].start, parts[0].end).toString(), /uint256 b; \/\/ beside b\n$/, 'a comment beside a field stays with it');
 });
 
-const part = (d, first, last, marks) => [partHash(d.hash, first, last), { of: d.hash, fields: [first, last], commit: 'abcdef1', ...Object.fromEntries(marks.map((m) => [m, 'R1'])), ...made('LibStore', ...marks) }];
+const part = (d, first, last, marks) => [partHash(d.hash, first, last), { of: d.hash, fields: [first, last], commit: 'abcdef1', readerThread: 'T1', ...Object.fromEntries(marks.map((m) => [m, 'R1'])), ...made('LibStore', ...marks) }];
 const THREE = ['reader', 'reviewer', 'specification'];
 /** The closing read of the whole struct: one entry, on the struct itself. */
 const closing = (d, thread = 'X1') => [d.hash, { crossReview: 'C1', crossReviewThread: thread, commit: 'abcdef1', ...made('LibStore', 'crossReview') }];
