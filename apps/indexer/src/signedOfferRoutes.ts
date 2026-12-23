@@ -414,6 +414,7 @@ function validateOrder(
   // durationDays — a dated order carries 0 (#4734, `DueByWithTerm`); an
   // undated one names a term of at least one day.
   {
+    // stored-term: the signed field itself, checked against the date beside it.
     const v = raw.durationDays;
     if (typeof v !== 'string' || !DEC.test(v)) return { error: 'invalid-durationDays' };
     const n = Number(v);
@@ -430,6 +431,7 @@ function validateOrder(
   // MAX_OFFER_DURATION_DAYS_CEIL (`OfferDurationExceedsCap`). A dated
   // order's term only shrinks after intake, so passing here at intake is
   // what every later fill also passes.
+  // stored-term: an undated order's (`dated` is false).
   if (!dated && intakeTermDays(Number(out.durationDays), 0n, now) > MAX_OFFER_DURATION_DAYS_CEIL) {
     return { error: 'invalid-durationDays' };
   }
@@ -598,6 +600,7 @@ function validateOrder(
     // later fill only shortens it, so a refusal now stays a refusal).
     const durationDays = dated
       ? Number((BigInt(out.dueBy as string) - BigInt(now)) / DAY_SECONDS)
+      // stored-term: an undated order's (the dated branch is above).
       : Number(out.durationDays as string);
     // Filter 1 (OfferCreateFacet.sol:1065-1075): a non-None cadence
     // whose checkpoint interval lands at or after maturity is

@@ -38,6 +38,7 @@ import {
   useAcceptorCeilingRecheck,
 } from '../../contracts/useAcceptTerms';
 import { ensureAllowance, useTokenMeta } from '../../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../../contracts/approvalFlow';
 import {
   assertAssetNotPausedLive,
   assertErc20BalanceLive,
@@ -77,7 +78,6 @@ import {
   formatTokenAmountExact,
   shortAddress,
 } from '../../lib/format';
-import { beginFlow } from '../../chainOnly/walletReads';
 
 const text = copy.desk.signed;
 
@@ -195,7 +195,10 @@ export function SignedFillConfirm({
     Boolean(address) && signed.signer.toLowerCase() === address!.toLowerCase();
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, submitSteps);
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;

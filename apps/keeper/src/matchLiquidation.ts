@@ -36,6 +36,7 @@ import { describeFailure } from '@vaipakam/lib/errorDescription';
 import { INTERNAL_MATCH_EXECUTED_TOPIC } from '@vaipakam/lib/routeBuilder';
 import type { ChainConfig } from './env';
 import type { KeeperContext } from './keeper';
+import { gateOf } from './attempt';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 
 const RISK_ABI: Abi = RiskFacetABI as Abi;
@@ -121,8 +122,9 @@ export async function attemptMatchLiquidation(
 
   // The preview first: while the kill-switch is off, or no opposing
   // position exists, it is the only read this costs.
-  const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
-  const preview = await previewMatchLiquidation({ client, diamond, account: keeper, loanId, blockNumber });
+  const gate = gateOf(client as PublicClient);
+  const blockNumber = await gate.getBlockNumber({ cacheTime: 0 });
+  const preview = await previewMatchLiquidation({ client: gate, diamond, account: keeper, loanId, blockNumber });
   if (preview !== 'match') return { kind: 'skipped', reason: `preview=${preview}` };
 
   const pending = await keeperTxPending(client, keeper, deps.chainId);

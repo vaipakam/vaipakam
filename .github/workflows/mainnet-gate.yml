@@ -230,6 +230,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # The coverage tools resolve every name the contracts use, so the two
+      # libraries kept as submodules have to be here (#4007).
+      - name: Linked contract libraries
+        run: git submodule update --init --depth 1 contracts/lib/limit-order-protocol contracts/lib/solidity-utils
       # setup-node v4 caches only when given `cache:`, which this step is not,
       # and the job installs no packages: nothing is restored from a cache.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]

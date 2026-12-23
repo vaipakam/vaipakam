@@ -16,6 +16,7 @@
  */
 import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { borrowingTarget } from './borrowingTarget';
 import type { VaultProof } from './offerPostCommitment';
 import { reserveArgs, type ReserveFund } from './vaultFundingCommitment';
 import { COLLATERAL_RESERVE_KIND, type BasketTopUpFacts, type TopUpBounds } from './basketTopUp';
@@ -159,16 +160,9 @@ async function priced(ctx: Ctx, asset: Address, block: bigint): Promise<boolean 
 /** `StandingInstructionSkipped.instruction` for the collateral top-up. */
 const TOP_UP_INSTRUCTION = 1;
 
-/**
- * @notice The (borrowingId, loanId) pair a step that may open a borrowing
- *         takes. The contract refuses both set (`BorrowingOrLoanRequired`),
- *         so this names ONE: the loan when it is known (the contract finds
- *         the borrowing it counts in, or opens one for it), else the
- *         borrowing. Every call below builds its pair here.
- */
-export function topUpTarget(borrowingId: bigint, loanId: bigint): readonly [bigint, bigint] {
-  return loanId !== 0n ? [0n, loanId] : [borrowingId, 0n];
-}
+/** The (borrowingId, loanId) pair every call below names: the shared rule
+ *  (`./borrowingTarget`), the borrowing when there is one, else the loan. */
+export const topUpTarget = borrowingTarget;
 
 /**
  * What adding `amount` to the collateral reserve sets aside, as the owner's
@@ -183,7 +177,7 @@ export function topUpFund(borrowingId: bigint, loanId: bigint, reserveLeg: Addre
 }
 
 /** The arguments of each step's call, one shape for both apps. The first
- *  three name the loan or the borrowing through {@link topUpTarget}, so a
+ *  three name the borrowing or the loan through {@link topUpTarget}, so a
  *  step on a loan with no borrowing yet opens one for it. */
 export const topUpCalls = {
   setReserveLeg: (borrowingId: bigint, loanId: bigint, asset: Address) => ({

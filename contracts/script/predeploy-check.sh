@@ -568,8 +568,9 @@ fi
 # the allowed fields, and keep a reader's thread apart from the thread that
 # wrote the fix (ReviewCoveragePassDesign §10). A bad entry fails. The
 # coverage report itself is printed as a warning until the audit freeze.
-# Parses contracts/src on its own (solc stopAfter parsing), so it needs no
-# build artifacts.
+# It reads the compiler's resolved syntax tree and generates no code, so it
+# needs no build artifacts: about half a minute for the report, and the same
+# for each different source tree the ledger's entries name (#4007).
 echo
 echo "[predeploy 1e3/4] review coverage ledger (#3936)"
 if node "$SCRIPT_DIR/review-coverage.mjs" check; then

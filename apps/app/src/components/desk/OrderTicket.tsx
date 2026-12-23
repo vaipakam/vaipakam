@@ -54,12 +54,13 @@ import {
   useTokenBalance,
   useTokenMeta,
 } from '../../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../../contracts/approvalFlow';
 import {
   assertAssetNotPausedLive,
   assertErc20BalanceLive,
 } from '../../contracts/preflights';
 import { assertMayOpenLive } from '../../data/sanctions';
-import { readAllowance } from '../../lib/submitProgress';
+import { permit2RouteOpen } from '../../lib/submitProgress';
 import { flowDisabled } from '../../lib/killSwitch';
 import { captureTxError, isPlainDecimal, isPositiveDecimal } from '../../lib/errors';
 import {
@@ -685,7 +686,16 @@ export function OrderTicket({
 
   // ---- submit — same sequence as OfferFlow.submitPost -----------------
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals({
+        setError: setErrorText,
+        setBusy: (on) => {
+          lockRef.current = on;
+          setBusy(on);
+        },
+      }, submitSteps);
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -818,24 +828,15 @@ export function OrderTicket({
       // surfaces (and trips the session breaker so the manual retry
       // routes classic).
       if (permit2.canSign && permitCanCarry(stake)) {
-        const [cur, permit2Cur] = await Promise.all([
-          readAllowance({
-            publicClient,
-            token,
-            owner: address,
-            spender: walletChain.diamondAddress,
-          }),
-          readAllowance({
-            publicClient,
-            token,
-            owner: address,
-            spender: permit2.permit2Address,
-          }),
-        ]);
-        const freshApprovalNeeded = cur === undefined || cur === 0n;
-        const permit2Funded =
-          permit2Cur !== undefined && permit2Cur >= lockedAmount;
-        if (freshApprovalNeeded && permit2Funded) {
+        const viaPermit2 = await permit2RouteOpen({
+          publicClient,
+          token,
+          owner: address,
+          spender: walletChain.diamondAddress,
+          permit2: permit2.permit2Address,
+          amount: lockedAmount,
+        });
+        if (viaPermit2) {
           // The transaction deadline (#3412), read from chain time before
           // the signature: it is also the commitment's deadline. Outside
           // the catch: a failed read is not a Permit2 failure.

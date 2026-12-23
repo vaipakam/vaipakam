@@ -83,6 +83,14 @@
       "types": "./src/cadenceTerm.d.mts",
       "default": "./src/cadenceTerm.mjs"
     },
+    "./borrowingTarget": {
+      "types": "./src/borrowingTarget.ts",
+      "default": "./src/borrowingTarget.ts"
+    },
+    "./offerDueByRead": {
+      "types": "./src/offerDueByRead.ts",
+      "default": "./src/offerDueByRead.ts"
+    },
     "./dueBy": {
       "types": "./src/dueBy.ts",
       "default": "./src/dueBy.ts"

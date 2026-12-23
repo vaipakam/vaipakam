@@ -108,6 +108,8 @@ export type BasketAssetRow = Position & {
  *  (cancel): the slots whose stored list the scan re-judges. */
 export type BasketSlotKeyRow = { owner: string; lendingAsset: string; slot: number };
 
+/** The collateral key a basket slot has on chain: the owner's basket slot on
+ *  the lending asset, never a pair. */
 export { BASKET_SLOT_COLLATERAL };
 
 export interface BookRows {

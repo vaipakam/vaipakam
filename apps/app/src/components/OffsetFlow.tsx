@@ -27,7 +27,8 @@ import { flowDisabled } from '../lib/killSwitch';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { loanFeeStep } from '../data/networkFeeConfirm';
-import { ensureAllowance, trackApproval } from '../contracts/erc20';
+import { ensureAllowance } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import {
   assertAssetNotPausedLive,
@@ -58,7 +59,6 @@ import { ConfirmReceipt } from './ConfirmReceipt';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import type { TokenMeta } from '../contracts/erc20';
 import { readPositionRouteOn } from '../contracts/positionNft';
-import { beginFlow } from '../chainOnly/walletReads';
 
 /** Headroom reserved between the offset's replacement maturity and the
  *  original loan's maturity when sizing the DEFAULT/max term. The
@@ -236,7 +236,10 @@ export function OffsetFlow({
   ]);
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, submitSteps);
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     // The offset IS a createOffer — same kill switch as the direct
     // post path during an OfferFacet incident.
     if (flowDisabled('post-offer')) {
@@ -256,26 +259,6 @@ export function OffsetFlow({
     }
     setBusy(true);
     setError(null);
-    // #2406 r3/r4 — what this attempt's approval did, so a submit stopped
-    // after it mined (a late gate, or the write failing) puts it back
-    // rather than leaving a principal-plus-completion permission behind
-    // with no offset offer to use or cancel (`trackApproval`).
-    const approval = trackApproval();
-    const unwindApproval = async () => {
-      const ok = await approval.unwind({ flow,
-        publicClient,
-        walletClient,
-        owner: address,
-        spender: walletChain.diamondAddress,
-      });
-      if (!ok) {
-        setError((prior) =>
-          prior
-            ? `${prior} ${copy.errors.approvalCleanupFailed}`
-            : copy.errors.approvalCleanupFailed,
-        );
-      }
-    };
     try {
       if (preSubmitBlock) {
         const blocked = await preSubmitBlock();
@@ -435,7 +418,6 @@ export function OffsetFlow({
         owner: address,
         spender: walletChain.diamondAddress,
         amount: liveLoan.principal + liveBound,
-        ...approval.hooks(liveLoan.principalAsset),
       });
       // Codex #1539 r1 — `ensureAllowance` can add its OWN approval
       // transaction and wallet-confirm window between the early
@@ -452,18 +434,16 @@ export function OffsetFlow({
         loanEndTimeOf(liveLoan, blockAtWrite.timestamp)
       ) {
         setError(copy.offset.onlyBeforeDue);
-        await unwindApproval();
         return;
       }
       // LATE re-gate, as the handover flow does: approvals and reads above
       // can take a while, and a request posted meanwhile must still stop
-      // the write — and give back the approval it no longer needs.
+      // the write (its approval then goes back at the step's end).
       if (preSubmitBlock) {
         const blockedLate = await preSubmitBlock();
         if (blockedLate) {
           setError(blockedLate);
-          await unwindApproval();
-          return;
+            return;
         }
       }
       // The transaction deadline (#3412), read from chain time at the send:
@@ -498,7 +478,6 @@ export function OffsetFlow({
       void queryClient.invalidateQueries({ queryKey: ['activeOffers'] });
     } catch (err) {
       setError(captureTxError(err));
-      await unwindApproval();
     } finally {
       setBusy(false);
     }

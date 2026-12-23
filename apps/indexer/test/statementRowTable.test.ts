@@ -101,8 +101,8 @@ describe('statement row table coverage', () => {
       if (typeof o.arg === 'string') return [o.arg];
       if (Array.isArray(o.sum)) return o.sum as string[];
       if (o.diff && typeof o.diff === 'object') {
-        const d = o.diff as { from: string; less: string | string[] };
-        return [d.from, ...(Array.isArray(d.less) ? d.less : [d.less])];
+        const d = o.diff as { from: string | string[]; less: string | string[] };
+        return [...(Array.isArray(d.from) ? d.from : [d.from]), ...(Array.isArray(d.less) ? d.less : [d.less])];
       }
       return [];
     };

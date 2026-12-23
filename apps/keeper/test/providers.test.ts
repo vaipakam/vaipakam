@@ -243,6 +243,18 @@ describe('a decision', () => {
     expect(at('eth_getTransactionCount')[0].params[1]).toBe('pending');
   });
 
+  it('pins a multi-call simulation and leaves a gas estimate to the block it names', async () => {
+    const n = net((c) => (c.method === 'eth_getBlockByNumber' ? { result: block(100) } : { result: c.method === 'eth_simulateV1' ? [] : hex(1) }));
+    const d = readSession(two(), n.options, now).decision();
+    const ask = (method: string, params: unknown[]) => d.request({ method, params } as never);
+    await ask('eth_simulateV1', [{ blockStateCalls: [] }]);
+    await ask('eth_estimateGas', [{ to: ADDR }]);
+    const at = (m: string) => n.calls.find((c) => c.method === m)!.params;
+    expect(at('eth_simulateV1')[1]).toBe(hex(100));
+    // An estimate is made for the send, at the latest block, never at a pin.
+    expect(at('eth_estimateGas')[1]).not.toBe(hex(100));
+  });
+
   it('is spent by a fault: no later read of it reaches any provider, and a new decision uses the next one', async () => {
     const n = net((c) => (c.method === 'eth_getBlockByNumber' ? { result: block(100) } : c.at === 'A' ? { status: 503 } : { result: hex(9) }));
     const s = readSession(two(), n.options, now);
@@ -269,6 +281,14 @@ describe('a decision', () => {
 });
 
 describe('sends and readiness', () => {
+  it('asks no provider to fill a transaction in, and says the block of its own estimate', async () => {
+    const n = net(() => ({ result: hex(21_000) }));
+    const w = createWalletClient({ transport: sendTransport(two(), n.options) });
+    await expect(w.request({ method: 'eth_fillTransaction', params: [{}] } as never)).rejects.toMatchObject({ code: -32601 });
+    await w.request({ method: 'eth_estimateGas', params: [{ to: ADDR }] } as never);
+    expect(n.calls.map((c) => [c.method, c.params[1]])).toEqual([['eth_estimateGas', 'latest']]);
+  });
+
   it('a send\'s refusal reaches the caller as the provider gave it, and is not sent again', async () => {
     const n = net(() => ({ error: { code: -32000, message: 'already known' } }));
     const w = createWalletClient({ transport: sendTransport(two(), n.options) });

@@ -203,6 +203,47 @@ export const settingChains = (s, d) => (s.chains === 'all' ? Object.keys(d.chain
 /** The chains a `switches` entry covers: the ones it lists, or all. */
 export const switchChains = (e, d) => e?.chains ?? Object.keys(d.chains);
 
+/**
+ * What is wrong with a file's `keeper.launchAssets`: the assets the keeper's
+ * confidence readings start with, by chain, since a fresh chain has no loan or
+ * offer to find them from. On mainnet they are named before the readings are
+ * armed. The ONE rule for that list: `validate` refuses a file by it, and so
+ * does the copy the services read
+ * (packages/contracts/scripts/build-launch-assets.mjs).
+ */
+export function launchAssetProblems(d) {
+  const p = [];
+  const slugs = Object.keys(d.chains ?? {}).filter((s) => Object.hasOwn(CHAINS, s));
+  const launchAssets = d.keeper?.launchAssets ?? {};
+  for (const [s, list] of Object.entries(launchAssets)) {
+    if (!slugs.includes(s)) p.push(`keeper.launchAssets: ${s} is not one of the file's chains`);
+    if (!Array.isArray(list) || !list.length || list.some((a) => !ADDR_RE.test(a) || /^0x0{40}$/i.test(a))) p.push(`keeper.launchAssets.${s}: must be a list of asset addresses`);
+    else if (new Set(list.map((a) => a.toLowerCase())).size !== list.length) p.push(`keeper.launchAssets.${s}: an asset is listed twice`);
+  }
+  if (d.network === 'mainnet') {
+    for (const s of slugs) {
+      if ((d.keeper?.armed?.[s] ?? []).includes('CONFIDENCE_READING_ENABLED') && !Object.hasOwn(launchAssets, s)) p.push(`keeper.armed.${s}: CONFIDENCE_READING_ENABLED needs every launch asset of the chain named in keeper.launchAssets.${s} first`);
+    }
+  }
+  return p;
+}
+
+/**
+ * The entries of the keeper's `CONFIDENCE_EXTRA_ASSETS`: every launch asset
+ * the file names and every test token it lists, each for its own chain
+ * (`chainId:address`). One keeper serves every chain from ONE setting, and a
+ * second line for it in a settings file replaces the first, so the plan prints
+ * this list once, whole, and never a part of it. A test token's address exists
+ * only once the deploy has made it, so its entry carries its name instead.
+ */
+export function keeperExtraAssets(d, slugs) {
+  const entries = slugs.flatMap((s) => [
+    ...(d.keeper.launchAssets?.[s] ?? []).map((a) => `${CHAINS[s].chainId}:${a}`),
+    ...(d.keeper.confidenceExtraAssets ?? []).map((name) => `${CHAINS[s].chainId}:<testnetMocks.${name}>`),
+  ]);
+  return [...new Set(entries)];
+}
+
 /** Problems with a desired-state file, as strings. Pure over its inputs. */
 export function validate(d, { flags, terms, getters, switches }) {
   const p = [];
@@ -324,6 +365,7 @@ export function validate(d, { flags, terms, getters, switches }) {
     for (const f of list ?? []) if (!flags.has(f)) p.push(`keeper.armed.${s}: ${f} is not a flag the keeper reads (apps/keeper/src/env.ts)`);
     if ((list ?? []).length && !(list ?? []).includes('KEEPER_ENABLED')) p.push(`keeper.armed.${s}: KEEPER_ENABLED is needed for any pass to run`);
   }
+  p.push(...launchAssetProblems(d));
 
   if (d.serviceCapacityEscrow !== undefined) {
     const e = d.serviceCapacityEscrow;
@@ -596,8 +638,15 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
 
   say('Keeper passes to arm on each chain after the deploy (applied on the keeper machine, not here):');
   for (const s of ordered) say(`  ${s}: ${(d.keeper.armed[s] ?? []).join(' ')}`);
-  if (d.keeper.confidenceExtraAssets) {
-    say(`With CONFIDENCE_EXTRA_ASSETS = chainId:address of testnetMocks ${d.keeper.confidenceExtraAssets.join(', ')} on every chain.`);
+  const named = ordered.filter((s) => d.keeper.launchAssets?.[s]);
+  if (named.length) {
+    say('Launch assets, which the keeper must be told before CONFIDENCE_READING_ENABLED is switched on:');
+    for (const s of named) say(`  ${s} (${CHAINS[s].chainId}): ${d.keeper.launchAssets[s].join(',')}`);
+  }
+  const extra = keeperExtraAssets(d, ordered);
+  if (extra.length) {
+    if (d.keeper.confidenceExtraAssets) say('Replace each <testnetMocks.name> below with that address from the chain\'s addresses.json, which this deploy writes; the keeper refuses an entry left as it is.');
+    say(`The keeper setting, whole: CONFIDENCE_EXTRA_ASSETS=${extra.join(',')}`);
   }
   return `${L.join('\n')}\n`;
 }

@@ -306,7 +306,7 @@
       "basics-custody": {
         "q": "Wer hält mein Geld eigentlich, während ein Kredit aktiv ist?",
         "a1": "Niemand außer Ihnen. Ihre Vermögenswerte liegen in Ihrem eigenen Vault, einem Smart Contract, der Ihrer Wallet gehört, und werden nie mit Mitteln anderer Nutzer vermischt. Nur Sie können daraus abheben. Die Plattform bewegt, was darin liegt, nur im Rahmen der Kredite und Angebote, denen Sie zustimmen, und jede Änderung am Code des Vaults wird mindestens 7 Tage vor ihrem Inkrafttreten angekündigt.",
-        "a2": "Der Quellcode der Verträge ist öffentlich einsehbar, und vor dem Mainnet-Deployment sind Drittparteien-Audits erforderlich. Im Notfall kann das Team neue Aktionen pausieren, während bestehende Rückzahlungs-, Anspruchs- oder Ausstiegswege verfügbar bleiben. Eine Pause, der Kontoschutz oder das Abhebungslimit können eine Abhebung verzögern."
+        "a2": "Der Quellcode der Verträge ist öffentlich einsehbar, und vor dem Mainnet-Deployment sind Drittparteien-Audits erforderlich. Im Notfall kann das Team das Protokoll pausieren. Während einer Pause warten neue Kredite, Ansprüche und gewöhnliche Abhebungen, während die Rückzahlung eines Kredits aus Ihrer Wallet und das Hinzufügen von Sicherheiten möglich bleiben. Eine Pause, der Kontoschutz oder das Abhebungslimit können eine Abhebung verzögern."
       },
       "basics-vpfi-intro": {
         "q": "Was ist VPFI, und brauche ich welche, um die App zu nutzen?",

@@ -38,6 +38,7 @@ import type { Env } from '../env';
 import { chainNotServed, parseChainId } from '../servedChain';
 import { buildLenderShare, type ShareAcquisition, type ShareEvent, type ShareSignedOffer } from './lenderShare';
 import { MAX_PERIOD_SEC, parseBound } from './route';
+import { PRINCIPAL_STEP_KINDS } from '../principalSteps';
 import { signedOfferPublicSql } from '../signedOfferPublic';
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -52,6 +53,8 @@ export const WALLET_KINDS = [
   'LendingBalanceWithdrawn',
   'LenderIntentSet',
   'LenderIntentCancelled',
+  'BasketSlotSet',
+  'BasketSlotCancelled',
   // A position token sent or received: finds the offers the wallet received.
   'Transfer',
 ] as const;
@@ -61,8 +64,7 @@ export const LOAN_KINDS = [
   'LoanInitiated',
   'LoanStatusChanged',
   'PartialRepaid',
-  'LoanPartiallyLiquidated',
-  'SwapToRepayPartialExecuted',
+  ...PRINCIPAL_STEP_KINDS,
   'InternalMatchExecuted',
 ] as const;
 

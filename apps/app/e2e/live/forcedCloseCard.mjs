@@ -1094,18 +1094,20 @@ const KNOWN_STATES = new Set([
   'blocked-no-consent',
   'ready-unpriced-fallback',
   'blocked-price-distrusted',
+  'value-unread',
   'blocked-paused',
   'blocked-kyc',
   'unknown',
   'not-applicable',
 ]);
 /**
- * The two states that are the PAGE's answer rather than a decision the
+ * The states that are the PAGE's answer rather than a decision the
  * chain makes: `unknown` is what it shows while a read has not settled,
- * and `not-applicable` unmounts the card. Neither can be compared with
+ * `value-unread` says one figure can't be read, and `not-applicable`
+ * unmounts the card. None can be compared with
  * what the chain says at a block.
  */
-const PAGE_ANSWERS = new Set(['unknown', 'not-applicable']);
+const PAGE_ANSWERS = new Set(['unknown', 'value-unread', 'not-applicable']);
 
 /** The facts that were read, in the rule's terms, for a `why`. */
 function readFactsText(facts) {
@@ -1764,6 +1766,8 @@ export function wrongRouteForAsset(obs, copy) {
     if (typeof text !== 'string') continue;
     for (const [state, sentence] of Object.entries(stateCopy)) {
       if (possible.has(state) || state === 'unknown') continue;
+      // Said of an ERC-20 loan only: a rental's rule reads no loan-to-value.
+      if (state === 'value-unread' && obs.loanAssetType === 'erc20') continue;
       if (typeof sentence !== 'string' || sentence === '' || !text.includes(sentence)) continue;
       return {
         verdict: 'fail',

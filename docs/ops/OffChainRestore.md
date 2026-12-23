@@ -1446,6 +1446,14 @@ For each table:
    > archive. The one exception is `support_tickets`, which the monthly and
    > yearly archives leave out by design. An older archive states nothing, and
    > its absent tables are only warned about.
+   >
+   > **Four checks come before any other**, for the nightly and the converter
+   > alike: each table's columns are named exactly as the database names them,
+   > each once; every row's key is in its column's own type (a chain id is a
+   > number, never text); a stated migration list is migration names, each
+   > once; and every table whose migration ran is there. An archive that fails
+   > one is refused before a file is written. A single row's key is reported by
+   > the nightly as the record to repair, like any other row.
 
    > **The failed transaction record is restored, not replayed** (#3918).
    > `failed_tx` holds each failed transaction with its error and the

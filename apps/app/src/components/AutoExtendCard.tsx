@@ -22,12 +22,14 @@ import { copy } from '../content/copy';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
-import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
+import { ensureAllowance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
 import { creatorVaultAddress } from '../contracts/offerPostProof';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import { signReserveProof } from '../contracts/vaultFundingProof';
+import { borrowingTarget } from '@vaipakam/lib/borrowingTarget';
 import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertMayOpenLive, assertRecipientNotBarredLive } from '../data/sanctions';
 import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
@@ -35,6 +37,7 @@ import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
 import {
+  assertBorrowingReviewed,
   capsArgs,
   consentBand,
   fundingCover,
@@ -292,20 +295,17 @@ function ReservePanel({
   const amount = typeof parsed === 'bigint' && parsed > 0n ? parsed : null;
 
   async function fund() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, fundSteps);
+  }
+
+  async function fundSteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !publicClient || !walletClient || amount === null) return;
     const owner = address as Address;
     const diamond = walletChain.diamondAddress as Address;
-    const approval = trackApproval();
     setConfirming(false);
     setBusy(true);
     setError(null);
     setDone(null);
-    // Set before `ensureAllowance` runs, not after it returns: it can throw
-    // with an approval already sent (a failed receipt wait, or a zero-first
-    // token's second approve refused after its reset). `unwind` restores
-    // only what the hooks saw change, so calling it is always safe.
-    let approving = false;
     try {
       // The deposit is not a Terms-gate exit: refuse it here, before any
       // approval, rather than after one has been paid for.
@@ -319,6 +319,9 @@ function ReservePanel({
         );
       }
       await assertRecipientNotBarredLive(publicClient, diamond, owner);
+      // The deposit goes to the borrowing this panel shows.
+      const reviewed = borrowing?.borrowingId ?? 0n;
+      await assertBorrowingReviewed({ client: publicClient, diamond }, loanId, reviewed);
       // The deposit is refused unless the loan could be extended now:
       // check before any approval, so none is left standing for a refusal.
       const [live, loan] = await Promise.all([
@@ -339,7 +342,6 @@ function ReservePanel({
       // #3887 — a deposit to a reserve is not refused under the per-asset
       // pause: it only adds what pays the loans down or backs them.
       await assertErc20BalanceLive({ publicClient, token: funding.asset, owner, amount, symbol: meta?.symbol });
-      approving = true;
       await ensureAllowance({ flow,
         publicClient,
         walletClient,
@@ -347,37 +349,31 @@ function ReservePanel({
         owner,
         spender: diamond,
         amount,
-        ...approval.hooks(funding.asset),
       });
       // #3808 — the extension draws the payment reserve (kind 0) of the
-      // loan's borrowing. Naming the loan (borrowing 0) funds the borrowing
-      // it counts in, or opens one for it in the same call.
+      // loan's borrowing: the one this panel shows, named itself, or one
+      // opened for the loan in the same call when it counts in none.
       // #3379 B3 part 2c-3a — the reserve is set aside only under the
       // holder's own `Reserve` commitment, signed in its vault's domain with
-      // the transaction's deadline: it names the asset, the amount, the loan
-      // (borrowing 0) and the reserve kind exactly as the call sends them.
-      const fundArgs = { asset: funding.asset, amount, borrowingId: 0n, loanId: BigInt(loanId), kind: PAYMENT_RESERVE };
+      // the transaction's deadline: it names the asset, the amount, the
+      // borrowing or the loan, and the reserve kind exactly as the call sends
+      // them.
+      const [namedBorrowing, namedLoan] = borrowingTarget(reviewed, BigInt(loanId));
+      const fundArgs = { asset: funding.asset, amount, borrowingId: namedBorrowing, loanId: namedLoan, kind: PAYMENT_RESERVE };
       const validUntil = await readTxValidUntil(publicClient);
       const vault = await creatorVaultAddress(publicClient, diamond, owner);
+      await assertBorrowingReviewed({ client: publicClient, diamond }, loanId, reviewed);
       const proof = await signReserveProof(
         { flow, walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil },
         fundArgs,
       );
       await write(flow, 'fundBorrowingReserve', [...reserveArgs(fundArgs), proof]);
-      approving = false;
       setInput('');
       // A deposit makes an earlier withdrawal's outcome stale.
       if (ownKey) record(ownKey, null);
       setDone(r.added);
     } catch (err) {
-      let message = captureTxError(err);
-      // An approval this attempt granted for a deposit that did not happen
-      // is put back rather than left standing.
-      if (approving) {
-        const ok = await approval.unwind({ flow, publicClient, walletClient, owner, spender: diamond });
-        if (!ok) message = `${message} ${copy.errors.approvalCleanupFailed}`;
-      }
-      setError(message);
+      setError(captureTxError(err));
     } finally {
       setBusy(false);
       void queryClient.invalidateQueries({ queryKey: ['extendReserve'] });
@@ -433,7 +429,7 @@ function ReservePanel({
           disabled={!onSupportedChain}
           data={{
             youReceive: r.receiptAdd.youReceive(exactAmountText(amount, meta)),
-            youLock: r.receiptAdd.youLock(exactAmountText(amount, meta)),
+            youLock: `${r.receiptAdd.youLock(exactAmountText(amount, meta))} ${r.releaseRule}`,
             youMayOwe: r.receiptAdd.youMayOwe(meta?.symbol ?? ''),
             youCanLose: r.receiptAdd.youCanLose,
             fees: r.receiptAdd.fees(exactAmountText(amount, meta)),

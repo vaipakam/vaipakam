@@ -36,6 +36,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
 import { signedOfferCurrentSql, signedTakeableSql, signedTermAtSql, signedUnexpiredSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { lenderSliceOpenSql } from '../src/loanRoutes';
+import { pairCollateralSql } from '../src/pairScope';
 import { signedOfferPublicSql } from '../src/signedOfferPublic';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -95,7 +97,10 @@ function extractPreparedSql(): Extracted[] {
         .replace(/\$\{storedTakeableSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => storedTakeableSql(p, at))
         .replace(/\$\{signedTakeableSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedTakeableSql(p, at))
         .replace(/\$\{signedUnexpiredSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedUnexpiredSql(p, at))
-        .replace(/\$\{signedOfferCurrentSql\('(\w+)'\)\}/g, (_, table: string) => signedOfferCurrentSql(table));
+        .replace(/\$\{signedOfferCurrentSql\('(\w+)'\)\}/g, (_, table: string) => signedOfferCurrentSql(table))
+        // #4537 — the one-pair scope and the open lender slice, likewise.
+        .replace(/\$\{pairCollateralSql\('([\w.]+)'\)\}/g, (_, column: string) => pairCollateralSql(column))
+        .replace(/\$\{lenderSliceOpenSql\('([\w.]+)', '([\w.]+)'\)\}/g, (_, c: string, l: string) => lenderSliceOpenSql(c, l));
       out.push({ file: f, sql, interpolated: sql.includes('${') });
     }
   }
@@ -292,7 +297,7 @@ describe('SQL-vs-schema guard (#1149)', () => {
     const createInsert = src.slice(src.indexOf('`INSERT OR IGNORE INTO offers\n          (chain_id, offer_id, status, creator, offer_type,'));
     expect(createInsert.slice(0, 1200)).toContain('collateral_amount_max, collateral_amount_filled');
     const refresh = src.slice(src.indexOf('async function refreshOfferDetails('));
-    expect(refresh.slice(0, 6400)).toContain('collateral_amount_max = ?, collateral_amount_filled = ?');
+    expect(refresh.slice(0, 7200)).toContain('collateral_amount_max = ?, collateral_amount_filled = ?');
     const modified = src.slice(src.indexOf('// OfferModified — full post-image.'));
     expect(modified.slice(0, 1500)).toContain('collateral_amount_max = ?');
   });
