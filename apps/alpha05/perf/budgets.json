@@ -118,9 +118,9 @@
       "source": "tasks",
       "unit": "ms",
       "what": "Time from navigation to the first screen accepting a click, cold cache, throttled network.",
-      "budget": 11700,
+      "budget": 7700,
       "tolerance": 0.5,
-      "toleranceReason": "Two runs of the true cold load (f5720b4 and ee779ea) gave 11666 and 11744 ms; half again covers runner noise while a doubling still fails.",
+      "toleranceReason": "Half again covers runner noise while a doubling still fails.",
       "history": [
         {
           "budget": 3300,
@@ -129,6 +129,10 @@
         {
           "budget": 11700,
           "reason": "Raised from 3300 at ee779ea: the earlier runs did not have the Network domain on in the session that disabled the cache, so they loaded warm. With it on, a cold load fetches about 1.49 MB of scripts over the slow profile (1.47 Mbit/s, 562 ms latency), which takes about 11.7 s."
+        },
+        {
+          "budget": 7700,
+          "reason": "Lowered in #4770: the tier serves the build over HTTP/2, as the live host does, and one run measured 7676 ms. Over HTTP/1.1 the same tier measured about 13.1 s, much of it waiting for a turn on six connections, which no visitor does."
         }
       ]
     },
@@ -136,13 +140,17 @@
       "source": "tasks",
       "unit": "bytes",
       "what": "Script bytes the cold first load fetches, as sent over the network (compressed).",
-      "budget": 1486466,
+      "budget": 773600,
       "tolerance": 0.02,
       "toleranceReason": "As the build's firstLoad.gzip, with room for the dev server's own compression differing from the build's.",
       "history": [
         {
           "budget": 1486466,
           "reason": "Set from the first run that counted it (ee779ea, after the Network domain was turned on)."
+        },
+        {
+          "budget": 773600,
+          "reason": "Lowered in #4770 to what the tier has measured since part 3 (#4443) halved the first screen's scripts: 772512 to 773543 bytes in three CI runs, 748455 over HTTP/2."
         }
       ]
     },

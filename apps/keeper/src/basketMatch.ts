@@ -32,16 +32,18 @@
  */
 import type { Abi, Address, Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { sendChecked } from './attempt';
 import { settledRead } from './batchRead';
 import type { FairUnit } from './fairPairs';
 import { fairPairs } from './fairPairs';
 import type { KeeperContext } from './keeper';
 import type { MatchPreview, OfferLite } from './matcher';
 import { ownReceipt } from './ownReceipt';
-import { leadStageCutoffMs, readCutoffMs } from './runWindow';
+import { leadStageCutoffMs, readCutoffMs, STAGE_RESERVE_MS } from './runWindow';
 import { reportSendError } from './submissionQueue';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { isEntryGateRefusal } from './matchCodes';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TERMS_REFUSAL, TermsNotCurrent, type TermsSide } from './termsRefusal';
 
 /** The three basket reads and the send, from the combined Diamond ABI so a
@@ -92,20 +94,20 @@ export function mayBeBasket(o: OfferLite): boolean {
 }
 
 /**
- * The basket offers among `offers`, with their leg assets. One read for the
- * lot under the run's read deadline: an offer whose read fails or is still in
- * flight at `deadlineMs` is left out, so it stays in the ordinary walk as it
- * was before this step existed (where the single match refuses it) and is
- * read again next run.
+ * The basket offers among `offers`, with their leg assets, and the offers that
+ * may be baskets but whose read failed or was still in flight at `deadlineMs`.
+ * An unread offer belongs to no walk this run (as an ordinary pair it could
+ * only be refused, one preview at a time); it is read again next run.
  */
 export async function readBasketLegs(
   ctx: Pick<KeeperContext, 'client' | 'diamond' | 'chainId'>,
   offers: readonly OfferLite[],
   deadlineMs: number,
-): Promise<Map<bigint, Set<string>>> {
+): Promise<{ legs: Map<bigint, Set<string>>; unread: Set<bigint> }> {
   const out = new Map<bigint, Set<string>>();
+  const unread = new Set<bigint>();
   const candidates = offers.filter(mayBeBasket);
-  if (candidates.length === 0) return out;
+  if (candidates.length === 0) return { legs: out, unread };
   let results: Awaited<ReturnType<typeof settledRead>>;
   try {
     results = await settledRead(
@@ -121,15 +123,18 @@ export async function readBasketLegs(
     );
   } catch (err) {
     console.log(`[matcher] chain=${ctx.chainId} basket leg read failed: ${summarizeFailure(err, 200)}`);
-    return out;
+    return { legs: out, unread: new Set(candidates.map((o) => o.id)) };
   }
   results.forEach((r, i) => {
-    if (r.status !== 'success') return;
+    if (r.status !== 'success') {
+      unread.add(candidates[i].id);
+      return;
+    }
     const [kind, legs] = r.result as readonly [number | bigint, readonly { asset: Address }[]];
     if (Number(kind) !== COLLATERAL_KIND_BASKET) return;
     out.set(candidates[i].id, new Set(legs.map((l) => l.asset.toLowerCase())));
   });
-  return out;
+  return { legs: out, unread };
 }
 
 /** The share of the time left that one basket read may use. Each basket read
@@ -146,6 +151,19 @@ export const BASKET_READ_SHARE = 1 / 4;
  */
 export function basketReadCutoffMs(nowMs: number, notAfterMs: number, passEndMs: number): number {
   return leadStageCutoffMs(nowMs, Math.min(readCutoffMs(notAfterMs), passEndMs), BASKET_READ_SHARE);
+}
+
+/**
+ * When the read of which offers are baskets must stop. It takes the share the
+ * other basket reads take, but never less than the time the listing left for
+ * it (`STAGE_RESERVE_MS`): without an answer a possible basket is walked by
+ * nobody. `bookReadCutoffMs` is where every read of the book stops. Pure.
+ */
+export function basketKindCutoffMs(nowMs: number, bookReadCutoffMs: number): number {
+  return Math.min(
+    bookReadCutoffMs,
+    Math.max(leadStageCutoffMs(nowMs, bookReadCutoffMs, BASKET_READ_SHARE), nowMs + STAGE_RESERVE_MS),
+  );
 }
 
 /**
@@ -338,6 +356,10 @@ export async function runBasketMatchWalk(args: BasketWalkArgs): Promise<BasketWa
       res.capacitySpent = true;
       break;
     }
+    if (p && isEntryGateRefusal(p.errorCode)) {
+      args.log(`basket match: stopped for this run, entry gate refused (code ${p.errorCode})`);
+      break;
+    }
     if (p && p.errorCode === MATCH_ERR_TERMS_NOT_ACCEPTED) {
       await noteTerms(L, B);
       continue;
@@ -448,13 +470,11 @@ export async function submitBasketMatch(
   if (simulated !== null) return { kind: 'refused', reason: simulated };
   let hash: Hex;
   try {
-    hash = await ctx.wallet.writeContract({
+    hash = await sendChecked(ctx, {
       address: ctx.diamond,
       abi: BASKET_MATCH_ABI,
       functionName: 'matchBasketOffers',
       args: [lenderId, borrowerId],
-      account,
-      chain: ctx.wallet.chain,
     });
   } catch (err) {
     if (reportSendError(label, err, `broadcast failed: ${summarizeFailure(err)}`, console.log)) {
