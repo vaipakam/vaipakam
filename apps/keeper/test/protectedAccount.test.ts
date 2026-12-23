@@ -98,6 +98,8 @@ interface Payout {
   /** The asset kind and token id the record keeps (ERC-20 and 0 unless set). */
   kind?: number;
   tokenId?: bigint;
+  /** What the withdrawal limit has room for now; the whole amount unless set. */
+  room?: bigint;
 }
 
 /** #3379 B2 — each account's vault, where its protected record lives. */
@@ -349,6 +351,12 @@ class FakeDiamond {
         if (this.needsCosign(p) && !p.cosigned) throw revert('CosignRequired', [a[0]]);
         if (p.recipient === FLAGGED) throw revert('SanctionedAddress', [FLAGGED]);
         return () => {
+          if (p.room !== undefined && p.room < p.amount) {
+            const amount = p.room;
+            p.amount -= amount;
+            this.lastLogs = [logOf('PayoutPartlyReleased', { account: p.user, id: a[0], asset: ASSET, amount, delivered: amount - 1n, remaining: p.amount, recipient: p.recipient })];
+            return;
+          }
           p.state = 2;
           this.lastLogs = [logOf('PayoutReleased', { account: p.user, id: a[0], asset: ASSET, amount: p.amount, delivered: p.amount - 1n, recipient: p.recipient })];
         };
@@ -529,6 +537,15 @@ describe('a run', () => {
       d.sent = [];
       expect((await run()).released.map((x) => x.id)).toEqual([3n]);
       expect(cursors.rows.get(PAYOUT_FLOOR_ITEM)).toBe(encodePos(ledger.rows[2]));
+    });
+
+    it('states what a part payment delivered and what stays queued, and pays the rest later', async () => {
+      queuePayout(1n, { room: 40n });
+      const first = await run();
+      expect(first.released).toEqual([{ id: 1n, delivered: 39n, remaining: 60n }]);
+      expect(describeReport(first)).toContain('payouts-released=1(delivered 39, 60 still queued)');
+      d.payouts.get(1n)!.room = undefined;
+      expect((await run()).released).toEqual([{ id: 1n, delivered: 59n }]);
     });
 
     it("reads the rows' records and their accounts in one batch, so the accounts never wait for the records", async () => {

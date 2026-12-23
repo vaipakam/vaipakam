@@ -113,6 +113,7 @@ const PICK: ReadonlySet<string> = new Set([
   'replacementProposal',
   'pendingAdditions',
   'PayoutReleased',
+  'PayoutPartlyReleased',
   'PayoutCancelled',
   // What applying each change emits ({@link changeApplied}): the Diamond's
   // for the co-sign switch-off, the vault's for the rest.
@@ -328,8 +329,11 @@ export interface ProtectedDeps {
 export interface ProtectedReport {
   chainId: number;
   skipped?: string;
-  /** Payout ids paid this run, with what the recipient received. */
-  released: { id: bigint; delivered: bigint }[];
+  /** Payouts paid this run, with what the recipient received: null when the
+   *  receipt has no payment event for it. `remaining` is what a part payment
+   *  left in the row (the withdrawal limit had room for no more); the row
+   *  stays queued and is asked again. */
+  released: { id: bigint; delivered: bigint | null; remaining?: bigint }[];
   /** Payout ids the release cancelled (destination no longer allowed). */
   cancelled: bigint[];
   /** Changes applied this run, as `kind:account[:other]`. */
@@ -411,7 +415,7 @@ export function describeReport(r: ProtectedReport): string {
   if (r.skipped) return `[keeper] protectedAccount chain=${r.chainId}: not worked this run: ${r.skipped}`;
   const parts = [
     `[keeper] protectedAccount chain=${r.chainId}`,
-    `payouts-released=${r.released.map((x) => `${x.id}(delivered ${x.delivered})`).join(',') || 'none'}`,
+    `payouts-released=${r.released.map((x) => `${x.id}(delivered ${x.delivered ?? 'not known'}${x.remaining === undefined ? '' : `, ${x.remaining} still queued`})`).join(',') || 'none'}`,
     ...(r.cancelled.length > 0 ? [`payouts-cancelled-by-release=${r.cancelled.join(',')} (destination no longer allowed; the asset stays in the vault)`] : []),
     `changes-finalized=${r.finalized.join(',') || 'none'}`,
     ...(r.locks === null
@@ -815,7 +819,7 @@ class Step {
         const receipt = this.sender.receipt;
         const cancelled = receipt?.logs.some((l) => this.isEvent(l, 'PayoutCancelled', id)) ?? false;
         if (cancelled) this.report.cancelled.push(id);
-        else this.report.released.push({ id, delivered: this.delivered(receipt, id) });
+        else this.report.released.push({ id, ...this.paid(receipt, id) });
       }
     }
     // A row is finished once its payout is no longer queued, at the finalized
@@ -1019,13 +1023,14 @@ class Step {
     return log.address.toLowerCase() === this.r.diamond.toLowerCase() && eventIdOf(log, name) === id;
   }
 
-  private delivered(receipt: StepSender['receipt'], id: bigint): bigint {
+  /** What the release paid, whole or in part, from its receipt. */
+  private paid(receipt: StepSender['receipt'], id: bigint): PayoutPaid {
     for (const log of receipt?.logs ?? []) {
       if (log.address.toLowerCase() !== this.r.diamond.toLowerCase()) continue;
-      const d = payoutDelivered(log, id);
-      if (d !== null) return d;
+      const paid = payoutPaid(log, id);
+      if (paid !== null) return paid;
     }
-    return 0n;
+    return { delivered: null };
   }
 }
 
@@ -1213,12 +1218,16 @@ function eventIdOf(log: { topics: readonly string[]; data?: string }, name: stri
   }
 }
 
-function payoutDelivered(log: { topics: readonly string[]; data?: string }, id: bigint): bigint | null {
+type PayoutPaid = { delivered: bigint | null; remaining?: bigint };
+
+/** What a payment event of payout `id` says was paid; null for any other log. */
+function payoutPaid(log: { topics: readonly string[]; data?: string }, id: bigint): PayoutPaid | null {
   try {
     const ev = decodeEventLog({ abi: ABI, data: (log.data ?? '0x') as Hex, topics: log.topics as [Hex, ...Hex[]] });
-    if (ev.eventName !== 'PayoutReleased') return null;
-    const a = ev.args as unknown as { id: bigint; delivered: bigint };
-    return BigInt(a.id) === id ? BigInt(a.delivered) : null;
+    if (ev.eventName !== 'PayoutReleased' && ev.eventName !== 'PayoutPartlyReleased') return null;
+    const a = ev.args as unknown as { id: bigint; delivered: bigint; remaining?: bigint };
+    if (BigInt(a.id) !== id) return null;
+    return { delivered: BigInt(a.delivered), ...(a.remaining === undefined ? {} : { remaining: BigInt(a.remaining) }) };
   } catch {
     return null;
   }
