@@ -170,7 +170,7 @@ function StandingFlow({ loanId, step, chain, own, meta, onClose }: { loanId: big
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('runYourself.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setNote(format('accept.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
+      setNote(format('flow.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measureStanding(review, receipt.logs, diamond, amount, copy) : []),

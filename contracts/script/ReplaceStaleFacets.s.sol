@@ -38,10 +38,12 @@ import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {RateModelFacet} from "../src/facets/RateModelFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
+import {InPlaceChange} from "./lib/InPlaceChange.sol";
 import {FacetSelectors} from "./lib/FacetSelectors.sol";
 import {RefinanceRecordRollout} from "./lib/RefinanceRecordRollout.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
@@ -145,6 +147,8 @@ contract ReplaceStaleFacets is DeployDiamond {
     ///      `Signers` (#3891), so a rehearsal signs as the impersonated
     ///      deployer address and a real run with the key.
     function _replaceWith(address diamond, Signer memory deployer) internal {
+        // A live network takes new code only by a fresh deploy; see InPlaceChange.
+        InPlaceChange.requireLocal("ReplaceStaleFacets");
         console.log("Diamond:", diamond);
         // #2092 item 1 — refuse code that drops a storage-layout fact this
         // chain records, before anything is broadcast (needs `--ffi`); the
@@ -303,15 +307,16 @@ contract ReplaceStaleFacets is DeployDiamond {
         // the inherited `DeployDiamond` getter that defines what the Diamond
         // routes, so the surface cannot be partial (#778/#779).
         //
-        // Sixteen facets (SaleAdmissionFacet and IntentPreviewFacet joined in
-        // #3843, OfferAcceptTermsFacet in #3851), so at most two cuts each,
+        // Eighteen facets (SaleAdmissionFacet and IntentPreviewFacet joined in
+        // #3843, OfferAcceptTermsFacet in #3851, CadenceAdmissionFacet and
+        // CollateralConcentrationFacet in #4475), so at most two cuts each,
         // plus THREE retired-selector Removes (#2459 r4's previewIntent;
-        // #2489's tariff setter; #2812's range flags) — 35 at most
+        // #2489's tariff setter; #2812's range flags) — 39 at most
         // (Codex #2489 r12: a short array would panic on a fully mixed stale
         // Diamond before diamondCut ran); empty partitions are skipped and the
         // staging array is trimmed to what was actually used (a zero-selector
         // cut reverts).
-        IDiamondCut.FacetCut[] memory staging = new IDiamondCut.FacetCut[](35);
+        IDiamondCut.FacetCut[] memory staging = new IDiamondCut.FacetCut[](39);
         uint256 n;
         n = _appendPartitioned(
             staging, n, diamond, address(offerCreateFacet), _getOfferCreateSelectors()
@@ -487,6 +492,27 @@ contract ReplaceStaleFacets is DeployDiamond {
         n = _appendPartitioned(
             staging, n, diamond, address(offerPreviewFacet), _getOfferPreviewSelectors()
         );
+        // #4475 — the cadence rule's two hosts moved off OfferPreviewFacet.
+        // The refreshed offer creators, mutator and preview self-call them, so
+        // the host is cut with them; on a Diamond cut before #4475 both
+        // selectors are routed to OfferPreviewFacet and partition to Replace.
+        {
+            address cadenceAdmissionFacet = ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name);
+            console.log("CadenceAdmissionFacet:", cadenceAdmissionFacet);
+            n = _appendPartitioned(staging, n, diamond, cadenceAdmissionFacet, _getCadenceAdmissionSelectors());
+        }
+        // #4475 — the accept and intent previews ask the opening-stamp bound
+        // host (`openingStampOutsideBound`), which a Diamond cut before #4475
+        // does not route; the refreshed previews would revert
+        // `FunctionDoesNotExist` without it. Cut with its whole surface (the
+        // new selector partitions to Add, the rest to Replace).
+        {
+            address collateralConcentrationFacet = ArtifactDeploy.deploy(type(CollateralConcentrationFacet).name);
+            console.log("CollateralConcentrationFacet:", collateralConcentrationFacet);
+            n = _appendPartitioned(
+                staging, n, diamond, collateralConcentrationFacet, _getCollateralConcentrationSelectors()
+            );
+        }
 
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](n);
         for (uint256 i; i < n; ++i) {

@@ -1,0 +1,112 @@
+[
+  {
+    "type": "function",
+    "name": "matchBasketSlot",
+    "inputs": [
+      {
+        "name": "lender",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "slot",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "borrowerOfferId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "previewBasketSlot",
+    "inputs": [
+      {
+        "name": "lender",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "slot",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "borrowerOfferId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "matcher",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "initiator",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "type": "tuple",
+        "internalType": "struct LibOfferMatch.MatchResult",
+        "components": [
+          {
+            "name": "errorCode",
+            "type": "uint8",
+            "internalType": "enum LibOfferMatch.MatchError"
+          },
+          {
+            "name": "matchAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "matchRateBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reqCollateral",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lenderRemainingPostMatch",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "rateFromLink",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  }
+]

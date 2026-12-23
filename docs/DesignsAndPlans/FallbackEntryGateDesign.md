@@ -46,6 +46,12 @@ Alternative 2, with the rule in one library and one writer.
   because the loan is liquidatable, an active prepay listing cleared, and the
   position consolidation. Each is a correct step for a loan that is due for
   a forced close, whether or not this caller's sale went through.
+- **Basket loans** (`BasketLiquidationFacet`, both entries) follow the same
+  rule. The one leg-sale rule (`LibBasketLegSale`) refuses
+  (`BasketLegSaleFailed`) while the fallback is not open, which undoes every
+  leg's sale in that step; the entry catches exactly that refusal, records
+  it, emits the same event and returns with the loan open. A leg with no
+  price has no sale to try and does not ask the gate.
 - **Read** (`ForcedSalePreviewFacet.getFallbackGate`): failures recorded,
   the first failure, and when the fallback opens.
 

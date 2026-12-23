@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -27,7 +28,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
-import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
@@ -35,6 +36,7 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {RefinancePayoffPermitHelper} from "./helpers/RefinancePayoffPermitHelper.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title ReferralShareTest — #3722
 /// @notice The referral of the initiation fee (`ReferralFeeShareDesign.md`,
@@ -116,14 +118,17 @@ contract ReferralShareTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
     function _lenderOffer(uint256 durationDays) internal returns (uint256 offerId) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, durationDays), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -508,7 +513,7 @@ contract ReferralShareTest is SetupTest {
         vm.prank(invited);
         ref.bindInviter(borrower);
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -575,12 +580,15 @@ contract ReferralShareTest is SetupTest {
 
     // ── A share that cannot be paid stays in the remainder ──────────────────
 
+    /// A flagged inviter refuses no loan and is paid nothing; the share stays
+    /// with the platform's part, the invited reduction still applies and the
+    /// event names the outcome (design ruling 2026-12-08).
+    /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-003 extra
     function test_flaggedInviter_shareToTheReserve_cutUnchanged() public {
-        address oracle = makeAddr("sanctionsOracle");
-        vm.etch(oracle, hex"00"); // #3929: the setter needs code at the screen
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector), abi.encode(false));
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, inviter), abi.encode(true));
-        ProfileFacet(address(diamond)).setSanctionsOracle(oracle);
+        MockSanctionsList oracle = new MockSanctionsList();
+        oracle.setFlagged(inviter, true);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
         _bind();
         uint256 offerId = _lenderOffer(30);
         uint256 t0 = _treasuryBal();
@@ -654,7 +662,7 @@ contract ReferralShareTest is SetupTest {
     function test_borrowerOffer_acceptedByLender_carriesIt() public {
         _bind();
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -670,7 +678,7 @@ contract ReferralShareTest is SetupTest {
         _bind();
         uint256 lo = _lenderOffer(30);
         vm.prank(borrower);
-        uint256 bo = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
@@ -699,7 +707,7 @@ contract ReferralShareTest is SetupTest {
         vm.prank(incoming);
         IERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         vm.prank(incoming);
-        offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             loanId, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), offerId);
@@ -787,7 +795,7 @@ contract ReferralShareTest is SetupTest {
         p.interestRateBps = 400;
         p.interestRateBpsMax = 400;
         vm.prank(incoming);
-        uint256 req = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 req = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         ERC20Mock(mockERC20).mint(incoming, PRINCIPAL);
         RefinancePayoffPermitHelper.attach(address(diamond), incoming, mockERC20, req);
         LibTestTiming.waitOutTermsAge(address(diamond), req);
@@ -802,5 +810,35 @@ contract ReferralShareTest is SetupTest {
         assertEq(IERC20(mockERC20).balanceOf(incomingInviter), SHARE);
         assertEq(_inviterBal(), SHARE, "the first wallet's inviter got only its own loan's share");
         incomingPk;
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The loan opens whoever invited; an inviter confirmed listed is
+    ///         paid nothing while the list cannot be read and the event names
+    ///         it, any other is paid.
+    /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-065 functional
+    function test_inviterShare_confirmedFlagRemembered() public {
+        _bind();
+        uint256 offerId = _lenderOffer(30);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            bool barred = LibTestListCase.put(address(diamond), inviter, LibTestListCase.Case(c));
+            vm.expectEmit(true, true, true, true, address(diamond));
+            emit ReferralShareSettled(
+                _nextLoanId(),
+                borrower,
+                inviter,
+                mockERC20,
+                offerId,
+                CUT,
+                SHARE,
+                barred ? LibReferral.Outcome.InviterFlagged : LibReferral.Outcome.Paid
+            );
+            assertGt(_accept(offerId), 0, "the loan opens");
+            assertEq(_inviterBal(), barred ? 0 : SHARE, "the share");
+            vm.revertToState(snap);
+        }
     }
 }

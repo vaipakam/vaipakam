@@ -2,7 +2,7 @@
  * How a pass spends one run's window (#2572 r5, src/runWindow.ts).
  */
 import { describe, expect, it } from 'vitest';
-import { readCutoffMs, runIndex, SEND_RESERVE_MS } from '../src/runWindow';
+import { readCutoffMs, runIndex, SEND_RESERVE_MS, walkReadCutoffMs } from '../src/runWindow';
 
 describe('runIndex', () => {
   it('counts cadence steps from the scheduled time, not the clock', () => {
@@ -19,5 +19,14 @@ describe('runIndex', () => {
 describe('readCutoffMs', () => {
   it('leaves the send reserve before the run deadline', () => {
     expect(readCutoffMs(100_000)).toBe(100_000 - SEND_RESERVE_MS);
+  });
+});
+
+describe('walkReadCutoffMs', () => {
+  it('leaves the walk time before it stops taking work, whatever it keeps in hand', () => {
+    for (const reserve of [0, 12_000]) {
+      const walkStops = 100_000 - reserve;
+      expect(walkStops - walkReadCutoffMs(100_000, reserve)).toBe(SEND_RESERVE_MS);
+    }
   });
 });

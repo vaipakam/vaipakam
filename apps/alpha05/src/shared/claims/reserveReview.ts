@@ -3,27 +3,29 @@
  * go through the wallet's connection, the receipt it is confirmed against,
  * and its outcome measured from the transaction's own record.
  *
- * `withdrawBorrowingReserve` (kind 0, the payment reserve) takes the whole
- * reserve the review read for one borrowing and releases it as free balance
+ * `withdrawBorrowingReserve` (kind 0, the payment reserve, or kind 1, the
+ * collateral reserve) takes the whole reserve of that kind the review read
+ * for one borrowing and releases it as free balance
  * in the wallet's OWN vault (`OwnRelease`, the payout rule, owner decision
  * 2026-11-19): nothing reaches a wallet, and only the account's own Withdraw
  * takes it out (RB-PAYOUT-ROUTE). An extension that
  * draws on the reserve before the withdrawal confirms makes the amount too
- * large; the protocol then refuses it and nothing moves.
+ * large (a collateral top-up does the same to the collateral reserve); the
+ * protocol then refuses it and nothing moves.
  */
 import type { PublicClient } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
-import type { CopyAccess } from '../copy/useCopy';
+import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal, Verdict } from '../eligibility/types';
 import { freedInVault, OWN_RELEASE, readProtection, type PayoutRoute, type Protection } from '../protection/payout';
 import { freedLeg, routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
-import { frozenRefusal, frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
 import type { LegOutcome } from '../tx/outcome';
 import { readPaused } from './sellerClaim';
-import { readReserveRow, RESERVE_PAYMENT, STANDING, reserveDrawable, reserveLogs, reserveRowKey, reserveVerdict, type ReserveRow } from './reserve';
+import { readReserveRow, RESERVE_COLLATERAL, STANDING, reserveDrawable, reserveLogs, reserveRowKey, reserveVerdict, type ReserveKind, type ReserveRow } from './reserve';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -31,6 +33,7 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 export interface ReserveReview {
   identity: string;
   borrowingId: bigint;
+  kind: ReserveKind;
   row: ReserveRow;
   paused: boolean | null;
   protection: Protection | null;
@@ -45,20 +48,43 @@ export interface ReserveReview {
   readAt: number;
 }
 
-/** The call the review stands for: the wallet's own reserve for the
- *  borrowing, all of it. */
-export function reserveCall(borrowingId: bigint, account: Hex, amount: bigint) {
-  return { abi: STANDING, functionName: 'withdrawBorrowingReserve' as const, args: [account, borrowingId, RESERVE_PAYMENT, amount] as const };
+/** The call the review stands for: the wallet's own reserve of `kind` for
+ *  the borrowing, all of it. */
+export function reserveCall(borrowingId: bigint, account: Hex, kind: ReserveKind, amount: bigint) {
+  return { abi: STANDING, functionName: 'withdrawBorrowingReserve' as const, args: [account, borrowingId, kind, amount] as const };
 }
 
-export async function readReserveReview(own: OwnStateClient, diamond: Hex, borrowingId: bigint, identity: string, copy: Pick<CopyAccess, 'text'>): Promise<ReserveReview> {
+/** The copy key for `key` on a reserve of `kind`: the collateral reserve has
+ *  its own words where the payment reserve's name an extension. */
+type ReserveCopyPart = 'title' | 'drawable' | 'notDrawable' | 'drawUnread' | 'afterDrawable' | 'kind';
+const PAYMENT_COPY: Record<ReserveCopyPart, CopyKey> = {
+  title: 'reserve.title',
+  drawable: 'reserve.drawable',
+  notDrawable: 'reserve.notDrawable',
+  drawUnread: 'reserve.drawUnread',
+  afterDrawable: 'reserve.afterDrawable',
+  kind: 'reserve.paymentKind',
+};
+const COLLATERAL_COPY: Record<ReserveCopyPart, CopyKey> = {
+  title: 'reserve.collateralTitle',
+  drawable: 'reserve.collateralDrawable',
+  notDrawable: 'reserve.collateralNotDrawable',
+  drawUnread: 'reserve.collateralDrawUnread',
+  afterDrawable: 'reserve.collateralAfterDrawable',
+  kind: 'reserve.collateralKind',
+};
+export function reserveCopyKey(kind: ReserveKind, part: ReserveCopyPart): CopyKey {
+  return (kind === RESERVE_COLLATERAL ? COLLATERAL_COPY : PAYMENT_COPY)[part];
+}
+
+export async function readReserveReview(own: OwnStateClient, diamond: Hex, borrowingId: bigint, kind: ReserveKind, identity: string, copy: Pick<CopyAccess, 'text'>): Promise<ReserveReview> {
   const wallet = own.account;
   const facts = await own
     .read(async (c: PublicClient) => {
       // One block for everything the review states.
       const block = await c.getBlockNumber({ cacheTime: 0 });
       const [row, paused, protection, posture] = await Promise.all([
-        readReserveRow(c, diamond, borrowingId, wallet, block),
+        readReserveRow(c, diamond, borrowingId, wallet, kind, block),
         readPaused(c, diamond, block),
         readProtection(c, diamond, wallet, block),
         readSanctionsPosture(c, diamond, wallet, block),
@@ -70,13 +96,14 @@ export async function readReserveReview(own: OwnStateClient, diamond: Hex, borro
   const verdict = reserveVerdict(facts.row, facts.paused, copy, readAt, facts.frozen);
   let dryRun: ReserveReview['dryRun'] = null;
   if (verdict.state === 'open' && facts.row.reserve) {
-    const call = reserveCall(borrowingId, wallet, facts.row.reserve.reserved);
+    const call = reserveCall(borrowingId, wallet, kind, facts.row.reserve.reserved);
     const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account: wallet }));
     dryRun = dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null;
   }
   return {
     identity,
     borrowingId,
+    kind,
     row: facts.row,
     paused: facts.paused,
     protection: facts.protection,
@@ -106,8 +133,6 @@ export function reserveChanged(a: ReserveReview, b: ReserveReview, copy: Pick<Co
 export function reserveBlockers(r: ReserveReview, copy: Copy): string[] {
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
   if (r.dryRun === 'unread') return [copy.text('reserve.dryRunUnread')];
-  // A sanctions refusal is said in the frozen-proceeds words (RB-FROZEN).
-  if (r.dryRun !== null && isFrozenRefusal(r.dryRun)) return [frozenRefusal(r.dryRun.code === 'SanctionsOracleUnavailable' ? 'outage' : 'flagged', copy).reason];
   if (r.dryRun !== null && r.dryRun.code === 'NotAccountManager') return [copy.text('reserve.notManager')];
   if (r.dryRun !== null) return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
@@ -129,10 +154,10 @@ export function reserveReceipt(r: ReserveReview, account: Hex, copy: Copy): Rece
 
   const consequences: ReceiptText[] = [];
   const drawable = reserveDrawable(r.row, account);
-  if (drawable === true) consequences.push(text('reserve.afterDrawable'));
-  else if (drawable === null) consequences.push(text('reserve.drawUnread'));
+  if (drawable === true) consequences.push(text(reserveCopyKey(r.kind, 'afterDrawable')));
+  else if (drawable === null) consequences.push(text(reserveCopyKey(r.kind, 'drawUnread')));
   consequences.push(...routeNotes(r.route, r.protection, copy), text('loanClaim.pauseHolds'));
-  return { title: format('reserve.title', { id: r.borrowingId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
+  return { title: format(reserveCopyKey(r.kind, 'title'), { id: r.borrowingId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
 }
 
 /** RB-CONFIDENCE — the finish card: what left the reserve, released as free
@@ -140,8 +165,8 @@ export function reserveReceipt(r: ReserveReview, account: Hex, copy: Copy): Rece
  *  release (`OwnRelease`, ref = the borrowing). */
 export function measureReserve(r: ReserveReview, logs: Parameters<typeof reserveLogs>[0], diamond: Hex, account: Hex, w: ReserveWords, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
-  const withdrawn = reserveLogs(logs, diamond, r.borrowingId, account);
-  if (withdrawn.length === 0) return [{ status: 'not-done', label: format('reserve.title', { id: r.borrowingId.toString() }), reason: text('reserve.notWithdrawn') }];
+  const withdrawn = reserveLogs(logs, diamond, r.borrowingId, account, r.kind);
+  if (withdrawn.length === 0) return [{ status: 'not-done', label: format(reserveCopyKey(r.kind, 'title'), { id: r.borrowingId.toString() }), reason: text('reserve.notWithdrawn') }];
   const legs: LegOutcome[] = [];
   for (const wd of withdrawn) {
     const want = r.row.reserve?.reserved ?? wd.amount;

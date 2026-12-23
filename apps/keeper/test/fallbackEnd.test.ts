@@ -4,7 +4,8 @@
  * against a fake Diamond that applies `getFallbackEnd` / `finishFallbackInKind`'s
  * own rules.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetTurns } from '../src/itemTurns';
 import {
   ContractFunctionRevertedError,
   encodeAbiParameters,
@@ -340,6 +341,8 @@ describe('the finish in kind', () => {
 });
 
 describe('the notices', () => {
+  beforeEach(forgetTurns);
+
   it('tells both live holders the current stage once, then the next stage as the date nears', async () => {
     const d = new FakeDiamond();
     inFallback(d, 7n, 20 * DAY_SEC);
@@ -402,7 +405,7 @@ describe('the notices', () => {
     expect(r.holdersUnread).toBe(1);
   });
 
-  it('leaves a notice unstamped when no channel took it and one may later, and stamps one with no channel', async () => {
+  it('leaves a notice unstamped when no channel took it whether or not one may now, and sends it once one can', async () => {
     const d = new FakeDiamond();
     inFallback(d, 7n, 20 * DAY_SEC);
     const store = new MemoryStore();
@@ -413,8 +416,68 @@ describe('the notices', () => {
 
     const none = notifier({ telegram: 'off', push: 'off' });
     const r2 = await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { store, notify: none.notify }));
-    expect(r2.noticesNoChannel).toBe(2);
-    expect(store.rows.size).toBe(2);
+    expect([r2.noticesNoChannel, r2.noticesSent]).toEqual([2, 0]);
+    expect(store.rows.size).toBe(0);
+
+    const back = notifier({ telegram: 'sent', push: 'off' });
+    expect((await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { store, notify: back.notify }))).noticesSent).toBe(2);
+    expect((await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { store, notify: back.notify }))).noticesSent).toBe(0);
+    expect(back.sent).toHaveLength(2);
+  });
+
+  it('reaches every notice in as few runs as the cap allows, although none of them goes', async () => {
+    const d = new FakeDiamond();
+    const loans = MAX_NOTICES_PER_RUN;
+    for (let i = 1n; i <= BigInt(loans); i++) inFallback(d, i, 20 * DAY_SEC);
+    const n = notifier({ telegram: 'off', push: 'off' });
+    for (let run = 0; run < 2; run += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { notify: n.notify }));
+    }
+    expect(new Set(n.sent.map((s) => `${s.loanId}:${s.role}`)).size).toBe(2 * loans);
+  });
+
+  it('reaches every notice although none that goes can be recorded', async () => {
+    const d = new FakeDiamond();
+    const loans = MAX_NOTICES_PER_RUN;
+    for (let i = 1n; i <= BigInt(loans); i++) inFallback(d, i, 20 * DAY_SEC);
+    const store = new MemoryStore();
+    store.markSent = async () => {
+      throw new Error('store down');
+    };
+    const n = notifier();
+    for (let run = 0; run < 2; run += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { store, notify: n.notify }));
+    }
+    expect(new Set(n.sent.map((s) => `${s.loanId}:${s.role}`)).size).toBe(2 * loans);
+  });
+
+  it.each([
+    ['one window, runs 60 min 20 s apart', 1, 60 * 60_000 + 20_000],
+    ['two windows, runs an hour apart', 2, 60 * 60_000],
+    ['five windows, runs an hour apart', 5, 60 * 60_000],
+  ])('reaches every notice over real run times: %s', async (_what, windows, apartMs) => {
+    const d = new FakeDiamond();
+    const each = MAX_NOTICES_PER_RUN;
+    for (let i = 1; i <= each * windows; i++) inFallback(d, BigInt(i), 20 * DAY_SEC);
+    const n = notifier({ telegram: 'off', push: 'off' });
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Each window holds twice what a run may send, so two rounds reach all.
+      for (let visit = 0; visit < 2 * windows; visit += 1) {
+        vi.setSystemTime(start + visit * apartMs);
+        const index = visit % windows;
+        const ids = d.active.slice(index * each, (index + 1) * each);
+        const window = async () => ({ ids, blockNumber: 120n, window: { index, count: windows, total: d.active.length, round: Math.floor(visit / windows) } });
+        // eslint-disable-next-line no-await-in-loop
+        await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { visit, window, notify: n.notify }));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(new Set(n.sent.map((s) => `${s.loanId}:${s.role}`)).size).toBe(2 * each * windows);
   });
 
   it('caps the notices a run', async () => {

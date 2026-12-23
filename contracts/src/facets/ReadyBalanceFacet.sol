@@ -107,7 +107,7 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
         LibReadyBalance.State memory st = _requireOwnerOpen(msg.sender);
         _fold(msg.sender, asset, st.epoch);
         LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[msg.sender][asset];
-        uint256 freeBal = LibReadyBalance.free(msg.sender, asset);
+        uint256 freeBal = LibReadyBalance.own(msg.sender, asset);
         uint256 room = freeBal > x.amount ? freeBal - x.amount : 0;
         if (amount > room) revert ReadyExceedsFree(amount, room);
         if (x.pending != 0) emit ReadyTopUpCancelled(msg.sender, asset, x.pending, msg.sender);
@@ -199,6 +199,8 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
         if (amount == 0) return;
         LibReadyBalance.State memory st = LibReadyBalance.state(account);
         if (!LibProtectedAccount.governs(st.core)) return;
+        // Capped by the free balance, not by the depository ledger: the spend
+        // site has already debited that ledger for this same amount.
         uint256 ready = LibReadyBalance.effective(account, asset, LibReadyBalance.free(account, asset), st);
         if (ready < amount) revert LibReadyBalance.ReadyBalanceShort(account, asset, ready, amount);
         _fold(account, asset, st.epoch);
@@ -210,10 +212,10 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     // ─── Views ───────────────────────────────────────────────────────────
 
     /// @notice What `account` may spend at once from its vault in `asset`
-    ///         on a protocol step: all its free balance when not protected,
+    ///         on a protocol step: all of its own free balance when not protected,
     ///         else its effective Ready balance.
     function readySpendable(address account, address asset) external view returns (uint256) {
-        return LibReadyBalance.spendable(account, asset, LibReadyBalance.free(account, asset));
+        return LibReadyBalance.spendable(account, asset, LibReadyBalance.own(account, asset));
     }
 
     /// @notice `account`'s Ready in `asset`, with any pending top-up and the
@@ -221,7 +223,7 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     function getReadyBalance(address account, address asset) external view returns (ReadyView memory v) {
         LibReadyBalance.State memory st = LibReadyBalance.state(account);
         LibVaipakam.ReadyAsset storage x = LibVaipakam.storageSlot().readyAsset[account][asset];
-        v.free = LibReadyBalance.free(account, asset);
+        v.free = LibReadyBalance.own(account, asset);
         v.stored = x.epoch == st.epoch ? x.amount : 0;
         if (x.pending != 0 && x.pendingEpoch == st.epoch) {
             v.pending = x.pending;

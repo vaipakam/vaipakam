@@ -28,6 +28,7 @@ import { borrowNowCall, borrowNowLogs, coverage, instantRequest, planFrom, planO
 import { borrowNowBlocker, borrowNowReceipt } from './borrowNowReceipt';
 import { borrowNowKey, readBorrowNowReview } from './borrowNowReview';
 import { BORROW_NOW_KEY } from './BorrowNowForm';
+import { boundFromStamp } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -108,7 +109,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       const t = r.terms;
       const token = t.collateral;
       counter.current = { n: 0, total: r.approvalSteps + 1 };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
 
       // 1. The approval of exactly the wallet's part, when needed, judged by
@@ -142,7 +143,8 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       let dry: Awaited<ReturnType<typeof askAfter>>;
       try {
         const deadline = await readValidUntil(own, 'borrowInstant');
-        call = borrowNowCall(instantRequest(t, plan.total, deadline), r.sources);
+        // #4475 — the stamp the receipt showed, signed as the bound.
+        call = borrowNowCall(instantRequest(t, plan.total, deadline, boundFromStamp(r.stamp)), r.sources);
         dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
       } catch (e) {
         return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));

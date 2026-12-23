@@ -1,5 +1,6 @@
 {
   "name": "vaipakam-offchain-data-warm",
+  "license": "BUSL-1.1",
   "private": true,
   "type": "module",
   "description": "Internal-ops Cloudflare Worker that nightly exports vaipakam-warm D1 (offers + loans + diag_errors + legal_holds) + the vaipakam-legal-vault R2 bucket to Backblaze B2 on a separate billing/credential boundary, client-side encrypted with AES-256-GCM using a key NOT stored in CF (operator-offline). Stage A of the off-chain data resilience plan (issue #30 / T-077); see docs/DesignsAndPlans/OffChainDataResilience.md.",
@@ -14,7 +15,7 @@
     "bucket:lifecycle:apply": "node scripts/apply-bucket-lifecycle.mjs --apply",
     "archive:baselines": "node scripts/find-archive-baselines.mjs",
     "backup:ledger": "node scripts/backup-ledger.mjs",
-    "backup:ledger:setup": "node scripts/setup-backup-ledger.mjs"
+    "backup:ledger:setup": "node --experimental-strip-types scripts/setup-backup-ledger.mjs"
   },
   "dependencies": {},
   "devDependencies": {

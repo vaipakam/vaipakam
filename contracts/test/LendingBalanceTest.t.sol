@@ -14,6 +14,7 @@ import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LendingBalanceTest
@@ -57,7 +58,7 @@ contract LendingBalanceTest is SetupTest {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _balance(address who) internal view returns (uint256) {
@@ -87,13 +88,13 @@ contract LendingBalanceTest is SetupTest {
 
         vm.expectEmit(true, true, false, true, address(diamond));
         emit LendingBalanceFacet.LendingBalanceAdded(lender, mockERC20, 200 ether, 0, 500 ether);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 200 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 200 ether);
         assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "free balance only: nothing from the wallet");
 
         ERC20Mock(mockERC20).mint(lender, 100 ether);
         vm.expectEmit(true, true, false, true, address(diamond));
         emit LendingBalanceFacet.LendingBalanceAdded(lender, mockERC20, 400 ether, 100 ether, 900 ether);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 400 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 400 ether);
         vm.stopPrank();
         assertEq(_balance(lender), 900 ether, "both");
         assertEq(_liens(lender), 900 ether, "liens == balance after both");

@@ -21,6 +21,7 @@ import {MockProtocolRegistry} from "./mocks/MockProtocolRegistry.sol";
 import {MockRateReferenceLink} from "./mocks/MockRateReferenceLink.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title RateLinkTest — #3635 part A and the #3713 warning band
 /// @notice The Diamond's wiring of the rate reference, against a stand-in
@@ -84,7 +85,10 @@ contract RateLinkTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -93,7 +97,7 @@ contract RateLinkTest is SetupTest {
             who, PRINCIPAL * 2
         );
         vm.prank(who);
-        return OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        return LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     function _expectCreateRevert(address who, LibVaipakam.CreateOfferParams memory p, bytes memory err) internal {
@@ -102,7 +106,7 @@ contract RateLinkTest is SetupTest {
         );
         vm.prank(who);
         vm.expectRevert(err);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     /// @dev A lender offer linked to the reference + 1 point, typed range
@@ -198,6 +202,25 @@ contract RateLinkTest is SetupTest {
 
         vm.prank(lender);
         OfferMutateFacet(address(diamond)).setOfferRate(offerId, 900, 900, 0, 0, true, type(uint64).max);
+    }
+
+    /// #4734 — an edit of a due-by request is checked for the whole days left
+    /// to its date, the term its next fill is checked on.
+    function test_edit_dueByRequestIsCheckedForTheTermLeft() public {
+        _install();
+        uint256 t0 = block.timestamp;
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 500, 500);
+        p.durationDays = 0;
+        p.dueBy = uint64(t0 + 30 days + 12 hours);
+        p.expiresAt = uint64(t0 + 20 days);
+        uint256 offerId = _create(borrower, p);
+
+        vm.warp(t0 + 3 days);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(RateLinkFacet.RateFarFromTermAverage.selector, mockERC20, 27, 900, 500, true)
+        );
+        OfferMutateFacet(address(diamond)).setOfferRate(offerId, 500, 900, 0, 0, false, type(uint64).max);
     }
 
     // ── Link admission ───────────────────────────────────────────────────

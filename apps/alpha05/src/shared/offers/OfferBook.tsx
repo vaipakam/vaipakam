@@ -110,7 +110,8 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
   const inTab = listed.filter((c) => inBook(c.row, { tab, side: 'all', hide: null, token })).length;
   const meta = useTokenMeta(all.flatMap((r) => [r.lendingAsset, r.collateralAsset, r.prepayAsset])).data;
   const reason = world.indexer.origin === null ? text('offerBook.noIndex') : indexReason(book.error, text);
-  const nowSec = useNow() / 1000;
+  // Whole seconds, as the contracts count them (Codex #4884 r4).
+  const nowSec = Math.floor(useNow() / 1000);
 
   return (
     <section className="home-section offer-book" aria-labelledby="offer-book-title" data-testid="offer-book">

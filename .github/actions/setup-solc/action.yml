@@ -1,0 +1,37 @@
+# Install the PINNED Solidity compiler, for a job that parses the contracts and
+# builds nothing (the review coverage, the canonical spec's tag reader).
+#
+# Why this exists: `forge` fetches solc by itself, a job without forge has none.
+# The review-findings report and the release gate's `review findings closed` job
+# ran the coverage tool with no compiler on the machine, so both stopped before
+# they read a finding. One place installs it now, for every such job.
+#
+# The binary's SHA-256 must equal the pin below. A version bump is a reviewed
+# commit that changes the version, the build name and the digest here together
+# with foundry.toml.
+#
+# No cache, on purpose: the release gate uses no cache. The download is small
+# and is retried.
+name: Set up solc (pinned)
+description: Install the Solidity version the contracts pin, verified by digest, where the repository's tools look for it.
+
+runs:
+  using: composite
+  steps:
+    - name: Download and verify solc
+      shell: bash
+      env:
+        VERSION: '0.8.29'
+        BUILD: solc-linux-amd64-v0.8.29+commit.ab55807c
+        SHA: 18d418a40dc04d17656b1b5c8a7b35cfbab8942b51f38d005d5b59e8aa6637e0
+      run: |
+        set -euo pipefail
+        # The folder `forge` itself uses, so the tools find it as they do on a
+        # developer's machine. SOLC serves the ones that read a path instead.
+        file="$HOME/.svm/$VERSION/solc-$VERSION"
+        mkdir -p "$(dirname "$file")"
+        curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 \
+          -o "$file" "https://binaries.soliditylang.org/linux-amd64/$BUILD"
+        echo "$SHA  $file" | sha256sum -c -
+        chmod +x "$file"
+        echo "SOLC=$file" >> "$GITHUB_ENV"

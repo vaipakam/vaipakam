@@ -14,6 +14,7 @@ import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  OfferHolderRightsTest
 /// @notice #3744 — an open offer's value follows its position token. The
@@ -80,13 +81,16 @@ contract OfferHolderRightsTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
     function _lenderOffer(uint64 expiresAt) internal returns (uint256 id) {
         vm.prank(lender);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, 1500 ether, expiresAt), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), id);
@@ -94,7 +98,7 @@ contract OfferHolderRightsTest is SetupTest {
 
     function _borrowerOffer() internal returns (uint256 id) {
         vm.prank(borrower);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 1000 ether, 0), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), id);

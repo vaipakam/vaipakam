@@ -150,6 +150,30 @@ describe('openingRefusal', () => {
       );
     });
 
+    it('reads a basket accept from its loan asset and every leg', async () => {
+      copyBuild();
+      const basket = (lendingAsset: string, legs: string[]) => ({
+        terms: { ...offer(lendingAsset, ZERO) },
+        legs: legs.map((asset) => ({ asset, amount: 1n })),
+      });
+      const put = (b: unknown) => ask('acceptBasketOffer', [1n, b, '0x'], reader({}));
+      expect(await put(basket(CURATED, [CURATED, CURATED]))).toBeNull();
+      expect(await put(basket(TOKEN_A, [CURATED, CURATED]))).toBe(
+        copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegLoanAsset),
+      );
+      // A leg past the first is held too, never read as no collateral.
+      expect(await put(basket(CURATED, [CURATED, TOKEN_B]))).not.toBeNull();
+      for (const bad of [basket(CURATED, []), { terms: offer(CURATED, ZERO) }, basket(CURATED, Array(9).fill(CURATED) as string[]), null]) {
+        expect(await put(bad)).toBe(copy.tokenSecurity.copyNotRun);
+      }
+    });
+
+    it('never reads a basket offer met by its id as one with no collateral', async () => {
+      copyBuild();
+      const r = reader({ '1': offer(CURATED, ZERO), '2': offer(CURATED, CURATED) });
+      expect(await ask('matchOffers', [1n, 2n], r)).toBe(copy.tokenSecurity.copyNotRun);
+    });
+
     it('lets every step that ends or protects a position through, with a non-curated leg', async () => {
       copyBuild();
       const exempt = Object.entries(OPENING_FUNCTIONS)
@@ -197,7 +221,6 @@ describe('openingRefusal', () => {
         copyBuild();
         const r = reader({}, { loans: { '5': loan }, owners: { '42': ME } });
         expect(await ask('createOffer', [request(TOKEN_A), 0n], r)).toBeNull();
-        expect(await ask('createOfferWithPermit', [request(TOKEN_A), {}, '0x', 0n], r)).toBeNull();
       });
 
       it('is held when its collateral differs from the loan\'s', async () => {

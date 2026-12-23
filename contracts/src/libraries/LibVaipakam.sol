@@ -6,10 +6,11 @@ import {LibDiamond} from "@diamond-3/libraries/LibDiamond.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
+import {ISanctionsList, IPlatformSanctionsList} from "../interfaces/ISanctionsList.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 import {LibVaultLedger} from "./LibVaultLedger.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 // Numeraire generalization (b1) (T-047 prep): `OracleFacet.getAssetPrice`
 // returns numeraire-quoted prices directly, so every comparison site
 // compares numeraire-vs-numeraire with no boundary conversion. Since #3272
@@ -110,8 +111,14 @@ library LibVaipakam {
     ///         option "either" (it takes both borrower settings in a match).
     uint8 constant LIFECYCLE_FLEX_PARTIAL_REPAY = 1;
     uint8 constant LIFECYCLE_FLEX_PREPAY_LISTING = 2;
+    /// @notice "This term or shorter": a full-term-interest lender offer
+    ///         matches a full-term borrower offer of the same or a shorter
+    ///         term; the loan runs the borrower's term and the interest is
+    ///         owed for that term. Only on a full-term-interest offer (a
+    ///         pro-rata offer already takes shorter terms).
+    uint8 constant LIFECYCLE_FLEX_SHORTER_TERM = 4;
     /// @notice Every defined {Offer.lifecycleFlex} bit; any other is refused.
-    uint8 constant LIFECYCLE_FLEX_MASK = 3;
+    uint8 constant LIFECYCLE_FLEX_MASK = 7;
     uint256 constant HF_SCALE = 1e18; // Health Factor precision
     uint256 constant HF_LIQUIDATION_THRESHOLD = 1e18; // HF < 1 for liquidation
     uint256 constant SECONDS_PER_YEAR = 365 days;
@@ -187,6 +194,15 @@ library LibVaipakam {
     // of the lower of its measured and proven tiers. Always above the
     // platform High threshold, which is itself kept below it.
     uint16 constant EXPOSURE_LIMIT_X100_DEFAULT = 2000;
+
+    /// @notice #4537 — a basket loan's closing line, in basis points of a
+    ///         health factor of 1: below it the one basket liquidation entry
+    ///         closes the loan; at or above it (and below 1) it reduces it.
+    ///         Default 0.90 (owner decision 2026-12-15), bounded 0.80-0.95,
+    ///         changed by ADMIN_ROLE (behind the timelock).
+    uint16 constant BASKET_CLOSING_LINE_BPS_DEFAULT = 9000;
+    uint16 constant BASKET_CLOSING_LINE_BPS_MIN = 8000;
+    uint16 constant BASKET_CLOSING_LINE_BPS_MAX = 9500;
     uint16 constant EXPOSURE_LIMIT_X100_MAX = 10000;
     /// @dev Concentration levels, as `Storage.loanConcentrationAtInit` and
     ///      the views report them.
@@ -987,6 +1003,74 @@ library LibVaipakam {
     }
 
     /**
+     * @notice #4537 — how a loan's or an offer's collateral is held.
+     * @dev    `Single`: the single collateral fields name it. `Basket`: two
+     *         or three ERC-20 legs in {Storage.loanBasketLegs} /
+     *         {Storage.offerBasketLegs}, and the single fields stay empty.
+     *         Not stored: a record holds a basket exactly when its leg record
+     *         is not empty (`LibLoanCollateral.isBasket`). The collateral
+     *         views report it (`BasketFacet.getLoanCollateral`).
+     */
+    enum CollateralKind {
+        Single,
+        Basket
+    }
+
+    /// @notice #4537 — the fewest and the most legs a basket holds.
+    uint8 constant BASKET_MIN_LEGS = 2;
+    uint8 constant BASKET_MAX_LEGS = 3;
+
+    /**
+     * @notice #4537 — one leg of a basket: an ERC-20 asset.
+     * @dev    On a loan: `amount` pledged, `openingCapBps` the leg's opening
+     *         cap stamped at opening, `lenderCapBps` the lender's own cap for
+     *         the asset. On a borrower's offer: `amount` offered, caps zero.
+     *         On a lender's offer: an accepted asset with the lender's own cap
+     *         (`lenderCapBps`, zero = the tier's cap alone), amount zero.
+     *         `minLineBps` (#4475, per leg) is the borrower's bound: the
+     *         lowest liquidation line it accepts for the leg's asset (0 =
+     *         any). On a borrower's offer and a loan it is the borrower's; on
+     *         a lender's offer it is zero, as a field that does not apply.
+     *         Written only through `LibLoanCollateral`.
+     */
+    struct BasketLeg {
+        address asset;
+        uint256 amount;
+        uint16 openingCapBps;
+        uint16 lenderCapBps;
+        uint16 minLineBps;
+    }
+
+    /**
+     * @notice #4537 A2 — what a basket loan's leg was stamped with at
+     *         opening, beside its opening cap: the leg's liquidity tier and
+     *         that tier's liquidation line. The health factor reads the line
+     *         and the borrowing power groups legs by the tier, so a later
+     *         change of either never moves an open loan's figures, as a
+     *         single-asset loan's stamps do not move.
+     * @dev    One per leg, in the leg record's order. Written once, only by
+     *         `BasketFacet.stampBasketLegs` in the opening transaction.
+     */
+    struct BasketLegStamp {
+        uint8 tier;
+        uint16 liquidationLineBps;
+    }
+
+    /// @notice #4537 A2 — the weakest-leg share W: each tier's legs count at
+    ///         most W / (1 - W) times what the tiers above it count. 50% by
+    ///         default (owner decision 2026-12-14), bounded 25% to 75%,
+    ///         changed by ADMIN_ROLE (behind the timelock).
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT = 5000;
+    /// @dev #4829 (PRM-133) — the lowest tier allowed in a basket: unset
+    ///      reads the deepest tier; the setting runs from the thinnest (1) to
+    ///      the deepest (3).
+    uint8 constant BASKET_LOWEST_TIER_DEFAULT = 3;
+    uint8 constant BASKET_LOWEST_TIER_MIN = 1;
+    uint8 constant BASKET_LOWEST_TIER_MAX = 3;
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MIN = 2500;
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MAX = 7500;
+
+    /**
      * @notice Enum for asset liquidity status.
      * @dev Liquid if Chainlink feed and DEX pool exist; Illiquid otherwise (includes all NFTs).
      */
@@ -1213,6 +1297,31 @@ library LibVaipakam {
         Quarterly,
         SemiAnnual,
         Annual
+    }
+
+    /**
+     * @notice Where a loan came from (#3851), stated on its opening event
+     *         with a reference whose meaning the kind sets.
+     * @dev    Accept: a direct accept of a stored offer (reference = that
+     *         offer's id). BookMatch: a match whose lender side is a stored
+     *         offer (reference = that offer's id): two stored offers, or an
+     *         instant borrow filled from a lender's offer on the book. Slot:
+     *         a fill from an Auto-lend slot (reference = the slot number; the
+     *         slot's owner is the loan's lender). SignedOffer: a
+     *         fill of an offer signed off the book (reference = the signed
+     *         offer's hash). CollectionParent: a fill of a collection offer
+     *         (reference = the parent offer's id). RateAuction: a filled bid
+     *         of a rate auction opened at its settle (#4132; reference = the
+     *         bid's id, which names its auction; the bidder is the loan's
+     *         lender). Append-only.
+     */
+    enum LoanSource {
+        Accept,
+        BookMatch,
+        Slot,
+        SignedOffer,
+        CollectionParent,
+        RateAuction
     }
 
     /**
@@ -2105,6 +2214,26 @@ library LibVaipakam {
         return keccak256(abi.encode(owner, lendingAsset, collateralAsset, slot));
     }
 
+    /**
+     * @notice #4537 — the terms behind one Auto-lend slot key: a pair slot's
+     *         from `lenderIntent`, a basket slot's (collateral key
+     *         `address(0)`) from `basketIntent`.
+     * @dev    The one read of a slot's terms for every walk over the slot
+     *         lists (`ownerIntentKeys`, `assetSlotKeys`, `intentKeyTuple`),
+     *         which hold both kinds of key. A pair entry that takes the
+     *         collateral from its caller refuses `address(0)` by name
+     *         (`LibBasketSlot.requirePairKey`) and may then read
+     *         `lenderIntent` directly; `check-intent-reads.mjs` holds the rule.
+     */
+    function intentAt(Storage storage s, address owner, address lendingAsset, address collateralAsset, uint8 slot)
+        internal
+        view
+        returns (LenderIntent storage intent)
+    {
+        if (collateralAsset == address(0)) intent = s.basketIntent[owner][lendingAsset][slot];
+        else intent = s.lenderIntent[owner][lendingAsset][collateralAsset][slot];
+    }
+
     /// @notice #625 WI-2c — register/deregister an intent-originated loan in the
     ///         `activeIntentLoans` roll-discovery set. Called at the SET site
     ///         (`OfferMatchIntentFacet.matchIntent`, when `intentOrigin` is written) and
@@ -2291,6 +2420,17 @@ library LibVaipakam {
         // rate (a lender's floor, a borrower's ceiling) is outside the band;
         // never stored. On a signed offer it is part of what is signed.
         bool rateFarFromAverageAcknowledged;
+        // #4475 — a BORROWER's bound on what the loan stamps at opening: the
+        // lowest liquidation line and the largest liquidation discount they
+        // accept ({LibCollateralStamp.Bound}; none = 0 / 10000). Read only on
+        // a borrower's offer; a lender's offer leaves both zero.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
+        // #4734 — a BORROWER's due-by date (unix seconds; 0 = none). With it,
+        // `durationDays` must be 0: each fill's term is the whole days left
+        // to this date ({LibDueBy.term}). The offer must end at least one
+        // day before it. Read only on a borrower's ERC-20 request.
+        uint64 dueBy;
     }
 
     /// @notice #3635 A / #3713 — the rate terms of an intent slot write
@@ -2584,6 +2724,18 @@ library LibVaipakam {
         // refinance request). A change of either is a change of terms. Appended.
         uint8 linkKind;
         int16 linkMarginBps;
+        // #4475 — the borrower's bound on the loan's opening stamp, from a
+        // borrower's offer ({CreateOfferParams.minLiquidationLtvBps}). Zero
+        // on a lender's offer, whose borrower states it when accepting.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
+        // #4734 — a BORROWER's due-by date (unix seconds; 0 = none). Each fill
+        // takes the whole days left to it as the loan's term, by the one rule
+        // {LibDueBy.term}; `durationDays` then holds the term as of the
+        // offer's creation or its latest fill, never a term of its own.
+        // Borrower ERC-20 requests only; never a refinance request or an
+        // obligation handover offer. Fixed at creation. Appended.
+        uint64 dueBy;
     }
 
     /**
@@ -2919,6 +3071,15 @@ library LibVaipakam {
      * @notice Struct for claimable funds after loan resolution.
      * @dev Tracks what each party can claim via ClaimFacet.
      */
+    /// @dev #4736 — a holder's allowance that anyone run one side's
+    ///      collection after repayment. It names the holder and the token's
+    ///      transfer count when granted, so it lapses once the token moves
+    ///      (a move away and back raises the count too).
+    struct ClaimRunConsent {
+        address holder;
+        uint96 transferCount;
+    }
+
     struct ClaimInfo {
         address asset;
         uint256 amount;
@@ -3583,6 +3744,40 @@ library LibVaipakam {
      *      Fusion order for the dapp to post to 1inch's resolver-pickup
      *      endpoint.
      */
+    /// @notice #3334 — the price terms of a grace-period sale order: an
+    ///         ERC-20 collateral sale order on the intent route, posted under
+    ///         {GraceSaleFacet}. The order itself (hash, lot, deadline, the
+    ///         vault's signature) is the loan's ordinary `intentCommits` row;
+    ///         this row adds only what the Diamond's price answer reads. Present
+    ///         (`endTime != 0`) exactly while that commit is a grace-sale order.
+    struct GraceSaleOrder {
+        /// @dev When the falling price starts (the posting time).
+        uint64 startTime;
+        /// @dev When the order ends: the commit's deadline, always strictly
+        ///      before the loan's grace end.
+        uint64 endTime;
+        /// @dev True for the order anyone may post inside grace
+        ///      (`GraceSaleFacet.postGraceSaleByAnyone`), whose lot and start
+        ///      price follow the default the loan would take.
+        bool byAnyone;
+        /// @dev The default route read at posting (`LibDefaultRoute.Route`,
+        ///      as a number) for an order posted by anyone;
+        ///      `LibGraceSale.ROUTE_NOT_READ` for the holder's own order.
+        uint8 route;
+        /// @dev How the lot was sized (`LibGraceSale.LotSizing`, as a number).
+        uint8 sizing;
+        /// @dev The start price (principal units for the lot): the holder's,
+        ///      or for an order by anyone the lot's guarded value when it
+        ///      falls from it; 0 when the order sits at the floor.
+        uint256 startPrice;
+        /// @dev The holder's minimum (principal units for the lot); 0 for an
+        ///      order by anyone. The live floor applies whatever it is.
+        uint256 minPrice;
+        /// @dev The one taker that may fill, when the holder named one; zero
+        ///      lets any taker fill.
+        address namedTaker;
+    }
+
     struct SwapToRepayIntentCommit {
         // ── Fusion-order projection (Codex round-7 P1 #4 + round-11
         //    P1 #5 — every field the canonical hash + the
@@ -3685,11 +3880,17 @@ library LibVaipakam {
         ///      never receives interest the seller earned and was already paid.
         uint256 parkedInterestGross;
         uint256 parkedInterestNet;
-        /// @dev The part of `parkedInterestNet` held under the active-held
-        ///      reservation (`heldForLenderEncumbered`): the frozen parks. The
-        ///      rest (handover credits) carries no such reservation, so a sale
-        ///      releases only this part of it.
-        uint256 parkedInterestReservedNet;
+    }
+
+    /// @notice The lien on an NFT rental's prepaid rent and buffer.
+    /// @param user   The vault owner whose vault holds it (the borrower the
+    ///               loan records when the lien was last set).
+    /// @param asset  The rental's prepay asset.
+    /// @param amount What is still under the lien.
+    struct RentLien {
+        address user;
+        address asset;
+        uint256 amount;
     }
 
     /// @notice #1209 — one open seller claim: gross interest a lender who
@@ -3854,6 +4055,12 @@ library LibVaipakam {
         uint8 lowered;
         uint8 failRun;
         uint8 failMax;
+        /// @dev RETIRED (W9, #4509 r4): `restoreRun`, `restoring`,
+        ///      `restoreLastHour` and `lapseAt` tracked the held step's lapse
+        ///      alone. Every held step's lapse now lives in `stepLapsedAt` /
+        ///      `stepRunFrom`, read through `LibConfidenceTier.lapseOf`.
+        ///      Kept, always zero, so the record's layout does not move; never
+        ///      read or write them.
         uint8 restoreRun;
         bool restoring;
         uint8 holdTier;
@@ -3879,6 +4086,42 @@ library LibVaipakam {
         ///      feed ({LibPriceRoute.Route.Direct}, industrial guards) when
         ///      the record was written.
         bool sourceDirect;
+        /// @dev #4083 W9 (PRC-545): the keeper's readings in the hour
+        ///      `keeperHour`, kept so two of them the confirmation gap apart
+        ///      can be found as each arrives. `failAt[v]` is the second of
+        ///      that hour (plus one; zero = none) of the first keeper reading
+        ///      whose live figure was at most `v`; `clearAt[v - 1]` that of
+        ///      the first whose capped figure was at least `v`. `failLevel`
+        ///      is the highest step-below the hour fails down to (3 = fails
+        ///      nothing), `clearLevel` the highest step two readings cleared,
+        ///      `minLive` the lowest live figure of any keeper reading.
+        uint32 keeperHour;
+        uint16[3] failAt;
+        uint16[3] clearAt;
+        uint8 failLevel;
+        uint8 clearLevel;
+        uint8 minLive;
+        /// @dev lapse ruling (PRC-527): `clearedAtHour[s]` is the last ended hour
+        ///      whose verdict cleared step `s` (1..3; zero = none). A clearing
+        ///      hour clears every step up to its level. A held step that no
+        ///      ended hour has cleared within the confidence age is lapsed;
+        ///      the keeper's last reading no longer keeps it from lapsing.
+        uint32[4] clearedAtHour;
+        /// @dev total-bound ruling: the pool that cleared the highest size in the asset's
+        ///      last RECORDED keeper reading (ties: the lower address; zero
+        ///      = none cleared). The next reading walks it first. Written
+        ///      only by `ConfidenceTierFacet` from a recorded keeper reading.
+        address leadPool;
+        /// @dev RETIRED with `restoring` (see there); always zero.
+        uint40 lapseAt;
+        /// @dev lapse ruling (PRC-527), one record per held step, the held
+        ///      one and each below it: `stepLapsedAt[s]` is when step `s`
+        ///      lapsed, as noted (zero = not noted, or restored), and
+        ///      `stepRunFrom[s]` the first hour of the run of clearing hours
+        ///      in a row that ends at `clearedAtHour[s]`. Written only by
+        ///      `LibConfidenceTier` (and cleared when a step is earned).
+        uint40[4] stepLapsedAt;
+        uint32[4] stepRunFrom;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the
@@ -5014,15 +5257,14 @@ library LibVaipakam {
         ///      already-posted orders' cancel + cancellation flows
         ///      stay bound to the LOP they were committed against.
         address cfgFusionLimitOrderProtocol;
-        /// @dev §5.1 step 1 + Codex round-8 P1 #6 — per-token explicit
-        ///      allowlists for principal + collateral. Both default-OFF;
-        ///      admin adds tokens after operator-side transfer
-        ///      round-trip probes confirm non-fee-on-transfer +
-        ///      non-rebasing behaviour. Replaces the upstream
-        ///      "Liquid leg" check which doesn't probe transfer
-        ///      symmetry (round-7's claim that it did was wrong).
-        mapping(address => bool) cfgIntentAllowedPrincipalTokens;
-        mapping(address => bool) cfgIntentAllowedCollateralTokens;
+        /// @dev RETIRED (#4572, fresh deploy only). These were the intent
+        ///      route's admin token lists for principal and collateral.
+        ///      The route now measures every amount it moves (the lot at
+        ///      the fill's pre-hook, the proceeds at its post-hook, each
+        ///      payout leg), so nothing writes or reads them. They keep
+        ///      their slots so no later field moves; never reuse them.
+        mapping(address => bool) retiredCfgIntentAllowedPrincipalTokens;
+        mapping(address => bool) retiredCfgIntentAllowedCollateralTokens;
         /// @dev §5.1 step 9 + Codex round-2 P2 #7 — per-token
         ///      aggregate approved making amount of this Diamond, so a
         ///      second concurrent order can re-approve Fusion's
@@ -5606,30 +5848,19 @@ library LibVaipakam {
         // See `PerLoanCollateralLien.md` §7.3.
         mapping(uint256 => Encumbrance) offerPrincipalLien;
 
-        // #585 — per-loan VPFI lender-PROCEEDS encumbrance. When an
-        // internal match settles a VPFI-principal loan, the lender's
-        // matched proceeds are deposited into the (possibly transferred-
-        // away) stored `loan.lender`'s vault and recorded as a
-        // `lenderClaims` row owed to the CURRENT lender-position holder.
-        // VPFI is the one principal asset with a user-facing tracked-
-        // balance exit (`VPFIDiscountFacet.withdrawVPFIFromVault`, the
-        // unstake path), so without a reservation the stored lender could
-        // front-run the holder's claim and unstake those proceeds. This
-        // map records the amount ticked into the shared `encumbered`
-        // aggregate for that loan, so `withdrawVPFIFromVault`'s
-        // free-balance guard excludes it until `ClaimFacet` releases it
-        // immediately before paying the rightful holder. Non-VPFI
-        // proceeds need no entry (no user-facing tracked-withdraw path).
-        // The same reservation should be extended to the other terminal
-        // lender-proceeds paths (Repay / Default / Preclose / Risk) — a
-        // pre-existing gap tracked as a follow-up; the release point in
-        // `ClaimFacet` already handles every path keyed off this map.
+        // Per-loan reservation of the lender's FINAL claim. What a closed loan
+        // owes its lender position rests in the stored `loan.lender`'s vault
+        // until the current position holder claims it, in whatever ERC-20 it
+        // was paid; this is the amount of it ticked into the shared
+        // `encumbered` aggregate, so the vault's owner can neither withdraw
+        // nor spend it. Written only by `LibLenderSide` through
+        // `LibEncumbrance.setLenderProceeds`, equal to the claim row's kept
+        // amount once the money has arrived, and released by the claim.
         mapping(uint256 => uint256) lenderProceedsEncumbered;
         // #592 — the ASSET each loan's lender-proceeds reservation was
         // recorded under (the asset actually deposited into the lender vault
         // at the terminal: `principalAsset` for cash-settled closes,
-        // `collateralAsset` for an in-kind/illiquid default — VPFI is
-        // collateral-eligible). The release MUST decrement the same aggregate
+        // `collateralAsset` for an in-kind/illiquid default). The release MUST decrement the same aggregate
         // it was reserved under, which is NOT always the loan's principal asset
         // nor the claim record's asset. A loan reserves lender-proceeds at its
         // single terminal, so this is written once per loan and cleared on
@@ -9559,6 +9790,133 @@ library LibVaipakam {
         ///      running count of its live liens. Written only through
         ///      {LibPledgeRecord}.
         mapping(address => PledgeRecord) pledgeRecord;
+        /// @dev #4132 — the rate auction's settings. Written only by
+        ///      `RateAuctionFacet`'s ADMIN setters. Appended — append-only.
+        RateAuctionConfig rateAuctionCfg;
+        /// @dev #4132 — the last auction id issued (ids start at 1).
+        uint256 lastRateAuctionId;
+        /// @dev #4132 — each rate auction, by id.
+        mapping(uint256 => RateAuction) rateAuctions;
+        /// @dev #4132 — per auction, the total of the bids standing on each
+        ///      ladder step (step 0 = the top). The close reads these and
+        ///      never the bids.
+        mapping(uint256 => mapping(uint256 => uint256)) rateAuctionStepTotal;
+        /// @dev #4132 — the last bid id issued (ids start at 1, shared by
+        ///      every auction).
+        uint256 lastAuctionBidId;
+        /// @dev #4132 — each bid, by id.
+        mapping(uint256 => AuctionBid) auctionBids;
+        /// @dev #4132 — per auction, its bid ids in the order placed.
+        mapping(uint256 => uint256[]) rateAuctionBidIds;
+        /// @dev #4132 — per auction and wallet, how many bids that wallet has
+        ///      placed (at most 8, AUC-034).
+        mapping(uint256 => mapping(address => uint8)) rateAuctionBidsOf;
+        /// @dev #4132 — per auction, wallet and step, the wallet's bid on that
+        ///      step (0 = none): a wallet's bids stand on different steps.
+        mapping(uint256 => mapping(address => mapping(uint16 => uint256))) rateAuctionBidAt;
+        /// @dev #4132 — per wallet, the auctions it has open (opened and not
+        ///      yet cancelled, closed or ended).
+        mapping(address => uint8) openRateAuctionsOf;
+        /// @dev #4132 — per owner and asset, what rests under auction
+        ///      collateral liens and bid liens in the owner's vault: the sum of
+        ///      `RateAuction.collateralHeld` and `AuctionBid.held` over the
+        ///      owner's records. Written only by `LibEncumbrance`'s auction
+        ///      hold pair, beside the vault's liened figure.
+        mapping(address => mapping(address => uint256)) auctionHeld;
+        /// @dev #4132 — per auction and step, the step's bids in the order
+        ///      they joined it (AUC-053a): a list threaded through
+        ///      `AuctionBid.prevInStep` / `nextInStep`. A new bid joins the
+        ///      back; an improved bid leaves its place and joins the back of
+        ///      the step it is then on. The close walks the clearing step's
+        ///      list from the front (AUC-053).
+        mapping(uint256 => mapping(uint16 => RateAuctionStepQueue)) rateAuctionStepQueue;
+        /// @dev #3334 — per loan, the price terms of a live grace-period sale
+        ///      order ({GraceSaleOrder}); written by `LibGraceSale` and deleted
+        ///      with the loan's intent commit at every teardown and the fill.
+        mapping(uint256 => GraceSaleOrder) graceSaleOrders;
+        /// @dev #3334 — the grace-period sale switch, beside the intents
+        ///      switch (`cfgIntentSwapToRepayEnabled`). Off by default; gates
+        ///      posting only, never a teardown or a fill already posted.
+        bool cfgGraceSaleEnabled;
+        /// @dev #4736 — per loan and side (true = borrower), the holder's
+        ///      allowance that anyone run that side's collection once the loan
+        ///      is repaid ({ClaimRunConsent}); written only by `ClaimFacet`.
+        mapping(uint256 => mapping(bool => ClaimRunConsent)) claimRunConsent;
+        /// @dev #4736 — the switch for collections run by others. Off by
+        ///      default; gates granting and running, never a withdrawal.
+        bool cfgClaimRunEnabled;
+        /// @dev #4537 — each basket loan's legs, in the order they were
+        ///      opened. Written only through `LibLoanCollateral`.
+        mapping(uint256 => BasketLeg[]) loanBasketLegs;
+        /// @dev #4537 — each basket offer's legs (a borrower's) or accepted
+        ///      assets (a lender's). Written only through `LibLoanCollateral`.
+        mapping(uint256 => BasketLeg[]) offerBasketLegs;
+        /// @dev #4537 — the basket switch. Off stops only new basket offers,
+        ///      slots and loans. Written only by `AdminFacet.setBasketsEnabled`.
+        bool basketsEnabled;
+        /// @dev #4537 — the basket closing line, basis points of a health
+        ///      factor of 1; zero reads as {BASKET_CLOSING_LINE_BPS_DEFAULT}.
+        ///      Written only by `BasketLiquidationFacet.setBasketClosingLine`.
+        uint16 basketClosingLineBps;
+        /// @dev #4537 A2 — the weakest-leg share, basis points; zero reads
+        ///      as {BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketWeakestLegShare`.
+        uint16 basketWeakestLegShareBps;
+        /// @dev #4537 A2 — each basket loan's leg stamps, in leg order.
+        ///      Written only by `BasketFacet.stampBasketLegs`.
+        mapping(uint256 => BasketLegStamp[]) loanBasketLegStamps;
+        /// @dev #4537 — each basket Auto-lend slot's terms, keyed
+        ///      (owner, lendingAsset, slot). A basket slot's key is
+        ///      (owner, lendingAsset, address(0), slot): every walk over the
+        ///      slot lists resolves a key through {intentAt}, which reads here
+        ///      for that key. `maxInitLtvBps` is always zero: the legs' own
+        ///      caps replace it. Written only by `BasketSlotFacet`.
+        mapping(address => mapping(address => mapping(uint8 => LenderIntent))) basketIntent;
+        /// @dev #4537 — each basket slot's accepted assets, each with the
+        ///      lender's own cap (`lenderCapBps`, 1 to 10,000), amount and
+        ///      opening cap zero. Written only by `BasketSlotFacet`.
+        mapping(address => mapping(address => mapping(uint8 => BasketLeg[]))) basketIntentLegs;
+        /// @dev #4537 part B — each borrower basket offer's lien on its legs
+        ///      in the creator's vault, leg by leg in the offer's leg order.
+        ///      Written only by `LibEncumbrance`.
+        mapping(uint256 => BasketLien) offerBasketLien;
+        /// @dev #4537 part B — each basket loan's collateral lien, leg by leg
+        ///      in the loan's leg order. Written only by `LibEncumbrance`.
+        mapping(uint256 => BasketLien) loanBasketLien;
+        /// @dev #4537 C4 (Codex #4824 r2) — a borrower rest the in-kind
+        ///      close-out could not release because the borrower position's
+        ///      holder was flagged: loan, then leg index, to the amount held
+        ///      for it. It stays in the leg record and under the lien until the
+        ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
+        ///      Written only by `BasketInKindFacet`.
+        mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
+        /// @dev #4829 (VLT-179, PRM-133) — the lowest liquidity tier an asset
+        ///      may have to be named in a basket, 1 (thinnest) to 3 (deepest);
+        ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketLowestTier`.
+        uint8 basketLowestTier;
+        /// @dev VLT-522 — who co-signed each queued payout: payout id, then
+        ///      signer, to whether that signer gave its co-signature. Whether
+        ///      one counts is judged when it is used
+        ///      ({LibProtectedAccount.hasCountingCosign}), so nothing is
+        ///      removed when a signer is. Written only by
+        ///      `VaultPayoutFacet.cosignPayout`.
+        mapping(uint256 => mapping(address => bool)) payoutCosigns;
+        /// @dev An NFT rental's unspent prepayment and buffer, under a lien in
+        ///      the stored borrower's vault for as long as the rental can still
+        ///      use or return them: loan id to the lien. Written only by
+        ///      `LibEncumbrance.setRentLien`.
+        mapping(uint256 => RentLien) rentLien;
+    }
+
+    /// @notice #4132 — the ends of one auction step's list of bids, in
+    ///         joining order (0 = empty).
+    struct RateAuctionStepQueue {
+        uint64 head;
+        uint64 tail;
+        /// @dev How many bids stand on the step, so the close counts the
+        ///      loans it fills without walking the steps below it.
+        uint32 count;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9568,6 +9926,136 @@ library LibVaipakam {
     struct FallbackEndRecord {
         uint64 enteredAt;
         uint32 waitSeconds;
+    }
+
+    /// @notice #4132 — the rate auction's governed settings
+    ///         (`RateAuctionDesign.md` section 4). A zero field reads as its
+    ///         default (`LibRateAuction`); the opening cushion may be set to
+    ///         zero, so it carries its own `cushionSet` flag.
+    /// @param enabled         The master switch. Off unless switched on.
+    /// @param minSizeWhole    The smallest auction size, in whole numeraire
+    ///                        units (default 10,000; 1,000 to 1,000,000).
+    /// @param minBidBps       The least smallest-bid share of the amount
+    ///                        wanted (default 1%; 0.5% to 10%).
+    /// @param maxCloseSecs    The ceiling on the closing time (default 72
+    ///                        hours; 1 hour to 7 days).
+    /// @param settleWindowSecs The settle window after the closing time
+    ///                        (default 6 hours; 1 to 48 hours).
+    /// @param cushionBps      The opening cushion over the loan-opening rule
+    ///                        (default 10%; 0 to 25%).
+    /// @param maxOpenPerWallet How many auctions one wallet may have open at
+    ///                        once (default 2; 1 to 8).
+    struct RateAuctionConfig {
+        bool enabled;
+        bool cushionSet;
+        uint8 maxOpenPerWallet;
+        uint16 minBidBps;
+        uint16 cushionBps;
+        uint32 minSizeWhole;
+        uint32 maxCloseSecs;
+        uint32 settleWindowSecs;
+        /// @dev The most filled bids one settle call takes (0 = the default,
+        ///      `LibRateAuction.DEFAULT_SETTLE_BATCH`).
+        uint8 settleBatch;
+    }
+
+    /// @notice #4132 — one rate auction (`RateAuctionDesign.md`). Not an
+    ///         offer: no position token, never accepted, matched or moved.
+    /// @dev    Written only by `RateAuctionFacet` and `RateAuctionSettleFacet`.
+    ///         `status` is a `LibRateAuction.STATUS_*` value. The ladder's
+    ///         step `k` (0 = the top) is `maxRateBps - k * stepBps`.
+    ///         `collateralPosted` is what the borrower committed in all
+    ///         (posted plus every addition); `collateralHeld` is what still
+    ///         rests under the auction's lien in the borrower's vault.
+    struct RateAuction {
+        address borrower;
+        uint8 status;
+        uint16 stepCount;
+        uint16 stepBps;
+        uint32 termDays;
+        bool allowsPartialRepay;
+        bool countedOpen;
+        address lendingAsset;
+        uint64 firstCloseAt;
+        uint64 closeAt;
+        address collateralAsset;
+        uint32 settleWindowSecs;
+        uint32 termsVersion;
+        uint8 riskStanding;
+        uint16 bidCount;
+        address integrator;
+        uint16 clearingStep;
+        uint16 loansOpened;
+        uint256 maxRateBps;
+        uint256 amountWanted;
+        uint256 leastAmount;
+        uint256 smallestBid;
+        uint256 collateralPosted;
+        uint256 collateralHeld;
+        uint256 totalBid;
+        uint256 fillAmount;
+        uint256 clearingLeft;
+        uint256 borrowingId;
+        /// @dev The borrowing's cap on open loans in force at the open: the
+        ///      smallest bid is at least twice the amount wanted divided by
+        ///      it (AUC-056), fixed for the auction.
+        uint8 loanCap;
+        /// @dev The smallest loan the platform opens, in the lending asset,
+        ///      read at the open from the offer value floor (AUC-054), so the
+        ///      close gives the same result whoever calls it and whenever.
+        uint256 minLoanAmount;
+        /// @dev Set by the close: the one bid on the clearing step filled in
+        ///      part (0 = none), and what was left for it but not filled
+        ///      because it is below the smallest loan (AUC-054); the amount
+        ///      to fill is already lower by it.
+        uint256 partialBidId;
+        uint256 remainderUnfilled;
+        /// @dev Set by the close: how many loans the auction fills, each a
+        ///      place it keeps in its borrowing until the end time
+        ///      (AUC-056b). The places still kept are `loansToFill -
+        ///      loansOpened - bidsSkipped`.
+        uint16 loansToFill;
+        /// @dev The settle's place in the close's order (AUC-060): the step
+        ///      it is on (from the lowest rate up to the clearing step) and
+        ///      the next bid on it in joining order (0 = move to the next
+        ///      step). `settleDone` once every filled bid has had its turn.
+        uint16 settleStep;
+        uint64 settleNext;
+        bool settleDone;
+        /// @dev Filled bids the settle skipped (AUC-063): each gives up the
+        ///      place the borrowing kept for its loan.
+        uint16 bidsSkipped;
+        /// @dev #4475 — the borrower's bound on what every loan of the
+        ///      auction stamps at its opening, stated at the open and carried
+        ///      on the borrower's side of each: the lowest liquidation line
+        ///      and the largest liquidation discount accepted
+        ///      ({LibCollateralStamp.Bound}). Fixed for the auction.
+        ///      Appended.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
+    }
+
+    /// @notice #4132 — one bid in a rate auction. `amount` is the bid as it
+    ///         stands (it only grows); `held` is what still rests under the
+    ///         bid's lien in the bidder's vault. `state` is a
+    ///         `LibRateAuction.BID_*` value.
+    struct AuctionBid {
+        uint256 auctionId;
+        address bidder;
+        uint16 step;
+        uint8 state;
+        uint8 riskStanding;
+        uint32 termsVersion;
+        uint256 amount;
+        uint256 held;
+        uint256 loanId;
+        /// @dev The neighbours in the step's joining order (0 = none).
+        uint64 prevInStep;
+        uint64 nextInStep;
+        /// @dev Written by the close for a bid on the clearing step: what it
+        ///      fills (AUC-053). A bid below the clearing step fills its whole
+        ///      amount and one above it nothing; neither is written.
+        uint256 fill;
     }
 
     /// @notice #3344 — a protected account's Ready settings. See
@@ -9611,9 +10099,6 @@ library LibVaipakam {
     /// @param collateralLien Whether the leg is the loan's collateral, still
     ///                      under the loan's collateral lien (an in-kind
     ///                      default), rather than a payment liened on its own.
-    /// @param reserveAll    #3396 — whether the released leg is reserved for
-    ///                      the holder in every ERC-20 (a voluntary close-out
-    ///                      that reserves all its proceeds), not only VPFI.
     /// @param interestGross #3396 — for an open-loan record, the holder's gross
     ///                      interest in `amount`, booked as held on release.
     /// @param interestNet   #3396 — the same interest net of the fee.
@@ -9629,7 +10114,6 @@ library LibVaipakam {
         bool collateralLien;
         uint256 tokenId;
         uint256 amount;
-        bool reserveAll;
         uint256 interestGross;
         uint256 interestNet;
         LegPurpose purpose;
@@ -9760,6 +10244,16 @@ library LibVaipakam {
         ///      ({LibAutoExtend.isBaseTerm}); 0 = unset, read as
         ///      {LibAutoExtend.DEFAULT_TERM_DAYS}.
         uint16 termAfterContinuingDays;
+        /// @dev #4132 — the rate auction whose loans this borrowing was
+        ///      opened for (0 = none). Until its end time the borrowing keeps
+        ///      a place for each of its loans not yet opened (AUC-056b).
+        uint256 rateAuctionId;
+        /// @dev #4537 A4 — on a basket borrowing (zero `collateralAsset`),
+        ///      the one leg asset its collateral reserve holds and its top-up
+        ///      adds to; zero until the owner names it
+        ///      (`StandingInstructionFacet.setReserveLeg`). Unused on a
+        ///      single-asset borrowing, whose reserve holds `collateralAsset`.
+        address reserveLegAsset;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`
@@ -11348,6 +11842,25 @@ library LibVaipakam {
         bool released;      // tombstone marker — already released, ignore
     }
 
+    /// @notice #4537 part B — a basket's lien as the Diamond records it: the
+    ///         vault owner whose legs it locks, whether it has ended, and what
+    ///         it holds of each leg, in the basket's leg order (the assets are
+    ///         the basket's leg record's, fixed at opening). The vault keeps
+    ///         the same lien as one row naming every leg
+    ///         (`LibVaultLienTypes.Leg`).
+    struct BasketLien {
+        address user;
+        bool released;
+        /// @dev Set once by the close-out's split: the legs now hold only
+        ///      what the split recorded, the lender holder's slices and a
+        ///      flagged borrower's held rest, each waiting for its own
+        ///      side's claim. Only a claim's hand-over of a recorded item, to
+        ///      its own side's holder and never past the record, may lower
+        ///      them; nothing else touches the lien.
+        bool split;
+        uint256[3] amounts;
+    }
+
     /// @notice T-087 Sub 3.B — per-buyback-order state.
     /// @param token       Source asset being swapped into VPFI.
     /// @param amountIn    Amount of `token` reserved out of
@@ -11601,7 +12114,9 @@ library LibVaipakam {
         return loan.principalLiquidity == LiquidityStatus.Liquid
             && loan.collateralLiquidity == LiquidityStatus.Liquid
             && loan.assetType == AssetType.ERC20
-            && loan.collateralAssetType == AssetType.ERC20;
+            // #4537 part B — a basket pledges only liquid, priced ERC-20
+            // legs (its shape rule), each counted in its own asset's total.
+            && (LibLoanCollateral.isBasket(loan) || LibLoanCollateral.assetType(loan) == AssetType.ERC20);
     }
 
     function storageSlot() internal pure returns (Storage storage s) {
@@ -11819,6 +12334,19 @@ library LibVaipakam {
         return c.matcherSet ? uint256(c.matcherBps) : LIF_MATCHER_FEE_BPS;
     }
 
+    /// @dev #4829 (PRM-133) — the lowest liquidity tier allowed in a basket
+    ///      now, 1 (thinnest) to 3 (deepest); unset reads the deepest.
+    function cfgBasketLowestTier() internal view returns (uint8) {
+        uint8 v = storageSlot().basketLowestTier;
+        return v == 0 ? BASKET_LOWEST_TIER_DEFAULT : v;
+    }
+
+    /// @dev #4537 A2 — the weakest-leg share in force, basis points.
+    function cfgBasketWeakestLegShareBps() internal view returns (uint256) {
+        uint16 v = storageSlot().basketWeakestLegShareBps;
+        return v == 0 ? uint256(BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT) : uint256(v);
+    }
+
     /// @dev Phase 2 liquidator hardening (item 2) — close-factor ceiling
     ///      for `RiskFacet.triggerPartialLiquidation`. Governance-tunable
     ///      via `ConfigFacet.setMaxPartialLiquidationCloseFactorBps`;
@@ -11828,6 +12356,13 @@ library LibVaipakam {
     ///      semantic meaning (would swap more than the loan's remaining
     ///      collateral). Read once at the partial-liquidation entry point
     ///      to enforce `fractionBps ≤ cap`.
+    /// @dev #4537 — the basket closing line as a 1e18 health factor
+    ///      (0.90 by default); zero in storage reads as the default.
+    function cfgBasketClosingLineHf() internal view returns (uint256) {
+        uint16 v = storageSlot().basketClosingLineBps;
+        return (v == 0 ? uint256(BASKET_CLOSING_LINE_BPS_DEFAULT) : uint256(v)) * HF_SCALE / BASIS_POINTS;
+    }
+
     function cfgMaxPartialLiquidationCloseFactorBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.maxPartialLiquidationCloseFactorBps;
         return v == 0 ? MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT : uint256(v);
@@ -12393,7 +12928,7 @@ library LibVaipakam {
         if (loan.status == LoanStatus.FallbackPending) {
             return s.fallbackVaultCustody[loanId];
         }
-        return loan.collateralAmount;
+        return LibLoanCollateral.amount(loan);
     }
 
     /// @dev Internal-liquidation match path (B.2) — global LTV
@@ -13255,10 +13790,9 @@ library LibVaipakam {
     function setSanctionsOracle(address oracle) internal {
         LibDiamond.enforceIsContractOwner();
         // #3929 — a non-zero screen must answer: code at the address, and a
-        // probe `isSanctioned(address(0))` that returns one well-formed bool.
-        // A `try` at the read sites does not catch a return it cannot decode,
-        // so a bad address here would hard-revert every screened step instead
-        // of following the outage rule. Zero still turns the screen off.
+        // probe of both questions ({_requireAnsweringScreen}). A bad address
+        // here would read as an outage on every screened step. Zero still
+        // turns the screen off.
         if (oracle != address(0)) _requireAnsweringScreen(oracle);
         Storage storage s = storageSlot();
         address prev = s.sanctionsOracle;
@@ -13267,13 +13801,20 @@ library LibVaipakam {
         emit SanctionsOracleSet(prev, oracle);
     }
 
-    /// @dev #3929 — refuse a screen address that cannot answer a read.
+    /// @dev #3929 — refuse a list that cannot answer both questions the
+    ///      Diamond asks it: the whole screen's, and the own list's alone.
     function _requireAnsweringScreen(address oracle) private view {
-        if (oracle.code.length == 0) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
-        (bool ok, bytes memory ret) =
-            oracle.staticcall(abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, address(0)));
-        if (!ok || ret.length != 32) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
-        if (abi.decode(ret, (uint256)) > 1) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
+        if (!_answersBool(oracle, ISanctionsList.isSanctioned.selector)
+                || !_answersBool(oracle, IPlatformSanctionsList.listedByOwnList.selector)) {
+            revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
+        }
+    }
+
+    /// @dev Whether `oracle` answers `question(address(0))` with one boolean
+    ///      within the gas every later read may spend ({_screenAnswer}).
+    function _answersBool(address oracle, bytes4 question) private view returns (bool) {
+        (bool ok, bytes memory ret) = oracle.staticcall{gas: SCREEN_READ_GAS}(abi.encodeWithSelector(question, address(0)));
+        return ok && ret.length == 32 && abi.decode(ret, (uint256)) < 2;
     }
 
     /// @notice #1222 M3 B2-b — TRUE when this chain is a reward-mesh
@@ -13380,14 +13921,13 @@ library LibVaipakam {
         }
     }
 
-    /// @notice Read-through helper: true iff the configured oracle
-    ///         reports `who` as currently sanctioned. Returns false
-    ///         when no oracle is configured (the gate is disabled)
-    ///         OR when the oracle call reverts (fail-open on
-    ///         infrastructure failure — the alternative would brick
-    ///         every interaction on the chain whenever the oracle has
-    ///         an outage, which would over-react to an availability
-    ///         issue).
+    /// @notice Whether a step that opens nothing refuses `who` as flagged:
+    ///         {isRecipientBarred}, under the name the older call sites use.
+    ///         The platform's own list decides (PLT-067). While it cannot be
+    ///         read, only a wallet confirmed flagged earlier is refused
+    ///         (PLT-065), so an outage never stops everybody. False when no
+    ///         list is configured. An OPENING step asks
+    ///         {assertMayOpenScreen} instead.
     ///
     /// ─── Sanctions enforcement policy (Phase 1, retail deploy) ───
     ///
@@ -13411,7 +13951,11 @@ library LibVaipakam {
     ///     predicate
     ///   - `VPFIDiscountFacet.depositVPFIToVault` / `withdrawVPFIFromVault`
     ///     (no VPFI accumulates in, or leaves, a sanctioned wallet's vault)
-    ///   - `RiskFacet.triggerLiquidation` (3% liquidator bonus → caller)
+    ///   - every liquidation and every periodic settlement, single-asset or
+    ///     basket (`RiskFacet` and its split, discounted and match siblings,
+    ///     `BasketLiquidationFacet`, `RepayPeriodicFacet`,
+    ///     `BasketOpenStepFacet`): the caller picks the route and may be paid.
+    ///     Screened with {assertRecipientNotBarred} (see the line below)
     ///   - `EarlyWithdrawalFacet.createLoanSaleOffer` /
     ///     `EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer` (lender exits early)
     ///   - `PrecloseFacet.transferObligationViaOffer` (funds + state)
@@ -13428,8 +13972,21 @@ library LibVaipakam {
     ///     a worse path; counter-productive for compliance.
     ///   - `AddCollateralFacet.addCollateral` — borrower puts MORE
     ///     skin in to keep loan healthy; pro-protocol.
-    ///   - `DefaultedFacet.triggerDefault` — anyone unflagged calls
-    ///     this; value flows to lender, not msg.sender.
+    ///   - `StandingInstructionFacet.runPayments` and
+    ///     `FallbackCustodyFacet.finishFallbackInKind` — the caller picks
+    ///     nothing and is paid nothing (PLT-063).
+    ///
+    /// The line for a step anyone may send (PLT-066): where the caller picks
+    /// the sale route, a flagged caller is refused, a party to the loan or
+    /// not. The defaults (`DefaultedFacet.triggerDefault`,
+    /// `BasketLiquidationFacet.triggerBasketDefault`), the exit runs
+    /// (`ExitInstructionFacet` / `BasketExitFacet`), the liquidations and the
+    /// periodic settlements screen `msg.sender` with
+    /// {assertRecipientNotBarred}: open while the list can't be read, except
+    /// to a wallet already confirmed flagged (PLT-065). The reward of each is
+    /// decided with its bool twin, {isRecipientBarred}. They screen the caller only: a
+    /// flagged lender, borrower or instruction holder never holds back
+    /// someone else's call, and what it is owed is held.
     ///
     /// ─── Legal reasoning for Tier-2 carve-outs ───
     ///
@@ -13495,33 +14052,11 @@ library LibVaipakam {
     /// listed party, which it must not do.
     ///
     /// @param who The address to check.
+    /// @return Whether `who` is refused as flagged on a step that opens
+    ///         nothing: {isRecipientBarred}'s rule, the platform's own list and
+    ///         its confirmed flags.
     function isSanctionedAddress(address who) internal view returns (bool) {
-        address oracle = storageSlot().sanctionsOracle;
-        if (oracle == address(0)) return false;
-
-        // Recovery-induced ban (T-054 PR-3): if `who` previously
-        // declared a sanctioned source via the recovery flow, treat
-        // them as sanctioned for as long as that source IS still
-        // sanctioned. Source-tracked rather than persistent so the
-        // ban auto-unlocks if the underlying address is de-listed.
-        address bannedSource = storageSlot().vaultBannedSource[who];
-        if (bannedSource != address(0)) {
-            try ISanctionsList(oracle).isSanctioned(bannedSource) returns (bool sourceFlagged) {
-                if (sourceFlagged) return true;
-                // Else fall through: source de-listed → ban lifted →
-                // direct check on `who` decides.
-            } catch {
-                // Oracle call failed — fall through. Direct check on
-                // `who` retains the existing fail-open behaviour
-                // documented at the top of this block.
-            }
-        }
-
-        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-            return flagged;
-        } catch {
-            return false;
-        }
+        return isRecipientBarred(who);
     }
 
     /// @notice True when an offer's GTT deadline has elapsed. Single
@@ -13568,8 +14103,9 @@ library LibVaipakam {
     /// @notice Tier-1 enforcement helper. Reverts with
     ///         `SanctionedAddress(who)` (selector identical to
     ///         `ProfileFacet.SanctionedAddress`) when `who` is
-    ///         flagged by the configured oracle. No-op when the
-    ///         oracle is unset or fails open. See the policy block
+    ///         flagged by the platform's own list, or was confirmed
+    ///         flagged and the list cannot be read. No-op when the
+    ///         oracle is unset. See the policy block
     ///         above for the full Tier-1 / Tier-2 split.
     /// @dev Plant this at every Tier-1 entry point. Co-located here
     ///      so a single edit point dedups the boilerplate.
@@ -13581,18 +14117,29 @@ library LibVaipakam {
 
     // ─── PLT-065 — the strict OPENING screen ─────────────────────────
     //
-    // Two named gates, one read rule ({sanctionsStatus}):
+    // Two named gates over one bounded reader ({_screenAnswer}):
     //  * {assertMayOpenScreen} — for a step that opens a position, takes a
     //    new commitment, brings new money into a vault (other than a cure of
     //    an open loan) or buys from the platform. While the screen is SET and
-    //    cannot be read, such a step is refused and nothing moves.
-    //  * {_assertNotSanctioned} (above, fail-open) — for a wallet's own
-    //    withdrawal and collection and every close-out, which stay open while
-    //    the screen cannot be read.
+    //    cannot be read, such a step is refused and nothing moves. It asks the
+    //    whole screen, a second one included ({openingSanctionsStatus}).
+    //  * {_assertNotSanctioned} / {assertRecipientNotBarred} — for every other
+    //    step: a wallet's own withdrawal and collection, a payment, a token
+    //    move and every close-out. It asks the platform's own list alone
+    //    ({sanctionsStatus}, PLT-067), so a second screen never holds one
+    //    back, and while the list cannot be read only a wallet confirmed
+    //    flagged earlier is refused (PLT-065).
     // An UNSET screen (address zero, the deploy window) passes both: a network
     // with no screen set checks nothing. `contracts/script/check-sanctions-
     // screens.mjs` (pre-deploy step 1d3s) holds the list of opening sites and
-    // refuses one that asks the fail-open gate.
+    // refuses one that asks the closing gate.
+
+    /// @notice Whether the opening screen reads `who` as flagged now. A
+    ///         preview of an opening step reports a flag by this; an unreadable
+    ///         screen is stated by the step's own refusal.
+    function openingScreenFlags(address who) internal view returns (bool) {
+        return openingSanctionsStatus(who) == SanctionsRead.Flagged;
+    }
 
     /// @notice Whether the opening screen refuses `who` now: the screen is set
     ///         and `who` is flagged (directly or through a vault's banned
@@ -13600,16 +14147,14 @@ library LibVaipakam {
     /// @dev    The bool twin of {assertMayOpenScreen} for a step that SKIPS a
     ///         refused party (a fill source, a slot) instead of reverting.
     function openingScreenBlocks(address who) internal view returns (bool) {
-        if (storageSlot().sanctionsOracle == address(0)) return false;
-        return sanctionsStatus(who) != SanctionsRead.Clean;
+        return openingSanctionsStatus(who) != SanctionsRead.Clean;
     }
 
     /// @notice {assertMayOpenScreen}'s refusal as encoded revert data (empty
     ///         when it passes), for a step that lists every refusal instead of
     ///         reverting on the first (a preview, a refusal list).
     function openingScreenRefusal(address who) internal view returns (bytes memory) {
-        if (storageSlot().sanctionsOracle == address(0)) return "";
-        SanctionsRead st = sanctionsStatus(who);
+        SanctionsRead st = openingSanctionsStatus(who);
         if (st == SanctionsRead.Flagged) return abi.encodeWithSelector(SanctionedAddress.selector, who);
         if (st == SanctionsRead.Unavailable) {
             return abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleUnavailable.selector);
@@ -13622,8 +14167,7 @@ library LibVaipakam {
     ///         screen is set but its read fails (either leg, the vault's banned
     ///         source included). No-op when the screen is unset.
     function assertMayOpenScreen(address who) internal view {
-        if (storageSlot().sanctionsOracle == address(0)) return;
-        SanctionsRead st = sanctionsStatus(who);
+        SanctionsRead st = openingSanctionsStatus(who);
         if (st == SanctionsRead.Flagged) revert SanctionedAddress(who);
         if (st == SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
     }
@@ -13631,7 +14175,7 @@ library LibVaipakam {
     /// @notice The screen for a SETTING (O* rows of the PLT-065 site list):
     ///         a change that widens what the wallet commits (turns a consent on,
     ///         raises a cap) asks the strict opening gate; one that narrows or
-    ///         turns off asks only the fail-open gate, so a wallet can always
+    ///         turns off asks only {_assertNotSanctioned}, so a wallet can always
     ///         step back while the screen cannot be read.
     function assertSettingScreen(address who, bool widening) internal view {
         if (widening) assertMayOpenScreen(who);
@@ -13656,45 +14200,24 @@ library LibVaipakam {
     ///         (#998 S10 / #1006). Reverts `SanctionedAddress(who)` when `who`
     ///         (or its recovery-declared source) is flagged, AND reverts
     ///         `SanctionsOracleUnavailable()` whenever the oracle is unset or its
-    ///         call reverts — i.e. every fail-OPEN `return false` / `catch { return
-    ///         false }` leg of {isSanctionedAddress} becomes a fail-CLOSED revert.
+    ///         call reverts — i.e. where {isSanctionedAddress} lets a wallet not
+    ///         confirmed flagged through, this refuses everyone.
     /// @dev    Used ONLY at the sanctioned-locked-proceeds release gate, applied to
     ///         the RECORDED frozen-claimant address (not `msg.sender`), so that
     ///         confirmed-at-close-out freezes cannot silently lift during a
     ///         sanctions-oracle outage. Ordinary (never-locked) claims keep using
-    ///         the fail-open {_assertNotSanctioned} on `msg.sender`, so an oracle
+    ///         {_assertNotSanctioned} on `msg.sender`, so an oracle
     ///         blip never bricks honest users. Mirrors the fail-closed pattern in
     ///         `VaultDepositoryFacet.adoptUntracked`. Reuses the shared
     ///         `IVaipakamErrors.SanctionsOracleUnavailable` + local
     ///         `SanctionedAddress` errors.
     function assertNotSanctionedFailClosed(address who) internal view {
-        address oracle = storageSlot().sanctionsOracle;
-        // Leg 1 — oracle unset ⇒ fail CLOSED (isSanctionedAddress returns false).
-        if (oracle == address(0)) revert IVaipakamErrors.SanctionsOracleUnavailable();
-
-        // Leg 2 — recovery-induced ban: a `who` whose declared recovery source is
-        // still flagged is treated as sanctioned. A screen that checked only
-        // `who`'s own EOA would let a recovery-banned owner withdraw locked funds
-        // once their EOA reads clean, so this leg is load-bearing. On an oracle
-        // revert here we must fail CLOSED (isSanctionedAddress falls through /
-        // catches to false).
-        address bannedSource = storageSlot().vaultBannedSource[who];
-        if (bannedSource != address(0)) {
-            try ISanctionsList(oracle).isSanctioned(bannedSource) returns (bool sourceFlagged) {
-                if (sourceFlagged) revert SanctionedAddress(who);
-                // Source de-listed → ban lifted → fall through to the direct check.
-            } catch {
-                revert IVaipakamErrors.SanctionsOracleUnavailable();
-            }
-        }
-
-        // Leg 3 — direct check on `who`. Flagged ⇒ SanctionedAddress; oracle
-        // revert ⇒ fail CLOSED; clean ⇒ proceed.
-        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-            if (flagged) revert SanctionedAddress(who);
-        } catch {
-            revert IVaipakamErrors.SanctionsOracleUnavailable();
-        }
+        // The recovery-declared source is part of {sanctionsStatus}: a screen
+        // of `who` alone would let a recovery-banned owner withdraw locked
+        // funds once its own address reads clean.
+        SanctionsRead st = sanctionsStatus(who); // Unavailable when unset
+        if (st == SanctionsRead.Flagged) revert SanctionedAddress(who);
+        if (st == SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
     }
 
     /// @notice #1144 (S10 Invariant B) — registry-aware "is this recipient barred
@@ -13754,12 +14277,10 @@ library LibVaipakam {
     ///         `who`'s own listing, and is not read as `who`'s own.
     function assertOwnerOwnListingClear(address who, bool hard) internal view {
         Storage storage s = storageSlot();
-        address oracle = s.sanctionsOracle;
-        if (oracle == address(0)) return;
-        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-            if (flagged) revert SanctionedAddress(who);
-            return;
-        } catch {}
+        if (s.sanctionsOracle == address(0)) return;
+        SanctionsRead own = ownListRead(who);
+        if (own == SanctionsRead.Flagged) revert SanctionedAddress(who);
+        if (own == SanctionsRead.Clean) return;
         if (hard) revert IVaipakamErrors.SanctionsOracleUnavailable();
         if (s.vaultBannedSource[who] == address(0) && s.sanctionsConfirmedFlagged[who]) {
             revert SanctionedAddress(who);
@@ -13843,48 +14364,91 @@ library LibVaipakam {
     // ─── #1123 — fail-closed position-movement restriction ─────────────
 
     /// @notice Authoritative tri-state sanctions read used ONLY to MUTATE the
-    ///         `sanctionsConfirmedFlagged` registry (#1123). Unlike the fail-open
+    ///         `sanctionsConfirmedFlagged` registry (#1123). Unlike
     ///         {isSanctionedAddress} (which returns `false` for both clean AND
     ///         outage), this NEVER conflates a clean read with an unavailable one:
     ///         a registry write must act only on a definitive `Clean`/`Flagged`,
     ///         so a mid-outage refresh can't wrongly clear a still-flagged wallet.
-    /// @dev    Folds in the recovery-ban leg (`vaultBannedSource`) exactly as
-    ///         {isSanctionedAddress}. `Unavailable` covers BOTH the oracle-unset
+    /// @dev    Asks the platform's own list alone, never a second screen
+    ///         (PLT-067), so only the own list's flag is ever confirmed.
+    ///         Folds in the recovery-ban leg (`vaultBannedSource`).
+    ///         `Unavailable` covers BOTH the oracle-unset
     ///         and oracle-reverts cases; callers that must distinguish "regime
     ///         disabled" from "outage" check `sanctionsOracle == address(0)`
     ///         themselves first (see {assertPositionMoveNotSanctioned}).
     enum SanctionsRead { Clean, Flagged, Unavailable }
 
     function sanctionsStatus(address who) internal view returns (SanctionsRead) {
+        return _accountRead(IPlatformSanctionsList.listedByOwnList.selector, who);
+    }
+
+    /// @notice {sanctionsStatus} asked of the whole screen: the platform's own
+    ///         list and, where a network sets one, its second screen. Only a
+    ///         step that opens a position, takes a new commitment, brings new
+    ///         money in or buys from the platform reads it (PLT-065, PLT-067),
+    ///         and nothing it answers is recorded as a confirmed flag.
+    /// @dev    Answers the opening rule itself: anything but `Clean` refuses.
+    ///         With no list set nothing is refused, so it reads `Clean` there,
+    ///         where {sanctionsStatus} reads `Unavailable`.
+    function openingSanctionsStatus(address who) internal view returns (SanctionsRead) {
+        if (storageSlot().sanctionsOracle == address(0)) return SanctionsRead.Clean;
+        return _accountRead(ISanctionsList.isSanctioned.selector, who);
+    }
+
+    /// @dev One read of an ACCOUNT: `who`, and the source its vault declared
+    ///      and is banned from (VLT-173). Flagged when either is. A source that
+    ///      cannot be read never hides a direct flag, and never lets `who`
+    ///      read clean: the ban can then be neither confirmed nor lifted.
+    function _accountRead(bytes4 question, address who) private view returns (SanctionsRead st) {
+        st = _screenAnswer(question, who);
+        if (st == SanctionsRead.Flagged) return st;
+        address src = storageSlot().vaultBannedSource[who];
+        if (src == address(0)) return st;
+        SanctionsRead ofSource = _screenAnswer(question, src);
+        if (ofSource != SanctionsRead.Clean) return ofSource;
+    }
+
+    /// @notice The one address-level read of the whole screen, with no
+    ///         declared-source leg: what an adoption asks of a source it is
+    ///         about to declare.
+    function openingListRead(address who) internal view returns (SanctionsRead) {
+        return _screenAnswer(ISanctionsList.isSanctioned.selector, who);
+    }
+
+    /// @notice The address-level read of the platform's own list alone.
+    function ownListRead(address who) internal view returns (SanctionsRead) {
+        return _screenAnswer(IPlatformSanctionsList.listedByOwnList.selector, who);
+    }
+
+    /// @dev Gas one sanctions read may spend. The own list answers in a few
+    ///      thousand; the bound keeps a list or second screen that burns gas
+    ///      from taking the step's. The launch check's probe allows as much
+    ///      (`LibLaunchReadiness.PROBE_GAS`).
+    uint256 private constant SCREEN_READ_GAS = 200_000;
+
+    /// @dev The ONE call to the sanctions list. An answer counts only when the
+    ///      call succeeds and returns exactly one word holding 0 or 1; an unset
+    ///      list, a revert, an answer that needs more than `SCREEN_READ_GAS`,
+    ///      and an empty, short, long or non-boolean answer all
+    ///      read Unavailable, so a broken list follows the outage rules above
+    ///      and never reverts the step that asked.
+    function _screenAnswer(bytes4 question, address who) private view returns (SanctionsRead) {
         address oracle = storageSlot().sanctionsOracle;
-        if (oracle == address(0)) return SanctionsRead.Unavailable;
-
-        // Recovery-ban leg: a `who` whose declared recovery source is still
-        // flagged is Flagged. A de-listed (clean) source falls through to the
-        // direct check below. A FAILED source read must NOT mask a direct flag
-        // (Codex #1126 r4 P2): still try the direct `who` read — a directly
-        // sanctioned wallet is authoritatively Flagged regardless of the source
-        // outage — but a clean/failed direct read stays Unavailable, because with
-        // the source unreadable we can neither confirm nor CLEAR the recovery-ban
-        // flag, so we must not downgrade `who` to Clean.
-        address bannedSource = storageSlot().vaultBannedSource[who];
-        if (bannedSource != address(0)) {
-            try ISanctionsList(oracle).isSanctioned(bannedSource) returns (bool srcFlagged) {
-                if (srcFlagged) return SanctionsRead.Flagged;
-            } catch {
-                try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-                    return flagged ? SanctionsRead.Flagged : SanctionsRead.Unavailable;
-                } catch {
-                    return SanctionsRead.Unavailable;
-                }
-            }
+        uint256 answer = 2;
+        uint256 cap = SCREEN_READ_GAS;
+        // Memory-safe: the 36-byte input and the one-word answer use only the
+        // scratch space (0x00-0x3f), and no returned data is copied past it.
+        // `who` is masked to its 160 bits, so the word sent is always an address.
+        // The call is bound first: Yul evaluates arguments right to left, so a
+        // `returndatasize()` beside it would read the size before the call.
+        assembly ("memory-safe") {
+            mstore(0x00, question)
+            mstore(0x04, and(who, 0xffffffffffffffffffffffffffffffffffffffff))
+            let ok := staticcall(cap, oracle, 0x00, 0x24, 0x00, 0x20)
+            if and(ok, eq(returndatasize(), 0x20)) { answer := mload(0x00) }
         }
-
-        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-            return flagged ? SanctionsRead.Flagged : SanctionsRead.Clean;
-        } catch {
-            return SanctionsRead.Unavailable;
-        }
+        if (answer > 1) return SanctionsRead.Unavailable;
+        return answer == 1 ? SanctionsRead.Flagged : SanctionsRead.Clean;
     }
 
     /// @notice #1123 — FAIL-CLOSED position-movement gate. Replaces the fail-open
@@ -13921,11 +14485,7 @@ library LibVaipakam {
     ///         The gate itself also self-heals a stale registry entry on a clean
     ///         read, which a view cannot do and this does not try to.
     function positionMovePartyBlocked(address party) internal view returns (bool) {
-        if (party == address(0) || storageSlot().sanctionsOracle == address(0)) return false;
-        SanctionsRead st = sanctionsStatus(party);
-        if (st == SanctionsRead.Flagged) return true;
-        if (st == SanctionsRead.Clean) return false;
-        return confirmedFlagged(party);
+        return isRecipientBarred(party);
     }
 
     function _assertMovePartyNotSanctioned(address party) private {

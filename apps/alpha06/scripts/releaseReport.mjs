@@ -4,6 +4,7 @@ export function evidence(log) {
   const cases=lines.filter(line=>line.startsWith('Rehearsal passed ')).map(line=>line.slice(17))
   verifyCases(cases)
   const checks=['Post, accept and both positions verified','Verified collateral release to borrower vault',
+    'Verified claim retained after refused withdrawal','Verified separate claim and withdrawal receipts',
     'Verified renewal and holder restrictions','Verified post-grace collateral and closed repayment',
     'Verified funded slot discovery and third-party instructed sale','Verified advance, partial payment and capped payoff',
     'Reserve confirmed','Private cancellation and fill verified','Lending balance confirmed','Instant borrowing confirmed']

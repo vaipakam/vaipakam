@@ -34,8 +34,7 @@ import { type Env, getChainConfigs, type ChainConfig } from './env';
 import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI } from './diamondAbi';
 import { chainNotServed, requestedChainId } from './servedChain';
 import {
-  refreshOneMarketSummary,
-  seedMarketSweepCursorIfAbsent,
+  refreshMarketPairSummaries,
 } from './marketSummary';
 import {
   SIGNED_OFFER_FIELD_NAMES,
@@ -55,14 +54,52 @@ import {
 } from '@vaipakam/lib/hashSignature';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import { NO_COLLECTION, canonicalOrderJson, signedOfferColumns } from '@vaipakam/lib/signedOfferWire';
+import {
+  NO_COLLECTION,
+  canonicalOrderJson,
+  signedOfferColumns,
+  signedTakerFormProblem,
+  type SignedTakerFormProblem,
+} from '@vaipakam/lib/signedOfferWire';
+
+/** #4810 — the intake's error code for each taker-rule form refusal
+ *  (`SignedOfferListTimeWithoutBoth`, `SignedOfferTakerListAndTaker`,
+ *  `SignedOfferOpenTimeWithoutTaker`, `SignedOfferOpenTimeNotAfterListTime`). */
+const TAKER_FORM_ERROR: Record<SignedTakerFormProblem, string> = {
+  ListTimeWithoutBoth: 'taker-list-time-without-both',
+  TakerListAndTaker: 'taker-list-and-taker',
+  OpenTimeWithoutTaker: 'taker-open-time-without-taker',
+  OpenTimeNotAfterListTime: 'taker-open-time-not-after-list-time',
+};
 import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } from '@vaipakam/lib/signedOfferSet';
 import { makerStandings } from './termsStanding';
+import { signedOfferPublicSql } from './signedOfferPublic';
+import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
+import { signedTakeableSql, signedTermAtSql, signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
+import { checkPublicationSignature } from './signedOfferConsent';
+import { needsPublicationConsent, reservedInSet } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
+import {
+  DUE_BY_MIN_TERM_DAYS,
+  ENUM_MAX,
+  intakeTermDays,
+  LIFECYCLE_FLEX_MASK,
+  LIFECYCLE_FLEX_SHORTER_TERM,
+  MAX_INTEREST_BPS,
+  MAX_OFFER_DURATION_DAYS_CEIL,
+} from './contractBounds';
 
 /** A signed offer: the order struct and its signature, which for a smart
- *  account (ERC-6492) can run to a few kilobytes (#2756). */
-export const MAX_SIGNED_OFFER_BODY_BYTES = 16 * 1024;
+ *  account (ERC-6492) can run to a few kilobytes (#2756), and since #4810 the
+ *  maker's publication consent, which can be as long again. Two signatures at
+ *  the shared cap (4 KB each, 8 KB as hex) beside a full order and a 33-order
+ *  set placement fit. */
+export const MAX_SIGNED_OFFER_BODY_BYTES = 24 * 1024;
+
+/** The fields a POST body may carry (#4810): the chain, the order, its
+ *  signature, a set placement, and the maker's publication consent. */
+const POST_BODY_FIELDS: ReadonlySet<string> = new Set(['chainId', 'order', 'signature', 'set', 'publication']);
 
 /** Open CORS. `no-store` (Codex #1145 r8 P3) — the desk's mutation flows
  *  (gasless post / cancel / fill) invalidate their react-query caches and
@@ -79,7 +116,7 @@ function corsHeaders(): HeadersInit {
   };
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -89,7 +126,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function chainConfig(env: Env, chainId: number): ChainConfig | undefined {
+export function chainConfig(env: Env, chainId: number): ChainConfig | undefined {
   try {
     return getChainConfigs(env).find((c) => c.id === chainId);
   } catch {
@@ -101,12 +138,17 @@ function chainConfig(env: Env, chainId: number): ChainConfig | undefined {
 
 const HEX40 = /^0x[0-9a-f]{40}$/; // lowercase-normalized before testing
 const HEX40_ANYCASE = /^0x[0-9a-fA-F]{40}$/;
+const HEX64_ANYCASE = /^0x[0-9a-fA-F]{64}$/;
+const ZERO_ADDRESS = `0x${'0'.repeat(40)}`;
+const ZERO_BYTES32 = `0x${'0'.repeat(64)}`;
 /** Canonical decimal string — no sign, no leading zeros ('0' allowed).
  *  Canonical-form strictness matters: '01' and '1' hash identically once
  *  BigInt-coerced, but would store two different order_json payloads. */
 const DEC = /^(0|[1-9][0-9]*)$/;
 const U256_MAX = (1n << 256n) - 1n;
 const U64_MAX = (1n << 64n) - 1n;
+/** #4734 — one day in seconds, as `LibDueBy` counts whole days. */
+const DAY_SECONDS = 86_400n;
 /** Timestamp sanity ceiling — 9999-12-31T23:59:59Z. Anything above is
  *  malformed input, never a deadline a wallet UI would produce (a signer who
  *  wants "no deadline" uses 0, which the contract treats as GTC). Keeps the
@@ -139,22 +181,9 @@ const DEADLINE_HORIZON_SECONDS = 30n * 86_400n;
  *  itself is now capped at 365d the exemption can no longer be stretched
  *  past 365 days either. */
 const EXPIRY_HORIZON_SECONDS = 365n * 86_400n;
-/** Mirrors `LibVaipakam.MAX_INTEREST_BPS` — the create-time upper-sanity
- *  ceiling on `interestRateBpsMax` (`InterestRateAboveCeiling`). */
-const MAX_INTEREST_BPS = 10_000n;
-/** Mirrors `LibVaipakam.intervalDays` (LibVaipakam.sol:6031-6043) — the
- *  per-cadence checkpoint interval in days, keyed by the wire enum value
- *  (`PeriodicInterestCadence`: 0 None, 1 Monthly, 2 Quarterly,
- *  3 SemiAnnual, 4 Annual). Values are the PERIODIC_INTERVAL_*_DAYS
- *  constants (LibVaipakam.sol:493-496); None maps to 0 on-chain and is
- *  handled separately by the gates below. */
-const CADENCE_INTERVAL_DAYS: Record<string, number> = {
-  '1': 30, // Monthly    — PERIODIC_INTERVAL_MONTHLY_DAYS
-  '2': 90, // Quarterly  — PERIODIC_INTERVAL_QUARTERLY_DAYS
-  '3': 180, // SemiAnnual — PERIODIC_INTERVAL_SEMI_ANNUAL_DAYS
-  '4': 365, // Annual     — PERIODIC_INTERVAL_ANNUAL_DAYS
-};
-
+/** `LibVaipakam.MAX_INTEREST_BPS` (`contractBounds`), as a bigint for the
+ *  rate comparison. */
+const MAX_RATE_BPS = BigInt(MAX_INTEREST_BPS);
 /** uint256-in-decimal-string field names (beyond the specially-bounded ones
  *  handled inline below). */
 const U256_FIELDS = [
@@ -177,17 +206,19 @@ const U256_FIELDS = [
  *  OfferType 0..1, AssetType 0..2, FillMode 0..2,
  *  PeriodicInterestCadence 0..4). */
 const ENUM_FIELDS: Record<string, number> = {
-  offerType: 1,
-  assetType: 2,
-  collateralAssetType: 2,
-  fillMode: 2,
-  periodicInterestCadence: 4,
-  // #3621 — the lender's "either" marks: bit 0 partial repay, bit 1 prepay
-  // listing, nothing else (`LifecycleFlexUnknownBits`).
-  lifecycleFlex: 3,
+  offerType: ENUM_MAX.OfferType,
+  assetType: ENUM_MAX.AssetType,
+  collateralAssetType: ENUM_MAX.AssetType,
+  fillMode: ENUM_MAX.FillMode,
+  periodicInterestCadence: ENUM_MAX.PeriodicInterestCadence,
+  // #3621 / #4733 — the lender's "either" marks (bit 0 partial repay, bit 1
+  // prepay listing, bit 2 this term or shorter); any other bit is refused
+  // (`LifecycleFlexUnknownBits`). A bitmask, so its inclusive max is the
+  // contract's mask (Codex #4884 r6: this read a stale 3).
+  lifecycleFlex: LIFECYCLE_FLEX_MASK,
   // #3635 A — the maker's market link: 0 none, 1 the averaged reference,
   // 2 the term average (`IRateReference.LinkKind`).
-  linkKind: 2,
+  linkKind: ENUM_MAX.LinkKind,
 };
 
 const ADDRESS_FIELDS = [
@@ -208,10 +239,18 @@ const ADDRESS_FIELDS = [
  *  fees here: the fees are governance-tunable, so like every other DYNAMIC
  *  rule the fill re-checks them (a cap below today's fee refuses today's
  *  fill and the app's preview says so). */
-const U16_FIELDS = ['maxTreasuryFeeBps', 'maxLoanInitiationFeeBps'] as const;
+const U16_FIELDS = [
+  'maxTreasuryFeeBps',
+  'maxLoanInitiationFeeBps',
+  'minLiquidationLtvBps', // #4475
+  'maxLiqDiscountBps', // #4475
+] as const;
+/** #4475 — both stamp-bound fields are basis points of the collateral's worth:
+ *  a line above 10000 refuses every loan, so such an order can never fill. */
+const STAMP_BOUND_MAX_BPS = 10_000;
 /** #3635 A — `LibVaipakam.MAX_INTEREST_BPS`: the furthest a link's margin
  *  may sit from the linked rate, either way. */
-const MAX_LINK_MARGIN_BPS = 10_000;
+const MAX_LINK_MARGIN_BPS = MAX_INTEREST_BPS;
 const U16_MAX = 0xffffn;
 
 const BOOL_FIELDS = [
@@ -265,7 +304,7 @@ function validateOrder(
   raw: Record<string, unknown>,
   now: number,
 ): { order: SignedOrderWire } | { error: string } {
-  // Exactly the 49 struct fields — unknown keys are rejected so order_json
+  // Exactly the 55 struct fields — unknown keys are rejected so order_json
   // stays the canonical replay payload (extra junk would survive into the
   // stored JSON otherwise).
   const keys = Object.keys(raw);
@@ -331,6 +370,12 @@ function validateOrder(
     out[f] = v;
   }
 
+  // #4475 — the borrower's bound on the opening stamp. Beyond 100% it is an
+  // order no fill can meet (the line) or a meaningless ceiling (the discount).
+  for (const f of ['minLiquidationLtvBps', 'maxLiqDiscountBps'] as const) {
+    if (Number(out[f]) > STAMP_BOUND_MAX_BPS) return { error: `invalid-${f}` };
+  }
+
   // #3635 A — the link margin, in basis points, may be negative; the contract
   // refuses a margin beyond plus or minus the protocol's maximum rate
   // (`RateLinkInvalid`), and a margin with no link.
@@ -345,7 +390,7 @@ function validateOrder(
   }
 
   // #3328 — a signed COLLECTION offer (setKind != 0) is filled only through
-  // `CollectionOfferFacet.fillSignedCollectionOffer`, never through the
+  // `SignedCollectionOfferFacet.fillSignedCollectionOffer`, never through the
   // acceptSignedOffer / match routes this book serves (the contract refuses
   // it there with `SignedOfferWrongRoute`), and its collateral is an NFT,
   // which the v0.5 shape check below refuses anyway. So the book carries
@@ -355,16 +400,40 @@ function validateOrder(
     out[f] = zero;
   }
 
-  // durationDays — the contracts' hard governance ceiling is
-  // MAX_OFFER_DURATION_DAYS_CEIL = 4385 (same bound parseMarketFilter uses).
+  // #4734 — dueBy: uint64 unix seconds, 0 = the order names a term. A dated
+  // order names no term (`durationDays` 0, else `DueByWithTerm`).
   {
+    const v = raw.dueBy;
+    if (typeof v !== 'string' || !DEC.test(v) || BigInt(v) > U64_MAX) {
+      return { error: 'invalid-dueBy' };
+    }
+    out.dueBy = v;
+  }
+  const dated = out.dueBy !== '0';
+
+  // durationDays — a dated order carries 0 (#4734, `DueByWithTerm`); an
+  // undated one names a term of at least one day.
+  {
+    // stored-term: the signed field itself, checked against the date beside it.
     const v = raw.durationDays;
     if (typeof v !== 'string' || !DEC.test(v)) return { error: 'invalid-durationDays' };
     const n = Number(v);
-    if (!Number.isInteger(n) || n < 1 || n > 4385) {
+    if (dated) {
+      if (n !== 0) return { error: 'due-by-with-term' };
+    } else if (!Number.isInteger(n) || n < 1) {
       return { error: 'invalid-durationDays' };
     }
     out.durationDays = v;
+  }
+  // ONE term rule for both shapes (Codex #4884 r6): the term the contract
+  // creates the offer with (`LibDueBy.createTerm`: the named term, or the
+  // whole days left to the due-by date) is held to the hard ceiling
+  // MAX_OFFER_DURATION_DAYS_CEIL (`OfferDurationExceedsCap`). A dated
+  // order's term only shrinks after intake, so passing here at intake is
+  // what every later fill also passes.
+  // stored-term: an undated order's (`dated` is false).
+  if (!dated && intakeTermDays(Number(out.durationDays), 0n, now) > MAX_OFFER_DURATION_DAYS_CEIL) {
+    return { error: 'invalid-durationDays' };
   }
 
   // amount — the matcher rejects a zero signed minimum (#616 round-3) and
@@ -396,6 +465,48 @@ function validateOrder(
     out.expiresAt = v;
   }
 
+  // #4734 — the due-by rules the book applies as the order materializes
+  // (`LibDueBy.admitOnBook`), each a guaranteed refusal on every fill: only
+  // a borrower's request may name a date (the ERC-20 shape and the refinance
+  // tag are refused below for every order), at least one whole day must be
+  // left, and the order must end (`expiresAt`) no later than one day before
+  // the date. The term a fill binds is the whole days left at that fill.
+  if (dated) {
+    const dueBy = BigInt(out.dueBy as string);
+    if (out.offerType !== '1') return { error: 'due-by-not-borrower-request' };
+    if (dueBy > TS_SANITY_MAX) return { error: 'invalid-dueBy' };
+    const term = intakeTermDays(0, dueBy, now);
+    if (term < DUE_BY_MIN_TERM_DAYS) return { error: 'due-by-too-close' };
+    if (term > MAX_OFFER_DURATION_DAYS_CEIL) return { error: 'due-by-term-above-ceiling' };
+    const end = BigInt(out.expiresAt as string);
+    if (end === 0n || end > dueBy - DAY_SECONDS) return { error: 'due-by-end-too-late' };
+  }
+
+  // #4810 — who may take the order, in stages. Each refusal mirrors the
+  // static half of `LibSignedOffer.takerFailure`, a guaranteed refusal on
+  // every fill. The book never stores the list itself, only its root; a
+  // listed taker brings its own proof to the fill.
+  {
+    const root = raw.takerRoot;
+    if (typeof root !== 'string' || !HEX64_ANYCASE.test(root)) return { error: 'invalid-takerRoot' };
+    out.takerRoot = root.toLowerCase();
+    for (const f of ['listOpenAt', 'openToAllAt'] as const) {
+      const v = raw[f];
+      if (typeof v !== 'string' || !DEC.test(v) || BigInt(v) > U64_MAX) return { error: `invalid-${f}` };
+      out[f] = v;
+    }
+    // The form refusals come from the one off-chain copy of the contract's
+    // rule (`signedTakerFormProblem`), shared with the apps' fill checks.
+    const form = signedTakerFormProblem(out as Parameters<typeof signedTakerFormProblem>[0]);
+    if (form !== null) return { error: TAKER_FORM_ERROR[form] };
+    const listOpenAt = BigInt(out.listOpenAt as string);
+    const openToAllAt = BigInt(out.openToAllAt as string);
+    // An opening at or after the order's end is refused below, once the
+    // signature deadline is read (design #4810 item 9).
+    if (openToAllAt > TS_SANITY_MAX) return { error: 'invalid-openToAllAt' };
+    if (listOpenAt > TS_SANITY_MAX) return { error: 'invalid-listOpenAt' };
+  }
+
   // deadline — signature validity; 0 = no deadline (contract-side GTC).
   {
     const v = raw.deadline;
@@ -421,6 +532,23 @@ function validateOrder(
     out.deadline = v;
   }
 
+  // #4810 (design item 9) — the book holds only orders that become public.
+  // An order reserved for a wallet or a list with no time to open to
+  // everyone is a private order and travels as a private link, never through
+  // the book; one that opens to everyone only at or after it ends never
+  // becomes public either. When it ends is the one shared rule
+  // (`@vaipakam/lib/signedOfferEnd`): at its expiry's second, or after its
+  // signature deadline's own second.
+  {
+    const reserved = out.allowedTaker !== ZERO_ADDRESS || out.takerRoot !== ZERO_BYTES32;
+    const openToAllAt = BigInt(out.openToAllAt as string);
+    if (reserved && openToAllAt === 0n) return { error: 'taker-never-public' };
+    if (reserved) {
+      // Each time was held to TS_SANITY_MAX above, so a number states it exactly.
+      if (!signedOfferUnexpired(Number(out.expiresAt), Number(out.deadline), Number(openToAllAt))) return { error: 'taker-open-after-end' };
+    }
+  }
+
   // ── Static fill-path materialization invariants (Codex #1145 r1) ──
   // Checked in the order the fill path hits them so a multi-violation
   // order reports the same FIRST reason the live revert would.
@@ -442,6 +570,12 @@ function validateOrder(
   if (out.lifecycleFlex !== '0' && out.offerType !== '0') {
     return { error: 'lifecycle-flex-not-allowed' };
   }
+  // (b1b) #4733 `ShorterTermNeedsFullTermInterest` — "this term or shorter"
+  // belongs only on an offer that owes the full term's interest; one that
+  // owes interest by time already takes any shorter term.
+  if ((Number(out.lifecycleFlex) & LIFECYCLE_FLEX_SHORTER_TERM) !== 0 && out.useFullTermInterest !== true) {
+    return { error: 'shorter-term-needs-full-term-interest' };
+  }
   // (b) `_createOfferSetup` self-lending guard: principal and collateral
   // must be distinct contracts (`SelfCollateralizedOffer`). The contract
   // exempts a zero lendingAsset from this guard, but the zero-address gate
@@ -462,15 +596,18 @@ function validateOrder(
   // Wallet` → `_createOfferSetup`.
   {
     const cadence = out.periodicInterestCadence as string;
-    const durationDays = Number(out.durationDays as string);
+    // #4734 — a dated order's term is the whole days left; read it now (a
+    // later fill only shortens it, so a refusal now stays a refusal).
+    const durationDays = dated
+      ? Number((BigInt(out.dueBy as string) - BigInt(now)) / DAY_SECONDS)
+      // stored-term: an undated order's (the dated branch is above).
+      : Number(out.durationDays as string);
     // Filter 1 (OfferCreateFacet.sol:1065-1075): a non-None cadence
     // whose checkpoint interval lands at or after maturity is
     // meaningless — `intervalDays(cadence) >= durationDays` reverts
     // `CadenceNotAllowed` (e.g. Monthly on a 7d or 30d order).
-    if (
-      cadence !== '0' &&
-      CADENCE_INTERVAL_DAYS[cadence] >= durationDays
-    ) {
+    const minTermDays = cadenceMinTermDays(cadence);
+    if (cadence !== '0' && (minTermDays === null || durationDays < minTermDays)) {
       return { error: 'cadence-interval-too-long' };
     }
     // Multi-year mandatory-cadence floor (OfferCreateFacet.sol:994-1034):
@@ -501,7 +638,7 @@ function validateOrder(
   // legitimate no-interest shape and stays accepted).
   if (rateMax < rate) return { error: 'rate-range' };
   // `InterestRateAboveCeiling` — LibVaipakam.MAX_INTEREST_BPS = 10000.
-  if (rateMax > MAX_INTEREST_BPS) return { error: 'rate-above-ceiling' };
+  if (rateMax > MAX_RATE_BPS) return { error: 'rate-above-ceiling' };
   // `AonRequiresSingleValueAmount` — a range under AON is meaningless.
   if (out.fillMode === '1' && amount !== amountMax) {
     return { error: 'aon-single-value' };
@@ -578,7 +715,7 @@ function validateOrder(
 /**
  * POST /signed-offers
  *
- * Body: `{ chainId: number, order: <49-field SignedOffer wire object>,
+ * Body: `{ chainId: number, order: <55-field SignedOffer wire object>,
  *          signature: 0x-hex, set?: { others: 0x-hash[], index: number } }` —
  * every uint as a decimal string, addresses 0x-40-hex, bools as booleans (the
  * same shape GET returns and takers replay on-chain). `set` is present only
@@ -635,6 +772,14 @@ export async function handleSignedOfferPost(
   }
   const b = body as Record<string, unknown>;
 
+  // #4810 — the body carries exactly these fields. Anything else is refused
+  // by name, never ignored: the book never receives or stores a taker list
+  // or a proof (only the list's root is signed), so an upload carrying one,
+  // or any field this route does not read, is a client mistake to surface.
+  for (const key of Object.keys(b)) {
+    if (!POST_BODY_FIELDS.has(key)) return jsonResponse({ error: 'unexpected-field', field: key }, 400);
+  }
+
   if (
     typeof b.chainId !== 'number' ||
     !Number.isInteger(b.chainId) ||
@@ -683,6 +828,15 @@ export async function handleSignedOfferPost(
     if (problem !== null) return jsonResponse({ error: problem }, 400);
     const raw = b.set as { others: string[]; index: number };
     placement = { others: raw.others as Hex[], index: raw.index };
+  }
+  if (reservedInSet(order, placement)) {
+    return jsonResponse(
+      {
+        error: 'reserved-order-in-set',
+        message: 'This order names who may take it first and was signed together with others. The book keeps it only when it is signed on its own.',
+      },
+      400,
+    );
   }
 
   // Recompute the EIP-712 struct hash (= the ledger key) and check the
@@ -746,6 +900,66 @@ export async function handleSignedOfferPost(
       : jsonResponse({ error: 'signature-check-unavailable' }, 503);
   }
   const accepted = (status: 200 | 201) => jsonResponse({ chainId, orderHash }, status);
+  const withdrawnResponse = (withdrawnAt: number) =>
+    jsonResponse(
+      {
+        error: 'publication-withdrawn',
+        withdrawnAt,
+        message: 'The maker withdrew this order from the book. To list again, sign a new order.',
+      },
+      409,
+    );
+
+  // #4810 — a withdrawal is final for its order: the book keeps only the
+  // order's hash and the time, and takes neither the order nor its consent
+  // again, so an old consent cannot list it a second time.
+  try {
+    const withdrawn = await env.DB.prepare(
+      `SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`,
+    )
+      .bind(chainId, orderHash)
+      .first<{ withdrawn_at: number }>();
+    if (withdrawn) return withdrawnResponse(withdrawn.withdrawn_at);
+  } catch (err) {
+    console.error('[signedOfferRoutes] withdrawal lookup failed', redactedError(err));
+    return jsonResponse({ error: 'lookup-failed' }, 500);
+  }
+
+  // #4810 — an order that names who may take it first is kept only with the
+  // maker's own consent to list it from its open time (a signature over the
+  // order hash, `PublishSignedOffer`), checked against the order's signer on
+  // this chain. Holding a link gives anyone the whole signed order, so the
+  // upload alone never publishes it. An order open to everyone needs none
+  // and carries none.
+  let publicationSignature: Hex | null = null;
+  if (needsPublicationConsent(order)) {
+    if (b.publication === undefined || b.publication === null) {
+      return jsonResponse(
+        {
+          error: 'publication-consent-missing',
+          message: 'This order names who may take it first. The book lists it only with the maker’s signed consent.',
+        },
+        400,
+      );
+    }
+    const consent = await checkPublicationSignature(
+      'PublishSignedOffer',
+      b.publication,
+      chain.rpc,
+      chainId,
+      chain.diamond as Address,
+      order.signer as Address,
+      orderHash,
+      signatureChecker,
+      accountCodeReader,
+    );
+    if (!consent.ok) {
+      return jsonResponse(consent.message === undefined ? { error: consent.error } : { error: consent.error, message: consent.message }, consent.status);
+    }
+    publicationSignature = consent.signature;
+  } else if (b.publication !== undefined && b.publication !== null) {
+    return jsonResponse({ error: 'publication-not-needed' }, 400);
+  }
 
   // Idempotent re-post: the order hash binds every field, so an existing row
   // IS this order. An ACTIVE row returns 200 without being touched, a
@@ -755,6 +969,8 @@ export async function handleSignedOfferPost(
   // become fillable again), and would let a re-post clobber lifecycle
   // columns the chainIndexer owns.
   try {
+// signed-offer-read: the re-post of the whole order by its holder; answers
+// only whether this order is already stored.
     const existing = await env.DB.prepare(
       `SELECT status FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
     )
@@ -946,17 +1162,20 @@ export async function handleSignedOfferPost(
   // the same one the off-chain restore re-admits archived rows against (#1481).
   const columns = signedOfferColumns(order);
   try {
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       `INSERT OR IGNORE INTO signed_offers
         (chain_id, order_hash, signer, order_json, signature,
          offer_type, lending_asset, collateral_asset, duration_days,
          asset_type, collateral_asset_type,
          interest_rate_bps, interest_rate_bps_max,
          amount, amount_max, collateral_amount, collateral_amount_max,
-         fill_mode, expires_at, deadline, nonce,
-         status, filled_amount, created_at, updated_at, offer_set,
+         fill_mode, expires_at, deadline, nonce, public_from, publication_signature,
+         status, filled_amount, created_at, updated_at, offer_set, min_term_days,
          last_event_block, last_event_tx_index, last_event_log_index)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (
+          SELECT 1 FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?
+        )`,
     )
       .bind(
         chainId,
@@ -980,44 +1199,54 @@ export async function handleSignedOfferPost(
         columns.expires_at,
         columns.deadline,
         columns.nonce,
+        columns.public_from,
+        publicationSignature,
         // '0' on a fresh order; the observed on-chain cumulative when the
         // ingest gate saw a live below-ceiling remainder (Codex #1145 r7).
         initialFilledAmount,
         now,
         now,
         placement === null ? null : canonicalPlacementJson(placement),
+        columns.min_term_days,
         // Born off chain: unknown (no event has changed it) unless the fill
         // seeded above was read, at the named block (see the gate above).
         ...lastEventBinds(seededAt),
+        // #4810 — the withdrawal check and the write are ONE statement, so a
+        // withdrawal landing after the lookup above can never be undone by
+        // this post (Codex #4884 r1).
+        chainId,
+        orderHash,
       )
       .run();
+    if ((inserted.meta?.changes ?? 0) === 0) {
+      // Nothing written: the order is already in the book (a repeat post,
+      // answered as before), or it was withdrawn since the lookup above.
+      const withdrawn = await env.DB.prepare(
+        `SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`,
+      )
+        .bind(chainId, orderHash)
+        .first<{ withdrawn_at: number }>();
+      if (withdrawn) return withdrawnResponse(withdrawn.withdrawn_at);
+    }
     // #1270 — gasless posts never cross the chain scan, so the POST
-    // maintains its own market's discovery row synchronously (the
+    // maintains its own pair's discovery rows synchronously (the
     // scan-tail sweep would also catch it via updated_at, but only at
     // scan cadence — a fresh signed-only market should be discoverable
     // immediately). Fail-open: the row is persisted and served by
     // GET /signed-offers regardless; a summary hiccup self-heals on
     // the next sweep.
     try {
-      await refreshOneMarketSummary(
+      // #4734 (Codex #4884 r4) — every tenor of the order's pair, never the
+      // one tenor its term has now: a dated order moves between tenors as
+      // days pass, and the pair is the one unit every refresh shares.
+      await refreshMarketPairSummaries(
         env.DB,
         chainId,
-        {
-          lendingAsset: order.lendingAsset,
-          collateralAsset: order.collateralAsset,
-          durationDays: Number(order.durationDays),
-        },
+        { lendingAsset: order.lendingAsset, collateralAsset: order.collateralAsset },
         now,
       );
-      // #1270 (Codex #1288 r5) — best-effort OPTIMIZATION: on a chain
-      // empty at migration this POST is the first market write, so seed
-      // the sweep watermark now to spare the first ingest sweep a
-      // one-time `since = 0` full recompute. Not correctness-critical:
-      // if this seed fails (or is skipped), the sweep's absent-cursor
-      // fallback is `since = 0`, which still reflects this row exactly
-      // (Codex #1288 r6) — which is why it stays inside the same
-      // fail-open block as the refresh.
-      await seedMarketSweepCursorIfAbsent(env.DB, chainId, now);
+      // The sweep's watermark is not touched here: only a finished sweep
+      // writes it, so the first sweep always recomputes every pair.
     } catch (err) {
       console.error('[signedOfferRoutes] market_summary refresh failed', redactedError(err));
     }
@@ -1113,14 +1342,18 @@ export async function handleSignedOffersGet(
     return jsonResponse({ error: 'bad-collateral-asset' }, 400);
   }
   const durationDays = durationRaw === null ? NaN : Number(durationRaw);
-  if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 4385) {
+  if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > MAX_OFFER_DURATION_DAYS_CEIL) {
     return jsonResponse({ error: 'bad-duration-days' }, 400);
   }
   // #1247 PAG-011 — optional signer scope: the price-ordered per-side
   // cap silently drops lower-priority depth, which is fine for a
   // top-of-book ladder but must never hide a maker's OWN cancellable
   // orders behind other makers' depth. A signer-scoped read returns
-  // that wallet's rows regardless of book position.
+  // that wallet's rows regardless of book position, but only the PUBLIC
+  // ones (#4810): an order still held for a named wallet or a list is left
+  // out of every read, signer-scoped included, since anyone can name a
+  // signer. The maker reaches a held order by its hash (the status read
+  // and the withdrawal), never through this list.
   const signerRaw = url.searchParams.get('signer');
   const signer =
     signerRaw !== null && /^0x[0-9a-fA-F]{40}$/.test(signerRaw)
@@ -1139,18 +1372,28 @@ export async function handleSignedOffersGet(
     // and 0093 removed the older shapes (#1481, #3327).
     const perSideCap =
       signer !== null ? SIGNER_BOOK_ROWS_PER_SIDE : MAX_BOOK_ROWS_PER_SIDE;
+    // #4734 — an order is in the tenor of its term NOW: a dated order
+    // (stored term 0) the whole days left to its date (bound to `now`).
+    const BOOK_TERM = signedTermAtSql('', '?');
+    // The shared book leaves out an order nobody can take any more: a dated
+    // one whose term no longer admits its interest schedule. The maker's own
+    // read keeps it, so the maker can still see it and cancel it.
+    const TAKEABLE = signer !== null ? '' : `AND ${signedTakeableSql('', '?')}`;
+    const takeableBinds = signer !== null ? [] : [now];
     const sideQuery = (offerType: 0 | 1, orderBy: string) =>
+      // takeable-term: `TAKEABLE` above, the rule for all but the maker's own read.
       env.DB.prepare(
         `SELECT order_hash, signer, order_json, signature, status,
                 filled_amount, expires_at, deadline, replay_pending_through, offer_set
            FROM signed_offers
           WHERE chain_id = ? AND status = 'active'
             ${signer !== null ? '' : 'AND replay_pending_through IS NULL'}
-            AND lending_asset = ? AND collateral_asset = ? AND duration_days = ?
+            AND lending_asset = ? AND collateral_asset = ? AND ${BOOK_TERM} = ?
             AND offer_type = ?
             ${signer !== null ? 'AND signer = ?' : ''}
-            AND (expires_at = 0 OR expires_at > ?)
-            AND (deadline = 0 OR deadline > ?)
+            AND ${signedUnexpiredSql('', '?')}
+            AND ${signedOfferPublicSql('')}
+            ${TAKEABLE}
           ORDER BY ${orderBy}, created_at ASC, order_hash
           LIMIT ?`,
       )
@@ -1159,11 +1402,13 @@ export async function handleSignedOffersGet(
             chainId,
             lendingAsset,
             collateralAsset,
+            now,
             durationDays,
             offerType,
             ...(signer !== null ? [signer] : []),
             now,
             now,
+            ...takeableBinds,
             // One past the cap so truncation is DETECTED, not guessed
             // (#1247 PAG-011 — the slice below keeps the cap; the flag
             // tells clients depth was dropped).
@@ -1178,25 +1423,29 @@ export async function handleSignedOffersGet(
     // incomplete rather than shown it as whole. A signer-scoped read is the
     // maker's own view and LISTS them, flagged `replayPending`: the signature
     // is still valid on chain, so the maker must keep the way to cancel it.
+    // takeable-term: `TAKEABLE` above, as in the book query.
     const awaitingQuery = env.DB.prepare(
       `SELECT COUNT(*) AS n
          FROM signed_offers
         WHERE chain_id = ? AND status = 'active'
           AND replay_pending_through IS NOT NULL
-          AND lending_asset = ? AND collateral_asset = ? AND duration_days = ?
+          AND lending_asset = ? AND collateral_asset = ? AND ${BOOK_TERM} = ?
           ${signer !== null ? 'AND signer = ?' : ''}
-          AND (expires_at = 0 OR expires_at > ?)
-          AND (deadline = 0 OR deadline > ?)`,
+          AND ${signedUnexpiredSql('', '?')}
+          AND ${signedOfferPublicSql('')}
+          ${TAKEABLE}`,
     )
       .bind(
         ...[
           chainId,
           lendingAsset,
           collateralAsset,
+          now,
           durationDays,
           ...(signer !== null ? [signer] : []),
           now,
           now,
+          ...takeableBinds,
         ],
       )
       .first<{ n: number }>();

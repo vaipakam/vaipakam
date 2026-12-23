@@ -25,7 +25,7 @@ import { erc20Abi, parseEther, type Hex } from 'viem';
 import { WETH } from '@vaipakam/anvil-harness/lending';
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
-import { NO_COLLECTION, NO_RATE_LINK } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import { orderHashOf, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from '../../src/shared/desk/signedOrder';
 import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { postSignedOrder } from '../lib/stub';
@@ -83,6 +83,9 @@ async function signedLenderOrder(role: Role, tliq: Hex, diamond: Hex, until: str
     deadline: until,
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
+    ...NO_STAMP_BOUND,
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...patch,
   };
   const signature = await accountFor(role).signTypedData({
@@ -169,7 +172,7 @@ test('a signed order is filled whole from the desk: the protocol’s preview, te
   await expect(confirm).toBeEnabled();
 
   const sent = flags.sentTransactions;
-  const signed = flags.typedDataRequests.AcceptTerms ?? 0;
+  const signed = flags.typedDataRequests.Accept ?? 0;
   const balance = (token: Hex, who: Hex) => sc.pub.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [who] });
   const makerBefore = await balance(WETH, makerVault);
   await confirm.click();
@@ -179,7 +182,7 @@ test('a signed order is filled whole from the desk: the protocol’s preview, te
   await expect(finish).toContainText('credited to your vault, free to withdraw');
   await expect(finish).toContainText('locked in your vault');
   await expect(finish.locator('a[href^="/positions/"]')).toContainText(/Open loan #\d+/);
-  expect(flags.typedDataRequests.AcceptTerms ?? 0).toBe(signed + 1);
+  expect(flags.typedDataRequests.Accept ?? 0).toBe(signed + 1);
   expect(flags.sentTransactions).toBe(sent + 2);
 
   // The chain agrees: the order is used whole, the maker's vault gave the

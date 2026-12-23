@@ -61,6 +61,12 @@ Every piece of text on a page is in exactly one tier.
 - **Tier C, mechanism and background, one tap away.** How the race arises,
   why the protocol holds the action, how listings expire, how a tier is
   computed.
+  Tier C has two homes (#4518). A sentence's own explanation stays a copy
+  entry behind its "Why?" button. How a whole feature works moves to the
+  user guide, one section per topic, reached from the topic's heading
+  (RB-HELP below), so the app keeps no second copy of the guide. Money facts
+  never move there: every figure, consequence and remedy stays on the page
+  as tier A or B.
 
 **Tier A overrides every folding and word-budget rule.** A typecheck-time
 guard refuses an inline Basic-mode paragraph over a word budget unless it is
@@ -78,6 +84,21 @@ can go wrong) opened from its card header, and every protocol term shown in
 Advanced mode is a tap target that opens its glossary entry. Tooltips are
 not used: they fail on touch screens, cannot hold a long explanation and
 are poor for screen readers.
+
+**Topic headings (#4518).** A heading whose topic has a section in the
+reader's mode of the user guide carries a guide icon right after it
+(RB-ICONS). The icon opens the same panel on that section: the section's
+summary first, a "Read the guide" button that shows the whole section, and
+last the link to the whole guide at that section. The text comes from the
+shared guide package (`@vaipakam/user-guide`) in the reader's language,
+loaded when the panel first opens, with English shown and said to be English
+where the guide has no translation. Which heading opens which section, per
+mode, is one data file (`src/shared/help/guideTopics.json`); a heading whose
+mode has no section shows no icon. The app's typecheck refuses an entry whose
+section is missing, or has no summary, in any language the guide ships. The
+section renders as plain elements only: no raw HTML, guide-section links go
+into the guide page, other links only when they are https, pictures as their
+alt text.
 
 ### RB-ACTION — action-first pages
 
@@ -444,6 +465,12 @@ its label. The icon families are:
   after the sentence it explains, which opens the help panel of RB-HELP; its
   accessible name is "Why?", its description is that sentence, and its tap
   area is at least 44 px square; no hover tooltip, since touch has no hover).
+  A second member of the same "more about this" kind, a topic icon (an open
+  book, #4518), sits right after a topic heading and opens that topic's
+  section of the user guide in the help panel (RB-HELP); its accessible name
+  is "About" and the heading, and it has the same 44 px tap area. The info
+  button explains one sentence; the topic icon opens the guide on a whole
+  feature.
 - **Places**: one icon per destination of the page map, beside or above the
   destination's name on the phone bar and the desktop column. The one place
   the names fold away is the desktop panel the reader has chosen to collapse:

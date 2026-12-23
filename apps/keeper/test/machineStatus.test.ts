@@ -22,7 +22,7 @@ import type { Env } from '../src/env';
 import { createSqliteD1 } from './helpers/sqliteD1';
 
 const ddl = (f: string) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8');
-const MACHINE = ddl('0024_keeper_machine.sql');
+const MACHINE = `${ddl('0024_keeper_machine.sql')};\n${ddl('0026_keeper_machine_providers.sql')}`;
 const RECORD = ddl('0012_keeper_decision_record.sql');
 
 const MIN = 60_000;
@@ -35,6 +35,7 @@ function row(over: Partial<MachineRow>): MachineRow {
     roleNote: null,
     build: 'abc',
     signer: null,
+    providers: null,
     tickAt: null,
     updateAt: NOW - MIN,
     updateResult: 'success',
@@ -99,8 +100,9 @@ describe('keeper_machine rows', () => {
   it('records the holder, keeps its signer and updater record through a decline, and stores readiness beside them', async () => {
     const { d1 } = createSqliteD1([MACHINE]);
     const db = d1 as unknown as D1Database;
-    await recordTickRole(db, { runnerId: 'host:a', role: 'holder', roleNote: null, build: 'b1', signer: '0xABCD', nowMs: NOW, update: { at: NOW - MIN, result: 'success' } });
-    await recordTickRole(db, { runnerId: 'host:a', role: 'declined', roleNote: 'runner "host:b" holds the one-runner lease', build: 'b2', signer: null, nowMs: NOW + MIN, update: null });
+    await recordTickRole(db, { runnerId: 'host:a', role: 'holder', roleNote: null, build: 'b1', signer: '0xABCD', providers: '84532 2/2', nowMs: NOW, update: { at: NOW - MIN, result: 'success' } });
+    expect((await readMachines(db))[0]?.providers).toBe('84532 2/2');
+    await recordTickRole(db, { runnerId: 'host:a', role: 'declined', roleNote: 'runner "host:b" holds the one-runner lease', build: 'b2', signer: null, providers: null, nowMs: NOW + MIN, update: null });
     await recordReadiness(db, { runnerId: 'host:b', build: 'b2', ready: false, note: 'no updater record', nowMs: NOW, update: null });
     const rows = await readMachines(db);
     expect(rows).toHaveLength(2);
@@ -110,7 +112,7 @@ describe('keeper_machine rows', () => {
   });
   it('never throws on a failed write', async () => {
     const { d1 } = createSqliteD1([]); // no table
-    expect(await recordTickRole(d1 as unknown as D1Database, { runnerId: 'x', role: 'holder', roleNote: null, build: 'b', signer: null, nowMs: NOW, update: null })).toBe(false);
+    expect(await recordTickRole(d1 as unknown as D1Database, { runnerId: 'x', role: 'holder', roleNote: null, build: 'b', signer: null, providers: null, nowMs: NOW, update: null })).toBe(false);
   });
 });
 

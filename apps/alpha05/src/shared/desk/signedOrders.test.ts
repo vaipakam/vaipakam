@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, keccak256, type Log } from 'viem';
-import { NO_COLLECTION, NO_RATE_LINK, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
 import { cancelCall, FLOOR_STEP, measureSignedCancel, nextCancelFloor, orderSentence, signedCancelBlockers, signedCancelReceipt, targetKey, type SignedCancelReview } from './cancelSigned';
-import { fillable, mySignedOrderFrom, readMySignedOrders, sharedNonces, SIGNED_OFFER, standingOf, type MySignedOrder } from './mySignedOrders';
+import { fillable, mySignedOrderFrom, readMySignedOrders, sharedNonces, SIGNED_OFFER, signedOrderRowFrom, standingOf, type MySignedOrder } from './mySignedOrders';
 import { lapsesAt, orderHashOf, signedStake, signedStakeLeft, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from './signedOrder';
 import { createIndexerClient } from '../reads/world/indexerClient';
 
@@ -57,6 +57,9 @@ function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
     deadline: '2000',
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
+    ...NO_STAMP_BOUND,
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...patch,
   };
 }
@@ -96,9 +99,10 @@ describe('the signed order', () => {
     expect(signedStake(order({ offerType: '1', collateralAmountMax: '0' }))).toEqual({ asset: LIQ, amount: 500_000_000n });
   });
 
-  it('lapses at the earlier of its expiry and its deadline, or never', () => {
-    expect(lapsesAt(order({ expiresAt: '3000', deadline: '2500' }))).toBe(2500);
-    expect(lapsesAt(order({ expiresAt: '0', deadline: '2500' }))).toBe(2500);
+  it('ends at its expiry, or just after its deadline’s own second, whichever is first, or never', () => {
+    expect(lapsesAt(order({ expiresAt: '3000', deadline: '2500' }))).toBe(2501);
+    expect(lapsesAt(order({ expiresAt: '0', deadline: '2500' }))).toBe(2501);
+    expect(lapsesAt(order({ expiresAt: '2500', deadline: '2500' }))).toBe(2500);
     expect(lapsesAt(order({ expiresAt: '0', deadline: '0' }))).toBeNull();
   });
 });
@@ -116,6 +120,14 @@ describe('your signed orders, from the offer book', () => {
       mySignedOrderFrom({ ...row(order()), order: { ...row(order()).order, lendingAsset: WETH.toUpperCase().replace('0X', '0x') } }, ME, market),
     ).toBeNull();
     expect(mySignedOrderFrom(null, ME, market)).toBeNull();
+  });
+
+  it('places a dated order on the market its term binds at now (#4734)', () => {
+    const now = 1_800_000_000n;
+    const dated = order({ durationDays: '0', dueBy: String(now + 30n * 86_400n + 5n) });
+    expect(signedOrderRowFrom(row(dated), market, ME as Hex, now)).not.toBeNull();
+    // A day later the same order binds 29 days: it leaves the 30-day market.
+    expect(signedOrderRowFrom(row(dated), market, ME as Hex, now + 86_400n)).toBeNull();
   });
 
   it('asks the book scoped to the signer and counts what it could not read', async () => {
@@ -149,12 +161,15 @@ describe('where the chain stands', () => {
     expect(standingOf(order(), 100000000000000000n, true, 9999)).toBe('used');
     expect(standingOf(order(), 200000000000000000n, false, 1)).toBe('used');
     expect(standingOf(order(), 0n, true, 9999)).toBe('nonce-cancelled');
-    expect(standingOf(order(), 0n, false, 2001)).toBe('lapsed');
-    expect(standingOf(order(), 0n, false, 2000)).toBe('open');
+    expect(standingOf(order(), 0n, false, 2000)).toBe('lapsed');
+    expect(standingOf(order(), 0n, false, 1999)).toBe('open');
+    // A deadline still counts during its own second.
+    expect(standingOf(order({ expiresAt: '0' }), 0n, false, 2000)).toBe('open');
+    expect(standingOf(order({ expiresAt: '0' }), 0n, false, 2001)).toBe('lapsed');
     expect(standingOf(order(), null, false, 1)).toBe('unread');
     // #3327 — nonce 7 sits below a floor of 8, at the floor it does not.
-    expect(standingOf(order(), 0n, false, 2000, 8n)).toBe('floor-cancelled');
-    expect(standingOf(order(), 0n, false, 2000, 7n)).toBe('open');
+    expect(standingOf(order(), 0n, false, 1999, 8n)).toBe('floor-cancelled');
+    expect(standingOf(order(), 0n, false, 1999, 7n)).toBe('open');
     expect(standingOf(order(), 200000000000000000n, false, 1, 8n)).toBe('used');
   });
 

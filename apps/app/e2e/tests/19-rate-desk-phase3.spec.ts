@@ -102,7 +102,7 @@ async function fundBorrowerMusdc(decimals: number): Promise<void> {
   await confirm(hash, 'mint (rate-desk seeding)');
 }
 
-/** `OfferMatchFacet.previewMatch(L, B, matcher, initiator)` — the contract's
+/** `MatchPreviewFacet.previewMatch(L, B, matcher, initiator)` — the contract's
  *  own verdict the band must obey (§5.2), for the wallet the page is
  *  connected as: the app's own preview names that wallet as the matcher and,
  *  since it sends the match itself, the route's initiator (#2459 r2, r4). */

@@ -198,6 +198,8 @@ async function offerRow(id) {
     collateralAmountMax: (o.collateralAmountMax === 0n ? o.collateralAmount : o.collateralAmountMax).toString(),
     collateralAmountFilled: o.collateralAmountFilled.toString(),
     durationDays: Number(o.durationDays),
+    // The offer row's due date as the indexer sends it: 0 on an undated offer.
+    dueBy: Number(o.dueBy),
     prepayAsset: o.prepayAsset.toLowerCase(),
     expiresAt: Number(o.expiresAt),
     isSaleVehicle: linked !== 0n && !lender,

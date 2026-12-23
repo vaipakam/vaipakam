@@ -66,7 +66,7 @@ export function SlotFill({ flowKey, offerId, collateral, slot, chain, own, onClo
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: MATCH_INTENT, functionName: 'matchIntent', args, account }));
       if (dry.kind === 'reverted') return stop(format('lendNow.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('lendNow.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('lendNow.stepSend') }));
       return sendWrite(config, { address: diamond, abi: MATCH_INTENT, functionName: 'matchIntent', args, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measureSlotFill(review, receipt.logs, diamond, words, copy) : []),

@@ -3,6 +3,8 @@ pragma solidity ^0.8.29;
 
 import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
+import {LibVaultLienRows as R} from "./LibVaultLienRows.sol";
 
 /// @dev The vault reads it runs on itself, through its own entries.
 interface ILedgerVaultSelf {
@@ -46,8 +48,233 @@ contract VaultLedger {
     error OutflowExceedsFree(address asset, uint256 tokenId, uint256 requested, uint256 free);
     error LedgerUnderflow(uint8 figure, address asset, uint256 tokenId, uint256 requested, uint256 available);
 
+    /// @notice The Diamond's statement of the loan behind the collateral lien
+    ///         `key` disagrees with what the vault holds for it (#3379 B3 part
+    ///         2c-3c). `field`: 1 principal above the signed most, 2 rate
+    ///         above the signed rate, 3 another term, 4 another full-term
+    ///         choice, 5 late-fee cap above the most a loan may carry, 6 fees
+    ///         the signed terms do not allow, 7 a take before the term ends,
+    ///         8 a loan-to-value limit above 100%, 9 no position token for
+    ///         the owner's side. `held` is the vault's figure, `stated` the
+    ///         Diamond's.
+    error CollateralTermsDiffer(bytes32 key, uint8 field, uint256 held, uint256 stated);
+    /// @notice The collateral lien `key` already records its loan's terms:
+    ///         they are stated once, at the loan's opening.
+    error CollateralTermsSetAlready(bytes32 key);
+
+    /// @notice What this vault code binds a collateral lien to (#3379 B3
+    ///         part 2c-3c), read by the launch check: 1 = a lien opened under
+    ///         the owner's accepted commitment records the loan terms it
+    ///         signed, and the Diamond's statement of the loan must agree;
+    ///         a lien opened without one still takes the Diamond's statement
+    ///         alone. 2 (a later #3379 B3 step) will mean every collateral lien is bound to
+    ///         the owner's signed terms. A main network needs 2.
+    uint8 public constant COLLATERAL_TERMS_RULE = 1;
+
+    /// @notice The collateral lien `key` records these signed terms.
+    event CollateralLienTerms(
+        bytes32 indexed key,
+        uint256 principalOwed,
+        uint32 highestRateBps,
+        uint32 termSecs,
+        bool fullTermMin,
+        uint256 lateFeeCap,
+        uint256 feesAllowed,
+        uint64 earliestTake
+    );
+    /// @notice The principal the collateral lien `key` records as owed moved
+    ///         to `principalOwed`; `interestBound` is the bound stamped then.
+    event LienPrincipalOwed(bytes32 indexed key, uint256 principalOwed, uint256 interestBound);
+
     constructor() {
         SELF = address(this);
+    }
+
+    /**
+     * @notice #3379 B3 part 2 — raise or lower the lien of `class_` for
+     *         `ref` in this vault, and the `liened` figure with it, in one
+     *         step (`LibVaultLienRows.adjust`, the one rule). The first raise
+     *         opens the row; a lowering to zero deletes it. Only the vault's
+     *         Diamond.
+     */
+    function lienAdjust(uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount, bool up)
+        external
+    {
+        _write();
+        // #3379 B3 part 2c-2 — a new lien of the class an owner's commitment
+        // holds for in this transaction (an accept's collateral) opens under
+        // that commitment, as exactly what it names.
+        R.adjustOrOpenHeld(L.layout(), class_, ref, asset, tokenId, amount, up);
+    }
+
+    /**
+     * @notice Move this vault's lien of `class_` from `fromRef` to `toRef`
+     *         whole, terms and all: a refinance whose new loan carries the old
+     *         loan's collateral unchanged. Only the vault's Diamond.
+     */
+    function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 from = LT.key(class_, fromRef);
+        bytes32 to = LT.key(class_, toRef);
+        LT.Lien memory r = l.liens[from];
+        if (r.class_ == LT.NONE) revert R.LienMissing(from);
+        if (l.liens[to].class_ != LT.NONE) revert R.LienExists(to);
+        l.liens[to] = r;
+        delete l.liens[from];
+        LT.Leg[] storage legs = l.legs[from];
+        uint256 n = legs.length;
+        if (n == 0) {
+            emit R.LienChanged(from, class_, fromRef, r.asset, r.tokenId, 0);
+            emit R.LienChanged(to, class_, toRef, r.asset, r.tokenId, r.amount);
+            return;
+        }
+        // #4537 part B — a basket's lien moves with all its legs.
+        for (uint256 i; i < n; ++i) {
+            LT.Leg memory g = legs[i];
+            l.legs[to].push(g);
+            emit R.LienChanged(from, class_, fromRef, g.asset, 0, 0);
+            emit R.LienChanged(to, class_, toRef, g.asset, 0, g.amount);
+        }
+        delete l.legs[from];
+    }
+
+    /**
+     * @notice #4537 part B — open the basket lien of `class_` for `ref` in
+     *         this vault: one lien naming two or three ERC-20 assets, each
+     *         with its amount and loan-to-value limit
+     *         (`LibVaultLienRows.openBasket`, the one rule). Later changes to
+     *         a leg are `lienAdjust` naming that leg's asset; an asset the
+     *         lien does not name is refused. Only the vault's Diamond; the
+     *         binding of a basket's lien to the owner's signed commitment is
+     *         a later #3379 B3 step.
+     */
+    function lienOpenBasket(uint8 class_, uint256 ref, LT.Leg[] calldata legs) external {
+        _write();
+        R.openBasket(L.layout(), class_, ref, legs);
+    }
+
+    /// @notice The assets, amounts and limits of this vault's basket lien of
+    ///         `class_` for `ref` (empty for a lien that is not a basket's).
+    function basketLegsOf(uint8 class_, uint256 ref) external view returns (LT.Leg[] memory) {
+        return L.layout().legs[LT.key(class_, ref)];
+    }
+
+    /**
+     * @notice Record the terms of the loan behind the collateral lien for
+     *         `loanId` (§3.7.2 item 3), stated by the Diamond once, when the
+     *         loan opens: the principal owed, the rate, the term and its
+     *         full-term minimum, the late-fee cap and fees as amounts, the
+     *         earliest time the collateral may be taken, the loan-to-value
+     *         limit and both sides' position tokens. The interest bound
+     *         starts at zero from now. Only the vault's Diamond, on an open
+     *         lien that records no terms yet.
+     *
+     *         A lien opened under the owner's accepted commitment already
+     *         records the terms the owner signed (#3379 B3 part 2c-3c), and
+     *         the statement must be that loan: principal at most the signed
+     *         amount (a ranged fill may lend less; the lien then records the
+     *         principal lent), rate at most the signed one (the lien keeps
+     *         the signed rate, the highest the loan may reach), the same term
+     *         and full-term choice, no fees, and no take before the term ends.
+     *         Every statement keeps the late-fee cap within the most a loan
+     *         may carry on its principal and the loan-to-value limit at or
+     *         under 100%, and names the owner's position token.
+     */
+    function setCollateralTerms(uint256 loanId, LT.Lien calldata terms) external {
+        _write();
+        bytes32 k = LT.key(LT.COLLATERAL, loanId);
+        LT.Lien storage r = L.layout().liens[k];
+        if (r.class_ != LT.COLLATERAL) revert R.LienMissing(k);
+        if (r.ownToken != 0) revert CollateralTermsSetAlready(k);
+        if (r.termsFrom == LT.TERMS_SIGNED) {
+            if (terms.principalOwed > r.principalOwed) revert CollateralTermsDiffer(k, 1, r.principalOwed, terms.principalOwed);
+            if (terms.highestRateBps > r.highestRateBps) {
+                revert CollateralTermsDiffer(k, 2, r.highestRateBps, terms.highestRateBps);
+            }
+            if (terms.termSecs != r.termSecs) revert CollateralTermsDiffer(k, 3, r.termSecs, terms.termSecs);
+            if (terms.fullTermMin != r.fullTermMin) {
+                revert CollateralTermsDiffer(k, 4, r.fullTermMin ? 1 : 0, terms.fullTermMin ? 1 : 0);
+            }
+            if (terms.feesAllowed != 0) revert CollateralTermsDiffer(k, 6, 0, terms.feesAllowed);
+            // The row opened with the loan, so its term ends `termSecs` on.
+            uint256 termEnd = uint256(r.openedAt) + r.termSecs;
+            if (terms.earliestTake < termEnd) revert CollateralTermsDiffer(k, 7, termEnd, terms.earliestTake);
+        } else {
+            r.highestRateBps = terms.highestRateBps;
+            r.termSecs = terms.termSecs;
+            r.fullTermMin = terms.fullTermMin;
+            r.termsFrom = LT.TERMS_STATED;
+        }
+        uint256 lateCap = _ceilBps(terms.principalOwed, LT.LATE_FEE_CAP_BPS);
+        if (terms.lateFeeCap > lateCap) revert CollateralTermsDiffer(k, 5, lateCap, terms.lateFeeCap);
+        if (terms.ltvBps > LT.BPS) revert CollateralTermsDiffer(k, 8, LT.BPS, terms.ltvBps);
+        if (terms.ownToken == 0) revert CollateralTermsDiffer(k, 9, 0, 0);
+        r.ownToken = terms.ownToken;
+        r.otherToken = terms.otherToken;
+        r.principalOwed = terms.principalOwed;
+        r.interestBound = 0;
+        r.stampedAt = uint64(block.timestamp);
+        r.feesAllowed = terms.feesAllowed;
+        r.lateFeeCap = terms.lateFeeCap;
+        r.earliestTake = terms.earliestTake;
+        r.ltvBps = terms.ltvBps;
+        emit CollateralLienTerms(
+            k,
+            terms.principalOwed,
+            r.highestRateBps,
+            r.termSecs,
+            r.fullTermMin,
+            terms.lateFeeCap,
+            terms.feesAllowed,
+            terms.earliestTake
+        );
+    }
+
+    /// @dev `amount` x `bps` / 10,000, rounded up: a bound never rounds below.
+    function _ceilBps(uint256 amount, uint256 bps) private pure returns (uint256) {
+        uint256 num = amount * bps;
+        return num == 0 ? 0 : (num - 1) / LT.BPS + 1;
+    }
+
+    /// @notice Move the principal the collateral lien for `loanId` records as
+    ///         owed, stamping the interest bound. Only the vault's Diamond.
+    function setPrincipalOwed(uint256 loanId, uint256 principalOwed) external {
+        _write();
+        bytes32 k = LT.key(LT.COLLATERAL, loanId);
+        LT.Lien storage r = L.layout().liens[k];
+        if (r.class_ != LT.COLLATERAL) revert R.LienMissing(k);
+        LT.Lien memory m = r;
+        LT.restamp(m, principalOwed, block.timestamp);
+        r.interestBound = m.interestBound;
+        r.principalOwed = principalOwed;
+        r.stampedAt = m.stampedAt;
+        emit LienPrincipalOwed(k, principalOwed, m.interestBound);
+    }
+
+    /// @notice The lien of `class_` for `ref` in this vault (an empty row if none).
+    function lienOf(uint8 class_, uint256 ref) external view returns (LT.Lien memory) {
+        return L.layout().liens[LT.key(class_, ref)];
+    }
+
+    /// @notice What the balance under the row of `class_` for `ref` stands
+    ///         under: the owner's latest commitment for it and its renewal
+    ///         terms (#3379 B3 part 2c-3a). Kept while the row is drawn to
+    ///         zero.
+    function standingOf(uint8 class_, uint256 ref) external view returns (LT.Standing memory) {
+        return L.layout().standing[LT.key(class_, ref)];
+    }
+
+    /// @notice The most the loan behind this vault's collateral lien for
+    ///         `loanId` can owe now (0 if this vault holds no such lien).
+    function ceilingOf(uint256 loanId) external view returns (uint256) {
+        return LT.ceiling(L.layout().liens[LT.key(LT.COLLATERAL, loanId)], block.timestamp);
+    }
+
+    /// @dev A write: by delegatecall from a vault, asked by its Diamond.
+    function _write() private view {
+        if (address(this) == SELF) revert NotDelegateCall();
+        if (msg.sender != ILedgerVaultSelf(address(this)).vaultDiamond()) revert LedgerNotDiamond(msg.sender);
     }
 
     /**

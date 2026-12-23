@@ -33,7 +33,14 @@ export const RPC_URL = process.env.FORK_RPC_URL ?? 'http://127.0.0.1:8545';
 export const CHAIN_SLUG = process.env.FORK_CHAIN_SLUG ?? 'base-sepolia';
 
 const ABI_DIR = path.join(REPO, 'packages/contracts/src/abis');
-const ARTIFACT = path.join(REPO, 'contracts/deployments', CHAIN_SLUG, 'addresses.json');
+// Inside a deploy rehearsal the fork's records are the run's own, under the
+// scratch root every rehearsal step reads; otherwise the committed ones.
+const REHEARSAL_ROOT = process.env.VAIPAKAM_REHEARSAL_ROOT || null;
+const ARTIFACT = path.join(REPO, 'contracts', REHEARSAL_ROOT ?? 'deployments', CHAIN_SLUG, 'addresses.json');
+/** Where the run's ledger goes: beside the driver, or with a rehearsal's other reports. */
+export const LEDGER_FILE = REHEARSAL_ROOT
+  ? path.join(REPO, 'contracts', REHEARSAL_ROOT, 'reports', `fork-scenarios-${CHAIN_SLUG}.json`)
+  : path.join(HERE, '..', 'last-run.json');
 
 /** Load a facet ABI from the committed per-facet export, composed with the
  *  errors and events the facets share (`_shared.json`, #4443), so a scenario

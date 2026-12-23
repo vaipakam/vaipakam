@@ -36,6 +36,7 @@
  */
 
 import {
+  BasketFacetABI,
   OfferCancelFacetABI,
   LoanFacetABI,
   MetricsFacetABI,
@@ -46,6 +47,11 @@ import {
 export const DIAMOND_OFFER_DETAILS_ABI = OfferCancelFacetABI;
 
 export const DIAMOND_LOAN_DETAILS_ABI = LoanFacetABI;
+
+/** #4537 — hosts `getLoanCollateral(uint256)` / `getOfferCollateral(uint256)`,
+ *  each answering the collateral kind (Single or Basket) and the basket's
+ *  legs, which the collateral-legs lane reads (`collateralLegs.ts`). */
+export const DIAMOND_BASKET_ABI = BasketFacetABI;
 
 /** `MetricsFacet.getActiveLoansCount` — the chain's own active-loan
  *  total, read once per reconciliation pass as its cheap gate (#2101). */

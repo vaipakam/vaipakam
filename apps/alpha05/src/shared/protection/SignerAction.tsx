@@ -100,7 +100,7 @@ export function SignerActionFlow({ chain, own, account, storeKey, choice, saved,
       const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account: own.account }));
       if (dry.kind === 'reverted') return stop(format('safety.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text(STEP[action]) }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text(STEP[action]) }));
       return sendWrite(config, { ...call, chainId: chain.chainId, account: own.account } as never);
     },
     measure: async (receipt) => (review ? measureSigner(review, receipt.logs, diamond, copy) : []),

@@ -28,6 +28,8 @@ import { usePublicClient, useWalletClient } from 'wagmi';
 import { copy } from '../content/copy';
 import type { Address, Hex } from 'viem';
 import { useActiveChain } from '../chain/useActiveChain';
+import { NetworkFeeCancelledError } from '../data/networkFeeConfirm';
+import { isStepRefusal, runStepCheck } from './approvalFlow';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 export const PERMIT2_ADDRESS = '0x000000000022D473030F116dDEE9F6B43aC78BA3' as const;
@@ -45,7 +47,11 @@ const PERMIT_DEADLINE_SECONDS = 30 * 60;
  *  a transient failure doesn't cost the wallet its permit UX forever. */
 let permit2SessionDisabled = false;
 
-export function disablePermit2ForSession(): void {
+/** A *WithPermit send failed with `err`: trips the breaker above, unless
+ *  nothing was sent (the step's own check refused, or the user cancelled on
+ *  the network fee card), which says nothing about Permit2. */
+export function permit2SendFailed(flow: object, err: unknown): void {
+  if (isStepRefusal(flow, err) || err instanceof NetworkFeeCancelledError) return;
   permit2SessionDisabled = true;
 }
 
@@ -119,6 +125,7 @@ export function usePermit2Signing() {
         deadline,
       };
 
+      await runStepCheck(flow);
       assertFiguresReadThroughWallet(walletClient, flow);
       const signature = await walletClient.signTypedData({
         account: address,

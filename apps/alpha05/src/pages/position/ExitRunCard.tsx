@@ -21,6 +21,8 @@ import {
   type ExitOffer,
   type ExitReview,
 } from '../../shared/runYourself/exit';
+import type { FrozenState } from '../../shared/sanctions/posture';
+import { senderBar, senderBarText, type SenderBar } from '../../shared/runYourself/sender';
 import { skipText } from '../../shared/runYourself/standing';
 import { RunnerPostureLine } from './RunnerPostureLine';
 import { sendWrite } from '../../shared/tx/send';
@@ -52,6 +54,8 @@ interface ExitRunCardProps {
   meta: TokenMetaMap | null;
   /** The borrower position's holder, when read. */
   borrowerHolder: Hex | null;
+  /** The reader's own standing with the sanctions screen, when read. */
+  frozen: FrozenState | undefined;
 }
 
 /**
@@ -60,7 +64,7 @@ interface ExitRunCardProps {
  * card shows nothing while there is nothing to say, and keeps a run through
  * its outcome.
  */
-export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder }: ExitRunCardProps) {
+export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder, frozen }: ExitRunCardProps) {
   const diamond = chain.diamondAddress as Hex;
   const read = useOwnRead(['position', 'exit', diamond, loanId.toString()], (c) => readExit(c, diamond, loanId), { perBlock: true });
   const [open, setOpen] = useStoredValue<number>(`${exitKey(loanId)}:open`);
@@ -71,7 +75,7 @@ export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder }: ExitRu
   if (open === null && read.state !== 'failed' && offer === null && !set) return null;
   return (
     <ExitSection>
-      <ReadState read={read}>{() => (offer ? <Offer offer={offer} canOpen={open === null} onOpen={(f) => setOpen(f)} /> : null)}</ReadState>
+      <ReadState read={read}>{() => (offer ? <Offer offer={offer} bar={senderBar(frozen)} canOpen={open === null} onOpen={(f) => setOpen(f)} /> : null)}</ReadState>
       {open !== null && <ExitFlow loanId={loanId} form={open} chain={chain} own={own} meta={meta} onClose={() => setOpen(null)} />}
     </ExitSection>
   );
@@ -88,7 +92,7 @@ function ExitSection({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Offer({ offer, canOpen, onOpen }: { offer: ExitOffer; canOpen: boolean; onOpen: (form: number) => void }) {
+function Offer({ offer, bar, canOpen, onOpen }: { offer: ExitOffer; bar: SenderBar; canOpen: boolean; onOpen: (form: number) => void }) {
   const copy = useCopy();
   const { text, format } = copy;
   if (offer.step === 'exitSkipped')
@@ -108,6 +112,15 @@ function Offer({ offer, canOpen, onOpen }: { offer: ExitOffer; canOpen: boolean;
       <p className="tier-a" data-testid="exit-not-swappable">
         {text('runYourself.exitNotSwappable')}
       </p>
+    );
+  if (bar !== null)
+    return (
+      <div data-testid="exit-barred" data-bar={bar}>
+        <p className="tier-a">{text('runYourself.exitNow')}</p>
+        <Notice tone="warn" tier="A">
+          {senderBarText(bar, copy)}
+        </Notice>
+      </div>
     );
   return (
     <div data-testid="exit-offer">
@@ -163,7 +176,7 @@ function ExitFlow({ loanId, form, chain, own, meta, onClose }: { loanId: bigint;
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('runYourself.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setNote(format('accept.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
+      setNote(format('flow.stepOf', { n: '1', total: '1', what: text('runYourself.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measureExit(review, receipt.logs, diamond, amount, copy) : []),

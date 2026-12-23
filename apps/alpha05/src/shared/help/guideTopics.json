@@ -1,0 +1,4 @@
+{
+  "$comment": "#4518: each info icon's topic and the guide section it opens, per mode (null = no section in that mode's guide, so the icon is not shown there). A screen's icons are added here as its guide chapter is written (#4516); scripts/check-guide-topics.mjs refuses an anchor with no section, or a section with no summary, in any language the guide ships.",
+  "topics": {}
+}

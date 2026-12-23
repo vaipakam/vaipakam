@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAccount, usePublicClient } from 'wagmi';
+import { OrdersStillLetting } from '../desk/OrdersStillLetting';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { Notice } from '../ui/Notice';
 import { formatUtc } from '../ui/format';
@@ -212,6 +213,9 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
             {text('sharedList.removeContactsToo')}
           </button>
         </p>
+      )}
+      {done === 'imported' && removedAtImport.length > 0 && (
+        <OrdersStillLetting wallets={removedAtImport.map((w) => w.wallet)} />
       )}
       {removedGone && <p className="tier-b" role="status">{text('sharedList.removedFromContacts')}</p>}
     </div>

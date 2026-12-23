@@ -60,6 +60,8 @@ class FakeDiamond {
   decision = DECISION_HOLD;
   flaggedAt = 0;
   lastSeenAt = 0;
+  /** The platform's own list cannot be read (`sanctionsStatus` = 2). */
+  listDown = false;
   /** Each staging record's phase, and the domain it belongs to, if any. */
   records = new Map<Hex, { phase: number; domain?: Hex; broken?: boolean }>();
   /** Every simulation, and every transaction sent, in order. */
@@ -67,13 +69,12 @@ class FakeDiamond {
   sent: { fn: string; args: readonly unknown[] }[] = [];
 
   readContract = async ({ address, functionName, args }: { address: Address; functionName: string; args?: readonly unknown[] }): Promise<unknown> => {
-    if (address.toLowerCase() === ORACLE) {
-      if (functionName !== 'isSanctioned') throw new Error(`unexpected oracle read ${functionName}`);
-      return this.decision !== 0;
-    }
+    if (address.toLowerCase() !== DIAMOND.toLowerCase()) throw new Error(`unexpected read of ${address}: ${functionName}`);
     switch (functionName) {
       case 'getSanctionsOracle':
         return ORACLE;
+      case 'sanctionsStatus':
+        return this.listDown ? 2 : this.decision !== 0 ? 1 : 0;
       case 'getRewardSanctionsStatus': {
         const observed = this.lastSeenAt !== 0;
         // [decision, flaggedAt, lastSeenAt, forfeitableAt, observeBy, evidenceOracle, marker]
@@ -255,6 +256,20 @@ describe('the standalone staging-record route, executed (#2515)', () => {
     await run();
     expect(chain.sentOf('resolveStagedDayPage').length).toBe(pages);
     expect(stuckSaid(), 'nothing said stuck').toEqual([]);
+  });
+
+  it('observes a held owner only while the own list answers for them', async () => {
+    const k = key(0xabd);
+    chain.records.set(k, { phase: RESOLVING });
+    opened(k);
+    chain.listDown = true;
+    await run();
+    expect(chain.sent, 'nothing to record, nothing sent').toEqual([]);
+
+    chain.listDown = false;
+    advance(3600);
+    await run();
+    expect(chain.sentOf('recordRewardSanctionsEvidence').map((t) => t.args)).toEqual([[OWNER]]);
   });
 
   it('sends a page per standalone record, and leaves a domain member to its domain without calling it stuck', async () => {
