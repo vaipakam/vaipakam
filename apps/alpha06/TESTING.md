@@ -447,3 +447,7 @@ Run npm run rehearse in a clean Alpha06 checkout after installing the locked wor
 ### Missing liquidation threshold
 
 A zero or missing threshold for pledged ERC-20 collateral stops review before signing, even if the discount is zero. Recheck the bounds during construction. A positive threshold with zero discount remains valid. NFT collateral and rental exceptions are unchanged.
+
+### Due by orders
+
+Run npm run test:markets for deadline validation, remaining whole days on an unchanged snapshot, expiry and unknown data. Portfolio uses one ownership block for open and expired requests. A dated or unverified request cannot seed a replacement.

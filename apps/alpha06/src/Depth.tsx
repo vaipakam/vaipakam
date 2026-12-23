@@ -1,3 +1,4 @@
+import {utcStamp} from './datedOrder.ts'
 import { DateSources } from './DateSources.tsx'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
@@ -305,7 +306,7 @@ function BookSide({ pair, giving, orders, floors, step, pick, review, days, now 
                     <span>
                       #{o.id} · {exact(o.direct)} {pair.coin} · {o.days}d
                       <small>
-                        Due {utcDate(now, o.days)} · {exact(o.collateral)} {pair.pledge} collateral
+                        {o.dueBy ? 'Due by '+utcStamp(o.dueBy) : 'Due '+utcDate(now, o.days)} · {exact(o.collateral)} {pair.pledge} collateral
                       </small>
                       {o.direct < o.open && (
                         <small>

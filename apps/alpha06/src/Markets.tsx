@@ -1,3 +1,5 @@
+import {useOrderClock} from './useOrderClock.ts'
+import {currentOrders, utcStamp} from './datedOrder.ts'
 import { WalletAction } from './walletContext.ts'
 import { recentLoans } from './discovery.ts'
 import { Help } from './help/Guide.tsx'
@@ -318,7 +320,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                     </span>
                     <b>
                       {pct(o.rate)}
-                      <small>{o.days} days</small>
+                      <small>{o.days} days{o.dueBy ? ' if filled now · Due by '+utcStamp(o.dueBy) : ''}</small>
                     </b>
                     <span className="volume">
                       <i style={{ width: Number((o.open * 100n) / max) + '%' }} />
@@ -442,7 +444,8 @@ export function Market({
     }
   }
   const current = verified ? mergeMarket(feed, verified.changes, verified.snapshot) : feed
-  const orders = current.orders.filter((x) => x.pair === pair.id),
+  useOrderClock(current.orders)
+  const orders = currentOrders(current.orders).filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [picked, copy] = useState<PickRate>()
   const [tab, choose] = useState('Order book')

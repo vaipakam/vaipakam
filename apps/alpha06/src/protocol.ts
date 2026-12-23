@@ -997,6 +997,7 @@ export async function allowances(account: Address, provider: EIP1193Provider) {
 }
 
 export type HeldOffer = {
+  dueBy?: number
   term?: 'fixed' | 'dated' | 'unknown'
   id: number
   tokenId: bigint
@@ -1135,13 +1136,16 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
     }
     if (start + limit >= total) break
   }
-  // The batch omits dueBy. These rows never display a term. Only an expired
-  // request can seed a new draft, and only after verifying it was fixed term.
-  const expired = orders.filter(o => !o.lender && o.expired)
-  for (let i = 0; i < expired.length; i += 4) {
-    await Promise.all(expired.slice(i, i + 4).map(async order => {
+  // Read open and expired borrower terms at the same block as ownership.
+  const requests = orders.filter(o => !o.lender)
+  for (let i = 0; i < requests.length; i += 4) {
+    await Promise.all(requests.slice(i, i + 4).map(async order => {
       const detail = await read<Offer>('getOfferDetails', BigInt(order.id)).catch(() => undefined)
       order.term = expiredTerm(order, detail)
+      if (order.term === 'dated' && detail) {
+        if (detail.dueBy > 0n && detail.dueBy <= 253402300799n) order.dueBy = Number(detail.dueBy)
+        else order.term = 'unknown'
+      }
     }))
   }
   const protectedLoans = new Map<bigint, Holding[]>()

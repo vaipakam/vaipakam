@@ -1,3 +1,4 @@
+import {utcStamp} from './datedOrder.ts'
 import { payoffParts } from './positionRules.ts'
 import {DraftFields} from "./managementDraft.ts"
 import { PartialCost, Release } from "./LoanPreview.tsx"
@@ -357,7 +358,7 @@ export function Portfolio({
                             #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
                           </strong><small>{o.expired ? 'Expired · Cancellation releases funds' : 'Unfilled balance'}</small></div>
                           <div className="rowControls">
-                          {o.term === 'dated' && <small>Due-by order · Cancellation only</small>}
+                          {o.term === 'dated' && <small>Due by {utcStamp(o.dueBy!)} · Cancellation only</small>}
                           {o.term === 'unknown' && <small>Term unavailable · Cancellation only</small>}
                           {!o.lender && o.expired && o.term === 'fixed' && (
                             <button
