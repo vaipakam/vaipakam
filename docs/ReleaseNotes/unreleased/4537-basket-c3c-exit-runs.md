@@ -1,4 +1,4 @@
-# Basket loans: the "sell and repay before liquidation" instruction on a basket (#4537 part C3c)
+## Basket loans: the "sell and repay before liquidation" instruction on a basket (#4537 part C3c) (PR #4944)
 
 A borrower can now set the exit instruction on a loan backed by a basket of two or three collateral tokens. The level and the target are read as the basket's health factor, the price tolerance applies to each token sold, and the fast-market switch covers every token in the basket. A basket loan joins a borrowing keyed on its lending asset alone. The other standing instructions (top-up, interest payment, repayment at the due date) are still refused on a basket by name.
 

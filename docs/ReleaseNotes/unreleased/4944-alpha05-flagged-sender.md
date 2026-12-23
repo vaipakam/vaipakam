@@ -1,4 +1,4 @@
-# alpha05 — a flagged wallet is told it can't send a default, a settlement or an exit run
+## alpha05 — a flagged wallet is told it can't send a default, a settlement or an exit run (PR #4944)
 
 The protocol now refuses a default and an exit run from a wallet the sanctions screen flags, as it already did for settling an overdue interest period. alpha05's "Run this step yourself" cards didn't know that: a flagged wallet was offered the review, and only the protocol's own check then refused it.
 

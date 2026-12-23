@@ -1,4 +1,4 @@
-## Offers — four reads and one signed fill moved to new hosts, selectors unchanged (PR #<n>)
+## Offers — four reads and one signed fill moved to new hosts, selectors unchanged (PR #4944)
 
 To make room for the due-by date and the signed list offer, five functions moved between facets. Each keeps its selector, arguments and result, so a caller reading through the combined Diamond ABI sees no change. A caller that reads through one facet's ABI must switch to the new host's ABI.
 

@@ -1,4 +1,4 @@
-## Secured vault: the collateral row records the loan terms the borrower signed (PR pending)
+## Secured vault: the collateral row records the loan terms the borrower signed (PR #4944)
 
 When a borrower accepts a loan offer, they sign the terms in their own vault. Before this change the vault used that signature only to check the collateral being set aside. The loan the collateral backs (how much was lent, at what rate, for how long) was left as the platform's word, and nothing wrote those terms onto the vault's record at all. Now the vault reads the principal, the rate, the term and the full-term interest choice from the signed terms and writes them on the collateral row when it opens.
 

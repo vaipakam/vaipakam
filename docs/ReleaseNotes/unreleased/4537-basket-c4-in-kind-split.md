@@ -1,4 +1,4 @@
-# Basket loans: closing in kind when a collateral token cannot be sold (#4537 part C4)
+## Basket loans: closing in kind when a collateral token cannot be sold (#4537 part C4) (PR #4944)
 
 When a basket loan is liquidated or defaulted and one of its collateral tokens finds no route that will buy it, the loan now closes in the same transaction instead of the whole step failing. The token is put back under the loan's hold in the borrower side's vault, no further token is sold, and every sale already made in that step stands: its proceeds pay the lender first, after the one capped reward, exactly as before.
 

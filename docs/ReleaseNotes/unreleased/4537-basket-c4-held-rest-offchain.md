@@ -1,4 +1,4 @@
-# Basket loans: the borrower's held rest, claimed from the loan page (#4537 C4)
+## Basket loans: the borrower's held rest, claimed from the loan page (#4537 C4) (PR #4944)
 
 When a basket loan is closed out with its collateral split in kind, each
 collateral asset's rest normally goes free to the borrower position's holder

@@ -1,4 +1,4 @@
-## Auto-lend — a borrowing request can name the date it is due by (PR #<n>)
+## Auto-lend — a borrowing request can name the date it is due by (PR #4944)
 
 A borrower request for a token can now name the date its loans must be repaid by, in place of a term in days. Each loan that opens from it runs for the whole days left to that date at the moment it fills, rounded down. A borrowing filled in several parts over several days is therefore due on or before one date, and lenders with longer terms that accept a shorter loan (interest by time, or "this term or shorter") can fill it. The loan clock itself does not change: each loan still has a whole-day term, a due date and the usual grace period.
 

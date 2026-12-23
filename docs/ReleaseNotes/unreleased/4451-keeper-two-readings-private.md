@@ -1,4 +1,4 @@
-# Keeper: two confidence readings an hour, sent unseen, and an alert for hours with no verdict (#4451, #4450)
+## Keeper: two confidence readings an hour, sent unseen, and an alert for hours with no verdict (#4451, #4450) (PR #4944)
 
 An hour now fails or clears a confidence step only from two keeper readings at least five minutes apart, so the keeper's confidence pass takes two readings of each asset it covers every hour instead of one. Both times are drawn at random when the pass first sees the hour, the first in the first 38 minutes and the second at least seven minutes later and never past minute 49. The second goes only once the first has landed on chain and six minutes have passed since it, so a first reading that lands late does not leave the two too close to pair. A sent reading that has not landed holds the next one back for up to seven minutes (the private nonce window), after which it counts as lost and is sent again.
 

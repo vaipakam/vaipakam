@@ -1,4 +1,4 @@
-## Thread — Telegram link shows which account it reaches (PR #<n>)
+## Thread — Telegram link shows which account it reaches (PR #4918)
 
 An owner who had linked a wallet to Telegram could not tell which Telegram account the alerts went to, and linking again from the app seemed to happen without any choice of account. The code step now says plainly that a code links the Telegram account that sends it. The app's "Open Telegram" button sends it from whichever account is signed in on that device. To link another account, the step shows the exact message to send to the bot from that account.
 

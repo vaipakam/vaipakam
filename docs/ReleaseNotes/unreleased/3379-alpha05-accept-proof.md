@@ -1,4 +1,4 @@
-# alpha05 — accepting is proven to your own vault
+## alpha05 — accepting is proven to your own vault (PR #4944)
 
 When you accept an offer, take a rental or take a rental request in alpha05, your wallet now signs the acceptance to your own vault rather than to the platform's main contract. The prompt shows the vault's name ("Vaipakam Vault") and your vault's address. It no longer shows "Vaipakam AcceptOffer" and the platform contract's address.
 

@@ -1,4 +1,4 @@
-# alpha05 — a flagged wallet's refusal is worded for the step it was taken on
+## alpha05 — a flagged wallet's refusal is worded for the step it was taken on (PR #4944)
 
 When the protocol refuses a step because the sanctions screen flags a wallet in it, alpha05 showed a text written for matching two parties of an offer. On a withdrawal of a wallet's own lending balance that text made no sense.
 

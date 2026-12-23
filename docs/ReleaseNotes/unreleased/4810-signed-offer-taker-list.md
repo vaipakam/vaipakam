@@ -1,4 +1,4 @@
-# A signed offer can be made for a list of wallets
+## A signed offer can be made for a list of wallets (PR #4944)
 
 A maker's signed offer could already be left open to anyone or be made for one named wallet. It can now also be made for a list of wallets: the maker signs a short fingerprint of the list, and a taker shows that their wallet is on it when they fill. The list itself is never stored on the network; only the fingerprint is part of the signed offer.
 

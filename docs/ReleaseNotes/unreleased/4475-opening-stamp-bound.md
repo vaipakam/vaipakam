@@ -1,4 +1,4 @@
-## Auto-lend — the borrower's bound on a loan's opening stamp (PR #<n>)
+## Auto-lend — the borrower's bound on a loan's opening stamp (PR #4944)
 
 When a loan opens, it records the collateral's liquidation line and the
 liquidation discount it will use for its whole life. Both come from the

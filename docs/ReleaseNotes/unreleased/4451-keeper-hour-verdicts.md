@@ -1,4 +1,4 @@
-# Confidence tier: the hour's verdict comes from the keeper's readings only (#4451)
+## Confidence tier: the hour's verdict comes from the keeper's readings only (#4451) (PR #4944)
 
 A liquidity reading now gives two figures. The capped figure credits each stretch of a pool with the lower of its depth now and its average depth over the reading window; it is the only figure that can clear a step. The live figure credits each stretch with its depth as it stands; it is the only figure that can fail a step. Liquidity added for one transaction cannot raise the capped figure past the average, and liquidity pulled for a few blocks cannot lower the live figure when the pool stands deep.
 

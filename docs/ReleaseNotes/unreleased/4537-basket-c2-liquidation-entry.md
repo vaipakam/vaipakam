@@ -1,4 +1,4 @@
-# Basket loans: the one liquidation entry and the default (#4537 part C2)
+## Basket loans: the one liquidation entry and the default (#4537 part C2) (PR #4944)
 
 A basket loan (two or three ERC-20 collateral assets) now has its own two
 close-out steps. The single-asset liquidation and default steps refuse a

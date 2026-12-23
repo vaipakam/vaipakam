@@ -1,4 +1,4 @@
-## Indexer, agent and app — the app signs and posts the borrower's bound on the opening stamp (PR #<n>)
+## Indexer, agent and app — the app signs and posts the borrower's bound on the opening stamp (PR #4944)
 
 A loan on liquid collateral records its liquidation line and liquidation
 discount when it opens and keeps them for its whole life. Since #4475 a

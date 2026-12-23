@@ -1,4 +1,4 @@
-# Basket loans: the reducing form of the liquidation (#4537 part C2b)
+## Basket loans: the reducing form of the liquidation (#4537 part C2b) (PR #4944)
 
 When a basket loan's health factor is between the closing line (0.90 by
 default) and 1, and its grace period has not ended, the liquidation step now

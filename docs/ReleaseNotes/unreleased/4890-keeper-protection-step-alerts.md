@@ -1,4 +1,4 @@
-# The keeper alerts every protection step (#4890)
+## The keeper alerts every protection step (#4890) (PR #4916)
 
 The keeper's protected-account pass now tells the owner of every step of a change to their protected account, not only the request that starts it. It reads the same list of events the app's bell reads and names each step with the one shared classifier, so the chat, Push and the bell agree on what happened: a change asked for, asked again, cancelled, dropped by another step, or in force. That covers a signer change cancelled, a recovery address set or cleared, a clawback, a recovery claim run, an owner replacement completed, the asset access level raised, an illiquid pair consent given or taken back, and a payout paid out in full or in part, with what the recipient measurably received and what stays queued.
 

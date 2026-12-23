@@ -1,4 +1,4 @@
-# Basket loans: the acceptance is proven to the acceptor's vault, and the legs follow the borrowing (#4537 part B, off-chain)
+## Basket loans: the acceptance is proven to the acceptor's vault, and the legs follow the borrowing (#4537 part B, off-chain) (PR #4944)
 
 Accepting a basket offer is now signed the way a single accept is: the
 acceptor signs a basket acceptance in their own vault's signing domain, each

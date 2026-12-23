@@ -1,4 +1,4 @@
-# Forced sale: the floor reads the higher of the loan's recorded tier and the tier now (#4422)
+## Forced sale: the floor reads the higher of the loan's recorded tier and the tier now (#4422) (PR #4944)
 
 A forced sale's tight slippage floor now reads the higher of two tiers: the effective tier the loan recorded for its collateral when it opened, and the effective tier of that moment, with depth read as a close-out reads it. Before, the floor read only the tier at the moment of the sale. So nothing that happens after a loan opens can widen the room its forced sale is given: a lower confidence tier, a keeper hold or thinner measured depth can no longer move a loan's floor out. A later rise in the tier can still tighten it. A sale that cannot clear at its floor takes the failed-sale rules that exist today.
 

@@ -1,4 +1,4 @@
-## Cash-out — a side's collection run by another, into the holder's vault (PR #<n>)
+## Cash-out — a side's collection run by another, into the holder's vault (PR #4944)
 
 A position holder can now allow, for one side of one loan, that anyone run
 that side's collection once the loan is repaid. It saves the holder a step

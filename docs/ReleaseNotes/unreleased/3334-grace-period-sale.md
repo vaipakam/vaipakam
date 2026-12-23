@@ -1,4 +1,4 @@
-## Cash-out — sell ERC-20 collateral during the grace period (PR #<n>)
+## Cash-out — sell ERC-20 collateral during the grace period (PR #4944)
 
 A loan whose terms allow a sale before default (the lender's existing
 "sale before default" term, until now offered only for NFT collateral) can

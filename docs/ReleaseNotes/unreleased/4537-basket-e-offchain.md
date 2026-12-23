@@ -1,4 +1,4 @@
-# Basket loans: the index, statements and activity read the sale events (#4537 part E)
+## Basket loans: the index, statements and activity read the sale events (#4537 part E) (PR #4944)
 
 The indexer now handles the basket form of the periodic interest sale. When a basket-backed loan's interest is paid by selling some of its collateral, the loan's last settled period moves forward the same way it does for a single-collateral loan, and the loan stays open.
 

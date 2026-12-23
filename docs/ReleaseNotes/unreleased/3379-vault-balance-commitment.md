@@ -1,4 +1,4 @@
-## Secured vault — lending balance and reserves under the owner's commitment (PR pending)
+## Secured vault — lending balance and reserves under the owner's commitment (PR #4944)
 
 Adding to a lending balance and funding a borrowing's reserve now work like posting an offer: the owner signs a commitment (or authorizes it from their wallet in the same transaction, or signs the transfer permit that carries it), and the vault itself widens the matching set-aside row only under that commitment. Before this change the platform wrote those rows on its own word. Now a lending balance or reserve the owner did not sign for cannot be set aside, and the vault refuses a commitment that the platform tries to apply to a different balance or reserve than the one the owner named.
 
