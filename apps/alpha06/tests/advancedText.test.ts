@@ -1,6 +1,7 @@
+import { repaymentWindow } from '../src/loanTools.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { advanced, advancedText } from '../src/advancedText.ts'
+import { advanced, advancedText, windowLabels, repaymentLabels } from '../src/advancedText.ts'
 import { languages } from '../src/language.ts'
 
 test('every language keeps the exact named fields and every numeric limit in conditional copy', () => {
@@ -43,5 +44,18 @@ test('management actions and exceptional claim outcomes stay distinct', () => {
     assert.notEqual(a('claimFallback'), a('claimNote'))
     assert.notEqual(a('cancelPrivate'), a('cancel'))
     assert.notEqual(a('unknownRenewal'), a('off'))
+  }
+})
+
+test('repayment reviews keep the exact maturity and grace boundaries in every language', () => {
+  for (const lang of languages) {
+    const a = advancedText(lang)
+    const at = (now: bigint) => a(windowLabels[repaymentWindow(now,10n,20n)])
+    assert.equal(at(10n),a('inTerm'))
+    assert.equal(at(11n),a('inGrace'))
+    assert.equal(at(20n),a('inGrace'))
+    assert.equal(at(21n),a('pastGrace'))
+    assert.equal(a(windowLabels[repaymentWindow(11n,0n,0n)]),a('noDeadline'))
+    assert.equal(new Set(Object.values(repaymentLabels).map(k=>a(k))).size,4)
   }
 })
