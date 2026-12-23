@@ -925,6 +925,10 @@ The check reads the root-owned copy, the one that then runs. It must say
 address, never the env file. When the check fails, nothing runs: stop and
 report it.
 
+A run that is cut off half way leaves `/etc/vaipakam/.<bot>.env.new`, and later
+runs refuse while it is there. That is safe. Remove that one file by hand, and
+only once no run is active; never open it, because it can hold the key.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -1078,9 +1082,12 @@ journalctl -u vaipakam-keeper -f
    a step) and `LIQUIDITY_TIER_ENABLED` (its `holdTier` sends, which can only
    lower a proven tier). **Arm `CONFIDENCE_READING_ENABLED` at every fresh
    deploy as soon as the Diamond exists, not at launch**, so readings count
-   from hour 0. The pass reads the assets on loans, offers and Auto-lend slots,
-   and a fresh Diamond has none, so set `CONFIDENCE_EXTRA_ASSETS` at the same
-   time to every asset that should start earning its tier, lent ones included
+   from hour 0. The pass reads the assets named in `CONFIDENCE_EXTRA_ASSETS` first,
+   then those on loans, then at most 12 at once that only an offer or a funded
+   Auto-lend slot names, by turns of twice the time a first step takes (48 hours
+   by default). A fresh Diamond has none of the last two, so
+   set the list at the same time to every asset that should start earning its
+   tier, lent ones included, and keep every asset the platform relies on in it
    (`chainId:0xaddress` entries, comma separated; an entry with no chain id
    applies to every chain). Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
