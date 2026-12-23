@@ -30,8 +30,9 @@
  * key keeps working until the owner revokes it, after a run with the new one
  * has passed. Each new key's name ends with the UTC time it was made, which is
  * how the owner tells the two apart in the B2 console. If a new key cannot be
- * stored whole, it is revoked and its half-stored pair removed, so the
- * workflow never signs in with one key's id and another key's secret.
+ * stored whole, it is revoked and a half-replaced pair removed, so the
+ * workflow never signs in with one key's id and another key's secret; a pair
+ * the failed run did not change is left working.
  *
  * When the environment already holds both secrets and the key exists, nothing
  * is made. `--new-keys` makes a new pair of keys anyway (a rotation).
@@ -45,7 +46,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { authorize, call, isMasterKey, keyScopeDrift } from './lib/b2-native.mjs';
-import { datedKeyName, isKeyOf, needsNewKey } from './lib/ledger-setup.mjs';
+import { datedKeyName, isKeyOf, needsNewKey, pairChanged, secretLines } from './lib/ledger-setup.mjs';
 import { ARCHIVE_KEY_SCOPE, LEDGER_KEY_SCOPE } from './backup-ledger.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -91,11 +92,6 @@ function gh(args, input) {
   return r;
 }
 
-/** The names in `gh secret list`, whose first column is the name; GitHub never returns a value. */
-function secretNames(stdout) {
-  return new Set(stdout.split('\n').map((l) => l.trim().split(/\s+/)[0]).filter(Boolean));
-}
-
 async function listKeysOf(auth, base) {
   const found = [];
   let start;
@@ -125,7 +121,7 @@ async function main() {
   if (probe.status !== 0) {
     fail(`gh cannot list the secrets of the ${ENVIRONMENT} environment of ${repo} (${probe.stderr.trim().slice(0, 200)}). Sign in with an account that administers the repository, then run this again.`);
   }
-  const storedNames = secretNames(probe.stdout);
+  const stored = secretLines(probe.stdout);
 
   const env = parseDotEnv(resolve(REPO_ROOT, '.env'));
   if (!env.BACKBLAZE_MASTER_KEY_ID || !env.BACKBLAZE_MASTER_APP_KEY) {
@@ -157,11 +153,12 @@ async function main() {
   // 3 and 4. The keys, each stored as it is made.
   const now = new Date();
   const older = [];
+  const inUse = [];
   let made = 0;
   for (const k of KEYS) {
     const existing = await listKeysOf(auth, k.name);
-    const idStored = storedNames.has(k.idSecret);
-    const secretStored = storedNames.has(k.keySecret);
+    const idStored = stored.has(k.idSecret);
+    const secretStored = stored.has(k.keySecret);
     if (!needsNewKey({ idStored, secretStored, existing, forced })) {
       for (const key of existing) {
         const drift = keyScopeDrift(key, { bucketId: bucketIds[k.bucket], capabilities: k.caps });
@@ -171,17 +168,20 @@ async function main() {
       }
       log(`key ${k.name} exists with the expected scope, and ${ENVIRONMENT} holds ${k.idSecret} and ${k.keySecret}. Nothing to make.`);
       // Names sort oldest first: the undated one, then by time made.
-      older.push(...existing.map((e) => e.keyName).sort().slice(0, -1));
+      const names = existing.map((e) => e.keyName).sort();
+      inUse.push(names.pop());
+      older.push(...names);
       continue;
     }
     const keyName = datedKeyName(k.name, now);
     const key = await call(auth, 'b2_create_key', { accountId: auth.accountId, keyName, capabilities: k.caps, bucketIds: [bucketIds[k.bucket]] });
     for (const [name, value] of [[k.idSecret, key.applicationKeyId], [k.keySecret, key.applicationKey]]) {
       const set = gh(['secret', 'set', name, ...at], value);
-      if (set.status !== 0) await undo(auth, k, key, at, `could not store ${name} (${set.stderr.trim().slice(0, 200)})`);
+      if (set.status !== 0) await undo(auth, k, key, at, stored, `could not store ${name} (${set.stderr.trim().slice(0, 200)})`);
     }
     made += 1;
     older.push(...existing.map((e) => e.keyName));
+    inUse.push(keyName);
     log(`created key ${keyName} and stored ${k.idSecret} and ${k.keySecret} in the ${ENVIRONMENT} environment of ${repo}.`);
   }
 
@@ -192,31 +192,41 @@ async function main() {
   log('  2. Only then, delete any copies of these four names under Settings, Secrets and variables, Actions, "Repository secrets":');
   log(`     ${KEYS.flatMap((k) => [k.idSecret, k.keySecret]).join(', ')}`);
   if (older.length > 0) {
-    log('  3. Then revoke the older keys in the B2 console (Application Keys). Keep the ones made just now:');
-    for (const name of older) log(`     ${name}`);
+    log('  3. Then revoke the older keys in the B2 console (Application Keys). REVOKE these, by name:');
+    for (const name of older) log(`     revoke  ${name}`);
+    log('     Keep every other key; the ones in use now are:');
+    for (const name of inUse) log(`     keep    ${name}`);
   }
 }
 
 /**
- * A key that could not be stored whole: revoke it and clear its two names, so
- * the environment never holds one key's id with another key's secret.
+ * A key that could not be stored whole: revoke it, and clear its two names if
+ * either was replaced, so the environment never holds one key's id with
+ * another key's secret. A pair the failed run never changed still works, and
+ * is left alone.
  */
-async function undo(auth, k, key, at, why) {
-  const left = [];
-  for (const name of [k.idSecret, k.keySecret]) {
-    gh(['secret', 'delete', name, ...at]); // a name that was never stored fails, and that is fine
-  }
+async function undo(auth, k, key, at, before, why) {
+  const names = [k.idSecret, k.keySecret];
+  const done = [];
+  const byHand = [];
   const after = gh(['secret', 'list', ...at]);
-  const names = after.status === 0 ? secretNames(after.stdout) : null;
-  for (const name of [k.idSecret, k.keySecret]) {
-    if (names == null || names.has(name)) left.push(`delete ${name} from the ${ENVIRONMENT} environment`);
+  if (after.status !== 0) {
+    byHand.push(`look at ${names.join(' and ')} in the ${ENVIRONMENT} environment and delete both if either was updated just now`);
+  } else if (pairChanged(names, before, secretLines(after.stdout))) {
+    for (const name of names) {
+      if (gh(['secret', 'delete', name, ...at]).status === 0) done.push(`${name} was cleared`);
+      else if (before.has(name) || name === k.idSecret) byHand.push(`delete ${name} from the ${ENVIRONMENT} environment`);
+    }
+  } else {
+    done.push(`${names.join(' and ')} were not changed`);
   }
   try {
     await call(auth, 'b2_delete_key', { applicationKeyId: key.applicationKeyId });
+    done.push('the new key was revoked');
   } catch {
-    left.push(`revoke ${key.keyName} in the B2 console`);
+    byHand.push(`revoke ${key.keyName} in the B2 console`);
   }
-  fail(`${why}. ${left.length > 0 ? `By hand, ${left.join(' and ')}; then` : 'The new key was revoked and nothing of it is stored;'} run this again.`);
+  fail(`${why}. ${done.length > 0 ? `Done: ${done.join('; ')}. ` : ''}${byHand.length > 0 ? `By hand: ${byHand.join('; ')}. ` : ''}Then run this again.`);
 }
 
 main().catch((e) => fail(e?.message ?? String(e)));

@@ -15,6 +15,24 @@ export function isKeyOf(base, keyName) {
 }
 
 /**
+ * `gh secret list` as name -> its whole line, which carries the time the
+ * secret was last written. GitHub never returns a value.
+ */
+export function secretLines(stdout) {
+  return new Map(stdout.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => [l.split(/\s+/)[0], l]));
+}
+
+/**
+ * Whether a failed store left part of the new pair behind, judged from the
+ * environment's own listing before and after rather than from which write
+ * reported the failure. An untouched pair still works and is kept; one that
+ * changed holds one key's id with another key's secret, and is cleared.
+ */
+export function pairChanged(names, before, after) {
+  return names.some((n) => after.has(n) && after.get(n) !== before.get(n));
+}
+
+/**
  * Whether a run makes a new key. B2 shows a key's secret once, so a key whose
  * two secrets are not BOTH stored in the environment is of no use to the
  * workflow, and a stored pair whose key is gone from the account is dead.
