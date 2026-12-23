@@ -3,7 +3,7 @@
     "Every entry point anyone may call, on the Diamond and on the contracts shipped beside it, with what backs it (#2984).",
     "Checked by contracts/script/check-permissionless-steps.mjs (predeploy-check step 1e; the keeper typecheck runs its --ledger-only half). Its header defines each class.",
     "A keeper row a close-out or a promise to a user depends on carries `launch: \"required\"` and a `reason`; those rows are the one list of keeper flags every main network needs on. A row whose flag arms a step inside another pass names that pass's own flag as `parent`.",
-    "`flags` covers the keeper's on/off flags no row speaks for: `required` ones arm a step that calls nothing anyone may call, and `notRequired` says why each other flag is not on the list. A gap row a feature needs carries `launch: \"required\"` and that `feature`; a main network keeps it off until a keeper runs the step.",
+    "`flags` covers the keeper's on/off flags no row speaks for: `required` ones arm a step that calls nothing anyone may call, and `notRequired` says why each other flag is not on the list. A gap row a feature needs carries `launch: \"required\"` and that `feature`; a network keeps it off until a keeper runs the step.",
     "An open entry point with no row fails the check, and so does a row for a function that is gated or gone. Add a row with the function that adds the entry point."
   ],
   "flags": {

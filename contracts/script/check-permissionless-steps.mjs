@@ -121,7 +121,8 @@
  *
  * A "gap" row whose step a feature needs carries `launch: "required"` and
  * that `feature`: no keeper runs the step yet, so the deploy plan refuses a
- * main network that turns the feature on (`launchGaps`).
+ * network that turns the feature on (`launchGaps`), unless it is a test
+ * network whose row states the gap.
  *
  * `launchFlags` turns all of it into the one list of flags the deploy plan
  * requires of every main network (deploy-plan.mjs). No other list and no

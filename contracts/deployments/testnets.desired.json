@@ -257,6 +257,9 @@
       "getter": "advancesEnabled()(bool)",
       "value": "true",
       "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "keeperGap": {
+        "#3760": "On for the rehearsal: what was set aside for an advance also reaches its owner's vault through the holder's own claim, and anyone may run the step, so nothing waits on the keeper pass."
+      },
       "_what": "Advances against a lender position; one opens only when both assets have earned the top liquidity tier"
     },
     {

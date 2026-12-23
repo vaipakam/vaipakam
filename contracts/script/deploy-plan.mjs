@@ -9,7 +9,8 @@
  *       complete, the Terms version published by the site. A main network
  *       must also arm every keeper flag permissionless-steps.json marks
  *       `launch: "required"`, and no network may arm a step without the flag
- *       of the pass it sits in.
+ *       of the pass it sits in, or turn on a feature with a step no keeper runs
+ *       (a test network may, where the feature's row states the gap: keeperGap).
  *
  *   launch-flags
  *       Prints that list of required keeper flags, each with its reason.
@@ -305,8 +306,21 @@ export function validate(d, { flags, terms, getters, switches, launch = keeperLa
     if (!ADDR_RE.test(holder?.address ?? '')) p.push(`roles.bots.${name}: address missing or malformed`);
     if (!Array.isArray(holder?.roles) || !holder.roles.length || holder.roles.some((x) => !ROLE_RE.test(x))) {
       p.push(`roles.bots.${name}: roles must be a list of *_ROLE names`);
-    } else if (holder.roles.includes(WATCHER_ROLE) && holder.roles.length > 1) {
-      p.push(`roles.bots.${name}: the account holding ${WATCHER_ROLE} may hold no other role (the auto-pause watcher sends nothing otherwise)`);
+    }
+  }
+  // Asked of the account, not of the entry: two entries may name one address.
+  const held = new Map();
+  for (const [name, holder] of Object.entries(roles.bots ?? {})) {
+    if (!Array.isArray(holder?.roles)) continue;
+    const key = String(holder.address ?? '').toLowerCase();
+    const h = held.get(key) ?? { names: [], roles: new Set() };
+    h.names.push(name);
+    for (const x of holder.roles) h.roles.add(x);
+    held.set(key, h);
+  }
+  for (const h of held.values()) {
+    if (h.roles.has(WATCHER_ROLE) && h.roles.size > 1) {
+      p.push(`roles.bots.${h.names.join(', ')}: the account holding ${WATCHER_ROLE} may hold no other role (the auto-pause watcher sends nothing otherwise)`);
     }
   }
   if (d.records?.keeperAddress !== undefined && !Object.prototype.hasOwnProperty.call(roles.bots ?? {}, d.records.keeperAddress)) {
@@ -412,9 +426,24 @@ export function validate(d, { flags, terms, getters, switches, launch = keeperLa
         if (!offered(d, feature, s)) continue;
         if (!(list ?? []).includes(f)) p.push(`keeper.armed.${s}: ${f} is required on a main network (${reason}: ${step})`);
       }
-      for (const { step, feature, issue } of launch.gaps ?? []) {
-        if (offered(d, feature, s)) p.push(`${feature}: on for ${s}, and no keeper runs ${step} yet (${issue}); a main network keeps it off until one does`);
-      }
+    }
+  }
+  // Every network, the test networks included: a feature stays off until a
+  // keeper runs each step it needs (AGENTS.md, "The feature's switch waits").
+  // A test network may differ only where the feature's own row says so, by the
+  // gap's issue and with a reason; a main network never may.
+  const gapStated = (feature, issue, s) =>
+    d.network === 'testnet' &&
+    (d.settings ?? []).some((x) => x.setter === feature && settingChains(x, d).includes(s) && String(x.keeperGap?.[issue] ?? '').trim().length >= 10);
+  for (const s of slugs) {
+    for (const { step, feature, issue } of launch.gaps ?? []) {
+      if (offered(d, feature, s) && !gapStated(feature, issue, s)) p.push(`${feature}: on for ${s}, and no keeper runs ${step} yet (${issue}); it stays off until one does`);
+    }
+  }
+  // A statement whose gap is closed is taken out again, so none outlives its reason.
+  for (const [i, x] of (d.settings ?? []).entries()) {
+    for (const issue of Object.keys(x.keeperGap ?? {})) {
+      if (!(launch.gaps ?? []).some((g) => g.feature === x.setter && g.issue === issue)) p.push(`settings[${i}] ${x.setter}: keeperGap names ${issue}, which is no open keeper gap of this switch`);
     }
   }
   p.push(...launchAssetProblems(d));
@@ -717,7 +746,7 @@ export function main(argv = process.argv.slice(2), { now = () => Math.floor(Date
     const { required, gaps } = keeperLaunchList();
     console.log('KEEPER_ENABLED turns the keeper on; each flag below is needed on every main network:');
     for (const [f, { reason, feature, step }] of required) console.log(`  ${f}  ${reason}${feature && feature !== 'always' ? `, while ${feature} is on` : ''}  (${step})`);
-    console.log('Switches a main network keeps off, because no keeper runs a step they need yet:');
+    console.log('Switches that stay off, because no keeper runs a step they need yet (a test network may state an exception):');
     for (const f of new Set(gaps.map((g) => g.feature))) console.log(`  ${f}  (${[...new Set(gaps.filter((g) => g.feature === f).map((g) => g.issue))].join(', ')})`);
     return 0;
   }
