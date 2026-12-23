@@ -4,21 +4,30 @@
  * /push/status`, `PUT /thresholds`) can never consult different settings
  * (#2251). The rail itself is the shared `@vaipakam/push` (#2248).
  */
-import { pushRailStatus, type PushRailConfig, type PushRailUnavailableReason } from '@vaipakam/push';
+import { isPushOffered, pushRailStatus, type PushRailConfig, type PushRailUnavailableReason } from '@vaipakam/push';
 import type { Env } from './env';
 
-export function pushRailConfigOf(env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>): PushRailConfig {
-  return { channelPk: env.PUSH_CHANNEL_PK, channelAddress: env.PUSH_CHANNEL_ADDRESS };
+/** The settings the rail reads. */
+type PushEnv = Pick<Env, 'PUSH_ALERTS_OFFERED' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>;
+
+export function pushRailConfigOf(env: PushEnv): PushRailConfig {
+  return { offered: env.PUSH_ALERTS_OFFERED, channelPk: env.PUSH_CHANNEL_PK, channelAddress: env.PUSH_CHANNEL_ADDRESS };
 }
 
 /**
- * Whether this deployment means to send Push: the signer or the channel is
- * set. With both unset Push is off on purpose. With either set, a rail that
+ * Whether this deployment means to send Push: Push alerts are offered and the
+ * signer or the channel is set. Not offered, or with both unset, Push is off
+ * on purpose. With either set, a rail that
  * cannot send is a fault in our own settings, which somebody will fix, and
  * never an answer about the recipient.
  */
-export function pushMeant(env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>): boolean {
-  return Boolean(env.PUSH_CHANNEL_PK || env.PUSH_CHANNEL_ADDRESS?.trim());
+export function pushMeant(env: PushEnv): boolean {
+  return isPushOffered(pushRailConfigOf(env)) && Boolean(env.PUSH_CHANNEL_PK || env.PUSH_CHANNEL_ADDRESS?.trim());
+}
+
+/** The key a sender may use: none while Push alerts are not offered. */
+export function pushSignerOf(env: PushEnv): string | undefined {
+  return isPushOffered(pushRailConfigOf(env)) ? env.PUSH_CHANNEL_PK || undefined : undefined;
 }
 
 /**
@@ -35,7 +44,7 @@ export type ServicePushStatus =
   | { usable: true; channel: string }
   | { usable: false; reason: PushRailUnavailableReason };
 
-export function servicePushStatus(env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>): ServicePushStatus {
+export function servicePushStatus(env: PushEnv): ServicePushStatus {
   const rail = pushRailStatus(pushRailConfigOf(env));
   return rail.usable ? { usable: true, channel: rail.channel } : { usable: false, reason: rail.reason };
 }
@@ -66,7 +75,9 @@ export const PUSH_BILLED_CHAIN_IDS: readonly number[] = [];
  * alone, so a deployment whose signer was unset or malformed said "Push
  * delivery is on" and sent nothing. The answer here comes from the rail
  * itself, without the key leaving this Worker: `available` and the channel
- * posted as, or `available: false` and the reason code; see
+ * posted as, or `available: false` and the reason code (`not-offered` when
+ * this service does not offer Push alerts, which the app words as a choice and
+ * never as a fault); see
  * `servicePushStatus` for what it covers.
  *
  * `available` is "can issue a request", not "Push will accept it": a channel
@@ -75,7 +86,7 @@ export const PUSH_BILLED_CHAIN_IDS: readonly number[] = [];
  * claim it.
  */
 export function handlePushStatus(
-  env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>,
+  env: PushEnv,
   corsOrigin: string,
 ): Response {
   const status = servicePushStatus(env);

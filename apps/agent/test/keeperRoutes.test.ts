@@ -343,7 +343,7 @@ describe('alerts route', () => {
       const db = {
         prepare: () => ({ bind: () => ({ first: async () => ({ push_channel: 'subscribed', locale: null }) }) }),
       } as unknown as D1Database;
-      const pushOf = (env: { PUSH_CHANNEL_PK?: string; PUSH_CHANNEL_ADDRESS?: string }) =>
+      const pushOf = (env: { PUSH_ALERTS_OFFERED?: string; PUSH_CHANNEL_PK?: string; PUSH_CHANNEL_ADDRESS?: string }) =>
         makeOwnerAlertPush({
           db,
           appOrigin: 'https://app.example',
@@ -364,7 +364,7 @@ describe('alerts route', () => {
             { PUSH_CHANNEL_PK: KEY, PUSH_CHANNEL_ADDRESS: '0x12' },
             { PUSH_CHANNEL_ADDRESS: CHANNEL },
           ]) {
-            const { call } = harness({ push: pushOf(env) });
+            const { call } = harness({ push: pushOf({ PUSH_ALERTS_OFFERED: 'true', ...env }) });
             expect((await call('/keeper/alerts', two)).body.push, JSON.stringify(env)).toEqual(['retry', 'retry']);
           }
           const noBot = harness({ send: undefined });
@@ -379,7 +379,14 @@ describe('alerts route', () => {
       });
 
       it('with Push off on purpose, answers refused and goes on to the next owner', async () => {
-        for (const env of [{}, { PUSH_CHANNEL_PK: '', PUSH_CHANNEL_ADDRESS: ' ' }]) {
+        for (const env of [
+          {},
+          // Offered, with neither setting: this deployment sends no Push.
+          { PUSH_ALERTS_OFFERED: 'true', PUSH_CHANNEL_PK: '', PUSH_CHANNEL_ADDRESS: ' ' },
+          // Not offered: a usable key left in place changes nothing.
+          { PUSH_CHANNEL_PK: KEY, PUSH_CHANNEL_ADDRESS: CHANNEL },
+          { PUSH_ALERTS_OFFERED: 'false', PUSH_CHANNEL_PK: KEY, PUSH_CHANNEL_ADDRESS: CHANNEL },
+        ]) {
           const { sent, call, link } = harness({ push: pushOf(env) });
           link(B, '77');
           expect((await call('/keeper/alerts', two)).body).toEqual({ results: ['off', 'sent'], push: ['refused', 'refused'] });

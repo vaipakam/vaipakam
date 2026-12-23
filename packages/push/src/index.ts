@@ -57,10 +57,15 @@ const PUSH_TYPES = { Data: [{ name: 'data', type: 'string' }] };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-/** Where a Worker's Push rail is configured. Both fields are the raw values
- *  the Worker read from its own environment; neither is validated by the
+/** Where a Worker's Push rail is configured. Every field is the raw value
+ *  the Worker read from its own environment; none is validated by the
  *  caller. */
 export interface PushRailConfig {
+  /** Whether this service offers Push alerts at all (`PUSH_ALERTS_OFFERED`).
+   *  Only `"true"` offers them; unset or anything else, the rail is off on
+   *  purpose and says so (`not-offered`), whatever else is configured. The key
+   *  is required, so a Worker cannot build a rail without passing the setting. */
+  offered: string | undefined;
   /** The signer's private key (`PUSH_CHANNEL_PK`). Absent → the rail is off. */
   channelPk?: string;
   /** The channel posted as (`PUSH_CHANNEL_ADDRESS`). Absent or empty → the
@@ -97,6 +102,8 @@ export type PushAttempt = 'accepted' | 'failed' | 'not-requested';
 
 /** Why a rail cannot issue a request at all. Each names the setting to fix. */
 export type PushRailUnavailableReason =
+  /** Push alerts are not offered by this service. A choice, not a fault. */
+  | 'not-offered'
   /** No signer key is configured. */
   | 'signer-unset'
   /** A key is configured and no signer can be built from it. */
@@ -148,7 +155,14 @@ function signerFor(pk: string): Wallet {
   return signer;
 }
 
+/** Whether the service offers Push alerts: the one reading of the setting. */
+export function isPushOffered(config: Pick<PushRailConfig, 'offered'>): boolean {
+  return config.offered === 'true';
+}
+
 function resolveRail(config: PushRailConfig): ResolvedRail {
+  // Judged first: with Push not offered, no other setting is a fault.
+  if (!isPushOffered(config)) return { status: { usable: false, reason: 'not-offered' } };
   const pk = config.channelPk ?? '';
   const configured = (config.channelAddress ?? '').trim();
   if (!pk) return { status: { usable: false, reason: 'signer-unset' } };
@@ -293,6 +307,7 @@ export interface PublishedRailRow {
 }
 
 const UNAVAILABLE_REASONS: readonly PushRailUnavailableReason[] = [
+  'not-offered',
   'signer-unset',
   'signer-malformed',
   'channel-malformed',

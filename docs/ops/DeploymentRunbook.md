@@ -2853,6 +2853,17 @@ about the machine.
 
 ### 8b. Push Protocol channel
 
+> **Push alerts are not offered yet.** Telegram and the in-app inbox carry
+> every alert. The switch is `PUSH_ALERTS_OFFERED` in
+> `apps/agent/wrangler.jsonc` (`"false"`), and while it is off the agent
+> does not bind `PUSH_CHANNEL_PK`, so it publishes whether or not the store
+> holds that secret. Skip this section until Push is wanted. To turn it on,
+> do the steps below, then in ONE reviewed commit set the switch to `"true"`
+> and add the `PUSH_CHANNEL_PK` entry to the agent's
+> `secrets_store_secrets`; set `PUSH_ALERTS_OFFERED=true` in the keeper's
+> env file too while the keeper sends Push itself. To turn it off again,
+> undo that commit.
+
 1. **One-time channel creation.** Connect a fresh dedicated EOA at
    <https://app.push.org/>, fund it with 50 PUSH (the staking deposit;
    refundable on channel deletion), and create the Vaipakam channel

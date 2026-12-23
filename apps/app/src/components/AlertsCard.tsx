@@ -539,7 +539,7 @@ export function AlertsCard() {
           {/* #2723 — a consent stored on chain stays withdrawable even from a
               deployment with no alert service; with no service to ask, the
               billing posture is unknown and nothing is offered but that. */}
-          {address ? <PaidPushConsent billing={undefined} /> : null}
+          {address ? <PaidPushConsent billing={undefined} offered /> : null}
         </div>
       ) : !address || !prefs ? (
         <p className="muted">{copy.alerts.connectFirst}</p>
@@ -779,6 +779,18 @@ export function AlertsCard() {
             />
           ) : null}
 
+          {pushRail?.kind === 'not-offered' ? (
+            // The service does not offer Push alerts: stated as that, with
+            // nothing to switch on and no fault named.
+            <div data-testid="push-not-offered">
+              <h3 style={{ marginBottom: 4 }}>{copy.alerts.pushNotOfferedTitle}</h3>
+              <p className="muted" role="status" style={{ margin: 0 }}>
+                {copy.alerts.pushNotOffered}
+                {prefs.pushEnabled ? ` ${copy.alerts.pushNotOfferedKept}` : ''}
+                {prefs.telegramLinked ? '' : ` ${copy.alerts.pushNotOfferedLink}`}
+              </p>
+            </div>
+          ) : (
           <div>
             <h3 style={{ marginBottom: 4 }}>{copy.alerts.pushTitle}</h3>
             <p className="muted" style={{ marginTop: 0 }}>{copy.alerts.pushBody}</p>
@@ -833,12 +845,17 @@ export function AlertsCard() {
               </p>
             )}
           </div>
+          )}
 
           {/* #2723 — the on-chain consent to be charged for paid Push. It is
               read whenever the billing posture is known or not, because a
-              stored consent must always be withdrawable. */}
+              stored consent must always be withdrawable. While Push alerts are
+              not offered it shows a stored consent and its withdrawal only. */}
           {pushStatus.data !== undefined ? (
-            <PaidPushConsent billing={pushStatus.data.billing} />
+            <PaidPushConsent
+              billing={pushStatus.data.billing}
+              offered={pushRail?.kind !== 'not-offered'}
+            />
           ) : null}
 
           {feedbackAt === 'settings' ? feedback : null}

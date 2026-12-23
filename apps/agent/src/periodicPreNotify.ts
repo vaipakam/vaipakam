@@ -33,8 +33,8 @@ import { createPublicClient, http, type Abi, type Address, type PublicClient } f
 import { AdminFacetABI, LoanFacetABI, NumeraireConfigFacetABI } from '@vaipakam/contracts/abis';
 import type { Env } from './env';
 import { getChainConfigs } from './env';
-import { pushRailStatus, sendPush } from '@vaipakam/push';
-import { pushRailConfigOf } from './pushRail';
+import { isPushOffered, pushRailStatus, sendPush } from '@vaipakam/push';
+import { pushRailConfigOf, pushSignerOf } from './pushRail';
 import { sendMessage } from './telegram';
 import { phraseCopy } from './i18n';
 import type { AlertMark } from './telegramState/store';
@@ -2335,7 +2335,7 @@ async function pushIfSubscribed(
   // "non-sending thing holds the budget" failure, one layer down. The condition
   // that decides whether a request happens has to BE the condition that
   // charges for it.
-  const pushSigner = sub.push_channel ? env.PUSH_CHANNEL_PK : undefined;
+  const pushSigner = sub.push_channel ? pushSignerOf(env) : undefined;
   const pushRail = pushRailConfigOf(env);
   // #1722 — the linked chat lives in the agent's Telegram state object, not
   // on the shared row; the batch read it once (`readBatchChats`). A failed
@@ -2469,7 +2469,10 @@ async function pushIfSubscribed(
     // reported as "nobody to tell". The deployment-level disclosure exists
     // precisely for that case; sending it to the user bucket is the same
     // misattribution r19 and r22 removed, arriving through the one door left.
-    pushUnconfigured: Boolean(sub.push_channel) && (!env.PUSH_CHANNEL_PK || pushSignerUnusable),
+    // Push alerts that are not offered are a choice, not a setting to repair:
+    // nobody is owed another try for them, and nothing is reported.
+    pushUnconfigured:
+      Boolean(sub.push_channel) && isPushOffered(pushRail) && (!env.PUSH_CHANNEL_PK || pushSignerUnusable),
     tgUnconfigured: Boolean(tgChat) && !env.TG_BOT_TOKEN,
   };
 }

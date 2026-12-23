@@ -206,7 +206,7 @@ const CURRENT_DIAMONDS: Record<number, string> = Object.fromEntries(
 import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDelivery, sendMessage, type TelegramUpdate } from './telegram';
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
-import { pushMeant, pushRailConfigOf } from './pushRail';
+import { pushMeant, pushRailConfigOf, pushSignerOf } from './pushRail';
 import { makeOwnerAlertPush, type OwnerAlertPush } from './ownerAlertPush';
 import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
@@ -1170,7 +1170,7 @@ function channelDeps(env: Env): ChannelDeps {
  * on it.
  */
 async function pushChatChanged(env: Env, wallet: string, chainId: number): Promise<void> {
-  const signer = env.PUSH_CHANNEL_PK;
+  const signer = pushSignerOf(env);
   if (!signer) return;
   try {
     const row = await env.DB.prepare(`SELECT push_channel, locale FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
@@ -1365,9 +1365,9 @@ function ownerAlertPush(env: Env): OwnerAlertPush {
 }
 
 /** The same sender for the agent's own passes, which only need to know
- *  whether the notice was sent; undefined when this agent has no Push signer. */
+ *  whether the notice was sent; undefined when Push alerts are not offered or this agent has no Push signer. */
 function ownPassPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
-  if (!env.PUSH_CHANNEL_PK) return undefined;
+  if (!pushSignerOf(env)) return undefined;
   const push = ownerAlertPush(env);
   return async (wallet, m) => (await push(wallet, m)) === 'sent';
 }

@@ -15,11 +15,12 @@ import {
   servicePushStatus,
 } from '../src/pushRail';
 
+const OFFERED = { PUSH_ALERTS_OFFERED: 'true' };
 const ORIGIN = 'https://app.vaipakam.com';
 /** A throwaway key, generated per run so none is ever written down. */
 const key = generatePrivateKey();
 
-async function statusFor(env: { PUSH_CHANNEL_PK?: string; PUSH_CHANNEL_ADDRESS?: string }) {
+async function statusFor(env: { PUSH_ALERTS_OFFERED?: string; PUSH_CHANNEL_PK?: string; PUSH_CHANNEL_ADDRESS?: string }) {
   const res = handlePushStatus(env, ORIGIN);
   expect(res.status).toBe(200);
   expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN);
@@ -33,7 +34,7 @@ async function statusFor(env: { PUSH_CHANNEL_PK?: string; PUSH_CHANNEL_ADDRESS?:
 
 describe('GET /push/status', () => {
   it('says the rail is unavailable, and why, when no key is set', async () => {
-    expect(await statusFor({})).toEqual({
+    expect(await statusFor(OFFERED)).toEqual({
       available: false,
       reason: 'signer-unset',
       rail: 'agent',
@@ -41,8 +42,20 @@ describe('GET /push/status', () => {
     });
   });
 
+  it('says Push alerts are not offered, whatever key is set, unless the setting says "true"', async () => {
+    const key = generatePrivateKey();
+    for (const env of [{}, { PUSH_CHANNEL_PK: key }, { PUSH_ALERTS_OFFERED: 'false', PUSH_CHANNEL_PK: key }]) {
+      expect(await statusFor(env)).toEqual({
+        available: false,
+        reason: 'not-offered',
+        rail: 'agent',
+        scope: 'service',
+      });
+    }
+  });
+
   it('says so for a key that is set and unusable — the case that used to look configured', async () => {
-    expect(await statusFor({ PUSH_CHANNEL_PK: 'not-a-key' })).toEqual({
+    expect(await statusFor({ ...OFFERED, PUSH_CHANNEL_PK: 'not-a-key' })).toEqual({
       available: false,
       reason: 'signer-malformed',
       rail: 'agent',
@@ -52,14 +65,14 @@ describe('GET /push/status', () => {
 
   it('names the channel the rail posts as, which is what the app links to', async () => {
     const own = privateKeyToAddress(key);
-    expect(await statusFor({ PUSH_CHANNEL_PK: key })).toEqual({
+    expect(await statusFor({ ...OFFERED, PUSH_CHANNEL_PK: key })).toEqual({
       available: true,
       channel: own,
       scope: 'service',
     });
     const configured = '0x6F5847A0CA1F2cB1bbEf944124cE5995988a1D6b';
     expect(
-      await statusFor({ PUSH_CHANNEL_PK: key, PUSH_CHANNEL_ADDRESS: configured }),
+      await statusFor({ ...OFFERED, PUSH_CHANNEL_PK: key, PUSH_CHANNEL_ADDRESS: configured }),
     ).toEqual({ available: true, channel: configured, scope: 'service' });
   });
 
@@ -67,7 +80,7 @@ describe('GET /push/status', () => {
   // no billed chain, and says so whether or not the rail can send: the app
   // reads it to decide whether to offer the on-chain consent to be charged.
   it('says Push is billed on no chain, in every answer', async () => {
-    for (const env of [{}, { PUSH_CHANNEL_PK: key }]) {
+    for (const env of [{}, OFFERED, { ...OFFERED, PUSH_CHANNEL_PK: key }]) {
       const res = handlePushStatus(env, ORIGIN);
       expect(((await res.json()) as Record<string, unknown>).billedChainIds).toEqual([]);
     }
@@ -77,7 +90,7 @@ describe('GET /push/status', () => {
   // Every Push message of the service leaves from this Worker, so its own rail
   // is the whole answer: no other sender's record is read.
   it('judges a new opt-in against the same answer', async () => {
-    for (const env of [{}, { PUSH_CHANNEL_PK: key }]) {
+    for (const env of [{}, OFFERED, { ...OFFERED, PUSH_CHANNEL_PK: key }]) {
       const status = servicePushStatus(env);
       expect(status.usable).toBe((await statusFor(env)).available);
       const out = await decidePushOptIn({ push_channel: 'subscribed' }, status, async () => false);
@@ -86,7 +99,7 @@ describe('GET /push/status', () => {
   });
 
   it('never carries any part of the key', async () => {
-    const body = JSON.stringify(await statusFor({ PUSH_CHANNEL_PK: key }));
+    const body = JSON.stringify(await statusFor({ ...OFFERED, PUSH_CHANNEL_PK: key }));
     expect(body).not.toContain(key.slice(2, 18));
   });
 });
