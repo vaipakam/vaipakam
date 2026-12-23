@@ -22,6 +22,7 @@ import { inFlight, useStoredValue, useTxEntries, useTxEntry, useTxStore } from '
 import { transition } from '../../shared/tx/track';
 import type { LegOutcome, TxPhase } from '../../shared/tx/outcome';
 import { Notice } from '../../shared/ui/Notice';
+import { IndexNote } from '../../shared/ui/IndexNote';
 import { reviewIdentity } from '../../shared/ui/ActionFlow';
 import { formatBps, shortAddress } from '../../shared/ui/format';
 import {
@@ -408,6 +409,7 @@ export function LendNowPage() {
               {format('lendNow.fromChain', { reason: ids.data.indexError ?? '' })}
             </Notice>
           )}
+          {ids.data?.source === 'index' && chain !== null && <IndexNote chainId={chain.chainId} />}
           {ids.data?.source === 'index' && ids.data.partial && (
             <Notice tone="warn" tier="A">
               {text('lendNow.indexPartial')}

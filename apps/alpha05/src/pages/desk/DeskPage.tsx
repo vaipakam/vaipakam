@@ -22,6 +22,7 @@ import { BOOK_POLL_MS, indexReason } from '../../shared/offers/OfferBook';
 import { worldKey } from '../../shared/reads/identityKey';
 import { assetName, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
+import { IndexNote } from '../../shared/ui/IndexNote';
 import { formatBps } from '../../shared/ui/format';
 import { useNow } from '../../shared/ui/useNow';
 import { DeskActivity } from './DeskActivity';
@@ -147,6 +148,7 @@ export function DeskPage() {
           <section className="home-section" aria-labelledby="desk-markets-title" data-testid="desk-markets">
             <h2 id="desk-markets-title">{text('desk.marketsTitle')}</h2>
             <p className="tier-b">{format('desk.marketsLead', { chain: chain.name })}</p>
+            <IndexNote chainId={chain.chainId} />
             {marketsFailed && (
               <>
                 <p className="tier-a" data-testid="desk-markets-failed">

@@ -7,6 +7,7 @@ import { inboxTarget, type InboxRow } from '../../shared/inbox/inbox';
 import { markSeen, readSeen } from '../../shared/inbox/seen';
 import { inboxReason, useInbox, useInboxNewer } from '../../shared/inbox/useInbox';
 import { formatUtc } from '../../shared/ui/format';
+import { IndexNote } from '../../shared/ui/IndexNote';
 import { AlertChannels } from './AlertChannels';
 import { PaidPush } from './PaidPush';
 import { positionTokenText, type ReadNetwork } from '../../shared/positions/positionTokenText';
@@ -88,6 +89,7 @@ export function AlertsPage() {
             </p>
           )}
           {!failed && query.data === undefined && <p className="tier-b">{text('inbox.reading')}</p>}
+          <IndexNote chainId={chain.chainId} />
           {unreadable > 0 && (
             <p className="tier-a" data-testid="alerts-unreadable">
               {format('inbox.unreadable', { count: String(unreadable) })}

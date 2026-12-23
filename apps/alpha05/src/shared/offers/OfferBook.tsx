@@ -9,6 +9,7 @@ import { useTokenMeta, type TokenMetaMap } from '../reads/tokens';
 import { worldKey } from '../reads/identityKey';
 import { IndexerUnavailable } from '../reads/world/indexerClient';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { IndexNote } from '../ui/IndexNote';
 import { formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { listedInBook, useBookLinks } from './bookLinks';
@@ -178,6 +179,7 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           {format('offerBook.chainRefreshFailed', { block: fromChain.block.toString() })}
         </p>
       )}
+      {fromChain === null && <IndexNote chainId={chain.chainId} />}
       {!failed && book.data === undefined && <p className="tier-b">{text('offerBook.reading')}</p>}
       {listed.some((c) => c.status === 'pending') && (
         <p className="tier-b" data-testid="offer-book-checking">

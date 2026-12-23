@@ -7,6 +7,7 @@ import { amountLine } from '../../shared/activity/amountLine';
 import { activityReason, kindKey, useWalletActivity } from '../../shared/activity/useWalletActivity';
 import { useCopy, type CopyAccess, type CopyKey } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
+import { IndexNote } from '../../shared/ui/IndexNote';
 import { ASSET_ERC20 } from '../../shared/positions/model';
 import { useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { formatUtc, shortAddress } from '../../shared/ui/format';
@@ -76,6 +77,7 @@ export function ActivityPage() {
           )}
           {(failed || outage) && <ChainSearch key={`${chain.chainId}:${account}`} chain={chain} wallet={account} />}
           {!failed && query.data === undefined && <p className="tier-b">{text('activity.reading')}</p>}
+          <IndexNote chainId={chain.chainId} />
           {walletComplete === false && (
             <p className="tier-a" data-testid="activity-incomplete">
               {text('activity.incomplete')}
