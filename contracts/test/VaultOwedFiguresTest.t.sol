@@ -352,10 +352,10 @@ contract VaultOwedFiguresTest is InstantMarketBase {
         DefaultedFacet(address(diamond)).triggerDefault(l.id, 0, defaultAdapterCalls());
         assertEq(uint8(_loan(l.id).status), uint8(LibVaipakam.LoanStatus.Defaulted));
         assertEq(_rent(l.id), 0);
-        // The lender side's rent comes first; what is missing is taken from
-        // the treasury's two shares, the buffer before the fee.
+        // The lender side's rent comes first: here it takes all that is there,
+        // and the treasury's two shares bear what is missing before it does.
         (,, uint256 owed,,,,,) = CollateralLienFacet(address(diamond)).getLoanReservations(l.id);
-        assertEq(owed, l.prepayAmount - l.prepayAmount / 10, "the lender side is whole");
+        assertEq(owed, l.prepayAmount + l.bufferAmount - 50 ether, "all that was there");
     }
 
     // ─── A rental's default when the token refuses a move ────────────────
