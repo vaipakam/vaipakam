@@ -1171,6 +1171,14 @@ export const copy = {
       'Your account also requires a secondary signer to approve each release. Once the delay passes, this reaches your wallet only after one of your secondary signers approves it; the protocol checks this when the payout is released.',
     ),
     heldNote: A('Your protected account is locked, so the protocol keeps this payout in your vault. It is yours, and you can withdraw it once the account is unlocked.'),
+    toRecovery: B('Your recovery address, {{address}}, at once, not this wallet'),
+    recoveryNote: A(
+      'While the escape route is open, a withdrawal pays the recovery address in force for your account, not your wallet. If that address is itself a protected account, it is paid into that account’s vault.',
+    ),
+    toClosed: B('Nowhere now: it stays in your vault'),
+    closedNote: A(
+      'Your account runs protected mode with no recovery address in force. A pause queues nothing, so no new withdrawal can start until one is in force or the protocol resumes. Payouts already in your queue can still be released once due.',
+    ),
     vaultNote: A(
       'Protected mode is on for your account, so the protocol pays this into your vault rather than your wallet. It leaves only through your own withdrawal and its delay.',
     ),
@@ -3505,14 +3513,20 @@ export const copy = {
     opensAt: A('The protocol is paused, and withdrawals are closed. Its escape route opens at {{at}}, in {{left}}.'),
     opening: A('The protocol is paused. Its escape route is due to open now; the page is reading it again.'),
     openPlain: A('The protocol is paused, and its escape route is open: Withdraw on any asset with something free takes it straight back to your wallet.'),
+    openRecovery: A(
+      'The protocol is paused, and its escape route is open: Withdraw pays your recovery address, {{address}}, at once, not this wallet.',
+    ),
     openProtected: A(
-      'The protocol is paused, and its escape route is open: your withdrawals still wait your account’s delay in the payout queue, and due payouts can be released.',
+      'The protocol is paused. Your account runs protected mode with no recovery address in force, so no new withdrawal can start until one is in force or the protocol resumes. Payouts already in your queue can still be released once due.',
+    ),
+    openRecoveryUnread: A(
+      'The protocol is paused, and its escape route is open, but whether a recovery address is in force for your account could not be read, so no withdrawal can be sent yet.',
     ),
     openModeUnread: A('The protocol is paused, and its escape route is open, but whether your account runs protected mode could not be read, so no withdrawal can be sent yet.'),
     stillOpen: B('Full and partial repayment and adding collateral stay open during a pause.'),
     whySummary: B('What the escape route is'),
     why: C(
-      'A pause stops new positions, claims, withdrawals, liquidations and defaults, but never repayment or adding collateral. If an administrative pause runs for its escape period, seven days unless the protocol says otherwise, an escape route opens: you can withdraw what is yours and free from your vault straight to your wallet, never what a loan, offer or claim holds. With protected mode on, your withdrawals still queue for your account’s delay and due payouts keep releasing. An automatic pause never opens the route, and one fired during an administrative pause does not restart its clock. The protocol reports when the route opens; the app shows that time and never guesses it.',
+      'A pause stops new positions, claims, withdrawals, liquidations and defaults, but never repayment or adding collateral. If an administrative pause runs for its escape period, seven days unless the protocol says otherwise, an escape route opens: you can withdraw what is yours and free from your vault, never what a loan, offer or claim holds. Where it goes depends on your account. If a recovery address is in force, it is paid at once, not your wallet, even with protected mode off. If none is, and protected mode is off, your wallet is paid at once. If none is, and protected mode is on, no new withdrawal can start until one is in force or the protocol resumes, because a pause queues nothing; payouts already queued can still be released once due. An automatic pause never opens the route, and one fired during an administrative pause does not restart its clock. The protocol reports when the route opens; the app shows that time and never guesses it.',
       'vault-escape',
     ),
   },
@@ -3948,12 +3962,14 @@ export const copy = {
     onlyFree: A('Only what is free moves. Whatever a loan, offer, claim, standing offer or queued payout holds stays in the vault.'),
     onlyThisWallet: A('The app withdraws only to the wallet that signs; it offers no other destination.'),
     queueCancel: A('While it waits you can cancel it from your payout queue on the Claims page; it then stays in your vault, free to withdraw again.'),
-    escapeOpen: A('The protocol is paused, but its escape route is open, so this protected account’s withdrawal can still be queued for its delay.'),
+    escapeRecovery: A(
+      'The protocol is paused, and its escape route is open: this withdrawal goes through it. The route returns only what is yours and free, never what a loan, offer or claim holds.',
+    ),
     escapeRoute: A(
       'The protocol is paused, and its escape route is open: this withdrawal goes through it, straight to this wallet. The route returns only what is yours and free, never what a loan, offer or claim holds.',
     ),
     routeUnread: A(
-      'The protocol is paused, and whether its escape route is open, or whether your account runs protected mode, could not be read, so no withdrawal can be sent yet.',
+      'The protocol is paused, and whether its escape route is open, whether your account runs protected mode, or whether a recovery address is in force for it, could not be read, so no withdrawal can be sent yet.',
     ),
     pauseUnread: A('Whether the protocol is paused, or its escape route open, could not be read; the protocol’s own check decides when the withdrawal confirms.'),
     freeUnread: A('The protocol’s figure for what is free could not be read; its own check decides when the withdrawal confirms.'),
@@ -3968,17 +3984,21 @@ export const copy = {
     overFree: A('Only {{free}} is free to withdraw now.'),
     dryRunRefused: A('The protocol’s own check refused this withdrawal: {{reason}}'),
     changedVault: B('Your vault'),
+    changedRecovery: B('Your recovery address'),
     changedFree: B('What is free to withdraw'),
     stepSend: B('withdraw from your vault.'),
     legLeft: B('Left your vault: {{what}}'),
-    notRequested: A('The transaction records no withdrawal to this wallet.'),
+    notRequested: A('The transaction records no withdrawal like the one reviewed.'),
     requestedOther: A('The protocol recorded {{amount}}, not the {{expected}} reviewed.'),
     legReceived: B('Reached your wallet: {{what}}'),
     receivedOther: A('{{amount}} reached your wallet, not the {{expected}} reviewed.'),
+    legRecovery: B('Reached your recovery address: {{what}}'),
+    legRecoveryVault: B('Reached your recovery address’s own vault: {{what}}'),
+    recoveryOther: A('{{amount}} reached your recovery address, not the {{expected}} reviewed.'),
     nftReceivedNone: A('The transaction records no transfer of this token to your wallet.'),
     whySummary: B('What a withdrawal does'),
     why: C(
-      'A withdrawal moves what is free in your vault back to your wallet. Free means not held by any loan, offer, claim, standing offer or queued payout; the protocol’s own figure decides, and the review shows it. Without protected mode it reaches your wallet at once. With it, the protocol queues it for your account’s delay, refuses it while the account is locked or its queue is full, and a secondary signer must approve each release if your account requires one. A paused protocol takes no withdrawal until its escape route opens; then a protected account’s withdrawal still queues, and any other goes through the escape route straight to the wallet. Nothing leaves your wallet and no approval is asked.',
+      'A withdrawal moves what is free in your vault back to your wallet. Free means not held by any loan, offer, claim, standing offer or queued payout; the protocol’s own figure decides, and the review shows it. Without protected mode it reaches your wallet at once. With it, the protocol queues it for your account’s delay, refuses it while the account is locked or its queue is full, and a secondary signer must approve each release if your account requires one. A paused protocol takes no withdrawal until its escape route opens. Then a recovery address in force is paid at once in place of your wallet; without one, your wallet is paid at once, unless protected mode is on: then no new withdrawal can start until a recovery address is in force or the protocol resumes. Nothing leaves your wallet and no approval is asked.',
       'vault-withdraw',
     ),
   },
