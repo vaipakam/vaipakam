@@ -1,3 +1,4 @@
+import { Notice } from './Notice.tsx'
 import {RiskRange} from "./RiskRange.tsx"
 import { refusal } from './waveRefusal.ts'
 import { indexed } from './indexAgreement.ts'
@@ -595,7 +596,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
         </>
       )}
       <p className="destination" role="status">
-        {message}
+        <Notice text={message}/>
       </p>
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
