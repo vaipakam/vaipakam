@@ -63,6 +63,7 @@ import { reportSendError } from './submissionQueue';
 import { readCutoffMs } from './runWindow';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readClient } from './providers';
+import { messageFeeHeld } from './signingGuard';
 
 const COMMIT_ABI = RewardCommitmentFacetABI as Abi;
 const REPORTER_ABI = RewardReporterFacetABI as Abi;
@@ -511,13 +512,15 @@ async function sendReport(
   day: bigint,
 ): Promise<void> {
   // The fee quote sizes the send, on the send's own provider (#4921).
-  const { fee, hash } = await withAttempt(ctx, { cutoffMs: ctx.notAfterMs }, async (on) => {
+  const sentReport = await withAttempt(ctx, { cutoffMs: ctx.notAfterMs }, async (on) => {
     const quoted = (await on.client.readContract({
       address: diamond,
       abi: COMMIT_ABI,
       functionName: 'quoteCommitmentReportFee',
       args: [day],
     })) as bigint;
+    // Above the ceiling: nothing is sent and the day stays owed.
+    if (messageFeeHeld(on.chainId, 'sendCommitmentReport', quoted)) return null;
     const sent = await sendChecked(on, {
       address: diamond,
       abi: COMMIT_ABI,
@@ -527,6 +530,8 @@ async function sendReport(
     });
     return { fee: quoted, hash: sent };
   });
+  if (sentReport === null) return;
+  const { fee, hash } = sentReport;
   try {
     const receipt = await ownReceipt(publicClient, { hash, timeout: 30_000 });
     if (receipt.status !== 'success') {
