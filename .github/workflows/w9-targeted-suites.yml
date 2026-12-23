@@ -1,0 +1,42 @@
+# Scratch branch only, never merged: one test with full traces on two exact commits.
+name: Refinance ledger test, traces
+on:
+  push:
+    branches: ['claude/w9-targeted-suites-1798025720']
+permissions:
+  contents: read
+jobs:
+  trace:
+    name: trace ${{ matrix.sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [82bc8404eba128f083783f567dc7ddea05b87336, 58e372f92cc648be5c306fd67dc46afd08e33ecf]
+    env:
+      FOUNDRY_PROFILE: default
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6
+      - name: Every single test of the suite, results only
+        run: |
+          forge test --match-path 'test/invariants/LoanSettlementBound.invariant.t.sol' --match-test '^test_' || true
+      - name: The refinance test, full traces
+        run: |
+          forge test -vvvv --match-path 'test/invariants/LoanSettlementBound.invariant.t.sol' --match-test '^test_LedgerBooksARefinance$' > trace.log 2>&1 || true
+          grep -nE 'Revert|FAIL|PASS' trace.log | cut -c1-400 | tail -80
+          test -s trace.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trace-${{ matrix.sha }}
+          path: contracts/trace.log
