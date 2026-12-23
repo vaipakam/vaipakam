@@ -11,6 +11,7 @@ import { ERROR_CATALOGUE } from '@vaipakam/contracts/error-catalogue';
 import {
   KNOWN_ERROR_SELECTORS,
   INTERNAL_FAULT_KEY,
+  WALLET_REPAY_OPEN_KEY,
   contractErrorCatalog,
   decodeContractError,
   friendlyContractError,
@@ -18,6 +19,13 @@ import {
 } from './decodeContractError';
 
 const rows = Object.entries(ERROR_CATALOGUE);
+
+const WALLET_LINE = contractErrorCatalog()[WALLET_REPAY_OPEN_KEY]!;
+/** What a row shows: its text, then the shared wallet line where it is marked. */
+const shown = (row: { message?: string; name: string; walletRepayOpen?: boolean }) => {
+  const text = row.message ?? humanizeErrorName(row.name);
+  return row.walletRepayOpen ? `${text}${row.message ? '' : '.'} ${WALLET_LINE}` : text;
+};
 
 describe('decoder reads the error catalogue', () => {
   it('every known selector hashes from its signature', () => {
@@ -41,9 +49,9 @@ describe('decoder reads the error catalogue', () => {
     const withMessage = rows.filter(([, r]) => r.message && !r.internal);
     expect(withMessage.length).toBeGreaterThan(100);
     for (const [sel, row] of withMessage) {
-      expect(decodeContractError({ data: sel }), row.signature).toBe(row.message);
+      expect(decodeContractError({ data: sel }), row.signature).toBe(shown(row));
       const sameName = rows.filter(([, r]) => r.name === row.name);
-      if (sameName.length === 1) expect(friendlyContractError({ name: row.name })).toBe(row.message);
+      if (sameName.length === 1) expect(friendlyContractError({ name: row.name })).toBe(shown(row));
     }
   });
 
@@ -70,7 +78,7 @@ describe('decoder reads the error catalogue', () => {
 
   it('an error with no message shows its name in words', () => {
     const [sel, row] = rows.find(([, r]) => r.source === 'platform' && !r.message && !r.internal)!;
-    expect(decodeContractError({ data: sel })).toBe(humanizeErrorName(row.name));
+    expect(decodeContractError({ data: sel })).toBe(shown(row));
   });
 
   it('two errors that share a name but not a meaning never share a translation key', () => {
@@ -80,5 +88,34 @@ describe('decoder reads the error catalogue', () => {
       expect(cat[row.signature]).toBe(row.message);
       expect(cat[row.name]).toBeUndefined();
     }
+  });
+});
+
+describe('an error that stops one way of repaying says the wallet stays open', () => {
+  const marked = rows.filter(([, r]) => r.walletRepayOpen);
+
+  it('adds the shared line by selector and by name, with or without a message of its own', () => {
+    expect(marked.length).toBeGreaterThan(20);
+    expect(marked.some(([, r]) => !r.message)).toBe(true);
+    for (const [sel, row] of marked) expect(decodeContractError({ data: sel }), row.signature).toContain(WALLET_LINE);
+    expect(friendlyContractError({ name: 'AssetPaused' })).toContain(WALLET_LINE);
+  });
+
+  it('is not promised by a pause of the platform or of a token, nor by an open order, which can stop the wallet too', () => {
+    for (const name of ['EnforcedPause', 'IntentPending', 'RepaymentPastGracePeriod']) {
+      expect(friendlyContractError({ name })).not.toContain(WALLET_LINE);
+    }
+    expect(friendlyContractError({ name: 'EnforcedPause' })).toMatch(/only the platform is paused/);
+    expect(friendlyContractError({ name: 'IntentPending' })).toMatch(/Cancel the order first, then repay/);
+  });
+
+  it('is translated by its own key, once for every error', () => {
+    const seen: string[] = [];
+    const out = friendlyContractError({ name: 'AssetPaused' }, (key) => {
+      seen.push(key);
+      return key === WALLET_REPAY_OPEN_KEY ? '钱包。' : '暂停。';
+    });
+    expect(seen).toEqual(['AssetPaused', WALLET_REPAY_OPEN_KEY]);
+    expect(out).toBe('暂停。钱包。');
   });
 });

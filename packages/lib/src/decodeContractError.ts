@@ -61,6 +61,15 @@ const INTERNAL_FAULT_MESSAGE =
   'and nothing was done. Please report it and share the diagnostics export ' +
   'with support.';
 
+/** Stable key + English copy of the line added to every error the catalogue
+ *  marks `walletRepayOpen`: it stopped one way of paying a loan, and the
+ *  wallet's own way stays open. */
+export const WALLET_REPAY_OPEN_KEY = '_walletRepayOpen';
+const WALLET_REPAY_OPEN_MESSAGE =
+  "If you owe a payment, you can usually still repay from your wallet, in the loan's own asset, before its deadline. " +
+  'If your own sale or swap order on the loan is open, cancel it first. ' +
+  'A swap order can be cancelled once its end time has passed, or at once if the borrower position changed hands after it was placed.';
+
 /**
  * Turn a PascalCase Solidity error name into a readable sentence fragment —
  * `MaxLendingAboveCeiling` → `Max lending above ceiling`. Used as the
@@ -130,6 +139,26 @@ export function contractErrorRow(opts: { name?: string; selector?: string }): Er
   return undefined;
 }
 
+interface Resolved {
+  key: string;
+  message: string;
+  walletRepayOpen?: boolean;
+}
+
+/** The text shown for a resolved error: its own message, then the line every
+ *  error that leaves the wallet repayment open shares. Each is translated by
+ *  its own key, so the shared line has one translation per language. */
+function resolvedText(r: Resolved, translate?: ContractErrorTranslator): string {
+  const say = (key: string, english: string) => (translate ? translate(key, english) : english);
+  const text = say(r.key, r.message);
+  if (!r.walletRepayOpen) return text;
+  // A name turned into words carries no full stop of its own.
+  const end = /[.!?。！？।؟]$/.test(text) ? '' : '.';
+  // A sentence that ends in a full-width stop takes no space after it.
+  const gap = /[。！？]$/.test(text) ? '' : ' ';
+  return `${text}${end}${gap}${say(WALLET_REPAY_OPEN_KEY, WALLET_REPAY_OPEN_MESSAGE)}`;
+}
+
 /**
  * Resolve friendly copy + its stable key from an error NAME and/or 4-byte
  * selector, through the catalogue: an internal error gets the platform-fault
@@ -141,11 +170,15 @@ export function contractErrorRow(opts: { name?: string; selector?: string }): Er
 function resolveFriendly(opts: {
   name?: string;
   selector?: string;
-}): { key: string; message: string } | null {
+}): Resolved | null {
   const row = contractErrorRow(opts);
   if (row) {
     if (row.internal) return { key: INTERNAL_FAULT_KEY, message: INTERNAL_FAULT_MESSAGE };
-    return { key: contractErrorKey(row), message: row.message ?? humanizeErrorName(row.name) };
+    return {
+      key: contractErrorKey(row),
+      message: row.message ?? humanizeErrorName(row.name),
+      ...(row.walletRepayOpen ? { walletRepayOpen: true } : {}),
+    };
   }
   if (opts.name && opts.name !== 'Error') return { key: opts.name, message: humanizeErrorName(opts.name) };
   return null;
@@ -167,7 +200,7 @@ export function friendlyContractError(
 ): string | null {
   const r = resolveFriendly(opts);
   if (!r) return null;
-  return translate ? translate(r.key, r.message) : r.message;
+  return resolvedText(r, translate);
 }
 
 /**
@@ -179,7 +212,7 @@ export function friendlyContractError(
  * It holds: every catalogued error with a written message; every error the
  * catalogue marks `shownByName` (users reach it, and it still shows its name
  * turned into words, so that text must be translatable); the platform-fault
- * copy for internal errors; and the #780 gas-estimate rewrite. Any other
+ * copy for internal errors; the shared wallet-repayment line; and the #780 gas-estimate rewrite. Any other
  * catalogued error resolves at runtime to its name turned into words, in
  * English, until it is given a message.
  */
@@ -190,6 +223,7 @@ export function contractErrorCatalog(): Record<string, string> {
     if (row.message) out[contractErrorKey(row)] = row.message;
     else if (row.shownByName) out[contractErrorKey(row)] = humanizeErrorName(row.name);
   }
+  out[WALLET_REPAY_OPEN_KEY] = WALLET_REPAY_OPEN_MESSAGE;
   out[INTERNAL_FAULT_KEY] = INTERNAL_FAULT_MESSAGE;
   out[GAS_ESTIMATE_UNAVAILABLE_KEY] = GAS_ESTIMATE_UNAVAILABLE_MESSAGE;
   return out;
@@ -255,7 +289,7 @@ export function decodeContractError(
   const sel = extractRevertSelector(err);
   if (sel) {
     const r = resolveFriendly({ selector: sel });
-    if (r) return localize(r.key, r.message);
+    if (r) return resolvedText(r, opts.translate);
   }
 
   // viem/libraries attach the DECODED custom-error name to the error without
@@ -267,7 +301,7 @@ export function decodeContractError(
   const revertName = extractRevertName(err);
   if (revertName) {
     const r = resolveFriendly({ name: revertName });
-    if (r) return localize(r.key, r.message);
+    if (r) return resolvedText(r, opts.translate);
   }
 
   const base =

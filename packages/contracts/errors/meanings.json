@@ -1,6 +1,6 @@
 {
-  "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1311,
+  "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs). walletRepay sorts every error that can stop another way of repaying a loan but not a repayment from the wallet: tagged errors are shown with the one line that says the wallet stays open; exempt ones say why they are not.",
+  "maxErrorsWithoutEntry": 1310,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -14,6 +14,85 @@
     "SaleVehicleImmutable",
     "SaleVehicleNotMatchable"
   ],
+  "walletRepay": {
+    "tagged": [
+      "AdapterDataRequired",
+      "AdapterIndexOutOfRange",
+      "AssetPaused",
+      "BasketHolderSaleShort",
+      "BasketLegCountMismatch",
+      "BasketLegLowersHealth",
+      "BasketLegPriceDistrusted",
+      "BasketLegQuoteOutOfRange",
+      "BasketLegSaleFailed",
+      "BasketQuoteCount",
+      "BasketSaleNotDue",
+      "CollateralNotInCallersVault",
+      "GraceSaleDisabled",
+      "GraceSaleNotAllowed",
+      "IlliquidLoanNoRiskMath",
+      "InsufficientOutput",
+      "InsufficientProceeds",
+      "IntentAlreadyCommitted",
+      "IntentBlockedHFTooLow",
+      "IntentCollateralCannotCoverDebtFloor",
+      "IntentMakerTraitsMismatch",
+      "IntentMinOutputBelowFloor",
+      "IntentOrderFieldsMismatch",
+      "IntentOrderHashAlreadyInUse",
+      "IntentOrderProtocolMismatch",
+      "IntentSurfaceDisabled",
+      "InvalidPoolFee",
+      "InvalidPoolId",
+      "InvalidReserves",
+      "NoEnabledSwapRoute",
+      "NoSwapAdaptersConfigured",
+      "OrderNotThisVaults",
+      "OrderProtocolUnset",
+      "PartialSwapWorsensHealthFactor",
+      "RouteConflict",
+      "RouterCallFailed",
+      "SanctionsOracleUnavailable",
+      "SequencerDown",
+      "SequencerGracePeriod",
+      "SequencerUnhealthy",
+      "SequencerUnreadable",
+      "SwapAllAdaptersFailed",
+      "SwapBoundsInsufficient",
+      "SwapInputSpendMismatch",
+      "SwapOutputBelowFloor",
+      "SwapOutputShortDelivered",
+      "SwapTargetNotAllowed",
+      "VaultAssetNotSellable",
+      "VaultAssetSaleAllRoutesFailed",
+      "VaultAssetSaleBelowFloor",
+      "VaultAssetUnpricedNeedsConsent"
+    ],
+    "exempt": {
+      "BasketLoanRequired": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
+      "DeadlinePassed": "The step carried a missing or past time limit: sending it again is the remedy.",
+      "DeadlineRequired": "The step carried a missing or past time limit: sending it again is the remedy.",
+      "ERC721InvalidOwner": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
+      "FeeTooHigh": "A shared risk or fee check, met far more often when opening or changing a loan than when repaying one.",
+      "HealthFactorCalculationFailed": "A shared risk or fee check, met far more often when opening or changing a loan than when repaying one.",
+      "InvalidAmount": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
+      "InvalidLoan": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
+      "LTVCalculationFailed": "A shared risk or fee check, met far more often when opening or changing a loan than when repaying one.",
+      "LTVExceeded": "A shared risk or fee check, met far more often when opening or changing a loan than when repaying one.",
+      "LenderYieldFeeResolveFailed": "A fault or a setting of the platform that only an operator can clear.",
+      "NotNFTOwner": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
+      "PositionMovedSinceRouteOpened": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
+      "PriceVersionRetired": "A fault or a setting of the platform that only an operator can clear.",
+      "RewardHookCallFailed": "A fault or a setting of the platform that only an operator can clear.",
+      "RewardHookCallerNotSelf": "A fault or a setting of the platform that only an operator can clear.",
+      "SwapAttemptHostMissing": "A fault or a setting of the platform that only an operator can clear.",
+      "UnknownPriceVersion": "A fault or a setting of the platform that only an operator can clear.",
+      "UnsupportedLoanShape": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable.",
+      "VaultAssetRepayNeedsErc20Loan": "A rental is settled from its prepaid rent, never from the wallet.",
+      "VaultRepayNeedsErc20Loan": "A rental is settled from its prepaid rent, never from the wallet.",
+      "ZeroCollateral": "A wrong loan, position or input: the caller has to correct it first, and it says nothing about the loan being repayable."
+    }
+  },
   "entries": {
     "AuctionBidBelowSmallest": {
       "actor": "user",
@@ -229,7 +308,7 @@
     },
     "AssetPaused": {
       "actor": "user",
-      "message": "This asset is currently paused by governance. Wait for the pause to lift before retrying."
+      "message": "One of this step's assets is paused on the platform, so this step is closed until that pause ends. A pause of one asset does not move any loan's deadline."
     },
     "AuctionEndTimeOverflow": {
       "actor": "nobody",
@@ -266,7 +345,7 @@
     },
     "CollateralNotInCallersVault": {
       "actor": "user",
-      "message": "This loan's collateral is held in another vault, so it cannot be topped up from yours. Add collateral from your wallet instead."
+      "message": "This loan's collateral is held in another vault, so this step can't use yours. You can add collateral from your wallet, but that does not repay the loan."
     },
     "CountriesNotCompatible": {
       "actor": "user",
@@ -296,7 +375,7 @@
     },
     "EnforcedPause": {
       "actor": "user",
-      "message": "The protocol is currently paused for maintenance. Please try again later."
+      "message": "This step is closed by a pause, of the platform or of a token it moves. While only the platform is paused, repaying from your wallet and adding collateral stay open, and the paused time is added to loan deadlines. If your own sale or swap order on the loan is open, it blocks repaying until you cancel it after the pause."
     },
     "ERC20InsufficientAllowance": {
       "actor": "user",
@@ -1002,19 +1081,19 @@
     },
     "SequencerDown": {
       "actor": "user",
-      "message": "L2 sequencer is currently down. Price reads are paused until the sequencer is healthy again."
+      "message": "The network is reported down, so no price is used until it is back. Loan deadlines can still pass, so check yours now."
     },
     "SequencerGracePeriod": {
       "actor": "user",
-      "message": "L2 sequencer just came back up — prices are gated for 1 hour after recovery. Try again shortly."
+      "message": "The network has only just come back, so no price is used for one hour. Scheduled interest dates still run, so check yours now."
     },
     "SequencerUnhealthy": {
       "actor": "user",
-      "message": "L2 sequencer is currently considered unhealthy (down or in the 1h post-recovery grace window). Try again shortly."
+      "message": "The network is down, has only just recovered, or its status can't be read, so this step waits. Loan deadlines can still pass, so check yours now."
     },
     "SequencerUnreadable": {
       "actor": "user",
-      "message": "The network's sequencer status cannot be read, so no price is trusted right now. Repaying and adding collateral stay open; other steps wait until the status reads again."
+      "message": "The network's status can't be read, so no price is trusted right now and steps that need one wait. Loan deadlines can still pass, so check yours now."
     },
     "SourceShapeRefused": {
       "actor": "operator",
@@ -2003,11 +2082,11 @@
     },
     "GraceSaleDisabled": {
       "actor": "operator",
-      "message": "Selling collateral during the grace period is switched off on this network. Repay the loan or add collateral instead."
+      "message": "Selling collateral during the grace period is switched off on this network. Adding collateral does not move the loan's deadline."
     },
     "GraceSaleNotAllowed": {
       "actor": "user",
-      "message": "This loan's terms do not allow its collateral to be sold before default. Repay the loan or add collateral instead."
+      "message": "This loan's terms do not allow its collateral to be sold before default. Adding collateral does not move the loan's deadline."
     },
     "GraceSaleUnsupportedLoan": {
       "actor": "user",
@@ -2051,11 +2130,11 @@
     },
     "GraceSaleDefaultRefused": {
       "actor": "user",
-      "message": "This loan's default could not go ahead now, so no sale may be started for it. The borrower can still start their own."
+      "message": "This loan could not be defaulted right now, so no sale can be started on the borrower's behalf. The borrower can still repay, or start their own sale, before the grace period ends."
     },
     "GraceSalePriceDistrusted": {
       "actor": "user",
-      "message": "The price check does not trust a price for this loan right now, so no sale may be started for it. Try again later."
+      "message": "The price check failed, so no sale can be started on the borrower's behalf now. The borrower can still repay, or start their own sale, before the grace period ends."
     },
     "GraceSaleSequencerRecovering": {
       "actor": "user",
@@ -2063,7 +2142,7 @@
     },
     "GraceSalePairNotCalm": {
       "actor": "user",
-      "message": "The price of this loan's assets has moved too much in the last hours, or not enough hourly price records exist yet. Try again later."
+      "message": "Prices moved too far in the last hours, or recent prices could not be checked, so no sale can be started on the borrower's behalf now. The borrower can still repay, or start their own sale, before the grace period ends."
     },
     "IntentFillReceiverNotDiamond": {
       "actor": "nobody",
@@ -2233,7 +2312,7 @@
     },
     "BasketSaleNotDue": {
       "actor": "user",
-      "message": "Nothing is owed on this basket loan, so there is nothing to sell."
+      "message": "This sale has nothing to collect right now. The loan can still have a balance, so check what it owes and its next payment date."
     },
     "BasketLegOutOfRange": {
       "actor": "nobody",
@@ -2328,6 +2407,10 @@
     "BasketSlicesRefused": {
       "actor": "nobody",
       "message": "Every collateral share kept for the lender was refused by its token, so nothing moved. The shares stay recorded for a later claim."
+    },
+    "IntentPending": {
+      "actor": "user",
+      "message": "The borrower's own order on this loan, a grace-period sale or a swap to repay, is still open and blocks this step. Cancel the order first, then repay or try again. The loan's dates keep running meanwhile. A swap order can be cancelled once its end time has passed, or at once if the borrower position changed hands after it was placed. No order can be cancelled while the platform is paused, but that time is added to the loan's dates."
     }
   }
 }
