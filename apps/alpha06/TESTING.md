@@ -407,3 +407,7 @@ Do not publish until the final event definitions, fresh addresses, token identit
 - On fresh Anvil, verify borrower collateral release estimates in the review, including an unavailable reading in the calculation tests. In both themes at 390 and 1366 pixels, confirm a lender claim, review the credited amount and reject the wallet withdrawal. Check the retired position, vault credit, unchanged wallet and single submitted transaction.
 - With a protected vault, verify a refused withdrawal leaves the claim intact. With the restriction removed on the isolated fixture, verify the withdrawal has a different transaction hash and moves the credited amount once.
 - For long decimal credits, verify that the withdrawal label and amount fit inside the button on both the single and batch claim screens.
+
+### Combined Wave 9 rehearsal
+
+Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 48 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.

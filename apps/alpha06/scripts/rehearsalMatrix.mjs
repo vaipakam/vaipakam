@@ -1,0 +1,18 @@
+// Each browser run has its own snapshot. Count a case only after rollback.
+const roles = {
+  freshLend: ['lender'], freshBorrow: ['borrower'], freshPosition: ['borrower'],
+  freshLenderManage: ['lender'], freshRelease: ['borrower'], freshSlotSale: ['lender'],
+  freshDeadlines: ['borrower','lender'], freshAfterGrace: ['borrower','lender'],
+  freshInstant: ['borrower'], freshClaim: ['lender'],
+}
+export const requiredCases = Object.entries(roles).flatMap(([stage, sides]) =>
+  sides.flatMap(side => ['light','dark'].flatMap(theme =>
+    [390,1366].map(width => [stage,side,width,theme].join('-')))))
+
+export function verifyCases(completed) {
+  const counts = new Set(completed)
+  const missing = requiredCases.filter(key => !counts.has(key))
+  if (missing.length || completed.length !== requiredCases.length)
+    throw Error('Incomplete rehearsal. Missing or repeated cases: ' + missing.join(', '))
+  return completed.length
+}
