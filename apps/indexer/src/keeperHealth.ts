@@ -1,8 +1,14 @@
 /**
- * GET /health/keeper rolls up the same deployment-bound observations as
- * GET /keeper/steps. Only a complete set of positive observations from
- * one scan establishes coverage. A failed or disabled step does not prove
- * the whole pass is switched off. Unobserved passes remain unknown.
+ * GET /health/keeper states each keeper pass's own switch decision, from the
+ * rows the keeper writes (`keeper_pass_posture`): on, off, or unknown when
+ * the row is stale or not recognised. A pass with no row is not listed and is
+ * unknown, not off.
+ *
+ * What a pass's steps then did is a separate fact, served by
+ * GET /keeper/steps. It touches this answer in one place: the standing
+ * instructions pass carries a switch per instruction, so while one of its
+ * steps freshly reports that it did not run, "on" would claim too much and
+ * the pass reads unknown. No step report ever turns an "off" into "on".
  */
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { parseTokenChainId } from './assetRankings';
@@ -42,6 +48,8 @@ interface PostureRow {
   interval_sec: unknown;
   reported_at: unknown;
   build: unknown;
+  /** When a step of the pass last reported that it did not run. */
+  step_off_at?: unknown;
 }
 
 /** The age past which a row reads `unknown`, from the pass's own interval. */
@@ -60,16 +68,19 @@ function storedArmed(v: unknown): KeeperArmed {
 /** Read one chain's keeper posture. Throws when the table cannot be read. */
 export async function readKeeperHealth(db: D1Like, chainId: number, now: number): Promise<KeeperHealth> {
   const res = await db
-    .prepare(`SELECT s.pass, MAX(s.observed_at) AS reported_at, 60 AS interval_sec, NULL AS build,
-       CASE WHEN MIN(s.armed) = 1 AND MIN(s.observed_at) = MAX(s.observed_at)
-         AND (s.pass != 'standingInstructions' OR COUNT(*) = 2)
-       THEN 'present' ELSE 'unknown' END AS armed
-       FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
-       WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
-         AND ((s.pass = 'matcher' AND s.step = 'roll')
-           OR (s.pass = 'standingInstructions' AND s.step IN ('topUp', 'payments'))
-           OR (s.pass = 'autoLifecycle' AND s.step = 'extend'))
-       GROUP BY s.pass ORDER BY s.pass`)
+    .prepare(
+      // Both tables are cleared when a chain's Diamond changes, and the keeper
+      // writes a posture only for the Diamond the indexer has adopted, so with
+      // no reset pending the rows are this deployment's.
+      `SELECT p.pass, p.armed, p.interval_sec, p.reported_at, p.build,
+         (SELECT MAX(s.observed_at) FROM keeper_step_status s
+           WHERE s.chain_id = p.chain_id AND s.diamond = lower(d.diamond)
+             AND p.pass = 'standingInstructions' AND s.pass = p.pass
+             AND s.step IN ('topUp', 'payments') AND s.armed = 0) AS step_off_at
+       FROM keeper_pass_posture p JOIN indexer_deployment d ON d.chain_id = p.chain_id
+       WHERE p.chain_id = ? AND d.reset_pending = 0
+       ORDER BY p.pass`,
+    )
     .bind(chainId)
     .all<PostureRow>();
   const rows: KeeperPassRow[] = [];
@@ -78,10 +89,13 @@ export async function readKeeperHealth(db: D1Like, chainId: number, now: number)
     if (typeof r.pass !== 'string' || r.pass === '') continue;
     const reportedAt = typeof r.reported_at === 'number' && Number.isSafeInteger(r.reported_at) ? r.reported_at : null;
     if (reportedAt === null) continue;
-    const stale = reportedAt > now || now - reportedAt > staleAfterSeconds(r.interval_sec);
+    const staleAfter = staleAfterSeconds(r.interval_sec);
+    const stale = reportedAt > now || now - reportedAt > staleAfter;
+    const stated = storedArmed(r.armed);
+    const stepOff = typeof r.step_off_at === 'number' && now - r.step_off_at <= staleAfter;
     rows.push({
       pass: r.pass,
-      armed: stale ? 'unknown' : storedArmed(r.armed),
+      armed: stale || (stated === 'present' && stepOff) ? 'unknown' : stated,
       reportedAt,
       build: typeof r.build === 'string' && r.build !== '' ? r.build : null,
     });

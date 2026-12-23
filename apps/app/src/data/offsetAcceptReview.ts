@@ -37,6 +37,7 @@ import {
   type LoanLive,
 } from "../contracts/loanLive";
 import { swapToRepayOrderState } from "./partialWithdraw";
+import { offerTermNow } from "../lib/dueBy";
 
 /** LibVaipakam.OfferType.Lender. */
 const OFFER_TYPE_LENDER = 0;
@@ -127,6 +128,7 @@ export async function readOffsetReviewLive(
       creator: `0x${string}`;
       offerType: number | bigint;
       durationDays: number | bigint;
+      dueBy: number | bigint;
     }>,
     readLoanLive(client, diamondAddress, BigInt(loanId)),
   ]);
@@ -160,7 +162,7 @@ export async function readOffsetReviewLive(
   // still be refused a little later; its own expiry is stamped at the last
   // acceptable moment and the submit re-reads this before signing.
   const termFits =
-    live.readAtTimestamp + BigInt(offer.durationDays) * 86_400n <= dueAtSec;
+    live.readAtTimestamp + BigInt(offerTermNow(offer, live.readAtTimestamp)) * 86_400n <= dueAtSec;
   const bound = offsetCompletionBoundOf(live);
   const [allowance, balance, swapOrder] = await Promise.all([
     client.readContract({

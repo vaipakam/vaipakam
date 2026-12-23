@@ -25,7 +25,7 @@
  * transfers that reached the sender's wallet or its vault.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { ConfigFacetABI, FeeLevelsFacetABI, OfferMatchFacetABI, ServiceCapacityFacetABI, VaultFactoryFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
+import { ConfigFacetABI, FeeLevelsFacetABI, MatchPreviewFacetABI, OfferMatchFacetABI, ServiceCapacityFacetABI, VaultFactoryFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -33,6 +33,7 @@ import type { Refusal } from '../eligibility/types';
 import type { BookRow } from '../offers/book';
 import { lifFeeOf, lifTermsOf, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import { answerOrNull } from '../reads/answer';
+import { screenOutage } from '../sanctions/posture';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
@@ -43,6 +44,8 @@ type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 export const MATCH = OfferMatchFacetABI as Abi;
+/** #4734 — `previewMatch` is on MatchPreviewFacet (split off OfferMatchFacet for EIP-170 room). */
+export const MATCH_PREVIEW = MatchPreviewFacetABI as Abi;
 const OUTFLOW = VaultOutflowFacetABI as Abi;
 /** The `VaultOutflow` class of a payment to the actor of an action (a
  *  matcher's share of the initiation fee): `OutflowClass.Incentive`. */
@@ -100,10 +103,22 @@ export const MATCH_ERRORS = [
   'TakeoverOffer',
   'ExposureLimitReached',
   'PledgeRecordShort',
+  'OpeningStampOutsideBound', // #4475
 ] as const;
 export type MatchErrorName = (typeof MATCH_ERRORS)[number];
 
 export const MATCH_OK = MATCH_ERRORS.indexOf('Ok');
+
+/** The app's own code beside the protocol's: `Sanctioned` where the opening
+ *  screen can't be read and the sender is not flagged. */
+export const MATCH_SCREEN_UNAVAILABLE = -1;
+
+/** The preview's code, with `Sanctioned` told apart: it answers both for a
+ *  flagged sender and for a screen that can't be read. */
+export async function matchCodeOf(c: PublicClient, diamond: Hex, sender: Hex, code: number, blockNumber: bigint): Promise<number> {
+  if (MATCH_ERRORS[code] !== 'Sanctioned') return code;
+  return (await screenOutage(c, diamond, [sender], blockNumber)) ? MATCH_SCREEN_UNAVAILABLE : code;
+}
 
 /** The words for each refusal, by name. */
 const REFUSAL: Readonly<Record<MatchErrorName, CopyKey>> = {
@@ -142,10 +157,12 @@ const REFUSAL: Readonly<Record<MatchErrorName, CopyKey>> = {
   TakeoverOffer: 'matchBand.codeTakeover',
   ExposureLimitReached: 'matchBand.codeExposure',
   PledgeRecordShort: 'matchBand.codePledgeShort',
+  OpeningStampOutsideBound: 'matchBand.codeOpeningStamp',
 };
 
 /** Why the protocol refuses a pair, in words. */
 export function refusalText(code: number, copy: Copy): string {
+  if (code === MATCH_SCREEN_UNAVAILABLE) return copy.text('matchBand.codeScreenUnavailable');
   const name = MATCH_ERRORS[code];
   return name ? copy.text(REFUSAL[name]) : copy.format('matchBand.codeOther', { code: String(code) });
 }
@@ -279,9 +296,10 @@ export async function readMatchSettings(c: PublicClient, diamond: Hex, blockNumb
 
 export async function readPairVerdict(c: PublicClient, diamond: Hex, pair: MatchPair, sender: Hex, blockNumber: bigint): Promise<PairVerdict | null> {
   const v = await answerOrNull(
-    c.readContract({ address: diamond, abi: MATCH, functionName: 'previewMatch', args: [pair.ask.id, pair.bid.id, sender, sender], blockNumber }),
+    c.readContract({ address: diamond, abi: MATCH_PREVIEW, functionName: 'previewMatch', args: [pair.ask.id, pair.bid.id, sender, sender], blockNumber }),
   );
-  return verdictFrom(v);
+  const verdict = verdictFrom(v);
+  return verdict && { ...verdict, code: await matchCodeOf(c, diamond, sender, verdict.code, blockNumber) };
 }
 
 /** The settings and every pair's verdict, at one block, as `sender` would

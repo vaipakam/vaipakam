@@ -40,6 +40,7 @@
 // keeper EOA holds the role would just burn reverts every tick.
 
 import { type Abi, type Address, type PublicClient } from 'viem';
+import { sendChecked, withAttempt } from './attempt';
 import { ownReceipt } from './ownReceipt';
 import {
   RewardCommitmentFacetABI,
@@ -393,14 +394,12 @@ export async function submitSide(
     let hash: `0x${string}`;
     let receipt: { status: string };
     try {
-      hash = await ctx.wallet.writeContract({
+      hash = await sendChecked(ctx, {
         address: diamond,
         abi: COMMIT_ABI,
         functionName: 'submitCommitmentBatch',
         args: [day, side, batch],
-        chain: undefined,
-        account: ctx.wallet.account ?? null,
-      } as never);
+      });
       // Sequential batches share the ascending cursor — each must mine before
       // the next is even valid. Bounded wait, matching the remit pass.
       receipt = await ownReceipt(publicClient, { hash, timeout: 30_000 });
@@ -511,22 +510,23 @@ async function sendReport(
   diamond: Address,
   day: bigint,
 ): Promise<void> {
-  const fee = (await publicClient.readContract({
-    address: diamond,
-    abi: COMMIT_ABI,
-    functionName: 'quoteCommitmentReportFee',
-    args: [day],
-  })) as bigint;
-
-  const hash = await ctx.wallet.writeContract({
-    address: diamond,
-    abi: COMMIT_ABI,
-    functionName: 'sendCommitmentReport',
-    args: [day],
-    value: fee,
-    chain: undefined,
-    account: ctx.wallet.account ?? null,
-  } as never);
+  // The fee quote sizes the send, on the send's own provider (#4921).
+  const { fee, hash } = await withAttempt(ctx, { cutoffMs: ctx.notAfterMs }, async (on) => {
+    const quoted = (await on.client.readContract({
+      address: diamond,
+      abi: COMMIT_ABI,
+      functionName: 'quoteCommitmentReportFee',
+      args: [day],
+    })) as bigint;
+    const sent = await sendChecked(on, {
+      address: diamond,
+      abi: COMMIT_ABI,
+      functionName: 'sendCommitmentReport',
+      args: [day],
+      value: quoted,
+    });
+    return { fee: quoted, hash: sent };
+  });
   try {
     const receipt = await ownReceipt(publicClient, { hash, timeout: 30_000 });
     if (receipt.status !== 'success') {

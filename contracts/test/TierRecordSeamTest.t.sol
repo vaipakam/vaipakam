@@ -23,6 +23,7 @@ import {LibTierRecord} from "../src/libraries/LibTierRecord.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {MockCcipRouter} from "./mocks/MockCcipRouter.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @dev Drives {LibTierRecord}'s transient queue outside a Diamond.
 contract TierQueueHarness {
@@ -351,7 +352,7 @@ contract TierRecordSeamTest is SetupTest {
 
     function _postVpfiLenderOffer(uint256 amount) internal returns (uint256 offerId) {
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -383,7 +384,10 @@ contract TierRecordSeamTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

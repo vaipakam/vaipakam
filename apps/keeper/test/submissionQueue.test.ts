@@ -23,9 +23,9 @@ import {
   queuedWallet,
   resetSubmissionQueues,
   SendPastDeadline,
-  isSendPastDeadline,
+  isSendDeferred,
   reportSendError,
-  SEND_DEFERRED_WORDING,
+  deferredWording,
   withSubmissionSlot,
 } from '../src/submissionQueue';
 
@@ -364,7 +364,7 @@ describe('every send carries its run deadline (#2572)', () => {
     await new Promise((r) => setTimeout(r, 60));
     node.holdEstimate = undefined;
     release();
-    await expect(sent).rejects.toSatisfy(isSendPastDeadline);
+    await expect(sent).rejects.toSatisfy(isSendDeferred);
     expect(node.accepted, 'nothing broadcast').toEqual([]);
     const next = queuedWallet(nodeWallet(node), CHAIN_ID, FAR);
     await expect(next.sendTransaction({ account, chain: null, to: TO, ...FEES } as never)).resolves.toBeTruthy();
@@ -379,7 +379,7 @@ describe('every send carries its run deadline (#2572)', () => {
     await new Promise((r) => setTimeout(r, 60));
     node.holdEstimate = undefined;
     release();
-    await expect(sent).rejects.toSatisfy(isSendPastDeadline);
+    await expect(sent).rejects.toSatisfy(isSendDeferred);
     expect(node.accepted).toEqual([]);
   });
 
@@ -393,8 +393,8 @@ describe('every send carries its run deadline (#2572)', () => {
         (e: unknown) => e,
       );
     expect(err).not.toBeNull();
-    expect(isSendPastDeadline(err)).toBe(true);
-    expect(isSendPastDeadline(new Error('other'))).toBe(false);
+    expect(isSendDeferred(err)).toBe(true);
+    expect(isSendDeferred(new Error('other'))).toBe(false);
     expect(node.accepted).toEqual([]);
   });
 
@@ -410,7 +410,7 @@ describe('every send carries its run deadline (#2572)', () => {
         .then(() => null, (e: unknown) => e);
       expect(reportSendError('[site]', err, 'broadcast failed: x', (l) => failures.push(l))).toBe(true);
       expect(failures).toEqual([]);
-      expect(log).toHaveBeenCalledWith(`[site] ${SEND_DEFERRED_WORDING}`);
+      expect(log).toHaveBeenCalledWith(`[site] ${deferredWording(new SendPastDeadline())}`);
     });
 
     it('any other error keeps the site\'s own failure line and level', () => {

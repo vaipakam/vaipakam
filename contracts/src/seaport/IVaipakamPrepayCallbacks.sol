@@ -121,9 +121,10 @@ interface IVaipakamPrepayCallbacks {
     ///         oracle configured), silently failing open. This callback
     ///         runs inside the diamond's storage slot so the oracle
     ///         lookup hits the diamond-configured address.
-    /// @dev    Reverts `SanctionedAddress(borrowerWallet)` if the
-    ///         oracle flags the wallet. Otherwise no-op (no state
-    ///         mutation; pure precondition check).
+    /// @dev    While the offer has no loan, reverts `SanctionedAddress(who)`
+    ///         when the seller or the offer's holder is flagged. Once it has
+    ///         become a loan this passes: the settlement screens the current
+    ///         holder of the borrower position (PLT-064).
     ///
     ///         Round-3.4 against Codex round-3.2 P2 line 4838 —
     ///         widened with `offerId` arg (the round-3.2 signature

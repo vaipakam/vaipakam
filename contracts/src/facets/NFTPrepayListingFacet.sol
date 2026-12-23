@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -479,10 +480,10 @@ contract NFTPrepayListingFacet is
         // ERC721 + ERC1155 supported (step 15 + #306 fix). ERC20
         // collateral isn't listable on Seaport (no NFT identifier).
         if (
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC721 &&
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC1155
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC721 &&
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC1155
         ) {
-            revert UnsupportedCollateralForV1(loan.collateralAssetType);
+            revert UnsupportedCollateralForV1(LibLoanCollateral.assetType(loan));
         }
         // Codex round-1 P2 fix on PR #317 — gate on ERC20 principal.
         // The executor's `_assertOrderContent` rejects non-ERC20

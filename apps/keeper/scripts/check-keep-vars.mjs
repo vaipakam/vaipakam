@@ -462,6 +462,27 @@ for (const rel of candidates) {
 
 const configs = [...discovery.keys()].sort();
 
+/**
+ * The names a config lists with an EMPTY value, at the top level and inside
+ * each named environment.
+ *
+ * `keep_vars` protects only the vars a config does NOT list. One it lists is
+ * written on every deploy, so `"X": ""` clears the dashboard's value each
+ * time, with the declaration in place and nothing said. A var whose value
+ * lives in the dashboard is left out of `vars` and described in a comment.
+ */
+function emptyVars(cfg) {
+  const blocks = [['vars', cfg.vars]];
+  for (const [name, env] of Object.entries(cfg.env ?? {})) {
+    blocks.push([`env.${name}.vars`, env?.vars]);
+  }
+  return blocks.flatMap(([at, vars]) =>
+    Object.entries(vars ?? {})
+      .filter(([, value]) => typeof value === 'string' && value.trim() === '')
+      .map(([name]) => `${at}.${name}`),
+  );
+}
+
 /** Configs the deployment tool refuses the declaration for — counted apart. */
 const exempt = [];
 
@@ -510,6 +531,14 @@ for (const rel of configs) {
   if (typeof cfg.pages_build_output_dir === 'string') {
     exempt.push(rel);
     continue;
+  }
+  for (const at of emptyVars(cfg)) {
+    problems.push(
+      `${rel} sets \`${at}\` to an empty value.\n    \`keep_vars\` protects ` +
+        `only vars the file does not list, so every deploy would CLEAR the\n` +
+        `    value set in the dashboard. Put the value here, or remove the ` +
+        `line and describe the\n    var in a comment.`,
+    );
   }
   // THE "ADD IT TO VAR_CARRYING_WORKERS" ADVISORY THAT SAT HERE IS DELETED,
   // and the reason is worth more than the advisory was.

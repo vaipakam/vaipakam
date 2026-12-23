@@ -30,7 +30,7 @@ import { decodeFunctionData, type Abi } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
 import { gateUnknownText, needsSecurityCheck, tokenCheckRunsHere } from '../data/tokenSecurity';
-import { screenLegLabel, screenTargets, type ScreenTarget } from './acceptTokenScreen';
+import { basketScreenTargets, screenLegLabel, screenTargets, type ScreenTarget } from './acceptTokenScreen';
 import { readPositionHolderOn } from './positionNft';
 
 /** The asset fields of an offer, accept terms, or a signed order. */
@@ -40,6 +40,8 @@ export type AssetFields = Parameters<typeof screenTargets>[0];
 export type LegSource =
   /** A struct argument carrying the asset fields (terms, params, order). */
   | { from: 'struct'; arg: number }
+  /** A basket acceptance ({terms, legs}): the loan asset and every leg. */
+  | { from: 'basket'; arg: number }
   /** Offer ids in the arguments, each read from the chain (`getOffer`). */
   | { from: 'offer'; args: readonly number[] };
 
@@ -71,10 +73,11 @@ export const OPENING_FUNCTIONS: Readonly<Record<string, OpeningEntry>> = {
   // contract binds them against the stored offer.
   acceptOffer: { legs: [{ from: 'struct', arg: 1 }] },
   acceptOfferWithPermit: { legs: [{ from: 'struct', arg: 1 }] },
+  // A basket's single-collateral fields are empty: its collateral is its legs.
+  acceptBasketOffer: { legs: [{ from: 'basket', arg: 1 }] },
   acceptSignedOffer: { legs: [{ from: 'struct', arg: 0 }, { from: 'struct', arg: 3 }] },
   // Posting an offer opens the maker's side.
   createOffer: { legs: [{ from: 'struct', arg: 0 }] },
-  createOfferWithPermit: { legs: [{ from: 'struct', arg: 0 }] },
   // The match joins two offers on the book.
   matchOffers: { legs: [{ from: 'offer', args: [0, 1] }] },
   // Steps that end or protect the caller's own position: never held back.
@@ -86,44 +89,60 @@ export const OPENING_FUNCTIONS: Readonly<Record<string, OpeningEntry>> = {
   setExitInstruction: ends('the borrower protects their own loan (sell and repay before liquidation)'),
   extendLoanInPlace: ends('an open loan is extended on its own terms'),
 
+  acceptSignedBasketOffer: NOT_SENT,
   acceptSignedOfferWithPermit: NOT_SENT,
   addLendingBalance: NOT_SENT,
+  // Backs only loans not yet opened, so it is a new commitment (PLT-067).
+  addRateAuctionCollateral: NOT_SENT,
+  bidRateAuction: NOT_SENT,
   borrowInstant: NOT_SENT,
   createAggregatorAdapter: NOT_SENT,
+  createBasketOffer: NOT_SENT,
   createCollectionOffer: NOT_SENT,
   createTakeoverOffer: NOT_SENT,
   fillCollectionOffer: NOT_SENT,
   fillSignedCollectionOffer: NOT_SENT,
   flashLoan: NOT_SENT,
+  improveRateAuctionBid: NOT_SENT,
+  matchBasketOffers: NOT_SENT,
+  matchBasketSlot: NOT_SENT,
   matchCollectionOffer: NOT_SENT,
   matchIntent: NOT_SENT,
   matchSignedOffer: NOT_SENT,
+  openRateAuction: NOT_SENT,
   recommitHeldToIntent: NOT_SENT,
   rollIntentLoan: NOT_SENT,
   sellLoanViaBuyOfferFor: NOT_SENT,
   sellToSlot: NOT_SENT,
   sellToSlotFor: NOT_SENT,
+  setBasketSlot: NOT_SENT,
   setFlashConsent: NOT_SENT,
   setLenderIntent: NOT_SENT,
+  settleRateAuction: NOT_SENT,
   simulateSellNowFill: NOT_SENT,
   takeAdvance: NOT_SENT,
   takeoverInstant: NOT_SENT,
   takeoverInstantFor: NOT_SENT,
 
   acceptOfferInternal: DIAMOND_ONLY,
+  acceptStoredInternal: DIAMOND_ONLY,
+  buildOfferValue: DIAMOND_ONLY,
   completeLoanSaleInternal: DIAMOND_ONLY,
   createCollectionParent: DIAMOND_ONLY,
   createCollectionSlice: DIAMOND_ONLY,
-  createCommittedSliceVault: DIAMOND_ONLY,
   createOfferInternal: DIAMOND_ONLY,
+  createSignedBasketOfferVault: DIAMOND_ONLY,
   createSignedCollectionSlice: DIAMOND_ONLY,
   createSignedOfferVault: DIAMOND_ONLY,
   createSignedOfferWallet: DIAMOND_ONLY,
+  fillBasketSlot: DIAMOND_ONLY,
   fillInstant: DIAMOND_ONLY,
   initiateLoan: DIAMOND_ONLY,
   matchCoreInternal: DIAMOND_ONLY,
+  matchCoreValues: DIAMOND_ONLY,
   openOfferOnBook: DIAMOND_ONLY,
   sellNowFill: DIAMOND_ONLY,
+  settleAuctionBid: DIAMOND_ONLY,
   takeSignedMatchSlice: DIAMOND_ONLY,
 };
 
@@ -145,11 +164,18 @@ export function uncheckableLegs(
   chainId: number | undefined,
   records: ReadonlyArray<AssetFields | null>,
 ): OpeningLegs {
+  return uncheckableTargets(chainId, records.map((r) => (r === null ? null : screenTargets(r))));
+}
+
+/** The uncheckable legs among the targets each source came to; a source
+ *  that could not be read (`null`) makes the whole step unknown. */
+function uncheckableTargets(
+  chainId: number | undefined,
+  sources: ReadonlyArray<ScreenTarget[] | null>,
+): OpeningLegs {
   if (tokenCheckRunsHere()) return [];
-  if (records.some((r) => r === null)) return 'unknown';
-  return records
-    .flatMap((r) => screenTargets(r!))
-    .filter((t) => needsSecurityCheck(chainId, t.address));
+  if (sources.some((s) => s === null)) return 'unknown';
+  return sources.flatMap((s) => s!).filter((t) => needsSecurityCheck(chainId, t.address));
 }
 
 /** The match band's text for two offers it already holds (sync). The write
@@ -194,6 +220,10 @@ function asAssetFields(v: unknown): AssetFields | null {
   ) {
     return null;
   }
+  // A token loan against a token with no collateral named is a basket (its
+  // legs are elsewhere) or malformed: its legs are not in these fields, so
+  // they are unknown here, never "no collateral to check".
+  if (Number(o.assetType) === 0 && Number(o.collateralAssetType) === 0 && /^0x0{40}$/i.test(collateralAsset)) return null;
   return {
     assetType: Number(o.assetType),
     collateralAssetType: Number(o.collateralAssetType),
@@ -222,18 +252,35 @@ async function readStruct(
   }
 }
 
-async function recordsFor(
+/** The targets of a basket acceptance `{ terms: { lendingAsset, … }, legs:
+ *  [{ asset, … }] }`, or null when it does not read as one. */
+function basketTargets(v: unknown): ScreenTarget[] | null {
+  const b = v as { terms?: { lendingAsset?: unknown }; legs?: unknown } | null | undefined;
+  const lending = b?.terms?.lendingAsset;
+  if (typeof lending !== 'string' || !Array.isArray(b?.legs) || b.legs.length === 0) return null;
+  const assets = b.legs.map((l) => (l as { asset?: unknown } | null)?.asset);
+  if (!assets.every((a): a is string => typeof a === 'string')) return null;
+  const targets = basketScreenTargets(lending, assets);
+  // Every leg must be among the targets: one the screen has no name for is
+  // unknown, never dropped.
+  return targets.length === assets.length + 1 ? targets : null;
+}
+
+async function targetsFor(
   entry: { legs: readonly LegSource[] },
   args: readonly unknown[],
   reader: OpeningReader,
   diamond: `0x${string}`,
-): Promise<Array<AssetFields | null>> {
-  const out: Array<AssetFields | null> = [];
+): Promise<Array<ScreenTarget[] | null>> {
+  const of = (r: AssetFields | null) => (r === null ? null : screenTargets(r));
+  const out: Array<ScreenTarget[] | null> = [];
   for (const src of entry.legs) {
     if (src.from === 'struct') {
-      out.push(asAssetFields(args[src.arg]));
+      out.push(of(asAssetFields(args[src.arg])));
+    } else if (src.from === 'basket') {
+      out.push(basketTargets(args[src.arg]));
     } else {
-      for (const i of src.args) out.push(await readStruct(reader, diamond, args[i]));
+      for (const i of src.args) out.push(of(await readStruct(reader, diamond, args[i])));
     }
   }
   return out;
@@ -293,14 +340,11 @@ async function refusalFor(
   if (entry === undefined) return null; // not an opening step
   if ('exempt' in entry) return null;
   if ('refused' in entry) return copy.tokenSecurity.copyNotRun;
-  if (
-    (opts.functionName === 'createOffer' || opts.functionName === 'createOfferWithPermit') &&
-    (await isOwnRefinanceRequest(opts.args[0], opts))
-  ) {
+  if (opts.functionName === 'createOffer' && (await isOwnRefinanceRequest(opts.args[0], opts))) {
     return null;
   }
-  const records = await recordsFor(entry, opts.args, opts.reader, opts.diamond);
-  return openingHoldTextFor(uncheckableLegs(opts.chainId, records));
+  const targets = await targetsFor(entry, opts.args, opts.reader, opts.diamond);
+  return openingHoldTextFor(uncheckableTargets(opts.chainId, targets));
 }
 
 /**

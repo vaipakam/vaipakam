@@ -1,8 +1,8 @@
 import worthAbi from '@vaipakam/contracts/abis/PositionWorthFacet.json'
 import { extensionChecks } from './extensionChecks.ts'
 import withdrawals from '@vaipakam/contracts/abis/PartialWithdrawalFacet.json'
-import { releaseBalance } from './positionRules.ts'
-import { openingHealth } from './ltv.ts'
+import { releaseBalance, releaseHealth } from './positionRules.ts'
+import { healthTextAtOpen, openingHealth } from './ltv.ts'
 import { localTime } from './waitTime.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import { requireTokens, legs } from './tokenChecks.ts'
@@ -239,6 +239,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       const left = releaseBalance(loan.collateralAmount, s.releasable, n)
       if (!borrower || !s.dates || at > s.dates[3] || !left)
         throw Error('Collateral release limit changed or unavailable.')
+      const health = releaseHealth(s.hf, loan.collateralAmount, left)
       method = 'partialWithdrawCollateral'
       args = [id, n]
       title = 'Release collateral'
@@ -246,6 +247,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
         pledge(n) + ' from pledged collateral to your vault. A wallet withdrawal is separate.',
         pledge(left) +
           ' stays pledged. Debt and deadlines stay unchanged. Health falls and liquidation remains possible.',
+        'Estimated health · before → after: ' + healthTextAtOpen(health?.before) + ' → ' + healthTextAtOpen(health?.after),
       ]
       break
     }

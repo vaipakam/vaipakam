@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibRateReference} from "../libraries/LibRateReference.sol";
@@ -294,7 +295,9 @@ contract RateLinkFacet {
             requireLinkAdmissible(o.lendingAsset, o.linkKind, o.linkMarginBps);
         }
         if (!checked) return 0;
-        return checkRateWrite(o.lendingAsset, o.durationDays, rateBps, acknowledged);
+        // A due-by request's own term is the whole days left to its date
+        // (#4734), the term its next fill is checked on.
+        return checkRateWrite(o.lendingAsset, LibDueBy.term(o.durationDays, o.dueBy), rateBps, acknowledged);
     }
 
     /// @notice The rate a loan opens at from offer `offerId`, whether a market

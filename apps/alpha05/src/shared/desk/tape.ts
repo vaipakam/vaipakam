@@ -78,6 +78,7 @@ function scopeIs(scope: unknown, m: MarketTerms): boolean {
     typeof s === 'object' &&
     String(s.lendingAsset).toLowerCase() === m.lending.toLowerCase() &&
     String(s.collateralAsset).toLowerCase() === m.collateral.toLowerCase() &&
+    // stored-term: the term asked for, echoed by the index.
     Number(s.durationDays) === m.durationDays &&
     s.excludeSaleVehicles === true
   );

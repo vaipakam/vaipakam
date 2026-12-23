@@ -463,7 +463,10 @@ These need the owner's accounts. Exact commands go in each slice's PR.
   capabilities in §5.1, restricted to that bucket. Before slice 1.
 - **Generate the two key pairs offline**, store the private keys apart, and
   hand over the two public keys for slice 2.
-- **Add the watcher's secrets** to the repository. Before slice 1.
+- **Add the watcher's secrets** to the `main-only` environment, never to the
+  repository (ProjectProcedures §7.7). `npm run backup:ledger:setup` in
+  `ops/offchain-data-warm` makes the keys and stores them there. Before
+  slice 1.
 - **Correct the live lifecycle** to the declared 20 + 9 (§7.2). Now.
 - **Delete `BACKUP_ENCRYPTION_KEY` and the two `B2_READ_*` secrets** from the
   Worker after slice 2. Keep a copy of the old AES key in the offline store for

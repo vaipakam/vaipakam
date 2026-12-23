@@ -20,7 +20,9 @@
  */
 import { BaseError, ContractFunctionRevertedError, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { readOfferDueBys } from '@vaipakam/lib/offerDueByRead';
 import type { IndexedOffer } from './indexer';
+import type { CollateralLegsJson } from './basketLegs';
 import type { PositionLoan } from './hooks';
 import { readLoanRowLive, mapLoanStructToRow, isRevert, withChainDeadlines } from './liveLoanRow';
 
@@ -83,6 +85,9 @@ function mapOfferStructToRow(
   stateRaw: number | bigint,
   chainId: number,
   offerId: number,
+  /** The offer's due date (0 = it names a term). Stated by each reader,
+   *  because the batch view does not carry it. */
+  dueBy: bigint,
 ): IndexedOffer | null {
   let status = OFFER_STATE[Number(stateRaw)];
   if (!o.creator || String(o.creator).toLowerCase() === ZERO_ADDR) return null;
@@ -117,6 +122,7 @@ function mapOfferStructToRow(
     interestRateBpsMax: Number(o.interestRateBpsMax),
     collateralAmount: String(o.collateralAmount),
     durationDays: Number(o.durationDays),
+    dueBy: Number(dueBy),
     positionTokenId: String(o.positionTokenId),
     prepayAsset: String(o.prepayAsset),
     useFullTermInterest: Boolean(o.useFullTermInterest),
@@ -160,7 +166,57 @@ export async function readOfferRowLive(
       args: [BigInt(offerId)],
     }),
   ])) as [Record<string, unknown>, number | bigint];
-  return mapOfferStructToRow(o, stateRaw, chainId, offerId);
+  const row = mapOfferStructToRow(o, stateRaw, chainId, offerId, BigInt(o.dueBy as bigint | number));
+  if (row === null) return null;
+  return { ...row, collateralLegs: await readCollateralLegsLive(publicClient, diamond, row, offerId) };
+}
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/**
+ * #4537 part F — the offer's collateral shape for a chain-read row, in the
+ * indexer's wire form, so a basket offer the indexer has not served yet
+ * (ingest lag, or the indexer down) still routes to the basket screen.
+ * An offer with a single collateral asset is never a basket (a basket
+ * offer's single-collateral fields are empty), so only an offer with none
+ * is asked. A failed read is the honest unknown (`not-read`), never
+ * "single".
+ */
+export async function readCollateralLegsLive(
+  publicClient: PublicClient,
+  diamond: `0x${string}`,
+  row: IndexedOffer,
+  offerId: number,
+): Promise<CollateralLegsJson> {
+  if (row.collateralAsset.toLowerCase() !== ZERO_ADDRESS) return null;
+  try {
+    const [kind, legs] = (await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getOfferCollateral',
+      args: [BigInt(offerId)],
+    })) as readonly [number | bigint, readonly Record<string, unknown>[]];
+    if (Number(kind) !== 1 || legs.length === 0) return null;
+    // Read live, at no recorded block: nothing on this path reads
+    // `readBlock`, and 0 marks it as not an indexer read.
+    return {
+      state: 'read',
+      found: 'basket',
+      readBlock: 0,
+      legs: legs.map((l) => ({
+        asset: String(l.asset),
+        amount: String(l.amount),
+        openingCapBps: Number(l.openingCapBps),
+        lenderCapBps: Number(l.lenderCapBps),
+        minLineBps: Number(l.minLineBps),
+        tierAtOpen: null,
+        lineBpsAtOpen: null,
+        readBlock: 0,
+      })),
+    };
+  } catch {
+    return { state: 'not-read' };
+  }
 }
 
 /** Hydrate many offers via the #1046 batch view — ONE eth_call per
@@ -171,7 +227,11 @@ export async function readOfferRowLive(
  *  caller splits those with `isRevert`. Exported for the Rate Desk's
  *  order-book hydration (#1129): ranked pair ids → full offer rows
  *  (the skinny ranking DTO omits `amountFilled`, so remaining depth
- *  is computable only from hydrated rows). */
+ *  is computable only from hydrated rows).
+ *  #4734 — the view carries no due date, so each borrower request's is read
+ *  from its own record. One that can't be read THROWS like any other failed
+ *  read here: the request's term is then unknown, and its stored term is not
+ *  its term. */
 export async function readOfferRowsBatchLive(
   publicClient: PublicClient,
   diamond: `0x${string}`,
@@ -186,14 +246,16 @@ export async function readOfferRowsBatchLive(
       functionName: 'getOffersWithState',
       args: [part.map((id) => BigInt(id))],
     })) as readonly Record<string, unknown>[];
+    const dueBys = await readOfferDueBys(
+      publicClient,
+      diamond,
+      views.map((v, i) => ({ id: BigInt(part[i]), offerType: Number(v.offerType), assetType: Number(v.assetType) })),
+    );
     for (let i = 0; i < views.length; i++) {
       const v = views[i];
-      const row = mapOfferStructToRow(
-        v,
-        v.state as number | bigint,
-        chainId,
-        part[i],
-      );
+      const dueBy = dueBys[i];
+      if (dueBy === null || dueBy === undefined) throw new Error(`offer ${part[i]}: its due date could not be read`);
+      const row = mapOfferStructToRow(v, v.state as number | bigint, chainId, part[i], dueBy);
       if (row) rows.push(row);
     }
   }

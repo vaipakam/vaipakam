@@ -8,6 +8,8 @@ import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
+import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
+import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
@@ -22,12 +24,17 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
+import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
@@ -78,6 +85,7 @@ import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulato
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title PrecloseFacetTest
@@ -156,6 +164,20 @@ contract PrecloseFacetTest is Test {
         // below sets an explicit accrued-rent window instead.
         ld.lastDeductTime = uint64(block.timestamp);
         TestMutatorFacet(address(diamond)).setLoan(loanId, ld);
+        _coverPrepayment(prepayAmt + bufferAmt);
+    }
+
+    /// @dev A rental's prepayment is in its renter's vault: these rows are
+    ///      written directly, so put the money there, for the renter of record
+    ///      and for the one a handover brings in.
+    function _coverPrepayment(uint256 amount) internal {
+        address[2] memory renters = [borrower, newBorrower];
+        for (uint256 i; i < 2; ++i) {
+            address v = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(renters[i]);
+            ERC20Mock(mockERC20).mint(v, amount);
+            uint256 had = VaultFactoryFacet(address(diamond)).getTrackedHolding(renters[i], mockERC20, 0);
+            TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(renters[i], mockERC20, had + amount);
+        }
     }
 
     function _setOfferAccepted(uint256 offerId) internal {
@@ -405,9 +427,10 @@ contract PrecloseFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+        cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
+        cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
-        ); // #3734, #3635 A
+        )); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
@@ -473,7 +496,7 @@ contract PrecloseFacetTest is Test {
 
         // Create active loan: lender creates offer, borrower accepts
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -505,7 +528,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -706,7 +732,7 @@ contract PrecloseFacetTest is Test {
         vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000, 300);
 
         vm.prank(newBorrower);
-        uint256 badOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 badOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -739,7 +765,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -755,7 +784,7 @@ contract PrecloseFacetTest is Test {
         vm.warp(block.timestamp + 20 days); // 10 days remaining
 
         vm.prank(newBorrower);
-        uint256 longOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 longOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -788,7 +817,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -802,7 +834,7 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationRevertsInsufficientCollateral() public {
         vm.prank(newBorrower);
-        uint256 lowCollOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 lowCollOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -835,7 +867,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -849,7 +884,7 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationRevertsWrongPrincipalAmount() public {
         vm.prank(newBorrower);
-        uint256 wrongAmtOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 wrongAmtOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -882,7 +917,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -897,7 +935,7 @@ contract PrecloseFacetTest is Test {
     function testTransferObligationRevertsInvalidNewBorrowerSelf() public {
         // Create offer where creator == msg.sender (borrower)
         vm.prank(borrower);
-        uint256 selfOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 selfOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -930,7 +968,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -946,8 +987,17 @@ contract PrecloseFacetTest is Test {
     ///      uses, varying only the GTT deadline, so the expiry tests below
     ///      isolate the guard rather than any other term.
     function _createNewBorrowerOffer(uint64 expiresAt_) private returns (uint256) {
+        return _createNewBorrowerOfferBound(expiresAt_, 0, 10_000);
+    }
+
+    /// @dev #4475 — the same offer, carrying the incoming borrower's bound on
+    ///      the loan's stamp.
+    function _createNewBorrowerOfferBound(uint64 expiresAt_, uint16 minLine, uint16 maxDiscount)
+        private
+        returns (uint256)
+    {
         vm.prank(newBorrower);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 oid_ = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -980,13 +1030,52 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: minLine,
+                maxLiqDiscountBps: maxDiscount,
+                dueBy: 0
             }),
             type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), oid_); // #3443
         LibTestTiming.backdateTerms(address(diamond), oid_); // #3443
         return oid_;
+    }
+
+    /// @dev #4475 — the handover stamps nothing: the incoming borrower takes
+    ///      the loan's existing stamp, so their offer's bound is checked
+    ///      against it, with loan creation's error, before any state change.
+    function test_4475_handoverRefusesALineBelowTheIncomingBound() public {
+        LibVaipakam.Loan memory ld = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(uint8(ld.collateralLiquidity), uint8(LibVaipakam.LiquidityStatus.Liquid), "liquid loan");
+        uint16 line = ld.liquidationLtvBpsAtInit;
+        uint256 offerId = _createNewBorrowerOfferBound(0, line + 1, 10_000);
+
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibCollateralStamp.OpeningStampBelowBound.selector,
+                uint256(line),
+                uint256(line) + 1,
+                uint256(ld.liqDiscountBpsAtInit),
+                uint256(10_000)
+            )
+        );
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, offerId, type(uint64).max);
+    }
+
+    /// @dev #4475 — a bound equal to the loan's stamp passes: the handover
+    ///      either completes or stops at a later check, never at the bound.
+    function test_4475_handoverAtTheLoanStampPassesTheBound() public {
+        LibVaipakam.Loan memory ld = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        uint256 offerId =
+            _createNewBorrowerOfferBound(0, ld.liquidationLtvBpsAtInit, ld.liqDiscountBpsAtInit);
+        // Any refusal other than the bound's proves the bound passed.
+        vm.prank(borrower);
+        try PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, offerId, type(uint64).max) {}
+        catch (bytes memory err) {
+            assertTrue(bytes4(err) != LibCollateralStamp.OpeningStampBelowBound.selector, "bound refused at the stamp");
+        }
     }
 
     /// @dev #1773 — the obligation transfer reads the incoming borrower's offer
@@ -1056,7 +1145,7 @@ contract PrecloseFacetTest is Test {
     ///      position is not handed to a new borrower.
     function test_r6_holderLockedBorrower_obligationHandoverIsRefused() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1089,7 +1178,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1109,7 +1201,7 @@ contract PrecloseFacetTest is Test {
     ///      own pause check.
     function testTransferObligation_refusedWhileLoanAssetPaused() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1141,7 +1233,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1154,7 +1249,7 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationSuccess() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1187,7 +1282,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1213,12 +1311,25 @@ contract PrecloseFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.borrower, newBorrower);
         vm.clearMockedCalls();
+
+        // #3379 B3 part 2c-3c — the new borrower's collateral row records
+        // the continuing loan with the borrower token the handover minted.
+        LT.Lien memory row = abi.decode(
+            VaipakamVaultImplementation(OfferCreateFacet(address(diamond)).getUserVault(newBorrower)).ledger(
+                abi.encodeCall(VaultLedger.lienOf, (LT.COLLATERAL, activeLoanId))
+            ),
+            (LT.Lien)
+        );
+        assertEq(row.ownToken, loan.borrowerTokenId, "row names the new borrower token");
+        assertEq(row.otherToken, loan.lenderTokenId);
+        assertEq(row.principalOwed, loan.principal);
+        assertEq(row.termsFrom, LT.TERMS_STATED);
     }
 
     /// @dev #4164 — a takeover offer on the active loan pledging `coll`.
     function _takeoverOffer(uint256 coll) private returns (uint256 oid) {
         vm.prank(newBorrower);
-        oid = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        oid = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1251,7 +1362,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1263,27 +1377,11 @@ contract PrecloseFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), abi.encode(2e18));
     }
 
-    /// @dev #4164 (PRC-540, PRC-541) — the collateral is past its exposure
-    ///      limit (the host refuses any room). A handover that pledges no more
-    ///      than the outgoing borrower did is new exposure of nothing, so it
-    ///      is not asked and goes through.
-    /// @custom:statement PRC-541
-    function testTransferObligation_PastTheLimit_PledgingNoMore_Allowed() public {
-        uint256 oid = _takeoverOffer(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).collateralAmount);
-        vm.mockCallRevert(
-            address(diamond),
-            abi.encodeWithSelector(CollateralConcentrationFacet.requireExposureRoom.selector),
-            abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, mockCollateralERC20, 0, 1)
-        );
-        vm.prank(borrower);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, oid, type(uint64).max);
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).borrower, newBorrower);
-        vm.clearMockedCalls();
-    }
-
-    /// @dev #4164 — the same, pledging one unit more: the handover asks the
-    ///      limit for the whole new pledge (the old one is already released)
-    ///      and is refused by name, with the asset and the room left.
+    /// @dev #4164 (PRC-540, PRC-541) / #4475 — the handover asks the
+    ///      collateral's one admission host with the WHOLE new pledge and the
+    ///      incoming offer's bound, and a refusal there refuses the handover
+    ///      by name and moves nothing. (The host's rule, a larger pledge only
+    ///      and the bound on the loan's stamp, is CollateralConcentrationTest's.)
     /// @custom:statement PRC-540
     /// @custom:statement PRC-541
     function testTransferObligation_PastTheLimit_PledgingMore_Refused() public {
@@ -1293,7 +1391,9 @@ contract PrecloseFacetTest is Test {
             abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, mockCollateralERC20, 0, old + 1);
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSelector(CollateralConcentrationFacet.requireExposureRoom.selector, mockCollateralERC20, old + 1),
+            abi.encodeWithSelector(
+                CollateralConcentrationFacet.requireHandoverAdmitted.selector, activeLoanId, old + 1, 0, 10_000
+            ),
             refusal
         );
         vm.prank(borrower);
@@ -1345,7 +1445,7 @@ contract PrecloseFacetTest is Test {
     ///      obligation over: the collateral returns to its own vault.
     function testTransferObligation_NftProtectedBorrowerHandsOver() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1378,7 +1478,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1410,7 +1513,7 @@ contract PrecloseFacetTest is Test {
     /// @dev #3339 — a locked protected vault still holds its positions.
     function testTransferObligation_LockedProtectedBorrowerRefused() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1443,7 +1546,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1482,7 +1588,7 @@ contract PrecloseFacetTest is Test {
         );
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1515,7 +1621,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1596,7 +1705,7 @@ contract PrecloseFacetTest is Test {
     ///      Success`'s `validOffer`. Created while the gate is OFF.
     function _benOffer() internal returns (uint256 offerId) {
         vm.prank(newBorrower);
-        offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1629,7 +1738,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1723,7 +1835,7 @@ contract PrecloseFacetTest is Test {
     ///         offer-collateral hand-off, so no cross-facet mocks needed.
     function testTransferObligationRevertsPartiallyFilledOffer() public {
         vm.prank(newBorrower);
-        uint256 partialOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 partialOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1756,7 +1868,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1790,7 +1905,7 @@ contract PrecloseFacetTest is Test {
         vm.warp(block.timestamp + 5 days);
 
         vm.prank(newBorrower);
-        uint256 highRateOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 highRateOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1823,7 +1938,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1847,7 +1965,7 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationNoShortfallLowerRate() public {
         vm.prank(newBorrower);
-        uint256 lowRateOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 lowRateOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1880,7 +1998,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1906,7 +2027,7 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationCollateralReleaseFails() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -1939,7 +2060,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2647,7 +2771,7 @@ contract PrecloseFacetTest is Test {
         vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000, 300);
 
         vm.prank(newBorrower);
-        uint256 badCollOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 badCollOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -2680,7 +2804,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2696,7 +2823,7 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationBurnOldBorrowerNFTFails() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -2729,7 +2856,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2748,7 +2878,7 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationMintNewBorrowerNFTFails() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -2781,7 +2911,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2834,7 +2967,7 @@ contract PrecloseFacetTest is Test {
         // passing behavior: leave loan.collateralAssetType as ERC20 (the ERC721-branch mocks below are
         // unused but kept to avoid drift from the original intent).
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -2867,7 +3000,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2895,7 +3031,7 @@ contract PrecloseFacetTest is Test {
     function testTransferObligationERC1155Collateral() public {
         // NOTE: same caveat as testTransferObligationERC721Collateral — original slot write was a no-op.
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -2928,7 +3064,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2959,7 +3098,7 @@ contract PrecloseFacetTest is Test {
         _setLoanAsNftRental(activeLoanId, fullRental, (fullRental * 500) / 10000);
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -2992,7 +3131,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3031,7 +3173,7 @@ contract PrecloseFacetTest is Test {
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -3064,7 +3206,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3112,7 +3257,7 @@ contract PrecloseFacetTest is Test {
 
         // Incoming borrower offer created at the default 5% buffer snapshot.
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -3145,7 +3290,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3215,6 +3363,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (fullPrepay * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;         // 1% treasury cut (deterministic split)
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         // Incoming offer: amount must equal the loan's per-day principal, and
         // its term must fit the loan's REMAINING maturity (line-697 check).
@@ -3222,7 +3371,7 @@ contract PrecloseFacetTest is Test {
         // full remaining term so there is NO term shortfall — this test isolates
         // the elapsed-rent catch-up. (The shortfall is covered separately below.)
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -3255,7 +3404,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3320,7 +3472,7 @@ contract PrecloseFacetTest is Test {
         _setupActiveLoanAsPricedRental(perDay, fullPrepay);
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             _borrowerErc20Offer(perDay, 20),
             type(uint64).max
@@ -3377,10 +3529,11 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         // Full-remaining-term offer → no shortfall, no rent due.
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             _borrowerErc20Offer(perDay, 30),
             type(uint64).max
@@ -3415,9 +3568,10 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             _borrowerErc20Offer(perDay, 20),
             type(uint64).max
@@ -3470,9 +3624,10 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             _borrowerErc20Offer(perDay, 23),
             type(uint64).max
@@ -3524,9 +3679,10 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             _borrowerErc20Offer(perDay, 23),
             type(uint64).max
@@ -3574,6 +3730,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (fullPrepay * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
     }
 
     function _borrowerErc20Offer(uint256 amount, uint256 durationDays)
@@ -3612,7 +3769,10 @@ contract PrecloseFacetTest is Test {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -3658,7 +3818,7 @@ contract PrecloseFacetTest is Test {
     ///      (loanBase + 20: prepayAsset[20B] | riskAndTermsConsentFromBoth[1B] | collateralAssetType[1B]).
     function testTransferObligationRevertsWrongCollateralAssetType() public {
         vm.prank(newBorrower);
-        uint256 badOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 badOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -3691,7 +3851,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3719,7 +3882,7 @@ contract PrecloseFacetTest is Test {
         vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000, 300);
 
         vm.prank(newBorrower);
-        uint256 badOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 badOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -3752,7 +3915,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3769,7 +3935,7 @@ contract PrecloseFacetTest is Test {
     /// @dev Covers "Update lender NFT failed" in transferObligationViaOffer.
     function testTransferObligationUpdateLenderNFTFails() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -3802,7 +3968,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3827,7 +3996,7 @@ contract PrecloseFacetTest is Test {
     /// @dev Covers "Burn offer NFT failed" in transferObligationViaOffer.
     function testTransferObligationBurnOfferNFTFails() public {
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -3860,7 +4029,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3900,18 +4072,22 @@ contract PrecloseFacetTest is Test {
 
     // ─── Test: precloseDirect NFT treasury fee failure ─────────────────────
 
-    /// @dev Covers the "Treasury fee transfer failed" revert in precloseDirect NFT path.
-    function testPrecloseDirectNFTTreasuryFeeFails() public {
+    /// @dev A refused payment never stops a rental's early return: the
+    ///      treasury's fee and the lender's rent each wait, liened, in the
+    ///      renter's vault, and the claim names the lender's share.
+    function testPrecloseDirectNFTRefusedPaymentsWait() public {
         uint256 fullRental = PRINCIPAL * 30;
         _setLoanAsNftRental(activeLoanId, fullRental, (fullRental * 500) / 10000);
 
-        // Mock treasury fee vaultWithdrawERC20 to fail (first cross-facet call in NFT preclose)
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
-
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         PrecloseFacet(address(diamond)).precloseDirect(activeLoanId);
         vm.clearMockedCalls();
+
+        uint256 fee = RefuseTreasury.parked(address(diamond), borrower, mockERC20);
+        assertGt(fee, 0, "the treasury's fee waits");
+        (, uint256 owed,) = ClaimViewFacet(address(diamond)).getClaimableAmount(activeLoanId, true);
+        assertEq(owed + fee, fullRental, "the whole rent is owed, split between the two");
     }
 
     // ─── Test: completeOffset NFT update failure ──────────────────────────
@@ -4018,7 +4194,7 @@ contract PrecloseFacetTest is Test {
 
         // Create a valid borrower offer from newBorrower
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -4051,7 +4227,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4074,7 +4253,7 @@ contract PrecloseFacetTest is Test {
         vm.warp(block.timestamp + 10 days);
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -4107,7 +4286,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4145,7 +4327,7 @@ contract PrecloseFacetTest is Test {
         vm.warp(block.timestamp + 10 days); // accrue interest → lenderShare > 0
 
         vm.prank(newBorrower);
-        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -4178,7 +4360,10 @@ contract PrecloseFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4204,6 +4389,76 @@ contract PrecloseFacetTest is Test {
             LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(after_.borrower, newBorrower, "obligation transferred despite flagged lender");
         assertEq(after_.lender, before_.lender, "lender unchanged by obligation transfer");
+    }
+
+    /// @notice PLT-060: a flagged borrower-position holder cannot hand its
+    ///         obligation over: refused naming the leaving holder, and nothing
+    ///         changed: the loan's borrower, the holder's position and
+    ///         collateral, and the incoming borrower's offer.
+    /// @custom:spec PLT-060 functional flagged-leaving-holder
+    function test_PLT060_flaggedLeavingHolder_handoverRefused_nothingChanged() public {
+        vm.prank(newBorrower);
+        uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
+            activeLoanId,
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Borrower,
+                lendingAsset: mockERC20,
+                amount: PRINCIPAL,
+                interestRateBps: 500,
+                collateralAsset: mockCollateralERC20,
+                collateralAmount: COLLATERAL,
+                durationDays: 20,
+                assetType: LibVaipakam.AssetType.ERC20,
+                tokenId: 0,
+                quantity: 0,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: false,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: PRINCIPAL,
+                interestRateBpsMax: 500,
+                collateralAmountMax: COLLATERAL,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
+            }),
+            type(uint64).max
+        );
+        LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
+
+        LibVaipakam.Loan memory before_ = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        address holder = LibTestPositionNFT.core(address(diamond)).ownerOf(before_.borrowerTokenId);
+        address holderVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder);
+        uint256 collBefore = ERC20(mockCollateralERC20).balanceOf(holderVault);
+
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(holder, true);
+
+        vm.prank(holder);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, holder));
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, validOffer, type(uint64).max);
+
+        LibVaipakam.Loan memory after_ = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(after_.borrower, before_.borrower, "the loan's borrower is the same");
+        assertEq(uint8(after_.status), uint8(before_.status), "the loan's state is the same");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(before_.borrowerTokenId), holder, "the holder keeps the position");
+        assertEq(ERC20(mockCollateralERC20).balanceOf(holderVault), collBefore, "no collateral moved");
+        assertFalse(OfferCancelFacet(address(diamond)).getOffer(validOffer).accepted, "the incoming offer stands");
     }
 
     /// @dev Covers precloseDirect _getOrCreateVault failure (line 709) in ERC20 path.

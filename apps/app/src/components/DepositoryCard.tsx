@@ -51,10 +51,11 @@ import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { ensureNftApproval, ensureNftTokenApproval } from '../contracts/nft';
 import { captureTxError } from '../lib/errors';
 import { formatExactSpan, parseExactUnits, shortAddress } from '../lib/format';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import { assertErc20BalanceLive } from '../contracts/preflights';
 import { recoverHref } from '../lib/recoverPrefill';
 import { assetLabel } from '../lib/recoverAsset';
@@ -263,22 +264,24 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
     }
   }
 
-  async function deposit(): Promise<string> {
-    const flow = beginFlow();
+  async function deposit(flow: ApprovalFlow): Promise<string> {
     if (!publicClient || !walletClient || !walletChain || !address || !tokenAddr || amt === null) {
       throw new Error(copy.errors.walletConnectFirst);
     }
     // #4242 — no Terms check: PLT-071 never asks for the Terms on a
     // deposit, and the write gate lists `depositToVault` as an exit.
     const diamond = walletChain.diamondAddress;
-    // The deposit refuses a sanctioned wallet; screen it live BEFORE any
-    // approval, so a refused deposit never leaves an allowance (or an
-    // ERC-1155 operator grant) standing.
-    await assertWalletNotSanctionedLive(publicClient, diamond, address);
-    // The wallet must hold what it deposits, checked live BEFORE any
-    // approval, so a deposit that cannot succeed never costs an approval
-    // or leaves one standing.
-    await assertWalletHolds(publicClient, kind, tokenAddr, id, address, amt);
+    // The deposit refuses a wallet the opening screen doesn't pass, and one
+    // that no longer holds what it adds: both are read live BEFORE any
+    // approval, and again before every later prompt.
+    await checkOpeningStep(flow, {
+      publicClient,
+      diamondAddress: diamond,
+      wallet: address,
+      assets: [],
+      pulls: [],
+      also: () => assertWalletHolds(publicClient, kind, tokenAddr, id, address, amt),
+    });
     if (kind === ASSET_KIND.ERC20) {
       await ensureAllowance({ flow, publicClient, walletClient, token: tokenAddr, owner: address, spender: diamond, amount: amt });
     } else if (kind === ASSET_KIND.ERC721) {
@@ -433,7 +436,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
       ) : null}
       <div className="cluster">
         {!managed ? (
-          <button type="button" className="btn btn-primary" disabled={!canDeposit} onClick={() => run(deposit)}>
+          <button type="button" className="btn btn-primary" disabled={!canDeposit} onClick={() => void withApprovals({ setError, setBusy }, (flow) => run(() => deposit(flow)))}>
             {d.deposit}
           </button>
         ) : null}

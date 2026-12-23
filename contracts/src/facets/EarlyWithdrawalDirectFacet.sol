@@ -6,6 +6,7 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
@@ -266,9 +267,9 @@ contract EarlyWithdrawalDirectFacet is
                 lendAsset: loan.principalAsset,
                 lendType: loan.assetType,
                 lendTokenId: loan.tokenId,
-                collAsset: loan.collateralAsset,
-                collType: loan.collateralAssetType,
-                collTokenId: loan.collateralTokenId,
+                collAsset: LibLoanCollateral.asset(loan),
+                collType: LibLoanCollateral.assetType(loan),
+                collTokenId: LibLoanCollateral.tokenId(loan),
                 prepayAsset: loan.prepayAsset
             })
         );
@@ -508,14 +509,6 @@ contract EarlyWithdrawalDirectFacet is
         // needed. The former oversized-offer refund + its #1817 r4 re-stamp are
         // gone with the over-funding path they served.
 
-        // #597 — release the old lender's held-for-lender VPFI reservation
-        // BEFORE the physical migration withdraws it from their vault below:
-        // the #565 withdraw chokepoint would otherwise see the held as
-        // encumbered and brick the withdraw. `loan.lender` is still the old
-        // lender here (migrated below). No-op for a non-VPFI / never-reserved
-        // loan. The full held is re-reserved on the new lender after the
-        // position migrates (see end of this block).
-        LibEncumbrance.releaseLenderProceeds(loanId, loan.lender);
         // #1503 design item 17 — release the seller's standing-intent live-
         // principal cap, exactly as the listed route has done since #393 v1-b.
         // The seller EXITS the loan here too: they take the sale proceeds and
@@ -615,26 +608,6 @@ contract EarlyWithdrawalDirectFacet is
         // active-held reservation to the buyer internally.)
         LibLoan.migrateLenderPosition(loanId, buyOffer.creator, seller);
 
-        // #597 — re-reserve the held-for-lender VPFI on the NEW lender, where it
-        // now physically lives (pre-existing `priorHeld` migrated above + this tx's
-        // `shortfall` deposit). `loan.lender` is now the new lender. Released to the
-        // new lender at claim. Gated on VPFI (held is in the principal asset;
-        // NFT-rental prepay can't be VPFI — D-2).
-        //
-        // #998 S10 Class B (Codex fresh-round P2) — re-reserve only the
-        // NON-active-held slice: the Class B active-held portion
-        // (`heldForLenderEncumbered`) was already migrated to the buyer in its
-        // dedicated ledger above, so re-reserving the FULL `heldForLender` here
-        // would DOUBLE-count that slice and understate the buyer's VPFI free
-        // balance until claim. The active portion is always a subset of the total
-        // held (each park ticks both), so the subtraction can't underflow.
-        if (loan.principalAsset == s.vpfiToken) {
-            uint256 nonActiveHeld = s.heldForLender[loanId] -
-                s.heldForLenderEncumbered[loanId];
-            LibEncumbrance.encumberLenderProceeds(
-                loanId, loan.lender, loan.principalAsset, nonActiveHeld
-            );
-        }
 
         // Old lender forfeits interaction rewards to treasury; new lender
         // gets a fresh entry covering the residual loan window. #1067 — routed
@@ -817,9 +790,9 @@ contract EarlyWithdrawalDirectFacet is
         // Enforce same asset types as original loan (README General Rules: lending, collateral, prepay)
         if (buyOffer.lendingAsset != loan.principalAsset)
             revert InvalidSaleOffer();
-        if (buyOffer.collateralAsset != loan.collateralAsset)
+        if (LibLoanCollateral.asset(buyOffer) != LibLoanCollateral.asset(loan))
             revert InvalidSaleOffer();
-        if (buyOffer.collateralAssetType != loan.collateralAssetType)
+        if (LibLoanCollateral.assetType(buyOffer) != LibLoanCollateral.assetType(loan))
             revert InvalidSaleOffer();
         if (buyOffer.prepayAsset != loan.prepayAsset) revert InvalidSaleOffer();
 
@@ -895,9 +868,9 @@ contract EarlyWithdrawalDirectFacet is
         // `OfferAcceptFacet` pulls the borrower's collateral by exactly that id,
         // and its acceptance binding already enforces it as
         // `OfferTermsMismatch(11)` on the ordinary origination path.
-        if (buyOffer.collateralTokenId != loan.collateralTokenId)
+        if (LibLoanCollateral.tokenId(buyOffer) != LibLoanCollateral.tokenId(loan))
             revert SaleOfferTermsDisagree(4);
-        if (buyOffer.collateralQuantity != loan.collateralQuantity)
+        if (LibLoanCollateral.quantity(buyOffer) != LibLoanCollateral.quantity(loan))
             revert SaleOfferTermsDisagree(5);
         if (buyOffer.tokenId != loan.tokenId)
             revert SaleOfferTermsDisagree(6);
@@ -940,7 +913,7 @@ contract EarlyWithdrawalDirectFacet is
                 revert SaleExposureExceedsAuthoredDuration(
                     liveRemainingSecs, authoredSecs
                 );
-            if (buyOffer.collateralAmount > loan.collateralAmount)
+            if (LibLoanCollateral.amount(buyOffer) > LibLoanCollateral.amount(loan))
                 revert InvalidSaleOffer();
         }
 

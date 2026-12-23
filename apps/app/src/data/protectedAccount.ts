@@ -25,7 +25,7 @@ import {
   type VaultReplacementTally,
   type VaultProtectionRecovery,
 } from '@vaipakam/lib/protectedAccountView';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { parseEventLogs, type Log } from 'viem';
 import { formatRequestCode } from '@vaipakam/lib/requestCode';
@@ -305,8 +305,8 @@ export type PayoutOutcome =
   | { kind: 'inVault'; account: string };
 
 /**
- * EVERY outcome the receipt shows for payments to `account` (out of
- * `source`'s vault, the account's own when omitted), distinct and in a fixed
+ * EVERY outcome the receipt shows for payments to `account` out of
+ * its own vault, distinct and in a fixed
  * order: queued rows (one per recipient), payments held in the vault,
  * payments credited to the vault. Empty means the wallet was paid. A
  * transaction can carry several (a claim batch whose queue fills part-way,
@@ -315,16 +315,11 @@ export type PayoutOutcome =
 export function payoutOutcomes(
   logs: readonly Log[],
   account: string | undefined,
-  source?: string,
 ): PayoutOutcome[] {
-  // The gate's events name the PAYING account (`source`, the recipient's own
-  // when omitted); a vault credit names the recipient.
-  const accounts = [account, source].filter((a): a is string => Boolean(a)).map((a) => a.toLowerCase());
   const mine = (eventName: 'PayoutHeldInVault' | 'PayoutQueued' | 'PaymentCreditedToVault') =>
     parseEventLogs({ abi: DIAMOND_ABI_VIEM, eventName, logs: logs as Log[] }).filter(
       (e) =>
-        accounts.length === 0 ||
-        accounts.includes(String((e.args as { account?: string }).account ?? '').toLowerCase()),
+        !account || String((e.args as { account?: string }).account ?? '').toLowerCase() === account.toLowerCase(),
     );
   const out: PayoutOutcome[] = [];
   const recipients = new Set(
@@ -345,37 +340,15 @@ export function payoutOutcomes(
 export function payoutOutcome(
   logs: readonly Log[],
   account: string | undefined,
-  source?: string,
 ): PayoutOutcome {
-  const all = payoutOutcomes(logs, account, source);
+  const all = payoutOutcomes(logs, account);
   return all.find((o) => o.kind === 'held') ?? all.find((o) => o.kind === 'queued') ?? all[0] ?? { kind: 'paid' };
 }
 
-/**
- * Where a payment the protocol makes to the connected wallet will land, for
- * every surface that pays it (a loan claim, a collateral release, the claim
- * batch), so none promises the wallet a payment protection will queue or keep
- * in the vault. It mirrors the payout gate.
- */
-export type OwnPayoutRoute =
-  | { kind: 'unread' }
-  | { kind: 'wallet' }
-  // `to` is set when the account was moved to a new wallet: the gate then
-  // pays every queued payout to that controller, not to this wallet.
-  | { kind: 'queued'; delaySeconds: number; cosign: boolean; to: string | null }
-  // `manager` is set when someone other than the recipient manages the
-  // vault it stays in (a retired account's controller): only they can
-  // withdraw it.
-  | { kind: 'vault'; manager: string | null }
-  // Paid out of ANOTHER account's vault (a transferred position whose
-  // assets sit in the recorded party's vault): the vault layer credits a
-  // protected recipient's own vault instead and queues nothing, so the
-  // owner withdraws it separately.
-  | { kind: 'creditedToVault'; manager: string | null };
-
 type RouteSnap = Pick<ProtectedAccountSnapshot, 'supported' | 'recordFailed' | 'record' | 'payouts'>;
 
-/** One account as the route rule reads it: its address and its snapshot. */
+/** One account as the vault-manager rule reads it: its address and its
+ *  snapshot. */
 export interface RouteAccount {
   address?: string;
   snap: RouteSnap | undefined;
@@ -390,70 +363,6 @@ function managerOther(r: { retired: boolean; controller: string }, wallet: strin
 
 const sameAddress = (a?: string, b?: string) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 
-/** The payout gate of `account` for a payment it makes to its own wallet or
- *  to its controller: wallet (mode off), held in the vault (locked or full),
- *  or queued, paid to the controller once the account is retired. */
-function gateRoute(account: RouteAccount, recipient: string | undefined, rowsAhead = 0): OwnPayoutRoute {
-  const { snap, readFailed } = account;
-  if (!snap || readFailed) return { kind: 'unread' };
-  if (!snap.supported) return { kind: 'wallet' };
-  if (snap.recordFailed || snap.record === null) return { kind: 'unread' };
-  const r = snap.record;
-  if (!r.enabled) return { kind: 'wallet' };
-  const to = managerOther(r, recipient);
-  if (r.locked) return { kind: 'vault', manager: to };
-  if (snap.payouts === null) return { kind: 'unread' };
-  if (snap.payouts.length + rowsAhead >= MAX_OPEN_ROWS) return { kind: 'vault', manager: to };
-  return { kind: 'queued', delaySeconds: r.delaySeconds, cosign: r.requireCosign, to };
-}
-
-/**
- * Where a payment out of `source`'s vault to `recipient`'s wallet lands, in
- * the contract's order. `source` is the account whose vault pays (a loan
- * claim pays from the recorded lender's or borrower's vault); omitted, it is
- * the recipient itself.
- *  1. The SOURCE account's payout gate catches a payment to its own wallet or
- *     to its controller (a replacement controller claiming a position the
- *     retired account still records): wallet, queued in that account, or
- *     held in its vault.
- *  2. Otherwise the vault layer credits a protected recipient's own vault,
- *     queueing nothing.
- *  3. Otherwise the wallet is paid.
- */
-export function payoutRoute(
-  recipient: RouteAccount,
-  source?: RouteAccount,
-  rowsAhead: (account: string | undefined) => number = () => 0,
-): OwnPayoutRoute {
-  const gate = gateAccount(recipient, source);
-  if (gate === 'unread') return { kind: 'unread' };
-  if (gate) return gateRoute(gate, recipient.address, rowsAhead(gate.address));
-  const r = recipient.snap;
-  if (!r || recipient.readFailed) return { kind: 'unread' };
-  if (!r.supported) return { kind: 'wallet' };
-  if (r.recordFailed || r.record === null) return { kind: 'unread' };
-  if (!r.record.enabled) return { kind: 'wallet' };
-  return { kind: 'creditedToVault', manager: managerOther(r.record, recipient.address) };
-}
-
-/**
- * Whose payout gate a payment out of `source`'s vault to `recipient` passes
- * through: the recipient's own when it pays itself, the source's when the
- * recipient is its controller, none when the payment is cross-account (the
- * vault layer then decides), or 'unread' when the source cannot be read.
- * The batch preview uses it to count the queue rows its earlier legs take.
- */
-export function gateAccount(recipient: RouteAccount, source?: RouteAccount): RouteAccount | null | 'unread' {
-  if (!source || !source.address || !recipient.address || sameAddress(source.address, recipient.address)) {
-    return recipient;
-  }
-  const s = source.snap;
-  if (!s || source.readFailed) return 'unread';
-  if (s.supported && (s.recordFailed || s.record === null)) return 'unread';
-  if (s.supported && s.record?.enabled && sameAddress(s.record.controller, recipient.address)) return source;
-  return null;
-}
-
 /** Who manages each read account's vault, for `wallet`'s outcome text: the
  *  controller of a retired account when it is not `wallet`, else null. */
 export function vaultManagerLookup(accounts: readonly RouteAccount[], wallet: string | undefined) {
@@ -462,24 +371,6 @@ export function vaultManagerLookup(accounts: readonly RouteAccount[], wallet: st
     const r = a?.snap?.record;
     return r ? managerOther(r, wallet) : null;
   };
-}
-
-/** A payment out of the account's own vault (or by the protocol) to its own
- *  wallet. */
-export function ownPayoutRoute(snap: RouteSnap | undefined, readFailed: boolean): OwnPayoutRoute {
-  return gateRoute({ snap, readFailed }, undefined);
-}
-
-/** The connected wallet's payout route, read live, for a payment out of
- *  `source`'s vault (the wallet's own when omitted). */
-export function useOwnPayoutRoute(source?: string): OwnPayoutRoute {
-  const { address } = useActiveChain();
-  const other = source && !sameAddress(source, address) ? (source as `0x${string}`) : undefined;
-  const [mine, theirs] = useProtectedAccounts([address ?? undefined, other]);
-  return payoutRoute(
-    { address: address ?? undefined, snap: mine.data, readFailed: mine.isError },
-    other ? { address: other, snap: theirs.data, readFailed: theirs.isError } : undefined,
-  );
 }
 
 export function hasReplacement(r: ReplacementState | null): boolean {
@@ -533,13 +424,6 @@ export function useProtectedAccount(account?: `0x${string}`) {
   const { address } = useActiveChain();
   const options = useProtectedAccountQueryOptions();
   return useQuery(options(account ?? address ?? undefined));
-}
-
-/** Several accounts' snapshots at once (one query each, shared cache with
- *  {useProtectedAccount}), in the order given. */
-export function useProtectedAccounts(accounts: readonly (`0x${string}` | undefined)[]) {
-  const options = useProtectedAccountQueryOptions();
-  return useQueries({ queries: accounts.map((a) => options(a)) });
 }
 
 function useProtectedAccountQueryOptions() {

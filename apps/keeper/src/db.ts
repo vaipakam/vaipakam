@@ -64,42 +64,26 @@ export interface NotifyState {
 }
 
 /** All thresholds enabled on a given chain — one row per user. Used by
- *  the cron tick to fan out per-user HF reads. */
+ *  the cron tick to fan out per-user HF reads.
+ *
+ *  A read that fails THROWS, and the caller sends nothing on that chain this
+ *  run: the rows carry each wallet's choices about what it is sent, and a
+ *  choice that could not be read is never taken as a yes. The schema gate
+ *  holds the tick until every column here exists, so there is no older shape
+ *  to fall back to. */
 export async function listThresholdsForChain(
   db: D1Database,
   chainId: number,
 ): Promise<UserThresholds[]> {
-  try {
-    const res = await db
-      .prepare(
-        `SELECT wallet, chain_id, warn_hf, alert_hf, critical_hf, push_channel, locale, notify_maturity_approaching
-         FROM user_thresholds
-         WHERE chain_id = ?`,
-      )
-      .bind(chainId)
-      .all<UserThresholds>();
-    return res.results ?? [];
-  } catch {
-    // Rollout window — migration 0027 (notify_maturity_approaching)
-    // not applied yet. Fall back to the legacy column set with the
-    // flag defaulted to OPTED IN, so the HF watcher and pre-grace
-    // lanes keep running rather than going dark; worst case an
-    // opted-out user still gets a warning until the migration lands
-    // — never the reverse. Same graceful-degradation pattern as the
-    // preNotifyDays chain read.
-    const res = await db
-      .prepare(
-        `SELECT wallet, chain_id, warn_hf, alert_hf, critical_hf, push_channel, locale
-         FROM user_thresholds
-         WHERE chain_id = ?`,
-      )
-      .bind(chainId)
-      .all<Omit<UserThresholds, 'notify_maturity_approaching'>>();
-    return (res.results ?? []).map((r) => ({
-      ...r,
-      notify_maturity_approaching: 1,
-    }));
-  }
+  const res = await db
+    .prepare(
+      `SELECT wallet, chain_id, warn_hf, alert_hf, critical_hf, push_channel, locale, notify_maturity_approaching
+       FROM user_thresholds
+       WHERE chain_id = ?`,
+    )
+    .bind(chainId)
+    .all<UserThresholds>();
+  return res.results ?? [];
 }
 
 /** Read the notify-state row for a loan. Returns defaults when the

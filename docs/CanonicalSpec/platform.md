@@ -452,28 +452,29 @@ Until then the borrower may repay from their own funds.
 No late fee is charged for time after the due date inside any outage and its recovery window.
 A step that sells an asset waits for the window to end (PLT-080).
 Time in which the state cannot be read counts as an outage (PRC-135), for at most the cap
-[PRM-106] in one episode. Past the cap that episode protects no loan: deadlines run again and a
-loan may become defaultable, while prices stay distrusted until the state is read.
+[PRM-106] in one episode or in episodes that touch. Past the cap they protect no loan: deadlines
+run again and a loan may become defaultable, while prices stay distrusted until the state is read.
 
 - **Tests owed:** the defaults for a rule, a path with an outage across an end of grace, a late
-  loan with two outages after its due date, and an unreadable state one second shorter and
-  longer than the cap.
+  loan with two outages after its due date, an unreadable state one second shorter and longer
+  than the cap, and episodes that touch, one second shorter and longer than the cap together.
 
 ### PLT-091 · rule
 
 **Who:** nobody.
 **When:** a network's sequencer was down.
 
-An outage moves an end of grace, leaves its time out of a late fee (PLT-090), and nothing else.
-The due date and the interest are not moved, and a periodic interest deadline is not moved.
-Only the latest outage moves an end of grace, since an earlier one has already ended.
+An outage moves an end of grace, a missed period's included, and leaves its time out of a late
+fee (PLT-090). It moves nothing else: not a due date, a period's payment date or the interest.
+Only the latest outage moves an end of grace, and outages whose windows touch count as one.
 A late fee leaves out every outage after the due date that the sequencer's record or the
 platform's own record of it shows; the platform keeps its own from its deployment on, and anyone
 may bring it up to date. Where neither reaches back as far as the due date, the time they do not
 reach counts as an outage, for at most the cap [PRM-106].
 A network that reports no sequencer state is unaffected.
 
-- **Tests owed:** the defaults for a rule, with two outages in one loan's life, a record read
+- **Tests owed:** the defaults for a rule, with two outages in one loan's life, two whose windows
+  touch across an end of grace, a missed period whose grace ends inside an outage, a record read
   back fewer steps than the outages after a due date, a new version of the sequencer's record
   after a due date, a change of the record the platform reads, and an unread span one second
   shorter and longer than the cap.

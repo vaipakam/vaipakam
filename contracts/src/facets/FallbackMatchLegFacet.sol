@@ -116,7 +116,7 @@ contract FallbackMatchLegFacet {
             // `_payLeg` deposited into `loan.lender`'s vault). This
             // overwrites any stale at-fallback snapshot lender claim
             // with the match proceeds owed to the current holder.
-            lenderProceeds = LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
+            LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
                 asset: loan.principalAsset,
                 amount: lenderProceeds,
                 assetType: LibVaipakam.AssetType.ERC20,
@@ -126,13 +126,7 @@ contract FallbackMatchLegFacet {
             }));
             // #998 S10 (#1006 / #1132) — both holders' fail-closed markers are
             // recorded centrally at the `InternalMatched` transition (terminalize).
-            // #585 — VPFI proceeds reservation (see the Active branch).
-            if (loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(
-                    loan.id, loan.lender, loan.principalAsset, lenderProceeds
-                );
-            }
-            if (loan.collateralAmount > 0) {
+            if (LibLoanCollateral.amount(loan) > 0) {
                 // #577 / #591 — retain the residual as a drain-protected
                 // borrowerClaims row owed to the current borrower-position
                 // NFT holder (not freely withdrawable by a transferred-away
@@ -147,11 +141,11 @@ contract FallbackMatchLegFacet {
                 // of the residual and its lien increment would now pay it
                 // twice and double the lien.)
                 s.borrowerClaims[loan.id] = LibVaipakam.ClaimInfo({
-                    asset: loan.collateralAsset,
-                    amount: loan.collateralAmount,
-                    assetType: loan.collateralAssetType,
-                    tokenId: loan.collateralTokenId,
-                    quantity: loan.collateralQuantity,
+                    asset: LibLoanCollateral.asset(loan),
+                    amount: LibLoanCollateral.amount(loan),
+                    assetType: LibLoanCollateral.assetType(loan),
+                    tokenId: LibLoanCollateral.tokenId(loan),
+                    quantity: LibLoanCollateral.quantity(loan),
                     claimed: false
                 });
                 // #998 S10 (#1006 / #1132) — the borrower-side fail-closed
@@ -210,17 +204,12 @@ contract FallbackMatchLegFacet {
         // BOTH the matched principal and the residual. See the Active
         // partial branch.
         if (lenderProceeds > 0) {
-            lenderProceeds = LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
+            LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
             // #998 S10 (#1006) — same as the Active partial branch: record the
             // frozen marker now (match is HF-gated, oracle up) since these
             // held proceeds are claimed at a LATER terminal that can run during
             // an outage.
             LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-            if (loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(
-                    loan.id, loan.lender, loan.principalAsset, lenderProceeds
-                );
-            }
         }
 
         // Partial rescue. Loan stays FallbackPending with reduced
@@ -279,22 +268,19 @@ contract FallbackMatchLegFacet {
                 LibEncumbrance.decrementCollateralLien(loan.id, row);
                 LibSanctionedLock.beginMoveOut(s, loan.borrower);
                 LibDelivery.requireFull(
-                    loan.collateralAsset,
+                    LibLoanCollateral.asset(loan),
                     row,
                     LibVaultOutflow.toClaimCustody(
-                        loan.borrower, LibVaultOutflow.ERC20, loan.collateralAsset, 0, row,
+                        loan.borrower, LibVaultOutflow.ERC20, LibLoanCollateral.asset(loan), 0, row,
                         loan.id, loan.lenderTokenId, OutflowReason.LIQUIDATION
                     )
                 );
                 LibSanctionedLock.endMoveOut(s);
                 LibLoanCollateral.reduce(loan, row);
-                if (loan.collateralAsset == s.vpfiToken) {
-                    LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, loan.collateralAsset, row);
-                }
             }
             if (topUp > 0) {
                 s.borrowerClaims[loan.id] = LibVaipakam.ClaimInfo({
-                    asset: loan.collateralAsset,
+                    asset: LibLoanCollateral.asset(loan),
                     amount: topUp,
                     assetType: LibVaipakam.AssetType.ERC20,
                     tokenId: 0,
@@ -317,7 +303,7 @@ contract FallbackMatchLegFacet {
             // amount: collateral TAKEN by the lender side, never a payment.
             // #3760 — through the one lender-side writer.
             LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
-                asset: loan.collateralAsset,
+                asset: LibLoanCollateral.asset(loan),
                 amount: row,
                 assetType: LibVaipakam.AssetType.ERC20,
                 tokenId: 0,

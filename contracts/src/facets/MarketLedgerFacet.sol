@@ -62,7 +62,9 @@ contract MarketLedgerFacet {
     ///         by {LendingBalanceSet} in the same step.
     /// @param owner           The slot's owner.
     /// @param lendingAsset    The asset the slot lends.
-    /// @param collateralAsset The collateral asset the slot accepts.
+    /// @param collateralAsset The collateral asset the slot accepts, or zero
+    ///         for a BASKET slot (#4537, `BasketSlotFacet`): never a pair with
+    ///         an asset zero.
     /// @param slot            The slot index.
     /// @param loanId          The loan whose move caused it (a fill, a
     ///         release, a principal move inside a repayment, default, claim,
@@ -258,7 +260,10 @@ contract MarketLedgerFacet {
     ///         pair: one balance serves every pair its owner has a slot on, so
     ///         what is available to one pair is a figure for that pair only,
     ///         read per slot from {getSlotLedger}, and never summed across
-    ///         pairs.
+    ///         pairs. `collateralAsset` zero reads the BASKET slots' row
+    ///         (#4537): loans lent against a basket, never a pair with an
+    ///         asset zero. The lending asset's totals ({getMarketLedger})
+    ///         include it.
     function getPairLedger(address lendingAsset, address collateralAsset)
         external
         view
@@ -287,7 +292,7 @@ contract MarketLedgerFacet {
         returns (uint256 room, uint256 couldFill, uint256 live)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.LenderIntent storage intent = s.lenderIntent[owner][lendingAsset][collateralAsset][slot];
+        LibVaipakam.LenderIntent storage intent = LibVaipakam.intentAt(s, owner, lendingAsset, collateralAsset, slot);
         live = s.lenderIntentLivePrincipal[owner][lendingAsset][collateralAsset][slot];
         (room,) = LibMarketLedger.slotRoom(intent, live);
         couldFill = LibMarketLedger.slotCouldFill(intent, live, s.lendingBalance[owner][lendingAsset]);
@@ -356,7 +361,7 @@ contract MarketLedgerFacet {
             owner,
             lendingAsset,
             LibVaipakam.intentKeyHash(owner, lendingAsset, collateralAsset, slot),
-            s.lenderIntent[owner][lendingAsset][collateralAsset][slot],
+            LibVaipakam.intentAt(s, owner, lendingAsset, collateralAsset, slot),
             live
         );
         _syncLender(s, owner, lendingAsset);

@@ -1,0 +1,47 @@
+[
+  {
+    "type": "function",
+    "name": "recordLoanOpened",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "r",
+        "type": "tuple",
+        "internalType": "struct LibCarried.OpenRecord",
+        "components": [
+          {
+            "name": "chargeLoanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "integrator",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "healthFactorAtInit",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "sourceKind",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LoanSource"
+          },
+          {
+            "name": "sourceRef",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  }
+]

@@ -61,6 +61,11 @@ export function instructionTimes(start: string, hours: string, at: bigint, matur
   return { earliest: start.match(/^0+$/) ? 0n : earliest, end }
 }
 
+export function releaseHealth(hf: bigint | undefined, held: bigint, left: bigint) {
+  if (!hf || hf < 0n || hf >= (1n << 256n) - 1n || left <= 0n || left >= held) return
+  return { before: hf, after: (hf * left) / held }
+}
+
 export function releaseBalance(held: bigint, limit: bigint | undefined, amount: bigint) {
   if (limit === undefined || amount <= 0n || amount >= held || amount > limit) return
   return held - amount

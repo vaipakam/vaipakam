@@ -9,21 +9,24 @@
  *
  * What it holds, and why:
  * - the protocol pause: claims stop under it (RB-SWITCH class 2);
- * - a wallet the sanctions screen flags: every claim screens its caller
- *   first, so what is held for it stays frozen until it is de-listed
- *   (RB-FROZEN; the screen's outage alone never blocks a claim, and a side
- *   frozen for a recorded party is the dry run's to refuse);
+ * - a wallet the sanctions screen flags, or flagged before while the screen
+ *   cannot be read: every claim screens its caller first, so what is held for
+ *   it stays frozen until it is de-listed (RB-FROZEN; the screen's outage
+ *   alone never blocks anyone else's claim, and a side frozen for a recorded
+ *   party is the dry run's to refuse);
  * - a loan state the side cannot claim in: a running loan, a settled one,
  *   and for the borrower a loan in fallback (the lender's claim, or a cure,
  *   resolves it first);
- * - a side already claimed;
+ * - a side already claimed, except a lender side whose basket shares a token
+ *   refused at its claim are still recorded (#4537 C4): their retry,
+ *   `claimBasketSlices`, is open to the holder, also once the loan settled;
  * - any wallet but that side's position holder (the claim pays the holder,
  *   whoever they are, never the party recorded at the start);
  * - nothing left to pay.
  */
 import type { CopyAccess } from '../copy/useCopy';
-import { sideClaimableStatus, sideOpen, type ClaimSide, type SideClaim } from '../claims/loanClaim';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { sideClaimableStatus, sideOpen, slicesOnly, type ClaimSide, type SideClaim } from '../claims/loanClaim';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -54,8 +57,12 @@ export function claimVerdict(i: ClaimInputs, caller: Hex, copy: Pick<CopyAccess,
     closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], switchClass, readAt, 'own');
   if (i.paused === null) return unknownVerdict(text('loanClaim.unread'));
   if (i.paused) return refuse('EnforcedPause', text('loanClaim.paused'), '2');
-  if (i.frozen === 'flagged') return closed([frozenRefusal('flagged', copy)], null, readAt, 'own');
-  if (!sideClaimableStatus(i.side, i.status)) {
+  const bar = callerBar(i.frozen);
+  if (bar !== null) return closed([frozenRefusal(bar, copy)], null, readAt, 'own');
+  // The basket retry asks no loan state of its own: a settled loan may still
+  // record lender shares a token refused.
+  const retry = i.claim !== null && slicesOnly(i.side, i.claim);
+  if (!sideClaimableStatus(i.side, i.status) && !(retry && i.status === STATUS_SETTLED)) {
     if (i.status === STATUS_ACTIVE) return refuse('InvalidLoanStatus', text('loanClaim.running'));
     if (i.status === STATUS_SETTLED) return refuse('InvalidLoanStatus', text('loanClaim.settled'));
     return refuse('InvalidLoanStatus', text('loanClaim.fallbackWaits'));
@@ -64,7 +71,7 @@ export function claimVerdict(i: ClaimInputs, caller: Hex, copy: Pick<CopyAccess,
   // The lender's claim refuses a claimed row first, the borrower's an empty
   // side; each then checks the holder.
   const empty = (): Verdict => refuse(i.claim!.claimed ? 'AlreadyClaimed' : 'NothingToClaim', text(i.claim!.claimed ? 'loanClaim.already' : 'loanClaim.nothing'));
-  if (i.side === 'lender' && i.claim.claimed) return empty();
+  if (i.side === 'lender' && i.claim.claimed && !retry) return empty();
   if (i.side === 'borrower' && !sideOpen('borrower', i.claim, i.loanAssetType)) return empty();
   if (i.holder === null) return unknownVerdict(text('loanClaim.unread'));
   if (i.holder.toLowerCase() !== caller.toLowerCase()) return refuse('NotNFTOwner', text(i.side === 'lender' ? 'loanClaim.notLender' : 'loanClaim.notBorrower'));

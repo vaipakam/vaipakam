@@ -544,7 +544,13 @@
   ],
 
   // Operator-managed vars (in `vars` below):
-  //   - TG_BOT_USERNAME          — public bot handle.
+  //   - TG_BOT_USERNAME          — public handle of the TESTNET user
+  //                                alert bot, used for the "Open
+  //                                Telegram" link. The value here
+  //                                overwrites the dashboard's on every
+  //                                deploy, so change it here. Mainnet
+  //                                uses a separate bot: a production
+  //                                config names its own.
   //   - FRONTEND_ORIGIN          — CSV of allowed CORS origins for
   //                                the frontend-facing endpoints.
   //                                An origin NOT on this list is not
@@ -569,8 +575,19 @@
   //                                accounts (`GET /passkey/signup`).
   //                                Unset/"true" open, "false" closed,
   //                                anything else closed (misconfigured).
+  //   - GRACE_SALE_RELAY_ENABLED — "true" arms the grace-period sale relay
+  //                                pass (#3334, src/graceSaleRelay.ts).
+  //                                Separate from the keeper's
+  //                                GRACE_SALE_ENABLED, which posts the
+  //                                orders. Ships unset.
+  //   - VAULT_OUTFLOW_ALERTS_ENABLED — "true" arms the owner vault-outflow
+  //                                alerts (#3434). Ships unset.
+  //   - DELEGATION_WATCH_ENABLED — "true" arms the EIP-7702 delegation
+  //                                watch (#3434). Ships unset.
+  //   - VAULT_CODE_ALERTS_ENABLED — "true" arms the vault code change
+  //                                alerts (#3422). Ships unset.
   "vars": {
-    "TG_BOT_USERNAME": "",
+    "TG_BOT_USERNAME": "VaipakamBot",
     // ORDER IS LOAD-BEARING: frames.ts derives its link host from
     // `FRONTEND_ORIGIN.split(',')[0]`, and periodicPreNotify.ts builds
     // notification deep links the same way, so the FIRST entry must be a
