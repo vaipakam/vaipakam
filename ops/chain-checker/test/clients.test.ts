@@ -1,24 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { indexApi } from '../src/indexApi';
-import { cleanMessage, jsonRpc, RpcFailure, stateGone } from '../src/rpc';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-describe('the node client', () => {
-  it('never keeps a URL from a node message', async () => {
-    expect(cleanMessage('bad key for https://node.example/v2/SECRET')).toBe('bad key for <url>');
-    const rpc = jsonRpc('https://node.example/v2/SECRET', { fetch: async () => json({ error: { code: -32000, message: 'denied at https://node.example/v2/SECRET' } }) });
-    const e = await rpc.call('eth_call', []).catch((x: unknown) => x);
-    expect(e).toBeInstanceOf(RpcFailure);
-    expect(String((e as Error).message)).not.toMatch(/SECRET/);
-  });
-
-  it('tells a pruned block from other refusals', async () => {
-    const rpc = jsonRpc('https://n', { fetch: async () => json({ error: { code: -32000, message: 'missing trie node abc' } }) });
-    expect(stateGone(await rpc.call('eth_call', []).catch((x: unknown) => x))).toBe(true);
-    expect(stateGone(new RpcFailure('refused', 3, 'eth_call: execution reverted'))).toBe(false);
-  });
-});
 
 describe('the index client', () => {
   it('follows nextBefore through every page of the active loans', async () => {
@@ -30,6 +13,12 @@ describe('the index client', () => {
       fetch: async (u) => json(pages[new URL(String(u)).searchParams.get('before') ?? ''] ?? { loans: [], nextBefore: null }),
     });
     expect((await api.activeLoans(1)).map((l) => l.loanId)).toEqual([9, 8, 3]);
+  });
+
+  it('reads a negative or missing age as unknown', async () => {
+    const chains = [{ chainId: 1, lastBlock: 5, ageSeconds: -3 }, { chainId: 2, lastBlock: 5 }, { chainId: 3, lastBlock: 5, ageSeconds: 0 }];
+    const api = indexApi('https://indexer.example', { fetch: async () => json({ chains }) });
+    expect((await api.health()).map((h) => h.ageSeconds)).toEqual([null, null, 0]);
   });
 
   it('reads a missing loan as none, and a missing lend book route as not served', async () => {

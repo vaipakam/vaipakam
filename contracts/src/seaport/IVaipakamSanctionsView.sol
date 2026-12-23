@@ -6,9 +6,8 @@ pragma solidity ^0.8.29;
  * @title  IVaipakamSanctionsView
  * @author Vaipakam Developer Team
  * @notice Minimal call-shape interface for the Vaipakam diamond's read-only
- *         sanctions screen (`ProfileFacet.isSanctionedAddress`, which proxies
- *         `LibVaipakam.isSanctionedAddress` — fail-open when the oracle is
- *         unset, never reverts).
+ *         sanctions screen (`ProfileFacet.isSanctionedAddress`, the
+ *         same answer as `isRecipientBarred`; never reverts).
  * @dev    Standalone on purpose: no facet `is IVaipakamSanctionsView`, so adding
  *         it can't force a facet abstract or collide with the existing
  *         `ProfileFacet.isSanctionedAddress` / `isRecipientBarred` selectors. The
@@ -18,8 +17,7 @@ pragma solidity ^0.8.29;
  *         could be flagged before the order fills.
  */
 interface IVaipakamSanctionsView {
-    /// @notice Fail-OPEN oracle screen (returns false when the oracle is unset /
-    ///         reverts). Retained for callers that want the raw oracle read.
+    /// @notice The same answer as {isRecipientBarred}, under its older name.
     function isSanctionedAddress(address who) external view returns (bool);
 
     /// @notice #1144 (S10 Invariant B) — the registry-aware, outage-hardened

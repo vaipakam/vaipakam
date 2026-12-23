@@ -14,7 +14,7 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { usePositionBook } from '../../shared/positions/usePositionBook';
 import { assetName, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
-import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
+import { FrozenNotice, useFrozenState, useOpeningState } from '../../shared/sanctions/FrozenNotice';
 import { DisclosureCard } from '../../shared/ui/DisclosureCard';
 import { SectionHeading } from '../../shared/ui/SectionHeading';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
@@ -67,6 +67,8 @@ export function VaultPage() {
   const data = holdings.data;
   const meta = useTokenMeta(data ? [...data.rows.map((r) => r.asset), ...data.collections.map((c) => c.asset)] : []).data;
   const frozen = useFrozenState(diamond, served && own ? own.account : null);
+  const opening = useOpeningState(diamond, served && own ? own.account : null);
+  const depositRefused = opening === 'flagged' || opening === 'unavailable';
   const create = useCreateVaultHeld();
   const deposit = useDepositHeld();
   const withdraw = useWithdrawHeld();
@@ -99,7 +101,7 @@ export function VaultPage() {
     <main className="page vault" aria-labelledby="vault-title">
       <header className="workspace-heading vault-heading">
         <h1 id="vault-title"><PlaceIcon place="/vault" size={27} />{text('vault.title')}</h1>
-        {served && chain && own && !deposit.held && paused.data !== true && frozen !== 'flagged' && (
+        {served && chain && own && !deposit.held && paused.data !== true && !depositRefused && (
           <button ref={depositButton} type="button" className="btn btn-primary" onClick={openDeposit} data-testid="vault-deposit-open">
             {text('vaultDeposit.open')}
           </button>
@@ -150,7 +152,9 @@ export function VaultPage() {
           {!deposit.held && paused.data === true && (
             <p className="tier-a" data-testid="vault-deposit-paused">{text('vaultDeposit.paused')}</p>
           )}
-          {!deposit.held && paused.data !== true && frozen === 'flagged' && <p className="tier-a">{text('vaultDeposit.flagged')}</p>}
+          {!deposit.held && paused.data !== true && depositRefused && (
+            <p className="tier-a" data-testid="vault-deposit-refused">{text(opening === 'flagged' ? 'vaultDeposit.flagged' : 'vaultDeposit.screenUnavailable')}</p>
+          )}
           {data !== null && data.vault !== null && (
             <>
               {withdraw.subject !== null && (

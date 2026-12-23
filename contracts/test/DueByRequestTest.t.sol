@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Vm} from "forge-std/Vm.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -8,6 +9,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
@@ -227,6 +229,33 @@ contract DueByRequestTest is SetupTest {
         LibOfferMatch.MatchResult memory r =
             MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.OfferExpired), "expired first");
+    }
+
+    // ── Edits ────────────────────────────────────────────────────────
+
+    /// @dev An edit states the whole days left to the date now, the term it
+    ///      was checked on, and leaves the date as posted.
+    function test_editStatesTheTermLeft() public {
+        (uint256 bo, uint64 dueBy) = _dueByRequest();
+        vm.warp(t0 + 3 days);
+        vm.recordLogs();
+        vm.prank(borrower);
+        OfferMutateFacet(address(diamond)).setOfferRate(bo, 500, 700, 0, 0, true, type(uint64).max);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != OfferMutateFacet.OfferModified.selector) continue;
+            bytes memory d = logs[i].data;
+            uint256 days_;
+            // The term is the last word of the event's data.
+            assembly ("memory-safe") {
+                days_ := mload(add(d, mload(d)))
+            }
+            assertEq(days_, 7, "10d12h - 3d = 7 whole days");
+            ++seen;
+        }
+        assertEq(seen, 1, "one edit stated");
+        assertEq(_offer(bo).dueBy, dueBy, "the date stands");
     }
 
     // ── Direct accept ────────────────────────────────────────────────

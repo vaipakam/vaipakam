@@ -14,8 +14,14 @@
  * accepts any address as its oracle, so a list's provider cannot be inferred
  * from the oracle alone.
  *
- * The flag itself is always the Diamond's own answer, read at the same block
- * as its explanation; this module explains a flag, it never decides one.
+ * The Diamond answers two questions, and every step of the app asks one of
+ * them. `openingSanctionsStatus` is the opening screen: offers, accepts,
+ * matches, signed offers, new money into a vault, adoptions, lending slots
+ * and service deposits. `isRecipientBarred` is every other step. Both are
+ * read here and nowhere else.
+ *
+ * The flag itself is always the Diamond's own answer; this module explains a
+ * flag, it never decides one.
  */
 import {
   BaseError,
@@ -32,7 +38,7 @@ const OVERLAY_ABI = TestnetSanctionsOverlayABI as unknown as Abi;
 const ORACLE_ABI = parseAbi(['function isSanctioned(address) view returns (bool)']);
 
 /**
- * One line in an explanation — {@link readSanctionsSnapshot} returns one or
+ * One line in an explanation — {@link readFlagReasons} returns one or
  * more of these, because a wallet can be flagged for two reasons at once and
  * each reason names its own list.
  *
@@ -291,22 +297,55 @@ async function readSender(
   };
 }
 
-/** One answer to "is this wallet flagged, and why", read at one block.
- *  `reasons` is empty when the wallet is not flagged. */
-export interface SanctionsSnapshot {
-  flagged: boolean;
-  reasons: SanctionsSource[];
+/** The opening screen's answer for a wallet. `unavailable`: a list the screen
+ *  asks can't be read, and the contract opens nothing until it can. */
+export type OpeningScreen = 'clean' | 'flagged' | 'unavailable';
+
+/** Asks the opening screen (`openingSanctionsStatus`): 0 passes, also where no
+ *  list is configured; 1 is flagged; anything else is refused as unreadable. */
+export async function readOpeningScreen(
+  publicClient: PublicClient,
+  diamond: `0x${string}`,
+  wallet: `0x${string}`,
+  blockNumber?: bigint,
+): Promise<OpeningScreen> {
+  const status = Number(
+    await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'openingSanctionsStatus',
+      args: [wallet],
+      blockNumber,
+    }),
+  );
+  return status === 0 ? 'clean' : status === 1 ? 'flagged' : 'unavailable';
 }
 
-/** How many times {@link readSanctionsSnapshot} re-reads when the block it
- *  pinned was replaced while it read, before giving up on the explanation. */
-const SNAPSHOT_ATTEMPTS = 3;
+/** Whether the Diamond refuses `wallet` in every step that opens nothing
+ *  (`isRecipientBarred`): flagged now, or confirmed flagged earlier while the
+ *  list can't be read; the wallet itself or the sender it declared. */
+export async function readRecipientBarred(
+  publicClient: PublicClient,
+  diamond: `0x${string}`,
+  wallet: `0x${string}`,
+  blockNumber?: bigint,
+): Promise<boolean> {
+  return (await publicClient.readContract({
+    address: diamond,
+    abi: DIAMOND_ABI_VIEM,
+    functionName: 'isRecipientBarred',
+    args: [wallet],
+    blockNumber,
+  })) as boolean;
+}
 
-/** How long one attempt may spend explaining a flag it has already read. The
- *  flag restricts the wallet whether or not its reason is known, so a slow or
- *  hung explanation must never hold the flag back: past this budget the
- *  attempt reports the flag with an `unknown` reason, and the next refresh
- *  tries again. */
+/** How many times {@link readFlagReasons} re-reads when the block it pinned
+ *  was replaced while it read, before giving up on the explanation. */
+const EXPLANATION_ATTEMPTS = 3;
+
+/** How long an explanation may take. The flag restricts the wallet whether or
+ *  not its reason is known, so past this budget the banner says the reason is
+ *  unknown, and the next refresh tries again. */
 export const EXPLANATION_BUDGET_MS = 8_000;
 
 /** `work`, or `fallback` if it has not settled within `ms`. */
@@ -322,69 +361,49 @@ async function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> 
   }
 }
 
-/** Reads whether the Diamond flags `wallet` and, when it does, why — both at
- *  ONE block, in one call, so the flag and its explanation cannot disagree.
- *  The flag is the Diamond's own `isSanctionedAddress`; the explanation never
- *  decides it.
+/** Why the Diamond flags `wallet`: asked only once one of its two answers does,
+ *  and on its own read, so neither answer ever waits for it. It never decides a
+ *  flag.
  *
- *  THROWS when the block or the flag cannot be read, so a caller keeps the
- *  answer it already had rather than reading an outage as a delisting. Never
- *  throws over the explanation: a failed read there yields `unknown`, or a
- *  reason saying what could not be read.
- *
- *  The explanation is bounded by {@link EXPLANATION_BUDGET_MS}: a flag already
- *  read is never held back by a slow explanation of it.
- *
- *  A wallet that is not flagged costs one read, which cannot straddle two
- *  states. A flagged one takes several, and a block NUMBER does not name one
- *  block across a reorganisation (`eth_call` through viem takes a number, not
- *  a hash), so the hash at that height is taken before the reads and checked
+ *  Every list is read at ONE block. A block NUMBER does not name one block
+ *  across a reorganisation (`eth_call` through viem takes a number, not a
+ *  hash), so the hash at that height is taken before the reads and checked
  *  again after them: if it changed, the reads are discarded and repeated, and
- *  after {@link SNAPSHOT_ATTEMPTS} such tries the flag is kept and the
- *  explanation is `unknown`. This detects a replacement that lands during the
- *  reads; it cannot detect one replaced and then restored in between, which no
- *  read by height can.
+ *  after {@link EXPLANATION_ATTEMPTS} such tries the answer is `unknown`. This
+ *  detects a replacement that lands during the reads; it cannot detect one
+ *  replaced and then restored in between, which no read by height can.
  *
  *  The Diamond flags a wallet when the oracle flags the wallet itself OR the
  *  sender it declared during token recovery (`vaultBannedSource`), so both
  *  subjects are read every time, through the same classification, and a
- *  failed read of one never discards what was established about the other. */
-export async function readSanctionsSnapshot(
+ *  failed read of one never discards what was established about the other. A
+ *  failed read yields `unknown`, or a reason saying what could not be read; it
+ *  throws only when no block can be read, so the caller keeps the explanation
+ *  it had. Bounded by {@link EXPLANATION_BUDGET_MS}. */
+export async function readFlagReasons(
   publicClient: PublicClient,
   diamond: `0x${string}`,
   wallet: `0x${string}`,
-): Promise<SanctionsSnapshot> {
-  for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt++) {
-    const pinned = await publicClient.getBlock({ blockTag: 'latest' });
-    const flagged = (await publicClient.readContract({
-      address: diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'isSanctionedAddress',
-      args: [wallet],
-      blockNumber: pinned.number,
-    })) as boolean;
-    if (!flagged) return { flagged: false, reasons: [] };
-
-    const reasons = await within(
-      explainAtBlock(publicClient, diamond, wallet, pinned.number),
-      EXPLANATION_BUDGET_MS,
-      ['unknown'] as SanctionsSource[],
-    );
-    if (reasons.length === 1 && reasons[0] === 'unknown') return { flagged: true, reasons };
-
-    let after: `0x${string}`;
-    try {
-      after = (await publicClient.getBlock({ blockNumber: pinned.number })).hash;
-    } catch {
-      return { flagged: true, reasons: ['unknown'] };
+): Promise<SanctionsSource[]> {
+  const read = async (): Promise<SanctionsSource[]> => {
+    for (let attempt = 0; attempt < EXPLANATION_ATTEMPTS; attempt++) {
+      const pinned = await publicClient.getBlock({ blockTag: 'latest' });
+      const reasons = await explainAtBlock(publicClient, diamond, wallet, pinned.number);
+      if (reasons.length === 1 && reasons[0] === 'unknown') return reasons;
+      let after: `0x${string}`;
+      try {
+        after = (await publicClient.getBlock({ blockNumber: pinned.number })).hash;
+      } catch {
+        return ['unknown'];
+      }
+      if (after === pinned.hash) return reasons;
     }
-    if (after === pinned.hash) return { flagged: true, reasons };
-  }
-  return { flagged: true, reasons: ['unknown'] };
+    return ['unknown'];
+  };
+  return within(read(), EXPLANATION_BUDGET_MS, ['unknown']);
 }
 
-/** Why the Diamond flags `wallet` at `blockNumber` — called only once it has
- *  reported the wallet flagged at that same block. */
+/** Why the Diamond flags `wallet` at `blockNumber`. */
 async function explainAtBlock(
   publicClient: PublicClient,
   diamond: `0x${string}`,

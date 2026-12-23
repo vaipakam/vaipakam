@@ -84,7 +84,9 @@ case "$1 $2" in
   "wallet new") printf '{"schema_version":1,"success":true,"data":[{"address":"0x0","private_key":"0x%064x"}]}\n' "$RANDOM$RANDOM$RANDOM" ;;
   "wallet address") k="${4#0x}"; echo "0x${k: -40}" ;;
   "block latest") echo 1700000000 ;;
-  rpc*) echo "$*" >> "$STUB_CAST_LOG"; [ -z "${STUB_FUND_FAIL:-}" ] ;;
+  rpc*) echo "$*" >> "$STUB_CAST_LOG"
+    case "$*" in *evm_snapshot*) echo '"0x7"' ;; *evm_revert*) echo "${STUB_REVERT:-true}" ;; esac
+    [ -z "${STUB_FUND_FAIL:-}" ] ;;
   *) exit 3 ;;
 esac
 S
@@ -95,11 +97,16 @@ echo "LENDER KEY $SMOKE_LENDER_PRIVATE_KEY"
 [ "${STUB_SMOKE_FAIL:-}" = "$2" ] && { echo "stage reverted"; exit 1; }
 exit 0
 S
+cat > "$WORK/bin/scenarios" <<'S'
+#!/usr/bin/env bash
+echo "SCENARIOS url=$FORK_RPC_URL chain=$FORK_CHAIN_SLUG root=$VAIPAKAM_REHEARSAL_ROOT"
+[ -z "${STUB_SCENARIOS_FAIL:-}" ]
+S
 mkdir -p "$WORK/flows"
 echo 'contract FlowsA is PositiveFlowsStaged {}' > "$WORK/flows/FlowsA.s.sol"
 echo 'contract FlowsB is PositiveFlowsStaged {}' > "$WORK/flows/FlowsB.s.sol"
 echo 'contract NotStaged {}' > "$WORK/flows/NotStaged.s.sol"
-chmod +x "$WORK/bin/stub-ok" "$WORK/deploy" "$WORK/bin/d1" "$WORK/bin/offchain" "$WORK/bin/publish" "$WORK/bin/cast" "$WORK/bin/smoke"
+chmod +x "$WORK/bin/stub-ok" "$WORK/deploy" "$WORK/bin/d1" "$WORK/bin/offchain" "$WORK/bin/publish" "$WORK/bin/cast" "$WORK/bin/smoke" "$WORK/bin/scenarios"
 printf 'DEPLOYER_ADDRESS=0x3333333333333333333333333333333333333333\nADMIN_ADDRESS=0x4444444444444444444444444444444444444444\nDEPLOYER_PRIVATE_KEY=0xnotloaded\nBASE_SEPOLIA_RPC_URL=https://p.example/v2/SECRETKEY\nCCIP_ROUTER_BASE_SEPOLIA="0x00000000000000000000000000000000000000a0" # the router\n' > "$WORK/.env"
 
 fails=0
@@ -116,7 +123,7 @@ drive() {
   OUT=$(env "$@" RH_SKIP_FORKS=1 RH_FAKE_FORKS="base-sepolia=http://127.0.0.1:1 arb-sepolia=http://127.0.0.1:2" \
     RH_FORGE="$WORK/bin/stub-ok" RH_PREDEPLOY="$WORK/bin/stub-ok" RH_LAYOUT_GUARD="$WORK/bin/stub-ok.mjs" \
     RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_READBACK="$WORK/bin/readback.mjs" \
-    RH_CAST="$WORK/bin/cast" RH_SMOKE_RUN="$WORK/bin/smoke" RH_FLOWS_DIR="$WORK/flows" STUB_CAST_LOG="$WORK/cast.log" \
+    RH_CAST="$WORK/bin/cast" RH_SMOKE_RUN="$WORK/bin/smoke" RH_SCENARIOS_RUN="$WORK/bin/scenarios" RH_FLOWS_DIR="$WORK/flows" STUB_CAST_LOG="$WORK/cast.log" \
     RH_INDEXER_DB="${RH_INDEXER_DB:-$WORK/bin/d1}" RH_OFFCHAIN="${RH_OFFCHAIN:-$WORK/bin/offchain}" RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-$WORK/bin/publish}" \
     bash "$HERE/rehearse.sh" --plan "$WORK/plan-$name" --run "t-$name-$$" 2>&1)
   RC=$?
@@ -197,6 +204,21 @@ fi
 grep -q "| base-sepolia | FlowsA | passed |" "$RUNDIR/report.md" && grep -q "four test actors made for the run" "$RUNDIR/report.md" \
   && ok "the report lists each flow's result and what the stage changed" || bad "no smoke section in the report"
 ! grep -q "the run stopped before the smoke stage" "$RUNDIR/report.md" && ok "a run that reached the smoke stage does not list it as not run" || bad "smoke listed as not run"
+
+[ ! -e "$RUNDIR/logs/fork-scenarios-base-sepolia.log" ] && ok "the fork scenarios run only when asked for" || bad "the fork scenarios ran unasked"
+
+# The fork scenarios (RH_FORK_SCENARIOS=1): once per fork that has the
+# fixtures, on the run's own records, before the flows; the fork is restored.
+: > "$WORK/cast.log"
+drive scenarios "$GOOD" RH_FORK_SCENARIOS=1 STUB_SCENARIOS_FAIL=1
+grep -q "SCENARIOS url=http://127.0.0.1:1 chain=base-sepolia root=deployments/.forge-test/rehearsal/t-scenarios-$$" "$RUNDIR/logs/fork-scenarios-base-sepolia.log" \
+  && grep -q "evm_revert 0x7" "$WORK/cast.log" && [ -f "$RUNDIR/logs/smoke-base-sepolia-FlowsA.log" ] \
+  && ok "the fork scenarios drive the run's own records and the fork is restored for the flows" || bad "fork scenarios: $(cat "$RUNDIR/logs/fork-scenarios-base-sepolia.log" 2>&1 | head -1)"
+[ "$RC" -eq 0 ] && grep -q "| base-sepolia | fork scenarios (does not decide the verdict) | \*\*not clean, read the log\*\* |" "$RUNDIR/report.md" \
+  && ok "scenarios that were not clean are reported and do not decide the verdict" || bad "scenarios not clean: rc $RC"
+drive scenrevert "$GOOD" RH_FORK_SCENARIOS=1 STUB_REVERT=false
+[ "$RC" -ne 0 ] && grep -q '"failedStage": "smoke (restoring base-sepolia' "$RUNDIR/verdict.json" \
+  && ok "a fork that is not restored after the scenarios stops the run" || bad "an unrestored fork passed: rc $RC"
 
 drive smokefail "$GOOD" STUB_SMOKE_FAIL=FlowsA
 [ "$RC" -ne 0 ] && grep -q '"failedStage": "smoke (base-sepolia:FlowsA arb-sepolia:FlowsA)"' "$RUNDIR/verdict.json" \

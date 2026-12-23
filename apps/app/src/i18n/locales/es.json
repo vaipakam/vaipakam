@@ -792,6 +792,7 @@
     },
     "checks": {
       "sanctionsChecking": "Comprobando estado de cumplimiento…",
+      "sanctionsUnread": "No pudimos comprobar el estado de cumplimiento ahora mismo. Lo comprobaremos de nuevo en breve.",
       "walletConnected": "Billetera conectada",
       "supportedChain": "En una red compatible",
       "balanceSufficient": "Suficiente {{asset}} en tu wallet",
@@ -1949,6 +1950,7 @@
           "rentalClosed": "Alquiler cerrado. Cualquier colchón reembolsable está listo — reclámalo desde el centro de reclamos.",
           "repaid": "Pago confirmado. Tu garantía está lista — reclámala abajo o desde el centro de reclamos.",
           "collateralAdded": "Garantía añadida — el préstamo ahora es más seguro.",
+          "collateralAddedHealthUnknown": "Garantía añadida. El factor de salud y la relación préstamo-valor de este préstamo no se conocen ahora mismo, porque el protocolo no tiene un precio utilizable para sus activos.",
           "collateralWithdrawn": "Garantía recuperada: ya está en tu Vault como saldo libre.",
           "partialRepaid": "Pago parcial confirmado — ahora debes menos."
         },
@@ -1997,11 +1999,13 @@
           "confirm": "Confirmar — añadir garantía",
           "receiveFallbackCure": "Una oportunidad de devolver el préstamo a salud — SOLO si este aumento restaura el nivel de salud requerido (ver la advertencia de arriba).",
           "receiveSafer": "Nada ahora — un préstamo más seguro (la liquidación queda más lejos).",
+          "receiveMoreCollateral": "Nada ahora — el préstamo tiene más garantía.",
           "oweNothingMore": "Nada más — esto no cambia lo que debes.",
           "loseFallback": "El monto añadido se une a la garantía en riesgo — si el aumento no cura por completo, el prestamista aún puede reclamarlo todo.",
           "loseNormal": "El monto añadido se une a la garantía existente — queda en riesgo igual si el préstamo incumple.",
           "endsImmediately": "El aumento se aplica de inmediato.",
-          "fallbackWarn": "Este préstamo está en estado de liquidación fallida. Añadir garantía solo lo devuelve a Activo si el aumento restaura el nivel de salud requerido — si no, el prestamista aún puede reclamar, y la garantía añadida también queda en riesgo. Pagar completo siempre cura. Si tienes dudas, paga en su lugar."
+          "healthUnknown": "El factor de salud y la relación préstamo-valor de este préstamo no se conocen ahora mismo, porque el protocolo no tiene un precio utilizable para sus activos. La garantía se añade de todos modos.",
+          "fallbackWarn": "Este préstamo está en estado de liquidación fallida. Añadir garantía solo lo devuelve a Activo si el aumento restaura el nivel de salud requerido — si no, el prestamista aún puede reclamar, y la garantía añadida también queda en riesgo. Mientras el protocolo no tenga un precio utilizable para sus activos, el aporte se añade pero no puede recuperar el préstamo. Pagar completo siempre cura. Si tienes dudas, paga en su lugar."
         },
         "withdrawCollateral": {
           "title": "Recuperar la garantía sobrante",
@@ -2799,11 +2803,13 @@
       "txRejected": "Cancelaste en tu billetera. No se envió nada.",
       "txFailed": "La transacción no pasó. No se tomó nada más allá del gas de red. Inténtalo de nuevo.",
       "sanctionsBlocked": "Esta billetera está marcada por el control de sanciones de Vaipakam, así que las nuevas posiciones y los cobros de fondos están bloqueados. No se envió nada. Reembolsar y cerrar posiciones existentes sigue abierto.",
+      "openingBlocked": "Esta billetera está marcada por el control de sanciones de Vaipakam, así que las nuevas posiciones están bloqueadas. No se envió nada. Reembolsar y cerrar posiciones existentes sigue abierto.",
+      "openingScreenUnavailable": "El control de sanciones de Vaipakam no se puede leer ahora mismo, y no se puede abrir ninguna posición nueva hasta que se pueda. No se envió nada. Reembolsar y cerrar posiciones existentes sigue abierto. Inténtalo de nuevo más tarde.",
       "sanctionsCheckRetry": "No pudimos ejecutar la revisión de cumplimiento ahora mismo — no se envió nada. Inténtalo de nuevo en un momento.",
       "checkRetry": "No pudimos verificar esto on-chain ahora mismo — no se envió nada. Inténtalo de nuevo en un momento.",
       "assetPaused": "Uno de los activos de esta operación está pausado temporalmente por el protocolo, así que esta acción no puede pasar ahora mismo. No se envió nada — inténtalo de nuevo más tarde.",
       "positionMoved": "Esta posición ya no la tiene la billetera conectada (puede haberse transferido o ya reclamado). No se envió nada — actualiza para ver el estado actual.",
-      "collateralNotPriced": "La garantía de este préstamo no tiene precio actualmente por el protocolo, así que no hay recargas de garantía disponibles para él. No se envió nada.",
+      "collateralTokenChanged": "El token de garantía de este préstamo cambió mientras la página estaba abierta. No se envió nada. Revisa las cifras e introduce el importe de nuevo.",
       "pastGrace": "Este préstamo ya pasó su fecha de vencimiento y su periodo de gracia, así que la devolución está cerrada en la blockchain — ahora se aplica el proceso de impago. No se envió nada.",
       "loanAlreadySettled": "Este préstamo parece ya liquidado on-chain — no se envió nada. Actualiza en un momento para ver su estado final.",
       "nothingToClaim": "Ahora mismo no hay nada que esta parte pueda reclamar en la blockchain — el pago puede ser cero o ya se cobró. No se envió nada.",
@@ -3458,6 +3464,8 @@
       "line1": "La billetera conectada está marcada por el control de sanciones de Vaipakam, que verifica la billetera y cualquier remitente que haya declarado al recuperar tokens frente al oráculo de sanciones on-chain configurado.",
       "line2": "Las nuevas posiciones (ofertas, préstamos, alquileres, añadir a tu bóveda) están bloqueadas y no pasarán.",
       "line3": "Reembolsar tus préstamos sigue abierto para que tus contrapartes puedan quedar cubiertas. Esta billetera no puede cerrar un préstamo vencido ni ejecutar una instrucción de salida, aunque cualquier otra billetera sí puede, y los reclamos y cobros hacia ella están bloqueados mientras esté marcada.",
+      "line3OpeningOnly": "Todo lo demás sigue abierto para esta billetera: reembolsar y cerrar préstamos, reclamar y retirar de tu bóveda.",
+      "line3BarUnread": "Reembolsar tus préstamos sigue abierto. Aún no se pudo leer si los reclamos y retiros están abiertos para esta billetera; el contrato lo decide cuando lo intentes.",
       "recourseTestList": "Esta billetera está en la lista de prueba propia de esta red de prueba, que su operador mantiene para pruebas. Si no esperabas esto, contacta al operador de esta red de prueba.",
       "recourseBoth": "Esta billetera está tanto en la lista de prueba propia de esta red de prueba como en la lista de sanciones que esta amplía. Quitarla de la lista de prueba no eliminaría la marca de la otra lista; si crees que esa marca es un error, contacta al proveedor de esa lista.",
       "recourseTestListUpstreamUnread": "Esta billetera está en la lista de prueba propia de esta red de prueba. No se pudo comprobar en este momento si la lista de sanciones que esta amplía también la marca. Si no esperabas esto, contacta al operador de esta red de prueba.",
@@ -3510,7 +3518,7 @@
     },
     "risk": {
       "healthTitle": "Salud {{ratio}} — 1,00 es la línea de liquidación",
-      "notPriced": "Los activos de este préstamo no tienen precio por el protocolo, así que no hay liquidación automática — la garantía se transfiere tal cual en caso de incumplimiento.",
+      "notPriced": "El factor de salud y la relación préstamo-valor no se conocen: el protocolo no tiene ahora mismo un precio utilizable para los activos de este préstamo. Mientras sea así, el préstamo no puede liquidarse por su salud.",
       "healthy": "Saludable",
       "watch": "Vigilar de cerca",
       "danger": "Cerca de liquidación",
@@ -3524,7 +3532,7 @@
       "liquidationPricePassed": "Unos {{price}} {{unit}} por {{symbol}}. El precio de la garantía ya está por debajo, así que el préstamo puede liquidarse ahora.",
       "liquidationPriceUnitUnknown": "en la moneda de referencia del protocolo",
       "liquidationPriceNone": "Ninguno con el importe adeudado actual: ningún precio de la garantía lleva este préstamo a la línea de liquidación.",
-      "liquidationPriceNotPriced": "Ninguno: el protocolo no pone precio a los activos de este préstamo, así que ningún movimiento de precio desencadena una liquidación.",
+      "liquidationPriceNotPriced": "No se conoce: el protocolo no tiene ahora mismo un precio utilizable para los activos de este préstamo. Mientras sea así, ningún movimiento de precio provoca una liquidación.",
       "liquidationPriceUnknown": "Desconocido: no se pudo leer el precio de la garantía en este momento, así que no se muestra ninguna cifra.",
       "liquidationPriceTokenUnknown": "Desconocido: no se pudieron leer los datos del token de la garantía, así que no se muestra ninguna cifra."
     },
@@ -5259,7 +5267,7 @@
       "namedBuyerLine": "Solo {{buyer}} puede comprar.",
       "anyBuyerLine": "Cualquier comprador puede comprar.",
       "namedBuyerRefused": "El comprador indicado no puede comprar ahora, así que esta orden no puede ejecutarse. Cancélala y publica otra.",
-      "repayHeld": "Mientras tu propia orden esté abierta, se rechaza el reembolso de este préstamo. Cancela primero la orden para reembolsar.",
+      "repayHeld": "Hasta que se retire esta orden, también después de que termine, se rechazan el reembolso total o parcial de este préstamo, el pago de sus intereses y la garantía añadida. El titular de la posición del prestatario puede retirarla en cualquier momento.",
       "clearedByRepay": "Un reembolso, un pago de intereses o garantía añadida retiran esta orden.",
       "shownLabel": "Mostrada a los compradores:",
       "shownYes": "sí, el relé de órdenes la confirmó.",
@@ -5308,11 +5316,11 @@
       "postReceipt": {
         "youReceiveAnyone": "Cualquiera puede comprar. Si alguien la ejecuta antes del {{end}}, su pago reembolsa el préstamo; lo que quede tras el prestamista y la comisión se guarda para tu posición. Por toda la garantía, el precio empieza en {{start}} y baja hasta {{min}}, y nunca es inferior al mínimo que acepta cualquier orden en ese momento.",
         "youReceiveNamed": "Solo {{buyer}} puede comprar. Si la ejecuta antes del {{end}}, su pago reembolsa el préstamo; lo que quede tras el prestamista y la comisión se guarda para tu posición. Por toda la garantía, el precio empieza en {{start}} y baja hasta {{min}}, y nunca es inferior al mínimo que acepta cualquier orden en ese momento.",
-        "youLock": "{{lot}} de tu garantía, ofrecida hasta que la orden termine o la canceles. El reembolso se rechaza mientras esté abierta.",
+        "youLock": "{{lot}} de tu garantía, ofrecida hasta que la orden termine o la canceles. Hasta que retires la orden, también después de que termine, se rechazan el reembolso, el pago de intereses y la garantía añadida.",
         "youMayOwe": "Solo el gas de red de esta transacción.",
         "youCanLose": "La garantía vendida, al precio que pague un comprador. Si nada se vende antes del fin del periodo de gracia, el préstamo se puede cerrar como impago.",
         "fees": "La comisión de la plataforma sobre los intereses, tomada del pago del comprador como en un reembolso.",
-        "whenThisEnds": "Cuando un comprador la ejecute, cuando la canceles o el {{end}}."
+        "whenThisEnds": "Cuando un comprador la ejecute o cuando la canceles. Ningún comprador puede ejecutarla después del {{end}}, y queda registrada hasta que la retires."
       },
       "anyoneTitle": "Publicar la orden que cualquiera puede publicar",
       "anyoneIntro": "Dentro del periodo de gracia cualquiera puede publicar una orden para este préstamo, salvo que su titular se haya excluido o tenga una orden abierta. Su cantidad y su precio siguen el impago que tomaría el préstamo, tal como la red los lee ahora. Publicarla no se paga.",
@@ -5340,6 +5348,17 @@
         "youCanLose": "Solo el gas.",
         "fees": "Ninguna.",
         "whenThisEnds": "Cuando un comprador la ejecute, cuando el préstamo se reembolse o se corrija, o justo antes de que termine el periodo de gracia."
+      },
+      "anyoneReceiptHolder": {
+        "youReceive": "Publicarla no se paga. El pago de un comprador reembolsa el préstamo, y lo que quede tras el prestamista y la comisión se guarda para tu posición.",
+        "youLock": "{{lot}} de tu garantía, ofrecida desde tu bóveda. La red fija de nuevo la cantidad cuando se publica la orden.",
+        "youCanLose": "La garantía vendida, al precio que pague un comprador.",
+        "whenThisEnds": "Cuando un comprador la ejecute, cuando la canceles, cuando el préstamo se reembolse o se corrija, o justo antes de que termine el periodo de gracia."
+      },
+      "anyoneReceiptUnknown": {
+        "youReceive": "Publicarla no se paga. El pago de un comprador reembolsa el préstamo, y lo que quede tras el prestamista y la comisión se guarda para la posición del prestatario.",
+        "youLock": "{{lot}} de la garantía del prestatario, ofrecida desde la bóveda del prestatario. La red fija de nuevo la cantidad cuando se publica la orden. No se pudo leer si tienes la posición del prestatario; si la tienes, esta es tu garantía.",
+        "youCanLose": "El gas y, si tienes la posición del prestatario, la garantía vendida, al precio que pague un comprador."
       },
       "posted": "Orden publicada en la red. La orden de arriba indica si se muestra a los compradores.",
       "cancelled": "Orden cancelada.",
@@ -5615,6 +5634,7 @@
     "PartialRepayNotAllowed": "Este préstamo no permite amortización parcial — reembolsa el importe completo.",
     "RiskAndTermsConsentRequired": "Acepta las divulgaciones de riesgo y los términos antes de continuar.",
     "PeriodicInterestDisabled": "Los pagos periódicos de intereses están desactivados actualmente en este despliegue.",
+    "TopUpNotConsolidated": "Este préstamo está registrado en otro Vault que el que guarda la reserva y no se puede trasladar ahí ahora, así que se omitió la recarga. No se cambió nada.",
     "UnsupportedLoanShape": "Esta combinación de activos o términos no está admitida para esta acción.",
     "IlliquidAssetNotAcknowledged": "Uno de los activos es ilíquido. Marca el reconocimiento de activo ilíquido para continuar.",
     "IlliquidPairNotConsented": "Ambas partes deben aceptar los términos de activo ilíquido antes de continuar.",
@@ -5702,7 +5722,6 @@
     "NotDailyYet": "La deducción diaria aún no vence — espera hasta que hayan pasado 24 horas.",
     "NotNFTRental": "Esta acción solo aplica a préstamos de alquiler NFT.",
     "BasketSlicesNone": "Este préstamo no tiene ninguna parte de la garantía guardada para su prestamista, así que aquí no hay nada que reclamar.",
-    "PartialRepayWorsensHealthFactor": "Esta amortización parcial reduciría el factor de salud del préstamo en vez de mejorarlo. Una amortización parcial no debe empeorar el HF — ajusta el importe y reintenta.",
     "PartialSwapWorsensHealthFactor": "Este swap de garantía para reembolsar reduciría el factor de salud del préstamo en vez de mejorarlo. Ajusta el swap para que no empeore el HF.",
     "BasketNotSupported": "Este préstamo, oferta o espacio de Auto-lend tiene una cesta de varios activos de garantía, y este paso solo funciona con un único activo de garantía.",
     "NotDefaultedYet": "El préstamo aún no está en default — el período de gracia no ha expirado.",
@@ -5749,7 +5768,6 @@
     "OfferCreationFailed": "Falló la creación de la oferta — inténtalo de nuevo.",
     "OfferAcceptFailed": "Falló la aceptación de la oferta — inténtalo de nuevo.",
     "LenderResolutionFailed": "Falló la resolución del Vault del prestamista — inténtalo de nuevo.",
-    "GetUserVaultFailed": "No se pudo resolver tu Vault de usuario. Intenta reconectar tu billetera o contacta con soporte.",
     "InvalidRoyalty": "Configuración de regalías inválida.",
     "NotAuthorized": "No autorizado. Esta acción está restringida a un rol o llamador específico.",
     "FunctionDoesNotExist": "Función no disponible en este despliegue de contrato (puede que la faceta no esté integrada).",
@@ -5769,6 +5787,7 @@
     "SanctionedAddress": "Esta billetera (o el creador de la oferta) está marcada por el oráculo de sanciones on-chain. El protocolo no puede emparejarte con una dirección sancionada. Si crees que es un error, contacta directamente al operador del oráculo de sanciones — Vaipakam no mantiene su propia lista de sanciones.",
     "SelfCollateralizedOffer": "Oferta autocollateralizada — el activo principal y el activo de garantía deben ser distintos.",
     "AssetPaused": "Este activo está pausado actualmente por la gobernanza. Espera a que se levante la pausa antes de reintentar.",
+    "RentPrepayNotCovered": "La bóveda del arrendatario no tiene suficiente dinero libre para apartar todo el alquiler prepagado y su margen adicional.",
     "_gasEstimateUnavailable": "La billetera no pudo estimar esta transacción, por lo que muy probablemente fallaría si se firmara. Esto NO es una falta real de gas — si el paso de revisión indicó una razón específica, esa es la causa real. De lo contrario, las causas usuales son una aprobación de token faltante (aprueba el importe exacto y reintenta) o una versión de app obsoleta cuya forma de llamada ya no coincide con el contrato desplegado (recarga completa para cargar la última versión). Si persiste, comparte la exportación de diagnósticos con soporte.",
     "ListingFloorBelowReviewed": "El mínimo que te garantizaría este anuncio ha bajado desde que lo revisaste (ha pasado tiempo o el préstamo ha cambiado). No se anunció nada. Revisa el anuncio de nuevo para ver la cifra actual.",
     "ListingHeldAboveReviewed": "Se ha reservado más para el prestamista en este préstamo desde que revisaste el anuncio. No se anunció nada. Revisa el anuncio de nuevo para ver las cifras actuales.",

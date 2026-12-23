@@ -909,6 +909,9 @@ contract OfferModificationTest is SetupTest {
     function isSanctioned(address who) external view returns (bool) {
         return _flagged[who];
     }
+    function listedByOwnList(address who) external view returns (bool) {
+        return _flagged[who];
+    }
     function _flagAddress(address who, bool flag) internal {
         _flagged[who] = flag;
     }
