@@ -1,0 +1,46 @@
+# Scratch branch only, never merged: whole batches on one exact commit.
+name: Wave 9 fixes, invariants
+on:
+  push:
+    branches: ['claude/w9-targeted-suites-1798029321']
+permissions:
+  contents: read
+jobs:
+  batch:
+    name: batch ${{ strategy.job-index }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - glob: 'test/invariants/DiamondCustodyAttribution.invariant.t.sol'
+            pick: 'test_'
+          - glob: 'test/invariants/DiamondCustodyAttribution.invariant.t.sol'
+            pick: 'invariant_'
+    env:
+      FOUNDRY_PROFILE: default
+      GLOB: ${{ matrix.glob }}
+      PICK: ${{ matrix.pick }}
+      TESTED: fe6d9d4171d9c04184d04c827b43ff0fb542ef71
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: fe6d9d4171d9c04184d04c827b43ff0fb542ef71
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6
+      - name: Run the batch on the exact commit
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$TESTED" ]
+          inner="${GLOB#*\{}"; inner="${inner%%\}*}"; dir="${GLOB%%\{*}"
+          if [ "$inner" = "$GLOB" ]; then names=("$(basename "$GLOB" .t.sol)"); dir="$(dirname "$GLOB")/"; else IFS=, read -ra names <<< "$inner"; fi
+          for n in "${names[@]}"; do ls "$dir$n.t.sol"; done
+          forge test -vv --match-path "$GLOB" --match-test "$PICK" | tee run.log
+          for n in "${names[@]}"; do grep -q "^Ran [0-9]* tests\? for $dir$n.t.sol:" run.log || { echo "suite did not run: $n"; exit 1; }; done
