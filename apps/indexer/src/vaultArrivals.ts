@@ -215,14 +215,14 @@ export function isRangeRefusal(err: unknown): boolean {
   let e: unknown = err;
   while (e && typeof e === 'object' && !seen.has(e)) {
     seen.add(e);
-    const o = e as { code?: unknown; message?: unknown; details?: unknown; data?: unknown; cause?: unknown };
+    const o = e as { message?: string; details?: string; data?: string; cause?: unknown };
     // Providers put the reason in different fields: the message, viem's
     // `details`, or the JSON-RPC error's `data` (Tenderly: "invalid params",
     // with the range limit in `data`).
     if (
-      (typeof o.message === 'string' && RANGE_REFUSAL.test(o.message)) ||
-      (typeof o.details === 'string' && RANGE_REFUSAL.test(o.details)) ||
-      (typeof o.data === 'string' && RANGE_REFUSAL.test(o.data))
+      RANGE_REFUSAL.test(o.message ?? '') ||
+      RANGE_REFUSAL.test(o.details ?? '') ||
+      RANGE_REFUSAL.test(o.data ?? '')
     ) {
       return true;
     }
