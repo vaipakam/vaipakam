@@ -2,7 +2,7 @@
 name: Refinance ledger test, traces
 on:
   push:
-    branches: ['claude/w9-targeted-suites-1798025720']
+    branches: ['claude/w9-targeted-suites-1798026744']
 permissions:
   contents: read
 jobs:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [82bc8404eba128f083783f567dc7ddea05b87336, 58e372f92cc648be5c306fd67dc46afd08e33ecf]
+        sha: [82bc8404eba128f083783f567dc7ddea05b87336]
     env:
       FOUNDRY_PROFILE: default
     defaults:
@@ -28,14 +28,11 @@ jobs:
       - uses: ./.github/actions/setup-foundry
         with:
           version: v1.8.6
-      - name: Every single test of the suite, results only
-        run: |
-          forge test --match-path 'test/invariants/LoanSettlementBound.invariant.t.sol' --match-test '^test_' || true
       - name: The refinance test, full traces
         run: |
-          forge test -vvvv --match-path 'test/invariants/LoanSettlementBound.invariant.t.sol' --match-test '^test_LedgerBooksARefinance$' > trace.log 2>&1 || true
+          forge test -vvvv --match-path 'test/invariants/LoanSettlementBound.invariant.t.sol' --match-test '^test_LedgerBooksARefinance' > trace.log 2>&1 || true
           grep -nE 'Revert|FAIL|PASS' trace.log | cut -c1-400 | tail -80
-          test -s trace.log
+          grep -q 'test_LedgerBooksARefinance' trace.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trace-${{ matrix.sha }}
