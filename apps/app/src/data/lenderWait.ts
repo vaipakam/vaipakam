@@ -35,7 +35,9 @@ export function lenderWaitAskable(lendingAsset: string, collateralAsset: string)
   return (
     ADDRESS.test(lendingAsset) &&
     ADDRESS.test(collateralAsset) &&
-    lendingAsset.toLowerCase() !== collateralAsset.toLowerCase()
+    lendingAsset.toLowerCase() !== collateralAsset.toLowerCase() &&
+    // A basket's collateral is no one asset, so there is no pair to ask about.
+    !/^0x0{40}$/.test(collateralAsset)
   );
 }
 

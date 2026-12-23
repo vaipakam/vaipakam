@@ -9,6 +9,7 @@
  * the token's own symbol, and a fact the event does not carry is said to be
  * not stated. Nothing here is fetched from the indexer's other records.
  */
+import type { ReactNode } from 'react';
 import { copy } from '../content/copy';
 import { useTokenMeta } from '../contracts/erc20';
 import { formatDate, formatDateTime, formatExactSpan, formatTokenAmountExact } from '../lib/format';
@@ -25,6 +26,7 @@ import {
   warningsOf,
   amountStatementOf,
   type AmountText,
+  type BasketLegTerms,
   type NftLeg,
   type TermsBag,
 } from '../lib/termsNotification';
@@ -83,6 +85,25 @@ function nftText(nft: NftLeg): string {
   const name = nft.tokenId !== undefined ? t.nftToken(shortAddr(nft.asset), nft.tokenId) : t.nft(shortAddr(nft.asset));
   if (nft.quantity === undefined) return name;
   return nft.quantity === null ? t.nftQuantityNotStated(name) : t.nftQuantity(name, nft.quantity);
+}
+
+/** One asset of a basket: what is pledged (or that it is accepted), then the
+ *  caps and line that govern it, each only when the event sets one. */
+function BasketLegText({ leg }: { leg: BasketLegTerms }) {
+  const t = copy.notifications.terms;
+  const amount = useTokenAmountText(leg.amount, leg.asset);
+  const name = useAssetName(leg.asset, ASSET_ERC20) ?? shortAddr(leg.asset);
+  const parts = leg.amount === undefined ? [t.legAccepted(name)] : amountLines('collateral', amount, null, false);
+  if (leg.capBps !== undefined) parts.push(t.legCounts(pctOfBps(leg.capBps)));
+  if (leg.lenderCapBps !== undefined) parts.push(t.legLenderCap(pctOfBps(leg.lenderCapBps)));
+  if (leg.minLineBps !== undefined) parts.push(t.legMinLine(pctOfBps(leg.minLineBps)));
+  return <>{parts.join(' · ')}</>;
+}
+
+/** A basket's lines, one per asset; or that its assets are not stated here. */
+function basketLines(bag: TermsBag): ReactNode[] {
+  if (bag.collateralLegs) return bag.collateralLegs.map((leg) => <BasketLegText leg={leg} />);
+  return bag.collateralNotStated ? [copy.notifications.terms.collateralNotStated] : [];
 }
 
 function rateLines(bag: TermsBag): string[] {
@@ -314,7 +335,8 @@ function TermsDetail({ row }: { row: IndexedNotification }) {
   const collMax = useTokenAmountText(collLeg?.kind === 'erc20' ? collLeg.amountMax : undefined, collToken);
   if (!bag || !lend || !collLeg) return null;
 
-  const lines: string[] = [];
+  const basket = basketLines(bag);
+  const lines: ReactNode[] = [];
   if (row.kind === 'protection_lowered') {
     lines.push(protectionLine(bag, lendName, collName));
     lines.push(t.notYou);
@@ -322,7 +344,9 @@ function TermsDetail({ row }: { row: IndexedNotification }) {
     lines.push(roleLine(bag));
     lines.push(t.notYou);
   } else if (row.kind === 'slot_terms') {
-    lines.push(t.slot(bag.slot ?? '?', lendName ?? '?', collName ?? '?'));
+    if (basket.length > 0) lines.push(t.slotBasket(bag.slot ?? '?', lendName ?? '?'), ...basket);
+    else lines.push(t.slot(bag.slot ?? '?', lendName ?? '?', collName ?? '?'));
+    if (bag.minRateBps !== undefined) lines.push(t.slotMinRate(pctOfBps(bag.minRateBps)));
     lines.push(...rateLines(bag));
     if (bag.maxDurationDays !== undefined) lines.push(t.slotTerm(bag.maxDurationDays));
     lines.push(...marksLines(bag));
@@ -337,7 +361,9 @@ function TermsDetail({ row }: { row: IndexedNotification }) {
       // A range on an offer reads as its bounds; a loan has one amount.
       lines.push(...amountLines('amount', amount, amountMax, lend.amountMax !== lend.amount));
     }
-    if (collLeg.kind === 'nft') {
+    if (basket.length > 0) {
+      lines.push(...basket);
+    } else if (collLeg.kind === 'nft') {
       if (collLeg.nft) lines.push(t.collateral(nftText(collLeg.nft)));
     } else {
       lines.push(...amountLines('collateral', coll, collMax, collLeg.amountMax !== collLeg.amount));
