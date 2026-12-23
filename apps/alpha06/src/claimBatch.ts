@@ -80,14 +80,21 @@ export async function previewClaims(rows: Holding[], to: Destination) {
       gas,
       blockNumber,
     })
-  const original = await simulate(calls)
+  // Use the full permitted budget for discovery. A provider default may
+  // otherwise allow the claims while starving the later withdrawals.
+  const budget = gasLimit < 16777216n ? gasLimit : 16777216n
+  const original = await simulate(calls, to === 'wallet' ? budget : undefined)
   const {result} = original
   if (result.length !== calls.length || result.some((r, i) => !r.success && !calls[i].allowFailure)) throw Error('Incomplete preview')
   const transfers =
     to !== 'wallet'
       ? []
       : credits.map(({ coin }, i) => {
-          if (!result[rows.length+i].success) return {coin, amount:0n, id:0n, wait:0n}
+          if (!result[rows.length+i].success) {
+            // Empty failure data can be gas exhaustion, not a known refusal.
+            if (result[rows.length+i].returnData.length < 10) throw Error('Incomplete preview')
+            return {coin, amount:0n, id:0n, wait:0n}
+          }
           const [amount, id] = decodeFunctionResult({
             abi: batchAbi,
             functionName: 'withdrawCredited',
@@ -119,7 +126,7 @@ export async function previewClaims(rows: Holding[], to: Destination) {
       callData: encodeFunctionData({ abi: payouts as Abi, functionName: 'getPendingPayout', args: [t.id] }),
       allowFailure: false,
     }))
-    const replay = await simulate([...kept, ...extra])
+    const replay = await simulate([...kept, ...extra], budget)
     queued.forEach((t, i) => {
       const q = decodeFunctionResult({
         abi: payouts as Abi,
