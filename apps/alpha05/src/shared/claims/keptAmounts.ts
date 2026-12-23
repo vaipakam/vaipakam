@@ -91,6 +91,13 @@ export interface KeptRun {
   next: string | null;
 }
 
+/** How long until the index is asked again, for a list of `runs` runs. Asking
+ *  again repeats every run, so a list opened further is asked less often but
+ *  never stops: a newer amount always comes into view by itself. */
+export function keptPollMs(runs: number): number {
+  return 60_000 * Math.max(1, runs);
+}
+
 /** One line per token, asset and id over every run read so far. */
 export function keptLines(runs: readonly KeptRun[]): KeptLine[] {
   return [...new Map(runs.flatMap((r) => r.lines).map((l) => [keptLineId(l), l])).values()];

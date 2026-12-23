@@ -2482,6 +2482,7 @@ export const copy = {
     rowWhat: B('Set apart for this offer’s position token'),
     rowToken: B('Token address'),
     rowSince: B('Set apart since'),
+    sinceUnknown: A('Not known: the index does not say'),
     rowFrom: B('From'),
     from: B('The offer creator’s vault, where it is set apart'),
     amountUnread: A('Could not be read'),
@@ -2509,7 +2510,7 @@ export const copy = {
     mMoved: A('That account no longer holds this offer’s position token. Whoever holds it now can collect this.'),
     whySummary: B('Why offer money can be set apart'),
     why: C(
-      'An offer belongs to whoever holds its position token, so what it returns goes to that holder. Anyone can clear an expired offer. If the holder’s vault cannot be paid at that moment, the protocol does not send the money elsewhere. It sets it apart in the offer creator’s vault, for that position token. The creator cannot use it. The holder of the position token can collect it later, also after the offer has closed. It moves from the creator’s vault into the holder’s own vault as free balance, never straight to a wallet. If the holder’s wallet was replaced, the wallet that manages the account now collects it for that account. The list of what waits comes from the index, and can be half a minute old; the amount and the holder are read from the chain before you confirm.',
+      'An offer belongs to whoever holds its position token, so what it returns goes to that holder. Anyone can clear an expired offer. If the holder’s vault cannot be paid at that moment, the protocol does not send the money elsewhere. It sets it apart in the offer creator’s vault, for that position token. The creator cannot use it. The holder of the position token can collect it later, also after the offer has closed. It moves from the creator’s vault into the holder’s own vault as free balance, never straight to a wallet. If the holder’s wallet was replaced, the wallet that manages the account now collects it for that account. The list of what waits comes from the index, and can be a few minutes old; the amount and the holder are read from the chain before you confirm.',
       'claims',
     ),
   },

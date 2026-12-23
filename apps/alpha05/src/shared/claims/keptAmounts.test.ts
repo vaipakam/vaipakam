@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { OfferCancelFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
 import { OPEN } from '../eligibility/types';
 import type { IndexerClient } from '../reads/world/indexerClient';
-import { collectedFrom, discoverKeptLines, keptLineId, keptLines, keptRowShown, keptVerdict, type KeptLine, type KeptRow } from './keptAmounts';
+import { collectedFrom, discoverKeptLines, keptLineId, keptLines, keptPollMs, keptRowShown, keptVerdict, type KeptLine, type KeptRow } from './keptAmounts';
 import { keptKey } from './KeptCollect';
 import { callable, keptBlockers, keptCall, keptChanged, keptReceipt, measureKept, type KeptReview } from './keptReview';
 
@@ -200,5 +200,13 @@ describe('the review of a collection', () => {
     expect(keptBlockers(review(), copy)).toEqual([]);
     expect(keptBlockers(review({ dryRun: 'unread' }), copy)).toEqual(['kept.dryRunUnread']);
     expect(keptBlockers(review({ dryRun: { code: 'X', reason: 'why', reopensAt: null, remedy: null } }), copy)).toEqual(['repay.dryRunRefused{"reason":"why"}']);
+  });
+});
+
+describe('how often the list is asked for again', () => {
+  it('never stops, and slows with each run a re-read repeats', () => {
+    expect(keptPollMs(0)).toBe(60_000);
+    expect(keptPollMs(1)).toBe(60_000);
+    expect(keptPollMs(4)).toBe(240_000);
   });
 });

@@ -20,14 +20,12 @@ import { reviewIdentity } from '../ui/ActionFlow';
 import { formatUtc } from '../ui/format';
 import { IndexNote } from '../ui/IndexNote';
 import { OwnStamp } from '../ui/OwnStamp';
-import { discoverKeptLines, keptLineId, keptLines, keptRowShown, keptVerdict, readKeptRow, type KeptLine, type KeptRow } from './keptAmounts';
+import { discoverKeptLines, keptLineId, keptLines, keptPollMs, keptRowShown, keptVerdict, readKeptRow, type KeptLine, type KeptRow } from './keptAmounts';
 import { KeptCollect, keptSuffix, keptWords, useHeldKept, useKeptHeld } from './KeptCollect';
 import { readPaused } from './sellerClaim';
 
 type Hex = `0x${string}`;
 
-/** How often the index is asked again. */
-const DISCOVERY_POLL_MS = 60_000;
 /** How many lines are read from the chain and drawn at a time: anyone can
  *  add lines in tokens of their own making, so a long list is opened in
  *  steps and always says how many more there are. */
@@ -62,10 +60,9 @@ export function KeptAmounts({ own, chain, frozen, account = own.account }: { own
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next,
     enabled: configured,
-    // A re-read repeats every run, so a list opened further is not polled.
-    refetchInterval: (q) => ((q.state.data?.pages.length ?? 0) > 1 ? false : DISCOVERY_POLL_MS),
+    refetchInterval: (q) => keptPollMs(q.state.data?.pages.length ?? 0),
     refetchIntervalInBackground: false,
-    staleTime: DISCOVERY_POLL_MS / 2,
+    staleTime: keptPollMs(1) / 2,
     retry: 1,
   });
   const runs = discovery.data?.pages;
@@ -213,12 +210,8 @@ function KeptCard({
         <dd>
           <AddressActions address={line.asset} explorer={chain.blockExplorer} token full testId={`kept-token-${id}`} />
         </dd>
-        {line.heldSince !== null && (
-          <>
-            <dt className="tier-b">{text('kept.rowSince')}</dt>
-            <dd>{formatUtc(line.heldSince)}</dd>
-          </>
-        )}
+        <dt className="tier-b">{text('kept.rowSince')}</dt>
+        <dd data-testid={`kept-since-${id}`}>{line.heldSince === null ? text('kept.sinceUnknown') : formatUtc(line.heldSince)}</dd>
       </dl>
       <AssetTrustLine asset={line.asset} chain={chain} meta={meta} testToken={false} />
       {line.kind !== null && line.kind !== ASSET_ERC20 && <p className="tier-a">{text('kept.collectionUnrated')}</p>}
