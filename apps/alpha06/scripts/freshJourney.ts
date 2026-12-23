@@ -11,7 +11,7 @@ import { snapshot, submit } from '../src/automationData.ts'
 import {
   diamond,
   prepare,
-  execute,
+  execute, signAcceptance,
   inventory,
   recentOffers,
   walletTerms,
@@ -80,6 +80,23 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.ok(take)
   const acceptance = await prepare({ ...t, lend: false, take }, borrower, bp)
   assert.ok(acceptance.review.stamp?.line && !acceptance.review.stop, acceptance.review.stop)
+  // Use the actual acceptance builder with an Anvil wallet. The boundary
+  // signatures are never broadcast. The live fixture terms are executed below.
+  assert.ok(acceptance.offer)
+  const deadline = (await c.getBlock()).timestamp + 600n
+  let prompts = 0
+  const observed = {request: async (payload: any) => {
+    if (payload.method.startsWith('eth_sign') || payload.method==='eth_sendTransaction') prompts++
+    return bp.request(payload)
+  }} as EIP1193Provider
+  const reviewAt = (line:number) => ({...acceptance.review, provider:observed, stamp:{line,discount:0}})
+  await assert.rejects(signAcceptance(reviewAt(0), acceptance.offer, deadline, console.log), /Liquidation terms unavailable/)
+  assert.equal(prompts,0)
+  const line=acceptance.review.stamp.line
+  const [,message] = await signAcceptance(reviewAt(line), acceptance.offer, deadline, console.log)
+  assert.equal(prompts,1)
+  assert.equal((message as Record<string, unknown>).minLiquidationLtvBps,line)
+  assert.equal((message as Record<string, unknown>).maxLiqDiscountBps,0)
   await execute(acceptance.review, console.log, false, acceptance.review.band.outside)
   const opening = (kind: number) => {
     const row = confirmations(borrower)?.[0]?.opened[0]
