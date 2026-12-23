@@ -16,7 +16,7 @@ import { planFor, watchedAddresses, type CapabilityResult } from '../src/chains'
 import { boundErrorValues, boundExplanation, CUT_MARK, fitRecord, MAX_EXPLANATION_BYTES } from '../src/record';
 import { MAX_ERROR_VALUES_BYTES, jsonBytes } from '@vaipakam/lib/failedTxBounds';
 import { ALERT_MESSAGE_CHARS, alertBatches, defaultSettings, runChain, type RunContext } from '../src/pass';
-import { RpcFailure, hex, type Rpc } from '../src/rpc';
+import { RpcFailure, hex, type Rpc } from '@vaipakam/lib/nodeRpc';
 import { ExplorerFailure, type Explorer } from '../src/explorer';
 import { IndexerFailure, type IndexerClient } from '../src/indexer';
 
@@ -84,7 +84,7 @@ function modelChain(deployBlock: number, head: number) {
   let reads = 0;
   const rpc: Rpc = {
     async call<T>(method: string, params: unknown[]): Promise<T> {
-      if (failNext.method === method) throw new RpcFailure('transient', null, `${method}: HTTP 503`);
+      if (failNext.method === method) throw new RpcFailure(method, 'no-answer', { http: 503 });
       switch (method) {
         case 'eth_getBlockByNumber': {
           const p = params[0] as string;
@@ -104,16 +104,16 @@ function modelChain(deployBlock: number, head: number) {
         }
         case 'debug_traceTransaction': {
           const t = find(params[0] as string)!;
-          if (t.trace === 'wait') throw new RpcFailure('transient', null, 'debug_traceTransaction: HTTP 503');
-          if (t.trace === 'refused') throw new RpcFailure('refused', -32601, 'debug_traceTransaction: the method does not exist');
-          if (t.trace === 'gone') throw new RpcFailure('refused', -32000, 'debug_traceTransaction: missing trie node abc');
+          if (t.trace === 'wait') throw new RpcFailure('debug_traceTransaction', 'no-answer', { http: 503 });
+          if (t.trace === 'refused') throw new RpcFailure('debug_traceTransaction', 'other', { code: -32601 });
+          if (t.trace === 'gone') throw new RpcFailure('debug_traceTransaction', 'state-gone', { code: -32000 });
           return { type: 'CALL', from: '0x' + 'a'.repeat(40), to: t.to, input: t.input, output: t.revert ?? '0x', gas: '0x30d40', gasUsed: '0x5208', error: 'execution reverted' } as T;
         }
         case 'eth_call': {
           const t = txs.find((x) => x.input === (params[0] as { data: string }).data)!;
           if (t.call === 'ok') return '0x' as T;
-          if (t.call === 'gone') throw new RpcFailure('refused', -32000, 'eth_call: missing trie node abc');
-          throw new RpcFailure('refused', 3, 'eth_call: execution reverted', t.revert);
+          if (t.call === 'gone') throw new RpcFailure('eth_call', 'state-gone', { code: -32000 });
+          throw new RpcFailure('eth_call', 'reverted', { code: 3, ...(t.revert ? { data: t.revert } : {}) });
         }
         case 'trace_filter': {
           const f = params[0] as { fromBlock: string; toBlock: string; toAddress: string[] };
@@ -128,7 +128,7 @@ function modelChain(deployBlock: number, head: number) {
           return txs.filter((t) => t.block === n).map((t) => ({ transactionHash: t.hash, to: t.to, status: hex(t.status) })) as T;
         }
         default:
-          throw new RpcFailure('refused', -32601, `${method}: the method does not exist`);
+          throw new RpcFailure(method, 'other', { code: -32601 });
       }
     },
   };
@@ -305,7 +305,7 @@ describe('the failed transaction pass', () => {
     stopping.indexer = {
       state: inner.state.bind(inner),
       write: async (body) => {
-        if ((body as { kind?: string }).kind === 'cursor') throw new RpcFailure('transient', null, 'stopped');
+        if ((body as { kind?: string }).kind === 'cursor') throw new RpcFailure('stopped', 'no-answer');
         return inner.write(body);
       },
     };
@@ -452,7 +452,7 @@ describe('the failed transaction pass', () => {
     ctx.indexer = {
       state: inner.state.bind(inner),
       write: async (body) => {
-        if ((body as { kind?: string }).kind === 'cursor') throw new RpcFailure('transient', null, 'stopped');
+        if ((body as { kind?: string }).kind === 'cursor') throw new RpcFailure('stopped', 'no-answer');
         return inner.write(body);
       },
     };

@@ -612,12 +612,6 @@ contract SanctionsList is ComposedSanctionsList, Ownable2Step {
         return _secondary;
     }
 
-    /// @notice True iff the own record lists `who`. Never reads the
-    ///         secondary, so it answers during a secondary outage.
-    function listedByOwnList(address who) public view returns (bool) {
-        return _listed.contains(who);
-    }
-
     /// @notice Which source flags `addr`.
     /// @dev    Reverts when the secondary cannot be read, even for an address
     ///         the own record lists — see `ComposedSanctionsList`. Use

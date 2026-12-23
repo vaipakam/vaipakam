@@ -1,0 +1,160 @@
+[
+  {
+    "type": "function",
+    "name": "sellBasketForHolder",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "need",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "capBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "closes",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "q",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
+        "components": [
+          {
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "proceeds",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "sellBasketPeriodic",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "q",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
+        "components": [
+          {
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "keeper",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.BasketSaleOutcome",
+        "components": [
+          {
+            "name": "proceeds",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lenderPaid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "handlingFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "keeperBonus",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "borrowerExtra",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "treasuryInterest",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "inKind",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "nonpayable"
+  }
+]

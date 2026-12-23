@@ -18,6 +18,9 @@ const review = (over: Partial<BorrowNowReview>): BorrowNowReview =>
     identity: 'x',
     risk: null,
     lif: null,
+    stamp: { lineBps: 8_000, discountBps: 350 },
+    lendingClass: 'liquid',
+    collateralClass: 'liquid',
     readAt: 0,
     ...over,
   }) as BorrowNowReview;
@@ -44,6 +47,18 @@ describe('borrow now, the wallet-draw ceiling (Codex round 11 on #3767)', () => 
   it('never states a ceiling above the collateral offered', () => {
     expect(walletDrawCeiling(review({ walletPart: 4n, allowance: 50n }))).toBe(10n);
     expect(walletDrawCeiling(review({ walletPart: 4n, allowance: 0n, approvalNeeded: true }))).toBe(4n);
+  });
+});
+
+describe('borrow now, the opening stamp on collateral with no market price (Codex #4490 r5)', () => {
+  it('signs no bound and says the line does not apply, and a changed class asks again', () => {
+    const none = review({ collateralClass: 'illiquid', stamp: null });
+    const rows = borrowNowReceipt(none, A, null, copy).rows.filter((r) => r.label.startsWith('openingStamp.'));
+    expect(rows.map((r) => (r.value.kind === 'text' ? r.value.text : ''))).toEqual(['openingStamp.notLiquid']);
+    expect(borrowNowKey(none)).not.toBe(borrowNowKey(review({})));
+  });
+  it('asks again when the lent asset’s class moves, which changes what the stamp does (Codex #4490 r6)', () => {
+    expect(borrowNowKey(review({ lendingClass: 'distrusted' }))).not.toBe(borrowNowKey(review({})));
   });
 });
 

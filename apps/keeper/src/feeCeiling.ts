@@ -5,8 +5,9 @@
 // A keeper pass that pays a messenger's quoted fee from the keeper's unattended
 // key reads its ceiling here. The messenger is governance-configured, so a fee
 // set wrong (or by a compromised owner) would otherwise be paid up to the
-// pass's send budget per chain per run. The ceiling is enforced in the one
-// place every send goes through (`StepSender.call`): a quote above it is not
+// pass's send budget per chain per run. Every signature is held to it
+// (`messageFees.ts`, `signingGuard.ts`), and a pass checks it before it sends
+// (`StepSender.call`, `messageFeeHeld`): a quote above it is not
 // paid, the call is reported refused with the quote and the ceiling, and the
 // step stays owed until the quote falls or the ceiling is raised. A ceiling
 // that cannot be read (the variable is malformed) holds every paid send, and

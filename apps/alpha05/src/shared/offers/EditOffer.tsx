@@ -42,6 +42,7 @@ import {
   type EditTerms,
 } from './editOffer';
 import { OFFER_CANCEL } from './reads';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -264,7 +265,7 @@ function EditFields({
       {shape.collateral && field('collMin', shape.collateralRange ? 'offerEdit.collMinLabel' : 'offerEdit.collLabel', { symbol: csym })}
       {shape.collateralRange && field('collMax', 'offerEdit.collMaxLabel', { symbol: csym })}
       {!shape.amount && <p className="tier-b">{text('offerEdit.refinanceNote')}</p>}
-      <p className="tier-b">{format('offerEdit.termNote', { days: o.durationDays.toString() })}</p>
+      <p className="tier-b">{format('offerEdit.termNote', { days: String(offerTermNow(o)) })}</p>
       {shownProblems.map((p) => (
         <p key={p} className="tier-a notice-warn" data-testid={`offer-edit-problem-${p}`}>
           {problemText(p, copy)}
@@ -311,7 +312,7 @@ function EditFlow({ id, chain, own, meta, terms, onChangeTerms, onClose }: EditO
       const r = review;
       const total = editPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
       let approved = false;
       let prior = 0n;

@@ -328,8 +328,8 @@ contract FallbackCustodyFacet is
             s,
             loanId,
             loan.borrower,
-            loan.collateralAsset,
-            loan.collateralAmount,
+            LibLoanCollateral.asset(loan),
+            LibLoanCollateral.amount(loan),
             LibFallbackCustody.Move.Entered
         ));
 
@@ -358,7 +358,7 @@ contract FallbackCustodyFacet is
         // after the one retry at the rate this split used: record it.
         if (s.advances[loanId].open && oracleAvailable) {
             (, LibFallback.Rate memory r) =
-                LibFallback.tryOracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+                LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
             s.fallbackSnapshot[loanId].rateNum = r.num;
             s.fallbackSnapshot[loanId].rateDen = r.den;
         }
@@ -368,7 +368,7 @@ contract FallbackCustodyFacet is
         // the collateral out of the borrower's vault per this split if the
         // retry fails (or none is run).
         LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
-            asset: loan.collateralAsset,
+            asset: LibLoanCollateral.asset(loan),
             amount: lenderCol,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
@@ -376,7 +376,7 @@ contract FallbackCustodyFacet is
             claimed: false
         }));
         s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-            asset: loan.collateralAsset,
+            asset: LibLoanCollateral.asset(loan),
             amount: borrowerCol,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
@@ -506,7 +506,7 @@ contract FallbackCustodyFacet is
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address borrower = loan.borrower;
-        address c = loan.collateralAsset;
+        address c = LibLoanCollateral.asset(loan);
 
         uint256 pulled =
             _moveOut(s, loanId, borrower, c, held, LibFallbackCustody.Move.RetryPulled, address(this));
@@ -602,7 +602,7 @@ contract FallbackCustodyFacet is
         LibVaipakam.Loan storage loan = s.loans[loanId];
         LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
         address borrower = loan.borrower;
-        address c = loan.collateralAsset;
+        address c = LibLoanCollateral.asset(loan);
         toTreasury = snap.treasuryCollateral;
         toLenderSlice = snap.lenderCollateral;
         retainedForBorrower = snap.borrowerCollateral;
@@ -719,8 +719,8 @@ contract FallbackCustodyFacet is
             LibVaipakam.ClaimInfo storage bClaim = s.borrowerClaims[loanId];
             LibVaipakam.Encumbrance storage lienRow = s.loanCollateralLien[loanId];
             uint256 owedCollateral = lienRow.released ? 0 : lienRow.amount;
-            if (owedCollateral > 0 && (bClaim.amount == 0 || bClaim.asset == loan.collateralAsset)) {
-                bClaim.asset = loan.collateralAsset;
+            if (owedCollateral > 0 && (bClaim.amount == 0 || bClaim.asset == LibLoanCollateral.asset(loan))) {
+                bClaim.asset = LibLoanCollateral.asset(loan);
                 bClaim.amount = owedCollateral;
                 bClaim.assetType = LibVaipakam.AssetType.ERC20;
                 bClaim.tokenId = 0;
@@ -816,17 +816,11 @@ contract FallbackCustodyFacet is
             borrowerGets = LibSanctionedLock.depositLocked(
                 s, loan.borrower, loanId, loan.principalAsset, borrowerGets
             );
-            // #661 (Codex #674 P1) — the FallbackPending retry is a FOURTH
-            // borrower-VPFI-surplus terminal: reserve it against the unstake
-            // path, like the default / liquidation surplus sites. Released in
-            // `claimAsBorrower` (which runs `releaseBorrowerProceeds`). No-op for
-            // non-VPFI. (The lender retry-proceeds reserve is the separate
-            // pre-existing #592 gap noted on `lenderProceedsEncumbered`.)
-            if (loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberBorrowerProceeds(
-                    loanId, loan.borrower, loan.principalAsset, borrowerGets
-                );
-            }
+            // The borrower position's surplus, reserved in every asset, as at
+            // every other close; released by the borrower's claim.
+            LibEncumbrance.encumberBorrowerProceeds(
+                loanId, loan.borrower, loan.principalAsset, borrowerGets
+            );
         }
 
         LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
@@ -997,7 +991,7 @@ contract FallbackCustodyFacet is
         uint256 shortfall
     ) private {
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        LibLoanCollateral.reduce(loan, shortfall < loan.collateralAmount ? shortfall : loan.collateralAmount);
+        LibLoanCollateral.reduce(loan, shortfall < LibLoanCollateral.amount(loan) ? shortfall : LibLoanCollateral.amount(loan));
         LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
         uint256 take = shortfall < snap.borrowerCollateral ? shortfall : snap.borrowerCollateral;
         snap.borrowerCollateral -= take;

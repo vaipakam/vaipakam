@@ -547,6 +547,21 @@
             "name": "linkMarginBps",
             "type": "int16",
             "internalType": "int16"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -619,6 +634,26 @@
             "name": "integrator",
             "type": "address",
             "internalType": "address"
+          },
+          {
+            "name": "sourceKind",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LoanSource"
+          },
+          {
+            "name": "sourceRef",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "boundMinLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "boundMaxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       }

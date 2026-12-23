@@ -36,6 +36,7 @@ const part = (loanId: bigint, now: bigint, atBy: bigint): RepayAllPart => ({
   maturity: 8_000n,
   borrowerLock: 0,
   swapOrderDead: null,
+  orderByAnyone: null,
   refinance: { offerId: 0n, live: false },
   now,
   atBy,

@@ -574,7 +574,7 @@ function DepositFlow({
     );
   const say = (what: string) =>
     setStep(
-      format("accept.stepOf", {
+      format("flow.stepOf", {
         n: String(++counter.current.n),
         total: String(counter.current.total),
         what,

@@ -18,6 +18,7 @@ import {NumeraireConfigFacet} from "../../src/facets/NumeraireConfigFacet.sol";
 import {RepayPeriodicFacet} from "../../src/facets/RepayPeriodicFacet.sol";
 import {ForcedSaleFacet} from "../../src/facets/ForcedSaleFacet.sol";
 import {FixedRateSwapAdapter} from "../mocks/FixedRateSwapAdapter.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsTimed
@@ -177,7 +178,7 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
         if (step == 0) {
             vm.startBroadcast(borrowerKey);
             weth.approve(diamond, COLLATERAL_AMOUNT);
-            uint256 id = OfferCreateFacet(diamond).createOffer(_borrowerOfferStandard(), type(uint64).max);
+            uint256 id = OfferPostCommit.post(borrowerKey, diamond, _borrowerOfferStandard(), type(uint64).max);
             vm.stopBroadcast();
             console.log("Borrower offer created:", id);
             _keep(OFFER, id);
@@ -272,7 +273,7 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
         offer.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.Monthly;
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, PERIODIC_PRINCIPAL);
-        uint256 offerId = OfferCreateFacet(diamond).createOffer(offer, type(uint64).max);
+        uint256 offerId = OfferPostCommit.post(lenderKey, diamond, offer, type(uint64).max);
         vm.stopBroadcast();
         _keep(OFFER, offerId);
         console.log("Monthly-cadence lender offer created:", offerId);

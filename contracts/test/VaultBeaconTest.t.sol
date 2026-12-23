@@ -29,7 +29,7 @@ import {MockERC1271Wallet} from "./mocks/MockERC1271Wallet.sol";
 
 /// @dev A second vault version: the same code and layout, plus a marker.
 contract VaultImplV2Marker is VaipakamVaultImplementation {
-    constructor() VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none()) {}
+    constructor(address codeSet) VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), codeSet) {}
 
     function versionMarker() external pure returns (uint256) {
         return 2;
@@ -38,7 +38,7 @@ contract VaultImplV2Marker is VaipakamVaultImplementation {
 
 /// @dev A third version, so a pin can differ from the current one.
 contract VaultImplV3Marker is VaipakamVaultImplementation {
-    constructor() VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none()) {}
+    constructor(address codeSet) VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), codeSet) {}
 
     function versionMarker() external pure returns (uint256) {
         return 3;
@@ -115,8 +115,8 @@ contract VaultBeaconTest is Test {
         LibTestPositionNFT.install(address(diamond), address(this));
         beacon.setGuardian(guardian);
 
-        v2 = address(new VaultImplV2Marker());
-        v3 = address(new VaultImplV3Marker());
+        v2 = address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet()));
+        v3 = address(new VaultImplV3Marker(LibTestVaultEndpoints.codeSet()));
         beacon.registerVersion(v2); // id 2
         beacon.registerVersion(v3); // id 3
         // Both have been visible a full code delay, so they may be pinned
@@ -263,7 +263,7 @@ contract VaultBeaconTest is Test {
     /// version, propose a revoke (of a non-current version and of the current
     /// one with a successor), with nothing changed afterwards.
     function _refusedGovernanceSteps(address who) internal {
-        address v4 = address(new VaultImplV2Marker());
+        address v4 = address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet()));
         bytes memory notOwner = abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", who);
         vm.startPrank(who);
         vm.expectRevert(notOwner);
@@ -371,7 +371,7 @@ contract VaultBeaconTest is Test {
     /// only onto a security version that patches the revoked one and has
     /// been registered a full code delay (#3536).
     function test_guardianRevokeOnlyWhilePaused_andOnlyOntoASeasonedPatch() public {
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 1, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 1, NOTE);
 
         vm.prank(guardian);
         vm.expectRevert(VaultBeacon.NotPaused.selector);
@@ -412,7 +412,7 @@ contract VaultBeaconTest is Test {
     /// ends with the revoke, by event, and a new proposal can open at once.
     /// @custom:spec VLT-224 extra
     function test_guardianRevokeEndsAWaitingProposalNamingTheVersion() public {
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 3, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 3, NOTE);
         beacon.proposeCurrentVersion(3);
         AdminFacet(address(diamond)).pause();
         vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
@@ -429,7 +429,7 @@ contract VaultBeaconTest is Test {
     /// names as successor ends with the revoke (that version is current now).
     /// @custom:spec VLT-224 extra
     function test_guardianRevokeEndsAWaitingProposalForItsSuccessor() public {
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 1, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 1, NOTE);
         beacon.proposeCurrentVersion(fix);
         AdminFacet(address(diamond)).pause();
         vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
@@ -442,7 +442,7 @@ contract VaultBeaconTest is Test {
 
     /// A waiting proposal that names neither version stays.
     function test_guardianRevokeKeepsAnUnrelatedWaitingProposal() public {
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 1, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 1, NOTE);
         beacon.proposeCurrentVersion(3);
         AdminFacet(address(diamond)).pause();
         vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
@@ -460,7 +460,7 @@ contract VaultBeaconTest is Test {
     /// the code delay ago is refused with the time from which it can be
     /// pinned, and nothing changes; from that time the pin is accepted.
     function test_pinToATooNewVersion_refusedWithItsUsableTime() public {
-        address v4 = address(new VaultImplV3Marker());
+        address v4 = address(new VaultImplV3Marker(LibTestVaultEndpoints.codeSet()));
         uint256 id4 = beacon.registerVersion(v4);
         uint256 usableAt = beacon.versionUsableAt(id4);
         uint256 nonceBefore = beacon.nonces(vaultA);
@@ -487,7 +487,7 @@ contract VaultBeaconTest is Test {
     /// short proposal) run it sooner.
     function test_noVersionBecomesCurrentBeforeItHasBeenVisibleACodeDelay() public {
         vm.warp(block.timestamp + 30 days);
-        address v4 = address(new VaultImplV3Marker());
+        address v4 = address(new VaultImplV3Marker(LibTestVaultEndpoints.codeSet()));
         uint256 id4 = beacon.registerSecurityVersion(v4, 1, NOTE);
         uint256 usableAt = beacon.versionUsableAt(id4);
         assertEq(usableAt, block.timestamp + beacon.MIN_CODE_DELAY());
@@ -513,7 +513,7 @@ contract VaultBeaconTest is Test {
     /// A security version records what it patches and its review note; a
     /// feature version records neither.
     function test_securityVersionRecordsItsLineage() public {
-        address impl = address(new VaultImplV2Marker());
+        address impl = address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet()));
         vm.expectRevert(VaultBeacon.NoReviewNote.selector);
         beacon.registerSecurityVersion(impl, 3, bytes32(0));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionNotLive.selector, uint256(9)));
@@ -543,7 +543,7 @@ contract VaultBeaconTest is Test {
     /// untouched. The proposal carries the successor's lineage.
     function test_revokedPinFollowsItsPatch_andKeepsThePinnedFeatures() public {
         _pinAlice(3);
-        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 3, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 3, NOTE);
         vm.expectEmit(true, true, false, true, address(beacon));
         emit VaultBeacon.VaultRevokeProposed(
             3, fix, block.timestamp + beacon.MIN_CODE_DELAY(), VaultBeacon.VersionClass.Security, 3, NOTE
@@ -581,9 +581,9 @@ contract VaultBeaconTest is Test {
     /// to the live one.
     function test_revokedPinFollowsAChainOfPatches() public {
         _pinAlice(3);
-        uint256 fix1 = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 3, NOTE);
+        uint256 fix1 = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), 3, NOTE);
         _revoke(3, fix1);
-        uint256 fix2 = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), fix1, NOTE);
+        uint256 fix2 = beacon.registerSecurityVersion(address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet())), fix1, NOTE);
         _revoke(fix1, fix2);
         assertEq(beacon.resolvedVersionOf(vaultA), fix2);
         // Revoked with no successor named: the pin falls back to current.
@@ -608,7 +608,7 @@ contract VaultBeaconTest is Test {
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.AlreadyRegistered.selector, v2));
         beacon.registerVersion(v2);
 
-        address v4 = address(new VaultImplV2Marker());
+        address v4 = address(new VaultImplV2Marker(LibTestVaultEndpoints.codeSet()));
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", stranger));
         beacon.registerVersion(v4);

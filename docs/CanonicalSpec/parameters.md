@@ -96,7 +96,7 @@ The ids are permanent.
 | PRM-103 | The reading window: the average a reading is taken around | 1 | hour | At least 1, and never below the averaging window (PRM-062) | Governance | The delay of the setting | PRC-544, PRC-549 |
 | PRM-104 | The hours a loss of a step needs, and a restoring | 3 | ended hours | At least 3 | Governance | The delay of the setting | PRC-527, PRC-546, PRC-554 |
 | PRM-105 | The silent time of an outside source | 7 | days | To be stated | Governance | The delay of the setting | PRC-548 |
-| PRM-106 | The longest one episode of unreadable sequencer state, or one span neither outage record reaches, counts as an outage | 7 | days | To be stated | Governance | The delay of the setting | PLT-090, PLT-091 |
+| PRM-106 | The longest one episode of unreadable sequencer state, or episodes that touch taken together, or one span neither outage record reaches, counts as an outage | 7 | days | To be stated | Governance | The delay of the setting | PLT-090, PLT-091 |
 | PRM-107 | The withdrawal threshold: what a vault may withdraw to a wallet within the limit's window before a withdrawal waits | 1,000 | units of account | 100 to 50,000 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059 |
 | PRM-108 | The withdrawal delay | 24 | hours | 12 to 72 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059, VLT-157 |
 | PRM-109 | The limit's window | 24 | hours | Fixed | Nobody | None | VLT-054, VLT-059 |

@@ -7,6 +7,7 @@ import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessCont
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
+import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 
 /**
  * @title ConfigFacet
@@ -31,6 +32,11 @@ import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 contract ConfigFacet is DiamondAccessControl {
     /// ─── Errors ─────────────────────────────────────────────────────
     error InvalidFeeBps(uint256 bps, uint256 maxAllowed);
+    /// @notice #4083 walk-bound ruling: at this band and probe slippage a
+    ///         0.05% pool's whole reach needs `reads` reads, more than one
+    ///         pool's walk may make (`ceiling`), so a reading could not read
+    ///         such a pool whole. Lower the band or the slippage bound.
+    error ReadReachPastCeiling(uint256 bandBps, uint256 slippageBps, uint256 reads, uint256 ceiling);
     error InvalidSlippageBps(uint256 bps, uint256 maxAllowed);
     error InvalidIncentiveBps(uint256 bps, uint256 maxAllowed);
     error InvalidVolatilityLtvBps(uint256 bps);
@@ -1667,6 +1673,7 @@ contract ConfigFacet is DiamondAccessControl {
             );
         }
         LibVaipakam.storageSlot().protocolCfg.liquiditySlippageBps = newBps;
+        _requireReadReach();
         emit LiquiditySlippageBpsSet(newBps);
     }
 
@@ -1713,7 +1720,21 @@ contract ConfigFacet is DiamondAccessControl {
         LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
         c.twapWindowSec = windowSec;
         c.twapConsistencyBps = consistencyBps;
+        _requireReadReach();
         emit TwapGuardSet(windowSec, consistencyBps);
+    }
+
+    /// @dev #4083 walk-bound ruling: the band and the probe slippage, as
+    ///      they now read, must keep a 0.05% pool's whole reach within one
+    ///      pool's read bound (`LibPoolRange.READ_CEILING`). The launch check
+    ///      reports the same figure.
+    function _requireReadReach() private view {
+        uint256 band = LibVaipakam.cfgTwapConsistencyBps();
+        uint256 slip = LibVaipakam.cfgLiquiditySlippageBps();
+        uint256 reach = LibPoolRange.fiveBpReach(band, slip);
+        if (reach > LibPoolRange.READ_CEILING) {
+            revert ReadReachPastCeiling(band, slip, reach, LibPoolRange.READ_CEILING);
+        }
     }
 
     /// @notice Set the simulated-swap test sizes for the binary `Liquid`

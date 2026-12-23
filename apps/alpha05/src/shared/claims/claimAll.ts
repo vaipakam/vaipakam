@@ -18,7 +18,10 @@
  * balance the fee-discount tier is worked out from; so is the capital of a
  * standing offer that is still running, because taking it out leaves the
  * offer less to lend. A loan in fallback is collected on its own: its claim
- * runs the protocol's match first, which decides what it pays.
+ * runs the protocol's match first, which decides what it pays. So is a
+ * basket loan closed in kind (#4537 C4): its claim moves each leg on its own
+ * and keeps a share a token refuses, and its own review and outcome state
+ * each one.
  *
  * The protocol takes at most {@link CLAIM_ALL_MAX_CALLS} calls in one batch;
  * beyond that the rest wait for a second transaction rather than one that
@@ -36,7 +39,7 @@ import { moved } from '../offers/acceptOutcome';
 import { payoutOutcomes, payoutRoute, type PayoutRoute, type Protection } from '../protection/payout';
 import { payoutLegs, routedDestination, routeChanged, routeNotes } from '../protection/payoutCopy';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 import type { LegOutcome } from '../tx/outcome';
 import { claimRecorded, surplusPaid } from './claimLog';
 import { claimOutcomes, nftLegs, type ClaimantVault } from './claimOutcome';
@@ -103,8 +106,9 @@ export interface ClaimAllLeg {
 export interface ClaimAllGap {
   kind: LegKind;
   /** 'unread': the read failed; 'partial': more exists than one read covers;
-   *  'own': this one is collected on its own (a loan in fallback). */
-  why: 'unread' | 'partial' | 'own';
+   *  'own': this one is collected on its own (a loan in fallback);
+   *  'basket': a basket closed in kind, collected on its own too. */
+  why: 'unread' | 'partial' | 'own' | 'basket';
   /** The loan, for a loan gap. */
   loanId?: bigint;
   side?: ClaimSide;
@@ -197,6 +201,10 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
       if (v.state !== 'open' || r.lanes.length === 0) continue;
       if (r.side === 'lender' && isFallback(Number(r.loan.status))) {
         gaps.push({ kind: 'loan', why: 'own', loanId: r.loanId, side: r.side });
+        continue;
+      }
+      if (r.claim.basket !== null) {
+        gaps.push({ kind: 'loan', why: 'basket', loanId: r.loanId, side: r.side });
         continue;
       }
       // A loan claim pays the holder's own vault, credited as its funds,
@@ -384,7 +392,7 @@ export function gapText(g: ClaimAllGap, copy: Copy): string {
   const { text, format } = copy;
   if (g.kind === 'loan' && g.loanId !== undefined) {
     const which = format(g.side === 'lender' ? 'claimAll.loanLender' : 'claimAll.loanBorrower', { id: g.loanId.toString() });
-    return format(g.why === 'own' ? 'claimAll.gapFallback' : 'claimAll.gapLoanUnread', { what: which });
+    return format(g.why === 'own' ? 'claimAll.gapFallback' : g.why === 'basket' ? 'claimAll.gapBasket' : 'claimAll.gapLoanUnread', { what: which });
   }
   return text(GAP_KEYS[g.kind][g.why === 'partial' ? 'partial' : 'unread']);
 }
@@ -408,12 +416,12 @@ export function optInText(l: ClaimAllLeg, copy: Copy): string | null {
 }
 
 /** What stops the whole batch before any leg is asked: the pause, then a
- *  flagged wallet (RB-FROZEN); null when nothing does. Unread is said. */
+ *  wallet the protocol bars (RB-FROZEN); null when nothing does. Unread is said. */
 export function batchStop(list: Pick<ClaimAllList, 'paused' | 'frozen'>, copy: Pick<CopyAccess, 'text'>): Refusal | null {
   if (list.paused === null) return { code: 'Unread', reason: copy.text('claimAll.unread'), reopensAt: null, remedy: null };
   if (list.paused) return { code: 'EnforcedPause', reason: copy.text('claimAll.paused'), reopensAt: null, remedy: null };
-  if (list.frozen === 'flagged') return frozenRefusal('flagged', copy);
-  return null;
+  const bar = callerBar(list.frozen);
+  return bar === null ? null : frozenRefusal(bar, copy);
 }
 
 // ─── The review ───────────────────────────────────────────────────────────

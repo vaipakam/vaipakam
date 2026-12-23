@@ -48,7 +48,8 @@
 //
 // Gated by KEEPER_ENABLED + REWARD_SANCTIONS_KEEPER_ENABLED.
 
-import { BaseError, ContractFunctionRevertedError, formatUnits, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { BaseError, ContractFunctionRevertedError, formatUnits, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { sendSimulated, type SimulatedSend } from './attempt';
 import { ownReceipt } from './ownReceipt';
 import {
   DIAMOND_ABI_VIEM,
@@ -345,7 +346,6 @@ const MAX_SETTLE_CALLS_PER_OWNER = 4;
 const ALERT_REPEAT_SEC = 6 * 3600;
 /** How long one send may take to be mined before this tick's sends stop. */
 const RECEIPT_TIMEOUT_MS = 30_000;
-const ORACLE_ABI = parseAbi(['function isSanctioned(address) view returns (bool)']);
 
 /** One candidate's classification, as `getRewardSanctionsStatus` returns it. */
 export interface OwnerSanctionsStatus {
@@ -1255,18 +1255,13 @@ async function runOwnerSettlement(
 ): Promise<boolean> {
   let sentAny = false;
   for (let call = 0; call < maxCalls && budget.writes > 0; call++) {
-    let decision: number;
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      const sim = await ctx.client.simulateContract({
-        address: ctx.diamond,
-        abi: ABI,
-        functionName: 'settleSanctionedInteractionRewards',
-        args: [owner],
-        account: ctx.wallet.account!,
-      });
-      decision = Number((sim.result as readonly [number, bigint, bigint, bigint])[0]);
-    } catch (err) {
+    const fn = 'settleSanctionedInteractionRewards';
+    const confirmed = (result: unknown): boolean =>
+      Number((result as readonly [number, bigint, bigint, bigint])[0]) === DECISION_CONFIRMED;
+    // eslint-disable-next-line no-await-in-loop
+    const made = await sendSimulated(ctx, { address: ctx.diamond, abi: ABI, functionName: fn, args: [owner] }, { worth: (x) => confirmed(x) && mayWrite(budget) });
+    if (made.at === 'simulation') {
+      const { err } = made;
       console.log(`[keeper] rewardSanctionsHold settle ${owner} would revert: ${shortErr(err)}`);
       const name = revertName(err);
       if (failed && !(err instanceof PastRunDeadline) && name !== 'NoInteractionRewardsToClaim') {
@@ -1276,13 +1271,13 @@ async function runOwnerSettlement(
       }
       return sentAny;
     }
-    if (decision !== DECISION_CONFIRMED) {
+    if (!confirmed(made.result)) {
       ok?.add(owner.toLowerCase());
       return sentAny;
     }
     // Success is the RECEIPT's (Codex #2573 r4), never the simulation's.
     // eslint-disable-next-line no-await-in-loop
-    const out = await send(ctx, budget, 'settleSanctionedInteractionRewards', [owner], owner);
+    const out = await sendOutcome(ctx, budget, fn, owner, made);
     if (out === 'skipped') return sentAny;
     sentAny = true;
     if (out === 'failed') {
@@ -1295,30 +1290,32 @@ async function runOwnerSettlement(
   return sentAny;
 }
 
-/** Whether the chain's sanctions oracle answers for `owner` right now — a view
- *  read off chain, so a no-chain held owner is observed only when an
- *  observation can record something. No oracle, or a failing read: false. */
-/** Whether the configured oracle answers that `owner` is NOT sanctioned — the
- *  authoritative Clean read an observation commits. False on any failure. */
-async function oracleSaysClean(client: PublicClient, diamond: Address, owner: Address): Promise<boolean> {
+/** `LibVaipakam.SanctionsRead`: what an observation of `owner` would read. */
+const SCREEN_CLEAN = 0;
+const SCREEN_FLAGGED = 1;
+
+/** `ProfileFacet.sanctionsStatus` for `owner`: the three-way read of the
+ *  platform's own list that an observation records from. Null when it did not
+ *  come back. It reads unavailable (2) when no list is set. */
+async function ownListStatus(client: PublicClient, diamond: Address, owner: Address): Promise<number | null> {
   try {
-    const oracle = (await client.readContract({ address: diamond, abi: ABI, functionName: 'getSanctionsOracle' })) as Address;
-    if (!oracle || /^0x0{40}$/i.test(oracle)) return false;
-    return (await client.readContract({ address: oracle, abi: ORACLE_ABI, functionName: 'isSanctioned', args: [owner] })) === false;
+    return Number(await client.readContract({ address: diamond, abi: ABI, functionName: 'sanctionsStatus', args: [owner] }));
   } catch {
-    return false;
+    return null;
   }
 }
 
+/** Whether an observation of `owner` would read clean, which is the read it
+ *  clears a chain on. */
+async function oracleSaysClean(client: PublicClient, diamond: Address, owner: Address): Promise<boolean> {
+  return (await ownListStatus(client, diamond, owner)) === SCREEN_CLEAN;
+}
+
+/** Whether an observation of `owner` can record something now: the list
+ *  answers clean or flagged for them. */
 async function oracleAnswers(client: PublicClient, diamond: Address, owner: Address): Promise<boolean> {
-  try {
-    const oracle = (await client.readContract({ address: diamond, abi: ABI, functionName: 'getSanctionsOracle' })) as Address;
-    if (!oracle || /^0x0{40}$/i.test(oracle)) return false;
-    await client.readContract({ address: oracle, abi: ORACLE_ABI, functionName: 'isSanctioned', args: [owner] });
-    return true;
-  } catch {
-    return false;
-  }
+  const st = await ownListStatus(client, diamond, owner);
+  return st === SCREEN_CLEAN || st === SCREEN_FLAGGED;
 }
 
 /** Resolve every Resolving staging record and domain of `owner`. The page pays
@@ -1416,21 +1413,14 @@ async function sendIfEffective(
    *  failure: not counted in `reverted`. */
   expected: readonly string[] = [],
 ): Promise<SendOutcome> {
-  try {
-    const sim = await ctx.client.simulateContract({
-      address: ctx.diamond,
-      abi: ABI,
-      functionName: fn,
-      args: args as never,
-      account: ctx.wallet.account!,
-    });
-    if (!effective(sim.result)) return 'skipped';
-  } catch (err) {
+  const made = await sendSimulated(ctx, { address: ctx.diamond, abi: ABI, functionName: fn, args }, { worth: (x) => effective(x) && mayWrite(budget) });
+  if (made.at === 'simulation') {
+    const { err } = made;
     console.log(`[keeper] rewardSanctionsHold ${fn} ${owner} would revert: ${shortErr(err)}`);
     if (reverted && !(err instanceof PastRunDeadline) && !expected.includes(revertName(err) ?? '')) reverted.n += 1;
     return 'skipped';
   }
-  const out = await send(ctx, budget, fn, args, owner);
+  const out = await sendOutcome(ctx, budget, fn, owner, made);
   if (reverted && out === 'failed') reverted.n += 1;
   if (reverted && out === 'unknown') reverted.unknown = (reverted.unknown ?? 0) + 1;
   return out;
@@ -1445,29 +1435,29 @@ async function sendIfEffective(
  *   - `skipped`: not sent (no budget, or past the run's deadline). */
 export type SendOutcome = 'landed' | 'failed' | 'unknown' | 'skipped';
 
-async function send(
-  ctx: KeeperContext,
-  budget: { writes: number; touched?: Set<string>; deadline?: number; sent?: SentTx[] },
-  fn: string,
-  args: readonly unknown[],
-  owner: Address,
-): Promise<SendOutcome> {
-  // Past the run's send window, nothing more is sent this run (#2497 r16).
+type WriteBudget = { writes: number; touched?: Set<string>; deadline?: number; sent?: SentTx[] };
+
+/** Whether this run may still send: a write left, and its send window open
+ *  (#2497 r16). Past the window no write is left. */
+function mayWrite(budget: WriteBudget): boolean {
   if (budget.deadline !== undefined && Date.now() >= budget.deadline) budget.writes = 0;
-  if (budget.writes <= 0) return 'skipped';
-  let hash: Hex;
-  try {
-    hash = (await ctx.wallet.writeContract({
-      address: ctx.diamond,
-      abi: ABI,
-      functionName: fn,
-      args,
-      chain: undefined,
-      account: ctx.wallet.account ?? null,
-    } as never)) as Hex;
-  } catch (err) {
+  return budget.writes > 0;
+}
+
+/** Record what became of a call that simulated cleanly, and wait for its
+ *  receipt. The simulation and the send were one attempt (#4921). */
+async function sendOutcome(
+  ctx: KeeperContext,
+  budget: WriteBudget,
+  fn: string,
+  owner: Address,
+  made: Exclude<SimulatedSend, { at: 'simulation' }>,
+): Promise<SendOutcome> {
+  if (made.at === 'idle') return 'skipped';
+  if (made.at === 'send') {
+    const { err } = made;
     budget.writes = 0;
-    // A deadline refusal is a deferral, said as one (nothing was sent), and
+    // A send the slot put off is said as one (nothing was sent), and
     // counts as skipped; anything else is a failed send (#2572 r6).
     const deferred = reportSendError(
       `[keeper] rewardSanctionsHold ${fn} owner=${owner}`,
@@ -1487,6 +1477,7 @@ async function send(
     }
     return 'failed';
   }
+  const { hash } = made;
   try {
     budget.writes -= 1;
     // Sent: this owner's state may have changed, whatever the receipt says,

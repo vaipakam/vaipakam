@@ -121,7 +121,13 @@
   {
     "type": "function",
     "name": "initializeAdapterImplementation",
-    "inputs": [],
+    "inputs": [
+      {
+        "name": "implementation",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
     "outputs": [],
     "stateMutability": "nonpayable"
   },

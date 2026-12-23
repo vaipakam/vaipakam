@@ -36,3 +36,18 @@ export function ownerAlertPassAt(scheduledTimeMs: number | undefined): OwnerAler
   if (minute === VAULT_CODE_TICK_OFFSET_MINUTES) return 'vaultCode';
   return null;
 }
+
+/**
+ * #3334 — the grace-period sale relay pass runs in an invocation of its own,
+ * one minute after each main tick, so its database queries (two per pass and
+ * four per order, at most eight orders) never share the main tick's
+ * allowance, which the reminder pass already spends.
+ */
+export const GRACE_RELAY_TICK_OFFSET_MINUTES = 1;
+
+/** Whether this minute is the grace relay pass's. A missing or unreadable
+ *  schedule time is not: the main tick fails open on it. */
+export function graceRelayPassAt(scheduledTimeMs: number | undefined): boolean {
+  if (typeof scheduledTimeMs !== 'number' || !Number.isFinite(scheduledTimeMs)) return false;
+  return new Date(scheduledTimeMs).getUTCMinutes() % AGENT_TICK_CADENCE_MINUTES === GRACE_RELAY_TICK_OFFSET_MINUTES;
+}

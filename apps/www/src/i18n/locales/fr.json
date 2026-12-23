@@ -37,7 +37,7 @@
     "terms": "Conditions",
     "privacy": "Confidentialité",
     "cookieSettings": "Paramètres des cookies",
-    "license": "Licence BUSL 1.1",
+    "license": "Licences",
     "tagline": "Prêts vault-to-vault non dépositaires et locations de NFT, à un taux et une durée fixes convenus entre les deux parties. Transparents et on-chain.",
     "comingSoon": "Bientôt disponible",
     "supportedNetworks": "Réseaux pris en charge",
@@ -306,7 +306,7 @@
       "basics-custody": {
         "q": "Qui détient réellement mon argent pendant qu'un prêt est actif ?",
         "a1": "Personne d'autre que vous. Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et ne sont jamais mélangés aux fonds d'autres utilisateurs. Vous seul pouvez en retirer. La plateforme ne déplace ce qu'il contient que dans le cadre des prêts et des offres que vous acceptez, et toute modification du code du vault est annoncée au moins 7 jours avant de s'appliquer.",
-        "a2": "Les contrats sont open source, et des audits tiers sont requis avant le déploiement sur mainnet. En cas d'urgence, l'équipe peut mettre en pause les points d'entrée du protocole pour empêcher de nouveaux changements d'état jusqu'au retour à la normale. Une pause, la protection du compte ou la limite de retrait peuvent retarder un retrait."
+        "a2": "Le code source des contrats est public, et des audits tiers sont requis avant le déploiement sur mainnet. En cas d'urgence, l'équipe peut mettre le protocole en pause. Pendant une pause, les nouveaux prêts, les réclamations et les retraits ordinaires attendent, tandis que le remboursement d'un prêt depuis votre wallet et l'ajout de garantie restent ouverts. Une pause, la protection du compte ou la limite de retrait peuvent retarder un retrait."
       },
       "basics-vpfi-intro": {
         "q": "Qu'est-ce que VPFI, et faut-il en posséder pour utiliser l'app ?",

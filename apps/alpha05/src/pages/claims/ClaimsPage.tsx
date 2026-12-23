@@ -12,7 +12,7 @@ import { useLoanClaims } from '../../shared/claims/useLoanClaims';
 import { ReadyToClaim } from '../../shared/claims/ReadyToClaim';
 import { laneLabel } from '../../shared/claims/loanClaimReceipt';
 import { RewardsWidget } from '../../shared/claims/RewardsWidget';
-import { ASSET_ERC20 } from '../../shared/claims/loanClaim';
+import { ASSET_ERC20, slicesUnread } from '../../shared/claims/loanClaim';
 import { useCopy } from '../../shared/copy/useCopy';
 import { claimVerdict } from '../../shared/eligibility/claim';
 import { WhyLink } from '../../shared/help/WhyLink';
@@ -165,6 +165,8 @@ function ClaimCard({
       </p>
       {r.claim === null ? (
         <p className="tier-a">{text('claims.rowUnread')}</p>
+      ) : slicesUnread(r.side, r.claim) && payouts.length === 0 ? (
+        <p className="tier-a">{text('loanClaim.slicesUnread')}</p>
       ) : payouts.length === 0 ? (
         <p className="tier-b">{text('loanClaim.zeroClaim')}</p>
       ) : (
@@ -177,6 +179,7 @@ function ClaimCard({
           ))}
         </dl>
       )}
+      {r.claim !== null && payouts.length > 0 && slicesUnread(r.side, r.claim) ? <p className="tier-a">{text('loanClaim.slicesUnread')}</p> : null}
       {flow.held ? (
         <LoanClaim loanId={r.loanId} side={r.side} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
       ) : verdict?.state === 'open' ? (
