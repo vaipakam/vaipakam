@@ -13,7 +13,7 @@ name: Worker deploy lag
 # (`--selftest`).
 #
 # It needs read-only access to the account's Worker deployments: the
-# repository secret CLOUDFLARE_DEPLOY_READ_TOKEN (Account · Workers Scripts ·
+# main-only environment secret CLOUDFLARE_DEPLOY_READ_TOKEN (Account · Workers Scripts ·
 # Read, nothing else) and the repository variable CLOUDFLARE_ACCOUNT_ID.
 #
 # HOW THE OPERATOR HEARS OF IT: the shared alert path (alert-issue.yml) — an
