@@ -28,7 +28,7 @@ import { useLoanTokens } from './loanTokens';
 
 function Shown() {
   const q = useLoanTokens(7);
-  return <>{`${q.data?.collateralAsset ?? 'unread'} ${q.isError}`}</>;
+  return <>{`${q.data?.collateralAsset } ${q.isError}`}</>;
 }
 
 it('drops the tokens when a refresh fails, and gives them again once it succeeds', async () => {
@@ -43,7 +43,7 @@ it('drops the tokens when a refresh fails, and gives them again once it succeeds
   chain.down = true;
   await refresh();
   await settle();
-  expect(host.textContent).toBe('unread true');
+  expect(host.textContent).toBe('undefined true');
   chain.down = false;
   await refresh();
   await settle();
