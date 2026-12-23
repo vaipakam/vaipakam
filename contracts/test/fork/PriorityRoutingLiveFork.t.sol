@@ -5,6 +5,7 @@ import {Test, Vm} from "forge-std/Test.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestTerms} from "../helpers/LibTestTerms.sol";
 import {LibTestTiming} from "../helpers/LibTestTiming.sol";
 import {LibTestCalmPair} from "../helpers/LibTestCalmPair.sol";
 
@@ -276,6 +277,7 @@ contract PriorityRoutingLiveFork is Test {
 
     function _openIntent(address who) internal {
         _kyc(who);
+        LibTestTerms.accept(address(d), who);
         ERC20Mock(lendAsset).mint(who, 10 * PRINCIPAL);
         vm.startPrank(who);
         d.setLenderIntent(lendAsset, collAsset, 0, 10_000 ether, MIN_RATE_BPS, 5000, MAX_DURATION, 100 ether, false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max);
@@ -288,6 +290,7 @@ contract PriorityRoutingLiveFork is Test {
     function _postBorrower(string memory name) internal returns (uint256 offerId) {
         address b = makeAddr(name);
         _kyc(b);
+        LibTestTerms.accept(address(d), b);
         ERC20Mock(collAsset).mint(b, 1_000_000 ether);
         vm.prank(b);
         ERC20Mock(collAsset).approve(address(d), type(uint256).max);
