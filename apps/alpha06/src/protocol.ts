@@ -717,6 +717,7 @@ export function sender(
 }
 
 export type LiveLoan = {
+  treasuryFeeBpsAtInit?: number
   offerId: bigint
   liquidationLtvBpsAtInit: number
   id: bigint

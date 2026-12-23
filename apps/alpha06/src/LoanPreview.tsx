@@ -1,7 +1,7 @@
 import { useField } from './managementDraft.ts'
 import { useEffect, useState } from 'react'
 import type { Intent, State } from './management.ts'
-import { releaseBalance, installment } from './positionRules.ts'
+import { releaseBalance, releaseHealth, installment } from './positionRules.ts'
 import { exact, parse, pct } from './model.ts'
 import { Help } from './help/Guide.tsx'
 import { healthTextAtOpen, openingHealth } from './ltv.ts'
@@ -110,7 +110,7 @@ export function Release({ s, review }: { s: State; review: (i: Intent) => void }
   const left = releaseBalance(held, s.releasable, n)
   const token = s.p.pair.pledge
   return (
-    <details className="releaseLoan">
+    <details className="releaseLoan" data-task="collateral">
       <summary>Release collateral to vault</summary>
       <p>
         Releasing collateral lowers health. The loan stays open. <Help topic="borrowing/adjust" />
@@ -132,7 +132,7 @@ export function Release({ s, review }: { s: State; review: (i: Intent) => void }
           {left ? (
             <p>
               Remaining · {exact(left)} {token} · Est. health{' '}
-              {healthTextAtOpen(s.hf && s.hf < (1n << 256n) - 1n ? (s.hf * left) / held : undefined)}
+              {healthTextAtOpen(releaseHealth(s.hf, held, left)?.after)}
             </p>
           ) : (
             amount && <p>Enter a positive amount within the limit.</p>

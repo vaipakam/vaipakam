@@ -1,6 +1,8 @@
+import worthAbi from '@vaipakam/contracts/abis/PositionWorthFacet.json'
+import { extensionChecks } from './extensionChecks.ts'
 import withdrawals from '@vaipakam/contracts/abis/PartialWithdrawalFacet.json'
-import { releaseBalance } from './positionRules.ts'
-import { openingHealth } from './ltv.ts'
+import { releaseBalance, releaseHealth } from './positionRules.ts'
+import { healthTextAtOpen, openingHealth } from './ltv.ts'
 import { localTime } from './waitTime.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import { requireTokens, legs } from './tokenChecks.ts'
@@ -31,6 +33,7 @@ import { networkId } from './chains.ts'
 import { assets, exact, parse, pct } from './model.ts'
 import { orderedSources, buyerLabel, buyer, phase, settlementAmount, listingWindow } from './positionRules.ts'
 const abi = [
+  ...worthAbi,
   ...withdrawals,
   ...portfolioAbi,
   ...views,
@@ -62,7 +65,15 @@ type Instruction = [
   boolean,
   string,
 ]
-type Plan = { borrowerHolder: Address; rateBps: number; durationDays: bigint; newEnd: bigint; maxExtensionFee: bigint }
+type Worth = {
+  loanId: bigint
+  holder: Address
+  isLender: boolean
+  sellerClaimsAhead: bigint
+  advanceOwed: bigint
+  claimKnown: boolean
+  claimableNow: { asset: Address; amount: bigint }
+}
 type Split = [bigint, bigint, bigint, bigint, bigint, boolean, boolean]
 type Debt = [{ open: boolean; principalOwed: bigint; rateBps: number; slotOwner: Address }, bigint]
 export type Source = { kind: number; ref: string; slot: string }
@@ -142,10 +153,23 @@ export async function manage(p: Holding) {
   const stage = dates
     ? phase(at, dates[2], dates[3], window?.[0])
     : ['', 'Repaid', 'Defaulted', 'Settled', 'Fallback pending', 'Closed by matching'][loan.status]
-  const [extension, defaultable, bounds] = await Promise.all([
-    active && window && at >= window[0] && at <= window[1] ? optional<Plan>('extensionPlan', id, account) : undefined,
+  const [checks, defaultable, bounds, record] = await Promise.all([
+    active && window && at <= window[1]
+      ? extensionChecks(optional, id, account, at, loan.principalAsset, async () =>
+          borrower
+            ? account
+            : client.readContract({
+                address: deployments[networkId].positionNFT as Address,
+                abi: parseAbi(['function ownerOf(uint256) view returns (address)']),
+                functionName: 'ownerOf',
+                args: [loan.borrowerTokenId],
+                blockNumber: block,
+              }),
+        )
+      : undefined,
     stage === 'Grace ended' ? optional<boolean>('isLoanDefaultable', id) : undefined,
     listing ? optional<[boolean, bigint, bigint, bigint, bigint]>('getSaleListingBounds', id) : undefined,
+    active && !borrower ? optional<Worth>('positionWorth', token) : undefined,
   ])
   await guard()
   return {
@@ -172,7 +196,9 @@ export async function manage(p: Holding) {
     split,
     credits,
     stage,
-    extension,
+    checks,
+    extension: checks?.plan,
+    worth: record?.isLender && record.loanId === id && idOf(record.holder) === idOf(account) ? record : undefined,
     defaultable,
     instruction,
     read,
@@ -213,6 +239,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       const left = releaseBalance(loan.collateralAmount, s.releasable, n)
       if (!borrower || !s.dates || at > s.dates[3] || !left)
         throw Error('Collateral release limit changed or unavailable.')
+      const health = releaseHealth(s.hf, loan.collateralAmount, left)
       method = 'partialWithdrawCollateral'
       args = [id, n]
       title = 'Release collateral'
@@ -220,6 +247,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
         pledge(n) + ' from pledged collateral to your vault. A wallet withdrawal is separate.',
         pledge(left) +
           ' stays pledged. Debt and deadlines stay unchanged. Health falls and liquidation remains possible.',
+        'Estimated health · before → after: ' + healthTextAtOpen(health?.before) + ' → ' + healthTextAtOpen(health?.after),
       ]
       break
     }
@@ -410,12 +438,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     case 'extend': {
       const plan = s.extension
       requireState(plan)
-      const [asset, reserved, free, now, throughGrace] = await read<[Address, bigint, bigint, bigint, bigint]>(
-        'getExtendFunding',
-        id,
-        plan.borrowerHolder,
-      )
-      requireState(idOf(asset) === idOf(loan.principalAsset))
+      const [, reserved, free, now, throughGrace] = s.checks!.funding!
       method = 'extendLoanInPlace'
       title = 'Extend loan'
       details = [

@@ -4,6 +4,7 @@ import {
   buyer,
   installment,
   releaseBalance,
+  releaseHealth,
   orderedSources,
   instructionTimes,
   phase,
@@ -71,15 +72,98 @@ test('sale permission uses whole hours within maturity and 90 days', () => {
 })
 
 test('partial quote counts the late fee once and refuses inconsistent or refused quotes', () => {
-  const q={interestCharged:7n,lateFee:2n,remainingAfter:60n,payerTotal:47n,refusal:'0x'}
-  assert.equal(installment(100n,40n,q),q)
-  for(const changed of [{interestCharged:1n},{payerTotal:49n},{remainingAfter:59n},{refusal:'0x1234'}])
-    assert.equal(installment(100n,40n,{...q,...changed}),undefined)
-  assert.equal(installment(100n,100n,{...q,remainingAfter:0n,payerTotal:107n}),undefined)
+  const q = { interestCharged: 7n, lateFee: 2n, remainingAfter: 60n, payerTotal: 47n, refusal: '0x' }
+  assert.equal(installment(100n, 40n, q), q)
+  for (const changed of [{ interestCharged: 1n }, { payerTotal: 49n }, { remainingAfter: 59n }, { refusal: '0x1234' }])
+    assert.equal(installment(100n, 40n, { ...q, ...changed }), undefined)
+  assert.equal(installment(100n, 100n, { ...q, remainingAfter: 0n, payerTotal: 107n }), undefined)
 })
-test('collateral release needs a positive verified limit and collateral left on the loan',()=>{
- assert.equal(releaseBalance(100n,25n,25n),75n)
- for(const n of [0n,-1n,26n,100n])assert.equal(releaseBalance(100n,25n,n),undefined)
- assert.equal(releaseBalance(100n,undefined,1n),undefined)
- assert.equal(releaseBalance(100n,100n,100n),undefined)
+test('collateral release needs a positive verified limit and collateral left on the loan', () => {
+  assert.equal(releaseBalance(100n, 25n, 25n), 75n)
+  for (const n of [0n, -1n, 26n, 100n]) assert.equal(releaseBalance(100n, 25n, n), undefined)
+  assert.equal(releaseBalance(100n, undefined, 1n), undefined)
+  assert.equal(releaseBalance(100n, 100n, 100n), undefined)
+})
+
+import { payoffParts } from '../src/positionRules.ts'
+import { extensionChecks, extensionReason } from '../src/extensionChecks.ts'
+import { toFunctionSelector } from 'viem'
+
+test('full repayment groups late charges only after the due second and never guesses a missing quote', () => {
+  assert.deepEqual(payoffParts(100n, 110n, 10n, 10n), { label: 'Interest due', amount: 10n })
+  assert.deepEqual(payoffParts(100n, 112n, 11n, 10n), { label: 'Interest and late charges', amount: 12n })
+  assert.equal(payoffParts(100n, 99n, 10n, 10n), undefined)
+  assert.equal(payoffParts(100n, undefined, 10n, 10n), undefined)
+})
+
+test('renewal separates the first refusal from permissions, missing funding and fee cap', async () => {
+  const cap = { enabled: true, maxExtensionFee: 3n }
+  const values: Record<string, unknown> = {
+    getAutoExtendBorrowerCaps: cap,
+    getAutoExtendLenderCaps: cap,
+    getAutoExtendLendUntil: 0n,
+    previewExtension: [500, 2n, '0x'],
+    quoteExtensionFee: [4n, 3n, 0n, 0n],
+    getExtendFunding: [zeroAddress, 1n, 2n, 3n, 5n],
+  }
+  const run = () =>
+    extensionChecks(
+      async <T>(name: string) => values[name] as T,
+      1n,
+      zeroAddress,
+      100n,
+      zeroAddress,
+      async () => zeroAddress,
+    )
+  assert.equal((await run()).plan?.newEnd, 172900n)
+  values.quoteExtensionFee = [4n, 4n, 0n, 0n]
+  assert.equal((await run()).aboveLimit, true)
+  assert.equal((await run()).plan, undefined)
+  values.quoteExtensionFee = [4n, 2n, 0n, 0n]
+  values.getAutoExtendLenderCaps = { ...cap, enabled: false }
+  assert.equal((await run()).plan, undefined)
+  values.getAutoExtendLenderCaps = cap
+  delete values.getExtendFunding
+  assert.equal((await run()).plan, undefined)
+  values.previewExtension = [0, 0n, toFunctionSelector('BothSideAutoExtendRequired()')]
+  assert.match((await run()).reason!, /Both current permissions/)
+  assert.match(extensionReason('0x00000000')!, /unavailable/)
+})
+
+import { readFileSync } from 'node:fs'
+import { renewalMessages } from '../src/extensionChecks.ts'
+import { recordedClaim } from '../src/positionRules.ts'
+
+test('renewal labels match the exported catalogue and keep unknown revert data private', () => {
+  const path = new URL('./errorCatalogue.json', import.meta.resolve('@vaipakam/contracts/error-catalogue'))
+  const catalogue = JSON.parse(readFileSync(path, 'utf8')).errors
+  for (const [signature, message] of renewalMessages) {
+    const selector = toFunctionSelector(signature)
+    assert.equal(catalogue[selector]?.signature, signature)
+    assert.equal(extensionReason(selector + '00'.repeat(64)), message)
+  }
+  assert.equal(
+    extensionReason(toFunctionSelector('PeriodicCadenceMustSettleFirst()')),
+    "Loans with scheduled interest payments can't be extended.",
+  )
+  assert.match(extensionReason('0xdeadbeef')!, /unavailable/)
+})
+
+test('claim follows the recorded asset and never assumes unknown amounts are zero', () => {
+  const loan = { principalAsset: '0xAa', collateralAsset: '0xBb' }
+  const pair = { coin: 'mUSDC', pledge: 'mWETH' }
+  const show = (asset: string, amount = 2n, claimKnown = true) =>
+    recordedClaim({ claimKnown, claimableNow: { asset, amount } }, loan, pair)
+  assert.deepEqual(show('0xbb'), { amount: 2n, symbol: 'mWETH' })
+  assert.deepEqual(show('0xaa'), { amount: 2n, symbol: 'mUSDC' })
+  assert.equal(show('0xcc'), undefined)
+  assert.equal(show('0xbb', 0n, false), undefined)
+  assert.equal(show(zeroAddress), undefined)
+  assert.deepEqual(show(zeroAddress, 0n), { amount: 0n, symbol: '' })
+})
+
+test('collateral release compares health at the same prices and leaves unknowns unquoted', () => {
+  assert.deepEqual(releaseHealth(2n * 10n ** 18n, 100n, 75n), { before: 2n * 10n ** 18n, after: 15n * 10n ** 17n })
+  for (const hf of [undefined, 0n, (1n << 256n) - 1n]) assert.equal(releaseHealth(hf, 100n, 75n), undefined)
+  assert.equal(releaseHealth(1n, 0n, 0n), undefined)
 })
