@@ -450,14 +450,18 @@
       "why": "applies a renderer or transfer-check replacement the Timelock proposed, once MIN_COMPONENT_DELAY has passed; the Timelock's executor runs it with the change it scheduled. No keeper pass backs it"
     },
     "PositionNFT.executeLockDelay(address)": {
-      "class": "gap",
-      "issue": "#3205",
-      "why": "applies a holder's own requested lock-delay lowering once the current delay has passed; anyone may call it and only the holder waits on it. No keeper pass backs it yet; a follow-up issue tracks one"
+      "class": "keeper",
+      "pass": "protocolUpkeep",
+      "flag": "POSITION_UNLOCK_ENABLED",
+      "evidence": "apps/keeper/src/positionLockUpkeep.ts",
+      "note": "#5066: step 10, from the contract's own list of pending requests; applies a holder's own requested lock-delay lowering once the current delay has passed"
     },
     "PositionNFT.executeUnlock(address)": {
-      "class": "gap",
-      "issue": "#3205",
-      "why": "applies a holder's own requested unlock once its lock delay has passed; anyone may call it and only the holder waits on it. No keeper pass backs it yet; a follow-up issue tracks one"
+      "class": "keeper",
+      "pass": "protocolUpkeep",
+      "flag": "POSITION_UNLOCK_ENABLED",
+      "evidence": "apps/keeper/src/positionLockUpkeep.ts",
+      "note": "#5066: step 10, from the contract's own list of pending requests; applies a holder's own requested unlock once its lock delay has passed"
     },
     "PositionNFT.lock()": {
       "class": "user",

@@ -965,6 +965,7 @@ export const PASS_ARMING_FLAGS = [
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
   'CLAIM_RUN_ENABLED',
+  'POSITION_UNLOCK_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   // Read by a pass for one of its steps: the confidence reading sends
   // (liquidityConfidence) and the liquidator's sender pool (#4783).

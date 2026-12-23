@@ -508,6 +508,11 @@ interface BaseEnv {
    *  holder allowed anyone to run (`ClaimFacet.runClaim`). Also needs
    *  PROTOCOL_UPKEEP_ENABLED. */
   CLAIM_RUN_ENABLED?: string;
+  /** #5066 — protocolUpkeep step 10: apply each position-token unlock and
+   *  each shorter waiting time its holder asked for, once its wait is over
+   *  (`PositionNFT.executeUnlock`, `executeLockDelay`). Also needs
+   *  PROTOCOL_UPKEEP_ENABLED. */
+  POSITION_UNLOCK_ENABLED?: string;
   /** 'true' adds the #4142 internal match availability record to the
    *  liquidator as its read-only third phase: per loan in the internal-match
    *  priority window, whether a match was available at each look and how the
@@ -811,6 +816,7 @@ export const PLAIN_VAR_KEYS = [
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
   'CLAIM_RUN_ENABLED',
+  'POSITION_UNLOCK_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
   'GRACE_SALE_ENABLED',
@@ -1070,6 +1076,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PLEDGE_SHORT_ALERT_ENABLED: raw.PLEDGE_SHORT_ALERT_ENABLED,
     PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
     CLAIM_RUN_ENABLED: raw.CLAIM_RUN_ENABLED,
+    POSITION_UNLOCK_ENABLED: raw.POSITION_UNLOCK_ENABLED,
     MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
     GRACE_SALE_ENABLED: raw.GRACE_SALE_ENABLED,
