@@ -159,7 +159,7 @@ describe('offer amounts kept for the token holder', () => {
           fields: {
             offerType: 1, assetType: 0, collateralAssetType: 2, amount: 500n, tokenId: 0n, collateralAsset: NFT,
             collateralAmount: 1n, interestRateBps: 700n, durationDays: 30n, amountMax: 500n,
-            interestRateBpsMax: 700n, linkKind: 0,
+            interestRateBpsMax: 700n, expiresAt: 5_000n, fillMode: 1, linkKind: 0,
           },
         }, 10, 1),
         ev('OfferCanceled', { offerId, creator: HOLDER, by: BUYER }, 11, 0),
@@ -179,7 +179,7 @@ describe('offer amounts kept for the token holder', () => {
     const row = () => h.db.prepare('SELECT * FROM offers WHERE offer_id = 5').get();
     expect(row()).toMatchObject({
       status: 'cancelled', is_stub: 1, lending_asset: COIN, collateral_asset: NFT, amount: '500',
-      interest_rate_bps: 700, collateral_amount: '1', duration_days: 30,
+      interest_rate_bps: 700, collateral_amount: '1', duration_days: 30, expires_at: 5_000, fill_mode: 1,
     });
     const budget = createBudget('test', { external: 1_000, d1Queries: 1_000 });
     await refreshStubOffers(gone, DIAMOND, CHAIN, h.env, budget, 12n);

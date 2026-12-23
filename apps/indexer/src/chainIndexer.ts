@@ -3669,6 +3669,8 @@ interface CreatedFields {
   durationDays: bigint;
   amountMax: bigint;
   interestRateBpsMax: bigint;
+  expiresAt: bigint;
+  fillMode: number | bigint;
   linkKind: number | bigint;
 }
 
@@ -3677,7 +3679,7 @@ interface CreatedFields {
  *  unfilled offer is deleted on chain), and then this is all the row will ever
  *  hold. Without the event the figures are placeholders, asset `'0x'`. */
 function createdTermColumns(terms: { lendingAsset: Address; fields: CreatedFields } | undefined) {
-  if (!terms) return ['0x', '0x', 0, 0, '0', '0', '0', 0, 0, '0', 0] as const;
+  if (!terms) return ['0x', '0x', 0, 0, '0', '0', '0', 0, 0, '0', 0, 0, 0] as const;
   const f = terms.fields;
   return [
     terms.lendingAsset.toLowerCase(),
@@ -3692,6 +3694,8 @@ function createdTermColumns(terms: { lendingAsset: Address; fields: CreatedField
     f.collateralAmount.toString(),
     // stored-term: written as stored, never read here as the term.
     Number(f.durationDays),
+    Number(f.expiresAt),
+    Number(f.fillMode),
   ] as const;
 }
 
@@ -4114,14 +4118,14 @@ export async function processOfferLogs(
         (chain_id, offer_id, status, creator, offer_type,
          lending_asset, collateral_asset, asset_type, collateral_asset_type,
          token_id, amount, amount_max, interest_rate_bps, interest_rate_bps_max,
-         collateral_amount, duration_days,
+         collateral_amount, duration_days, expires_at, fill_mode,
          principal_liquidity, collateral_liquidity,
          creator_current_owner,
          is_stub, link_kind,
          first_seen_block, created_log_index, first_seen_at, updated_at,
          last_event_block, last_event_tx_index, last_event_log_index)
        VALUES
-        (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,

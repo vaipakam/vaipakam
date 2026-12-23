@@ -139,5 +139,6 @@
   "0166_signed_offer_ended_at.sql",
   "0168_slot_history_indexes.sql",
   "0169_offer_refund_holds.sql",
-  "0170_indexer_replay_state.sql"
+  "0170_indexer_replay_state.sql",
+  "0171_offer_refund_hold_offer_index.sql"
 ]

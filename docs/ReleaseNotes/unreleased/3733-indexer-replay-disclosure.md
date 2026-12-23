@@ -8,6 +8,6 @@ The ingest health route states this per network beside the cursor, and every rea
 
 The connected app reads the statement before the cursor's age. While the index is rebuilding, every market list says the figures are being rebuilt and may be incomplete; a gap beyond the caught-up cut is stated in blocks; the Support drawer calls the index up to date only when the indexer said it is not rebuilding. The new copy is translated into all nine shipped languages.
 
-Closes #3733.
+An offer whose own chain read is still waiting now carries the end time and fill mode its creation event states, and is left out of the closest-match lists until that read is done.
 
-> Caveat: the alpha05 app's notice is built in its own thread against the same field.
+Closes #3733.
