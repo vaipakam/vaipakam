@@ -1,0 +1,22 @@
+{
+  "gaps": [
+    {"app": "alpha05", "path": "/loans/slot-history", "issue": 3770},
+    {"app": "alpha05", "path": "/watch/loans/add", "issue": 3769},
+    {"app": "alpha05", "path": "/watch/loans/remove", "issue": 3769},
+    {"app": "alpha05", "path": "/watch/loans/list", "issue": 3769},
+    {"app": "alpha05", "path": "/goals/save", "issue": 3771},
+    {"app": "alpha05", "path": "/goals/delete", "issue": 3771},
+    {"app": "alpha05", "path": "/goals/list", "issue": 3771},
+    {"app": "alpha05", "path": "/vaults/*/*/unrecognised", "issue": 3435}
+  ],
+  "joined": [
+    {"app": "alpha06", "path": "/*", "file": "src/Earnings.tsx", "calls": ["/statements/*", "/activity"]},
+    {"app": "alpha06", "path": "/*/by-current-holder/*", "file": "src/holders.ts", "calls": ["/loans/by-current-holder/*", "/offers/by-current-holder/*"]}
+  ],
+  "elsewhere": {
+    "*": ["/tx/*", "/address/*", "/token/*"],
+    "app": ["/positions/wallet", "/positions/token", "/app/loans", "/alerts", "/allowances", "/keepers", "/api/v1/token_security/*", "/rpc/*", "/assets/"],
+    "alpha05": ["/rpc/*", "/bundler/*/*", "/terms", "/privacy", "/view", "/help/*", "/v1/chains/*/safes/*/transactions/queued"],
+    "alpha06": ["/auto", "/activity/alerts", "/new", "/request", "/lend", "/borrow", "/markets/*", "/portfolio/private", "/api/market", "/api/token-check"]
+  }
+}
