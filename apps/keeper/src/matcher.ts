@@ -46,6 +46,7 @@
  */
 
 import { decodeEventLog, zeroAddress, type Abi, type Address, type Hex } from 'viem';
+import { sendChecked } from './attempt';
 import { ownReceipt } from './ownReceipt';
 import {
   MetricsFacetABI,
@@ -1076,13 +1077,11 @@ async function submitMatch(
   if (!account) return 'unsent';
   let hash: Hex;
   try {
-    hash = await ctx.wallet.writeContract({
+    hash = await sendChecked(ctx, {
       address: ctx.diamond,
       abi: MATCHER_ABI,
       functionName: 'matchOffers',
       args: [lenderId, borrowerId],
-      account,
-      chain: ctx.wallet.chain,
     });
   } catch (err) {
     const errStr = redactedError(err, { stack: false });
@@ -1358,7 +1357,7 @@ async function submitIntentFill(
   if (!account) return null;
   let hash: Hex;
   try {
-    hash = await ctx.wallet.writeContract({
+    hash = await sendChecked(ctx, {
       address: ctx.diamond,
       abi: MATCHER_ABI,
       functionName: 'matchIntent',
@@ -1370,8 +1369,6 @@ async function submitIntentFill(
         borrowerId,
         fillAmount,
       ],
-      account,
-      chain: ctx.wallet.chain,
     });
   } catch (err) {
     const errStr = redactedError(err, { stack: false });
@@ -2144,13 +2141,11 @@ async function submitRoll(
   const { functionName } = route;
   let hash: Hex;
   try {
-    hash = await ctx.wallet.writeContract({
+    hash = await sendChecked(ctx, {
       address: route.address,
       abi: route.abi,
       functionName,
       args: [loanId],
-      account,
-      chain: ctx.wallet.chain,
     });
   } catch (err) {
     // RelendReturnsOff — the slot stopped lending again what comes back (or

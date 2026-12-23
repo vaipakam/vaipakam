@@ -42,10 +42,12 @@ import {
   type Abi,
   type Address,
   type Hex,
+  type PublicClient,
 } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { bestEffortGasEstimate, type BestEffortGasNode } from '@vaipakam/lib/bestEffortGas';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
+import { withAttempt, type Attemptable } from './attempt';
 import { settleBy } from './batchRead';
 import { ownReceipt } from './ownReceipt';
 import { knownUnsent } from './sendBudget';
@@ -199,6 +201,12 @@ export function landedFromLogs(
   return pairs.map((p) => seen.get(`${p.lenderId}:${p.borrowerId}`) ?? null);
 }
 
+/** How far one bundle's send went. */
+type BundleSend =
+  | { at: 'unsent' }
+  | { at: 'uncertain'; kept: readonly number[] }
+  | { at: 'sent'; kept: readonly number[]; keptPairs: MatchPair[]; dropped: number; hash: Hex };
+
 /** The chain calls of the bundled send, for one chain's keeper context. */
 export interface MatchBundleChainIO {
   /** `previewMatch(L, B)` read after `queued` has run, as the raw result
@@ -215,8 +223,8 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
   const self: Address = ctx.wallet.account?.address ?? zeroAddress;
   const tag = `[matcher] chain=${ctx.chainId} bundle`;
 
-  const simulate = async (calls: ReturnType<typeof bundleCalls>): Promise<MulticallResult[]> => {
-    const { result } = await ctx.client.simulateContract({
+  const simulateOn = async (client: PublicClient, calls: ReturnType<typeof bundleCalls>): Promise<MulticallResult[]> => {
+    const { result } = await client.simulateContract({
       address: ctx.diamond,
       abi: BUNDLE_ABI,
       functionName: 'multicall',
@@ -227,23 +235,105 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
   };
 
   /** The reads the best-effort gas rule sizes a bundle with. */
-  const gasNode: BestEffortGasNode = {
+  const gasNode = (client: PublicClient): BestEffortGasNode => ({
     estimate: (calls) =>
-      ctx.client.estimateContractGas({
+      client.estimateContractGas({
         address: ctx.diamond,
         abi: BUNDLE_ABI,
         functionName: 'multicall',
         args: [calls],
         account: self,
       }),
-    simulate,
-  };
+    simulate: (calls) => simulateOn(client, calls),
+  });
 
   /** The gas limit these pairs would be sent with: the one figure every cap
    *  check and the send itself use. Undefined when no estimate runs. */
-  const sendLimit = async (pairs: readonly MatchPair[]): Promise<bigint | undefined> => {
-    const estimate = await bestEffortGasEstimate(bundleCalls(pairs), gasNode);
+  const sendLimit = async (client: PublicClient, pairs: readonly MatchPair[]): Promise<bigint | undefined> => {
+    const estimate = await bestEffortGasEstimate(bundleCalls(pairs), gasNode(client));
     return estimate === undefined ? undefined : gasLimitFromEstimate(estimate);
+  };
+
+  /** One judgement of the whole bundle and its send, on one provider (#4921):
+   *  a bundle whose items all fail still succeeds, so the chain's own check at
+   *  the send tells nothing, and what was measured must be what is sent. It
+   *  changes nothing outside itself, since it can run twice. */
+  const judgeAndSend = async (on: Attemptable, pairs: readonly MatchPair[], deadlineMs: number): Promise<BundleSend> => {
+    // 3. The final simulation: an item it refuses is left out.
+    let results: MulticallResult[];
+    try {
+      results = await settleBy(simulateOn(on.client, bundleCalls(pairs)), deadlineMs, () => {
+        throw new Error('still in flight at the deadline');
+      });
+    } catch (err) {
+      console.log(`${tag}: final simulation failed, nothing sent: ${summarizeFailure(err, 200)}`);
+      return { at: 'unsent' };
+    }
+    const kept: number[] = [];
+    results.forEach((r, i) => {
+      if (r?.success) kept.push(i);
+    });
+    const dropped = pairs.length - kept.length;
+    if (kept.length === 0) {
+      console.log(`${tag}: every item refused by the final simulation (${pairs.length}); nothing sent`);
+      return { at: 'unsent' };
+    }
+    // The gas cap holds for the bundle actually sent: `fits` measured an
+    // earlier state of the chain, and never measures a pair on its own. Past
+    // the cap the later half is left out, down to one pair, which is then
+    // not sent at all. A pair left out here is tried again next run.
+    let gas: bigint | undefined;
+    let sentCount = kept.length;
+    for (;;) {
+      const trial = kept.slice(0, sentCount).map((i) => pairs[i]!);
+      // eslint-disable-next-line no-await-in-loop
+      gas = await settleBy(sendLimit(on.client, trial), deadlineMs, () => undefined);
+      if (gas === undefined || gas <= cfg.gasCap) break;
+      if (sentCount === 1) {
+        const { lenderId, borrowerId } = pairs[kept[0]!]!;
+        console.log(
+          `${tag}: lender=${lenderId} borrower=${borrowerId} not sent: alone it needs a limit of ${gas} gas, past the cap of ${cfg.gasCap}`,
+        );
+        return { at: 'unsent' };
+      }
+      sentCount = Math.floor(sentCount / 2);
+    }
+    if (sentCount < kept.length) {
+      console.log(`${tag}: ${kept.length - sentCount} item(s) left for the next run: with them the bundle is past the gas cap`);
+      kept.length = sentCount;
+    }
+    const keptPairs = kept.map((i) => pairs[i]!);
+    const calls = bundleCalls(keptPairs);
+    if (gas === undefined) {
+      console.log(`${tag}: no gas figure under which its ${keptPairs.length} item(s) run; nothing sent`);
+      return { at: 'unsent' };
+    }
+    if (Date.now() >= deadlineMs) {
+      console.log(`${tag}: out of time after the final checks; nothing sent`);
+      return { at: 'unsent' };
+    }
+
+    let hash: Hex;
+    try {
+      hash = await on.wallet.writeContract({
+        address: ctx.diamond,
+        abi: BUNDLE_ABI,
+        functionName: 'multicall',
+        args: [calls],
+        gas,
+        account: on.wallet.account!,
+        chain: on.wallet.chain,
+      });
+    } catch (err) {
+      reportSendError(
+        `${tag} items=${keptPairs.length}`,
+        err,
+        `broadcast failed: ${summarizeFailure(err)}`,
+        console.log,
+      );
+      return knownUnsent(err) ? { at: 'unsent' } : { at: 'uncertain', kept };
+    }
+    return { at: 'sent', kept, keptPairs, dropped, hash };
   };
 
   return {
@@ -260,7 +350,7 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
             allowFailure: true,
           },
         ];
-        const results = await simulate(calls);
+        const results = await simulateOn(ctx.client, calls);
         const last = results[results.length - 1];
         if (!last || !last.success) return null;
         return decodeFunctionResult({
@@ -276,91 +366,18 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
     async fits(queued, next) {
       if (queued.length === 0) return true;
       // No figure means not known to fit: the queued bundle goes first.
-      const gas = await sendLimit([...queued, next]);
+      const gas = await sendLimit(ctx.client, [...queued, next]);
       return gas !== undefined && gas <= cfg.gasCap;
     },
 
     async send(pairs, deadlineMs) {
       const outcomes: BundleItemOutcome[] = pairs.map(() => 'unsent');
-      const account = ctx.wallet.account;
-      if (!account || pairs.length === 0) return outcomes;
+      if (!ctx.wallet.account || pairs.length === 0) return outcomes;
 
-      // 3. The final simulation: an item it refuses is left out.
-      let results: MulticallResult[];
-      try {
-        results = await settleBy(simulate(bundleCalls(pairs)), deadlineMs, () => {
-          throw new Error('still in flight at the deadline');
-        });
-      } catch (err) {
-        console.log(`${tag}: final simulation failed, nothing sent: ${summarizeFailure(err, 200)}`);
-        return outcomes;
-      }
-      const kept: number[] = [];
-      results.forEach((r, i) => {
-        if (r?.success) kept.push(i);
-      });
-      const dropped = pairs.length - kept.length;
-      if (kept.length === 0) {
-        console.log(`${tag}: every item refused by the final simulation (${pairs.length}); nothing sent`);
-        return outcomes;
-      }
-      // The gas cap holds for the bundle actually sent: `fits` measured an
-      // earlier state of the chain, and never measures a pair on its own. Past
-      // the cap the later half is left out, down to one pair, which is then
-      // not sent at all. A pair left out here is tried again next run.
-      let gas: bigint | undefined;
-      let sentCount = kept.length;
-      for (;;) {
-        const trial = kept.slice(0, sentCount).map((i) => pairs[i]!);
-        // eslint-disable-next-line no-await-in-loop
-        gas = await settleBy(sendLimit(trial), deadlineMs, () => undefined);
-        if (gas === undefined || gas <= cfg.gasCap) break;
-        if (sentCount === 1) {
-          const { lenderId, borrowerId } = pairs[kept[0]!]!;
-          console.log(
-            `${tag}: lender=${lenderId} borrower=${borrowerId} not sent: alone it needs a limit of ${gas} gas, past the cap of ${cfg.gasCap}`,
-          );
-          return outcomes;
-        }
-        sentCount = Math.floor(sentCount / 2);
-      }
-      if (sentCount < kept.length) {
-        console.log(`${tag}: ${kept.length - sentCount} item(s) left for the next run: with them the bundle is past the gas cap`);
-        kept.length = sentCount;
-      }
-      const keptPairs = kept.map((i) => pairs[i]!);
-      const calls = bundleCalls(keptPairs);
-      if (gas === undefined) {
-        console.log(`${tag}: no gas figure under which its ${keptPairs.length} item(s) run; nothing sent`);
-        return outcomes;
-      }
-      if (Date.now() >= deadlineMs) {
-        console.log(`${tag}: out of time after the final checks; nothing sent`);
-        return outcomes;
-      }
-
-      let hash: Hex;
-      try {
-        hash = await ctx.wallet.writeContract({
-          address: ctx.diamond,
-          abi: BUNDLE_ABI,
-          functionName: 'multicall',
-          args: [calls],
-          gas,
-          account,
-          chain: ctx.wallet.chain,
-        });
-      } catch (err) {
-        reportSendError(
-          `${tag} items=${keptPairs.length}`,
-          err,
-          `broadcast failed: ${summarizeFailure(err)}`,
-          console.log,
-        );
-        if (knownUnsent(err)) return outcomes;
-        for (const i of kept) outcomes[i] = 'uncertain';
-        return outcomes;
-      }
+      const went = await withAttempt(ctx, { cutoffMs: deadlineMs }, (on) => judgeAndSend(on, pairs, deadlineMs));
+      if (went.at === 'uncertain') for (const i of went.kept) outcomes[i] = 'uncertain';
+      if (went.at !== 'sent') return outcomes;
+      const { kept, keptPairs, dropped, hash } = went;
 
       try {
         const receipt = await ownReceipt(ctx.client, {

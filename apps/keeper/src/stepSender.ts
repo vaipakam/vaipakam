@@ -18,13 +18,15 @@
 // gives each its own share (`stepBudgets`) so none can starve another. Each pass names its own ABI, the refusals that are
 // races rather than faults, and the refusal a paused protocol gives.
 
-import type { Abi, Address, Hex, PublicClient, TransactionReceipt } from 'viem';
+import type { Abi, Address, PublicClient, TransactionReceipt } from 'viem';
 import { ownReceipt } from './ownReceipt';
 import { PastRunDeadline } from './batchRead';
 import { classify, revertArgs, revertSelector, shortErr } from './callErrors';
 import { keeperTxPending } from './keeperSend';
 import type { KeeperContext } from './keeper';
 import { isDefinitiveRejection, reportSendError, sendDeferral } from './submissionQueue';
+import { sendSimulated } from './attempt';
+import { lateHandovers, noteLateBaseline } from './publicSends';
 import { recordDecision, withSubject, type DecisionOutcome } from './decisionRecord';
 
 /** 'landed'; 'skipped' (not sent: budget, deadline, a race, no key, or the
@@ -113,6 +115,9 @@ export class StepSender {
   private ctx: KeeperContext | null | undefined;
   private sends = 0;
   private pendingChecked = false;
+  /** The late handovers of the keeper's own sends counted when the run looked
+   *  for an unmined one: every call's attempt starts from this count. */
+  private lateAtCheck = 0;
   stopped = false;
   stopReason = '';
   /** Why the run stopped sending, when that is a fault that can repeat run
@@ -280,6 +285,7 @@ export class StepSender {
     // asked, once per run, before the first send.
     if (!this.pendingChecked) {
       let pending: string | null;
+      this.lateAtCheck = lateHandovers(ctx.chainId, ctx.wallet.account!.address);
       try {
         pending = await keeperTxPending(ctx.client as PublicClient, ctx.wallet.account!.address, ctx.chainId);
       } catch (err) {
@@ -291,10 +297,22 @@ export class StepSender {
       if (pending !== null) return this.stopAt(key, pending, `a transaction of the keeper's own is still unmined on this chain (${pending})`, `a transaction of its own is still unmined on this chain (${pending}), so it sent nothing behind it`);
       this.pendingChecked = true;
     }
-    let simulated: unknown;
-    try {
-      ({ result: simulated } = await ctx.client.simulateContract({ address: to ?? this.config.target ?? ctx.diamond, abi, functionName, args, value, account: ctx.wallet.account! }));
-    } catch (err) {
+    // One provider for the simulation and the send it leads to (#4921). The
+    // simulation is the last check: it is one decision, and `worth` reads its
+    // result. What follows, the gas estimate and the send, judges nothing.
+    const made = await sendSimulated(
+      ctx,
+      { address: to ?? this.config.target ?? ctx.diamond, abi, functionName, args, value },
+      {
+        worth,
+        opening: (on) => noteLateBaseline(on.client, on.chainId, on.wallet.account!.address, this.lateAtCheck),
+        // The send is made with its subject named, so the broadcast path
+        // records it against this pass, step and subject (#3920).
+        around: (send) => withSubject(ctx.chainId, step, subject, send),
+      },
+    );
+    if (made.at === 'simulation') {
+      const { err } = made;
       if (err instanceof PastRunDeadline) return this.stopAt(key, 'deadline', "past the run's read cutoff; next run");
       const c = classify(err);
       if ('unread' in c) {
@@ -323,21 +341,15 @@ export class StepSender {
       if (!this.config.unrecorded?.has(reason)) (this.refused as DeclineMap).setQuiet(key, reason);
       return reason;
     }
-    if (worth !== undefined && !worth(simulated)) {
+    if (made.at === 'idle') {
       this.decide(key, 'skipped', `the simulation shows ${functionName} would do nothing now`);
       return 'idle';
     }
     this.sends += 1;
     this.stepSends.set(step, (this.stepSends.get(step) ?? 0) + 1);
     const label = `[keeper] ${pass} chain=${ctx.chainId} ${functionName}(${subject})`;
-    let hash: Hex;
-    try {
-      // The send is made with its subject named, so the broadcast path
-      // records it against this pass, step and subject (#3920).
-      hash = (await withSubject(ctx.chainId, step, subject, () =>
-        ctx.wallet.writeContract({ address: to ?? this.config.target ?? ctx.diamond, abi, functionName, args, value, chain: undefined, account: ctx.wallet.account ?? null } as never),
-      )) as Hex;
-    } catch (err) {
+    if (made.at === 'send') {
+      const { err } = made;
       // A deferral sent nothing, and says so.
       const deferral = sendDeferral(err);
       reportSendError(label, err, `send failed: ${shortErr(err)}`);
@@ -353,9 +365,10 @@ export class StepSender {
         `the node ${refused ? 'refused' : 'did not answer'} its send of ${functionName} for ${describe(subject)} (${shortErr(err)})${refused ? ', so nothing went out' : ', which may still have gone out'}; a refusal like insufficient funds for ${this.config.spends} repeats every run until it is fixed`,
       );
     }
+    const { hash } = made;
     console.log(`${label} value=${value} tx=${hash}`);
     try {
-      const receipt = await ownReceipt(ctx.client, { hash, timeout: this.config.receiptTimeoutMs });
+      const receipt = await ownReceipt(made.client, { hash, timeout: this.config.receiptTimeoutMs });
       if (receipt.status !== 'success') {
         (this.refused as DeclineMap).setQuiet(key, `reverted on chain (tx ${hash})`);
         this.decide(key, 'failed', `${functionName} reverted on chain`, hash);

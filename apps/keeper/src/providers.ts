@@ -27,6 +27,11 @@
 // - A DECISION (`ReadSession.decision()`) is bound to the session's provider
 //   and pinned to one block: every `latest` read it makes is read at that
 //   block, and a fault spends the whole decision.
+// - An ATTEMPT (`openAttempt`, run by `attempt.ts`) is one judgement and the
+//   send it leads to: from its first read to its signature it stays on one
+//   provider, its wallet included, and the first fault anywhere in it spends
+//   all of it. Its final gate (`attemptGate`) is a decision whose block is
+//   never below a head the attempt already saw.
 //
 // Stage 1 of #4921 serves only the FIRST provider of each list
 // (`SERVED_PROVIDER_LIMIT`): the send path and the confirm read land in
@@ -36,6 +41,7 @@
 import {
   createPublicClient,
   http,
+  type Hex,
   type HttpTransportConfig,
   type PublicClient,
   type Transport,
@@ -295,6 +301,43 @@ type RequestFn = (args: Request) => Promise<unknown>;
 /** Whether `method` hands the network a transaction. */
 const isSend = (method: string): boolean => method.startsWith('eth_send');
 
+/**
+ * One attempt's state, shared by its read client and its wallet: the provider
+ * it stays on, whether a request of it faulted, and how far it got.
+ */
+class AttemptState {
+  readonly span: Span;
+  /** The highest head the attempt saw, or null while it has read none. */
+  head: bigint | null = null;
+  /** Whether a send of the attempt was signed: from there the send rules
+   *  apply, and the attempt is never made again. */
+  signed = false;
+
+  constructor(
+    readonly chainId: number,
+    index: number,
+  ) {
+    this.span = { index, cell: { spent: null }, before: null, released: false };
+  }
+
+  /** The bytes are signed: the broadcast and what follows it may move on. */
+  sign(): void {
+    this.signed = true;
+    this.span.released = true;
+  }
+
+  /** Back to the one provider for a further send, unless it faulted since. */
+  prepare(): void {
+    const { spent } = this.span.cell;
+    if (spent) throw spentFault(this.chainId, this.span.index, spent.by);
+    this.span.released = false;
+  }
+
+  saw(head: bigint): void {
+    if (this.head === null || head > this.head) this.head = head;
+  }
+}
+
 /** One session: its list, and the provider it holds until a fault. */
 class Binding {
   /** The provider held, or null before the first request and after a fault. */
@@ -307,26 +350,38 @@ class Binding {
     readonly list: ProviderList,
     readonly options: ProviderTransportOptions | undefined,
     readonly now: () => number,
-  ) {}
+    /** The attempt this session is part of, or null. */
+    readonly attempt: AttemptState | null = null,
+  ) {
+    if (attempt) this.held = attempt.span.index;
+  }
 
+  /** The provider held once nothing binds the session. */
   hold(): number {
     return (this.held ??= pick(this.list, this.now()));
   }
 
-  /** Binds every request to the provider held now until released. */
-  span(): { readonly position: number; release(): void } {
-    const before = this.#span;
-    const mine: Span = { index: before?.index ?? this.hold(), spent: null, before, released: false };
+  /** The hold in force: the innermost one not released, the attempt's last. */
+  #inForce(): Span | null {
+    // Holds may be let go in any order: one already released is never put
+    // back in force.
+    while (this.#span?.released) this.#span = this.#span.before;
+    if (this.#span) return this.#span;
+    return this.attempt && !this.attempt.span.released ? this.attempt.span : null;
+  }
+
+  /** The provider the next request goes to. */
+  position(): number {
+    return this.#inForce()?.index ?? this.hold();
+  }
+
+  /** Binds every request to the provider held now until released. A hold
+   *  inside another is part of it: a fault in either spends both. */
+  span(): Span & { release(): void } {
+    const outer = this.#inForce();
+    const mine: Span = { index: outer?.index ?? this.hold(), cell: outer?.cell ?? { spent: null }, before: this.#span, released: false };
     this.#span = mine;
-    return {
-      position: mine.index,
-      release: () => {
-        mine.released = true;
-        // Holds may be let go in any order: one already released is never put
-        // back in force.
-        while (this.#span?.released) this.#span = this.#span.before;
-      },
-    };
+    return Object.assign(mine, { release: () => void (mine.released = true) });
   }
 
   /** Lets go of `index`, unless the session has already moved on from it. */
@@ -342,7 +397,8 @@ class Binding {
   }
 
   /** One request on one named provider. A fault rests it; the error is the provider's own. */
-  async ask(index: number, args: Request): Promise<unknown> {
+  async ask(index: number, asked: Request): Promise<unknown> {
+    const args = ownFigures(asked);
     let request = this.#requests.get(index);
     if (!request) {
       const transport = http(urls(this.list)[index], this.options)({});
@@ -361,6 +417,9 @@ class Binding {
       if (c.kind !== 'answer') {
         rest(this.list.chainId, index, c.kind, c.why, this.now());
         this.release(index);
+        // After the signature nothing holds the attempt, but a further send
+        // of it still needs the provider that judged it.
+        if (this.attempt?.span.index === index) this.attempt.span.cell.spent ??= { by: err };
       }
       throw err;
     }
@@ -368,13 +427,13 @@ class Binding {
 
   /** A plain session's request, on the provider it holds. */
   readonly request: RequestFn = async (args) => {
-    const span = this.#span;
+    const span = this.#inForce();
     if (span === null) return this.#serve(this.hold(), args);
-    if (span.spent) throw spentFault(this.list.chainId, span.index, span.spent.by);
+    if (span.cell.spent) throw spentFault(this.list.chainId, span.index, span.cell.spent.by);
     try {
       return await this.#serve(span.index, args);
     } catch (err) {
-      if (err instanceof ProviderFault || classifyProviderError(err).kind !== 'answer') span.spent ??= { by: err };
+      if (err instanceof ProviderFault || classifyProviderError(err).kind !== 'answer') span.cell.spent ??= { by: err };
       throw err;
     }
   };
@@ -385,16 +444,36 @@ class Binding {
     if (head !== null) {
       const lag = noteHead(this.list.chainId, head, this.now());
       if (lag !== null && this.list.served > 1) throw this.lagging(index, behind(lag));
+      this.attempt?.saw(head);
     }
     return result;
   }
 }
 
-/** One provider for a run of requests; `spent` once it faulted. */
-type Span = { readonly index: number; spent: { by: unknown } | null; readonly before: Span | null; released: boolean };
+/** One provider for a run of requests. `cell.spent` is set once it faulted,
+ *  and is shared by the holds inside it. */
+type Span = { readonly index: number; readonly cell: { spent: { by: unknown } | null }; readonly before: Span | null; released: boolean };
+
+/**
+ * Keeps two figures out of a provider's choice. A gas estimate names the
+ * block it is made at, `latest`, which a node otherwise picks itself. And no
+ * provider fills a transaction in (`eth_fillTransaction`, which viem tries
+ * before its own estimate): it would set the gas and the fees from a block
+ * nobody named. The refusal is the standard "method not found", on which
+ * viem prepares the transaction itself.
+ */
+function ownFigures(args: Request): Request {
+  if (args.method === 'eth_fillTransaction') {
+    throw Object.assign(new Error('eth_fillTransaction is not available: the keeper names its own gas and fees'), { code: -32601 });
+  }
+  if (args.method === 'eth_estimateGas' && Array.isArray(args.params) && args.params.length === 1) {
+    return { ...args, params: [args.params[0], 'latest'] };
+  }
+  return args;
+}
 
 function spentFault(chainId: number, index: number, by: unknown): ProviderFault {
-  return new ProviderFault(chainId, index, 'spent', 'faulted earlier in this decision', by);
+  return new ProviderFault(chainId, index, 'spent', 'faulted earlier in this decision or attempt', by);
 }
 
 /** The head a request asked for and got, or null when it asked for none. */
@@ -415,7 +494,8 @@ function behind(lag: bigint): string {
  * provider transport's own retries, and wrap its errors a second time. It
  * carries no URL.
  */
-function transportOf(request: RequestFn, sendSession?: SendSession): Transport {
+function transportOf(request: RequestFn, sendSession?: SendSession, session?: Binding): Transport {
+  if (session) sessions.set(request, session);
   return () => ({
     config: { key: 'keeperProvider', name: 'Keeper provider session', type: 'keeperProvider', request: request as never, retryCount: 0 },
     request: request as never,
@@ -423,13 +503,27 @@ function transportOf(request: RequestFn, sendSession?: SendSession): Transport {
   });
 }
 
-/** Methods whose last positional parameter is a block tag, and its index. */
+/** The session behind a client's transport, by the transport's own request. */
+const sessions = new WeakMap<object, Binding>();
+
+function sessionOf(client: { transport?: unknown }): Binding | undefined {
+  const request = (client.transport as { request?: unknown } | undefined)?.request;
+  return typeof request === 'function' ? sessions.get(request) : undefined;
+}
+
+/**
+ * Methods whose last positional parameter is a block tag, and its index.
+ * `eth_estimateGas` is left out on purpose: a decision's pin answers for a
+ * block already past, and an estimate must see the newest one, since it is
+ * the last check before a signature and sets the gas limit.
+ */
 const BLOCK_PARAM: Readonly<Record<string, number>> = {
   eth_call: 1,
   eth_getBalance: 1,
   eth_getCode: 1,
   eth_getTransactionCount: 1,
   eth_getStorageAt: 2,
+  eth_simulateV1: 1,
 };
 
 function pinParams(method: string, params: unknown, hex: string): unknown {
@@ -463,7 +557,7 @@ export interface ReadSession {
 export function readSession(list: ProviderList, options?: ProviderTransportOptions, now: () => number = Date.now): ReadSession {
   const session = new Binding(list, options, now);
   return {
-    client: createPublicClient({ transport: transportOf(session.request) }) as PublicClient,
+    client: createPublicClient({ transport: transportOf(session.request, undefined, session) }) as PublicClient,
     decision: () => createPublicClient({ transport: transportOf(decisionRequest(session)) }) as PublicClient,
   };
 }
@@ -480,7 +574,7 @@ export function readClient(list: ProviderList, options?: ProviderTransportOption
 export interface SendSession {
   /** How many providers the network serves. */
   readonly served: number;
-  /** The provider the session holds now, as an index that means nothing outside comparison. */
+  /** The provider the session's next request goes to, as an index that means nothing outside comparison. */
   position(): number;
   /**
    * Hold the session to one provider until `release()`: a send's nonce, gas
@@ -488,55 +582,171 @@ export interface SendSession {
    * fails every later request of it.
    */
   hold(): { readonly position: number; release(): void };
+  /**
+   * {@link SendSession.hold} for a send about to be prepared. In an attempt it
+   * is the attempt's own provider, or a refusal once that one faulted.
+   */
+  prepare(): { readonly position: number; release(): void };
+  /** The send's bytes are signed: an attempt's hold ends here. */
+  signed(): void;
+  /** Whether the session's attempt may send nothing more: a request of it
+   *  faulted, or it signed a send. Always false outside an attempt. */
+  over(): boolean;
+  /** What stands for the session's attempt, or null: the same object under
+   *  its read client and its wallet. */
+  readonly attempt: object | null;
 }
 
 /** A client whose transport is not the builder's (a test's) has one provider and nothing to hold. */
-const ONE_PROVIDER: SendSession = { served: 1, position: () => 0, hold: () => ({ position: 0, release: () => {} }) };
+const ONE_PROVIDER: SendSession = {
+  served: 1,
+  position: () => 0,
+  hold: () => ({ position: 0, release: () => {} }),
+  prepare: () => ({ position: 0, release: () => {} }),
+  signed: () => {},
+  over: () => false,
+  attempt: null,
+};
 
 /** The send session under `client`'s transport. */
 export function sendSessionOf(client: { transport?: unknown }): SendSession {
   return (client.transport as { keeperSendSession?: SendSession } | undefined)?.keeperSendSession ?? ONE_PROVIDER;
 }
 
+/** The send rules' view of `session`. */
+function sendSessionFor(session: Binding): SendSession {
+  const hold = () => {
+    const span = session.span();
+    return { position: span.index, release: () => span.release() };
+  };
+  return {
+    served: session.list.served,
+    position: () => session.position(),
+    hold,
+    prepare: () => {
+      session.attempt?.prepare();
+      return hold();
+    },
+    signed: () => session.attempt?.sign(),
+    over: () => session.attempt !== null && (session.attempt.signed || session.attempt.span.cell.spent !== null),
+    attempt: session.attempt,
+  };
+}
+
 /**
  * The transport a wallet client sends through: the same session rules as a
  * read, the provider's own errors, which the submission queue reads to tell a
  * refused send from one that may have been relayed, and the session itself
- * ({@link sendSessionOf}) for the send rules in `publicSends.ts`.
+ * ({@link sendSessionOf}) for the send rules in `publicSends.ts`. Given the
+ * client an attempt reads through (`of`), the wallet is part of that attempt.
  */
-export function sendTransport(list: ProviderList, options?: ProviderTransportOptions): Transport {
-  const session = new Binding(list, options, Date.now);
-  return transportOf(session.request, { served: list.served, position: () => session.hold(), hold: () => session.span() });
+export function sendTransport(list: ProviderList, options?: ProviderTransportOptions, of?: { transport?: unknown }): Transport {
+  const attempt = (of && sessionOf(of)?.attempt) ?? null;
+  if (attempt && attempt.chainId !== list.chainId) throw new Error(`${list}: the attempt is on network ${attempt.chainId}`);
+  const session = new Binding(list, options, Date.now, attempt);
+  return transportOf(session.request, sendSessionFor(session), session);
 }
 
-/** One decision's requests: one provider, one block, spent by its first fault. */
+// ─── Attempts ───────────────────────────────────────────────────────
+
+/** One attempt on one provider. `attempt.ts` is what passes use. */
+export interface OpenAttempt {
+  /** Every read of the attempt goes through this client. */
+  readonly client: PublicClient;
+  /**
+   * The attempt to make instead of this one, on another provider: only when a
+   * request of this one faulted, whoever caught the error, nothing was signed
+   * and another provider would serve now. Null otherwise.
+   */
+  next(): OpenAttempt | null;
+}
+
+/** An attempt over the same providers and settings as `from`'s session, or
+ *  null when `from` is already in one, or the builder did not make its
+ *  transport (a test's). */
+export function openAttempt(from: { transport?: unknown }): OpenAttempt | null {
+  const parent = sessionOf(from);
+  if (!parent || parent.attempt) return null;
+  const { list, options, now } = parent;
+  const open = (): OpenAttempt => {
+    const state = new AttemptState(list.chainId, pick(list, now()));
+    const session = new Binding(list, options, now, state);
+    return {
+      client: createPublicClient({ transport: transportOf(session.request, sendSessionFor(session), session) }) as PublicClient,
+      next: () => (state.span.cell.spent && !state.signed && pick(list, now()) !== state.span.index ? open() : null),
+    };
+  };
+  return open();
+}
+
+/**
+ * The attempt's final gate: a decision on its provider, pinned to one block
+ * that is never below a head the attempt already saw. `client` is the
+ * attempt's own; null when the builder did not make its transport.
+ */
+export function attemptGate(client: { transport?: unknown }): PublicClient | null {
+  const session = sessionOf(client);
+  if (!session) return null;
+  if (!session.attempt || session.attempt.head === null) {
+    throw new Error(`network ${session.list.chainId}: a final gate needs an attempt that read its opening head`);
+  }
+  return decisionOn(client);
+}
+
+/** One decision over `client`'s session, for reads judged together; null when
+ *  the builder did not make its transport. */
+export function decisionOn(client: { transport?: unknown }): PublicClient | null {
+  const session = sessionOf(client);
+  return session ? (createPublicClient({ transport: transportOf(decisionRequest(session)) }) as PublicClient) : null;
+}
+
+/** One decision's requests: one provider, one block, spent by its first
+ *  fault. Inside an attempt, a fault spends the attempt, and no tolerance
+ *  applies to a head below one it saw: the head is asked for once more, then
+ *  the provider counts as lagging. */
 function decisionRequest(session: Binding): RequestFn {
-  const { list, now } = session;
-  const index = session.hold();
-  let spent: { by: unknown } | null = null;
+  const { list, now, attempt } = session;
+  const index = session.position();
+  const cell: Span['cell'] = attempt ? attempt.span.cell : { spent: null };
   let pin: Promise<string> | null = null;
 
   const ask: RequestFn = async (args) => {
-    if (spent) throw spentFault(list.chainId, index, spent.by);
+    if (cell.spent) throw spentFault(list.chainId, index, cell.spent.by);
     try {
       return await session.ask(index, args);
     } catch (err) {
-      if (classifyProviderError(err).kind !== 'answer') spent ??= { by: err };
+      if (classifyProviderError(err).kind !== 'answer') cell.spent ??= { by: err };
       throw err;
     }
   };
 
-  const readPin = async (): Promise<string> => {
+  const readHead = async (): Promise<{ number: Hex; block: bigint; ageSec: number }> => {
     const head = (await ask({ method: 'eth_getBlockByNumber', params: ['latest', false] })) as { number?: unknown; timestamp?: unknown } | null;
     if (typeof head?.number !== 'string' || typeof head.timestamp !== 'string') {
       throw new Error(`network ${list.chainId} provider ${index + 1} gave no head block`);
     }
-    const lag = noteHead(list.chainId, BigInt(head.number), now());
-    const ageSec = Math.floor(now() / 1000) - Number(BigInt(head.timestamp));
-    const why = lag !== null ? behind(lag) : ageSec > staleHeadSeconds(list.chainId) ? `serves a head block ${ageSec}s old` : null;
-    if (why === null) return head.number;
+    return { number: head.number as Hex, block: BigInt(head.number), ageSec: Math.floor(now() / 1000) - Number(BigInt(head.timestamp)) };
+  };
+
+  const readPin = async (): Promise<string> => {
+    const floor = attempt?.head ?? null;
+    let head = await readHead();
+    if (floor !== null && head.block < floor) head = await readHead();
+    const lag = noteHead(list.chainId, head.block, now());
+    const why =
+      lag !== null
+        ? behind(lag)
+        : floor !== null && head.block < floor
+          ? `serves a head ${floor - head.block} blocks behind one it gave earlier in this attempt`
+          : head.ageSec > staleHeadSeconds(list.chainId)
+            ? `serves a head block ${head.ageSec}s old`
+            : null;
+    if (why === null) {
+      attempt?.saw(head.block);
+      return head.number;
+    }
     const fault = session.lagging(index, why);
-    spent ??= { by: fault };
+    cell.spent ??= { by: fault };
     throw fault;
   };
 

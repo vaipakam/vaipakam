@@ -380,6 +380,12 @@ a commit. The template documents each line. In short:
   then reused. When a send older than that minute has to be handed over, the
   sends waiting behind it are put off to the next run and logged as
   "deferred".
+  A loan, an offer or a day the keeper acts on is judged and sent on one
+  provider, from its first read to the signature. If that provider faults on
+  the way, the keeper starts that one over on the next provider, once, while
+  the run still has time to read; otherwise the next run takes it. A provider
+  that then answers from an older block than it gave at the start is treated
+  as faulted, so the last check never sees less than the first read did.
 - **Owner Telegram (#1722):** `AGENT_ORIGIN` (the agent's https origin) and
   `KEEPER_AGENT_TOKEN`, the bearer of the agent's keeper routes. The keeper
   holds no user bot token and no chat id: every owner Telegram alert and
