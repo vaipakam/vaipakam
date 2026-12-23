@@ -4071,18 +4071,22 @@ contract PrecloseFacetTest is Test {
 
     // ─── Test: precloseDirect NFT treasury fee failure ─────────────────────
 
-    /// @dev Covers the "Treasury fee transfer failed" revert in precloseDirect NFT path.
-    function testPrecloseDirectNFTTreasuryFeeFails() public {
+    /// @dev A refused payment never stops a rental's early return: the
+    ///      treasury's fee and the lender's rent each wait, liened, in the
+    ///      renter's vault, and the claim names the lender's share.
+    function testPrecloseDirectNFTRefusedPaymentsWait() public {
         uint256 fullRental = PRINCIPAL * 30;
         _setLoanAsNftRental(activeLoanId, fullRental, (fullRental * 500) / 10000);
 
-        // Mock treasury fee vaultWithdrawERC20 to fail (first cross-facet call in NFT preclose)
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
-
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         PrecloseFacet(address(diamond)).precloseDirect(activeLoanId);
         vm.clearMockedCalls();
+
+        uint256 fee = RefuseTreasury.parked(address(diamond), borrower, mockERC20);
+        assertGt(fee, 0, "the treasury's fee waits");
+        (, uint256 owed,) = ClaimViewFacet(address(diamond)).getClaimableAmount(activeLoanId, true);
+        assertEq(owed + fee, fullRental, "the whole rent is owed, split between the two");
     }
 
     // ─── Test: completeOffset NFT update failure ──────────────────────────
