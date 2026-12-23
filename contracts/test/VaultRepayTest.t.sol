@@ -465,13 +465,11 @@ contract VaultRepayTest is SetupTest {
         assertEq(_loan().collateralAmount, collateral, "collateral unchanged");
     }
 
-    /// @custom:spec PLT-041 extra
     function test_partRepayment_readsNoPrice_lendingAsset() public {
         _refusePrices(mockERC20);
         _repayPartsFromBothSources();
     }
 
-    /// @custom:spec PLT-041 extra
     function test_partRepayment_readsNoPrice_collateralAsset() public {
         _refusePrices(mockCollateralERC20);
         _repayPartsFromBothSources();
