@@ -199,10 +199,6 @@ export async function readOffer(client: PublicClient, diamond: Hex, offerId: big
   return storedOfferFrom(raw);
 }
 
-/** #4734 — the due date of each listed offer, for the lists built on the
- *  dashboard view, which does not carry it: the one read every app makes. */
-export { readOfferDueBys } from '@vaipakam/lib/offerDueByRead';
-
 export async function readOfferState(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<OfferState> {
   const s = Number(
     await client.readContract({
