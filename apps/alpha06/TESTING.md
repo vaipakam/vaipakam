@@ -398,3 +398,7 @@ Do not publish until the final event definitions, fresh addresses, token identit
 - Verify the two completed price records before testing a funded sale. Check transfer of holder rights and the seller vault credit. Check the advance switch off, then on with slot consent on the disposable chain. Verify the listing restriction and partial and capped payoff. Verify renewal changes the due time and preserves principal.
 - Move only the isolated chain to grace and beyond. Disable the local test adapter inside a snapshot. Check borrower refusal, in-kind completion, direct claim and retry, including the lender vault credit. Restore snapshots and keep subsequent block numbers above the recorded receipt height. External indexing, keeper operation and production notification delivery are outside this suite.
 - Check scheduled interest refusal even for fully paid periods, catalogue selectors for renewal, collateral-denominated and principal-denominated claims, unknown claims and empty claims.
+
+### Combined Wave 9 rehearsal
+
+Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 44 completed cases across both themes at 390 and 1366 pixels. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.

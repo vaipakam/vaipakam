@@ -11,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, proof, onPosted, width: viewport, theme, fixtureDiamond=deployments[84532].diamond } = {},
+  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -246,7 +246,7 @@ export async function visit(
       assert.equal(tx.length,0)
     }
     const captureFresh = (suffix = '') =>
-      page.screenshot({path: (process.env.ALPHA06_CAPTURE_DIR || '/tmp') + '/' + stage + suffix + '-' + viewport + '-' + theme + '.png'})
+      page.screenshot({path: (process.env.ALPHA06_CAPTURE_DIR || '/tmp') + '/' + stage + (captureRole ? '-' + captureRole : '') + suffix + '-' + viewport + '-' + theme + '.png'})
     const freshReview = async (lend) => {
       await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
       await click(lend?'Lend':'Borrow',ticket)
