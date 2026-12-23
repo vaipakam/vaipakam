@@ -28,7 +28,7 @@ import {
   useTermsBlockNonExitWrites,
 } from '../../contracts/diamond';
 import {
-  disablePermit2ForSession,
+  permit2SendFailed,
   usePermit2Signing,
 } from '../../contracts/usePermit2Signing';
 import { useTxSimulation, type TxSimInput } from '../../contracts/useTxSimulation';
@@ -57,9 +57,9 @@ import {
 import { type ApprovalFlow, withApprovals } from '../../contracts/approvalFlow';
 import {
   assertAssetNotPausedLive,
-  assertErc20BalanceLive,
 } from '../../contracts/preflights';
 import { assertMayOpenLive } from '../../data/sanctions';
+import { checkOpeningStep } from '../../contracts/openingChecks';
 import { permit2RouteOpen } from '../../lib/submitProgress';
 import { flowDisabled } from '../../lib/killSwitch';
 import { captureTxError, isPlainDecimal, isPositiveDecimal } from '../../lib/errors';
@@ -757,12 +757,6 @@ export function OrderTicket({
       // #4431 rule C — the opening rule before any prompt: the copy never
       // asks for an approval or a permit for an offer it would refuse.
       await checkOpening('createOffer', [payload, 0n]);
-      // Re-screen the wallet live before any approval can mine.
-      await assertMayOpenLive(
-        publicClient,
-        walletChain.diamondAddress,
-        address,
-      );
       // The duration-cap gate above validated against the 5-min-cached
       // fee read — governance lowering maxOfferDurationDays inside that
       // window would let the user mine an approval ahead of an
@@ -782,30 +776,21 @@ export function OrderTicket({
       const stake = offerStake(payload, { carryOver: false });
       const token = stake.asset;
       const lockedAmount = stake.amount;
-      // Paused legs make createOffer revert, and balances are cached
-      // reads — re-check all three live before the approval can mine.
-      await Promise.all([
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: payload.lendingAsset as `0x${string}`,
-        }),
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: payload.collateralAsset as `0x${string}`,
-        }),
-        assertErc20BalanceLive({
-          publicClient,
-          token,
-          owner: address,
-          amount: lockedAmount,
-          symbol:
-            side === 'lender'
-              ? lendingMeta.data?.symbol
-              : collateralMeta.data?.symbol,
-        }),
-      ]);
+      // The wallet's screen, both legs' pauses and the balance, read live
+      // before any approval and again before every later prompt.
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        assets: [payload.lendingAsset as `0x${string}`, payload.collateralAsset as `0x${string}`],
+        pulls: [
+          {
+            token,
+            amount: lockedAmount,
+            symbol: side === 'lender' ? lendingMeta.data?.symbol : collateralMeta.data?.symbol,
+          },
+        ],
+      });
       // First look BEFORE any approval/signature work (Codex #1134
       // round-5 P2): the ticket can sit open long enough for a custom
       // deadline to lapse, and the checks below end with either a
@@ -866,7 +851,7 @@ export function OrderTicket({
               afterPost(hash);
               return;
             } catch (permitErr) {
-              disablePermit2ForSession();
+              permit2SendFailed(flow, permitErr);
               throw permitErr;
             }
           }

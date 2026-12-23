@@ -174,6 +174,41 @@ describe('grace-period sale orders (#3334)', () => {
     expect(row(h, HASH_B)).toMatchObject({ end_reason: 'force_cancelled' });
   });
 
+  it('keeps an order ended when its posting is read again', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    const all = (hash: string) =>
+      h.db.prepare(`SELECT * FROM grace_sale_orders WHERE chain_id = ? AND order_hash = ?`).get(CHAIN, hash);
+    const HASH_C = `0x${'c3'.repeat(32)}`;
+    for (const id of [7, 8, 9]) seedActiveLoan(h, id);
+    const postings = [posted(7, HASH_A), posted(8, HASH_B), posted(9, HASH_C)];
+    await run(h, postings);
+    await run(h, [
+      log('GraceSaleOrderEnded', { loanId: 7n, orderHash: HASH_A, reason: 0, by: POSTER }, 101n),
+      log('SwapToRepayIntentFilled', { loanId: 8n, orderHash: HASH_B, consumed: 50n, delivered: 900n, residualToBorrowerVault: 0n }, 101n),
+      log('LoanRepaid', { loanId: 9n, repayer: POSTER, interestPaid: 1n, lateFeePaid: 0n }, 101n),
+    ]);
+    const before = [HASH_A, HASH_B, HASH_C].map(all);
+    expect(before.map((r) => (r as { end_reason: string }).end_reason)).toEqual(['holder_cancelled', 'filled', 'loan_closed']);
+    await run(h, postings);
+    expect([HASH_A, HASH_B, HASH_C].map(all)).toEqual(before);
+  });
+
+  it('opens again only for a later posting, which an earlier ending never ends', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 7);
+    const first = posted(7, HASH_A);
+    const ending = log('GraceSaleOrderEnded', { loanId: 7n, orderHash: HASH_A, reason: 0, by: POSTER }, 101n);
+    const second = posted(7, HASH_A);
+    const later = { ...second, blockNumber: 101n };
+    await run(h, [first, ending, later]);
+    expect(row(h, HASH_A)).toMatchObject({ ended_at: null, last_event_block: 101 });
+    await run(h, [ending]);
+    expect(row(h, HASH_A)).toMatchObject({ ended_at: null });
+    // The whole range read again comes to the same row.
+    await run(h, [first, ending, later]);
+    expect(row(h, HASH_A)).toMatchObject({ ended_at: null, last_event_block: 101, last_event_log_index: later.logIndex });
+  });
+
   it('ends the order as filled when the fill closes the loan', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedActiveLoan(h, 7);
@@ -208,6 +243,9 @@ describe('grace-period sale orders (#3334)', () => {
       .run(CHAIN, HASH_A, NOW - 5, NOW - 5, NOW - 5);
     body = await byId(h, 7);
     expect(body.graceSale).toMatchObject({ relay: { status: 'acknowledged', attempts: 1, acknowledgedAt: NOW - 5 } });
+    // A part of the service's set-up is not named in a public answer.
+    h.db.prepare(`UPDATE grace_sale_relay SET status = 'failed', last_error = 'relay_key_missing'`).run();
+    expect((await byId(h, 7)).graceSale).toMatchObject({ relay: { status: 'failed', lastError: 'not_set_up_here' } });
   });
 
   it('does not serve an ended order, or one past its end time', async () => {
