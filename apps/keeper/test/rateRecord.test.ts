@@ -39,10 +39,10 @@ const NOW = 10_000_000;
 /** Hashes that differ at their start, which is what a label shows. */
 const hashOf = (i: number): Hex => `0x${(i + 1).toString(16).padStart(8, '0')}${'0'.repeat(56)}`;
 
-function eventLog(name: 'RateRecorded' | 'RateDistrusted' | 'RateObserved', token: Address, hash: Hex) {
+function eventLog(name: 'RateRecorded' | 'RateDistrusted' | 'RateObserved', token: Address, hash: Hex, observedSince = 1) {
   const topics = encodeEventTopics({ abi: GUARD_ABI, eventName: name, args: { token, hash } as never }) as Hex[];
   const n = name === 'RateObserved' ? 3 : 2;
-  const data = encodeAbiParameters(Array.from({ length: n }, () => ({ type: 'uint256' })), Array.from({ length: n }, () => 1n));
+  const data = encodeAbiParameters(Array.from({ length: n }, () => ({ type: 'uint256' })), Array.from({ length: n }, (_, i) => (i === 2 ? BigInt(observedSince) : 1n)));
   return { address: GUARD, data, topics };
 }
 
@@ -59,6 +59,10 @@ class Fake {
   refuses = new Set<string>();
   /** What each recordRate emits. */
   outcome: 'RateRecorded' | 'RateDistrusted' | 'RateObserved' = 'RateRecorded';
+  /** The observation start a landed `RateObserved` carries, when the call restarted it. */
+  restartedAt: number | null = null;
+  /** The time of the block a record lands in, or null when it can't be read. */
+  landedAt: number | null = NOW + 40;
   sent: { token: Address; hash: Hex }[] = [];
   getLogsCalls: { from: bigint; to: bigint }[] = [];
   last: { token: Address; hash: Hex } | null = null;
@@ -68,7 +72,15 @@ class Fake {
     if (functionName === 'rateObservation') return 86_400n;
     throw new Error(`unexpected read ${functionName}`);
   };
-  getBlock = async (a?: { blockTag?: string }) =>
+  getBlock = async (a?: { blockTag?: string; blockNumber?: bigint }) => {
+    if (a?.blockNumber !== undefined) {
+      expect(a.blockNumber).toBe(131n);
+      if (this.landedAt === null) throw new Error('no answer');
+      return { number: 131n, timestamp: BigInt(this.landedAt) };
+    }
+    return this.head(a);
+  };
+  private head = (a?: { blockTag?: string }) =>
     a?.blockTag === 'finalized' ? { number: this.finalized, timestamp: BigInt(NOW) } : { number: 130n, timestamp: BigInt(NOW) };
   getBlockNumber = async () => 130n;
   getTransactionCount = async () => 3;
@@ -96,7 +108,7 @@ class Fake {
     transactionHash: hash,
     status: 'success',
     blockNumber: 131n,
-    logs: [eventLog(this.outcome, this.last!.token, this.last!.hash)],
+    logs: [eventLog(this.outcome, this.last!.token, this.last!.hash, this.restartedAt ?? this.observedSince.get(`${this.last!.token.toLowerCase()}:${this.last!.hash.toLowerCase()}`) ?? 1)],
   });
 
   client(): PublicClient {
@@ -159,12 +171,12 @@ describe('the rate record step', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const run = (floor = 100) =>
+  const run = (sendDeadline = Date.now() + 120_000, floor = 100) =>
     recordRatesOnce(CHAIN, DIAMOND, {
       client: f.client(),
       readClient: f.client(),
       context: () => f.ctx(),
-      sendDeadline: Date.now() + 120_000,
+      sendDeadline,
       queue,
       cursors,
       floor,
@@ -273,6 +285,48 @@ describe('the rate record step', () => {
     expect(back.trusted).toEqual([{ token: TOKEN_A.toLowerCase(), hash: HASH_1 }]);
   });
 
+  it('dates an observation from what the landed call did, not from the read before it', async () => {
+    f.registered = [{ block: 105n, token: TOKEN_A, hash: HASH_1 }];
+    f.at.set(key(TOKEN_A, HASH_1), 1);
+    const iso = (sec: number) => new Date(sec * 1000).toISOString();
+
+    // A fall begins it at the block the call landed in.
+    f.outcome = 'RateDistrusted';
+    expect(distrustEntries(await run())[0]!.detail).toContain(`since ${iso(NOW + 40)}; it can be confirmed from ${iso(NOW + 40 + 86_400)}`);
+
+    // A reading that breaks the rule restarts it: the old start is gone.
+    f.observedSince.set(key(TOKEN_A, HASH_1), NOW - 86_000);
+    f.outcome = 'RateObserved';
+    f.restartedAt = NOW + 40;
+    const entries = distrustEntries(await run());
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.detail).toContain(`since ${iso(NOW + 40)}; it can be confirmed from ${iso(NOW + 40 + 86_400)}`);
+    expect(entries[0]!.detail).not.toContain(iso(NOW - 86_000));
+  });
+
+  it('says the start is not known when the landed block cannot be read, and names no time', async () => {
+    f.registered = [{ block: 105n, token: TOKEN_A, hash: HASH_1 }];
+    f.at.set(key(TOKEN_A, HASH_1), 1);
+    f.outcome = 'RateDistrusted';
+    f.landedAt = null;
+    const [e] = distrustEntries(await run());
+    expect(e!.detail).toContain('could not be read');
+    expect(e!.detail).toContain('24 hours after that at the earliest');
+    expect(e!.detail).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('still works the queued bindings when the log read outlasts its cutoff', async () => {
+    await queue.enqueue([{ item: `${GUARD.toLowerCase()}:${TOKEN_A.toLowerCase()}:${HASH_1}`, block: 1, payload: {} }]);
+    f.at.set(key(TOKEN_A, HASH_1), 1);
+    f.registered = [{ block: 105n, token: TOKEN_B, hash: HASH_2 }];
+    f.getLogs = () => new Promise(() => {});
+    // The discovery cutoff is 20 s before the deadline: 50 ms from now.
+    const r = await run(Date.now() + 20_050);
+    expect(r.discovery).toBeNull();
+    expect(r.unread.get('discovery')).toContain('in flight at its cutoff');
+    expect(f.sent).toHaveLength(1);
+  });
+
   it('alerts once while a rate stays distrusted and forgets the alert once it is trusted', async () => {
     const env = { KEEPER_DB: createKeeperD1().d1, TG_OPS_BOT_TOKEN: 't', TG_OPS_CHAT_ID: '1' } as unknown as Env;
     const post = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
@@ -326,7 +380,7 @@ describe('the rate record step', () => {
 
   it('reads an outcome only from the guard', () => {
     const log = eventLog('RateRecorded', TOKEN_A, HASH_1);
-    expect(recordOutcome(GUARD, [log])).toBe('recorded');
-    expect(recordOutcome(GUARD, [{ ...log, address: DIAMOND }])).toBe('unknown');
+    expect(recordOutcome(GUARD, [log])).toEqual({ kind: 'recorded' });
+    expect(recordOutcome(GUARD, [{ ...log, address: DIAMOND }])).toEqual({ kind: 'unknown' });
   });
 });

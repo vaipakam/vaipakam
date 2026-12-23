@@ -16,6 +16,10 @@ rate the guard refuses never holds back another.
 After a fall past its bound the guard distrusts a rate until its owner or
 guardian confirms it. The operator is now told in the same run and once a day
 after that, with the earliest time a confirmation can pass.
+That time comes from what the record itself did on chain.
+
+The checkpoints and the rate records share each run's time by turn, so slow
+checkpoints never leave the rates no time.
 
 Anyone may do this step. It moves no value, pays only gas and ships switched
 off behind `RATE_RECORD_ENABLED`, inside the price checkpoint duty. It must be

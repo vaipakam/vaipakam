@@ -79,7 +79,7 @@ import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline, settledChunkedRead, settledGroupedRead, type BatchResult } from './batchRead';
 import { boundedCall } from './passReader';
 import { classify, shortErr } from './callErrors';
-import { readCutoffMs, priorStageCutoffMs, runIndex } from './runWindow';
+import { readCutoffMs, priorStageCutoffMs, runIndex, runInTurn } from './runWindow';
 import { pagedWalk, walkFrom } from './rotate';
 import { StepSender } from './stepSender';
 import { snapshotAssets } from './dailyOracleSnapshot';
@@ -178,62 +178,70 @@ export interface GuardCandidate {
 
 export async function runPriceCheckpoint(env: Env, tick: PassTick): Promise<void> {
   if (!passIsArmed(env, 'priceCheckpoint', 'PRICE_CHECKPOINT_ENABLED')) return;
-  const sendDeadline = tick.deadlineMs;
   const visit = runIndex(tick, PASS_CADENCE_SEC * 1000);
   const rateRecord = subStepArmed(env, 'priceCheckpoint', 'its rate record step', 'RATE_RECORD_ENABLED');
   const chains = getChainConfigs(env).filter((c) => c.diamond);
   // Chains side by side (runWindow.ts, rule 1): each has its own nonce lane.
   await Promise.all(
-    chains.map(async (chain: ChainConfig) => {
-      try {
-        const plain = readClient(chain.providers);
-        const client = deadlineClient(plain, sendDeadline);
-        const report = await checkpointOnce(chain.id, chain.diamond as Address, {
-          client,
-          readClient: plain,
-          context: () => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }),
-          sendDeadline,
-          visit,
-          indexedBalances: async () => {
-            const rows = await env.DB.prepare(
-              `SELECT b.owner, b.lending_asset AS lendingAsset FROM lending_balance b
-               WHERE b.chain_id = ?1 AND b.balance != '0' AND EXISTS (
-                 SELECT 1 FROM auto_lend_slot s WHERE s.chain_id = b.chain_id
-                 AND s.owner = b.owner AND s.lending_asset = b.lending_asset AND s.active = 1)`,
-            ).bind(chain.id).all<Balance>();
-            return (rows.results ?? []).filter(b => isAddress(b.owner) && isAddress(b.lendingAsset));
-          },
-          assets: () => trackedPairAssets(env, chain.id),
-          offers: () => openGuardCandidates(env, chain.id, Math.floor(Date.now() / 1000)),
-        });
-        console.log(describeReport(report));
-      } catch (err) {
-        console.error(`[keeper] priceCheckpoint chain=${chain.id} failed: ${shortErr(err)}`);
-      }
-      if (!rateRecord) return;
-      try {
-        const plain = readClient(chain.providers);
-        const client = deadlineClient(plain, sendDeadline);
-        const diamond = chain.diamond as Address;
-        const report = await recordRatesOnce(chain.id, diamond, {
-          client,
-          readClient: plain,
-          context: () => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }),
-          sendDeadline,
-          visit,
-          floor: deploymentFloor(chain.id),
-          cursors: d1ScanCursors(env.KEEPER_DB, chain.id, diamond, 'priceCheckpoint'),
-          queue: {
-            enqueue: (items) => enqueueWork(env.KEEPER_DB, chain.id, diamond, RATE_WORK_KIND, items),
-            open: async (limit) => (await listOpenWorkPage<Record<string, never>>(env.KEEPER_DB, chain.id, diamond, RATE_WORK_KIND, limit)).items.map((i) => i.item),
-            touch: (items) => touchOpenWork(env.KEEPER_DB, chain.id, diamond, RATE_WORK_KIND, items),
-          },
-        });
-        console.log(describeRateRecord(report));
-        await alertDistrusted(env, report, sendDeadline);
-      } catch (err) {
-        console.error(`[keeper] priceCheckpoint rateRecord chain=${chain.id} failed: ${shortErr(err)}`);
-      }
+    chains.map((chain: ChainConfig) => {
+      const checkpoint = async ({ deadlineMs: sendDeadline }: PassTick) => {
+        try {
+          const plain = readClient(chain.providers);
+          const client = deadlineClient(plain, sendDeadline);
+          const report = await checkpointOnce(chain.id, chain.diamond as Address, {
+            client,
+            readClient: plain,
+            context: () => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }),
+            sendDeadline,
+            visit,
+            indexedBalances: async () => {
+              const rows = await env.DB.prepare(
+                `SELECT b.owner, b.lending_asset AS lendingAsset FROM lending_balance b
+                 WHERE b.chain_id = ?1 AND b.balance != '0' AND EXISTS (
+                   SELECT 1 FROM auto_lend_slot s WHERE s.chain_id = b.chain_id
+                   AND s.owner = b.owner AND s.lending_asset = b.lending_asset AND s.active = 1)`,
+              ).bind(chain.id).all<Balance>();
+              return (rows.results ?? []).filter(b => isAddress(b.owner) && isAddress(b.lendingAsset));
+            },
+            assets: () => trackedPairAssets(env, chain.id),
+            offers: () => openGuardCandidates(env, chain.id, Math.floor(Date.now() / 1000)),
+          });
+          console.log(describeReport(report));
+        } catch (err) {
+          console.error(`[keeper] priceCheckpoint chain=${chain.id} failed: ${shortErr(err)}`);
+        }
+      };
+      const rates = async ({ deadlineMs: sendDeadline }: PassTick) => {
+        try {
+          const plain = readClient(chain.providers);
+          const client = deadlineClient(plain, sendDeadline);
+          const diamond = chain.diamond as Address;
+          const report = await recordRatesOnce(chain.id, diamond, {
+            client,
+            readClient: plain,
+            context: () => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }),
+            sendDeadline,
+            visit,
+            floor: deploymentFloor(chain.id),
+            cursors: d1ScanCursors(env.KEEPER_DB, chain.id, diamond, 'priceCheckpoint'),
+            queue: {
+              enqueue: (items) => enqueueWork(env.KEEPER_DB, chain.id, diamond, RATE_WORK_KIND, items),
+              open: async (limit) => (await listOpenWorkPage<Record<string, never>>(env.KEEPER_DB, chain.id, diamond, RATE_WORK_KIND, limit)).items.map((i) => i.item),
+              touch: (items) => touchOpenWork(env.KEEPER_DB, chain.id, diamond, RATE_WORK_KIND, items),
+            },
+          });
+          console.log(describeRateRecord(report));
+          await alertDistrusted(env, report, sendDeadline);
+        } catch (err) {
+          console.error(`[keeper] priceCheckpoint rateRecord chain=${chain.id} failed: ${shortErr(err)}`);
+        }
+      };
+      // One after the other, on the chain's one nonce lane, sharing the window
+      // by turn: slow checkpoints never leave the rate records no time.
+      return runInTurn(tick, [
+        { works: true, run: checkpoint },
+        ...(rateRecord ? [{ works: true, run: rates }] : []),
+      ]);
     }),
   );
 }

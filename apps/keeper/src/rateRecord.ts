@@ -124,7 +124,7 @@ export interface RateRecordReport {
   /** Sent and landed, but the receipt carries none of the guard's outcomes. */
   landedUnread: string[];
   /** Bindings the guard reported distrusted when read, and since when. */
-  distrustedSince: { token: Address; hash: Hex; since: number }[];
+  distrustedSince: { token: Address; hash: Hex; since: number | null }[];
   /** Bindings the guard reported trusted when read. */
   trusted: { token: Address; hash: Hex }[];
   /** How long the guard observes a distrusted rate before a confirm can pass,
@@ -184,7 +184,9 @@ export function describeReport(r: RateRecordReport): string {
 /** One chain's run. Exported for tests. */
 export async function recordRatesOnce(chainId: number, diamond: Address, deps: RateRecordDeps): Promise<RateRecordReport> {
   const readCutoff = readCutoffMs(deps.sendDeadline);
-  const earlyCutoff = priorStageCutoffMs(readCutoff);
+  const queueCutoff = priorStageCutoffMs(readCutoff);
+  // Discovery feeds the queue read, so a slow log read leaves that its time.
+  const discoveryCutoff = priorStageCutoffMs(queueCutoff);
   const report: RateRecordReport = {
     chainId,
     guard: null,
@@ -207,7 +209,7 @@ export async function recordRatesOnce(chainId: number, diamond: Address, deps: R
 
   let guard: Address;
   try {
-    guard = (await boundedCall(earlyCutoff, 'the price guard', () =>
+    guard = (await boundedCall(discoveryCutoff, 'the price guard', () =>
       deps.client.readContract({ address: diamond, abi: ABI, functionName: 'getPriceGuard' }),
     )) as Address;
   } catch (err) {
@@ -236,7 +238,7 @@ export async function recordRatesOnce(chainId: number, diamond: Address, deps: R
   // 1. Discovery, before the queue is read, so a binding registered since the
   //    last run is worked in this one.
   try {
-    report.discovery = await discover(guard, deps, earlyCutoff);
+    report.discovery = await discover(guard, deps, discoveryCutoff);
   } catch (err) {
     sender.noteUnread('discovery', err instanceof PastRunDeadline ? 'still in flight at its cutoff' : `the guard's binding logs (${shortErr(err)})`);
   }
@@ -244,7 +246,7 @@ export async function recordRatesOnce(chainId: number, diamond: Address, deps: R
   // 2. What is due.
   let items: string[];
   try {
-    items = await boundedCall(earlyCutoff, 'the queued bindings', () => deps.queue.open(BINDINGS_PER_RUN));
+    items = await boundedCall(queueCutoff, 'the queued bindings', () => deps.queue.open(BINDINGS_PER_RUN));
   } catch (err) {
     sender.noteUnread('bindings', err instanceof PastRunDeadline ? 'still in flight at its cutoff' : `the queued bindings (${shortErr(err)})`);
     report.stopped = sender.stopped ? sender.stopReason : null;
@@ -252,7 +254,6 @@ export async function recordRatesOnce(chainId: number, diamond: Address, deps: R
   }
   const mine = items.map(parseItem).filter((b): b is NonNullable<typeof b> => b !== null && b.guard === guard.toLowerCase());
   report.queued = mine.length;
-  let now = 0;
   const due: { token: Address; hash: Hex }[] = [];
   if (mine.length > 0) {
     try {
@@ -271,7 +272,7 @@ export async function recordRatesOnce(chainId: number, diamond: Address, deps: R
           deps.client.readContract({ address: guard, abi: GUARD_ABI, functionName: 'rateObservation' }),
         ).then(Number, () => null),
       ]);
-      now = Number(block.timestamp);
+      const now = Number(block.timestamp);
       report.observationSec = observation;
       let unread = 0;
       for (const b of mine) {
@@ -312,13 +313,18 @@ export async function recordRatesOnce(chainId: number, diamond: Address, deps: R
     const res = await sender.call('record', name, 'recordRate', [b.token, b.hash]);
     if (res !== 'landed') continue;
     const outcome = recordOutcome(guard, sender.receipt?.logs ?? []);
-    if (outcome === 'distrusted') {
-      // Said to the operator in this run, not the next.
-      report.distrusted.push(name);
-      report.trusted = report.trusted.filter((t) => t.token !== b.token || t.hash !== b.hash);
-      report.distrustedSince.push({ token: b.token, hash: b.hash, since: now });
-    } else if (outcome === 'observed') report.observed.push(name);
-    else if (outcome === 'recorded') report.recorded.push(name);
+    if (outcome.kind === 'distrusted' || outcome.kind === 'observed') {
+      // Said to the operator in this run, not the next, with the start of the
+      // observation as this call left it: a fall begins it at the call's own
+      // block, and a later record may restart it.
+      (outcome.kind === 'distrusted' ? report.distrusted : report.observed).push(name);
+      const other = (t: { token: Address; hash: Hex }) => t.token !== b.token || t.hash !== b.hash;
+      report.trusted = report.trusted.filter(other);
+      report.distrustedSince = report.distrustedSince.filter(other);
+      // eslint-disable-next-line no-await-in-loop
+      const since = outcome.kind === 'observed' ? outcome.since : await blockTime(deps, sender.receipt?.blockNumber);
+      report.distrustedSince.push({ token: b.token, hash: b.hash, since });
+    } else if (outcome.kind === 'recorded') report.recorded.push(name);
     else report.landedUnread.push(name);
   }
   report.stopped = sender.stopped ? sender.stopReason : null;
@@ -336,8 +342,12 @@ export function distrustEntries(r: RateRecordReport): OpsAlertEntry[] {
     key: alertKey(r.chainId, r.guard!, b),
     id: label(b.token, b.hash),
     detail:
-      `under observation since ${iso(b.since)}; ` +
-      (r.observationSec === null
+      (b.since === null
+        ? 'under observation since this run (the time of the block that began it could not be read); '
+        : `under observation since ${iso(b.since)}; `) +
+      (b.since === null
+        ? `it can be confirmed ${r.observationSec === null ? 'after the observation period' : `${r.observationSec / 3600} hours after that`} at the earliest, and later if the rate moves past its bound again`
+        : r.observationSec === null
         ? 'the observation period could not be read'
         : `it can be confirmed from ${iso(b.since + r.observationSec)} at the earliest, and later if the rate moves past its bound again`),
   }));
@@ -361,20 +371,37 @@ export async function alertDistrusted(env: Env, r: RateRecordReport, deadline: n
   );
 }
 
+/** The time of the block a call landed in, or null when it could not be read. */
+async function blockTime(deps: RateRecordDeps, blockNumber: bigint | undefined): Promise<number | null> {
+  if (blockNumber === undefined) return null;
+  try {
+    const block = await boundedCall(deps.sendDeadline, 'the landed block', () => deps.client.getBlock({ blockNumber }));
+    return Number(block.timestamp);
+  } catch {
+    return null;
+  }
+}
+
+/** What a landed `recordRate` did, and when the observation it names began. */
+export type RateOutcome =
+  /** A distrusted rate's observation began at the call's own block, which the event does not date. */
+  | { kind: 'recorded' | 'distrusted' | 'unknown' }
+  | { kind: 'observed'; since: number };
+
 /** What a landed `recordRate` did, from the guard's own event. Pure. */
-export function recordOutcome(guard: Address, logs: readonly { address: Address; data: Hex; topics: readonly Hex[] }[]): 'recorded' | 'distrusted' | 'observed' | 'unknown' {
+export function recordOutcome(guard: Address, logs: readonly { address: Address; data: Hex; topics: readonly Hex[] }[]): RateOutcome {
   for (const log of logs) {
     if (log.address.toLowerCase() !== guard.toLowerCase()) continue;
     try {
       const ev = decodeEventLog({ abi: GUARD_ABI, data: log.data, topics: log.topics as [Hex, ...Hex[]] });
-      if (ev.eventName === 'RateRecorded') return 'recorded';
-      if (ev.eventName === 'RateDistrusted') return 'distrusted';
-      if (ev.eventName === 'RateObserved') return 'observed';
+      if (ev.eventName === 'RateRecorded') return { kind: 'recorded' };
+      if (ev.eventName === 'RateDistrusted') return { kind: 'distrusted' };
+      if (ev.eventName === 'RateObserved') return { kind: 'observed', since: Number((ev.args as unknown as { observedSince: bigint }).observedSince) };
     } catch {
       continue;
     }
   }
-  return 'unknown';
+  return { kind: 'unknown' };
 }
 
 /** The guard's binding logs from its cursor to the finalized block, queued
