@@ -88,7 +88,7 @@ export function solidityImports(root, path, text) {
   }
   const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   const out = [];
-  for (const m of code.matchAll(/\bimport\b[^;]*?["']([^"']+)["']\s*;/g)) {
+  for (const m of code.matchAll(/\bimport\b[^;]*?["']([^"']+)["'](?:\s+as\s+[\w$]+)?\s*;/g)) {
     const spec = m[1];
     if (spec.startsWith('./') || spec.startsWith('../')) {
       out.push(posix.normalize(posix.join(posix.dirname(path), spec)));
@@ -371,7 +371,12 @@ export function check({ root, base = null, releaseDay = null }) {
     let baseText = null;
     if (base) {
       if (!refExists(root, base)) errors.push(`base ${base} cannot be read, so the grants list was not compared (fetch it, or pass --base)`);
-      else baseText = readBase(root, base, map.grants.file);
+      else {
+        // The base's own map names its grants list, so a list that moves is
+        // still compared, entry by entry, with the one it replaces.
+        const baseMap = readBase(root, base, 'licensing.json');
+        baseText = readBase(root, base, baseMap === null ? map.grants.file : JSON.parse(baseMap).grants.file);
+      }
     }
     if (baseText !== null) {
       const headTexts = new Set(head.map((e) => e.text));

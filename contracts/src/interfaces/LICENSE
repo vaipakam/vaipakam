@@ -1,8 +1,10 @@
 Copyright (c) 2026 Rajasekar S P (proprietor of Vaipakam)
 
 The files in this folder are licensed under the Apache License, Version 2.0,
-except any file LICENSING.md lists as a copy of outside code, which keeps
-its own license. See NOTICE in this folder.
+except the files LICENSING.md names: a copy of outside code keeps its own
+license, and a file listed there as taken out of this group is under the
+Business Source License 1.1 in the repository's LICENSE. Each Solidity file
+states its license in its first line. See NOTICE in this folder.
 
 
                                  Apache License
