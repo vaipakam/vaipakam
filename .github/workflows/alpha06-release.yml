@@ -14,11 +14,11 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
       - name: Require regression cases with feature changes
@@ -33,14 +33,14 @@ jobs:
     timeout-minutes: 40
     environment: alpha06-release
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-foundry
         with:
           version: v1.8.6
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           cache: pnpm
@@ -59,7 +59,7 @@ jobs:
           git diff --exit-code HEAD -- apps/alpha06
           printf 'commit=%s\nrun=%s\nfork=73702120\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/alpha06-verified.txt"
       - name: Publish verification record
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: alpha06-verified-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/alpha06-verified.txt
