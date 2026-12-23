@@ -161,6 +161,12 @@ describe('the watcher key (#4190)', () => {
     expect(autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: KEY, KEEPER_PRIVATE_KEY: KEY })).toMatch(/KEEPER_PRIVATE_KEY/);
     expect(autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: KEY, SAFETY_RELAYER_PRIVATE_KEY: KEY })).toMatch(/SAFETY_RELAYER_PRIVATE_KEY/);
     expect(autoPauseEnvRefusal({})).toMatch(/not set/);
+    const retired = autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: KEY, AUTO_PAUSE_SECOND_RPC_84532: 'https://two.invalid/SECRET' });
+    expect(retired).toMatch(/AUTO_PAUSE_SECOND_RPC_84532 is retired/);
+    expect(retired).not.toMatch(/SECRET\b|invalid/);
+    const unusable = autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: KEY, RPC_BASE_SEPOLIA: 'https://one.invalid two.invalid/SECRET' });
+    expect(unusable).toMatch(/not an http\(s\) URL in the network's RPC setting: .+ provider 2$/);
+    expect(unusable).not.toMatch(/SECRET\b|invalid/);
     expect(autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: '0x12' })).toMatch(/32-byte/);
     expect(autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: KEY, AUTO_PAUSE_ROOM_FLOOR_BPS: '0' })).toMatch(/settings refused/);
     expect(relayerEnvRefusal({ SAFETY_RELAYER_PRIVATE_KEY: KEY, AUTO_PAUSE_PRIVATE_KEY: KEY })).toMatch(/AUTO_PAUSE_PRIVATE_KEY/);
@@ -449,7 +455,7 @@ function fakeChain(over: { readings?: Reading[]; code?: CodeCheck; roles?: { wat
     status: async () => ({ ...(over.st ?? status()), block }),
     observeAssets: async () => over.readings ?? [],
     checkCode: async () => over.code ?? { state: 'match', fingerprint: `0x${'ab'.repeat(32)}` as Hex },
-    checkCodeSecond: async () => null,
+    confirmCode: async () => null,
     codeChanges: async () => [],
     explainChange: async () => ({ kind: 'unexplained', why: 'x' }),
     blockHash: async (b) => `0x${b.toString(16)}`,
@@ -725,15 +731,24 @@ describe('the run (#4190)', () => {
     expect(alerts.length).toBeGreaterThan(0);
   });
 
-  it('counts a code change only when the second endpoint reads the same code', async () => {
+  it('counts a code change only when both providers asked to confirm it read the same code', async () => {
     const chain = fakeChain({ code: { state: 'mismatch', moved: ['x'], fingerprint: FP } });
-    chain.checkCodeSecond = async () => ({ state: 'mismatch', moved: ['y'], fingerprint: `0x${'ef'.repeat(32)}` as Hex });
+    const same = { state: 'mismatch' as const, moved: ['x'], fingerprint: FP };
+    chain.confirmCode = async () => [same, { state: 'mismatch', moved: ['y'], fingerprint: `0x${'ef'.repeat(32)}` as Hex }];
     const store = memStore();
     const { alerts } = await twoRuns(chain, true, memMarks({ 'code-match': '50' }), store);
     expect(chain.sent).toEqual([]);
     expect(store.rows.size).toBe(0);
-    expect(alerts.join('\n')).toMatch(/second endpoint reads different code \(y\); not counted until they read the same code/);
-    chain.checkCodeSecond = async () => ({ state: 'mismatch', moved: ['x'], fingerprint: FP });
+    expect(alerts.join('\n')).toMatch(/asked to confirm it reads different code \(y\); not counted until two providers read the same code/);
+    // One of the two still reading the recorded code is a disagreement too.
+    chain.confirmCode = async () => [{ state: 'match', fingerprint: FP }, same];
+    expect((await twoRuns(chain, true, memMarks({ 'code-match': '50' }))).alerts.join('\n')).toMatch(/reads match; not counted/);
+    chain.confirmCode = async () => {
+      throw new Error('no answer');
+    };
+    await twoRuns(chain, true, memMarks({ 'code-match': '50' }));
+    expect(chain.sent).toEqual([]);
+    chain.confirmCode = async () => [same, same];
     await twoRuns(chain, true, memMarks({ 'code-match': '50' }));
     expect(chain.sent).toHaveLength(1);
   });
