@@ -918,7 +918,8 @@ first round, and both must be full before the audit tag.
   given the unit, the rules and the approved statements, and none of the first
   round's findings. That last point is a working rule: no check can prove it.
 - **The size and the measured proof** are the first round's: the limit in force
-  when the run was made, proved by two planted-fault runs that each carried a
+  when the run was made, with a struct over it cut at its fields as section 3.2
+  states and nothing else cut, proved by two planted-fault runs that each carried a
   missing-rule fault. A miss in the next planted-fault run voids the runs since
   the one before it.
 - **What voids a run** is a change of what the code means, by the hash of

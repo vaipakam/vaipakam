@@ -124,9 +124,16 @@ test('the size limit: proved by two planted-fault runs before, held to, and no m
   assert.match(limitAt([...PROVED, planted('P3', '2027-01-03T00:00:00Z', { missed: 1 })], at).reason, /has a miss/);
   const long = { [FROZEN]: [d('A.f', 'h-A.f', 1200), d('A.g'), d('A.h')] };
   refused({ trees: long }, /read 1300 lines, over the 1000-line limit/);
-  const parts = [run('S1', ['A.f'], { parts: 2 }), run('S2', ['A.g', 'A.h'])];
-  assert.deepEqual(judge({ rec: record({ runs: parts }), trees: long }).problems, []);
-  refused({ rec: record({ runs: [run('S1', ['A.f', 'A.g'], { parts: 2 })] }) }, /parts is for one declaration/);
+  // Only a struct is cut, at its fields and as the first round cuts it.
+  const field = (name, lineStart, lineEnd) => ({ name, lineStart, lineEnd, start: 0, end: 0, size: 5 });
+  const struct = { ...long, [FROZEN]: [{ ...long[FROZEN][0], fields: [field('a', 1, 700), field('b', 701, 1200)] }, d('A.g'), d('A.h')] };
+  struct[HEAD] = struct[FROZEN];
+  const parts = (n, first = ['A.f']) => record({ runs: [run('S1', first, { parts: n }), run('S2', ['A.g', 'A.h'])] });
+  assert.deepEqual(judge({ rec: parts(2), trees: struct }).problems, []);
+  refused({ rec: parts(3), trees: struct }, /states 3 parts, but the 1000-line limit cuts this struct in 2/);
+  refused({ rec: parts(2), trees: long }, /parts is only for one struct/);
+  refused({ rec: parts(2) }, /parts is only for one struct/);
+  refused({ rec: parts(2, ['A.f', 'A.g']), trees: struct }, /parts is only for one struct/);
   const miss = planted('P3', '2027-02-02T00:00:00Z', { missed: 1 });
   refused({ ledger: { entries: {}, plantedRuns: [...PROVED, miss] } }, /P3\) has a miss/);
 });

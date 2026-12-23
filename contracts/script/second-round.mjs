@@ -49,6 +49,7 @@ import {
   excludedReason,
   LEDGER_FILE,
   MARKS,
+  partsOf,
   readJson,
   RECORD_DIR,
   treesAt,
@@ -147,8 +148,12 @@ export function recordProblems(record, ledger, declsAt) {
     if (limit.reason) bad(limit.reason);
     else {
       const lines = read.reduce((n, d) => n + d.lines, 0);
-      if (run.parts !== undefined && !(Number.isInteger(run.parts) && run.parts > 1 && read.length === 1)) bad('parts is for one declaration longer than the size limit');
-      else if (lines > limit.lines * (run.parts ?? 1)) bad(`read ${lines} lines, over the ${limit.lines}-line limit then in force`);
+      // The one cut the first round allows: a struct, at its fields (design §3.2).
+      const cut = read.length === 1 ? partsOf(read[0], limit.lines) : [];
+      if (run.parts !== undefined) {
+        if (cut.length < 2) bad('parts is only for one struct longer than the size limit; a function that long is split in the code');
+        else if (run.parts !== cut.length) bad(`states ${run.parts} parts, but the ${limit.lines}-line limit cuts this struct in ${cut.length}`);
+      } else if (lines > limit.lines) bad(`read ${lines} lines, over the ${limit.lines}-line limit then in force`);
     }
     const next = planted.find((r) => timeOf(r.at) > at);
     if (next?.missed > 0) bad(`the planted-fault run after it (${next.id}) has a miss: the unit is read again`);
