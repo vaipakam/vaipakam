@@ -1,4 +1,4 @@
-# alpha05 — basket payouts, top-up levels and re-checks
+## alpha05 — basket payouts, top-up levels and re-checks
 
 A payout from a basket loan is never missing from a total without a word. If the network does not say whether basket collateral is recorded for you, the payout is shown as not read. If shares are recorded but their amounts are not read, the Home and Claims totals say they are incomplete, and Claim everything names the loan as collected on its own.
 

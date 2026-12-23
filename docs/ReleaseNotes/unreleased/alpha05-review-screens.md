@@ -1,4 +1,4 @@
-## alpha05 reviews state what a new loan will carry
+## alpha05 — reviews state what a new loan will carry
 
 Every review that opens a loan, and every review that posts an offer or a
 request, reads a token's liquidity by the rule a new loan is recorded under.
