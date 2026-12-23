@@ -12,14 +12,16 @@
  *                              it and tells the chat the wallet is linked to
  *   POST /keeper/alerts        owner alerts, as data (`TelegramAlert`); the agent
  *                              renders each from the shared catalogues and sends
- *                              it to the chat linked to the wallet
+ *                              it to the chat linked to the wallet and, where
+ *                              the keeper asks for it, as a Push notification
  *
  * AUTHORITY. Every route needs `Authorization: Bearer <KEEPER_AGENT_TOKEN>`,
  * compared in constant time. With no token configured every route answers 503:
  * the routes fail closed, never open. The token can make the agent send only
  * the protocol's own fixed wording (`@vaipakam/lib/telegramAlerts/message`),
- * to chats the owners linked themselves; it cannot read a chat id, link or
- * unlink anything, or record a LOCK.
+ * to chats the owners linked themselves and by Push to wallets that opted in;
+ * it cannot read a chat id, a language or an opt-in, link or unlink anything,
+ * or record a LOCK.
  *
  * THE DIAMOND FENCE. Each request names the Diamond the keeper is serving on
  * that chain, and the agent refuses one that is not the Diamond in its own
@@ -35,9 +37,11 @@ import {
   type AddressedAlert,
   type LockOutcomeKind,
 } from '@vaipakam/lib/telegramAlerts/message';
+import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import type { LocaleReader } from './alertChannelChange';
 import { phraseCopy } from './i18n';
+import type { AlertChannelResult, OwnerAlertPush } from './ownerAlertPush';
 import type { TelegramOutcome } from './telegram';
 import type { KeeperStatePort } from './telegramLinks';
 import type { ChainDeployment } from './telegramState/store';
@@ -52,8 +56,9 @@ export const KEEPER_ALERTS_MAX = 25;
 /** What a channel did with one message, in the keeper's own terms
  *  (`alertDelivery.ts`): `sent`, `retry` (refused for now, or nothing
  *  answered), `refused` (refused for good, or the alert was malformed), `off`
- *  (no chat linked, or this agent has no bot token). */
-export type KeeperChannelResult = 'sent' | 'retry' | 'refused' | 'off';
+ *  (no chat linked or no Push opt-in, Push not asked for, or this agent has no
+ *  bot token). For Push, `refused` also says this agent's rail cannot send. */
+export type KeeperChannelResult = AlertChannelResult;
 
 /** An outcome the keeper records without a message (a request found more
  *  than a day late is dropped silently). */
@@ -66,6 +71,8 @@ export interface KeeperRouteDeps {
   locales: LocaleReader;
   /** Send one Telegram message; undefined when this agent has no bot token. */
   send: ((chatId: string, text: string) => Promise<TelegramOutcome>) | undefined;
+  /** Send one alert by Push, to a recipient that opted in; never throws. */
+  push: OwnerAlertPush;
   /** The Diamond this agent's bundle names for a chain, or null. */
   diamondOf: (chainId: number) => string | null;
   /** A chain's display name. */
@@ -169,15 +176,45 @@ async function lockHandled(dep: ChainDeployment, body: Record<string, unknown>, 
   return reply({ recorded: true, telegram }, 200);
 }
 
+/**
+ * Owner alerts, each to the chat linked to its recipient (`to`, else the
+ * wallet) and, where `push` says so, to the same recipient by Push.
+ *
+ * `push` is optional: one boolean per alert, in order. Without it the request
+ * is Telegram only and the answer has no `push` list. The recipient's opt-in
+ * and language are this agent's own reads; the keeper only asks.
+ *
+ * The two channels run side by side and each answers for every alert, so a
+ * failure on one never costs the keeper the other's answer.
+ */
 async function alerts(chainId: number, body: Record<string, unknown>, d: KeeperRouteDeps): Promise<Response> {
   const list = body.alerts;
   if (!Array.isArray(list) || list.length === 0 || list.length > KEEPER_ALERTS_MAX) return reply({ error: 'bad-alerts' }, 400);
+  const asked = body.push;
+  if (asked !== undefined && !(Array.isArray(asked) && asked.length === list.length && asked.every((v) => typeof v === 'boolean'))) {
+    return reply({ error: 'bad-push' }, 400);
+  }
   const parsed = list.map((raw) => {
     const m = parseAddressedAlert(raw);
     return m && m.chainId === chainId ? m : null;
   });
-  const recipients = parsed.flatMap((m) => (m ? [{ wallet: m.to ?? m.wallet, chainId }] : []));
-  const chats = recipients.length > 0 ? await d.state.chatsOf(recipients) : [];
+  const [results, push] = await Promise.all([
+    byTelegram(chainId, parsed, d),
+    asked === undefined ? undefined : byPush(parsed, asked as boolean[], d),
+  ]);
+  return reply(push === undefined ? { results } : { results, push }, 200);
+}
+
+/** Each alert to the chat linked to its recipient, in order. */
+async function byTelegram(chainId: number, parsed: readonly (AddressedAlert | null)[], d: KeeperRouteDeps): Promise<KeeperChannelResult[]> {
+  const recipients = parsed.flatMap((m) => (m ? [{ wallet: recipientOf(m), chainId }] : []));
+  let chats: (string | null)[] | null;
+  try {
+    chats = recipients.length > 0 ? await d.state.chatsOf(recipients) : [];
+  } catch (err) {
+    warn('linked chats not read', err);
+    chats = null;
+  }
   let next = 0;
   const results: KeeperChannelResult[] = [];
   for (const m of parsed) {
@@ -185,10 +222,28 @@ async function alerts(chainId: number, body: Record<string, unknown>, d: KeeperR
       results.push('refused');
       continue;
     }
+    if (chats === null) {
+      results.push('retry');
+      continue;
+    }
     const chatId = chats[next++] ?? null;
-    results.push(chatId === null ? 'off' : await deliver(m, chatId, d));
+    try {
+      results.push(chatId === null ? 'off' : await deliver(m, chatId, d));
+    } catch (err) {
+      warn('Telegram alert not sent', err);
+      results.push('retry');
+    }
   }
-  return reply({ results }, 200);
+  return results;
+}
+
+/** Each alert the keeper asked for by Push, in order. */
+async function byPush(parsed: readonly (AddressedAlert | null)[], asked: readonly boolean[], d: KeeperRouteDeps): Promise<KeeperChannelResult[]> {
+  const results: KeeperChannelResult[] = [];
+  for (const [i, m] of parsed.entries()) {
+    results.push(!m ? 'refused' : asked[i] ? await d.push(recipientOf(m), m) : 'off');
+  }
+  return results;
 }
 
 /**
@@ -209,10 +264,20 @@ async function intentPosted(chainId: number, body: Record<string, unknown>, d: K
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
+/** Who an alert goes to: the wallet it names, or the one it is addressed to
+ *  (a manager's copy). */
+function recipientOf(m: AddressedAlert): string {
+  return m.to ?? m.wallet;
+}
+
+function warn(what: string, err: unknown): void {
+  console.warn(`[keeper-routes] ${what}: ${redactedError(err, { stack: false }).slice(0, 200)}`);
+}
+
 /** Render `m` in its recipient's language and send it to `chatId`. */
 export async function deliver(m: AddressedAlert, chatId: string, d: KeeperRouteDeps): Promise<KeeperChannelResult> {
   if (!d.send) return 'off';
-  const recipient = m.to ?? m.wallet;
+  const recipient = recipientOf(m);
   const [locale] = await d.locales([{ wallet: recipient, chainId: m.chainId }]);
   const { text } = renderTelegramAlert(m, { locale, chainName: d.chainName(m.chainId), appOrigin: d.appOrigin });
   // #3346 — the phrase is the RECIPIENT's (a manager's chat shows the

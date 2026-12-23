@@ -1,8 +1,7 @@
 /**
  * The shared Push rail (#2248). Moved here from `apps/agent/test/
- * pushAttempt.test.ts` with the implementation, so the capability guard is
- * pinned on the one unit both Workers import rather than in one Worker's
- * suite.
+ * pushAttempt.test.ts` with the implementation, so it is pinned on the one
+ * unit both Workers import rather than in one Worker's suite.
  *
  * `sendPush` reports whether it actually made a request (#2213 r9
  * `4012940120`).
@@ -15,28 +14,9 @@
  * push, so every push is charged for and every recipient the platform COULD
  * have reached over Telegram is deferred behind requests that never left.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Wallet } from 'ethers';
-
-/** Whether the pinned Push SDK resolves or throws for this case. */
-let sdkThrows = false;
-vi.mock('@pushprotocol/restapi', () => ({
-  payloads: {
-    sendNotification: vi.fn(async () => {
-      if (sdkThrows) throw new Error('channel not found');
-      return { status: 204 };
-    }),
-  },
-  // `CONSTANTS` is part of the surface `sendPush` uses, so the mock has to
-  // carry it (#2220). Omitting it does not fail loudly: `CONSTANTS.ENV.PROD`
-  // throws a TypeError INSIDE the try block, which `sendPush` catches and
-  // reports as `failed` — a send that looks like a provider rejection and is
-  // really a broken test double. That is this issue's own lesson about mocks
-  // standing in for the code that breaks, arriving one layer up.
-  CONSTANTS: { ENV: { PROD: 'prod' } },
-}));
-
-const { sendPush, pushRailStatus, publishedRailRow, readPublishedRail } = await import('./index');
+import { PUSH_PAYLOADS_URL, PUSH_REQUEST_TIMEOUT_MS, publishedRailRow, pushRailStatus, readPublishedRail, sendPush } from './index';
 
 /** A throwaway key, generated per run so none is ever written down. */
 const usableKey = Wallet.createRandom().privateKey;
@@ -47,62 +27,39 @@ const payload = {
   body: 'Pay before the deadline',
 };
 
-/**
- * Signer shapes, and why the compatible one is now the STOCK wallet.
- *
- * Under `@pushprotocol/restapi@0.0.1` these helpers existed because the SDK
- * signed with the ethers-v5 `_signTypedData` while the workspace resolves
- * ethers 6, whose `Wallet` exposes `signTypedData` without the underscore —
- * so a stock v6 wallet could not drive that SDK at all (#2213 r29
- * `4016866267`), and a case meaning to exercise a WORKING rail had to say so.
- *
- * On `1.7.32` (#2220) that is no longer true. The SDK wraps the signer in its
- * own `PushSigner`, which dispatches to a viem account, else `_signTypedData`
- * for ethers v5, else `signTypedData` for ethers v6. A stock `Wallet` is
- * therefore compatible with no help, which is the whole point of the upgrade.
- *
- * What still has to be pinned is the GUARD: a signer that can sign NEITHER
- * way must still be refused without entering the SDK. That is what
- * `withoutAnySigner` is for, and it replaces the old "stock v6 wallet is
- * incompatible" case, whose premise the upgrade retired.
- */
-/**
- * `signTypedData` is SHADOWED, not deleted, and that detail is load-bearing.
- *
- * ethers v6 defines it further up the chain than `Wallet.prototype` (it comes
- * from the base wallet class), so `delete Wallet.prototype.signTypedData`
- * removes nothing and the method is still inherited. A first draft of these
- * helpers did exactly that, and the "signs neither way" case passed
- * `accepted` — i.e. the test asserting the guard still exists would have been
- * green while testing nothing. Defining an own property whose value is not a
- * function shadows the inherited one for `typeof`, which is what the guard
- * reads; `restoreSigner` deletes the shadow and the real method reappears.
- */
-function withV5OnlySigner() {
-  const proto = Wallet.prototype as unknown as Record<string, unknown>;
-  proto._signTypedData = async () => '0xsignature';
-  proto.signTypedData = undefined;
-}
-function withoutAnySigner() {
-  const proto = Wallet.prototype as unknown as Record<string, unknown>;
-  proto.signTypedData = undefined;
-  proto._signTypedData = undefined;
-}
-function restoreSigner() {
-  const proto = Wallet.prototype as unknown as Record<string, unknown>;
-  delete proto._signTypedData;
-  delete proto.signTypedData;
-}
+/** What Push answers in this case; no test reaches the network. */
+let answer: (init: RequestInit) => Promise<Response>;
+const requests: { url: string; init: RequestInit }[] = [];
+const sentBody = (i = 0) => JSON.parse(requests[i]!.init.body as string) as Record<string, string>;
+
+beforeEach(() => {
+  requests.length = 0;
+  answer = async () => new Response(null, { status: 204 });
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    requests.push({ url, init });
+    return answer(init);
+  });
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+});
 
 afterEach(() => {
-  sdkThrows = false;
-  restoreSigner();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
+/** An answer whose body fails when read and reports when it is dropped. */
+function streamed(status: number, onCancel: () => void) {
+  const body = new ReadableStream({
+    pull: () => {
+      throw new Error('the answer was read');
+    },
+    cancel: onCancel,
+  }, { highWaterMark: 0 });
+  return new Response(body, { status });
+}
+
 describe('what sendPush says it did', () => {
   it('makes no request, and says so, when the channel key is unset', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => {});
     expect(await sendPush({}, payload)).toBe('not-requested');
   });
 
@@ -123,20 +80,9 @@ describe('what sendPush says it did', () => {
     expect(err).not.toHaveBeenCalled();
   });
 
-  it('reports a request it made and the provider accepted', async () => {
-    // No signer help: on 1.7.32 the stock ethers-v6 wallet is what production
-    // has AND what the SDK accepts, so this case now exercises exactly the
-    // production pair (#2220).
-    const sdk = await import('@pushprotocol/restapi');
-    const send = vi.mocked(sdk.payloads.sendNotification);
-    send.mockClear();
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+  it('reports a request it made and Push accepted', async () => {
     expect(await sendPush({ channelPk: usableKey }, payload)).toBe('accepted');
-    // And it still targets production. `env` became a typed enum in 1.7.32;
-    // the runtime value must not have moved with the type, because a silent
-    // retarget to staging would look exactly like a working rail and deliver
-    // to nobody.
-    expect(send.mock.calls[0]?.[0]).toMatchObject({ env: 'prod' });
+    expect(requests).toHaveLength(1);
   });
 
   it('reports a request it made and could NOT confirm', async () => {
@@ -144,52 +90,21 @@ describe('what sendPush says it did', () => {
     // out, so the allowance is spent, and nobody can say the message arrived,
     // so it is not a reminder. Folding this into either neighbour is what let
     // a run claim deliveries it had no evidence for.
-    //
-    // Stock signer: the guard passes, the SDK is entered, and it throws — so
-    // this exercises the throw-after-entry branch rather than the refusal.
-    sdkThrows = true;
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const status of [301, 307, 400, 404, 429, 500]) {
+      answer = async () => new Response(null, { status });
+      expect(await sendPush({ channelPk: usableKey }, payload), String(status)).toBe('failed');
+    }
+    answer = async () => {
+      throw new TypeError('network');
+    };
     expect(await sendPush({ channelPk: usableKey }, payload)).toBe('failed');
   });
 
-  it('makes no request when the signer can sign NEITHER way', async () => {
-    // The surviving half of #2213 r29 `4016866267`. The original case pinned
-    // "stock ethers-v6 wallet against an SDK that calls `_signTypedData`",
-    // and #2220 retired that premise by correcting the pin — on 1.7.32 the
-    // SDK accepts v5 and v6 alike, so there is no disagreement left to pin.
-    //
-    // What must NOT be lost with it is the guard itself: a signer exposing
-    // neither method still has to be refused BEFORE the SDK is entered. The
-    // consequence is the one r29 established — landing in `failed` instead
-    // would charge the invocation's allowance for a request nobody made and
-    // call the attempt one whose fate is unknown, and since r28 an unknown
-    // BLOCKS the retry of a Telegram message the service merely deferred. A
-    // rail that cannot issue anything must not suppress the rail that can.
-    withoutAnySigner();
-    const sdk = await import('@pushprotocol/restapi');
-    const send = vi.mocked(sdk.payloads.sendNotification);
-    send.mockClear();
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await sendPush({ channelPk: usableKey }, payload)).toBe('not-requested');
-    // The SDK was never entered, so nothing could have gone out...
-    expect(send).not.toHaveBeenCalled();
-    // ...and it is silent, like the other deployment-wide branches: the
-    // caller discloses it once per chain per run with a count, rather than
-    // once per recipient.
-    expect(err).not.toHaveBeenCalled();
-  });
-
-  it('accepts an ethers-v5 style signer too, because the SDK does', async () => {
-    // 1.7.32's `PushSigner.signTypedData` dispatches on `_signTypedData`
-    // before `signTypedData` (`src/lib/helpers/signer.js:52-58`), so a v5
-    // signer is genuinely usable and the guard must not refuse it. This is
-    // the case that would fail if the check were narrowed back to "has
-    // `signTypedData`" — the mirror-image of the bug #2220 fixed, and just as
-    // invisible, since the lane would report `not-requested` and look exactly
-    // like an unset key.
-    withV5OnlySigner();
-    vi.spyOn(console, 'log').mockImplementation(() => {});
-    expect(await sendPush({ channelPk: usableKey }, payload)).toBe('accepted');
+  it('posts nothing to a subscriber that is not an address', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await sendPush({ channelPk: usableKey }, { ...payload, subscriber: 'nobody' })).toBe('failed');
+    expect(requests).toEqual([]);
   });
 
   it('does not put the key in the log when it is the thing that is wrong', async () => {
@@ -204,15 +119,88 @@ describe('what sendPush says it did', () => {
   });
 });
 
+describe('the request itself', () => {
+  // Recorded from Push's own client (@pushprotocol/restapi 1.7.32) with a
+  // fixed, public test key: the whole body it posted, apart from the random
+  // request id. A change to the format or to what is signed fails here.
+  const key = `0x${'11'.repeat(32)}`;
+  const notice = { ...payload, body: 'Pay before \u201cFriday\u201d\n\u0ba4' };
+  const recorded = [
+    {
+      config: { channelPk: key, channelAddress: '0x6F5847A0CA1F2cB1bbEf944124cE5995988a1D6b' },
+      link: 'https://app.example/vault',
+      channel: '0x6F5847A0CA1F2cB1bbEf944124cE5995988a1D6b',
+      signature: '0xaec12d24e1194045a9400ca7f97db2b50b98fd64e69c30d5787befe95474e4797caebc34667480910ca9032931fda9a9262610cc7575c818c86f7c56348028a61b',
+    },
+    {
+      config: { channelPk: key },
+      link: '',
+      channel: '0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A',
+      signature: '0xbe4e293232d5b141caf1de3c7487d1b53a88a2c08b39cdc9a5fb18dcadb5c1a46992e86bd6b7e82913355b8b3b7607958ee6fdb5095cff012f514c15f2bc48671c',
+    },
+  ];
+
+  it('is the one Push\u2019s own client sends, signature included', async () => {
+    for (const r of recorded) {
+      requests.length = 0;
+      expect(await sendPush(r.config, { ...notice, ...(r.link ? { deepLinkUrl: r.link } : {}) })).toBe('accepted');
+      const { url, init } = requests[0]!;
+      expect(url).toBe(PUSH_PAYLOADS_URL);
+      expect(init.method).toBe('POST');
+      expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
+      const { verificationProof, ...rest } = sentBody();
+      const recipient = `eip155:1:${notice.subscriber}`;
+      expect(rest).toEqual({
+        identity: `2+${JSON.stringify({
+          notification: { title: notice.title, body: notice.body },
+          data: { acta: r.link, aimg: '', amsg: notice.body, asub: notice.title, type: '3' },
+          recipients: recipient,
+        })}`,
+        sender: `eip155:1:${r.channel}`,
+        source: 'ETH_MAINNET',
+        recipient,
+      });
+      const [proof, id] = verificationProof!.split('::uid::');
+      expect(proof).toBe(`eip712v2:${r.signature}`);
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    }
+  });
+
+  it('ends when Push gives no answer within the limit', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort(new DOMException('late', 'TimeoutError')));
+    answer = (init) => new Promise((_, reject) => {
+      if (init.signal!.aborted) reject(init.signal!.reason as Error);
+    });
+    expect(await sendPush({ channelPk: usableKey }, payload)).toBe('failed');
+    expect(timeout).toHaveBeenCalledWith(PUSH_REQUEST_TIMEOUT_MS);
+    expect(PUSH_REQUEST_TIMEOUT_MS).toBe(5_000);
+  });
+
+  it('follows no redirect', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answer = async () => new Response(null, { status: 302, headers: { Location: 'https://elsewhere.example/' } });
+    expect(await sendPush({ channelPk: usableKey }, payload)).toBe('failed');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.init.redirect).toBe('manual');
+  });
+
+  it('reads nothing of the answer but its status', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const [status, want] of [[200, 'accepted'], [500, 'failed']] as const) {
+      const cancelled = vi.fn();
+      answer = async () => streamed(status, cancelled);
+      expect(await sendPush({ channelPk: usableKey }, payload)).toBe(want);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
 describe('which channel the rail posts as (#1456)', () => {
   it('posts as the signer itself when no channel is configured', async () => {
-    const sdk = await import('@pushprotocol/restapi');
-    const send = vi.mocked(sdk.payloads.sendNotification);
-    send.mockClear();
-    vi.spyOn(console, 'log').mockImplementation(() => {});
     const signer = new Wallet(usableKey).address;
     expect(await sendPush({ channelPk: usableKey, channelAddress: '' }, payload)).toBe('accepted');
-    expect(send.mock.calls[0]?.[0]).toMatchObject({ channel: `eip155:1:${signer}` });
+    expect(sentBody().sender).toBe(`eip155:1:${signer}`);
     expect(pushRailStatus({ channelPk: usableKey })).toEqual({
       usable: true,
       channel: signer,
@@ -225,13 +213,10 @@ describe('which channel the rail posts as (#1456)', () => {
     // A rotated key posts as a delegate of the same channel instead of
     // silently starting a new one nobody is subscribed to.
     const channel = '0x6F5847A0CA1F2cB1bbEf944124cE5995988a1D6b';
-    const sdk = await import('@pushprotocol/restapi');
-    const send = vi.mocked(sdk.payloads.sendNotification);
-    send.mockClear();
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const config = { channelPk: usableKey, channelAddress: channel.toLowerCase() };
     expect(await sendPush(config, payload)).toBe('accepted');
-    expect(send.mock.calls[0]?.[0]).toMatchObject({ channel: `eip155:1:${channel}` });
+    expect(sentBody().sender).toBe(`eip155:1:${channel}`);
     expect(pushRailStatus(config)).toEqual({ usable: true, channel, delegated: true });
     // The delegate's own address is named in the success line, since it is
     // the half a rotation swaps; the subscriber is not.
@@ -241,15 +226,12 @@ describe('which channel the rail posts as (#1456)', () => {
   });
 
   it('refuses a configured channel that is not an address, without a request', async () => {
-    const sdk = await import('@pushprotocol/restapi');
-    const send = vi.mocked(sdk.payloads.sendNotification);
-    send.mockClear();
     for (const channelAddress of ['0x1234', 'vaipakam', '0x6f5847a0ca1f2cb1bbef944124ce5995988a1D6B']) {
       const config = { channelPk: usableKey, channelAddress };
       expect(pushRailStatus(config)).toEqual({ usable: false, reason: 'channel-malformed' });
       expect(await sendPush(config, payload)).toBe('not-requested');
     }
-    expect(send).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
   });
 });
 
@@ -260,11 +242,6 @@ describe('what the rail says about itself without sending (#2251)', () => {
     expect(pushRailStatus({ channelPk: 'not-a-private-key' })).toEqual({
       usable: false,
       reason: 'signer-malformed',
-    });
-    withoutAnySigner();
-    expect(pushRailStatus({ channelPk: usableKey })).toEqual({
-      usable: false,
-      reason: 'signer-unsupported',
     });
   });
 

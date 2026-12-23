@@ -4,7 +4,7 @@
  * than the agent's own, answer a repeated LOCK report once, and send only
  * alerts that parse.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { handleKeeperRoute, channelResult, type KeeperRouteDeps } from '../src/keeperRoutes';
 import type { KeeperStatePort } from '../src/telegramLinks';
 import { TelegramStateStore } from '../src/telegramState/store';
@@ -30,6 +30,7 @@ function harness(over: Partial<KeeperRouteDeps> = {}, outcome: TelegramOutcome =
     phraseMarksOf: async (...a) => store.phraseMarksOf(...a),
   };
   const sent: { chat: string; text: string }[] = [];
+  const pushed: { recipient: string; kind: string }[] = [];
   const deps: KeeperRouteDeps = {
     token: TOKEN,
     state,
@@ -37,6 +38,10 @@ function harness(over: Partial<KeeperRouteDeps> = {}, outcome: TelegramOutcome =
     send: async (chat, text) => {
       sent.push({ chat, text });
       return outcome;
+    },
+    push: async (recipient, m) => {
+      pushed.push({ recipient, kind: m.alert.kind });
+      return 'sent';
     },
     diamondOf: (c) => (c === CHAIN ? DIAMOND : null),
     chainName: () => 'Base Sepolia',
@@ -56,7 +61,7 @@ function harness(over: Partial<KeeperRouteDeps> = {}, outcome: TelegramOutcome =
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   const link = (wallet: string, chatId: string) => store.commit(wallet, CHAIN, [], [{ op: 'link', chainId: CHAIN, chatId }], 0);
-  return { store, sent, call, link };
+  return { store, state, sent, pushed, call, link };
 }
 
 const base = { chainId: CHAIN, diamond: DIAMOND };
@@ -234,6 +239,70 @@ describe('alerts route', () => {
     expect((await call('/keeper/alerts', { ...base, alerts: [] })).status).toBe(400);
     expect((await call('/keeper/alerts', { ...base, alerts: Array.from({ length: 26 }, () => alert(W)) })).status).toBe(400);
     expect((await call('/keeper/alerts', { ...base, alerts: 'x' })).status).toBe(400);
+  });
+
+  describe('by Push as well', () => {
+    const bad = { chainId: CHAIN, wallet: W, alert: { kind: 'text', text: 'x' } };
+
+    it('sends nothing by Push, and answers nothing about it, unless asked', async () => {
+      const { pushed, call, link } = harness();
+      link(W, '42');
+      expect((await call('/keeper/alerts', { ...base, alerts: [alert(W)] })).body).toEqual({ results: ['sent'] });
+      expect(pushed).toEqual([]);
+    });
+
+    it('sends each alert it is asked for to that alert\u2019s recipient, and answers per alert', async () => {
+      const { pushed, call, link } = harness();
+      link(W, '42');
+      const out = await call('/keeper/alerts', {
+        ...base,
+        alerts: [alert(W), alert(W, { to: B }), alert(W), bad],
+        push: [true, true, false, true],
+      });
+      expect(out.body).toEqual({ results: ['sent', 'off', 'sent', 'refused'], push: ['sent', 'sent', 'off', 'refused'] });
+      expect(pushed).toEqual([{ recipient: W, kind: 'hf' }, { recipient: B, kind: 'hf' }]);
+    });
+
+    it('refuses a list that does not say yes or no for every alert, before anything is sent', async () => {
+      const { sent, pushed, call, link } = harness();
+      link(W, '42');
+      for (const push of [[], [true, true], ['yes'], [1], [null], true, null, { 0: true }]) {
+        const out = await call('/keeper/alerts', { ...base, alerts: [alert(W)], push });
+        expect(out, JSON.stringify(push)).toEqual({ status: 400, body: { error: 'bad-push' } });
+      }
+      expect(sent).toEqual([]);
+      expect(pushed).toEqual([]);
+    });
+
+    it('keeps the answer of one channel when the other fails', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const ask = { ...base, alerts: [alert(W)], push: [true] };
+      const pushFails = harness({ push: async () => 'retry' });
+      pushFails.link(W, '42');
+      expect((await pushFails.call('/keeper/alerts', ask)).body).toEqual({ results: ['sent'], push: ['retry'] });
+
+      const sendThrows = harness({ send: async () => { throw new Error('no answer'); } });
+      sendThrows.link(W, '42');
+      expect((await sendThrows.call('/keeper/alerts', ask)).body).toEqual({ results: ['retry'], push: ['sent'] });
+
+      const noChats = harness();
+      const state = { ...noChats.state, chatsOf: async () => { throw new Error('state unavailable'); } };
+      const out = await harness({ state }).call('/keeper/alerts', { ...ask, alerts: [alert(W), bad], push: [true, false] });
+      expect(out.body).toEqual({ results: ['retry', 'refused'], push: ['sent', 'refused'] });
+      warn.mockRestore();
+    });
+
+    it('runs the two channels side by side', async () => {
+      let pushStarted: () => void;
+      const started = new Promise<void>((r) => { pushStarted = r; });
+      const { call, link } = harness({
+        // Telegram answers only once Push has begun.
+        send: async () => { await started; return 'accepted'; },
+        push: async () => { pushStarted(); return 'sent'; },
+      });
+      link(W, '42');
+      expect((await call('/keeper/alerts', { ...base, alerts: [alert(W)], push: [true] })).body).toEqual({ results: ['sent'], push: ['sent'] });
+    });
   });
 });
 

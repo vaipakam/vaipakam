@@ -101,12 +101,10 @@ export function alertsConfigured(): boolean {
  *   predates the endpoint). Never read as either of the others.
  *
  * `scope` is WHOSE rail the answer covers, kept rather than dropped (Codex
- * #2665 r1). Today it is always `agent`: the agent sends the payment
- * reminders, while the keeper sends the risky-loan warnings from its own key
- * on its own machine, and the agent cannot see that configuration. So an
- * `available` answer is not a promise for every alert, and the card says
- * which alerts it covers. `service` is reserved for a combined answer that
- * covers both senders; the card drops the caveat only for that.
+ * #2665 r1). `service` covers every Push message the service sends, which is
+ * what a current agent answers. An agent from before that may answer `agent`,
+ * for payment reminders alone, and the card then says which alerts the answer
+ * covers.
  */
 export type PushStatusScope = 'agent' | 'service';
 

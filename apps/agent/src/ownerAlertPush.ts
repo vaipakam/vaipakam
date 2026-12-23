@@ -1,14 +1,24 @@
 /**
- * #3434 / #4889 — the Push notice for an owner alert (vault outflow, vault
- * code, delegation), to a wallet that opted in to Push on that chain.
+ * #3434 / #4889 — the one Push sender for owner alerts: the agent's own passes
+ * (vault outflow, vault code, delegation) and the alerts the keeper reports
+ * through `POST /keeper/alerts` both send through it.
  *
  * The title, body and link come from the one Push renderer,
  * `renderPushAlert`, which holds the alert content rules for every rail; this
- * module only decides whether the wallet takes Push and hands the rendered
- * notice to the send. It is kept apart from `index.ts` so a test drives the
- * real caller: what reaches the Push send is exactly the renderer's result.
+ * module only decides whether the recipient takes Push, in which language, and
+ * hands the rendered notice to the send. Both are read from the recipient's
+ * own saved settings on that chain, never from the caller. It is kept apart
+ * from `index.ts` so a test drives the real caller: what reaches the Push send
+ * is exactly the renderer's result.
  */
 import { renderPushAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { redactedError } from '@vaipakam/lib/errorDescription';
+import type { PushAttempt } from '@vaipakam/push';
+
+/** What a channel did with one alert: `sent`; `retry` (no settled answer, so
+ *  another try is worth it); `refused` (this service cannot send it as it is);
+ *  `off` (the recipient does not take this channel). */
+export type AlertChannelResult = 'sent' | 'retry' | 'refused' | 'off';
 
 /** What a Push send receives: the subscriber and the rendered notice. */
 export interface OwnerPushNotice {
@@ -25,23 +35,31 @@ export interface OwnerAlertPushDeps {
   /** The app origin from configuration, never from event data. */
   appOrigin: string;
   chainName: (chainId: number) => string;
-  /** Resolves 'accepted' only when the Push service took the notice. */
-  send: (notice: OwnerPushNotice) => Promise<string>;
+  /** Resolves 'accepted' only when the Push service took the notice, and
+   *  'not-requested' when this agent's Push rail cannot send at all. */
+  send: (notice: OwnerPushNotice) => Promise<PushAttempt>;
 }
 
-/** The sender for owner alerts' Push notices. Resolves true only when a
- *  notice was sent: a wallet not opted in on that chain is sent nothing. */
-export function makeOwnerAlertPush(d: OwnerAlertPushDeps): (wallet: string, m: AddressedAlert) => Promise<boolean> {
-  return async (wallet, m) => {
-    const row = await d.db
-      .prepare(`SELECT push_channel FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
-      .bind(wallet.toLowerCase(), m.chainId)
-      .first<{ push_channel: string | null }>();
-    // Not opted in: nothing is sent, and the caller must not count it.
-    if (!row?.push_channel) return false;
-    const push = renderPushAlert(m, { locale: null, chainName: d.chainName(m.chainId), appOrigin: d.appOrigin });
-    const notice: OwnerPushNotice = { subscriber: wallet, title: push.title, body: push.body };
-    if (push.link !== null) notice.deepLinkUrl = push.link;
-    return (await d.send(notice)) === 'accepted';
+/** Sends one alert to `recipient` by Push. Never throws: every failure is one
+ *  of the answers, so a Push problem never costs another channel its own. */
+export type OwnerAlertPush = (recipient: string, m: AddressedAlert) => Promise<AlertChannelResult>;
+
+export function makeOwnerAlertPush(d: OwnerAlertPushDeps): OwnerAlertPush {
+  return async (recipient, m) => {
+    try {
+      const row = await d.db
+        .prepare(`SELECT push_channel, locale FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
+        .bind(recipient.toLowerCase(), m.chainId)
+        .first<{ push_channel: string | null; locale: string | null }>();
+      if (!row?.push_channel) return 'off';
+      const push = renderPushAlert(m, { locale: row.locale, chainName: d.chainName(m.chainId), appOrigin: d.appOrigin });
+      const notice: OwnerPushNotice = { subscriber: recipient, title: push.title, body: push.body };
+      if (push.link !== null) notice.deepLinkUrl = push.link;
+      const attempt = await d.send(notice);
+      return attempt === 'accepted' ? 'sent' : attempt === 'not-requested' ? 'refused' : 'retry';
+    } catch (err) {
+      console.warn(`[owner-alert-push] chain=${m.chainId} kind=${m.alert.kind}: not sent: ${redactedError(err, { stack: false }).slice(0, 200)}`);
+      return 'retry';
+    }
   };
 }

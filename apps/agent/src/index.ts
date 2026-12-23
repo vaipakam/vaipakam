@@ -207,7 +207,7 @@ import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDe
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
 import { pushRailConfigOf } from './pushRail';
-import { makeOwnerAlertPush } from './ownerAlertPush';
+import { makeOwnerAlertPush, type OwnerAlertPush } from './ownerAlertPush';
 import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
@@ -571,9 +571,9 @@ const worker = {
       return handleGraceRelayPosture(resolved, resolveAllowedOrigin(req, resolved));
     }
     // #2251 — whether Push can be sent, read by the app before it offers the
-    // opt-in; both senders' rails when the keeper's is known (#2667).
+    // opt-in.
     if (url.pathname === '/push/status' && req.method === 'GET') {
-      return await handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
+      return handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
     // Whether alpha05 offers NEW passkey accounts: a dashboard var the app
     // reads at run time, so a flip needs no rebuild. Existing passkey
@@ -1004,12 +1004,11 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
   });
   if (!authorised.ok) return refusal(authorised, corsOrigin);
   // #2251 — a NEW Push opt-in is accepted only where Push can honour it: the
-  // same answer `GET /push/status` gives, so both senders' rails when the
-  // keeper's is known (#2667); see `decidePushOptIn` for what is refused and
-  // what is kept.
+  // same answer `GET /push/status` gives; see `decidePushOptIn` for what is
+  // refused and what is kept.
   const decision = await decidePushOptIn(
     parsed,
-    await servicePushStatus(env),
+    servicePushStatus(env),
     () => hasStoredPushOptIn(env.DB, parsed.wallet, parsed.chain_id),
   );
   if ('refused' in decision) {
@@ -1214,7 +1213,7 @@ async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<voi
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
-  const push = ownerAlertPush(env);
+  const push = ownPassPush(env);
   for (const chain of rotated(getChainConfigs(env))) {
     try {
       const r = await runVaultOutflowPass({
@@ -1242,7 +1241,7 @@ async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<voi
 async function runDelegationWatch(env: Env, budget: AlertBudget): Promise<void> {
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
-  const push = ownerAlertPush(env);
+  const push = ownPassPush(env);
   for (const chain of rotated(getChainConfigs(env))) {
     try {
       // The identity probe: at most one request, charged before it is made.
@@ -1278,7 +1277,7 @@ async function runVaultCodeAlerts(env: Env, budget: AlertBudget): Promise<void> 
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
-  const push = ownerAlertPush(env);
+  const push = ownPassPush(env);
   for (const chain of rotated(getChainConfigs(env))) {
     try {
       const beacon = getDeployment(chain.id)?.vaultBeacon?.toLowerCase() ?? null;
@@ -1351,24 +1350,29 @@ function rotated<T>(chains: readonly T[]): T[] {
   return [...chains.slice(start), ...chains.slice(0, start)];
 }
 
-/** #3434 — the Push notice for an owner alert; undefined when this agent has
- *  no Push signer. The notice itself is written by the one Push renderer
+/** #3434 — the one Push sender for owner alerts, the agent's own and the
+ *  keeper's. The notice itself is written by the one Push renderer
  *  (`ownerAlertPush.ts`, #4889). */
-function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
-  const signer = env.PUSH_CHANNEL_PK;
-  if (!signer) return undefined;
+function ownerAlertPush(env: Env): OwnerAlertPush {
   const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
   return makeOwnerAlertPush({
     db: env.DB,
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
-    // Only an accepted send counts: the helper reports a failure, it does not throw.
-    send: (notice) => sendPush({ ...pushRailConfigOf(env), channelPk: signer }, notice),
+    send: (notice) => sendPush(pushRailConfigOf(env), notice),
   });
 }
 
+/** The same sender for the agent's own passes, which only need to know
+ *  whether the notice was sent; undefined when this agent has no Push signer. */
+function ownPassPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
+  if (!env.PUSH_CHANNEL_PK) return undefined;
+  const push = ownerAlertPush(env);
+  return async (wallet, m) => (await push(wallet, m)) === 'sent';
+}
+
 /** #1722 — what the keeper routes need: the token, the state object, the
- *  owner's locale, a Telegram send, this bundle's Diamonds and the app's
+ *  owner's locale, a Telegram send, a Push send, this bundle's Diamonds and the app's
  *  origin. */
 function keeperRouteDeps(env: Env): KeeperRouteDeps {
   const token = env.TG_BOT_TOKEN;
@@ -1378,6 +1382,7 @@ function keeperRouteDeps(env: Env): KeeperRouteDeps {
     state: stateStub(env),
     locales: d1LocaleReader(env.DB),
     send: token ? (chatId, text) => sendMessage(token, chatId, text) : undefined,
+    push: ownerAlertPush(env),
     diamondOf: (chainId) => getDeployment(chainId)?.diamond ?? null,
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
