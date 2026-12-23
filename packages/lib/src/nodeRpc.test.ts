@@ -117,4 +117,21 @@ describe('what may be written about any error', () => {
     expect(statedText(new Error(`one\n    at ${MARK}.ts:1:1`))).not.toContain(MARK);
     expect(statedText(MARK)).toBe('unexpected failure');
   });
+
+  it('reads no stack line longer than 300 characters', () => {
+    const withStack = (...lines: string[]) => Object.assign(new Error('m'), { stack: ['Error: m', ...lines].join('\n') });
+    // One 100,000-character word: the pattern alone takes seconds on it.
+    const long = `    at ${'a'.repeat(100_000)}`;
+    const from = performance.now();
+    expect(statedText(withStack(long))).toBe('unexpected Error');
+    expect(performance.now() - from).toBeLessThan(1_000);
+    // The next line still names the place, and an ordinary line reads as before.
+    expect(statedText(withStack(long, '    at run (/srv/keeper/tick.ts:42:7)'))).toBe('unexpected Error at tick.ts:42');
+    // A line at the limit is read, one past it is not.
+    const place = ' (/srv/tick.ts:42:7)';
+    const upTo = (n: number) => `    at ${'x'.repeat(n - 7 - place.length)}${place}`;
+    expect(upTo(300)).toHaveLength(300);
+    expect(statedText(withStack(upTo(300)))).toBe('unexpected Error at tick.ts:42');
+    expect(statedText(withStack(upTo(301)))).toBe('unexpected Error');
+  });
 });
