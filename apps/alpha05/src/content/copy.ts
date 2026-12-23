@@ -2559,7 +2559,7 @@ export const copy = {
     reservesInClaimsLink: B('Go to Claims'),
     noLegNamed: B('Not named'),
     nothingReserved: B('Nothing'),
-    notRecorded: B('The transaction records no change to this loan’s top-up.'),
+    notRecorded: B('The transaction does not state this change, so its result is unknown. This page reads the settings again.'),
     legDone: B('{{asset}} named as the top-up token for borrowing #{{id}}'),
     legOther: B('A different token was recorded than the one you picked.'),
     fundDone: B('Added {{amount}}; {{reserved}} now reserved'),
