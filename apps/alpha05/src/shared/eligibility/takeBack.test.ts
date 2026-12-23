@@ -5,7 +5,7 @@ const copy = { text: (k: string) => k } as never;
 const ME = '0x00000000000000000000000000000000000000aa' as const;
 const OTHER = '0x00000000000000000000000000000000000000bb' as const;
 
-const base: TakeBackInputs = { status: 0, assetType: 0, paused: false, borrowerHolder: ME, borrowerLock: 0, refinanceLive: false, collateralLiquid: true, maxWithdrawable: 10n };
+const base: TakeBackInputs = { status: 0, assetType: 0, paused: false, borrowerHolder: ME, borrowerLock: 0, refinanceLive: false, assetsPaused: false, collateralLiquid: true, maxWithdrawable: 10n };
 const verdict = (over: Partial<TakeBackInputs>) => takeBackVerdict({ ...base, ...over }, ME, copy, 1);
 const code = (over: Partial<TakeBackInputs>) => verdict(over).refusals[0]?.code;
 
@@ -23,11 +23,12 @@ describe('takeBackVerdict', () => {
     expect(code({ borrowerHolder: OTHER, status: 4 })).toBe('NotNFTOwner');
     expect(code({ status: 4 })).toBe('LoanNotActive');
     expect(code({ assetType: 1 })).toBe('RentalCollateralNotAllowed');
+    expect(code({ assetsPaused: true, collateralLiquid: false })).toBe('AssetPaused');
     expect(code({ collateralLiquid: false, maxWithdrawable: 0n })).toBe('IlliquidAsset');
     expect(code({ maxWithdrawable: 0n })).toBe('NothingToTakeBack');
   });
   it('is unknown when an input is unread, never open', () => {
-    for (const k of ['paused', 'borrowerHolder', 'borrowerLock', 'refinanceLive', 'collateralLiquid', 'maxWithdrawable'] as const)
+    for (const k of ['paused', 'borrowerHolder', 'borrowerLock', 'refinanceLive', 'assetsPaused', 'collateralLiquid', 'maxWithdrawable'] as const)
       expect(verdict({ [k]: null }).state).toBe('unknown');
   });
   it('is not held by an offset lock', () => {

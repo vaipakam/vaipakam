@@ -26,6 +26,7 @@ import {
   RepayPeriodicFacetABI,
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
+import { readAssetsPaused } from '../collateral/loanTokens';
 import { sideClaimableStatus, sideReadStatus, type SideClaim } from '../claims/loanClaim';
 import { readSideClaim } from '../claims/loanClaimReview';
 import { isLiveStatus, LOAN_STATUS_ACTIVE, type Deadlines, type LoanSummary } from './model';
@@ -207,6 +208,10 @@ export interface LoanView {
    *  opening. */
   collateralPaused: boolean | null;
   collateralLiquidNow: boolean | null;
+  /** For a running ERC-20 loan, whether governance has paused either of its
+   *  tokens (`readAssetsPaused`), which stops taking collateral back; null
+   *  when unread or not asked. */
+  assetsPaused: boolean | null;
   /** For a running ERC-20 loan, the most collateral the protocol lets the
    *  borrower take back now (`calculateMaxWithdrawable`, rounded down, 0
    *  when nothing can be); it moves with prices. Null when unread or not
@@ -317,6 +322,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     refinance,
     collateralPaused,
     collateralLiquidity,
+    assetsPaused,
     maxWithdrawable,
     lenderClaim,
     borrowerClaim,
@@ -340,6 +346,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     live ? answerOrNull(read<readonly [bigint, boolean]>(REFINANCE, 'getRefinanceRequest', [loanId])) : null,
     liveErc20 ? answerOrNull(read<boolean>(ADMIN, 'isAssetPaused', [loan.collateralAsset])) : null,
     liveErc20 ? answerOrNull(read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then(Number)) : null,
+    liveErc20 ? readAssetsPaused(client, diamond, loan, block.number) : null,
     liveErc20 ? answerOrNull(read<bigint>(PARTIAL_WITHDRAWAL, 'calculateMaxWithdrawable', [loanId])) : null,
     // #4537 C4 — read with the loan's state, so a basket close-out in kind
     // is read with the claim (a settled loan may still record lender shares).
@@ -401,6 +408,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     refinanceLive: refinance ? refinance[1] : null,
     collateralPaused,
     collateralLiquidNow: collateralLiquidity === null ? null : collateralLiquidity === LIQUID_NOW,
+    assetsPaused,
     maxWithdrawable,
     claims: { lender: lenderClaim, borrower: borrowerClaim },
     heldForLender: runningLenderRow ? runningLenderRow.heldForLender : null,

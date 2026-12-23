@@ -18,6 +18,7 @@ const review: TakeBackReview = {
   swapOrderDead: null,
   paused: false,
   refinanceLive: false,
+  assetsPaused: false,
   collateralLiquid: true,
   maxWithdrawable: 20n,
   healthFactor: 2n * 10n ** 18n,

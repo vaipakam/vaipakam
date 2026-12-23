@@ -63,7 +63,7 @@ const PARTIAL_ONLY = new Set(['PartialRepayNotAllowed', 'RefinanceRequestLive', 
 const ADD_ONLY = new Set(['AssetPaused', 'IlliquidAsset']);
 /** Refusals of a withdrawal the page states, unless an action above already
  *  named the same hold. */
-const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceRequestOpen', 'IlliquidAsset']);
+const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceRequestOpen', 'AssetPaused', 'IlliquidAsset']);
 export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanActionsProps) {
   const copy = useCopy();
   const { text } = copy;
@@ -166,6 +166,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       borrowerHolder: v.holders.borrower,
       borrowerLock: v.borrowerLock,
       refinanceLive: v.refinanceLive,
+      assetsPaused: v.assetsPaused,
       collateralLiquid: v.collateralLiquidNow,
       maxWithdrawable: v.maxWithdrawable,
     },
