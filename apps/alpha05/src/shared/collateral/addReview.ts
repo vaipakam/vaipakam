@@ -12,6 +12,7 @@
  * the figures now and the finish card states the protocol's own figures
  * after, from the transaction's log.
  */
+import { sameVaultPay, topUpConsolidates, vaultPayAvailability, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '@vaipakam/lib/vaultPay';
 import { erc20Abi, type Abi, type PublicClient } from 'viem';
 import { AdminFacetABI, LoanFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
@@ -25,7 +26,7 @@ import type { LoanDetails } from '../positions/loanView';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { allowanceSteps } from '../tx/approval';
 import { answerOrNull } from '../reads/answer';
-import { readVaultPayFacts, sameVaultPay, topUpConsolidates, vaultPayAvailability, vaultPayNote, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '../vault/vaultPay';
+import { readVaultPayFacts, vaultPayNote } from '../vault/vaultPay';
 
 type Hex = `0x${string}`;
 

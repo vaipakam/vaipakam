@@ -1,3 +1,4 @@
+import type { PaySource } from '@vaipakam/lib/vaultPay';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { erc20Abi, type Abi, type Log } from 'viem';
 import { useConfig } from 'wagmi';
@@ -29,7 +30,7 @@ import { addReceipt } from './addReceipt';
 import { addBlockers, addChanged, addPromptCount, addVaultAvailability, inFallback, readAddReview, type AddReview } from './addReview';
 import { collateralAdded, curedFromFallback, figuresKnown } from './collateralLog';
 import { PaySourceChoice } from '../vault/PaySourceChoice';
-import { readVaultPayFacts, readVaultPayLive, vaultPayNote, type PaySource } from '../vault/vaultPay';
+import { readVaultPayFacts, readVaultPayLive, vaultPayNote } from '../vault/vaultPay';
 import { addedFromVault } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;

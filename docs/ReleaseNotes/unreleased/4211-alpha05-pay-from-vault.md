@@ -1,4 +1,4 @@
-## Pay from your own vault in alpha05
+## Thread — Pay from your own vault in alpha05 (PR #TBD)
 
 Repaying a loan in full, paying part of it and adding collateral can now be paid from the payer's own vault as well as from the wallet. The review offers the choice only for a token loan whose borrower side the payer holds, and it states what the vault can pay now. Paying from the vault asks for no token approval and takes nothing from the wallet. The review says that no approval caps such a payment: one that confirms later takes what is owed then, as long as the vault can pay it.
 
@@ -6,4 +6,4 @@ A repayment from the vault opens once the borrower side has been held for the wi
 
 The choice is read again just before sending, and the outcome is measured from the protocol's own record of the vault payment.
 
-Closes #4211
+Advances #4211.

@@ -1,3 +1,4 @@
+import type { PaySource } from '@vaipakam/lib/vaultPay';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatUnits, type Abi, type Log } from 'viem';
 import { useConfig } from 'wagmi';
@@ -32,7 +33,7 @@ import { partialPrincipalAfter } from './repaidLog';
 import type { LoanDetails } from '../positions/loanView';
 import { amountSentence, partialBlockers, partialChanged, partialPromptCount, partialVaultAvailability, partialVaultNeed, readPartialFloor, readPartialReview, type PartialReview } from './partialReview';
 import { PaySourceChoice } from '../vault/PaySourceChoice';
-import { readVaultPayLive, vaultPayNote, type PaySource } from '../vault/vaultPay';
+import { readVaultPayLive, vaultPayNote } from '../vault/vaultPay';
 import { repaidFromVault } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;

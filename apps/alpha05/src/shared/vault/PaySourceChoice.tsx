@@ -1,6 +1,7 @@
+import { vaultPayOffered, type PaySource, type VaultPayAvailability } from '@vaipakam/lib/vaultPay';
 import { useCopy } from '../copy/useCopy';
 import { Notice } from '../ui/Notice';
-import { vaultPayNote, vaultPayOffered, type PaySource, type VaultPayAvailability } from './vaultPay';
+import { vaultPayNote } from './vaultPay';
 
 interface PaySourceChoiceProps {
   /** A name unique on the page, for the radio group. */

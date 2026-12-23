@@ -1,3 +1,4 @@
+import type { PaySource } from '@vaipakam/lib/vaultPay';
 import { useEffect, useRef, useState } from 'react';
 import type { Abi, Log } from 'viem';
 import { useConfig } from 'wagmi';
@@ -29,7 +30,7 @@ import { repaidStatus } from './repaidLog';
 import { repayReceipt } from './repayReceipt';
 import { changedBetween, payerHolderBlocker, promptCount, readRepayReview, repayVaultAvailability, reviewBlockers, type RepayReview } from './repayReview';
 import { PaySourceChoice } from '../vault/PaySourceChoice';
-import { readVaultPayLive, vaultPayNote, type PaySource } from '../vault/vaultPay';
+import { readVaultPayLive, vaultPayNote } from '../vault/vaultPay';
 import { repaidFromVault } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;

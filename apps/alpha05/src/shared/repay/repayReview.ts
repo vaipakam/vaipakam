@@ -13,6 +13,7 @@
  * the review states, reopens the review. Once that moment is close, it is
  * moved forward and the review reopens with the new figure.
  */
+import { sameVaultPay, vaultPayAvailability, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '@vaipakam/lib/vaultPay';
 import { erc20Abi, type Abi, type PublicClient } from 'viem';
 import { LoanClockFacetABI, LoanFacetABI, RefinanceFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -26,7 +27,7 @@ import { tokenAcceptsApproval } from '../offers/reads';
 import { readPayoff, readPayoffAt, type Payoff } from './payoff';
 import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
 import { answerOrNull } from '../reads/answer';
-import { readVaultPayFacts, sameVaultPay, vaultPayAvailability, vaultPayNote, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '../vault/vaultPay';
+import { readVaultPayFacts, vaultPayNote } from '../vault/vaultPay';
 
 type Hex = `0x${string}`;
 
