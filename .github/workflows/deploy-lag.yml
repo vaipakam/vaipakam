@@ -33,6 +33,9 @@ on:
       - '.github/workflows/alert-issue.yml'
       - '.github/scripts/lib/workerDeployments.mjs'
       - 'packages/lib/src/deployStamp.mjs'
+      # What the selftest reads from the tree: the workspace and the Workers.
+      - 'pnpm-workspace.yaml'
+      - '**/wrangler*.jsonc'
 
 permissions:
   contents: read # the alert job adds issues: write for itself

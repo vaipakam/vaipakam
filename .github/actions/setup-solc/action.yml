@@ -1,0 +1,50 @@
+# Install the PINNED Solidity compiler, for a job that parses the contracts and
+# builds nothing (the review coverage, the canonical spec's tag reader).
+#
+# Why this exists: `forge` fetches solc by itself, a job without forge has none.
+# The review-findings report and the release gate's `review findings closed` job
+# ran the coverage tool with no compiler on the machine, so both stopped before
+# they read a finding. One place installs it now, for every such job.
+#
+# The binary's SHA-256 must equal the pin below, whether it came from the cache
+# or from the Solidity project. A version bump is a reviewed commit that changes
+# the version, the build name and the digest here together with foundry.toml.
+name: Set up solc (pinned, cached)
+description: Install the Solidity version the contracts pin, verified by digest, where the repository's tools look for it.
+
+runs:
+  using: composite
+  steps:
+    - name: Restore solc from the cache
+      id: restore
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.svm/0.8.29/solc-0.8.29
+        key: solc-linux-amd64-0.8.29-18d418a40dc04d17
+
+    - name: Download (cache miss) and verify solc
+      shell: bash
+      env:
+        VERSION: '0.8.29'
+        BUILD: solc-linux-amd64-v0.8.29+commit.ab55807c
+        SHA: 18d418a40dc04d17656b1b5c8a7b35cfbab8942b51f38d005d5b59e8aa6637e0
+      run: |
+        set -euo pipefail
+        # The folder `forge` itself uses, so the tools find it as they do on a
+        # developer's machine. SOLC serves the ones that read a path instead.
+        file="$HOME/.svm/$VERSION/solc-$VERSION"
+        mkdir -p "$(dirname "$file")"
+        if [ ! -f "$file" ]; then
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$file" \
+            "https://binaries.soliditylang.org/linux-amd64/$BUILD"
+        fi
+        echo "$SHA  $file" | sha256sum -c -
+        chmod +x "$file"
+        echo "SOLC=$file" >> "$GITHUB_ENV"
+
+    - name: Save solc to the cache
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.svm/0.8.29/solc-0.8.29
+        key: solc-linux-amd64-0.8.29-18d418a40dc04d17
