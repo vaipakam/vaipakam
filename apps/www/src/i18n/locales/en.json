@@ -343,7 +343,7 @@
       "basics-custody": {
         "q": "Who actually holds my money while a loan is active?",
         "a1": "Nobody else holds it. Your assets wait in your own vault, a smart contract that belongs to your wallet, and they are never mixed with other users' funds. Only you can withdraw from it. The platform moves what it holds only under the loans and offers you agree to, and any change to the vault's code is announced at least 7 days before it applies.",
-        "a2": "The contracts' source code is public, and third-party audits are required before mainnet deployment. In an emergency, the team can pause protocol entry points to prevent new state changes until normal operation is restored. A pause, account protection or the withdrawal limit can delay a withdrawal."
+        "a2": "The contracts' source code is public, and third-party audits are required before mainnet deployment. In an emergency, the team can pause the protocol. During a pause, new loans, claims and ordinary withdrawals wait, while repaying a loan from your wallet and adding collateral stay open. A pause, account protection or the withdrawal limit can delay a withdrawal."
       },
       "basics-vpfi-intro": {
         "q": "What is VPFI, and do I need any to use the app?",
