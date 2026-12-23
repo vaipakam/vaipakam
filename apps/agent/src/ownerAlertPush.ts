@@ -46,11 +46,12 @@ export interface OwnerAlertPushDeps {
 }
 
 /** Sends one alert to `recipient` by Push. Never throws: every failure is one
- *  of the answers, so a Push problem never costs another channel its own. */
-export type OwnerAlertPush = (recipient: string, m: AddressedAlert) => Promise<AlertChannelResult>;
+ *  of the answers, so a Push problem never costs another channel its own.
+ *  Nothing is sent once `until` (ms, when given) has passed: that is `retry`. */
+export type OwnerAlertPush = (recipient: string, m: AddressedAlert, until?: number) => Promise<AlertChannelResult>;
 
 export function makeOwnerAlertPush(d: OwnerAlertPushDeps): OwnerAlertPush {
-  return async (recipient, m) => {
+  return async (recipient, m, until = Infinity) => {
     try {
       const row = await d.db
         .prepare(`SELECT push_channel, locale FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
@@ -60,6 +61,7 @@ export function makeOwnerAlertPush(d: OwnerAlertPushDeps): OwnerAlertPush {
       const push = renderPushAlert(m, { locale: row.locale, chainName: d.chainName(m.chainId), appOrigin: d.appOrigin });
       const notice: OwnerPushNotice = { subscriber: recipient, title: push.title, body: push.body };
       if (push.link !== null) notice.deepLinkUrl = push.link;
+      if (Date.now() > until) return 'retry';
       const attempt = await d.send(notice);
       return attempt === 'accepted' ? 'sent' : attempt === 'not-requested' && !d.meant ? 'refused' : 'retry';
     } catch (err) {

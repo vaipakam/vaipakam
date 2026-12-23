@@ -31,14 +31,20 @@ export function pushSignerOf(env: PushEnv): string | undefined {
 }
 
 /**
+ * Whose Push messages the answer speaks for. `agent`: this Worker's own, and
+ * the apps then say that warnings about a risky loan may not reach Push,
+ * because the keeper still sends those itself. It becomes `service` in the
+ * same change that makes the keeper ask for Push through `POST /keeper/alerts`.
+ */
+export const PUSH_STATUS_SCOPE: 'agent' | 'service' = 'agent';
+
+/**
  * What `GET /push/status` answers, and what a new opt-in is judged against:
  * this Worker's own rail.
  *
- * Every Push message of this service is sent from here: payment reminders,
- * owner alerts, and the alerts the keeper reports through `POST
- * /keeper/alerts`. So the answer covers the whole service, which is what
- * `scope: 'service'` tells the apps; `rail: 'agent'` names the sender that is
- * down. Both fields stay in the answer because published apps read them.
+ * It speaks for what is sent from here, {@link PUSH_STATUS_SCOPE}; `rail:
+ * 'agent'` names the sender that is down. Both fields are in the answer
+ * because the apps read them.
  */
 export type ServicePushStatus =
   | { usable: true; channel: string }
@@ -92,8 +98,8 @@ export function handlePushStatus(
   const status = servicePushStatus(env);
   const billedChainIds = [...PUSH_BILLED_CHAIN_IDS];
   const body = status.usable
-    ? { available: true, channel: status.channel, scope: 'service', billedChainIds }
-    : { available: false, reason: status.reason, rail: 'agent', scope: 'service', billedChainIds };
+    ? { available: true, channel: status.channel, scope: PUSH_STATUS_SCOPE, billedChainIds }
+    : { available: false, reason: status.reason, rail: 'agent', scope: PUSH_STATUS_SCOPE, billedChainIds };
   return new Response(JSON.stringify(body), {
     status: 200,
     headers: {

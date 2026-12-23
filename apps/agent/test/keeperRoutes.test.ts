@@ -336,6 +336,44 @@ describe('alerts route', () => {
       }
     });
 
+    it('answers while a read has not returned, and sends nothing for it when it does', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        // Telegram's language read and Push's opt-in read, each in turn, hang.
+        for (const stalled of ['telegram', 'push'] as const) {
+          let release = () => {};
+          const held = new Promise<void>((done) => (release = done));
+          const telegram: string[] = [];
+          const push: string[] = [];
+          const h = harness({
+            locales: async (pairs) => (stalled === 'telegram' && (await held), pairs.map(() => 'en')),
+            send: async (chat) => (telegram.push(chat), 'accepted'),
+            push: makeOwnerAlertPush({
+              db: {
+                prepare: () => ({
+                  bind: () => ({ first: async () => (stalled === 'push' && (await held), { push_channel: 'subscribed', locale: null }) }),
+                }),
+              } as unknown as D1Database,
+              appOrigin: 'https://app.example',
+              chainName: () => 'Base Sepolia',
+              meant: true,
+              send: async (n) => (push.push(n.subscriber), 'accepted'),
+            }),
+          });
+          h.link(W, '42');
+          const asked = h.call('/keeper/alerts', { ...base, alerts: [alert(W), bad], push: [true, true] });
+          await vi.advanceTimersByTimeAsync(9_999);
+          const late = { [stalled === 'telegram' ? 'results' : 'push']: ['retry', 'refused'] };
+          expect((await asked).body).toEqual({ results: ['sent', 'refused'], push: ['sent', 'refused'], ...late });
+          release();
+          await vi.advanceTimersByTimeAsync(1);
+          expect(stalled === 'telegram' ? telegram : push).toEqual([]);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     describe('when this agent is not set up to send', () => {
       const KEY = `0x${'11'.repeat(32)}`;
       const CHANNEL = '0x6F5847A0CA1F2cB1bbEf944124cE5995988a1D6b';

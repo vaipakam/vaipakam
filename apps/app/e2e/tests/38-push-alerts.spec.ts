@@ -286,6 +286,8 @@ test('Push alerts that are not offered are said to be just that, with nothing to
   await connectWallet(page);
   const note = page.getByTestId('push-not-offered');
   await expect(note).toContainText(/push alerts aren.t offered yet/i, { timeout: 30_000 });
+  // The service has not said whether a chat is linked, so nothing is claimed.
+  await expect(note).not.toContainText(/reach you only here/i);
   await expect(page.getByText(/push can.t be switched on right now/i)).toHaveCount(0);
   await expect(page.getByText('Prefer app push instead?')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /enable push delivery/i })).toHaveCount(0);

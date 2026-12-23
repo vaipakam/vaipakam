@@ -38,7 +38,7 @@ describe('GET /push/status', () => {
       available: false,
       reason: 'signer-unset',
       rail: 'agent',
-      scope: 'service',
+      scope: 'agent',
     });
   });
 
@@ -49,7 +49,7 @@ describe('GET /push/status', () => {
         available: false,
         reason: 'not-offered',
         rail: 'agent',
-        scope: 'service',
+        scope: 'agent',
       });
     }
   });
@@ -59,7 +59,7 @@ describe('GET /push/status', () => {
       available: false,
       reason: 'signer-malformed',
       rail: 'agent',
-      scope: 'service',
+      scope: 'agent',
     });
   });
 
@@ -68,12 +68,12 @@ describe('GET /push/status', () => {
     expect(await statusFor({ ...OFFERED, PUSH_CHANNEL_PK: key })).toEqual({
       available: true,
       channel: own,
-      scope: 'service',
+      scope: 'agent',
     });
     const configured = '0x6F5847A0CA1F2cB1bbEf944124cE5995988a1D6b';
     expect(
       await statusFor({ ...OFFERED, PUSH_CHANNEL_PK: key, PUSH_CHANNEL_ADDRESS: configured }),
-    ).toEqual({ available: true, channel: configured, scope: 'service' });
+    ).toEqual({ available: true, channel: configured, scope: 'agent' });
   });
 
   // #2723 — no sender here calls the billing entry point, so the answer names
@@ -87,8 +87,7 @@ describe('GET /push/status', () => {
     expect(PUSH_BILLED_CHAIN_IDS).toEqual([]);
   });
 
-  // Every Push message of the service leaves from this Worker, so its own rail
-  // is the whole answer: no other sender's record is read.
+  // The answer is this Worker's own rail: no other sender's record is read.
   it('judges a new opt-in against the same answer', async () => {
     for (const env of [{}, OFFERED, { ...OFFERED, PUSH_CHANNEL_PK: key }]) {
       const status = servicePushStatus(env);

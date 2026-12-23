@@ -43,7 +43,8 @@ import type { LocaleReader } from './alertChannelChange';
 import { phraseCopy } from './i18n';
 import type { GraceHandoff } from '@vaipakam/lib/graceRelay';
 import type { AlertChannelResult, OwnerAlertPush } from './ownerAlertPush';
-import type { TelegramOutcome } from './telegram';
+import { PUSH_REQUEST_TIMEOUT_MS } from '@vaipakam/push';
+import { TELEGRAM_REQUEST_TIMEOUT_MS, type TelegramOutcome } from './telegram';
 import type { KeeperStatePort } from './telegramLinks';
 import type { ChainDeployment } from './telegramState/store';
 
@@ -58,9 +59,14 @@ export const KEEPER_ALERTS_MAX = 25;
  * One send ends within five seconds, so the route answers for both channels
  * inside the ten seconds the keeper waits (`AGENT_REQUEST_TIMEOUT_MS` in the
  * keeper). An alert not started by then answers `retry`: it was not sent, and
- * the keeper keeps the answers of those that were.
+ * the keeper keeps the answers of those that were. The same holds while an
+ * alert is still being prepared: the window is read again right before each
+ * send, and a channel that has not finished when the last send must have
+ * ended is answered for ({@link inTime}).
  */
 export const KEEPER_SEND_WINDOW_MS = 4_000;
+/** The longest one send takes, on either channel. */
+const SEND_LIMIT_MS = Math.max(TELEGRAM_REQUEST_TIMEOUT_MS, PUSH_REQUEST_TIMEOUT_MS);
 
 /** What a channel did with one message, in the keeper's own terms
  *  (`alertDelivery.ts`): `sent`, `retry` (refused for now, nothing
@@ -213,10 +219,37 @@ async function alerts(chainId: number, body: Record<string, unknown>, d: KeeperR
   });
   const until = Date.now() + KEEPER_SEND_WINDOW_MS;
   const [results, push] = await Promise.all([
-    byTelegram(chainId, parsed, d, until),
-    asked === undefined ? undefined : byPush(parsed, asked as boolean[], d, until),
+    inTime(until, parsed.map((m) => (m ? 'retry' : 'refused')), (results) => byTelegram(chainId, parsed, d, until, results)),
+    asked === undefined
+      ? undefined
+      : inTime(until, parsed.map((m, i) => (!m ? 'refused' : asked[i] ? 'retry' : 'off')), (results) =>
+          byPush(parsed, asked as boolean[], d, until, results),
+        ),
   ]);
   return reply(push === undefined ? { results } : { results, push }, 200);
+}
+
+/**
+ * One channel's answers, in the keeper's time. `run` adds them in order. What
+ * is not answered once the last send must have ended takes `unanswered`: no
+ * send can be under way for it, only a read that has not returned, and the
+ * window stops it from sending later.
+ */
+async function inTime(
+  until: number,
+  unanswered: readonly KeeperChannelResult[],
+  run: (results: KeeperChannelResult[]) => Promise<void>,
+): Promise<KeeperChannelResult[]> {
+  const results: KeeperChannelResult[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    run(results),
+    new Promise<void>((done) => {
+      timer = setTimeout(done, until + SEND_LIMIT_MS - Date.now());
+    }),
+  ]);
+  clearTimeout(timer);
+  return [...results, ...unanswered.slice(results.length)];
 }
 
 /** Each alert to the chat linked to its recipient, in order; none is started
@@ -226,7 +259,8 @@ async function byTelegram(
   parsed: readonly (AddressedAlert | null)[],
   d: KeeperRouteDeps,
   until: number,
-): Promise<KeeperChannelResult[]> {
+  results: KeeperChannelResult[],
+): Promise<void> {
   const recipients = parsed.flatMap((m) => (m ? [{ wallet: recipientOf(m), chainId }] : []));
   let chats: (string | null)[] | null;
   try {
@@ -236,7 +270,6 @@ async function byTelegram(
     chats = null;
   }
   let next = 0;
-  const results: KeeperChannelResult[] = [];
   for (const m of parsed) {
     if (!m) {
       results.push('refused');
@@ -248,13 +281,12 @@ async function byTelegram(
     }
     const chatId = chats[next++] ?? null;
     try {
-      results.push(chatId === null ? 'off' : Date.now() > until ? 'retry' : await deliver(m, chatId, d));
+      results.push(chatId === null ? 'off' : Date.now() > until ? 'retry' : await deliver(m, chatId, d, until));
     } catch (err) {
       warn('Telegram alert not sent', err);
       results.push('retry');
     }
   }
-  return results;
 }
 
 /** Each alert the keeper asked for by Push, in order; none is started after
@@ -264,12 +296,11 @@ async function byPush(
   asked: readonly boolean[],
   d: KeeperRouteDeps,
   until: number,
-): Promise<KeeperChannelResult[]> {
-  const results: KeeperChannelResult[] = [];
+  results: KeeperChannelResult[],
+): Promise<void> {
   for (const [i, m] of parsed.entries()) {
-    results.push(!m ? 'refused' : !asked[i] ? 'off' : Date.now() > until ? 'retry' : await d.push(recipientOf(m), m));
+    results.push(!m ? 'refused' : !asked[i] ? 'off' : Date.now() > until ? 'retry' : await d.push(recipientOf(m), m, until));
   }
-  return results;
 }
 
 /**
@@ -302,8 +333,14 @@ function warn(what: string, err: unknown): void {
   console.warn(`[keeper-routes] ${what}: ${redactedError(err, { stack: false }).slice(0, 200)}`);
 }
 
-/** Render `m` in its recipient's language and send it to `chatId`. */
-export async function deliver(m: AddressedAlert, chatId: string, d: KeeperRouteDeps): Promise<KeeperChannelResult> {
+/** Render `m` in its recipient's language and send it to `chatId`, unless
+ *  `until` has passed by the time it is ready: then it is `retry`. */
+export async function deliver(
+  m: AddressedAlert,
+  chatId: string,
+  d: KeeperRouteDeps,
+  until = Infinity,
+): Promise<KeeperChannelResult> {
   if (!d.send) {
     // The owner linked a chat, so this is our missing token, not their choice.
     console.error('[keeper-routes] no Telegram bot token: an alert to a linked chat was not sent');
@@ -315,6 +352,7 @@ export async function deliver(m: AddressedAlert, chatId: string, d: KeeperRouteD
   // #3346 — the phrase is the RECIPIENT's (a manager's chat shows the
   // manager's), added here at send time; the shared renderer never sees it.
   const [phrase] = await d.state.phraseMarksOf([{ wallet: recipient, chatId, chainId: m.chainId }]);
+  if (Date.now() > until) return 'retry';
   return channelResult(await d.send(chatId, phraseCopy.mark(locale, [phrase ?? null], text)));
 }
 

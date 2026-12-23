@@ -521,6 +521,7 @@ export function AlertsCard() {
   );
 
   const confirmedLinked = linkRead.kind === 'read' && linkRead.status.kind === 'linked';
+  const confirmedUnlinked = linkRead.kind === 'read' && linkRead.status.kind === 'not-linked';
   const statusUnknown = linkRead.kind === 'unread' || linkRead.kind === 'unreachable';
   // Linking is offered unless the service has said a chat is linked here.
   const showLinkButton = !confirmedLinked;
@@ -787,7 +788,9 @@ export function AlertsCard() {
               <p className="muted" role="status" style={{ margin: 0 }}>
                 {copy.alerts.pushNotOffered}
                 {prefs.pushEnabled ? ` ${copy.alerts.pushNotOfferedKept}` : ''}
-                {prefs.telegramLinked ? '' : ` ${copy.alerts.pushNotOfferedLink}`}
+                {/* Said only on the service's own answer: a link made in another
+                    browser is not known here. */}
+                {confirmedUnlinked ? ` ${copy.alerts.pushNotOfferedLink}` : ''}
               </p>
             </div>
           ) : (
