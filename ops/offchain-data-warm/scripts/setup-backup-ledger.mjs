@@ -152,6 +152,8 @@ async function main() {
 
   // 3 and 4. The keys, each stored as it is made.
   const now = new Date();
+  // Only a key this run replaced is named for revocation: this run stored its
+  // successor, so the stored pair is known not to be the older one.
   const older = [];
   const inUse = [];
   let made = 0;
@@ -167,10 +169,12 @@ async function main() {
         }
       }
       log(`key ${k.name} exists with the expected scope, and ${ENVIRONMENT} holds ${k.idSecret} and ${k.keySecret}. Nothing to make.`);
-      // Names sort oldest first: the undated one, then by time made.
-      const names = existing.map((e) => e.keyName).sort();
-      inUse.push(names.pop());
-      older.push(...names);
+      if (existing.length > 1) {
+        // The stored id cannot be read back, and the newest key need not be
+        // the stored one: a creation whose answer was lost leaves a newer,
+        // unused key. So nothing is named for revocation here.
+        log(`  ${existing.length} keys exist for this purpose, and GitHub cannot say which one is stored. Revoke none of them yet: run this again with --new-keys, which stores a new key and then names the others.`);
+      }
       continue;
     }
     const keyName = datedKeyName(k.name, now);
@@ -185,7 +189,7 @@ async function main() {
     log(`created key ${keyName} and stored ${k.idSecret} and ${k.keySecret} in the ${ENVIRONMENT} environment of ${repo}.`);
   }
 
-  if (made === 0 && older.length === 0) return;
+  if (made === 0) return;
   log('');
   log('NEXT, in this order:');
   log('  1. On GitHub: Actions, "Backup ledger", Run workflow, on main. Wait until it is green.');
@@ -194,7 +198,7 @@ async function main() {
   if (older.length > 0) {
     log('  3. Then revoke the older keys in the B2 console (Application Keys). REVOKE these, by name:');
     for (const name of older) log(`     revoke  ${name}`);
-    log('     Keep every other key; the ones in use now are:');
+    log('     Keep every other key. This run made and stored:');
     for (const name of inUse) log(`     keep    ${name}`);
   }
 }
