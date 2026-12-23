@@ -928,8 +928,8 @@ function Manage({
       {done &&
         r?.l.status === 1 &&
         credits.map((item) => (
-          <button key={item.coin} className="primary" disabled={busy} onClick={() => reviewWithdrawal(item)}>
-            Review withdrawal · {exact(item.amount)} {item.coin}
+          <button key={item.coin} className="primary claimWithdrawal" disabled={busy} onClick={() => reviewWithdrawal(item)}>
+            <span>Review withdrawal</span> <span>{exact(item.amount)} {item.coin}</span>
           </button>
         ))}
       {done && r?.l.status === 1 && (

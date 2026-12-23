@@ -301,8 +301,8 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
         </a>
       )}
       {received.map((item) => (
-        <button key={item.coin} className="primary" disabled={busy} onClick={() => reviewWithdrawal(item)}>
-          Review withdrawal · {exact(item.amount)} {item.coin}
+        <button key={item.coin} className="primary claimWithdrawal" disabled={busy} onClick={() => reviewWithdrawal(item)}>
+          <span>Review withdrawal</span> <span>{exact(item.amount)} {item.coin}</span>
         </button>
       ))}
       {hash && !busy && (

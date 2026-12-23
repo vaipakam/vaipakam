@@ -398,8 +398,11 @@ export async function visit(
         await click('Claim to vault', dialog)
         await see(/Claim confirmed/, dialog)
         assert.equal(tx.length, 1)
+        const shortcut = btn(/^Review withdrawal /, dialog)
+        assert.ok(await shortcut.evaluate(el => el.scrollWidth <= el.clientWidth &&
+          Array.from(el.children).every(child => child.scrollWidth <= child.clientWidth)))
         await captureFresh('-confirmed')
-        await click(/Review withdrawal · /, dialog)
+        await shortcut.click()
         await btn('Confirm withdrawal', dialog).waitFor()
         await width()
         await captureFresh('-withdrawal')
@@ -1093,7 +1096,7 @@ export async function visit(
         await click('Review transaction')
         await click('Claim to vault')
         await see(/Claim confirmed/)
-        await click(/Review withdrawal · /, dialog)
+        await click(/^Review withdrawal /, dialog)
         await btn('Confirm withdrawal', dialog).waitFor()
         assert.equal(tx.length, 1)
       },
