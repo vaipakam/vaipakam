@@ -84,9 +84,12 @@ interface Scene {
   unmined?: number;
   calls?: number;
   simulateRevert?: string;
+  /** What the chain shows once the quote was asked for. */
+  late?: Pick<Scene, 'preview' | 'form' | 'loan'>;
 }
 
-function harness(scene: Scene) {
+function harness(first: Scene) {
+  let scene = first;
   const writes: { functionName: string; args: readonly unknown[] }[] = [];
   const quoted: { sell: bigint; toleranceBps: number }[] = [];
   const simulations: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }[] = [];
@@ -141,6 +144,7 @@ function harness(scene: Scene) {
     readCutoff: Number.POSITIVE_INFINITY,
     buildRoute: async (_loan, sell, toleranceBps) => {
       quoted.push({ sell, toleranceBps });
+      scene = { ...first, ...first.late };
       const n = scene.calls ?? 1;
       return {
         ranked: [],
@@ -254,15 +258,36 @@ describe('attemptExit', () => {
     expect(h.writes).toEqual([]);
   });
 
-  it('sends nothing when the contract would skip the run at the gate block', async () => {
+  it('asks for no quote when the contract would skip the run already', async () => {
     const h = harness({ preview: preview({ due: false, skip: 7 }) });
     await expect(attemptExit(h.deps, LOAN_ID)).resolves.toEqual({
       kind: 'skipped',
-      reason: 'gate:not-due (account-locked)',
+      reason: 'not-due (account-locked)',
     });
     expect(h.quoted).toEqual([]);
     expect(h.simulations).toEqual([]);
     expect(h.writes).toEqual([]);
+  });
+
+  it.each([
+    ['the loan recovered', { preview: preview({ due: false }) }, 'gate:not-due'],
+    ['the account was locked', { preview: preview({ due: false, skip: 7 }) }, 'gate:not-due (account-locked)'],
+    ['the instruction ended', { form: EXIT_FORM.None }, 'gate:no-instruction-in-force'],
+    ['the instruction changed form', { form: EXIT_FORM.Reduce }, 'gate:form-changed (runExit->runReduce)'],
+    ['the tolerance changed', { preview: preview({ toleranceBps: 90 }) }, 'gate:tolerance-changed (150->90)'],
+  ])('sends nothing when %s during the quote', async (_what, late, reason) => {
+    const h = harness({ late });
+    await expect(attemptExit(h.deps, LOAN_ID)).resolves.toEqual({ kind: 'skipped', reason });
+    expect(h.quoted).toHaveLength(1);
+    expect(h.simulations).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('sends the size the gate reads when the price moved during the quote', async () => {
+    const moved = 31n * 10n ** 16n;
+    const h = harness({ late: { preview: preview({ collateralToSell: moved }) } });
+    await expect(attemptExit(h.deps, LOAN_ID)).resolves.toMatchObject({ kind: 'submitted', sell: moved });
+    expect(h.quoted[0]!.sell).toBe(DUE.collateralToSell);
   });
 
   it('sends nothing when the instruction was cleared since the scan', async () => {
@@ -284,7 +309,7 @@ describe('attemptExit', () => {
     const h = harness({ form: EXIT_FORM.None });
     await expect(attemptExit(h.deps, LOAN_ID)).resolves.toEqual({
       kind: 'skipped',
-      reason: 'gate:no-instruction-in-force',
+      reason: 'no-instruction-in-force',
     });
     expect(h.quoted).toEqual([]);
     expect(h.writes).toEqual([]);

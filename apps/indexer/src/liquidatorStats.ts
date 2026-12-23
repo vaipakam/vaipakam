@@ -18,8 +18,8 @@
  *       and a basket loan's `BasketLiquidated.liquidator` and
  *       `BasketReduced.liquidator` (#4537).
  *   - OTHER routes, reported separately rather than dropped:
- *       `InternalMatchExecuted.matcher`, `PeriodicInterestAutoLiquidated.settler`,
- *       and the time-based default's sale, `ForcedSaleSettled.keeper` on the
+ *       `InternalMatchExecuted.matcher`, `PeriodicInterestAutoLiquidated.settler`
+ *       and a basket loan's `BasketPeriodicInterestSettled.settler`, and the time-based default's sale, `ForcedSaleSettled.keeper` on the
  *       rows whose `kind` is `TimeBasedDefault` (#3367), and a basket loan's
  *       default, `BasketDefaulted.caller` (#4537). The other kinds of
  *       that event repeat a sale another route above already names, so they
@@ -66,6 +66,9 @@ export const FORCED_SALE_KIND_TIME_BASED_DEFAULT = 3;
 export const OTHER_LIQUIDATION_ROUTES = {
   InternalMatchExecuted: { route: 'internalMatch', field: 'matcher' },
   PeriodicInterestAutoLiquidated: { route: 'periodicAutoLiquidation', field: 'settler' },
+  // #4537 — the same step on a basket loan. It is emitted only when legs
+  // were sold: a period with nothing short emits no sale event.
+  BasketPeriodicInterestSettled: { route: 'periodicAutoLiquidation', field: 'settler' },
   ForcedSaleSettled: {
     route: 'timeBasedDefault',
     field: 'keeper',

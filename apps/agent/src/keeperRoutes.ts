@@ -38,6 +38,7 @@ import {
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import type { LocaleReader } from './alertChannelChange';
 import { phraseCopy } from './i18n';
+import type { GraceHandoff } from '@vaipakam/lib/graceRelay';
 import type { TelegramOutcome } from './telegram';
 import type { KeeperStatePort } from './telegramLinks';
 import type { ChainDeployment } from './telegramState/store';
@@ -76,7 +77,7 @@ export interface KeeperRouteDeps {
   now: () => number;
   /** #3334 — submit a grace-period sale order to the order relay by order
    *  hash (`graceSaleRelay.ts`); undefined when this agent cannot. */
-  graceRelay?: (req: { chainId: number; loanId: bigint; orderHash: `0x${string}` }) => Promise<{ status: string; lastError: string | null }>;
+  graceRelay?: (req: { chainId: number; loanId: bigint; orderHash: `0x${string}` }) => Promise<Omit<GraceHandoff, 'orderHash'>>;
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -195,7 +196,8 @@ async function alerts(chainId: number, body: Record<string, unknown>, d: KeeperR
  * #3334 — the keeper's fast path for an order it just posted: the same
  * submission the agent's retry pass makes, idempotent by order hash. The
  * body names the order only (`kind`, `loanId`, `orderHash`, `txHash`); the
- * order itself is rebuilt from the chain. 200 with the recorded relay status.
+ * order itself is rebuilt from the chain. 200 with the recorded relay status
+ * and whether this agent sends the order again by itself.
  */
 async function intentPosted(chainId: number, body: Record<string, unknown>, d: KeeperRouteDeps): Promise<Response> {
   if (body.kind !== 'grace_sale') return reply({ error: 'bad-kind' }, 400);
@@ -204,7 +206,8 @@ async function intentPosted(chainId: number, body: Record<string, unknown>, d: K
   if (typeof body.txHash !== 'string' || !BYTES32.test(body.txHash)) return reply({ error: 'bad-tx-hash' }, 400);
   if (!d.graceRelay) return reply({ error: 'grace-relay-not-configured' }, 503);
   const r = await d.graceRelay({ chainId, loanId: BigInt(body.loanId), orderHash: body.orderHash as `0x${string}` });
-  return reply({ orderHash: body.orderHash.toLowerCase(), status: r.status, lastError: r.lastError }, 200);
+  const answer: GraceHandoff = { orderHash: body.orderHash.toLowerCase(), ...r };
+  return reply(answer, 200);
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────

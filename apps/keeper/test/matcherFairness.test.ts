@@ -3,6 +3,7 @@
  * across offers: one wallet's many offers cannot use up a run's previews
  * before anyone else's are looked at.
  */
+import { SendBudget } from '../src/sendBudget';
 import { describe, expect, it, vi } from 'vitest';
 import { multicallFromReads } from './helpers/multicallFromReads';
 import { fairPairs, pairSpaceFrom } from '../src/fairPairs';
@@ -261,8 +262,9 @@ describe('runIntentFillPass — the honest borrower is filled with the last prev
     try {
       // Three previews left in the run: before #3242 they went to the first
       // three spam offers.
-      const submits = await runIntentFillPass(ctx, book as never, () => false, 0, MAX_PREVIEW_CALLS_PER_TICK - 3, new Set());
-      expect(submits).toBe(1);
+      const budget = new SendBudget(25);
+      await runIntentFillPass(ctx, book as never, () => false, budget, MAX_PREVIEW_CALLS_PER_TICK - 3, new Set());
+      expect(budget.used).toBe(1);
       expect(wallet.writeContract).toHaveBeenCalledTimes(1);
     } finally {
       now.mockRestore();

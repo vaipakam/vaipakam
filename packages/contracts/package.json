@@ -37,6 +37,10 @@
       "types": "./src/ccipSelectors.ts",
       "default": "./src/ccipSelectors.ts"
     },
+    "./launch-assets": {
+      "types": "./src/launchAssets.ts",
+      "default": "./src/launchAssets.ts"
+    },
     "./error-catalogue": {
       "types": "./src/errorCatalogue.ts",
       "default": "./src/errorCatalogue.ts"

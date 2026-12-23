@@ -4901,10 +4901,14 @@ export async function refreshStubOffers(
   // Book shows; a terminal row with an unread tag stays NULL, which the API
   // serves as unknown. A deleted offer never reaches this clause: its cancel
   // takes it out of 'active'.
+  // #4734 — and an ACTIVE offer whose due date or shortest term is unread
+  // (migrations 0163 and 0165 add both as NULL), by the same rule: until both
+  // are read, the discovery reads can't tell when a dated request stops being
+  // takeable. The next read writes both and the row leaves the set.
   const stale = await env.DB.prepare(
     `SELECT offer_id FROM offers
      WHERE chain_id = ? AND (is_stub = 1 OR collateral_range_stale = 1
-            OR (status = 'active' AND refinance_target_loan_id IS NULL))
+            OR (status = 'active' AND (refinance_target_loan_id IS NULL OR due_by IS NULL OR min_term_days IS NULL)))
      ORDER BY (offer_id > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?), -1)) DESC, offer_id ASC
      LIMIT ?`,
   )
@@ -4982,14 +4986,17 @@ async function refreshOfferDetails(
     // #2382 r4 — and a fill of 0 where none is recorded: the protocol deletes
     // an offer's struct only on a ZERO-fill cancel, so 0 is what it consumed,
     // and recording it keeps the row from being re-selected for an unread fill.
-    // #4944 r5 — and for a row still marked active, the refinance tag: an offer
-    // the chain does not have targets no loan, and a NULL would re-select it
+    // #4944 r5 — and for a row still marked active, the refinance tag, the due
+    // date and the shortest term: an offer the chain does not have targets no
+    // loan and names no date, and a NULL in any of them would re-select it
     // every turn and take the budget the loans behind this lane need.
     await env.DB.prepare(
       `UPDATE offers SET is_stub = 0,
               collateral_amount_filled = COALESCE(collateral_amount_filled, '0'),
               collateral_range_stale = 0,
               refinance_target_loan_id = CASE WHEN status = 'active' THEN COALESCE(refinance_target_loan_id, 0) ELSE refinance_target_loan_id END,
+              due_by = CASE WHEN status = 'active' THEN COALESCE(due_by, 0) ELSE due_by END,
+              min_term_days = CASE WHEN status = 'active' THEN COALESCE(min_term_days, 1) ELSE min_term_days END,
               updated_at = ?,
               ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
@@ -6729,7 +6736,9 @@ export async function processLoanLogs(
       // #3334 — a grace-period sale order: the holder's own, or the one
       // anyone may post inside grace. Nothing about the loan changes until a
       // fill, which closes it through SwapToRepayIntentFilled. One row per
-      // order hash, replaced whole (a reorg replay writes the same row).
+      // order hash, written whole from its posting. An ended order stays
+      // ended when an earlier posting is read again: only a posting later
+      // than the row's last event opens it. A rebuild clears the rows first.
       const namedTaker = (a.namedTaker as string).toLowerCase();
       await env.DB.prepare(
         `INSERT OR REPLACE INTO grace_sale_orders
@@ -6738,8 +6747,12 @@ export async function processLoanLogs(
             sizing, posted_tx_hash, posted_block, posted_log_index,
             ended_at, end_reason, ended_by, ended_tx_hash,
             last_event_block, last_event_tx_index, last_event_log_index)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 NULL, NULL, NULL, NULL, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                NULL, NULL, NULL, NULL, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM grace_sale_orders g
+             WHERE g.chain_id = ? AND g.order_hash = ? AND g.ended_at IS NOT NULL
+               AND (g.last_event_block, g.last_event_log_index) >= (?, ?))`,
       )
         .bind(
           chainId,
@@ -6759,6 +6772,10 @@ export async function processLoanLogs(
           Number(log.blockNumber),
           Number(log.logIndex),
           ...lastEventBinds(eventPosition(log)),
+          chainId,
+          (a.orderHash as string).toLowerCase(),
+          Number(log.blockNumber),
+          Number(log.logIndex),
         )
         .run();
     } else if (log.eventName === 'GraceSaleOrderEnded') {
@@ -8796,7 +8813,8 @@ async function _deletePrepayListing(
 ///      that ended it. Keyed by ORDER HASH, never by loan: an intent event
 ///      for a swap-to-repay commit carries a hash no grace row has, so it
 ///      touches nothing here. A row already ended keeps its first end (a
-///      replay of the same events writes the same one).
+///      replay of the same events writes the same one), and an ending read
+///      again never ends a later posting of the same hash.
 async function _endGraceSaleOrder(
   env: Env,
   chainId: number,
@@ -8813,7 +8831,8 @@ async function _endGraceSaleOrder(
     `UPDATE grace_sale_orders
         SET ended_at = ?, end_reason = ?, ended_by = ?, ended_tx_hash = ?,
             ${LAST_EVENT_SET}
-      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL`,
+      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL
+        AND (posted_block, posted_log_index) <= (?, ?)`,
   )
     .bind(
       chainTimeOf(blockTimestamps, log.blockNumber),
@@ -8823,6 +8842,8 @@ async function _endGraceSaleOrder(
       ...lastEventBinds(eventPosition(log)),
       chainId,
       orderHash.toLowerCase(),
+      Number(log.blockNumber),
+      Number(log.logIndex),
     )
     .run();
 }

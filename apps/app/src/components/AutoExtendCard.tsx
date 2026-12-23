@@ -768,7 +768,10 @@ type AutoExtendCardProps = {
   isRental: boolean;
   /** The loan's interest schedule; `undefined` while unknown. */
   cadence: number | undefined;
-  principalAsset: Address;
+  /** The loan's own token; absent until it is read (and on a rental). */
+  principalAsset: Address | undefined;
+  /** The read of the loan's tokens failed. */
+  tokensUnread: boolean;
   /** The page's shared write lock. */
   busy: boolean;
   setBusy: (b: boolean) => void;
@@ -790,6 +793,7 @@ function AutoExtendCardBody({
   isRental,
   cadence,
   principalAsset,
+  tokensUnread,
   busy,
   setBusy,
 }: AutoExtendCardProps) {
@@ -815,7 +819,7 @@ function AutoExtendCardBody({
         kind={PAYMENT_RESERVE}
         reserved={reserved}
         meta={meta}
-        metaFailed={metaQuery.isError}
+        metaFailed={metaQuery.isError || tokensUnread}
         busy={busy}
         setBusy={setBusy}
       />
@@ -896,7 +900,7 @@ function AutoExtendCardBody({
         funding={funding.data}
         borrowing={borrowing.data}
         meta={meta}
-        metaFailed={metaQuery.isError}
+        metaFailed={metaQuery.isError || tokensUnread}
         canFund={canFund}
         phase={phase}
         busy={busy}

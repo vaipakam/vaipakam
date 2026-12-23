@@ -275,6 +275,10 @@
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"
     },
+    "./graceRelay": {
+      "types": "./src/graceRelay.ts",
+      "default": "./src/graceRelay.ts"
+    },
     "./graceSaleOrder": {
       "types": "./src/graceSaleOrder.ts",
       "default": "./src/graceSaleOrder.ts"

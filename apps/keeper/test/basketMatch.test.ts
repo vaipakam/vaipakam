@@ -10,6 +10,7 @@ import {
   basketFit,
   basketReadCutoffMs,
   borrowersWithAdmittedLegs,
+  basketKindCutoffMs,
   mayBeBasket,
   readBasketLegs,
   runBasketMatchWalk,
@@ -17,6 +18,7 @@ import {
   type BasketMatchIo,
   type BasketSendOutcome,
 } from '../src/basketMatch';
+import { STAGE_RESERVE_MS } from '../src/runWindow';
 import { TermsNotCurrent } from '../src/termsRefusal';
 import { offerMatchUnits, partitionByBucket, termsFit, type MatchPreview, type OfferLite } from '../src/matcher';
 
@@ -114,9 +116,10 @@ describe('readBasketLegs', () => {
           };
         }),
     };
-    const legs = await readBasketLegs({ client, diamond: USDC, chainId: 84532 } as never, offers, Date.now() + 10_000);
+    const { legs, unread } = await readBasketLegs({ client, diamond: USDC, chainId: 84532 } as never, offers, Date.now() + 10_000);
     expect(asked).toEqual([1n, 2n, 4n]);
     expect([...legs.keys()]).toEqual([1n, 2n]);
+    expect([...unread], 'an unread offer is named, not passed off as an ordinary one').toEqual([4n]);
     expect([...legs.get(1n)!]).toEqual([WETH.toLowerCase(), WBTC.toLowerCase()]);
   });
 
@@ -124,8 +127,24 @@ describe('readBasketLegs', () => {
     const client = {
       multicall: async (req: { contracts: unknown[] }) => req.contracts.map(() => ({ status: 'success', result: [0, []] })),
     };
-    const legs = await readBasketLegs({ client, diamond: USDC, chainId: 84532 } as never, [lender(1n, A)], Date.now() + 10_000);
+    const { legs, unread } = await readBasketLegs({ client, diamond: USDC, chainId: 84532 } as never, [lender(1n, A)], Date.now() + 10_000);
     expect(legs.size).toBe(0);
+    expect(unread.size).toBe(0);
+  });
+
+  it('names every candidate when the whole read is past its cutoff', async () => {
+    const client = { multicall: () => new Promise(() => {}) };
+    const { legs, unread } = await readBasketLegs({ client, diamond: USDC, chainId: 84532 } as never, [lender(1n, A), borrower(2n, B)], Date.now() - 1);
+    expect(legs.size).toBe(0);
+    expect([...unread]).toEqual([1n, 2n]);
+  });
+});
+
+describe('basketKindCutoffMs', () => {
+  it('keeps the stage reserve the listing left when the share would be less, and never passes the book cutoff', () => {
+    expect(basketKindCutoffMs(1_000, 1_000 + STAGE_RESERVE_MS)).toBe(1_000 + STAGE_RESERVE_MS);
+    expect(basketKindCutoffMs(0, 60_000)).toBe(15_000);
+    expect(basketKindCutoffMs(10_000, 9_000)).toBe(9_000);
   });
 });
 
