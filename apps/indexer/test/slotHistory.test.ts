@@ -348,8 +348,11 @@ describe('GET /loans/slot-history', () => {
     // Five loans inside the period, and one past what the index can vouch for.
     [400, 500, 600, 700, 800].forEach((r, i) => loanRow(i + 1, r, '200', 30, readTo - DAY, 0, ['0xl', `0xb${i % 3}`]));
     loanRow(9, 100, '200', 30, readTo + DAY);
+    // A change of terms past it: not used either.
+    event('LenderIntentSet', readTo + DAY, setArgs({ minRateBps: '900' }));
     const { body } = await call();
     expect(body.asOf).toBe(readTo);
+    expect(body.terms).toMatchObject({ minRateBps: 500, termsSince: NOW - 20 * DAY });
     // Five days unlent, five days lent: the ten unread days count for nothing.
     expect(body.lentShare).toMatchObject({ available: true, periodEnd: readTo, daysOfRecord: 10, shareBps: 5_000 });
     expect(body.rates).toMatchObject({ periodStart: readTo - 30 * DAY, periodEnd: readTo, comparison: { loanCount: 5, lowestBps: 400 } });

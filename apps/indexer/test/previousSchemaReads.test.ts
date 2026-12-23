@@ -117,7 +117,7 @@ async function answersOn(applied: readonly string[]) {
       HASH,
       JSON.stringify({ owner: WALLET, lendingAsset: LEND, collateralAsset: COLL, slot: 0, maxExposure: '1000',
         minRateBps: 500, maxInitLtvBps: 7000, maxDurationDays: 60, minFillAmount: '100', lendUntil: 0 }),
-      now,
+      now - 1, // the index vouches for what is before its own time
     );
   h.db
     .prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, ?)`)
