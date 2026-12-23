@@ -208,6 +208,9 @@ describe('grace-period sale orders (#3334)', () => {
       .run(CHAIN, HASH_A, NOW - 5, NOW - 5, NOW - 5);
     body = await byId(h, 7);
     expect(body.graceSale).toMatchObject({ relay: { status: 'acknowledged', attempts: 1, acknowledgedAt: NOW - 5 } });
+    // A part of the service's set-up is not named in a public answer.
+    h.db.prepare(`UPDATE grace_sale_relay SET status = 'failed', last_error = 'relay_key_missing'`).run();
+    expect((await byId(h, 7)).graceSale).toMatchObject({ relay: { status: 'failed', lastError: 'not_set_up_here' } });
   });
 
   it('does not serve an ended order, or one past its end time', async () => {
