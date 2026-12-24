@@ -1,3 +1,4 @@
+import { walletLabels } from './walletLabels.ts'
 import { controlLabels } from './controlLabels.ts'
 import { readCookie, writeCookie, LANG_COOKIE } from '../../../packages/lib/src/crossDomainPref.ts'
 import { LOCALE_NATIVE_LABELS } from '../../../packages/i18n/src/localeDisplay.ts'
@@ -67,6 +68,7 @@ export function remember(lang: Language) {
 // Display labels only. Stable English keys keep filter values independent of locale.
 export const displayLabels = {
   ...controlLabels,
+  ...walletLabels,
   "Could not verify wallet terms.": ["No se pudieron verificar las condiciones de la cartera.", "Impossible de vérifier les conditions du portefeuille.", "Die Wallet-Bedingungen konnten nicht geprüft werden.", "வாலட்டின் விதிமுறைகளைச் சரிபார்க்க முடியவில்லை.", "वॉलेट की शर्तें सत्यापित नहीं हो सकीं।", "无法验证钱包条款。", "ウォレットの規約を確認できませんでした。", "지갑 약관을 확인할 수 없습니다.", "تعذّر التحقق من شروط المحفظة."],
   "Checking wallet terms\u2026": ["Verificando las condiciones de la cartera…", "Vérification des conditions du portefeuille…", "Wallet-Bedingungen werden geprüft…", "வாலட்டின் விதிமுறைகள் சரிபார்க்கப்படுகின்றன…", "वॉलेट की शर्तें जाँची जा रही हैं…", "正在验证钱包条款…", "ウォレットの規約を確認中…", "지갑 약관 확인 중…", "جارٍ التحقق من شروط المحفظة…"],
   "Check again": ["Volver a comprobar", "Revérifier", "Erneut prüfen", "மீண்டும் சரிபார்க்க", "फिर जाँचें", "重新检查", "再確認", "다시 확인", "تحقق مجددًا"],

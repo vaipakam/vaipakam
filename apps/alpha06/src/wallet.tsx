@@ -129,6 +129,9 @@ function usePicker(light: boolean) {
   }, [loading])
   return {
     open, loading, failed,
+    // Only the deferred menu can be dismissed here. Once it opens, ConnectKit
+    // owns the interaction and the wallet may already have a request.
+    cancelLoading: loading ? () => setOpen(false) : undefined,
     show() {
       setFailed(false)
       setOpen(true)
@@ -139,7 +142,7 @@ function usePicker(light: boolean) {
 
 export function useWallet(light: boolean) {
   const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
-  const { open, show, loading: loadingPicker, failed: pickerFailed, picker } = usePicker(light)
+  const { open, show, cancelLoading, loading: loadingPicker, failed: pickerFailed, picker } = usePicker(light)
   const { disconnect } = useDisconnect()
   const { address,chainId,isConnecting, isReconnecting } = useAccount()
   const joining = isConnecting || isReconnecting
@@ -170,7 +173,7 @@ export function useWallet(light: boolean) {
     window.location.reload()
   } : undefined
   return {
-    chainId, open, picker, pickerFailed, loadingPicker, cancelPairing, account,
+    chainId, open, picker, pickerFailed, loadingPicker, cancelLoading, cancelPairing, account,
     viewing: account ?? (status === 'switch' ? address : undefined),
     status, safe, connect, disconnect, restoring,
     isPending: loadingPicker || isPending || opening || joining, error, openError,

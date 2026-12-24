@@ -1,5 +1,7 @@
 import { ConnectKitProvider, getDefaultConfig, useModal } from 'connectkit'
-import { useLayoutEffect, useRef } from 'react'
+import { useContext, useLayoutEffect, useRef } from 'react'
+import { DisplayLanguage } from './displayContext.ts'
+import { translate } from './language.ts'
 import { network } from './chains.ts'
 import { options, projectId } from './walletOptions.ts'
 
@@ -23,16 +25,24 @@ export default function WalletDialog({ light, requested, closed }: {
   requested: boolean
   closed: () => void
 }) {
+  const lang = useContext(DisplayLanguage)
+  // Only use locales shipped with ConnectKit. The Alpha06 notice uses the
+  // selected language even when the third-party menu falls back to English.
+  const locales = {
+    en: 'en-US', es: 'es-ES', fr: 'fr-FR', de: 'en-US', ta: 'en-US',
+    hi: 'en-US', zh: 'zh-CN', ja: 'ja-JP', ko: 'en-US', ar: 'ar-AE',
+  } as const
   return (
     <ConnectKitProvider
       mode={light ? 'light' : 'dark'}
       options={{
         // Explicitly override the picker default so connecting never asks for a chain switch.
         initialChainId: undefined,
+        language: locales[lang],
         walletConnectName: 'WalletConnect',
         hideBalance: true,
         disclaimer: projectId ? undefined : (
-          <span>WalletConnect pairing is unavailable. Use a browser wallet on {network.name} or choose Coinbase Wallet.</span>
+          <span>{translate(lang, 'WalletConnect pairing is unavailable on {network}.').replace('{network}', network.name)}</span>
         ),
       }}
     >

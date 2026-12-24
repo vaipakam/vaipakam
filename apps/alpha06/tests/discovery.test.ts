@@ -2,6 +2,7 @@ import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'
 const health=()=>Response.json({chains:[{chainId:97,deployment:{diamond:deployments[97].diamond,resetPending:false}}]})
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { walletLabels } from '../src/walletLabels.ts'
 import { detect, translate, languages, missingLabels } from '../src/language.ts'
 import { chains, tokens, configuredChain, destination } from '../src/chains.ts'
 import { snapshot, pairOf, marketPath } from '../src/model.ts'
@@ -303,4 +304,13 @@ test('Portfolio reads only visible ERC-1155 loan IDs once and keeps missing unit
   for (const change of [{id:42n},{status:1},{borrowerTokenId:14n},{collateralAsset:'0x0000' as const},
     {collateralAssetType:1},{collateralTokenId:6n},{collateralQuantity:0n},{collateralQuantity:2n**256n}])
     assert.equal(currentUnits(loan,{...detail,...change}),undefined)
+})
+
+test('wallet notices preserve the selected network in every language', () => {
+  for (const key of Object.keys(walletLabels)) for (const language of languages) {
+    const text = translate(language, key)
+    if (language !== 'en' && key !== 'Wallet') assert.notEqual(text, key, language + ' / ' + key)
+    assert.deepEqual(text.match(/\{[^}]*\}/g), key.match(/\{[^}]*\}/g))
+    if (key.includes('WalletConnect')) assert.ok(text.includes('WalletConnect'))
+  }
 })

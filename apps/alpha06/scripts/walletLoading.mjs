@@ -112,7 +112,7 @@ try {
     console.log('Mismatched account stayed disconnected')
   }
 
-  for (const action of ['Escape', 'navigate', 'fail']) {
+  for (const action of ['touch', 'Escape', 'navigate', 'fail']) {
     const { page, field, header, tile, prompts, finish } = await visit(390, 'dark')
     const gate = Promise.withResolvers()
     await page.route(chunk, async route => {
@@ -122,7 +122,13 @@ try {
     const request = page.waitForRequest(chunk)
     await header.click()
     await request
-    assert.ok(await header.isDisabled())
+    const cancel = page.getByRole('button', { name: 'Cancel opening the wallet menu' })
+    await cancel.waitFor()
+    if (action === 'touch') {
+      assert.ok((await cancel.boundingBox()).height >= 44)
+      await shots(page, 'picker-loading')
+      await cancel.tap()
+    }
     if (action === 'Escape') await page.keyboard.press('Escape')
     if (action === 'navigate') await page.evaluate(() => { location.hash = '#/home' })
     if (action !== 'fail') await header.filter({ hasText: 'Connect wallet' }).waitFor()
@@ -137,9 +143,82 @@ try {
     await page.waitForLoadState('networkidle')
     assert.ok(await header.isEnabled())
     assert.equal(await tile.count(), 0, 'A late response opened the picker')
+    if (action === 'touch') {
+      assert.equal(await field.inputValue(), 'mUSDC')
+      await header.tap()
+      await tile.waitFor()
+      await page.keyboard.press('Escape')
+      await tile.waitFor({ state: 'hidden' })
+    }
     assert.deepEqual(await prompts(), [])
     await finish()
     console.log('Slow picker passed', action)
+  }
+
+  // Two independently announced wallets. The language must not alter which
+  // provider receives the connection request or which account is restored.
+  for (const [lang, width, theme] of [['ta', 390, 'dark'], ['es', 1366, 'light']]) {
+    const page = await marketPage(browser, lang, width, theme)
+    await page.addInitScript(() => {
+      window.prompts = []
+      function register(id) {
+        const listeners = new Map()
+        const address = '0x' + String(id).repeat(40)
+        const provider = {
+          on(name, fn) {
+            if (!listeners.has(name)) listeners.set(name, new Set())
+            listeners.get(name).add(fn)
+          },
+          removeListener(name, fn) { listeners.get(name)?.delete(fn) },
+          async request({ method }) {
+            if (method === 'eth_chainId') return '0x14a34'
+            if (method === 'eth_accounts') return [address]
+            if (method === 'eth_requestAccounts') {
+              window.prompts.push(id)
+              return [address]
+            }
+            if (/sign|sendTransaction|switch|createSession/i.test(method)) window.prompts.push(method)
+            throw Object.assign(Error('Unsupported'), { code: 4200 })
+          },
+        }
+        const info = {
+          name: 'Test wallet ' + id,
+          uuid: 'df7f6dbc-5c41-44cf-8152-29eb2d8d3eb' + id,
+          rdns: 'org.test.wallet' + id,
+          icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" />',
+        }
+        const announce = () => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
+          detail: Object.freeze({ info, provider }),
+        }))
+        window.addEventListener('eip6963:requestProvider', announce)
+        announce()
+        return provider
+      }
+      window.ethereum = register(1)
+      window.addSecond = () => { register(2) }
+    })
+    await page.goto(origin + '/#/home')
+    const header = page.locator('header button.primary')
+    await header.waitFor()
+    await page.evaluate(() => window.addSecond())
+    await header.click()
+    const second = page.getByText(/^Test wallet 2/)
+    await second.waitFor()
+    assert.deepEqual(await page.evaluate(() => window.prompts), [])
+    if (folder) {
+      await second.click({ trial: true })
+      await shots(page, 'picker-two-' + lang)
+    }
+    await second.click()
+    await header.filter({ hasText: /0x2222/ }).waitFor()
+    await page.waitForFunction(key => sessionStorage.getItem(key), choice)
+    assert.deepEqual(await page.evaluate(() => window.prompts), [2])
+    await page.reload()
+    await page.evaluate(() => window.addSecond())
+    await header.filter({ hasText: /0x2222/ }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.prompts), [])
+    await page.close()
+    console.log('Explicit second wallet selected and restored', lang, width)
   }
 
   // Local iframe fixtures only. Preserve the host handshake without an extension or picker.
