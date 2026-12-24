@@ -2429,7 +2429,6 @@
       "match": {
         "matchable": "可按 {{rate}} 匹配",
         "pairTitle": "{{rate}} bps · 报价 #{{lenderId}} × #{{borrowerId}}",
-        "body": "这些簿顶报价可以交叉。任何人都可执行此匹配并赚取 matcher fee — 您支付执行所需网络 gas。",
         "amount": "{{amount}} {{symbol}} 将被匹配。",
         "execute": "执行匹配",
         "executing": "匹配中…",
