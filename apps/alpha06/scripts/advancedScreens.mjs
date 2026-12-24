@@ -5,6 +5,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import {lenderText} from '../src/lenderCopy.ts'
 import { languages } from '../src/language.ts'
 const entry = resolve('advanced-review.jsx')
 const result = await build({
@@ -19,6 +20,8 @@ const result = await build({
 import { createRoot } from 'react-dom/client'
 import { DisplayLanguage } from './src/displayContext.ts'
 import { WalletContext } from './src/walletContext.ts'
+import {SalePermission} from './src/SalePermission.tsx'
+import {Management} from './src/LenderOptions.tsx'
 import { Transfer } from './src/Balances.tsx'
 import { Confirm } from './src/Auto.tsx'
 import { Dialog } from './src/ui.tsx'
@@ -54,7 +57,11 @@ window.renderReview=(lang,side,theme)=>{
   window.quote={...window.batch,health:[1600000000000000000n,1750000000000000000n],rate:500,gate:true,unusual:true,limited:true,cost:5n*10n**16n,until:1800000100n,wallet:collateral/2n,vault:collateral/2n,ltv:6000n,direct:{review:r},fills:legs.map(({o})=>({amount:o.direct,collateral:o.collateral,rateBps:500n})),sources:[{owner:account,offerId:1},{owner:other,slot:0}]}
   root.render(<DisplayLanguage.Provider value={lang}><WalletContext.Provider value={provider}>
    <div key={lang+side+theme}>
-   {side==='releaseField'?<Dialog title={pair.id} close={props.close}><Release s={{p:{pair},loan:{collateralAmount:amount},releasable:collateral}} review={()=>{throw Error('Unexpected review')}}/></Dialog>:
+   {side==='instruction'?<Dialog title={pair.id} close={props.close}><div className="management">
+      <SalePermission s={{instruction:[{kind:0},false],at:1800000000n,dates:[0n,0n,1802592000n],loan:{principal:amount},p:{pair}}} review={()=>{throw Error('Unexpected review')}}/>
+    </div></Dialog>:
+    side==='settlement'?<Dialog title={pair.id} close={props.close}><Management s={{stage:'Fallback pending',block:88n,p:{pair,borrower:false},loan:{status:4},finish:[0,0,1802592000n,true],split:[amount,amount/10n,amount/2n,0,0,true,false]}} review={()=>{throw Error('Unexpected review')}}/></Dialog>:
+    side==='releaseField'?<Dialog title={pair.id} close={props.close}><Release s={{p:{pair},loan:{collateralAmount:amount},releasable:collateral}} review={()=>{throw Error('Unexpected review')}}/></Dialog>:
     side==='withdraw'||side==='release'?<Transfer close={props.close} preview={side==='release'?amount/2n:0n}
         funds={{coin:pair.coin,account,amount,id:side==='release'?1n:undefined}}/>:
     side==='add'||side==='take'?<Confirm data={{rules:[],coin:pair.coin}} action={{kind:side==='add'?'Add funds':'Take back',amount}} close={props.close}/>:
@@ -92,10 +99,37 @@ try{
   for(const lang of languages){
     for(const width of [375,1280]){
       await page.setViewportSize({width,height:900})
-      for(const theme of ['light','dark'])for(const side of ['releaseField','offer','request','refinance','separate','batch','mixed','privateOffer','privateBorrow','withdraw','release','add','take']){
+      for(const theme of ['light','dark'])for(const side of ['instruction','settlement','releaseField','offer','request','refinance','separate','batch','mixed','privateOffer','privateBorrow','withdraw','release','add','take']){
         const key=[lang,width,theme,side].join('-')
         await page.evaluate(async args=>{window.renderReview(...args);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))},[lang,side,theme])
         const dialog=page.locator('dialog[open]')
+        if(side==='instruction'||side==='settlement'){
+          const t=lenderText(lang)
+          if(side==='instruction'){
+            await dialog.locator('summary').click()
+            const hours=dialog.locator('input').last()
+            await hours.fill('721')
+            assert.ok((await dialog.innerText()).includes(t('End within 90 days and no later than maturity.')),key)
+            await hours.fill('24')
+            const check=dialog.getByRole('checkbox')
+            const review=dialog.getByRole('button',{name:t('Review instruction'),exact:true})
+            assert.ok(await review.isDisabled(),key)
+            await check.check()
+            assert.ok(await review.isEnabled(),key)
+            await dialog.locator('select').selectOption('2')
+            await dialog.locator('input[inputmode=decimal]').fill('50')
+            assert.ok(await review.isDisabled(),key)
+            assert.ok((await dialog.innerText()).includes('5 mUSDC'),key)
+          }else{
+            const text=await dialog.innerText()
+            assert.ok(text.includes(t('Review claim with swap retry')),key)
+            assert.deepEqual(await dialog.locator('dt').allTextContents(),['Lender','Borrower','Protocol'].map(t),key)
+            assert.deepEqual(await dialog.locator('dd').allTextContents(),['10','5','1'],key)
+          }
+          assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1),key)
+          if(folder)await page.screenshot({path:resolve(folder,key+'.png')})
+          continue
+        }
         if(side==='releaseField'){
           await dialog.locator('summary').click()
           const field=dialog.locator('.input input')
