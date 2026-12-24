@@ -1,13 +1,15 @@
 // Run after npm run build. No extension, real wallet, RPC or external requests.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
+import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const origin = 'https://alpha06.test'
 const output = process.env.LAYOUT_OUTPUT
 if (output) await mkdir(output, { recursive: true })
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (!existsSync(chromium.executablePath()) ? '/usr/bin/chromium' : undefined) })
 try {
   for (const theme of ['dark', 'light']) {
     const page = await browser.newPage({ serviceWorkers: 'block', colorScheme: theme, locale: 'en-US' })
@@ -17,6 +19,14 @@ try {
     await page.routeWebSocket('**/*', ws => ws.close())
     await page.route('**/*', route => {
       const {origin: host, pathname} = new URL(route.request().url())
+      if (host === 'https://indexer.vaipakam.com' && pathname === '/health/ingest') {
+        return route.fulfill({
+          headers: {'access-control-allow-origin': origin},
+          json: {chains: [84532, 421614, 97].map(chainId => ({
+            chainId, deployment: {diamond: deployments[chainId].diamond, resetPending: false},
+          }))},
+        })
+      }
       if (host !== origin) return route.abort()
       if (pathname === '/api/market') return route.fulfill({json:{time:Date.now(),offers:[],loans:[]}})
       if (!/^\/(?:assets\/[\w.-]+\.(js|css)|[\w-]+\.svg)?$/.test(pathname)) return route.abort()
@@ -26,6 +36,8 @@ try {
     for (const [route, selector] of [['home','h1'],['markets','.pairs'],['guide','.userGuide']]) {
       await page.goto(origin+'/?network=84532#/'+route)
       await page.locator(selector).first().waitFor()
+      if (route === 'home') await page.getByText('No open orders', {exact:true}).waitFor()
+      if (route === 'markets') await page.getByText('No matching markets.', {exact:false}).waitFor()
       await page.locator(theme === 'light' ? '.app.light' : '.app:not(.light)').waitFor()
       for (const width of [320,360,390,430,768,1024,1366,1920]) {
         await page.setViewportSize({width,height:844})
