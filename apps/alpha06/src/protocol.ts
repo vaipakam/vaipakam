@@ -1100,7 +1100,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   let hiddenOrders = 0, hiddenPositions = 0
-  const nftPositions:{id:number;rent:boolean;borrower:boolean;status:number;contract:Address}[]=[]
+  const nftPositions:{id:number;rent:boolean;borrower:boolean;status:number;contract:Address;itemId:bigint}[]=[]
   const orders: HeldOffer[] = [],
     loans: Holding[] = []
   const limit = 40n
@@ -1112,7 +1112,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
     ])
     const [items, views] = await Promise.all([
       ids.length ? read<(Omit<Offer, 'refinanceTargetLoanId' | 'refinanceCarryOver' | 'dueBy'> & {collateralKind:number})[]>('getOffersWithState', ids) : [],
-      loanIds.length ? read<{ loan: LiveLoan & {collateralKind:number; lender: Address; durationDays: bigint} }[]>('getLoansBatch', loanIds) : [],
+      loanIds.length ? read<{ loan: LiveLoan & {tokenId:bigint; collateralTokenId:bigint; collateralKind:number; lender: Address; durationDays: bigint} }[]>('getLoansBatch', loanIds) : [],
     ])
     for (const [i, o] of items.entries()) {
       if (o.collateralKind !== 0) {
@@ -1143,7 +1143,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
         continue
       }
       if((l.assetType||l.collateralAssetType)&&l.id===loanIds[i]&&(l.borrowerTokenId===loanTokens[i]||l.lenderTokenId===loanTokens[i])&&l.id<=BigInt(Number.MAX_SAFE_INTEGER)){
-        nftPositions.push({id:Number(l.id),rent:!!l.assetType,borrower:l.borrowerTokenId===loanTokens[i],status:l.status,contract:l.assetType?l.principalAsset:l.collateralAsset})
+        nftPositions.push({id:Number(l.id),rent:!!l.assetType,borrower:l.borrowerTokenId===loanTokens[i],status:l.status,itemId:l.assetType?l.tokenId:l.collateralTokenId,contract:l.assetType?l.principalAsset:l.collateralAsset})
         continue
       }
       const pair = supported(l.principalAsset, l.collateralAsset)

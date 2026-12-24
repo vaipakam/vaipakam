@@ -250,7 +250,7 @@ export default {
     "nfts/collateral": [
       "Garantie en NFT",
       "Collection et numéro identifient le NFT garantissant le prêt.",
-      "Le marché affiche capital, durée, taux et autorisations d’opérateur. Les positions indiquent échéances et dette. Après le délai de grâce le prêteur peut recevoir tout le NFT en cas de défaut. Le retrait suit la réception au coffre.",
+      "Recherche par collection, adresse ou identifiant. L’emprunteur demande des mUSDC. Le prêteur les propose contre le NFT précis. Un ordre couvre toutes les unités à taux annuel et durée fixes. L’estimation à l’échéance inclut capital et intérêts. Les frais figurent à part.\nPublier réserve le NFT ou les mUSDC dans le coffre du créateur. L’autorisation ERC-721 concerne un jeton. Celle d’un opérateur ERC-1155 peut couvrir toutes les unités présentes et futures de la collection. L’autorisation seule n’ouvre pas le prêt.\nLe portefeuille affiche le remboursement depuis le portefeuille de l’emprunteur, l’échéance et la fin du délai de grâce. Après ce délai, le défaut peut attribuer toutes les unités au prêteur. Chaque titulaire réclame sa part dans son coffre. Le retrait est distinct."
     ],
     "portfolio/vault": [
       "Votre coffre",

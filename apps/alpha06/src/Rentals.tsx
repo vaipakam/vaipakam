@@ -1,4 +1,6 @@
-import { ArrowRight, Box, Layers, Search, KeyRound, Image as Art } from 'lucide-react'
+import { LoanTerms } from './NftLoan.tsx'
+import { useNftLoanText } from './nftLoanCopy.ts'
+import { ArrowRight, HandCoins, Box, Layers, Search, KeyRound, Image as Art } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
 import { parseAbi } from 'viem'
@@ -18,7 +20,7 @@ import './rentals.css'
 
 type Collection = ReturnType<typeof supportedCollections>[number]
 type Entry = { id: Network; c: Collection; o: AssetOrder }
-const rentalPath = 'markets/rent'
+const itemPath = (rent: boolean) => (rent ? 'markets/rent' : 'markets/nft')
 
 // Use the same quantity, daily price and term subtotal in the book and in the editor.
 function RentalTerms({ o, mine = false }: { o: AssetOrder; mine?: boolean }) {
@@ -55,20 +57,23 @@ function RentalTerms({ o, mine = false }: { o: AssetOrder; mine?: boolean }) {
   )
 }
 
-export function RentalAlternative({ o }: { o: AssetOrder }) {
+export function ItemAlternative({ o, rent }: { o: AssetOrder; rent: boolean }) {
+  const Terms = rent ? RentalTerms : LoanTerms
   return (
-    <a className="rentRow rentAlternative" href={marketLink(networkId, rentalPath + '/' + o.offerId)}>
-      <RentalTerms o={o} />
+    <a className="rentRow rentAlternative" href={marketLink(networkId, itemPath(rent) + '/' + o.offerId)}>
+      <Terms o={o} />
     </a>
   )
 }
 
-export function RentalMarket({
+export function ItemMarket({
+  rent,
   rows,
   ids,
   missing,
   account,
 }: {
+  rent: boolean
   rows: Entry[]
   ids: Network[]
   missing: boolean
@@ -76,6 +81,8 @@ export function RentalMarket({
 }) {
   const t = useDisplayText(),
     r = useRentalText()
+  const l = useNftLoanText()
+  const Terms = rent ? RentalTerms : LoanTerms
   const [target, choose] = useState(networkId)
   const available = ids.includes(target) ? target : ids[0]
   const [side, filter] = useState<'all' | 'list' | 'wanted'>('all')
@@ -86,7 +93,7 @@ export function RentalMarket({
       !key ||
       c.name.toLowerCase().includes(key) ||
       c.address.toLowerCase().includes(key) ||
-      String(o.tokenId) === key.replace(/^#/, ''),
+      String(rent ? o.tokenId : o.collateralTokenId) === key.replace(/^#/, ''),
   )
   const result = (value: typeof side) =>
     value === 'all' ? matches : matches.filter(({ o }) => o.offerType === (value === 'list' ? 0 : 1))
@@ -108,13 +115,13 @@ export function RentalMarket({
         </label>
         {available && (
           <>
-            <a className="rentAction" href={marketLink(available, rentalPath + '/new')}>
+            <a className="rentAction" href={marketLink(available, itemPath(rent) + '/new')}>
               <Box size={18} />
-              {t('Rent out my NFT')}
+              {t(rent ? 'Rent out my NFT' : 'Request a loan')}
             </a>
-            <a className="rentAction" href={marketLink(available, rentalPath + '/request')}>
-              <KeyRound size={18} />
-              {r('request')}
+            <a className="rentAction" href={marketLink(available, itemPath(rent) + (rent ? '/request' : '/lend'))}>
+              {rent ? <KeyRound size={18} /> : <HandCoins size={18} />}
+              {rent ? r('request') : t('Lend against an NFT')}
             </a>
           </>
         )}
@@ -124,7 +131,8 @@ export function RentalMarket({
           <div>
             {(['all', 'list', 'wanted'] as const).map((k) => (
               <button key={k} aria-pressed={side === k} onClick={() => filter(k)}>
-                {r(k)} <span>{result(k).length}</span>
+                {rent || k === 'all' ? r(k) : t(k === 'list' ? 'Lend offers' : 'Borrow requests')}{' '}
+                <span>{result(k).length}</span>
               </button>
             ))}
           </div>
@@ -140,7 +148,9 @@ export function RentalMarket({
           </label>
         </div>
         {missing && <p role="status">{r('missing')}</p>}
-        {!shown.length && <p role="status">{r('empty')}</p>}
+        {!shown.length && (
+          <p role="status">{rent ? r('empty') : t('No matching public orders in the loaded markets.')}</p>
+        )}
         <Pages
           key={side + ':' + key}
           rows={shown}
@@ -149,25 +159,29 @@ export function RentalMarket({
               const Icon = c.standard === 2 ? Layers : c.name === 'Art NFT' ? Art : Box
               const mine = o.creator?.toLowerCase() === account?.toLowerCase() && !!account
               return (
-                <a key={id + '-' + o.offerId} className="rentRow" href={marketLink(id, rentalPath + '/' + o.offerId)}>
+                <a
+                  key={id + '-' + o.offerId}
+                  className="rentRow"
+                  href={marketLink(id, itemPath(rent) + '/' + o.offerId)}
+                >
                   <div className="rentToken">
                     <i>
                       <Icon size={23} />
                     </i>
                     <div>
                       <strong>
-                        {c.name} <bdi>#{o.tokenId}</bdi>
+                        {c.name} <bdi>#{rent ? o.tokenId : o.collateralTokenId}</bdi>
                       </strong>
                       <Badge id={id} />
                     </div>
                   </div>
-                  <RentalTerms o={o} mine={mine} />
+                  <Terms o={o} mine={mine} />
                 </a>
               )
             })
           }
         />
-        <p className="rentFoot">{r('scope')}</p>
+        <p className="rentFoot">{rent ? r('scope') : l('scope')}</p>
       </section>
     </div>
   )

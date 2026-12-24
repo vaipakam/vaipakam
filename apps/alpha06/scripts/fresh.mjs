@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { visit } from './browser.mjs'
 import assert from 'node:assert/strict'
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
+const collateral = process.argv.includes('--collateral')
 const rentals = process.argv.includes('--rentals')
 const url = 'http://127.0.0.1:8548'
 const tmp = await mkdtemp(join(tmpdir(), 'alpha06-fresh-'))
@@ -35,7 +36,7 @@ try {
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true])
   await sc.diamondWrite('admin', 'setInstantMarketEnabled', [true])
   console.log('Local deployment ready', diamond)
-  if (rentals) assert.match(artifact.testnetMocks.rentalNft, /^0x[0-9a-f]{40}$/i)
+  if (rentals || collateral) assert.match(artifact.testnetMocks.rentalNft, /^0x[0-9a-f]{40}$/i)
   const file = join(tmp, 'deployments.json')
   await writeFile(file, JSON.stringify(bundleWith(artifact)))
   // Alpha06 imports the JSON subpath directly. Alias only in these temporary builds.
@@ -69,8 +70,9 @@ try {
         owners.set(session.account, 'owner')
       if (stage === 'rentalRequest' || stage === 'renter' || stage === 'takeRental')
         owners.set(session.account, 'renter')
-      if (stage === 'freshLend') owners.set(session.account, 'lender')
-      if (stage === 'freshBorrow') owners.set(session.account, 'borrower')
+      if (stage === 'freshLend' || stage === 'nftLend' || stage === 'lendTake') owners.set(session.account, 'lender')
+      if (stage === 'freshBorrow' || stage === 'nftRequest' || stage === 'pledgeTake')
+        owners.set(session.account, 'borrower')
       assert.ok(owners.has(session.account))
       const side = owners.get(session.account)
       for (const theme of ['dark', 'light'])
@@ -94,26 +96,42 @@ try {
         }
     },
     rentals,
+    collateral,
   )
-  if (rentals) {
+  if (collateral || rentals) {
     const expected = []
-    for (const [stage, side] of [
-      ['rentalCharge', 'owner'],
-      ['rentalLate', 'renter'],
-      ['rentalGrace', 'renter'],
-      ['rentalRefund', 'renter'],
-      ['rentalClaim', 'owner'],
-      ['supplyRental', 'owner'],
-      ['takeRental', 'renter'],
-      ['rentalListing', 'owner'],
-      ['rentalRequest', 'renter'],
-      ['rentalOwner', 'owner'],
-      ['renter', 'renter'],
-    ])
+    for (const [stage, side] of collateral
+      ? [
+          ['nftLend', 'lender'],
+          ['pledgeTake', 'borrower'],
+          ['nftRequest', 'borrower'],
+          ['lendTake', 'lender'],
+          ['pledger', 'borrower'],
+          ['nftLender', 'lender'],
+          ['pledgeGrace', 'borrower'],
+          ['pledgeLate', 'lender'],
+          ['noPayout', 'borrower'],
+          ['defaultClaim', 'lender'],
+          ['pledgeReturn', 'borrower'],
+          ['proceeds', 'lender'],
+        ]
+      : [
+          ['rentalCharge', 'owner'],
+          ['rentalLate', 'renter'],
+          ['rentalGrace', 'renter'],
+          ['rentalRefund', 'renter'],
+          ['rentalClaim', 'owner'],
+          ['supplyRental', 'owner'],
+          ['takeRental', 'renter'],
+          ['rentalListing', 'owner'],
+          ['rentalRequest', 'renter'],
+          ['rentalOwner', 'owner'],
+          ['renter', 'renter'],
+        ])
       for (const theme of ['dark', 'light'])
         for (const width of [1366, 390]) expected.push([stage, side, width, theme].join('-'))
     assert.deepEqual(completed.sort(), expected.sort())
-    console.log('Verified rental browser cases', completed.length)
+    console.log(collateral ? 'Verified collateral browser cases' : 'Verified rental browser cases', completed.length)
   } else console.log('Verified browser cases', verifyCases(completed))
 } finally {
   globalThis.fetch = original

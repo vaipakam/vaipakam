@@ -127,6 +127,15 @@ export async function visit(
           allowsPartialRepay: true,
           useFullTermInterest: false,
         }))
+        if(stage==='lendTake'||stage==='pledgeTake') {
+          const request = stage==='lendTake'
+          const amount = '100000000000000000000'
+          offers.push({...assets,assetType:0,collateralAssetType:1,collateralAsset:fixtureTokens.rentalNft,
+            lendingAsset:fixtureTokens.liquidToken2,chainId:84532,collateralTokenId:request?'50012835':'50012837',
+            collateralQuantity:'1',offerId:id,creator:other,status:'active',makerTerms:{state:'current'},offerType:request?1:0,
+            dueBy:0,amount,amountMax:amount,amountFilled:'0',durationDays:3,collateralAmount:'0',interestRateBps:500,
+            interestRateBpsMax:500,expiresAt:now/1000+86400,allowsPartialRepay:false,useFullTermInterest:false})
+        }
         if(stage==='takeRental'||stage==='supplyRental') {
           const request=stage==='supplyRental'
           const amount='2000000000000000000'
@@ -259,6 +268,10 @@ export async function visit(
       await page.getByText(/Verified at block/).waitFor()
       assert.ok(await btn('Confirm approval').isDisabled())
       await width()
+      if(viewport && !rent) {
+        await page.locator('.rentFigures').getByText('100.041095890410958904 mUSDC',{exact:true}).waitFor({timeout:8000})
+        assert.equal(await page.locator('.rentFields input').count(),0)
+      }
       if(viewport && rent) {
         await page.locator('.rentRecord').getByText(reverse?'Not yet known':'Vault and collection at opening',{exact:true}).waitFor({timeout:8000})
         await page.locator('.rentFigures').getByText('6.3 mUSDC',{exact:true}).waitFor()
@@ -267,20 +280,20 @@ export async function visit(
       await click('Back')
       assert.equal(tx.length,0)
     }
-    async function rentalTake(owner) {
-      await page.evaluate(id=>location.hash='/markets/rent/'+id,id)
-      await page.locator('.rentEditor').waitFor({timeout:10000})
+    async function itemTake(owner, rent=true) {
+      await page.evaluate(([id,rent])=>location.hash=(rent?'/markets/rent/':'/markets/nft/')+id,[id,rent])
+      await page.locator('.assetForm').waitFor({timeout:10000})
       await click('Review terms')
       await page.getByText(/Verified at block/).waitFor({timeout:12000})
       const approve=btn('Confirm approval')
       if(await approve.count()){
-        await page.getByText('Vault and collection at opening',{exact:true}).waitFor({timeout:8000})
+        if(rent) await page.getByText('Vault and collection at opening',{exact:true}).waitFor({timeout:8000})
         await page.getByLabel('I accept the terms and risks of this step.').check()
         await approve.click()
         await page.getByText(/Approval confirmed/).waitFor({timeout:15000})
         await click('Review terms')
       }
-      const submit=btn(owner?'Rent out my NFT':'Start rental')
+      const submit=btn(rent ? owner?'Rent out my NFT':'Start rental' : owner?'Borrow now':'Fund loan')
       await submit.waitFor({timeout:12000})
       assert.ok(await submit.isDisabled())
       await width()
@@ -290,7 +303,7 @@ export async function visit(
       await page.getByText('Confirmed. Check Portfolio after indexing.').waitFor({timeout:20000})
       assert.ok(tx.length>=1)
     }
-    async function rentalContrast() {
+    async function itemContrast() {
       for(const button of await dialog.locator('button.primary').all()){
         const contrast=await button.evaluate(element=>{
           function luminance(rgb) {
@@ -300,18 +313,29 @@ export async function visit(
           const style=getComputedStyle(element),a=luminance(style.color),b=luminance(style.backgroundColor)
           return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)
         })
-        assert.ok(contrast>=4.5,'Rental action contrast '+contrast)
+        assert.ok(contrast>=4.5,'NFT action contrast '+contrast)
       }
     }
-    async function rentalState(name) {
+    async function itemState(name) {
       await click('Manage #'+id)
-      await btn(name,dialog).waitFor({timeout:10000})
-      assert.ok(await btn(name,dialog).isEnabled())
+      if(stage==='noPayout') {
+        await dialog.getByText('No assets are recorded for this borrower to claim.',{exact:true}).waitFor({timeout:10000})
+        assert.equal(await btn('Claim to vault',dialog).count(),0)
+      } else {
+        await btn(name,dialog).waitFor({timeout:10000})
+        assert.ok(await btn(name,dialog).isEnabled())
+      }
       assert.equal(await btn('Return NFT',dialog).count(),Number(stage==='rentalGrace'))
+      if(stage==='pledgeGrace') await dialog.getByText('Interest and late charges',{exact:true}).waitFor({timeout:5000})
+      if(stage==='pledgeLate') assert.equal(await btn('Repay in full',dialog).count(),0)
+      if(stage==='defaultClaim'||stage==='pledgeReturn') {
+        await dialog.getByText(/1 × 0x.*#50012837/).waitFor({timeout:5000})
+        assert.equal(await dialog.getByText('0 mUSDC',{exact:true}).count(),0)
+      }
       if(stage==='rentalGrace') await dialog.getByText(/In grace/).waitFor({timeout:5000})
       await width()
       assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
-      await rentalContrast()
+      await itemContrast()
       if(process.env.ALPHA06_CAPTURE_DIR) await captureFresh()
       assert.equal(tx.length,0)
     }
@@ -323,11 +347,23 @@ export async function visit(
         assert.equal(await btn('Return NFT').count(),Number(rent&&borrower))
         assert.equal(await dialog.getByRole('button',{name:/Approve payment|Repay in full/}).count(),Number(!rent&&borrower))
         if(viewport) {
-          await rentalContrast()
-          await dialog.getByText('4.3 mUSDC',{exact:true}).waitFor({timeout:10000})
+          await itemContrast()
+          if(!rent) await dialog.getByText('Borrower payoff now',{exact:true}).waitFor({timeout:5000})
+          if(rent) await dialog.getByText('4.3 mUSDC',{exact:true}).waitFor({timeout:10000})
           await width()
           assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
           if(process.env.ALPHA06_CAPTURE_DIR) await captureFresh()
+          if(!rent && borrower) {
+            await btn('Approve payment',dialog).click()
+            await page.getByText('Approval confirmed. Review the payment again.',{exact:true}).waitFor({timeout:20000})
+            await click('Manage #'+id)
+            await btn('Repay in full',dialog).waitFor({timeout:10000})
+            if(process.env.ALPHA06_CAPTURE_DIR) await captureFresh('-payment')
+            await btn('Repay in full',dialog).click()
+            await page.getByText('Confirmed. Review the updated position in Portfolio.',{exact:true}).waitFor({timeout:20000})
+            assert.equal(tx.length,2)
+            return
+          }
         } else await captureManagement(stage+'-'+appearance)
         await page.keyboard.press('Escape')
         await dialog.waitFor({state:'hidden'})
@@ -683,15 +719,23 @@ export async function visit(
       },
       freshBorrow:()=>freshReview(false),
       freshLend:()=>freshReview(true),
+      pledgeTake:()=>itemTake(true,false),
+      lendTake:()=>itemTake(false,false),
+      pledgeGrace:()=>itemState('Approve payment'),
+      pledgeLate:()=>itemState('Start default settlement'),
+      noPayout:()=>itemState(),
+      defaultClaim:()=>itemState('Claim to vault'),
+      pledgeReturn:()=>itemState('Claim to vault'),
+      proceeds:()=>itemState('Claim to vault'),
       pledger:()=>itemPosition(false,true),
       nftLender:()=>itemPosition(false,false),
-      supplyRental:()=>rentalTake(true),
-      takeRental:()=>rentalTake(false),
-      rentalCharge:()=>rentalState('Charge one day of prepaid rent'),
-      rentalGrace:()=>rentalState('Return NFT'),
-      rentalLate:()=>rentalState('Start default settlement'),
-      rentalRefund:()=>rentalState('Claim to vault'),
-      rentalClaim:()=>rentalState('Claim to vault'),
+      supplyRental:()=>itemTake(true),
+      takeRental:()=>itemTake(false),
+      rentalCharge:()=>itemState('Charge one day of prepaid rent'),
+      rentalGrace:()=>itemState('Return NFT'),
+      rentalLate:()=>itemState('Start default settlement'),
+      rentalRefund:()=>itemState('Claim to vault'),
+      rentalClaim:()=>itemState('Claim to vault'),
       rentalOwner:()=>itemPosition(true,false),
       renter:()=>itemPosition(true,true),
       rentalRequest:()=>itemReview(true,true),
@@ -1560,7 +1604,8 @@ export async function visit(
         await see('Connect to check market access')
         await page.locator('header nav a[href="#/markets"]').click()
         await page.locator('a[href="#/markets/nft"]').click()
-        await see('Borrow against an NFT')
+        await page.getByRole('heading',{name:/NFT collateral/}).first().waitFor()
+        await see('Lend against an NFT')
         await page.locator('header nav a[href="#/markets"]').click()
         await click('Choose networks · All networks')
         await dialog.getByLabel('Search networks').fill('Arbitrum')

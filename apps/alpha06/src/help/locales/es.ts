@@ -250,7 +250,7 @@ export default {
     "nfts/collateral": [
       "NFT en garantía",
       "La colección y número identifican el NFT que respalda un préstamo.",
-      "El mercado muestra capital, plazo, APR y permisos de operador. Portafolio indica fechas y deuda. Tras la gracia, el impago puede transferir todo el NFT al prestamista. Primero se reclama en la bóveda y después se retira.",
+      "Busca por colección, dirección o ID. El prestatario solicita mUSDC. El prestamista los ofrece por ese NFT. Una orden cubre todas las unidades con tasa anual y plazo fijos. La estimación al vencimiento incluye capital e intereses. Las comisiones se muestran aparte.\nPublicar reserva el NFT o los mUSDC en la bóveda del creador. Una autorización ERC-721 cubre un token. Una autorización de operador ERC-1155 puede cubrir todas las unidades actuales y futuras de la colección. Autorizar no abre el préstamo.\nEn Cartera aparecen el pago desde la cartera del prestatario, el vencimiento y el fin del periodo de gracia. Tras la gracia, el impago puede asignar toda la garantía al prestamista. Cada titular reclama en su bóveda. El retiro es independiente."
     ],
     "portfolio/vault": [
       "Tu bóveda",

@@ -26,7 +26,7 @@ import {
   sender,
 } from '../src/protocol.ts'
 import { exerciseLifecycle, type Visit } from './direct.ts'
-export async function run(url: string, deployed: Address, refresh: () => Promise<void>, visit: Visit, rentals = false) {
+export async function run(url: string, deployed: Address, refresh: () => Promise<void>, visit: Visit, rentals = false, collateral = false) {
   assert.equal(url, 'http://127.0.0.1:8548')
   assert.equal(deployed.toLowerCase(), diamond.toLowerCase())
   const c = createPublicClient({ transport: http(url, { retryCount: 0 }) })
@@ -50,12 +50,12 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
         return call(method, params)
       },
     }) as EIP1193Provider
-  if (rentals) {
+  if (rentals || collateral) {
     const [owner, renter] = accounts
     assert.ok(owner && renter && owner !== renter)
     for (const account of [owner, renter]) await call('anvil_impersonateAccount', [account])
     const actor = (account: Address) => ({ account, provider: forAccount(account), pair })
-    return items(actor(owner), actor(renter), visit, true)
+    return items(actor(owner), actor(renter), visit, rentals, collateral)
   }
   for (const [i, account] of accounts.slice(0, 3).entries()) {
     // The harness changes chain ID after deploying. Anvil's unlocked

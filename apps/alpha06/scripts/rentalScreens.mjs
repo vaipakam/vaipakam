@@ -4,21 +4,32 @@ import { chromium } from 'playwright'
 import { marketPage, origin } from './marketPage.mjs'
 import { now, offers, m } from './orderFixture.mjs'
 
-const amount = '2000000000000000000'
+const collateral = process.argv.includes('--collateral')
+const market = collateral ? '/markets/nft' : '/markets/rent'
+const amount = collateral ? '100000000000000000000' : '2000000000000000000'
 const rows = offers.slice(0, 3).map((o, i) => ({
   ...o,
   allowsPartialRepay: false,
   useFullTermInterest: false,
-  assetType: i === 2 ? 2 : 1,
+  assetType: collateral ? 0 : i === 2 ? 2 : 1,
   offerType: i === 1 ? 1 : 0,
-  lendingAsset: [m.rentalNft, m.rentalNft2, m.multiToken][i],
+  lendingAsset: collateral ? m.liquidToken2 : [m.rentalNft, m.rentalNft2, m.multiToken][i],
   amount,
   amountMax: amount,
   prepayAsset: m.liquidToken2,
-  tokenId: String(117 + i),
+  ...(collateral
+    ? {
+        collateralAsset: [m.rentalNft, m.rentalNft2, m.multiToken][i],
+        collateralAssetType: i === 2 ? 2 : 1,
+        collateralAmount: '0',
+        collateralTokenId: String(117 + i),
+        collateralQuantity: i === 2 ? '4' : '1',
+      }
+    : {}),
+  tokenId: collateral ? '0' : String(117 + i),
   quantity: i === 2 ? '4' : '1',
-  interestRateBps: 0,
-  interestRateBpsMax: 0,
+  interestRateBps: collateral ? 500 : 0,
+  interestRateBpsMax: collateral ? 500 : 0,
 }))
 const browser = await chromium.launch({
   executablePath:
@@ -53,7 +64,7 @@ try {
             })
           cases++
         }
-        await page.goto(origin + '/#/markets/rent')
+        await page.goto(origin + '/#' + market)
         const links = page.locator('.rentRow')
         await links.nth(2).waitFor()
         assert.equal(await page.locator('html').getAttribute('lang'), language)
@@ -68,30 +79,44 @@ try {
         assert.equal(await links.count(), 0)
         await search.fill('#119')
         assert.equal(await links.count(), 1)
-        assert.match(await links.first().innerText(), /14 mUSDC/)
+        assert.match(await links.first().innerText(), collateral ? /100 mUSDC/ : /14 mUSDC/)
         await links.first().click()
         await page.locator('.rentSummary').waitFor()
         assert.equal(await page.locator('.assetForm input:enabled').count(), 0)
-        assert.match(await page.locator('.rentFigures').innerText(), /14 mUSDC/)
+        assert.match(await page.locator('.rentFigures').innerText(), collateral ? /100\.09589 mUSDC/ : /14 mUSDC/)
         await capture('multi')
-        for (const route of ['new', 'request', '1', '2']) {
-          await page.evaluate((route) => (location.hash = '/markets/rent/' + route), route)
-          const editing = ['new', 'request'].includes(route)
+        const reverse = collateral ? 'lend' : 'request'
+        for (const route of ['new', reverse, '1', '2']) {
+          await page.evaluate((path) => (location.hash = path), market + '/' + route)
+          const editing = ['new', reverse].includes(route)
           const inputs = page.locator('.rentEditor input[inputmode]')
           if (editing) {
-            if (route === 'new') await page.locator('.rentFields select').selectOption({ index: 1 })
-            await inputs.nth(0).fill(route === 'new' ? '118' : '117')
-            const other = page.locator('.rentEditor a[href="#/markets/rent/' + (route === 'new' ? '2' : '1') + '"]')
+            const secondCollection = collateral ? route === 'lend' : route === 'new'
+            if (secondCollection) await page.locator('.rentFields select').selectOption({ index: 1 })
+            await inputs.nth(0).fill(secondCollection ? '118' : '117')
+            const other = page.locator('.rentEditor a[href="#' + market + '/' + (secondCollection ? '2' : '1') + '"]')
             const terms = await other.innerText({ timeout: 4000 })
-            assert.doesNotMatch(terms, /APR/)
-            assert.match(terms, /2 mUSDC/)
-            assert.ok(terms.includes(route === 'new' ? '20 mUSDC' : '14 mUSDC'))
-            if (language === 'en') assert.match(terms, /Daily rent/)
+            if (collateral) {
+              assert.match(terms, /5\.00%/)
+              assert.match(terms, /100 mUSDC/)
+            } else {
+              assert.doesNotMatch(terms, /APR/)
+              assert.match(terms, /2 mUSDC/)
+              assert.ok(terms.includes(route === 'new' ? '20 mUSDC' : '14 mUSDC'))
+              if (language === 'en') assert.match(terms, /Daily rent/)
+            }
             await inputs.nth(1).fill('2.125')
             await inputs.nth(2).fill('366')
             assert.doesNotMatch(await page.locator('.rentFigures').innerText(), /mUSDC/)
             await inputs.nth(2).fill('3')
-            assert.match(await page.locator('.rentFigures').innerText(), /6.375 mUSDC/)
+            if (collateral) {
+              await inputs.nth(3).fill('0.001')
+              assert.doesNotMatch(await page.locator('.rentFigures').innerText(), /mUSDC/)
+              await inputs.nth(3).fill('0.00')
+              assert.equal(await page.locator('.rentFigures dd').last().innerText(), '2.125 mUSDC')
+              await inputs.nth(3).fill('5')
+              assert.match(await page.locator('.rentFigures').innerText(), /2\.125873 mUSDC/)
+            } else assert.match(await page.locator('.rentFigures').innerText(), /6.375 mUSDC/)
             const help = page.locator('.rentSummary h3 button')
             await help.focus()
             await page.keyboard.press('Enter')
@@ -114,9 +139,15 @@ try {
   for (const theme of ['light', 'dark']) {
     const page = await marketPage(browser, 'ta', 320, theme)
     await page.route('**/api/market*', (route) =>
-      route.fulfill({ json: { time: now, loans: [], offers: [{ ...rows[2], tokenId }] } }),
+      route.fulfill({
+        json: {
+          time: now,
+          loans: [],
+          offers: [{ ...rows[2], [collateral ? 'collateralTokenId' : 'tokenId']: tokenId }],
+        },
+      }),
     )
-    await page.goto(origin + '/#/markets/rent')
+    await page.goto(origin + '/#' + market)
     await page.locator('.rentRow').first().waitFor()
     assert.ok(
       await page
@@ -138,7 +169,7 @@ try {
     if (dir) await page.screenshot({ path: dir + '/multi-320-ta-' + theme + '.png', fullPage: true })
     await page.close()
   }
-  console.log('Rental screen checks', cases, 'and 4 narrow layouts')
+  console.log(collateral ? 'NFT loan screen checks' : 'Rental screen checks', cases, 'and 4 narrow layouts')
 } finally {
   await browser.close()
 }
