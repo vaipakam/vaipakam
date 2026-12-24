@@ -1010,7 +1010,7 @@ const copySource = {
     // the phrase on Telegram. A recognition aid, never proof.
     markerTitle: 'Marker beside the phrase (optional)',
     markerBody:
-      'Pick a picture to show beside your phrase on our Telegram messages, so you can spot them at a glance. It only helps you recognise them: never treat it as proof that a message is from us.',
+      'Pick an emoji to show beside your phrase on our Telegram messages, so you can spot them at a glance. It only helps you recognise them: never treat it as proof that a message is from us.',
     markerRepick:
       'Setting the phrase sets the marker too, so pick it each time you change the phrase. We never show which marker you picked.',
     markerNone: 'No marker',
@@ -1040,6 +1040,13 @@ const copySource = {
     // #2251 — the Push option is offered only when the alert service says it
     // can send; every other state is stated rather than hidden.
     pushChecking: 'Checking whether Push alerts can be sent right now…',
+    // The service does not offer Push alerts (its own answer, a choice and
+    // not a fault).
+    pushNotOfferedTitle: 'Push alerts',
+    pushNotOffered: 'Push alerts aren’t offered yet. Telegram carries the same alerts, free.',
+    pushNotOfferedKept:
+      'The Push choice you made earlier for this wallet is kept, but nothing is sent on Push for now.',
+    pushNotOfferedLink: 'Link Telegram to be told outside this app: until then, alerts reach you only here.',
     pushUnavailable:
       'Push can’t be switched on right now: this deployment can’t send Push payment reminders at the moment.',
     // Codex #2665 r1 — the readiness answer covers the payment-reminder
@@ -1756,7 +1763,7 @@ const copySource = {
       },
       alerts: {
         q: 'How do I get alerts before a deadline or liquidation?',
-        a: 'On the alerts card you can link Telegram (and turn on alerts from Vaipakam’s Push Protocol channel) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it.',
+        a: 'On the alerts card you can link Telegram to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it.',
       },
       claimCenter: {
         q: 'What is the Claim Center for?',

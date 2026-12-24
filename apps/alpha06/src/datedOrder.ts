@@ -1,4 +1,5 @@
 import { offerTermView } from '@vaipakam/lib/dueBy'
+import type { Abi } from 'viem'
 import type { Quote } from './model.ts'
 
 export const utcStamp = (seconds: number) =>
@@ -39,4 +40,15 @@ export function checkWindow(dueBy:number, expiry:number, days:number, now:bigint
     !dueBy || BigInt(expiry) <= now + age || days < 1 || days > 365 ||
     fillTerm(dueBy,Number(now)).termDays !== days)
     throw Error('The funding window or term changed. Close this review and check the date again.')
+}
+
+// viem returns multiple outputs as an array. Resolve the limit using the
+// same exported ABI that decoded the response, even if more fields follow.
+export function maxOfferDurationDays(abi: Abi, values: unknown) {
+  const bundle = abi.find(item => item.type === 'function' && item.name === 'getProtocolConfigBundle')
+  if (bundle?.type !== 'function' || !Array.isArray(values) || values.length !== bundle.outputs.length) return
+  const index = bundle.outputs.findIndex(output => output.name === 'maxOfferDurationDays')
+  if (index < 0 || bundle.outputs[index].type !== 'uint256') return
+  const limit: unknown = values[index]
+  return typeof limit === 'bigint' && limit >= 0n ? limit : undefined
 }

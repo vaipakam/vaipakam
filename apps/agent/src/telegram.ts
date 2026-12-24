@@ -7,6 +7,10 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 
+/** How long one send may take, its answer read, before it counts as
+ *  unanswered: the Push send's own limit (`PUSH_REQUEST_TIMEOUT_MS`). */
+export const TELEGRAM_REQUEST_TIMEOUT_MS = 5_000;
+
 /** Send a plain-text message to a chat. No formatting — keeps the
  *  alert body robust against Telegram Markdown / HTML parser quirks.
  *
@@ -54,6 +58,7 @@ export async function sendMessage(
         text,
         disable_web_page_preview: true,
       }),
+      signal: AbortSignal.timeout(TELEGRAM_REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
     // Network-level failure (DNS, timeout) — same swallow policy. NOTHING

@@ -370,6 +370,10 @@
       "pushEnabled": "La livraison Push est activée pour ce portefeuille.",
       "pushButton": "Ouvrir le canal Push",
       "pushChecking": "Vérification de la possibilité d’envoyer des alertes Push en ce moment…",
+      "pushNotOfferedTitle": "Alertes Push",
+      "pushNotOffered": "Les alertes Push ne sont pas encore proposées. Telegram transmet les mêmes alertes, gratuitement.",
+      "pushNotOfferedKept": "Le choix Push que vous aviez fait pour ce portefeuille est conservé, mais rien n’est envoyé sur Push pour le moment.",
+      "pushNotOfferedLink": "Liez Telegram pour être prévenu en dehors de cette application : d’ici là, les alertes ne vous parviennent qu’ici.",
       "pushUnavailable": "Push ne peut pas être activé pour le moment : ce déploiement ne peut pas envoyer de rappels de paiement Push actuellement.",
       "pushScopeAgent": "Cette vérification couvre les rappels de paiement. Les avertissements quand un prêt devient risqué sont envoyés séparément, et cette page ne peut pas confirmer qu’ils arrivent sur Push — gardez un autre canal d’alerte activé pour eux.",
       "pushUnknown": "Nous n’avons pas pu vérifier si les alertes Push peuvent être envoyées en ce moment, l’option est donc désactivée. Réessayez plus tard.",
@@ -470,7 +474,7 @@
       "linkStatusUnknown": "On ne sait pas pour l'instant si Telegram est lié sur ce réseau. Vérifiez à nouveau dans un moment ; l'enregistrement propre à ce navigateur n'est pas affiché à la place.",
       "pendingKindStatus": "Vérifier le lien Telegram",
       "markerTitle": "Marqueur à côté de la phrase (facultatif)",
-      "markerBody": "Choisissez une image affichée à côté de votre phrase dans nos messages Telegram, pour les repérer d’un coup d’œil. Elle vous aide seulement à les reconnaître : ne la considérez jamais comme la preuve qu’un message vient de nous.",
+      "markerBody": "Choisissez un emoji affiché à côté de votre phrase dans nos messages Telegram, pour les repérer d’un coup d’œil. Il vous aide seulement à les reconnaître : ne le considérez jamais comme la preuve qu’un message vient de nous.",
       "markerRepick": "Définir la phrase définit aussi le marqueur : choisissez-le donc à chaque changement de phrase. Nous n’affichons jamais le marqueur choisi.",
       "markerNone": "Aucun marqueur",
       "phraseStatusMarkerSet": "Un marqueur est défini à côté.",
@@ -852,7 +856,7 @@
         },
         "alerts": {
           "q": "Comment recevoir des alertes avant une échéance ou une liquidation ?",
-          "a": "Dans la carte d’alertes, vous pouvez lier Telegram (et activer les alertes du canal Push Protocol de Vaipakam) pour être prévenu quand un prêt approche de son échéance ou que la santé d’une position baisse. La liaison est une signature unique ; vous envoyer une alerte de test montre si le service d’alertes accepte un message pour votre chat avant de vous y fier."
+          "a": "Dans la carte d’alertes, vous pouvez lier Telegram pour être prévenu quand un prêt approche de son échéance ou que la santé d’une position baisse. La liaison est une signature unique ; vous envoyer une alerte de test montre si le service d’alertes accepte un message pour votre chat avant de vous y fier."
         },
         "claimCenter": {
           "q": "À quoi sert le centre de retraits ?",

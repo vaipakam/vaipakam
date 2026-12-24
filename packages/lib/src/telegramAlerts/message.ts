@@ -781,8 +781,13 @@ export interface RenderedPush {
  * owner's vault alerts (outflow, vault code, delegation), whose full text
  * lists every movement or version: their Push body is a short pointer to the
  * page the link opens, written here once rather than by each sender.
+ *
+ * A Push notification cannot be answered, so it never offers a reply of LOCK:
+ * an alert that carries that hint for the chat is rendered here without it,
+ * and says to lock the vault in the app instead.
  */
-export function renderPushAlert(m: AddressedAlert, ctx: RenderContext): RenderedPush {
+export function renderPushAlert(alert: AddressedAlert, ctx: RenderContext): RenderedPush {
+  const m = withoutReplyHint(alert);
   const r = renderTelegramAlert(m, ctx);
   const link = /^https?:\/\//.test(r.link) ? r.link : null;
   const network = ctx.chainName;
@@ -796,6 +801,12 @@ export function renderPushAlert(m: AddressedAlert, ctx: RenderContext): Rendered
     default:
       return { title: r.title, body: r.text, link };
   }
+}
+
+/** `m` with no hint to answer the message itself. Keyed on the field, so an
+ *  alert kind that gains the hint is covered without a change here. */
+function withoutReplyHint(m: AddressedAlert): AddressedAlert {
+  return 'lockHint' in m.alert ? { ...m, alert: { ...m.alert, lockHint: false } } : m;
 }
 
 function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; title: string } {
