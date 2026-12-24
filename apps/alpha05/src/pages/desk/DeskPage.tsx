@@ -304,6 +304,7 @@ function LadderView({
   copy: CopyAccess;
 }) {
   const { text, format } = copy;
+  const largest = [...l.asks, ...l.bids].reduce((max, s) => (s.open > max ? s.open : max), 1n);
   const onLadder = [...l.asks, ...l.bids].reduce((n, s) => n + s.offers.length, 0);
   const counted = listed ? listed.lenderOffers + listed.borrowerOffers : null;
   const left = LEFT_OUT.filter(([k]) => l.leftOut[k] > 0).map(([k, key]) => format(key, { count: String(l.leftOut[k]) }));
@@ -330,8 +331,8 @@ function LadderView({
         </p>
       )}
       <div className="ladder-sides">
-        <LadderSide side="ask" steps={l.asks} market={market} meta={meta} viewer={viewer} copy={copy} />
-        <LadderSide side="bid" steps={l.bids} market={market} meta={meta} viewer={viewer} copy={copy} />
+        <LadderSide side="ask" steps={l.asks} largest={largest} market={market} meta={meta} viewer={viewer} copy={copy} />
+        <LadderSide side="bid" steps={l.bids} largest={largest} market={market} meta={meta} viewer={viewer} copy={copy} />
       </div>
     </>
   );
@@ -340,6 +341,7 @@ function LadderView({
 function LadderSide({
   side,
   steps,
+  largest,
   market,
   meta,
   viewer,
@@ -347,6 +349,8 @@ function LadderSide({
 }: {
   side: 'ask' | 'bid';
   steps: DeskStep[];
+  /** The most open at any one rate, on either side: a full bar. */
+  largest: bigint;
   market: MarketTerms;
   meta: TokenMetaMap | null;
   viewer: Hex | null;
@@ -378,6 +382,9 @@ function LadderSide({
               <p className="row-head">{format('desk.stepRate', { rate: formatBps(s.rateBps) })}</p>
               <p className="tier-b">{format('desk.stepCount', { count: String(s.offers.length) })}</p>
               <p className="tier-b">{format('desk.stepOpen', { amount: amount(s.open) })}</p>
+              <div className="ladder-bar" aria-hidden="true">
+                <span style={{ width: `${Number((s.open * 10_000n) / largest) / 100}%` }} />
+              </div>
               <ul className="ladder-offers">
                 {s.offers.map((o) => {
                   const oid = o.id.toString();

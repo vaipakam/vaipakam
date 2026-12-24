@@ -12,8 +12,8 @@ const SETTLE_MS = 400;
 /**
  * RB-CLICKS — the line under a typed amount stating its value in the
  * numeraire, as the protocol values it now (`numeraireValue`): a figure for
- * a liquid asset, "no price" for one the protocol values at nothing, the
- * price sources' disagreement when that is why, and an unread value as
+ * a liquid asset, "no price" for one the protocol values at nothing, a
+ * price it does not trust when that is why, and an unread value as
  * unread. A refresh that fails after an earlier figure states the value as
  * unread too: an older figure is never shown as the price now.
  * Nothing is shown until the amount parses to more than zero.

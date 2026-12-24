@@ -18,9 +18,7 @@
  * Every figure that could not be read is reported as unread with its
  * reason, never as zero.
  */
-import { erc20Abi, getAddress, type Abi, type PublicClient } from 'viem';
-import { CollateralConcentrationFacetABI } from '@vaipakam/contracts/abis';
-import { answerOrNull } from '../reads/answer';
+import { erc20Abi, getAddress, type PublicClient } from 'viem';
 import type { IndexerClient } from '../reads/world/indexerClient';
 import { refusalFromError } from '../eligibility/refusal';
 import type { AtBlock } from '../tx/anchored';
@@ -44,11 +42,11 @@ import { autoLendState, readOwnerLendingBalances, MY_AUTOLEND_LIMIT, type MyAuto
 import { fillFor, previewSlotFill, verdictOk } from '../autolend/whyIntent';
 import { readPriceRisk, type PriceRisk } from '../whatIf/whatIf';
 import { needFromAcceptCode } from '../risk/riskAccess';
+import { readOpenLimit } from '../risk/riskChange';
 import type { LendFunds, LtvCapRead, SlotVerdict, WaitingRequest, WalletVerdict } from './model';
 
 type Hex = `0x${string}`;
 
-const CONCENTRATION = CollateralConcentrationFacetABI as Abi;
 
 /** Rows one index page returns (the index's own ceiling). */
 export const INDEX_PAGE = 200;
@@ -213,19 +211,10 @@ async function readSettings(c: PublicClient, diamond: Hex, account: Hex, asset: 
 }
 
 async function readCap(c: PublicClient, diamond: Hex, collateral: Hex, b: AtBlock): Promise<LtvCapRead> {
-  try {
-    const r = await answerOrNull(
-      c.readContract({ address: diamond, abi: CONCENTRATION, functionName: 'newLoanInitLtvCapBps', args: [collateral], blockNumber: b.blockNumber }) as Promise<
-        readonly [bigint, number, number, boolean]
-      >,
-    );
-    if (r === null) return { kind: 'unread' };
-    // A zero cap binds: the opening check refuses any loan-to-value above
-    // it, so every loan on this collateral is refused today.
-    return { kind: 'bps', bps: r[0] };
-  } catch {
-    return { kind: 'unread' };
-  }
+  // A zero limit binds: the opening check refuses any loan-to-value above
+  // it, so every loan on this collateral is refused today.
+  const bps = await readOpenLimit(c, diamond, collateral, b.blockNumber);
+  return bps === null ? { kind: 'unread' } : { kind: 'bps', bps };
 }
 
 type RowOutcome = { kind: 'row'; row: WaitingRequest } | { kind: 'skip'; why: SkipReason } | { kind: 'unread'; reason: string };

@@ -42,6 +42,8 @@ import {
 } from './borrowNow';
 
 import { boundFromStamp, readStampBasis, stampBasisKey, type StampBasis } from '../risk/openingStamp';
+import { openingRisk, readOpenLimit, type OpeningRisk } from '../risk/riskChange';
+import { readLtv } from '../post/postReview';
 import { isShortTerm } from '../shortTerm/shortTerm';
 import { readLateFeeSchedule } from '../whatIf/whatIf';
 import type { StampBound } from '../risk/stampBound';
@@ -132,6 +134,33 @@ export async function askPlan(
 }
 
 export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<BorrowNowReview> {
+  const r = await readReview(own, diamond, given, identity);
+  return { ...r, opening: await readOpening(own, diamond, r) };
+}
+
+/** #4531 — the plan's loan with the most borrowed per unit of collateral,
+ *  valued by the protocol. A stated figure only: one that cannot be read is
+ *  unknown and never holds a borrow. Null without a plan or a price. */
+async function readOpening(own: OwnStateClient, diamond: Hex, r: Omit<BorrowNowReview, 'opening'>): Promise<OpeningRisk | null> {
+  const fills = r.state.kind === 'plan' ? r.state.plan.fills : [];
+  const stamp = r.stamp;
+  if (fills.length === 0 || stamp === null || r.lendingClass !== 'liquid') return null;
+  const top = fills.reduce((a, b) => (b.amount * a.collateral > a.amount * b.collateral ? b : a));
+  const t = r.terms;
+  const read = <T,>(fn: (c: PublicClient) => Promise<T>) =>
+    own.read(fn).then(
+      (x) => x.value,
+      () => null,
+    );
+  const [ltv, limit] = await Promise.all([
+    read((c) => readLtv(c, diamond, t.lending, top.amount, t.collateral, top.collateral)),
+    read((c) => readOpenLimit(c, diamond, t.collateral)),
+  ]);
+  if (ltv !== null && ltv.kind !== 'value') return null;
+  return openingRisk(ltv === null ? null : ltv.bps, BigInt(stamp.lineBps), limit);
+}
+
+async function readReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<Omit<BorrowNowReview, 'opening'>> {
   const t = withOrder(given);
   const account = own.account;
   const shortTerm = isShortTerm(t.termDays);
@@ -147,13 +176,12 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
       (x) => x.value,
       () => null,
     ),
-    // #4546 — only a short term states these; an unread one is said to be.
-    shortTerm
-      ? own.read((c) => readGraceSeconds(c, diamond, BigInt(t.termDays))).then(
-          (x) => x.value,
-          () => null,
-        )
-      : null,
+    // #4531 — every review states when the grace period ends; an unread one
+    // is said to be. Only a short term states the late fee (#4546).
+    own.read((c) => readGraceSeconds(c, diamond, BigInt(t.termDays))).then(
+      (x) => x.value,
+      () => null,
+    ),
     shortTerm
       ? own.read((c) => readLateFeeSchedule(c, diamond)).then(
           (x) => x.value,

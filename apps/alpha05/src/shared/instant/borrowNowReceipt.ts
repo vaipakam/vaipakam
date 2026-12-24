@@ -11,8 +11,10 @@ import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../
 import { loanRiskKey } from '../risk/keyRisks';
 import { formatBps, formatUtc } from '../ui/format';
 import { lifFeeOf, lifRateText } from '../offers/initiationFee';
+import { dueSection } from '../repay/dueLine';
 import { shortTermSections } from '../shortTerm/shortTerm';
 import { stampRows } from '../risk/openingStamp';
+import { openingRows, riskBar } from '../risk/riskChange';
 import { interestAtDue } from '../offers/model';
 import { allInRow } from '../offers/allInRow';
 import { coverage, planOf, restOf, walletDrawCeiling, type BorrowNowReview } from './borrowNow';
@@ -149,6 +151,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     // collateral; the rows say whether it is ever liquidated on, which
     // depends on the lent asset being priced too.
     ...stampRows(r, copy),
+    ...openingRows(r.opening, copy, (plan?.fills.length ?? 0) > 1 ? 'highest' : 'row'),
   );
 
   if (t.dueBy !== undefined) rows.push({ label: text('borrowNow.byDate'), value: { kind: 'text', text: formatUtc(t.dueBy) }, binding: true });
@@ -163,6 +166,22 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
   ];
   const sections = [
     { title: text('borrowNow.statementTitle'), body: [format('borrowNow.statement', { days: String(t.termDays) }), text('borrowNow.statementEach')] },
+    // #4531 — every loan of the plan together; none without a plan.
+    ...(plan === null
+      ? []
+      : [
+          dueSection(
+            {
+              total: plan.fills.reduce((sum, x) => sum + x.amount + interestAtDue(x.amount, x.rateBps, BigInt(t.termDays)), 0n),
+              termDays: t.termDays,
+              graceSeconds: r.graceSeconds,
+              cadence: 0,
+              opensAt: Math.floor(r.readAt / 1000),
+            },
+            (v, exact) => amt(t.lending, v, exact),
+            copy,
+          ),
+        ]),
     // #4546 — on everything this block borrows (or the amount asked, before
     // that is known); each loan pays its own part of the fee.
     ...shortTermSections(
@@ -175,6 +194,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     title: text('borrowNow.title'),
     rows,
     consequences,
+    risk: riskBar(r.opening?.change ?? null),
     ifWrong: text(loanRiskKey('borrower', 'unknown')),
     sections,
     prompts: r.state.kind === 'needs-approval' ? r.approvalSteps : borrowNowBlocker(r, meta, copy) === null ? r.approvalSteps + 1 : 0,

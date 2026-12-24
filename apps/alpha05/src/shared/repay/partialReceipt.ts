@@ -13,6 +13,7 @@ import { orderHold } from '../eligibility/repay';
 import type { CopyAccess } from '../copy/useCopy';
 import { figured, textValue, type Receipt, type ReceiptValue } from '../receipt/types';
 import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { changeRows, riskBar } from '../risk/riskChange';
 import { formatUtc } from '../ui/format';
 import { allowanceFigure, approvalRowText, lateConfirmationLines } from './approvalCap';
 import { partialFunds, partialPromptCount, partialPutBackPromptCount, type PartialReview } from './partialReview';
@@ -30,6 +31,7 @@ export function partialReceipt(r: PartialReview, meta: TokenMetaMap | null, copy
   const figure = (v: bigint): ReceiptValue =>
     r.interestExact ? { kind: 'amount', asset, amount: v } : textValue(figured((x) => format('partial.interestAtMost', { amount: tokenAmount(v, asset, meta, format, x) })));
 
+  const change = r.risk.change;
   const rows: Receipt['rows'] = [
     { label: text('partial.rowPart'), value: { kind: 'amount', asset, amount: r.amount }, binding: true, movesOut: true },
     { label: text('partial.rowInterestNow'), value: figure(r.interestNow), binding: false, movesOut: true },
@@ -37,6 +39,7 @@ export function partialReceipt(r: PartialReview, meta: TokenMetaMap | null, copy
     { label: text('partial.rowTotalNow'), value: figure(r.amount + r.interestNow), binding: true, movesOut: true },
     { label: format('partial.rowTotalBy', { time: by }), value: { kind: 'amount', asset, amount: r.totalBy }, binding: true, movesOut: true },
     { label: text('partial.rowAfter'), value: { kind: 'amount', asset, amount: loan.principal - r.amount }, binding: true },
+    ...changeRows(change, r.risk, loan, copy),
     {
       label: text('partial.rowDue'),
       value: r.maturity === null ? { kind: 'unknown', why: text('receipt.unknown') } : { kind: 'text', text: format('partial.dueSame', { time: formatUtc(Number(r.maturity)) }) },
@@ -85,6 +88,7 @@ export function partialReceipt(r: PartialReview, meta: TokenMetaMap | null, copy
     title: format('partial.title', { id: r.loanId.toString() }),
     rows,
     consequences,
+    risk: riskBar(change),
     prompts: partialPromptCount(r),
     afterPrompts: partialPutBackPromptCount(r),
     readAt: r.readAt,
