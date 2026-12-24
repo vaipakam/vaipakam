@@ -52,3 +52,9 @@ The term selector and the calendar previously sent people to a general explanati
 3. The guide adds a worked UTC example. A request posted on June 1 for June 8 has five whole days left when filled on June 3 under Due by. Due on has stopped accepting funds by then. A fixed seven-day term funded on June 3 runs to June 10. Each loan has its own time. The link carries only the public topic slug.
 
 The order comparison, calendar and review use the same help controls. Opening help does not update orders, grant permission, request a wallet connection or change the selected date. A loan's current recorded deadline governs after it opens.
+
+### Funding cutoff and fill explanations
+
+The date selector was translated but its next step used a separate English summary. The cutoff is exclusive and measured in UTC. A local timestamp can fall on another date. Keep both visible, show the selected repayment date separately and derive the approximate remaining time from the same instant used by the form. The selected date and cutoff sent for review stay unchanged.
+
+A disabled partial-fill checkbox can mean the network setting is unknown. Wait for the setting before describing a full fill, unless the user has explicitly chosen one. When available, the pre-selected option explains that each part becomes its own loan. Borrowers also see that funding the minimum can close the request. The linked guide distinguishes partial fills from later repayments.

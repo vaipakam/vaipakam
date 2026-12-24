@@ -1,6 +1,7 @@
 import { Help } from './help/Guide.tsx'
 import type { Topic } from './help/topics.ts'
-import {DisplayLanguage,useDisplayText} from './displayContext.ts'
+import { durationLabel } from './calendar.ts'
+import {DisplayLanguage} from './displayContext.ts'
 import {ruleText} from './ruleCopy.ts'
 import { useContext, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -21,7 +22,6 @@ export function EndDate({
   const l=ruleText(locale)
   const now = Date.now()
   const dates = settlementDates(now)
-  const t=useDisplayText()
   const days = termDays(date, now)
   const caption = dates.find((v) => v.date === date)?.label ?? (date ? 'Custom date' : 'Common dates')
   const short = (day: string) =>
@@ -45,7 +45,7 @@ export function EndDate({
               timeZone: 'UTC',
             })
           : l('Choose date')}
-        {days > 0 && <small>{days}{locale==='en'?'d':' '+t('days')}</small>}
+        {days > 0 && <small>{locale === 'en' ? days+'d' : durationLabel(locale, days)}</small>}
       </button>
       {opened && <Calendar topic={topic} date={date} setDate={setDate} close={() => open(false)} />}
       <div className="between">

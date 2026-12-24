@@ -93,3 +93,20 @@ test('date modes have distinct searchable explanations in every display language
   assert.match(article('borrowing/timing','en').detail,/10 June/)
   assert.deepEqual(results('not-a-real-topic','ar'),[])
 })
+
+test('partial fill explanations distinguish lending, borrowing, and a single full fill', () => {
+  for (const language of languages) {
+    const topic = article('markets/terms', language)
+    assert.equal(topic.language, language)
+    assert.ok(results(topic.title, language).includes('markets/terms'))
+    assert.notEqual(marketLabels.partBorrow[language], marketLabels.partLend[language])
+    assert.notEqual(marketLabels.entire[language], marketLabels.invalidMin[language])
+    if (language !== 'en') {
+      for (const row of [marketLabels.earlier, marketLabels.invalidCutoff, marketLabels.unknownSplit,
+        marketLabels.splitDetail, marketLabels.partBorrow, marketLabels.partLend]) {
+        assert.notEqual(row[language], row.en)
+      }
+    }
+  }
+  assert.match(article('markets/terms', 'en').detail, /fund just the minimum and close a request/)
+})

@@ -48,7 +48,9 @@ try {
       const p = await b.newPage({
         viewport: { width, height: 900 },
         locale: language === 'en' ? 'en-US' : language,
-        timezoneId: 'UTC',
+        isMobile: width === 390,
+        hasTouch: width === 390,
+        timezoneId: width === 390 ? 'Asia/Kolkata' : 'UTC',
         reducedMotion: 'reduce',
         serviceWorkers: 'block',
       })
@@ -124,9 +126,10 @@ try {
       const choice = ticket.locator('.timingChoice')
       const tip = choice.locator('.topicInfo')
       const modes = choice.locator('.switch button')
+      const activate = (control) => width === 390 ? control.tap() : control.click()
       const descriptions = new Set()
       for (const i of [1,2,0]) {
-        await modes.nth(i).click()
+        await activate(modes.nth(i))
         descriptions.add(await choice.locator('small').innerText())
       }
       assert.equal(descriptions.size,3)
@@ -150,6 +153,47 @@ try {
       await p.keyboard.press('Escape')
       await help.waitFor({state:'hidden'})
       assert.ok(await tip.evaluate(el => document.activeElement === el))
+      assert.equal(await ticket.locator('input[inputmode=decimal]').first().inputValue(),'15')
+      // Exercise an actual date selection, an expired cutoff and a valid cutoff
+      // that falls on the next local day in the mobile context.
+      await activate(modes.nth(1))
+      await activate(ticket.locator('.dateTrigger'))
+      await activate(p.getByRole('button', { name: '2026-12-30', exact: true }))
+      const clock = ticket.locator('input[type=time]')
+      const window = ticket.locator('.fundingWindow')
+      const stamp = () => window.locator('time').getAttribute('datetime')
+      assert.equal(await stamp(), '2026-12-24T00:00:00.000Z')
+      await clock.fill('12:00')
+      assert.ok(await ticket.locator('.dueWindow [role=alert]').isVisible())
+      assert.equal(await window.count(), 0)
+      await clock.fill('19:00')
+      assert.equal(await stamp(), '2026-12-23T19:00:00.000Z')
+      assert.equal(await ticket.locator('.dueWindow [role=alert]').count(), 0)
+      if (language === 'en') {
+        assert.equal(await window.locator('dd').last().textContent(), '≈ 7 hours')
+        assert.match(await ticket.locator('.fillChoice').innerText(), /Partial fill availability is unknown/)
+        assert.doesNotMatch(await ticket.locator('.fillChoice').innerText(), /One fill for the full amount/)
+      }
+      const expected = await p.evaluate(lang => new Intl.DateTimeFormat(lang, {
+        dateStyle:'medium', timeStyle:'short', hourCycle:'h23', calendar:'gregory',
+      }).format(new Date('2026-12-23T19:00:00Z')), language)
+      assert.equal(await window.locator('dd').nth(1).textContent(),expected)
+      assert.match(await window.locator('small').innerText(), /2026-12-30/)
+      assert.ok(await window.evaluate(el => el.scrollWidth <= el.clientWidth))
+      await window.evaluate(el => el.scrollIntoView({block:'center'}))
+      await capture('cutoff')
+      await activate(ticket.locator('.fillChoice .topicInfo'))
+      await help.waitFor()
+      assert.equal(await help.getAttribute('lang'), language)
+      assert.ok(await help.evaluate(el => el.scrollWidth <= el.clientWidth))
+      await capture('partial-fills')
+      await p.keyboard.press('Escape')
+      await help.waitFor({state:'hidden'})
+      await activate(modes.nth(2))
+      assert.equal(await window.count(), 0)
+      if (language !== 'en') assert.doesNotMatch(await ticket.innerText(), /Term from funding|Allow partial fills|Annual rate/)
+      await activate(modes.first())
+      await activate(ticket.locator('.endDate .between button'))
       assert.equal(await ticket.locator('input[inputmode=decimal]').first().inputValue(),'15')
       await ticket.locator('input[inputmode=decimal]').first().fill('')
       if (language !== 'en') {
@@ -231,6 +275,17 @@ try {
       await panel.getByText('Exact · 6d').waitFor()
       assert.deepEqual(await panel.locator('dd').allTextContents(), ['0', '10'])
       await shot('utc-rollover')
+      await activate(p.locator('.marketTabs button').nth(2))
+      const filter = p.locator('.termFilter select')
+      await filter.evaluate(el => el.scrollIntoView({block:'center'}))
+      if (await filter.evaluate(el => getComputedStyle(el).appearance === 'base-select')) {
+        await activate(filter)
+        await p.waitForFunction(() => !!document.querySelector('select:open'))
+        await capture('dropdown')
+        await p.keyboard.press('Escape')
+      }
+      await filter.selectOption('7')
+      assert.equal(await filter.inputValue(),'7')
       assert.deepEqual(errors, [])
       console.log('Funding comparison passed', width, theme)
       await p.close()
