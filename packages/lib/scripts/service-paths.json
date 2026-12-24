@@ -1,6 +1,5 @@
 {
   "gaps": [
-    {"app": "alpha05", "path": "/loans/slot-history", "issue": 3770},
     {"app": "alpha05", "path": "/watch/loans/add", "issue": 3769},
     {"app": "alpha05", "path": "/watch/loans/remove", "issue": 3769},
     {"app": "alpha05", "path": "/watch/loans/list", "issue": 3769},
