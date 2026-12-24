@@ -3,6 +3,7 @@ import { formatUnits } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { RateCheck } from './RateCheck';
+import { WaitingRates } from './WaitingRates';
 import { TermAverageLine } from './TermAverageLine';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
@@ -1262,6 +1263,9 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
             durationDays={durationDays === null ? null : BigInt(durationDays)}
             rateBps={rate.ok ? rate.value : null}
           />
+          {pair.standard === 'erc20' && durationDays !== null && rate.ok && (
+            <WaitingRates lender={lender} chain={chain} lending={pair.lending} collateral={pair.collateral} durationDays={durationDays} rateBps={rate.value} />
+          )}
           <TermAverageLine diamond={diamond} lending={pair.lending} durationDays={durationDays === null ? null : BigInt(durationDays)} />
           {isAdvanced && ranged && rateOtherField}
         </div>

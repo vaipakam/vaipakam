@@ -515,3 +515,6 @@ Run `npm test` for the control dictionary across all display languages. After `n
 
 ### Refinancing and conversion in every language
 Run `npm run test:advanced-languages` with an optional `LOCALE_OUTPUT` directory. The read-only fixtures show conversion during a wait, a missing quote, the vault asset menu, new term limits and a request with insufficient wallet funds. Check the rate, UTC deadlines, request number and amounts in both themes at both widths. The review button must remain disabled when funds fall short. The advanced text tests verify that liquidation bounds and the closed discount route remain distinct.
+
+### Compound field focus and scrollbars
+Run the keyboard suite on the production build with both color schemes. A focused market search input has one outline across the field and wrapper combined. Check the same behavior in the collateral release amount. Tab to any adjacent button and check its own indicator. Open the sort picker and dismiss with Escape. Scroll the settings and position dialogs. Forced colors keep the system scrollbar and a visible focus indicator.

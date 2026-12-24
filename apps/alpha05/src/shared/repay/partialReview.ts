@@ -19,7 +19,7 @@
  */
 import { sameVaultPay, vaultPayAvailability, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '@vaipakam/lib/vaultPay';
 import { erc20Abi, type Abi, type PublicClient } from 'viem';
-import { ConfigFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
+import { ConfigFacetABI, RepayPeriodicFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { checkPartialAmount, partialRepayVerdict, type AmountCheck } from '../eligibility/partialRepay';
@@ -32,11 +32,13 @@ import { readPayoff, readPayoffAt, type Payoff } from './payoff';
 import { dateSooner, PAYOFF_MIN_LEAD_SECONDS, readLoanFacts } from './repayReview';
 import { answerOrNull } from '../reads/answer';
 import { readVaultPayFacts, vaultPayNote } from '../vault/vaultPay';
+import { readRepaidChange, type RiskChange } from '../risk/riskChange';
 
 type Hex = `0x${string}`;
 
 const CONFIG = ConfigFacetABI as Abi;
 const PERIODIC = RepayPeriodicFacetABI as Abi;
+const RISK = RiskFacetABI as Abi;
 const BPS = 10_000n;
 
 export interface PartialReview {
@@ -62,6 +64,9 @@ export interface PartialReview {
    *  minPartialBps`, never below one unit); null when unread. */
   floor: bigint | null;
   amountCheck: AmountCheck;
+  /** #4531 — the health factor and loan-to-value now, and what the part
+   *  leaves; each null when unread or when the protocol gives the loan none. */
+  risk: { healthFactor: bigint | null; ltvBps: bigint | null; change: RiskChange | null };
   payoff: Payoff;
   capped: boolean;
   /** The interest the partial charges, now and at `payoff.by`, from the
@@ -133,6 +138,14 @@ export async function readPartialReview(
         : Promise.resolve(null),
     ]),
   );
+  // Stated figures only: a failed read never blocks a repayment.
+  const figures = await r(async (c) => {
+    const figure = (functionName: string) =>
+      (c.readContract({ address: diamond, abi: RISK, functionName, args: [loanId] }) as Promise<bigint>).catch(() => null);
+    const [healthFactor, ltvBps] = await Promise.all([figure('calculateHealthFactor'), figure('calculateLTV')]);
+    const change = await readRepaidChange(c, diamond, loan, { healthFactor, ltvBps }, loan.principal - amount).catch(() => null);
+    return { healthFactor, ltvBps, change };
+  });
   const floor = risk ? minimumPart(loan.principal, BigInt(risk.minPartialBps)) : null;
   const cap = facts.graceEnd;
   const payoff = await r(async (c): Promise<Payoff> => {
@@ -189,6 +202,7 @@ export async function readPartialReview(
     borrowerHolder: facts.borrowerHolder,
     graceEnd: facts.graceEnd,
     maturity: facts.maturity,
+    risk: figures,
     borrowerLock: facts.borrowerLock,
     swapOrderDead: facts.swapOrderDead,
     orderByAnyone: facts.orderByAnyone,

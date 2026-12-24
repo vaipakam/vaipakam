@@ -383,9 +383,7 @@ input {
   min-width: 0;
   outline: none;
 }
-:focus-visible,
-.input:focus-within,
-.search:focus-within {
+:focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
