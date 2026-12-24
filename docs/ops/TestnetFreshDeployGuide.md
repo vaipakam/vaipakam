@@ -203,11 +203,6 @@ Keys and accounts:
 - `PRICE_GUARD_DELAY_SECONDS` (optional; testnet default 0).
 - `INTERACTION_LAUNCH_TIMESTAMP` (+ optional `INTERACTION_CAP_VPFI_PER_ETH`) for
   `SetInteractionLaunch.s.sol` — the SAME value on every chain.
-- `REWARD_CUSTODY_PAUSE_EPOCH` (+ the `REWARD_CUSTODY_*` answers, all zero on a
-  fresh Diamond) for `ActivateRewardCustody.s.sol`. A mirror needs no token
-  variable: `Deployments.readVpfiToken()` reads `.vpfiToken`, else the
-  mirror's `.vpfiMirror` (hardening lesson 5, fixed), and only then the
-  prefixed `<PREFIX>_VPFI_TOKEN_ADDRESS`.
 - `REHEARSAL_ALLOW_CHAIN_ID` — ONLY for rehearsal flow scripts against a
   rehearsal Diamond (never the live one; §8).
 - `ETHERSCAN_API_KEY` — only if verifying sources.
@@ -547,7 +542,8 @@ bash contracts/script/deploy-testnet.sh <slug> --phase configure
 Runs `DiamondConfigSpell.s.sol` (`ConfigureVPFIToken` — `setVPFIToken`, Base
 `setCanonicalVPFIChain(true)`; `ConfigureOracle` — adopts the rig's wiring,
 completes the PriceGuard entries under the testnet's zero delay, writes the PAA
-quote list; `ConfigureRewardReporter`; `ConfigureNFTImageURIs`) then
+quote list; `ConfigureRewardReporter`; the reward-custody activation, §5.4;
+`ConfigureNFTImageURIs`) then
 `ConfigureSanctionsOracle.s.sol` (testnet overlay) (`phase_configure`).
 
 Read back (DeploymentRunbook "3b", "Post-step verification"):
@@ -558,7 +554,7 @@ new Base Diamond; `getRewardRole()` (0 Base, 1 mirrors);
 `getSanctionsOracle()` non-zero. An unset reward var only WARNs and skips on
 testnet — check the readbacks.
 
-### 3.7 Reward-custody activation (every chain) — MANUAL, see §5.4
+### 3.7 Reward-custody activation (every chain) — part of `configure`, see §5.4
 
 ### 3.8 Settings restore, sanctions records, keeper role — MANUAL, see §5
 
@@ -699,29 +695,14 @@ strictly increase; hash non-zero) and read `getCurrentTos()` back
 **On this deploy: arm it with version 1 on all three chains** (owner
 decision, §12 item 5).
 
-### 5.4 Reward-custody activation (every chain, after configure, before launch)
+### 5.4 Reward-custody activation (every chain) — done by `configure`
 
-`rewardCustodyActivated()` reads false on a fresh Diamond; until activation
-`fundRewardPool` reverts `RewardCustodyNotActivated` (GovernanceRunbook "VPFI
-recycling — activation ceremony", Gate A). Requires role Canonical/Mirror (so
-after configure) and the MANUAL pause (the born-paused state counts as paused;
-`ActivateRewardCustody.run()` additionally calls `pause()` itself and activates
-at epoch+1).
-
-```bash
-cd contracts
-# 1. read the live pause epoch (pauseTransitions from LibPausable's slot);
-#    the script's preflight refuses a mismatch and names it. Read method:
-#    UNVERIFIED — the refusal message is the practical check.
-# On a mirror the script reads the artifact's .vpfiMirror itself (lesson 5).
-REWARD_CUSTODY_PAUSE_EPOCH=<live epoch> \
-  forge script script/ActivateRewardCustody.s.sol --rpc-url "$<RPC_VAR>" --broadcast --slow
-# 2. after the transactions confirm:
-forge script script/ActivateRewardCustody.s.sol --sig "record()" --rpc-url "$<RPC_VAR>"
-```
-
-All `REWARD_CUSTODY_*` answers stay zero on a fresh Diamond (precedent: "every
-ledger row at zero ... no VPFI was moved"). Read back
+The configure phase activates it itself (`DiamondConfigSpell` calls
+`ActivateRewardCustody.fresh()` right after the reward role is set, under the
+born-in pause) and writes `reward-custody-activated.json`. Don't run
+`ActivateRewardCustody.s.sol` by hand after it: the script refuses an active
+chain. Until activation `fundRewardPool` reverts `RewardCustodyNotActivated`.
+The plan's two steps per chain only read it back:
 `rewardCustodyActivated()==true`, `rewardCustodyHolder()` non-zero with code.
 Commit `reward-custody-activated.json`. Extra `pause()` calls before launch
 are harmless to the launch check (it reads the first-unpause record) —
@@ -1101,7 +1082,7 @@ such an asset. They are off at the deploy and go on later, per network:
 - [ ] BNB `swap-adapters`.
 - [ ] `testnet-mocks` ×3; mocks Liquid.
 - [ ] `configure` ×3; reward/sanctions readbacks.
-- [ ] `ActivateRewardCustody` run + record ×3.
+- [ ] Reward custody read back as active ×3, and its record names the new Diamond (`configure` activates it).
 - [ ] KEEPER_ROLE (+ others as decided); `keeperAddress`; sanctions records; settings restored.
 - [ ] (Optional) ToS; broadcast budget.
 - [ ] Base: fund pool → anchor (Base, then mirrors, same ts) → arm D* → wait → `launch` Base.
