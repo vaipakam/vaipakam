@@ -586,3 +586,5 @@ Run `npm run test:channels` to compare the Telegram instructions with intercepte
 ### Direct matches and combined routes
 
 Run `npm run test:markets` and, after a build, `npm run test:match-screens`. The browser fixture covers both roles, three routing preferences, an unmatched amount with a smaller offer, unavailable alternatives and clearing the search. Set `ALPHA06_ALL_LANGUAGES=1` and `ALPHA06_CAPTURE_DIR` to check all languages and capture desktop and touch screenshots in each theme. A reason counts only the first difference for each order on the other side of the pair. A smaller order can still be part of a complete combination. Missing market data or fees must not be described as an empty market or a zero cost. The separate on-chain scenarios cover review and execution.
+
+The borrowing help shares the visible comparison labels, preference explanations and three-loan search cap with the match screen. Search each preference in the guide. In the market, open the linked explanation while there are zero individual results. Check that the smaller offer is explained, and Escape returns focus without clearing the requested amount.
