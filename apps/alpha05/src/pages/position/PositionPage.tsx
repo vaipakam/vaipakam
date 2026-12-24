@@ -12,6 +12,7 @@ import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { CADENCE_NAME, isCadence } from '../../shared/offers/cadence';
+import { repayWindowOpen } from '../../shared/eligibility/repay';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_FALLBACK_PENDING, isLiveStatus, loanObligations, loanStatusName } from '../../shared/positions/model';
 import { assetAmount } from '../../shared/positions/assetAmount';
 import { InterestLine, ReadState, StageLine } from '../../shared/positions/PositionSections';
@@ -327,8 +328,8 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {live && erc20 && role !== null && (role.lender || role.borrower) && (
         <LoanStatement role={role} durationDays={l.durationDays} fullTermInterest={l.useFullTermInterest} chain={chain} loan={cashLoanOf(loanId, v)} />
       )}
-      {/* Not past the end of the grace period: the protocol takes no repayment then. */}
-      {l.status === LOAN_STATUS_ACTIVE && erc20 && role?.borrower === true && (v.deadlines === null || BigInt(nowSec) < v.deadlines.graceEnd) && (
+      {/* Only while the protocol takes a full repayment; a date not read hides nothing. */}
+      {erc20 && role?.borrower === true && repayWindowOpen(l.status, v.deadlines?.graceEnd ?? null, BigInt(nowSec)) !== false && (
         <RepayNowLine loanId={loanId} asset={l.principalAsset} chain={chain} meta={meta} />
       )}
 

@@ -6,7 +6,8 @@ the due date, and pay interest only up to the moment you repay.
 
 The loan's own page tells its borrower what repaying in full costs now, split
 into the principal and what comes on top. The figure is the protocol's own,
-and one that cannot be read is said to be unread.
+and one that cannot be read is said to be unread. It shows for as long as the
+loan can be repaid in full, also when the loan is in fallback.
 
 One day and three days join the terms offered when posting a request or an
 offer, inside the longest term the network allows. Borrow now shows the same
