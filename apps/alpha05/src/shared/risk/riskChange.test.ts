@@ -20,9 +20,9 @@ describe('loan-to-value and health factor before and after a step (#4531)', () =
     expect(collateralChange(loan, null, 4_000n, 200n)).toBeNull();
     expect(collateralChange(loan, 2n * E18, null, 200n)).toBeNull();
     expect(collateralChange(loan, 2n * E18, 4_000n, 0n)).toBeNull();
-    const rows = changeRows(null, { healthFactor: null, ltvBps: null }, copy);
-    expect(rows).toHaveLength(4);
-    expect(rows.every((r) => r.value.kind === 'unknown')).toBe(true);
+    const rows = changeRows(null, { healthFactor: null, ltvBps: null }, loan, copy);
+    expect(rows.map((r) => r.value.kind)).toEqual(['unknown', 'unknown', 'unknown', 'unknown', 'text', 'text']);
+    expect(changeRows(null, { healthFactor: null, ltvBps: null }, { liquidationLtvBpsAtInit: 0 }, copy)).toHaveLength(4);
     expect(riskBar(null)).toBeUndefined();
   });
   it('asks the protocol for the debt a part repayment leaves', async () => {
@@ -41,12 +41,18 @@ describe('loan-to-value and health factor before and after a step (#4531)', () =
     expect(await readOpenLimit(by(new Error('offline')), ASSET, ASSET)).toBeNull();
   });
   it('an opening has no figure for now, and an unread limit is said to be unknown', () => {
-    const open = openingRisk(5_000n, 8_000n, null)!;
-    expect(open).toMatchObject({ now: null, after: { ltvBps: 5_000n, healthFactor: (16n * E18) / 10n } });
+    const open = openingRisk(5_000n, 8_000n, null);
+    expect(open.change).toMatchObject({ now: null, after: { ltvBps: 5_000n, healthFactor: (16n * E18) / 10n } });
     expect(openingRows(open, copy).map((r) => r.label)).toEqual(['riskBar.rowHfOpen', 'riskBar.rowLtvOpen', 'riskBar.limit']);
     expect(openingRows(open, copy).at(-1)!.value.kind).toBe('unknown');
     expect(openingRows(open, copy, 'highest')[0]!.note).toBe('riskBar.highest');
-    expect(openingRisk(0n, 8_000n, null)).toBeNull();
+    expect(openingRisk(0n, 8_000n, null).change).toBeNull();
+  });
+  it('an opening with an unread figure keeps every row, and the ones that were read', () => {
+    const kinds = (o: ReturnType<typeof openingRisk> | null) => openingRows(o, copy).map((r) => r.value.kind);
+    expect(kinds(openingRisk(null, 8_000n, 6_000n))).toEqual(['unknown', 'unknown', 'text']);
+    expect(kinds(openingRisk(5_000n, 0n, 6_000n))).toEqual(['unknown', 'text', 'text']);
+    expect(kinds(null)).toEqual([]);
   });
   it('places the marks on one scale, longer when a figure lies past 100%', () => {
     expect(barMarks({ nowBps: 4_000n, afterBps: 2_000n, limitBps: null, lineBps: 8_000n })).toEqual([

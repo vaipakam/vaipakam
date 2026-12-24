@@ -98,10 +98,20 @@ export async function readRepaidChange(
   };
 }
 
+/** Where a loan with a price-based risk stands when it opens. A loan without
+ *  one (an unpriced side) has no opening at all: callers pass null. */
+export interface OpeningRisk {
+  /** The figures and the bar; null when one they need is unread. */
+  change: RiskChange | null;
+  /** The loan-to-value it opens at; null when unread. */
+  ltvBps: bigint | null;
+  openLimitBps: bigint | null;
+}
+
 /** An opening at a loan-to-value the review already reads. */
-export function openingRisk(ltvBps: bigint, lineBps: bigint, openLimitBps: bigint | null): RiskChange | null {
-  if (ltvBps === 0n || lineBps === 0n) return null;
-  return { now: null, after: { ltvBps, healthFactor: healthAt(lineBps, ltvBps * SCALE) }, openLimitBps, lineBps };
+export function openingRisk(ltvBps: bigint | null, lineBps: bigint, openLimitBps: bigint | null): OpeningRisk {
+  const change = ltvBps === null || ltvBps === 0n || lineBps === 0n ? null : { now: null, after: { ltvBps, healthFactor: healthAt(lineBps, ltvBps * SCALE) }, openLimitBps, lineBps };
+  return { change, ltvBps, openLimitBps };
 }
 
 /** The highest loan-to-value a new loan on `collateral` may open at now;
@@ -117,50 +127,51 @@ export async function readOpenLimit(c: PublicClient, diamond: Hex, collateral: H
 
 const pct = (bps: bigint, copy: Pick<CopyAccess, 'format'>) => copy.format('position.ltv', { rate: formatBps(bps) });
 
+/** A figure's row, or an unknown with its reason. */
+const figureRow =
+  (copy: Pick<CopyAccess, 'text'>) =>
+  (label: CopyKey, value: string | null): ReceiptRow => ({
+    label: copy.text(label),
+    value: value === null ? { kind: 'unknown', why: copy.text('receipt.unknown') } : { kind: 'text', text: value },
+    binding: false,
+  });
+
+const limitRow = (openLimitBps: bigint | null, copy: Pick<CopyAccess, 'text' | 'format'>) => figureRow(copy)('riskBar.limit', openLimitBps === null ? null : pct(openLimitBps, copy));
+
 /** The rows a step on a running loan states: health factor and
  *  loan-to-value, now and after, then the two limits. An unread figure is
  *  an unknown with its reason, never left out. */
 export function changeRows(
   change: RiskChange | null,
   now: { healthFactor: bigint | null; ltvBps: bigint | null },
+  loan: LoanLimits,
   copy: Pick<CopyAccess, 'text' | 'format'>,
 ): ReceiptRow[] {
-  const row = (label: CopyKey, value: string | null): ReceiptRow => ({
-    label: copy.text(label),
-    value: value === null ? { kind: 'unknown', why: copy.text('receipt.unknown') } : { kind: 'text', text: value },
-    binding: false,
-  });
+  const row = figureRow(copy);
+  const lineBps = BigInt(loan.liquidationLtvBpsAtInit ?? 0);
   return [
     row('addColl.rowHfNow', now.healthFactor === null ? null : formatScaled(now.healthFactor)),
     row('riskBar.rowHfAfter', change && formatScaled(change.after.healthFactor)),
     row('addColl.rowLtvNow', now.ltvBps === null ? null : pct(now.ltvBps, copy)),
     row('riskBar.rowLtvAfter', change && pct(change.after.ltvBps, copy)),
-    ...(change ? limitRows(change, copy, true) : []),
+    // A loan with no line has no price-based limits to state.
+    ...(lineBps === 0n ? [] : [limitRow(limitOf(loan), copy), row('riskBar.line', pct(lineBps, copy))]),
   ];
 }
 
 /** The rows an opening states. The liquidation line has its own row on
  *  every opening review (`stampRows`). A request states its loan-to-value in
  *  rows of its own (`'stated'`); one that can open at several sizes says
- *  which size this is (`'highest'`). */
-export function openingRows(change: RiskChange | null, copy: Pick<CopyAccess, 'text' | 'format'>, ltv: 'row' | 'stated' | 'highest' = 'row'): ReceiptRow[] {
-  if (change === null) return [];
-  const row = (label: CopyKey, value: string): ReceiptRow => ({ label: copy.text(label), value: { kind: 'text', text: value }, binding: false });
+ *  which size this is (`'highest'`). An unread figure is an unknown, never
+ *  left out; only a loan with no price-based risk states none. */
+export function openingRows(opening: OpeningRisk | null, copy: Pick<CopyAccess, 'text' | 'format'>, ltv: 'row' | 'stated' | 'highest' = 'row'): ReceiptRow[] {
+  if (opening === null) return [];
+  const row = figureRow(copy);
+  const { change, ltvBps, openLimitBps } = opening;
   return [
-    { ...row('riskBar.rowHfOpen', formatScaled(change.after.healthFactor)), ...(ltv === 'highest' ? { note: copy.text('riskBar.highest') } : {}) },
-    ...(ltv === 'row' ? [row('riskBar.rowLtvOpen', pct(change.after.ltvBps, copy))] : []),
-    ...limitRows(change, copy, false),
-  ];
-}
-
-function limitRows(change: RiskChange, copy: Pick<CopyAccess, 'text' | 'format'>, line: boolean): ReceiptRow[] {
-  return [
-    {
-      label: copy.text('riskBar.limit'),
-      value: change.openLimitBps === null ? { kind: 'unknown', why: copy.text('receipt.unknown') } : { kind: 'text', text: pct(change.openLimitBps, copy) },
-      binding: false,
-    },
-    ...(line ? [{ label: copy.text('riskBar.line'), value: { kind: 'text' as const, text: pct(change.lineBps, copy) }, binding: false }] : []),
+    { ...row('riskBar.rowHfOpen', change && formatScaled(change.after.healthFactor)), ...(ltv === 'highest' ? { note: copy.text('riskBar.highest') } : {}) },
+    ...(ltv === 'row' ? [row('riskBar.rowLtvOpen', ltvBps === null ? null : pct(ltvBps, copy))] : []),
+    limitRow(openLimitBps, copy),
   ];
 }
 

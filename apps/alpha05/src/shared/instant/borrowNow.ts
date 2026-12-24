@@ -34,7 +34,7 @@ import { balanceKey, intentTermDays, type IntentSummary } from '../offers/intent
 import { DEFAULT_INPUT, parseAmount, parseDays, parseRateBps, type ParseError, type PostInput } from '../post/postModel';
 import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 import type { OpeningStamp } from '../risk/openingStamp';
-import type { RiskChange } from '../risk/riskChange';
+import type { OpeningRisk } from '../risk/riskChange';
 import type { AssetClass } from '../offers/assets';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
 
@@ -647,7 +647,7 @@ export interface BorrowNowReview {
   collateralClass: AssetClass;
   /** #4531 — where the plan's riskiest loan stands when it opens; null
    *  without a plan, for a pair with no loan-to-value, or when unread. */
-  opening: RiskChange | null;
+  opening: OpeningRisk | null;
   readAt: number;
 }
 

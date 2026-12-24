@@ -42,7 +42,7 @@ import {
 } from './borrowNow';
 
 import { boundFromStamp, readStampBasis, stampBasisKey, type StampBasis } from '../risk/openingStamp';
-import { openingRisk, readOpenLimit, type RiskChange } from '../risk/riskChange';
+import { openingRisk, readOpenLimit, type OpeningRisk } from '../risk/riskChange';
 import { readLtv } from '../post/postReview';
 import { isShortTerm } from '../shortTerm/shortTerm';
 import { readLateFeeSchedule } from '../whatIf/whatIf';
@@ -135,23 +135,29 @@ export async function askPlan(
 
 export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<BorrowNowReview> {
   const r = await readReview(own, diamond, given, identity);
-  return { ...r, opening: await readOpening(own, diamond, r).catch(() => null) };
+  return { ...r, opening: await readOpening(own, diamond, r) };
 }
 
 /** #4531 — the plan's loan with the most borrowed per unit of collateral,
- *  valued by the protocol. A stated figure only: it never holds a borrow. */
-async function readOpening(own: OwnStateClient, diamond: Hex, r: Omit<BorrowNowReview, 'opening'>): Promise<RiskChange | null> {
+ *  valued by the protocol. A stated figure only: one that cannot be read is
+ *  unknown and never holds a borrow. Null without a plan or a price. */
+async function readOpening(own: OwnStateClient, diamond: Hex, r: Omit<BorrowNowReview, 'opening'>): Promise<OpeningRisk | null> {
   const fills = r.state.kind === 'plan' ? r.state.plan.fills : [];
   const stamp = r.stamp;
   if (fills.length === 0 || stamp === null || r.lendingClass !== 'liquid') return null;
   const top = fills.reduce((a, b) => (b.amount * a.collateral > a.amount * b.collateral ? b : a));
   const t = r.terms;
-  return (
-    await own.read(async (c) => {
-      const [ltv, limit] = await Promise.all([readLtv(c, diamond, t.lending, top.amount, t.collateral, top.collateral), readOpenLimit(c, diamond, t.collateral)]);
-      return ltv.kind === 'value' ? openingRisk(ltv.bps, BigInt(stamp.lineBps), limit) : null;
-    })
-  ).value;
+  const read = <T,>(fn: (c: PublicClient) => Promise<T>) =>
+    own.read(fn).then(
+      (x) => x.value,
+      () => null,
+    );
+  const [ltv, limit] = await Promise.all([
+    read((c) => readLtv(c, diamond, t.lending, top.amount, t.collateral, top.collateral)),
+    read((c) => readOpenLimit(c, diamond, t.collateral)),
+  ]);
+  if (ltv !== null && ltv.kind !== 'value') return null;
+  return openingRisk(ltv === null ? null : ltv.bps, BigInt(stamp.lineBps), limit);
 }
 
 async function readReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<Omit<BorrowNowReview, 'opening'>> {

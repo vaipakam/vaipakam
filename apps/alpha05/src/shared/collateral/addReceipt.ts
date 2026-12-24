@@ -35,7 +35,7 @@ export function addReceipt(r: AddReview, meta: TokenMetaMap | null, copy: Pick<C
     { label: text('addColl.rowBefore'), value: { kind: 'amount', asset, amount: loan.collateralAmount }, binding: false },
     { label: text('addColl.rowAfter'), value: { kind: 'amount', asset, amount: loan.collateralAmount + r.amount }, binding: true },
     { label: text('addColl.rowHeld'), value: { kind: 'text', text: heldText(r, copy) }, binding: true },
-    ...changeRows(change, r, copy),
+    ...changeRows(change, r, loan, copy),
     // #4211: from the vault, where it is paid from and what the vault can
     // pay, in place of the wallet's balance and approval.
     ...(fromVault

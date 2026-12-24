@@ -74,9 +74,11 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
 
   // #4531 — a request can open at more than one size: the picture shows the
   // riskiest one the rows below state.
-  const ltvs = [r.risk.direct, r.risk.largest, r.risk.largestAtFloor].flatMap((x) => (x?.kind === 'value' ? [x.bps] : []));
-  const allRead = [r.risk.direct, r.risk.largest, r.risk.largestAtFloor].every((x) => x === null || x.kind === 'value');
-  const opening = allRead ? openingRisk(ltvs.reduce((max, v) => (v > max ? v : max), 0n), BigInt(r.stampBasis?.stamp?.lineBps ?? 0), r.openLimitBps) : null;
+  const sizes = [r.risk.direct, r.risk.largest, r.risk.largestAtFloor].filter((x) => x !== null);
+  const ltvs = sizes.flatMap((x) => (x.kind === 'value' ? [x.bps] : []));
+  // With a size unread, the riskiest one is unknown, not the highest read.
+  const riskiest = ltvs.length === sizes.length ? ltvs.reduce((max, v) => (v > max ? v : max), 0n) : null;
+  const opening = sizes.some((x) => x.kind === 'unpriced' || x.kind === 'worthless') ? null : openingRisk(riskiest, BigInt(r.stampBasis?.stamp?.lineBps ?? 0), r.openLimitBps);
 
   const rows: Receipt['rows'] = [
     h.kind === 'erc20'
@@ -162,7 +164,7 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
       : textRow('request.rowExpiry', format('request.expiryAt', { time: formatUtc(Number(r.draft.expiresAt)) }), true),
     textRow('request.rowLtvDirect', illiquid ? text('request.ltvIlliquid') : ltvText(r.risk.direct, copy), false),
     ...(r.risk.largest ? [textRow('request.rowLtvLargest', illiquid ? text('request.ltvIlliquid') : largestText(r.risk.largest, r.risk.largestAtFloor, copy), false)] : []),
-    ...openingRows(opening, copy, ltvs.length > 1 ? 'highest' : 'stated'),
+    ...openingRows(opening, copy, sizes.length > 1 ? 'highest' : 'stated'),
     ...(advanced ? startRows(r.risk.start, copy) : []),
     {
       label: text('accept.rowApproval'),
@@ -212,7 +214,7 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     title: text('request.title'),
     rows,
     consequences,
-    risk: riskBar(opening),
+    risk: riskBar(opening?.change ?? null),
     // A posted request is classed again when it fills, so its settlement
     // is not known now.
     ifWrong: text(loanRiskKey('borrower', 'unknown')),

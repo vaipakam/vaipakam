@@ -39,7 +39,7 @@ export function partialReceipt(r: PartialReview, meta: TokenMetaMap | null, copy
     { label: text('partial.rowTotalNow'), value: figure(r.amount + r.interestNow), binding: true, movesOut: true },
     { label: format('partial.rowTotalBy', { time: by }), value: { kind: 'amount', asset, amount: r.totalBy }, binding: true, movesOut: true },
     { label: text('partial.rowAfter'), value: { kind: 'amount', asset, amount: loan.principal - r.amount }, binding: true },
-    ...changeRows(change, r.risk, copy),
+    ...changeRows(change, r.risk, loan, copy),
     {
       label: text('partial.rowDue'),
       value: r.maturity === null ? { kind: 'unknown', why: text('receipt.unknown') } : { kind: 'text', text: format('partial.dueSame', { time: formatUtc(Number(r.maturity)) }) },

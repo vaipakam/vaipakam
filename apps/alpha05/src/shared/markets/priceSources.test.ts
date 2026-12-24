@@ -31,9 +31,9 @@ describe('where a pair’s prices come from (#4531)', () => {
       checksUnread: false,
     });
   });
-  it('sources that disagree give no price', async () => {
+  it('a price the guard does not trust is no price, and names no cause', async () => {
     const r = await readPairSources(client({ getAssetPriceStatus: [2, 0n, 0] }), A, A, B);
-    expect(r.lending).toMatchObject({ price: null, state: 'differ' });
+    expect(r.lending).toMatchObject({ price: null, state: 'distrusted' });
   });
   it('what the guard does not answer is unread, never a price of nothing', async () => {
     const r = await readPairSources(client({ getAssetPriceStatus: undefined, crossCheckState: undefined, secondaryReadings: undefined }), A, A, B);

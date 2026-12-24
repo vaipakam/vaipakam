@@ -28,7 +28,7 @@ export function takeBackReceipt(r: TakeBackReview, _meta: TokenMetaMap | null, c
     { label: text('addColl.rowAfter'), value: { kind: 'amount', asset, amount: loan.collateralAmount - r.amount }, binding: true },
     { label: text('takeBack.rowTo'), value: to === null ? unknown : { kind: 'text', text: to }, binding: true },
     { label: text('takeBack.rowMax'), value: r.maxWithdrawable === null ? unknown : { kind: 'amount', asset, amount: r.maxWithdrawable }, binding: false },
-    ...changeRows(change, r, copy),
+    ...changeRows(change, r, loan, copy),
   ];
   const consequences = [
     text('takeBack.closer'),

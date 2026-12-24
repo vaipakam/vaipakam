@@ -194,7 +194,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     title: text('borrowNow.title'),
     rows,
     consequences,
-    risk: riskBar(r.opening),
+    risk: riskBar(r.opening?.change ?? null),
     ifWrong: text(loanRiskKey('borrower', 'unknown')),
     sections,
     prompts: r.state.kind === 'needs-approval' ? r.approvalSteps : borrowNowBlocker(r, meta, copy) === null ? r.approvalSteps + 1 : 0,

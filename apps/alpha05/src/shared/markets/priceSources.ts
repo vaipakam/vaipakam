@@ -23,8 +23,11 @@ const SECONDARY = ['Tellor', 'API3', 'DIA'] as const;
 export interface AssetSources {
   /** The price in use, in the protocol's unit; null when there is none. */
   price: { value: bigint; decimals: number } | null;
-  /** Why there is no price: no feed answered, or the sources disagree. */
-  state: 'priced' | 'unavailable' | 'differ' | 'unread';
+  /** Why there is no price: no source is set for the asset, or the guard
+   *  does not trust what it read. That can be sources that contradict, one
+   *  that is stale or silent, or the network's sequencer being down; the
+   *  status does not say which, so neither do we. */
+  state: 'priced' | 'unavailable' | 'distrusted' | 'unread';
   /** Worked out from another asset's price and an exchange rate. */
   fromRate: boolean | null;
   /** When the main feed last updated, in Unix seconds. */
@@ -74,7 +77,7 @@ async function readAsset(c: PublicClient, guard: Hex, asset: Hex): Promise<Asset
   const kind = status === null ? null : Number(status[0]);
   return {
     price: kind === 0 ? { value: status![1], decimals: Number(status![2]) } : null,
-    state: kind === 0 ? 'priced' : kind === 1 ? 'unavailable' : kind === 2 ? 'differ' : 'unread',
+    state: kind === 0 ? 'priced' : kind === 1 ? 'unavailable' : kind === 2 ? 'distrusted' : 'unread',
     fromRate,
     updatedAt: cross === null || cross.primaryUpdatedAt === 0n ? null : cross.primaryUpdatedAt,
     checks,

@@ -46,9 +46,10 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
   });
 
   // #4531 — where the loan stands the moment it opens. The line is the one
-  // the signature binds; without it the picture is not drawn.
+  // the signature binds; without every figure the picture is not drawn, and the
+  // rows say which one is unknown.
   const line = r.stampBasis?.stamp?.lineBps ?? 0;
-  const opening = r.priceRisk.kind === 'ratio' ? openingRisk(r.priceRisk.ltvBps, BigInt(line), r.openLimitBps) : null;
+  const opening = r.priceRisk.kind === 'illiquid' ? null : openingRisk(r.priceRisk.kind === 'ratio' ? r.priceRisk.ltvBps : null, BigInt(line), r.openLimitBps);
   const rows: Receipt['rows'] = [
     {
       label: text('accept.rowReceive'),
@@ -238,7 +239,7 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
     title: format('accept.title', { id: sourceLabel(r.source) }),
     rows,
     consequences,
-    risk: riskBar(opening),
+    risk: riskBar(opening?.change ?? null),
     ifWrong: text(loanRiskKey('borrower', settlementOf(r.lendingClass, r.collateralClass))),
     sections: [
       dueSection(

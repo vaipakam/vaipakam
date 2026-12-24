@@ -2,6 +2,7 @@ import type { SupportedChain } from '../../chain/chains';
 import type { CalmStatus } from '../autolend/calmCheck';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { useChainRead } from '../reads/chainRead';
+import { currentAnswer } from '../reads/ownCurrent';
 import { assetName, useTokenMeta } from '../reads/tokens';
 import { formatFigureText, formatLocal } from '../ui/format';
 import { readPairSources, type AssetSources, type Check } from './priceSources';
@@ -11,7 +12,7 @@ type Hex = `0x${string}`;
 const CHECK: Readonly<Record<Check, CopyKey>> = { agrees: 'priceSources.agrees', differs: 'priceSources.differs', none: 'priceSources.noReading' };
 const STATE: Readonly<Record<Exclude<AssetSources['state'], 'priced'>, CopyKey>> = {
   unavailable: 'priceSources.unavailable',
-  differ: 'priceSources.sourcesDiffer',
+  distrusted: 'priceSources.distrusted',
   unread: 'priceSources.unread',
 };
 const CALM: Readonly<Record<Exclude<CalmStatus, 'off'>, CopyKey>> = {
@@ -26,7 +27,9 @@ const CALM: Readonly<Record<Exclude<CalmStatus, 'off'>, CopyKey>> = {
 export function PriceSources({ chain, lending, collateral }: { chain: SupportedChain; lending: Hex; collateral: Hex }) {
   const { text, format } = useCopy();
   const meta = useTokenMeta([lending, collateral]).data;
-  const { data, state } = useChainRead(['priceSources', lending, collateral], (c) => readPairSources(c, chain.diamondAddress, lending, collateral), { chain });
+  const read = useChainRead(['priceSources', lending, collateral], (c) => readPairSources(c, chain.diamondAddress, lending, collateral), { chain });
+  // Prices and calm are facts about now: one that could not be read again is unread.
+  const data = currentAnswer(read);
   const asset = (a: Hex, s: AssetSources) => (
     <div key={a} data-testid="price-source" data-state={s.state}>
       <h4>
@@ -51,7 +54,7 @@ export function PriceSources({ chain, lending, collateral }: { chain: SupportedC
     <div data-testid="price-sources">
       <p className="tier-a">{text('priceSources.lead')}</p>
       {data === null ? (
-        <p role="status">{text(state === 'failed' ? 'priceSources.failed' : 'priceSources.reading')}</p>
+        <p role="status">{text(read.error !== null ? 'priceSources.failed' : 'priceSources.reading')}</p>
       ) : (
         <>
           <p className="tier-a" data-testid="price-calm" data-calm={data.calm ?? 'unread'}>

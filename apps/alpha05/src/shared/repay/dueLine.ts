@@ -21,7 +21,8 @@ export interface DueFacts {
   graceSeconds: bigint | null;
   /** The interest schedule, by enum position; 0 is none. */
   cadence: number;
-  /** When the loan opens, in Unix seconds; null when that waits for a lender. */
+  /** When the loan opens, in Unix seconds; null when that waits for a lender,
+   *  who may lend less or at a lower rate: `total` is then the most it can be. */
   opensAt: number | null;
 }
 
