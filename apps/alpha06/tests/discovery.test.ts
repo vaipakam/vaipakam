@@ -178,3 +178,13 @@ test('control and position explanations resolve in each display language', () =>
     })
   }
 })
+
+test('portfolio principal, earned interest and borrowing cost stay distinct', () => {
+  const rows = ['Lent', 'Gross interest earned', 'Borrowed', 'Borrowing cost now']
+  for (const language of languages) {
+    assert.equal(new Set(rows.map(key => translate(language,key))).size, rows.length, language)
+  }
+  assert.deepEqual(rows.map(key => translate('ko',key)), [
+    '대여 원금', '수수료 차감 전 발생 이자', '차입 원금', '현재 차입 비용',
+  ])
+})
