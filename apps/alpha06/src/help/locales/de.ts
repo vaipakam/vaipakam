@@ -180,7 +180,7 @@ export default {
     "start/wallet": [
       "Wallet und Netzwerk",
       "Die Verbindung erkennt Positionen ohne Ausgabenfreigabe.",
-      "Märkte und Aufträge teilen den lokalen Filter. Ein Markt wählt sein Netzwerk. Portfolioaktionen verwenden ein Netzwerk. Netzwerke und Aktivität filtern unabhängig. Filter wechseln keine Wallet. Über die Adresse lässt sich wechseln oder trennen. Aktionen erfordern geprüftes Konto und Netzwerk. Einstellungen umfassen Zugang, Sprache und Design. Guthaben sind je Netzwerk getrennt.",
+      "Das Wallet-Menü wird beim Öffnen geladen. Dafür ist keine Signatur nötig. Märkte und Aufträge teilen den lokalen Filter. Ein Markt wählt sein Netzwerk. Portfolioaktionen verwenden ein Netzwerk. Netzwerke und Aktivität filtern unabhängig. Filter wechseln keine Wallet. Über die Adresse lässt sich wechseln oder trennen. Aktionen erfordern geprüftes Konto und Netzwerk. Einstellungen umfassen Zugang, Sprache und Design. Guthaben sind je Netzwerk getrennt.",
     ],
     "markets/explore": [
       "Märkte entdecken",

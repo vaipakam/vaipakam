@@ -24,5 +24,11 @@ for (const name of ['transactionText.ts', 'advancedText.ts', 'repaymentCopy.ts']
   assert.ok(providers.length, 'Missing transaction copy ' + name)
   assert.ok(providers.every(chunk => !initial.has(chunk)), name + ' loaded at startup')
 }
+const dialogModules = chunks.filter(chunk => chunk.moduleIds.some(
+  id => id.replaceAll('\\', '/').includes('/node_modules/connectkit/'),
+))
+assert.ok(dialogModules.length, 'Missing ConnectKit picker')
+assert.ok(dialogModules.every(chunk => !initial.has(chunk)), 'ConnectKit loaded while browsing')
+assert.ok([...initial].some(chunk => contains(chunk, 'explicitWallet.ts')), 'Missing selection guard at startup')
 const total = size => [...initial].reduce((sum, chunk) => sum + size(chunk.code), 0)
 console.log('Startup JavaScript bytes', total(code => Buffer.byteLength(code)), 'gzip', total(code => gzipSync(code).length))

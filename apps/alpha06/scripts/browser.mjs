@@ -1579,8 +1579,17 @@ export async function visit(
 
     const market = 'markets/' + pair.id
     const connect = async () => {
+      const prompts = requests
+      const writes = walletWrites
+      const header = await page.locator('header button.primary').elementHandle()
       await click('Connect wallet', page.locator('header'))
-      await page.getByText(/^Browser Wallet/).click({ timeout: 10000 })
+      const choice = page.getByText(/^Browser Wallet/)
+      await choice.waitFor({ timeout: 10000 })
+      assert.equal(requests, prompts, 'Opening the menu must not request wallet access')
+      assert.equal(walletWrites, writes, 'Opening the menu must not sign or send')
+      assert.ok(await header.evaluate(el => el.isConnected), 'Loading the menu must preserve the active page')
+      await header.dispose()
+      await choice.click({ timeout: 10000 })
       await page.locator('header button.primary').filter({ hasText: /0x/ }).waitFor({ timeout: 15000 })
     }
     const checkIcons = async () => {

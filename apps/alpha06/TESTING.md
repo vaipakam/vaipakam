@@ -109,6 +109,12 @@ Record the branch, block, transaction links, observed amounts, remaining allowan
 
 ### Wallet picker regression checks
 
+**Root check.** The previous startup graph loaded the entire ConnectKit menu even for browsing. Only the menu is optional. Wagmi discovery, explicit selection, restoration, the Safe host restriction and the account and chain guards must start independently. Keep the same connector factories, transports and branding. Delaying the whole provider would change extension discovery and reconnection. Mounting a new provider around a draft would reset the form.
+
+- After building, run `npm run test:startup`. The production graph must include the selection guard at startup and keep ConnectKit outside it. Compare gzipped bytes for the same build configuration. Count the extra picker download separately. Safe and Coinbase libraries remain on demand. No size warning threshold is raised.
+- Run `npm run test:wallet-modes` with `ALPHA06_SCREENSHOTS` set to a temporary folder. In addition to network switches, the built app exercises the menu at 390 and 1366 pixels in both themes. Opening and dismissing the menu leaves the search field intact. Restoring the selected wallet does not open the menu or request accounts again. A mismatched address stays disconnected. Test a stalled download with Escape and navigation, a failed request with an untouched draft and the local disconnect action when the account menu fails. The isolated Safe frame tests use a simulated host, with and without storage.
+- For a slow request, the page shows loading. After 15 seconds the menu request expires. A late response cannot open the menu. This limit applies only to the script download. It does not time out a pending wallet action.
+
 - Build without a WalletConnect project ID. In a clean browser, open Connect wallet from the header and from an order review. Check the missing pairing notice, wallet setup help and dismissal without losing form inputs.
 - Build with an allowed project ID. Check WalletConnect on desktop and a mobile device. Pair on Base Sepolia and dismiss the picker without signing. Verify the active address and disconnect through the account menu.
 - With two extensions, select the one that does not own the default injected provider. Check Portfolio reads and review prompts on that provider. Change theme and reload. Verify the selected account returns without a prompt. Test late wallet discovery, a stalled provider and a late response after choosing another wallet. Lock or revoke access and reload. No other wallet should connect.
