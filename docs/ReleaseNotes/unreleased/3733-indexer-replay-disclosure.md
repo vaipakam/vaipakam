@@ -1,4 +1,4 @@
-## Thread — The index says when it is rebuilding (PR #TBD)
+## Thread — The index says when it is rebuilding (PR #5163)
 
 Two events make the indexer clear a network's rows and read them again from the deployment block: adopting a new deployment, and the reorg guard's rebuild after a block it had already read was replaced. Until that replay reaches the chain's safe head, every list and position status it serves for the network is partial. The cursor's age could not show this, because a replay scans every few seconds, so a reader that judged freshness by age called a half-built index fresh.
 
