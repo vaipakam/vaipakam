@@ -38,7 +38,7 @@ window.checkSetting=(scenario)=>{
   const state={pair,p:{pair},time:1800000000n,automated:false,paused:false,borrower:true,term:[7],config:{},
     funds:[{balance:unit,allowance:0n},{balance:unit,allowance:0n}],
     loan:{l:{interestRateBps:450},due:1800086400n,bc:cap,lc:cap,funding:funds},
-    checks:{borrower:cap,lender:cap,aboveLimit:true,funding:funds,fee:unit},
+    checks:{borrower:{...cap,enabled:true},lender:cap,until:2n**64n-1n,aboveLimit:true,funding:funds,fee:unit},
     cushion:{target:4n*unit,gap:3n*unit}}
   const Component={payments:Protection,reserves:Reserves,renewal:Renewal,fee:RenewalChecks}[scenario]
   root.render(<DisplayLanguage.Provider value={document.documentElement.lang}>
@@ -124,7 +124,10 @@ try{
           assert.ok(text.includes('2 mWETH'),key)
         }
         if(scenario==='renewal')assert.ok(text.includes(t('Automated renewals are switched off by the protocol.')),key)
-        if(scenario==='fee')assert.ok(text.includes('2 mUSDC')&&text.includes(t('The quoted fee exceeds the borrower’s limit.')),key)
+        if(scenario==='fee'){
+          assert.ok(text.includes('2 mUSDC')&&text.includes(t('The quoted fee exceeds the borrower’s limit.')),key)
+          assert.ok(text.includes(' UTC') && text.includes('—') && !text.includes('Invalid Date'),key)
+        }
         assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1),key)
         if(directory)await page.screenshot({path:resolve(directory,key+'.png')})
       }

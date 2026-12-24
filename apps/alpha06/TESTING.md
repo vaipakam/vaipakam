@@ -489,7 +489,7 @@ After the production build, run `npm run test:languages` with Chromium available
 For wallet views, check unavailable actions, pending and failed network reads, and the alert preferences loading message. The selected language should distinguish an unavailable response from a pending check. Wallet addresses and signed content stay unchanged.
 
 ### Reserve and renewal conditions
-Run `npm test` and `npm run test:advanced-languages`. Verify the distinct reserve shortfall, invalid lead time, protocol switch and fee-limit states. Check both themes and sizes with `LOCALE_OUTPUT`. The local fixture must start with automatic payments off and refuse a lead over 86,400 seconds.
+Run `npm test` and `npm run test:advanced-languages`. Verify the distinct reserve shortfall, invalid lead time, protocol switch and fee-limit states. Verify renewal caps use UTC and an unrepresentable offer deadline shows a dash. Check both themes and sizes with `LOCALE_OUTPUT`. The local fixture must start with automatic payments off and refuse a lead over 86,400 seconds.
 
 ### Transaction language
 

@@ -4,7 +4,7 @@ import {automationText} from './automationCopy.ts'
 import { Notice } from './Notice.tsx'
 import { exact, pct } from './model.ts'
 import type { State } from './management.ts'
-import { localTime } from './waitTime.ts'
+import { stamp } from './rules.ts'
 
 export function RenewalChecks({ s }: { s: State }) {
   const locale=useContext(DisplayLanguage)
@@ -31,14 +31,14 @@ export function RenewalChecks({ s }: { s: State }) {
                 ? tr('Unavailable')
                 : !cap.enabled
                   ? tr('Inactive')
-                  : pct(cap.minRateBps) + ' – ' + pct(cap.maxRateBps) + ' · '+a('end')+' '+localTime(cap.maxNewExpiry,locale)}
+                  : pct(cap.minRateBps) + ' – ' + pct(cap.maxRateBps) + ' · '+a('end')+' '+stamp(cap.maxNewExpiry)}
             </dd>
           </div>
         ))}
         {c.until !== 0n && (
           <div>
             <dt>{tr('Offer end limit')}</dt>
-            <dd>{c.until === undefined ? tr('Unavailable') : localTime(c.until,locale)}</dd>
+            <dd>{c.until === undefined ? tr('Unavailable') : stamp(c.until)}</dd>
           </div>
         )}
         {c.fee !== undefined && (

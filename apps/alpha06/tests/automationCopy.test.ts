@@ -17,3 +17,9 @@ test('reserve and renewal messages preserve lead times and distinguish unknown f
     assert.notEqual(t('Automated renewals are switched off by the protocol.'),t('Automated renewal status unavailable.'))
   }
 })
+
+import {stamp} from '../src/rules.ts'
+test('contract deadlines use UTC and reject unrepresentable seconds',()=>{
+  assert.equal(stamp(1719835200n),'2024-07-01 12:00:00 UTC')
+  for(const value of [-1n,8640000000001n,(1n<<64n)-1n])assert.equal(stamp(value),'—')
+})

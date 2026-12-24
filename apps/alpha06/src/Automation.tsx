@@ -20,9 +20,8 @@ import { Slider } from './Slider.tsx'
 import { exact, parse, pct, short } from './model.ts'
 import { diamond, explorer } from './protocol.ts'
 import { snapshot, submit, type Change, type Source, type State } from './automationData.ts'
-import { refill, limits, validate, describe, type Caps, type Rules } from './rules.ts'
+import { refill, limits, validate, describe, stamp, summary, type Rules } from './rules.ts'
 type Props = { s: State; review: (c: Change) => void }
-const stamp=(time:bigint)=>time<0n||time>8640000000000n?'—':new Date(Number(time)*1000).toISOString().replace('T',' ').replace('.000Z',' UTC')
 export function ReserveLookup({ account, refresh }: { account: Address; refresh: () => void }) {
   const locale=useContext(DisplayLanguage)
   const tr=automationText(locale)
@@ -481,10 +480,7 @@ function Renewal({ s, review }: Props) {
   const tr=automationText(locale)
   const a = useAdvancedText()
   const txText = useTransactionText()
-  const summary=(c:Caps,coin?:string)=>c.enabled
-    ? pct(c.minRateBps)+' – '+pct(c.maxRateBps)+' APR · '+a('end')+' '+stamp(c.maxNewExpiry)+
-       (coin?' · '+a('feeCap')+' '+exact(c.maxExtensionFee)+' '+coin:'')
-    : tr('Off')
+  const labels={end:a('end'),fee:a('feeCap'),off:tr('Off')}
   const { l, bc, lc, due, bound, window, funding, preview } = s.loan!,
     mine = s.borrower ? bc : lc
   const [min, low] = useState(String(mine.enabled ? mine.minRateBps / 100 : Number(l.interestRateBps) / 100)),
@@ -518,13 +514,13 @@ function Renewal({ s, review }: Props) {
         {tr('Both sides must agree. The protocol picks an APR within both ranges.')} {tr('Maximum term from renewal, limited by the earlier end date')} · {s.term[0]} {txText('days')}
       </p>
       <p>
-        {a('borrower')} · {summary(bc, s.pair.coin)}
+        {a('borrower')} · {summary(bc, labels, s.pair.coin)}
         <br />
-        {a('lender')} · {summary(lc)}
+        {a('lender')} · {summary(lc, labels)}
       </p>
       {!!pending && (
         <p>
-          {tr('Borrower change scheduled for')} {stamp(pending)} · {summary(s.group!.extendCapsPending, s.pair.coin)}
+          {tr('Borrower change scheduled for')} {stamp(pending)} · {summary(s.group!.extendCapsPending, labels, s.pair.coin)}
         </p>
       )}
       {!!bound && <p>{tr('Auto-lend ends')} {stamp(bound)}</p>}
