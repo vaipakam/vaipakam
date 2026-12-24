@@ -1,4 +1,4 @@
-# alpha05 — adding collateral needs no price, and an order anyone posted does not hold a repayment
+## alpha05 — adding collateral needs no price, and an order anyone posted does not hold a repayment (PR #5112)
 
 A borrower can add more of the ERC-20 collateral a loan already has whether or not its price can be read, and while that token is paused. alpha05 offers it in each of those cases. When the health factor or the loan-to-value can't be read, before or after, the page says so and shows no figure. A loan backed by an NFT can't be added to, and the page says that by name. A loan backed by more than one token is not offered this step, or taking collateral back, and the page gives that as the reason.
 

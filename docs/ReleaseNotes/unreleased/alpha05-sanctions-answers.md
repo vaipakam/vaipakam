@@ -1,4 +1,4 @@
-# alpha05 — the sanctions screen's two answers
+## alpha05 — the sanctions screen's two answers (PR #5112)
 
 alpha05 takes both of its sanctions answers from the protocol.
 

@@ -1,4 +1,4 @@
-## alpha05 — Returned offer money can be collected from Claims (PR #TBD)
+## alpha05 — Returned offer money can be collected from Claims (PR #5157)
 
 What an open offer returns goes to the holder of its position token. When that holder's vault cannot be paid at the moment someone else clears the offer, the protocol sets the amount apart in the offer creator's vault, for that token. Claims now lists such amounts for the wallet that holds the token, and collects them.
 

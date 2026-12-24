@@ -1,4 +1,4 @@
-## Thread — A refused accept or post says why (PR pending)
+## Thread — A refused accept or post says why (PR #5112)
 
 Accepting or posting an offer first finds, or creates, the wallet's vault.
 When the vault step refused, the offer steps replaced its reason with one

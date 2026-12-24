@@ -1,4 +1,4 @@
-# Keeper: each reward step asks the sanctions question its contract step decides on
+## Keeper: each reward step asks the sanctions question its contract step decides on (PR #5112)
 
 The keeper's reward staging step leaves a claim payout to the sanctions-hold
 step whenever the contract would hold that payout: the claimant is flagged, or

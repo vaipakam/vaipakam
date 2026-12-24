@@ -1,4 +1,4 @@
-## Thread — One rule for each kind of step the sanctions screen covers (PR pending)
+## Thread — One rule for each kind of step the sanctions screen covers (PR #5112)
 
 Every step the sanctions screen covers now asks one of two questions, and
 every answer is read in one place.

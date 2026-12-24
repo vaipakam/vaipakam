@@ -1,4 +1,4 @@
-## Thread — A due-by date is read by one rule before, during and after posting (PR pending)
+## Thread — A due-by date is read by one rule before, during and after posting (PR #5112)
 
 A borrower's request may name a date to repay by in place of a term. Posting,
 filling, the preview of a signed order and an edit all read that date by one
