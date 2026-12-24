@@ -245,7 +245,7 @@ export default {
     "nfts/renting": [
       "NFT-Miete",
       "Die Miete überträgt zeitweise Nutzungsrechte, kein Eigentum.",
-      "Mieten zeigt Sammlung, Nummer, Token, Dauer, Gebühren und Reserven. Beide Seiten sehen Vorauszahlung, Puffer und Fristen. Die Tagesmiete mindert das Guthaben. Mieter können im Zahlungsfenster aufhören. Ansprüche gehen zum Tresor.",
+      "Angebote stellen ein NFT bereit, Gesuche fragen es an. Jeder Auftrag nennt Sammlung, Token-ID und Menge. Der Tagespreis gilt für alle Einheiten. Der Eigentümer reserviert das NFT. Der Mieter zahlt die Miete samt Rücklage für Verzug voraus. Freigabe und Beginn sind getrennt.\nDer Tresor des Eigentümers erfasst die Nutzung. Eine kompatible ERC-721-Sammlung kann den Mieter ebenfalls eintragen. Andere Apps erkennen das Recht eventuell nicht. Das Portfolio zeigt das Nutzungsende. Eine Pause kann die Abrechnung verschieben, ohne die Nutzung zu verlängern.\nDie Tagesmiete wird vom Guthaben abgezogen. Bei früher Rückgabe zählt jeder angefangene Tag, außer bei voller Laufzeitberechnung. Restmiete und übrige Rücklage werden separat abgerufen. Bei Ausfall entfällt die Erstattung. Jeder Inhaber erhält seine Ansprüche in seinem Tresor.",
     ],
     "nfts/collateral": [
       "NFT als Sicherheit",

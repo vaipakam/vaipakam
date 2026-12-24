@@ -203,3 +203,27 @@ test('opening bounds and slider labels keep unknown, at-cap and over-cap states 
     }
   }
 })
+
+import { fixedRental, rentalInterface, termRent } from '../src/rental.ts'
+import { toFunctionSelector } from 'viem'
+
+test('fixed rental terms use one daily price across units and exact, bounded token IDs',()=>{
+  const o={offerId:1, creator:'0x'+'1'.repeat(40), assetType:2, amount:'101', amountMax:'101', amountFilled:'0',
+    durationDays:3,tokenId:'0',quantity:'5',interestRateBps:0,interestRateBpsMax:0,dueBy:0} as import('../src/model.ts').AssetOrder
+  assert.ok(fixedRental(o))
+  assert.equal(termRent(BigInt(o.amount),String(o.durationDays)),303n)
+  assert.equal(termRent(1n,'365'),365n)
+  for(const days of ['0','-1','1.1','1e2','366','']) assert.equal(termRent(10n,days),undefined)
+  assert.equal(termRent(2n**128n,'1'),undefined)
+  assert.ok(fixedRental({...o,assetType:1,quantity:'1'}))
+  for(const patch of [{assetType:1},{amountMax:'200'},{amount:'-'},{amountFilled:'x'},{amountFilled:'1'},
+    {dueBy:15},{tokenId:'-1'},{quantity:'0'},{quantity:String(2n**256n)},{interestRateBps:1},{durationDays:366}]){
+    assert.ok(!fixedRental({...o,...patch}))
+  }
+})
+
+test('renter record check follows the vault interface including its explicit ERC-165 function',()=>{
+  const selectors=['setUser(uint256,address,uint64)','userOf(uint256)','userExpires(uint256)','supportsInterface(bytes4)']
+  const id=selectors.reduce((acc,f)=>acc^BigInt(toFunctionSelector(f)),0n)
+  assert.equal(rentalInterface,'0x'+id.toString(16))
+})

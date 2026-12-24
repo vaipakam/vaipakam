@@ -1,3 +1,6 @@
+import { fixedRental } from './rental.ts'
+import { RentalMarket, RentSummary, RentalAlternative } from './Rentals.tsx'
+import { useRentalText } from './rentalCopy.ts'
 import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
@@ -9,7 +12,15 @@ import { type Address, type Hex } from 'viem'
 import { type Network, chains, network, networkId, tokens } from './chains.ts'
 import { Badge, marketLink, type Books } from './Networks.tsx'
 import { exact, parse, pct, fees, type AssetOrder } from './model.ts'
-import { cancelItem, validNumber, checkItem, collections, collectible, submitItem, type ItemReview } from './collectibles.ts'
+import {
+  cancelItem,
+  validNumber,
+  checkItem,
+  collections,
+  collectible,
+  submitItem,
+  type ItemReview,
+} from './collectibles.ts'
 import { diamond, explorer } from './protocol.ts'
 import { useAccess, PairAccess } from './PairAccess.tsx'
 import { useWalletProvider } from './walletContext.ts'
@@ -23,6 +34,7 @@ export function Items({
   ...user
 }: User & { ids: Network[]; books: Books; rent: boolean; selected?: string }) {
   const t = user.t
+  const r = useRentalText()
   const path = 'markets/' + (rent ? 'rent' : 'nft')
   const [target, choose] = useState(networkId)
   const available = ids.includes(target) ? target : ids[0]
@@ -31,8 +43,8 @@ export function Items({
       id,
       c,
       rows: (feed.raw?.offers ?? [])
-        .filter((o) => knownItem(id, o, rent)?.address === c.address)
-        .map((o) => ({ id, o })),
+        .filter((o) => knownItem(id, o, rent)?.address === c.address && (!rent || fixedRental(o)))
+        .map((o) => ({ id, c, o })),
     })),
   )
   const active = groups.flatMap((g) => g.rows)
@@ -40,39 +52,44 @@ export function Items({
   const current = active.find(({ id, o }) => id === networkId && String(o.offerId) === selected)?.o
   return (
     <>
-      <a href="#/markets">← {t('Token markets')}</a>
-      <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}<Help topic={rent ? 'nfts/renting' : 'nfts/collateral'}/></h1>
+      <a href={rent && selected ? '#/' + path : '#/markets'}>
+        ← {t(rent && selected ? 'Browse orders' : 'Token markets')}
+      </a>
+      <h1>
+        {t(rent ? 'NFT rentals' : 'Borrow against an NFT')}
+        <Help topic={rent ? 'nfts/renting' : 'nfts/collateral'} />
+      </h1>
       <p>
         {rent
-          ? 'The NFT stays in its vault. The renter receives temporary usage rights. Check that your game or app recognises these rights.'
+          ? r('how')
           : 'Choose the exact NFT and negotiate a fixed amount. The protocol gives NFTs no lending value in its risk calculations. Default can cost the borrower the entire NFT.'}
       </p>
-      <div className="networks">
-        {!selected && (
-          <>
-            <select
-              aria-label="Order network"
-              value={available}
-              onChange={(e) => choose(Number(e.target.value) as typeof target)}
-            >
-              {chains
-                .filter((c) => ids.includes(c.id))
-                .map((c) => (
-                  <option value={c.id} key={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-            <a className="primary" href={marketLink(available, path + '/new')}>
-              {t(rent ? 'Rent out my NFT' : 'Request a loan')}
-            </a>
-            <a href={marketLink(available, path + (rent ? '/request' : '/lend'))}>
-              {t(rent ? 'Request a rental' : 'Lend against an NFT')}
-            </a>
-          </>
-        )}
-        <a href={'#/' + path}>{t('Browse orders')}</a>
-      </div>
+      {!rent && (
+        <div className="networks">
+          {!selected && (
+            <>
+              <select
+                aria-label="Order network"
+                value={available}
+                onChange={(e) => choose(Number(e.target.value) as typeof target)}
+              >
+                {chains
+                  .filter((c) => ids.includes(c.id))
+                  .map((c) => (
+                    <option value={c.id} key={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+              <a className="primary" href={marketLink(available, path + '/new')}>
+                {t('Request a loan')}
+              </a>
+              <a href={marketLink(available, path + '/lend')}>{t('Lend against an NFT')}</a>
+            </>
+          )}
+          <a href={'#/' + path}>{t('Browse orders')}</a>
+        </div>
+      )}
       {selected ? (
         selected === 'new' || reverse || current ? (
           <Editor
@@ -83,11 +100,17 @@ export function Items({
             offer={current}
             {...user}
           />
+        ) : rent ? (
+          <p className="panel pad" role="status">
+            {r('waiting')} · {network.name}
+          </p>
         ) : (
           <p role="status">
             Waiting for an active order on {network.name}. Check the network and refresh if the listing is unavailable.
           </p>
         )
+      ) : rent ? (
+        <RentalMarket rows={active} ids={ids} missing={books.length < ids.length} account={user.account} />
       ) : (
         <section className="overview panel pad">
           {books.length < ids.length && <p>Some network data is missing. Check the network filter for details.</p>}
@@ -109,7 +132,7 @@ export function Items({
                   render={(page) => (
                     <>
                       {page.map(({ id, o }) => {
-                        const asset = rent ? o.prepayAsset : o.lendingAsset
+                        const asset = o.lendingAsset
                         const known = asset?.toLowerCase() === tokens(id).mUSDC.toLowerCase()
                         return (
                           <div className="netRow" key={id + '-' + o.offerId}>
@@ -118,12 +141,11 @@ export function Items({
                               {o.offerType === 0 ? 'Offered' : 'Requested'} · Order #{o.offerId}
                             </h3>
                             <p>
-                              {rent ? o.lendingAsset : o.collateralAsset} #{rent ? o.tokenId : o.collateralTokenId} ·{' '}
-                              {rent ? o.quantity : o.collateralQuantity} units
+                              {o.collateralAsset} #{o.collateralTokenId} · {o.collateralQuantity} units
                             </p>
                             <p>
                               {known ? exact(BigInt(o.amount)) + ' mUSDC' : o.amount + ' base units of ' + asset}{' '}
-                              {rent ? 'per day' : pct(o.interestRateBps) + ' APR'} · {o.durationDays} days
+                              {pct(o.interestRateBps) + ' APR'} · {o.durationDays} days
                             </p>
                             <a href={marketLink(id, path + '/' + o.offerId)}>{t('Check terms')} →</a>
                           </div>
@@ -136,10 +158,12 @@ export function Items({
             ))}
         </section>
       )}
-      <p className="note">
-        Only registered test collections and mUSDC are supported here. Each listing fills once. No partial repayments.
-        Network gas and approvals are separate.
-      </p>
+      {!rent && (
+        <p className="note">
+          Only registered test collections and mUSDC are supported here. Each listing fills once. No partial repayments.
+          Network gas and approvals are separate.
+        </p>
+      )}
     </>
   )
 }
@@ -154,6 +178,7 @@ function Editor({
   connect,
   refresh,
 }: User & { candidates: AssetOrder[]; rent: boolean; cashMaker: boolean; offer?: AssetOrder }) {
+  const r = useRentalText()
   const a = useAdvancedText()
   const txText = useTransactionText()
   const [address, choose] = useState(offer ? (rent ? offer.lendingAsset : offer.collateralAsset) : collections[0])
@@ -243,10 +268,13 @@ function Editor({
     }
   }
   const cash = cashMaker !== !!offer
+  const own = !!(rent && offer && account && offer.creator.toLowerCase() === account.toLowerCase())
   const role = rent
-    ? cash
-      ? 'Rent an NFT'
-      : 'Rent out my NFT'
+    ? own
+      ? r('mine')
+      : cash
+        ? r(offer ? 'renter' : 'request')
+        : t('Rent out my NFT')
     : cash
       ? 'Lend against an NFT'
       : 'Borrow against an NFT'
@@ -255,56 +283,119 @@ function Editor({
       ? candidates.filter(
           (o) =>
             o.offerType === (cashMaker === rent ? 0 : 1) &&
+            (!rent || o.creator.toLowerCase() !== account?.toLowerCase()) &&
             (rent ? o.lendingAsset : o.collateralAsset).toLowerCase() === contract.toLowerCase() &&
             String(rent ? o.tokenId : o.collateralTokenId) === String(BigInt(id)),
         )
       : []
   const disabled = busy || !!review || done || !!offer
+  // Disabled text inputs clip long token IDs and cannot scroll by keyboard.
+  const fixedTerms = rent && (!!review || done || !!offer)
   return (
-    <section className="panel pad overview">
-      <h2>
-        {role} · {offer ? 'Review order #' + offer.offerId : 'New order'} · {network.name}<Help topic={rent ? 'nfts/renting' : 'nfts/collateral'}/>
-      </h2>
-      <div className="assetForm">
-        <label>
-          {t('Test collection')}
-          <select disabled={disabled} value={contract} onChange={(e) => choose(e.target.value)}>
-            {collections.map((c, i) => (
-              <option key={c} value={c}>
-                {['Rental NFT · ERC-721', 'Art NFT · ERC-721', 'Multi-token · ERC-1155'][i]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('Token ID')}
-          <input inputMode="numeric" disabled={disabled} value={id} onChange={(e) => setId(e.target.value)} />
-        </label>
-        {contract === collections[2] && (
+    <section className={'panel pad overview' + (rent ? ' rentEditor' : '')}>
+      {rent ? (
+        <div className="rentHeading">
+          <h2>
+            {role}
+            {offer && ' #' + offer.offerId}
+          </h2>
+          <Badge id={networkId} />
+        </div>
+      ) : (
+        <h2>
+          {role} · {offer ? 'Review order #' + offer.offerId : 'New order'} · {network.name}
+          <Help topic="nfts/collateral" />
+        </h2>
+      )}
+      <div className={rent ? 'rentFields' : undefined}>
+        <div className="assetForm">
           <label>
-            {t('Quantity')}
-            <input inputMode="numeric" disabled={disabled} value={units} onChange={(e) => quantity(e.target.value)} />
+            {t('Test collection')}
+            <select disabled={disabled} value={contract} onChange={(e) => choose(e.target.value)}>
+              {collections.map((c, i) => (
+                <option key={c} value={c}>
+                  {['Rental NFT · ERC-721', 'Art NFT · ERC-721', 'Multi-token · ERC-1155'][i]}
+                </option>
+              ))}
+            </select>
           </label>
-        )}
-        <label>
-          {t(rent ? 'Daily rent' : 'Loan amount')} · mUSDC
-          <input inputMode="decimal" disabled={disabled} value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </label>
-        <label>
-          {t('Term in days')} · 1–365
-          <input disabled={disabled} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
-        </label>
-        {!rent && (
           <label>
-            {t('Annual rate')} (%)
-            <input disabled={disabled} value={apr} inputMode="decimal" onChange={(e) => setRate(e.target.value)} />
+            {t('Token ID')}
+            {fixedTerms ? (
+              <output dir="ltr">{id}</output>
+            ) : (
+              <input inputMode="numeric" disabled={disabled} value={id} onChange={(e) => setId(e.target.value)} />
+            )}
           </label>
-        )}
+          {contract === collections[2] && (
+            <label>
+              {t('Quantity')}
+              {fixedTerms ? (
+                <output dir="ltr">{units}</output>
+              ) : (
+                <input
+                  inputMode="numeric"
+                  disabled={disabled}
+                  value={units}
+                  onChange={(e) => quantity(e.target.value)}
+                />
+              )}
+            </label>
+          )}
+          <label>
+            {t(rent ? 'Daily rent' : 'Loan amount')} · mUSDC
+            {fixedTerms ? (
+              <output dir="ltr">{amount}</output>
+            ) : (
+              <input
+                inputMode="decimal"
+                disabled={disabled}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            )}
+          </label>
+          <label>
+            {t('Term in days')} · 1–365
+            {fixedTerms ? (
+              <output dir="ltr">{days}</output>
+            ) : (
+              <input disabled={disabled} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+            )}
+          </label>
+          {!rent && (
+            <label>
+              {t('Annual rate')} (%)
+              <input disabled={disabled} value={apr} inputMode="decimal" onChange={(e) => setRate(e.target.value)} />
+            </label>
+          )}
+        </div>
+        {rent && <RentSummary {...{ amount, days, account, review, contract }} multi={contract === collections[2]} />}
       </div>
-      <p>Collection · {contract}</p>
-      <p>mUSDC · {tokens(networkId).mUSDC}</p>
+      {rent ? (
+        <details className="rentAddresses" open={!!review || undefined}>
+          <summary>{r('addresses')}</summary>
+          <p>
+            NFT · <bdi>{contract}</bdi>
+          </p>
+          <p>
+            mUSDC · <bdi>{tokens(networkId).mUSDC}</bdi>
+          </p>
+          {offer && (
+            <p>
+              {a('maker')} · <bdi>{offer.creator}</bdi>
+            </p>
+          )}
+        </details>
+      ) : (
+        <>
+          <p>Collection · {contract}</p>
+          <p>mUSDC · {tokens(networkId).mUSDC}</p>
+        </>
+      )}
       {pair && <TokenChecks pair={pair} />}
-      {cash && (
+      {cash && rent && !offer && <small>{r('open')}</small>}
+      {cash && !rent && (
         <p>
           Check the exact NFT and its utility independently. Anyone who can supply this token may fill an open order. A
           listed asset may have little or no resale value.
@@ -312,25 +403,49 @@ function Editor({
       )}
       {alternatives.length > 0 && (
         <div className="panel pad">
-          <strong>Other side · same token</strong>
-          {alternatives.slice(0, 4).map((o) => (
-            <p key={o.offerId}>
-              <a href={'#/markets/' + (rent ? 'rent' : 'nft') + '/' + o.offerId}>
-                Review #{o.offerId} · {exact(BigInt(o.amount))} mUSDC{' '}
-                {rent ? 'per day' : pct(o.interestRateBps) + ' APR'} · {o.durationDays} days
-              </a>
-            </p>
-          ))}
-          <small>Check quantity and terms before accepting.</small>
+          <strong>{r('opposite')}</strong>
+          {alternatives.slice(0, 4).map((o) =>
+            rent ? (
+              <RentalAlternative key={o.offerId} o={o} />
+            ) : (
+              <p key={o.offerId}>
+                <a href={'#/markets/nft/' + o.offerId}>
+                  Review #{o.offerId} · {exact(BigInt(o.amount))} mUSDC {pct(o.interestRateBps) + ' APR'} ·{' '}
+                  {o.durationDays} days
+                </a>
+              </p>
+            ),
+          )}
+          {!rent && <small>Check quantity and terms before accepting.</small>}
         </div>
       )}
-      {pair && <ItemGate key={pair.id} pair={pair} account={account} connect={connect} />}
+      {(own || (rent && done)) && (
+        <a href={own || !offer ? '#/portfolio/networks' : '#/portfolio'}>{t('Portfolio')} →</a>
+      )}
+      {pair && !own && <ItemGate key={pair.id} pair={pair} account={account} connect={connect} />}
       {review && (
         <>
           {review.tokenWarning && <p role="alert">Token risks · {review.tokenWarning}</p>}
-          <FundFlow amount={review.paysCash ? exact(review.total)+' mUSDC' : 'Selected NFT'}
-            from="Your wallet" to={!offer ? 'Reserved in your vault' : rent ? (review.paysCash?'Rental prepayment':'Rental listing') : review.paysCash?'Loan funding':'Pledged collateral'}
-            effect={review.approved ? 'The transaction uses an existing permission. A separate vault signature authorizes these terms.' : 'Approval grants permission. Completing the order requires a separate confirmation.'}/>
+          <FundFlow
+            amount={review.paysCash ? exact(review.total) + ' mUSDC' : 'Selected NFT'}
+            from="Your wallet"
+            to={
+              !offer
+                ? 'Reserved in your vault'
+                : rent
+                  ? review.paysCash
+                    ? 'Rental prepayment'
+                    : 'Rental listing'
+                  : review.paysCash
+                    ? 'Loan funding'
+                    : 'Pledged collateral'
+            }
+            effect={
+              review.approved
+                ? 'The transaction uses an existing permission. A separate vault signature authorizes these terms.'
+                : 'Approval grants permission. Completing the order requires a separate confirmation.'
+            }
+          />
           <p>
             {a('block')} {String(review.block)} ·{' '}
             {offer
@@ -338,19 +453,17 @@ function Editor({
               : a('until') + ' · ' + new Date(Number(review.params.expiresAt) * 1000).toLocaleString()}
           </p>
           {rent ? (
-            <p>
-              {a('buffer',{amount:exact(review.total)+' mUSDC', rate:pct(Number(review.buffer))})}
-            </p>
+            <p>{a('buffer', { amount: exact(review.total) + ' mUSDC', rate: pct(Number(review.buffer)) })}</p>
           ) : (
             <p>
-              {txText('Opening fee')} ≈ {exact(fees(review.order.amount, review.order.days, review.fee))} mUSDC · {a('fees')}
+              {txText('Opening fee')} ≈ {exact(fees(review.order.amount, review.order.days, review.fee))} mUSDC ·{' '}
+              {a('fees')}
               {txText('Interest at maturity')} ≈{' '}
-              {exact((review.order.amount * BigInt(review.order.rate * review.order.days)) / 3650000n)} mUSDC. {txText('Early repayment reduces interest.')}
+              {exact((review.order.amount * BigInt(review.order.rate * review.order.days)) / 3650000n)} mUSDC.{' '}
+              {txText('Early repayment reduces interest.')}
             </p>
           )}
-          <p>
-            {a('share',{rate:pct(Number(review.share))})}
-          </p>
+          <p>{a('share', { rate: pct(Number(review.share)) })}</p>
           <p>
             {review.approved
               ? offer
@@ -361,21 +474,25 @@ function Editor({
                   : rent
                     ? a('rentOut')
                     : a('lockNFT')
-                : a('postReserve',{amount:review.paysCash ? exact(review.total)+' mUSDC' : txText('Selected NFT')})
+                : a('postReserve', {
+                    amount: review.paysCash ? exact(review.total) + ' mUSDC' : txText('Selected NFT'),
+                  })
               : review.paysCash
-                ? a('cashApprove',{amount:exact(review.total)+' mUSDC'})
+                ? a('cashApprove', { amount: exact(review.total) + ' mUSDC' })
                 : contract === collections[2]
                   ? a('allNFT')
                   : a('oneNFT')}
           </p>
           {review.band?.outside && (
             <label className="check risk">
-              <input type="checkbox" checked={warning} disabled={busy} onChange={(e) => ack(e.target.checked)} />{a('unusual')} · {a(review.band.above ? 'above' : 'below')}
+              <input type="checkbox" checked={warning} disabled={busy} onChange={(e) => ack(e.target.checked)} />
+              {a('unusual')} · {a(review.band.above ? 'above' : 'below')}
             </label>
           )}
           <p>Protocol · {diamond}</p>
           <label className="check">
-            <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => agree(e.target.checked)} />{a('step')}
+            <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => agree(e.target.checked)} />
+            {a('step')}
           </label>
           <button
             disabled={busy}
@@ -388,7 +505,7 @@ function Editor({
           </button>
         </>
       )}
-      {account && (
+      {account && !own && (
         <button
           className="primary"
           disabled={!pair || busy || done || (!!review && (!agreed || (!!review.band?.outside && !warning)))}
@@ -431,7 +548,7 @@ function ItemGate({
   return <PairAccess state={state} account={account} connect={connect} />
 }
 
-export {ManageItem} from './ItemPosition.tsx'
+export { ManageItem } from './ItemPosition.tsx'
 export function CancelItem({ account, id }: { account: Address; id: number }) {
   const provider = useWalletProvider()
   const [state, set] = useState('idle')
@@ -440,8 +557,8 @@ export function CancelItem({ account, id }: { account: Address; id: number }) {
     <details>
       <summary>Cancel order #{id}</summary>
       <p>
-        Cancelling returns remaining reserved assets to the position holder’s vault. It does not remove wallet approvals. Network
-        fees apply.
+        Cancelling returns remaining reserved assets to the position holder’s vault. It does not remove wallet
+        approvals. Network fees apply.
       </p>
       <button
         disabled={state === 'waiting' || state === 'confirmed'}
@@ -505,7 +622,8 @@ export function ItemVault({ account }: { account: Address }) {
       <summary>Withdraw an NFT from your vault</summary>
       <p>
         After claiming or cancelling, enter the token number from your order. Check here again to release a delayed
-        withdrawal.<Help topic="settings/withdrawals"/>
+        withdrawal.
+        <Help topic="settings/withdrawals" />
       </p>
       <label>
         Collection

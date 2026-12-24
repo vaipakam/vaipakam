@@ -245,7 +245,7 @@ export default {
     "nfts/renting": [
       "Location de NFT",
       "La location accorde un droit d’usage temporaire distinct de la propriété.",
-      "Louer affiche collection, numéro, jeton, durée, frais et réserves. Les deux parties voient prépaiement, marge et dates. Le coût journalier est déduit du loyer prépayé. Le locataire peut terminer l’usage pendant la période de paiement. Les sommes réclamées vont au coffre.",
+      "Les annonces proposent un NFT, les demandes en cherchent un. Chaque ordre fixe collection, identifiant et quantité. Le prix journalier couvre toutes les unités. Le propriétaire réserve le NFT. Le locataire prépaye la durée et une provision pour retard. L’approbation et le début sont distincts.\nLe coffre du propriétaire enregistre l’usage. Une collection ERC-721 compatible peut aussi inscrire le locataire. D’autres applications peuvent ignorer ce droit. Le portefeuille indique la fin d’usage. Une pause peut décaler le règlement sans prolonger l’usage.\nLes débits journaliers utilisent le prépaiement. Au retour anticipé tout jour entamé compte, sauf facturation intégrale. Le solde et la provision inutilisée se réclament séparément. En cas de défaut, aucun remboursement. Chaque titulaire réclame dans son coffre.",
     ],
     "nfts/collateral": [
       "Garantie en NFT",

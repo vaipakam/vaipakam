@@ -127,6 +127,15 @@ export async function visit(
           allowsPartialRepay: true,
           useFullTermInterest: false,
         }))
+        if(stage==='takeRental'||stage==='supplyRental') {
+          const request=stage==='supplyRental'
+          const amount='2000000000000000000'
+          offers.push({...assets,assetType:1, lendingAsset:fixtureTokens.rentalNft,prepayAsset:fixtureTokens.liquidToken2,
+            chainId:84532,tokenId:request?'50012836':'50012834',quantity:'1',offerId:id,creator:other,
+            status:'active',makerTerms:{state:'current'},offerType:request?1:0,dueBy:0,amount,amountMax:amount,
+            amountFilled:'0',durationDays:3,collateralAmount:'0',interestRateBps:0,interestRateBpsMax:0,
+            expiresAt:now/1000+86400,allowsPartialRepay:false,useFullTermInterest:false})
+        }
         const loans =
           stage === 'atomic'
             ? [
@@ -174,6 +183,9 @@ export async function visit(
       if (refuseAgeRead && windowRead) {
         refusedReads++
         throw Error('Test funding window read unavailable')
+      }
+      if (stage==='rentalRequest' && method==='eth_call' && params[0].data?.startsWith('0x01ffc9a7acf6e2fb')) {
+        throw Error('Collection support unavailable for this review')
       }
       const result = await request(method, params)
       if (windowRead && refusedReads) recoveredReads++
@@ -236,7 +248,7 @@ export async function visit(
     }
     // Each scenario starts on an isolated branch of the runner's fork.
     async function itemReview(rent,reverse=false) {
-      await mobile()
+      if(!viewport) await mobile()
       await page.evaluate(r=>location.hash='/markets/'+r,(rent?'rent':'nft')+'/'+(reverse?(rent?'request':'lend'):'new'))
       await page.getByLabel('Token ID').fill(String(id))
       await page.getByLabel(rent?/Daily rent/:/Loan amount/).fill('0')
@@ -247,17 +259,76 @@ export async function visit(
       await page.getByText(/Verified at block/).waitFor()
       assert.ok(await btn('Confirm approval').isDisabled())
       await width()
+      if(viewport && rent) {
+        await page.locator('.rentRecord').getByText(reverse?'Not yet known':'Vault and collection at opening',{exact:true}).waitFor({timeout:8000})
+        await page.locator('.rentFigures').getByText('6.3 mUSDC',{exact:true}).waitFor()
+      }
+      if(viewport && process.env.ALPHA06_CAPTURE_DIR) await page.screenshot({path:process.env.ALPHA06_CAPTURE_DIR+'/'+stage+'-'+viewport+'-'+theme+'.png',fullPage:true})
       await click('Back')
       assert.equal(tx.length,0)
     }
+    async function rentalTake(owner) {
+      await page.evaluate(id=>location.hash='/markets/rent/'+id,id)
+      await page.locator('.rentEditor').waitFor({timeout:10000})
+      await click('Review terms')
+      await page.getByText(/Verified at block/).waitFor({timeout:12000})
+      const approve=btn('Confirm approval')
+      if(await approve.count()){
+        await page.getByText('Vault and collection at opening',{exact:true}).waitFor({timeout:8000})
+        await page.getByLabel('I accept the terms and risks of this step.').check()
+        await approve.click()
+        await page.getByText(/Approval confirmed/).waitFor({timeout:15000})
+        await click('Review terms')
+      }
+      const submit=btn(owner?'Rent out my NFT':'Start rental')
+      await submit.waitFor({timeout:12000})
+      assert.ok(await submit.isDisabled())
+      await width()
+      if(process.env.ALPHA06_CAPTURE_DIR) await page.screenshot({path:process.env.ALPHA06_CAPTURE_DIR+'/'+stage+'-'+viewport+'-'+theme+'.png',fullPage:true})
+      await page.getByLabel('I accept the terms and risks of this step.').check()
+      await submit.click()
+      await page.getByText('Confirmed. Check Portfolio after indexing.').waitFor({timeout:20000})
+      assert.ok(tx.length>=1)
+    }
+    async function rentalContrast() {
+      for(const button of await dialog.locator('button.primary').all()){
+        const contrast=await button.evaluate(element=>{
+          function luminance(rgb) {
+            const [r,g,b]=rgb.match(/\d+/g).slice(0,3).map(n=>n/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+            return .2126*r+.7152*g+.0722*b
+          }
+          const style=getComputedStyle(element),a=luminance(style.color),b=luminance(style.backgroundColor)
+          return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+        })
+        assert.ok(contrast>=4.5,'Rental action contrast '+contrast)
+      }
+    }
+    async function rentalState(name) {
+      await click('Manage #'+id)
+      await btn(name,dialog).waitFor({timeout:10000})
+      assert.ok(await btn(name,dialog).isEnabled())
+      assert.equal(await btn('Return NFT',dialog).count(),Number(stage==='rentalGrace'))
+      if(stage==='rentalGrace') await dialog.getByText(/In grace/).waitFor({timeout:5000})
+      await width()
+      assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+      await rentalContrast()
+      if(process.env.ALPHA06_CAPTURE_DIR) await captureFresh()
+      assert.equal(tx.length,0)
+    }
     async function itemPosition(rent,borrower){
-      for(const theme of ['dark','light']){
-        if((await page.locator('.app.light').count()>0)!==(theme==='light'))await switchTheme()
+      for(const appearance of theme ? [theme] : ['dark','light']){
+        if((await page.locator('.app.light').count()>0)!==(appearance==='light'))await switchTheme()
         await click('Manage #'+id)
         await dialog.getByText(/Grace ends/).first().waitFor()
         assert.equal(await btn('Return NFT').count(),Number(rent&&borrower))
         assert.equal(await dialog.getByRole('button',{name:/Approve payment|Repay in full/}).count(),Number(!rent&&borrower))
-        await captureManagement(stage+'-'+theme)
+        if(viewport) {
+          await rentalContrast()
+          await dialog.getByText('4.3 mUSDC',{exact:true}).waitFor({timeout:10000})
+          await width()
+          assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+          if(process.env.ALPHA06_CAPTURE_DIR) await captureFresh()
+        } else await captureManagement(stage+'-'+appearance)
         await page.keyboard.press('Escape')
         await dialog.waitFor({state:'hidden'})
       }
@@ -614,6 +685,13 @@ export async function visit(
       freshLend:()=>freshReview(true),
       pledger:()=>itemPosition(false,true),
       nftLender:()=>itemPosition(false,false),
+      supplyRental:()=>rentalTake(true),
+      takeRental:()=>rentalTake(false),
+      rentalCharge:()=>rentalState('Charge one day of prepaid rent'),
+      rentalGrace:()=>rentalState('Return NFT'),
+      rentalLate:()=>rentalState('Start default settlement'),
+      rentalRefund:()=>rentalState('Claim to vault'),
+      rentalClaim:()=>rentalState('Claim to vault'),
       rentalOwner:()=>itemPosition(true,false),
       renter:()=>itemPosition(true,true),
       rentalRequest:()=>itemReview(true,true),

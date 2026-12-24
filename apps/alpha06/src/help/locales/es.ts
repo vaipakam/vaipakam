@@ -245,7 +245,7 @@ export default {
     "nfts/renting": [
       "Alquiler de NFT",
       "El alquiler concede uso temporal sin transferir la propiedad.",
-      "En Alquilar se indican colección, número, token de pago, plazo, comisiones y reservas. Portafolio muestra prepago, margen y fechas. El cargo diario consume el anticipo. El arrendatario puede finalizar el uso durante la ventana de pago. Los cobros van a la bóveda.",
+      "Los anuncios ofrecen un NFT y las solicitudes lo buscan. Cada orden fija colección, ID y cantidad. El precio diario cubre todas las unidades. El propietario reserva el NFT y el arrendatario prepaga el plazo más una reserva por demora. Aprobar y empezar son pasos distintos.\nLa bóveda del propietario registra el uso. Una colección ERC-721 compatible puede registrar también al arrendatario. Otras apps pueden no reconocerlo. La cartera muestra el fin del uso. Una pausa puede retrasar la liquidación sin ampliarlo.\nLos cargos diarios salen del prepago. Al devolver antes se cuenta cada día iniciado, salvo si rige el plazo completo. El alquiler y la reserva sobrantes se reclaman aparte. En impago no hay reembolso. Cada titular cobra en su bóveda.",
     ],
     "nfts/collateral": [
       "NFT en garantía",
