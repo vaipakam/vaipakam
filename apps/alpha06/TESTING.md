@@ -440,6 +440,12 @@ Do not publish until the final event definitions, fresh addresses, token identit
 
 Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 52 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
 
+### Disposable Anvil state
+
+Run `npm run test:anvil-state` for independent node directories, a failed fixture, a missing launcher and a replaced directory. Run `npm run test:fresh` and then `npm run test:services` serially from Alpha06. These package commands put a POSIX launcher on the child process path. Each node receives its own `--cache-path` under a private run directory in the system temporary folder. Use an isolated temporary folder outside any Git checkout and set `ALPHA06_CAPTURE_DIR` outside the disposable state. A successful suite waits for node shutdown and prints `Removed disposable Anvil state`. The runner prints its private state path before launching the suite. A failed or interrupted suite retains that directory. The interruption test sends SIGTERM only to a disposable child and verifies that the printed directory still exists. Inspect retained directories only after their nodes stop.
+
+The cleanup covers only that run. Shared fork reads, pre-existing archives, the keeper fixture, other nodes and screenshot reports stay separate. The pinned fork suite already has a private home. Direct invocation of a shared harness outside the package scripts does not use the launcher.
+
 ### Deployment dashboard
 
 Run npm run --silent dashboard > /tmp/alpha06.html. Each network uses a separate block for contract reads. Verify the address and block time, seven selectors, feature switches, previous two hourly records, index agreement and recent network scans. Missing evidence is Unknown. The dashboard cannot determine contract version from selectors or replace a test transaction and manual notification check.
