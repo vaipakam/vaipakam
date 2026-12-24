@@ -289,6 +289,8 @@ function Editor({
         )
       : []
   const disabled = busy || !!review || done || !!offer
+  // Disabled text inputs clip long token IDs and cannot scroll by keyboard.
+  const fixedTerms = rent && (!!review || done || !!offer)
   return (
     <section className={'panel pad overview' + (rent ? ' rentEditor' : '')}>
       {rent ? (
@@ -319,21 +321,47 @@ function Editor({
           </label>
           <label>
             {t('Token ID')}
-            <input inputMode="numeric" disabled={disabled} value={id} onChange={(e) => setId(e.target.value)} />
+            {fixedTerms ? (
+              <output dir="ltr">{id}</output>
+            ) : (
+              <input inputMode="numeric" disabled={disabled} value={id} onChange={(e) => setId(e.target.value)} />
+            )}
           </label>
           {contract === collections[2] && (
             <label>
               {t('Quantity')}
-              <input inputMode="numeric" disabled={disabled} value={units} onChange={(e) => quantity(e.target.value)} />
+              {fixedTerms ? (
+                <output dir="ltr">{units}</output>
+              ) : (
+                <input
+                  inputMode="numeric"
+                  disabled={disabled}
+                  value={units}
+                  onChange={(e) => quantity(e.target.value)}
+                />
+              )}
             </label>
           )}
           <label>
             {t(rent ? 'Daily rent' : 'Loan amount')} · mUSDC
-            <input inputMode="decimal" disabled={disabled} value={amount} onChange={(e) => setAmount(e.target.value)} />
+            {fixedTerms ? (
+              <output dir="ltr">{amount}</output>
+            ) : (
+              <input
+                inputMode="decimal"
+                disabled={disabled}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            )}
           </label>
           <label>
             {t('Term in days')} · 1–365
-            <input disabled={disabled} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+            {fixedTerms ? (
+              <output dir="ltr">{days}</output>
+            ) : (
+              <input disabled={disabled} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+            )}
           </label>
           {!rent && (
             <label>

@@ -109,7 +109,36 @@ try {
         }
         await page.close()
       }
-  console.log('Rental screen checks', cases)
+  // Exercise the widest possible token number at the narrowest supported width.
+  const tokenId = String(2n ** 256n - 1n)
+  for (const theme of ['light', 'dark']) {
+    const page = await marketPage(browser, 'ta', 320, theme)
+    await page.route('**/api/market*', (route) =>
+      route.fulfill({ json: { time: now, loans: [], offers: [{ ...rows[2], tokenId }] } }),
+    )
+    await page.goto(origin + '/#/markets/rent')
+    await page.locator('.rentRow').first().waitFor()
+    assert.ok(
+      await page
+        .locator('.rentFilters button')
+        .evaluateAll((buttons) => buttons.length === 3 && buttons.every((b) => b.clientHeight < 82)),
+    )
+    if (dir) await page.screenshot({ path: dir + '/market-320-ta-' + theme + '.png', fullPage: true })
+    await page.locator('.rentRow').first().click()
+    const value = page.locator('.rentFields output').first()
+    assert.equal(await value.textContent(), tokenId)
+    assert.ok(
+      await value.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth + 1 &&
+          el.scrollHeight <= el.clientHeight + 1 &&
+          document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    )
+    if (dir) await page.screenshot({ path: dir + '/multi-320-ta-' + theme + '.png', fullPage: true })
+    await page.close()
+  }
+  console.log('Rental screen checks', cases, 'and 4 narrow layouts')
 } finally {
   await browser.close()
 }

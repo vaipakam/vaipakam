@@ -331,14 +331,27 @@
 }
 @media (max-width: 620px) {
   .rentFilters > div {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
     align-items: stretch;
   }
   .rentFilters button {
+    flex: 1 1 max-content;
+    max-width: 100%;
     min-width: 0;
     white-space: normal;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
+}
+
+.rentFields output {
+  display: block;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 550;
+  padding-block: 5px;
+  border-bottom: 1px solid var(--line);
 }
