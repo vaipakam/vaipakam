@@ -1,3 +1,5 @@
+import {useOrderClock} from './useOrderClock.ts'
+import {currentOrders} from './datedOrder.ts'
 import { NoticeLanguage } from './Notice.tsx'
 import { AccountNotices, useAccountNotices } from './AccountNotices.tsx'
 import { SwitchTarget } from './walletContext.ts'
@@ -182,7 +184,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     personal = page === 'activity' && id === 'mine'
   const notices = useAccountNotices(viewing, inbox)
   const { market, note } = useWalletMarket(account, feed)
-  const orders = market?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
+  const orders = currentOrders(market?.orders ?? [])
   const pendingOrder = useRef<{ order: Trade; path: string; until: number } | undefined>(undefined)
   const start = (t: Trade) => {
     if (account) return review(t)
@@ -230,6 +232,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     } catch {}
   }, [pair, itemPage, payload])
   const books = networks.books
+  useOrderClock([...(market?.orders ?? []), ...books.flatMap(b=>b.feed.orders)])
   const directory = browse && !(itemPage && payload)
   const showCurrent = (!directory && !marketLog) || networks.ids.includes(networkId)
   const needsWallet = (page === 'portfolio' && section !== 'networks') || inbox || pair || (itemPage && payload)
@@ -624,7 +627,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <p>Compare posted offers and requests across token pairs.</p>
             <section className="panel">
               <Book
-                rows={books.flatMap((b) => b.feed.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000))}
+                rows={books.flatMap((b) => currentOrders(b.feed.orders))}
                 account={account}
                 review={start}
               />

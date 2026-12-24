@@ -2,7 +2,7 @@
 
 ## Product decision
 
-For a borrower posting an ERC-20 request, show **Due by** first. Put **Use a fixed number of days** under the calendar as a secondary choice. Keep existing drafts and signed terms unchanged. Reuse the UTC calendar and show the exact cutoff and local equivalent during review. For a date-only choice, propose 23:59:59 UTC on the selected date. This is an interface convention for review, not a contract requirement. Keep “Borrow until at least” as a separate search filter. An exact shared repayment time cannot be promised.
+For a borrower posting an ERC-20 request, show **Due by** first. Keep **Due on** for funding today and **Fixed term** for a duration starting at funding. Keep existing drafts and signed terms unchanged. Reuse the UTC calendar and show the exact cutoff and local equivalent during review. For a date-only choice, propose 23:59:59 UTC on the selected date. This is an interface convention for review, not a contract requirement. Keep “Borrow until at least” as a separate search filter. An exact shared repayment time cannot be promised.
 
 Example with a 30 December 23:59:59 UTC deadline
 
@@ -67,7 +67,7 @@ The shared rule for a dated request is LibDueBy.term, exposed to the app by @vai
 - packages/lib/src/dueBy.ts
 - apps/alpha06/src/calendar.ts, Trade.tsx, model.ts, protocol.ts, marketChanges.ts, holders.ts, accountFilters.ts, Portfolio.tsx, instant.ts
 
-Current Alpha06 restricts dated requests and sends zero for dueBy. The existing “Due on” schedule constrains a fixed term to a same-day funding window. This plan is a proposal. It does not enable transactions.
+The existing “Due on” schedule constrains a fixed term to a same-day funding window. A Due by request instead signs a deadline and zero duration. The duration in a lender acceptance comes from the current block.
 
 ## First delivery and data limits
 
@@ -85,4 +85,12 @@ The baseline at 390 pixels puts the order book below the complete form. A shortc
 
 The deterministic screen test uses a 7-day selection, 10 for exactly 7 days and 20 for 10 days with time-based interest. Another 50 offered for 6 days joins only the 6-day comparison. Of the full-term offers, 30 matches exactly while the 14-day offer is unverified. The test checks both themes and viewport widths. The Anvil journey uses a real lender post with local test tokens and a controlled index snapshot. It checks the amount, focus flow and absence of wallet writes while comparing.
 
-The initial implementation is limited to date discovery. It does not calculate a combined executable total, modify consent, or claim the lending balance will still be available. The calendar uses browser UTC for browsing. Contract time remains the source of truth for review and execution.
+The comparison is limited to date discovery. It does not calculate a combined executable total, modify consent, or claim the lending balance will still be available. The calendar uses browser UTC for browsing. Contract time remains the source of truth for review and execution.
+
+## Public request implementation
+
+The shared clock resolves each visible request independently. Orders and depth refresh at the next term boundary and on tab return. Wallet reads resolve against a block. Portfolio retains dated requests for inspection and cancellation after expiry. A replacement needs fresh terms.
+
+For public token requests the review checks the network opening status, minimum age and maximum duration. The lender compares the selected request, deadline, expiry and resolved term with the chain before signing. A changed term requires a new review. On confirmation the interface associates the date event with the offer, loan, parties and details emitted by the same deployment. Incomplete evidence leaves the actual maturity unknown. The loan record remains authoritative for later changes.
+
+Private signed orders, basket collateral, rentals and refinancing stay outside this flow. The comparison remains separate from the executable quote. Real network readiness and the final security review are release checks.

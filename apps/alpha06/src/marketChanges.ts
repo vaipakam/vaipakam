@@ -20,7 +20,7 @@ export function changedRows(rows: { at: number; change?: Change; changes?: Chang
 export function checkedQuote(id: bigint, o: Offer, current: boolean, linked: bigint, time: bigint) {
   if (
     o.id !== id ||
-    o.dueBy ||
+    o.dueBy == null ||
     !current ||
     linked ||
     o.accepted ||
@@ -35,7 +35,7 @@ export function checkedQuote(id: bigint, o: Offer, current: boolean, linked: big
   return quote(
     {
       ...o,
-      dueBy: 0,
+      dueBy: Number(o.dueBy),
       chainId: networkId,
       status: 'active',
       offerId: Number(id),
