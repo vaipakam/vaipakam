@@ -17,12 +17,13 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
-import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title FeeSlicesTest — #4226
 /// @notice The opening fee's fixed slices, end to end through a third-party
@@ -90,7 +91,10 @@ contract FeeSlicesTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -99,12 +103,12 @@ contract FeeSlicesTest is SetupTest {
     function _offers() internal returns (uint256 lo, uint256 bo) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        lo = OfferCreateFacet(address(diamond)).createOffer(
+        lo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, address(0)), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
         vm.prank(borrower);
-        bo = OfferCreateFacet(address(diamond)).createOffer(
+        bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, integ), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
@@ -297,10 +301,9 @@ contract FeeSlicesTest is SetupTest {
     /// A flagged wallet cannot make a fill, so no matcher slice reaches it.
     function test_flaggedMatcher_cannotMatch() public {
         (uint256 lo, uint256 bo) = _offers();
-        address oracle = makeAddr("sanctionsOracle");
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector), abi.encode(false));
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, address(this)), abi.encode(true));
-        ProfileFacet(address(diamond)).setSanctionsOracle(oracle);
+        MockSanctionsList oracle = new MockSanctionsList();
+        oracle.setFlagged(address(this), true);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
         vm.expectRevert();
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
     }

@@ -12,6 +12,7 @@ import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
@@ -214,7 +215,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
             // which code to run, so one timelocked change reaches every vault.
             // #3393 — created with CREATE2, salted by the owner wallet and
             // constructed with no call data, so its address is a function of
-            // its creation owner alone (`LibUserVault.predict`); it is
+            // its creation owner alone; it is
             // initialized in this same transaction, recording that owner.
             proxy = address(new BeaconProxy{salt: bytes32(uint256(uint160(user)))}(s.vaultBeacon, ""));
             VaipakamVaultImplementation(proxy).initialize(s.diamondAddress, user);
@@ -283,6 +284,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         // #3667 part A: no route pulls a position token into a vault (an
         // ERC-20 `transferFrom` and an ERC-721 one share a selector).
         LibPositionNFT.requireNotPositionToken(token);
+        LibAssetKind.requireFungible(token);
         address proxy = getOrCreateUserVault(user);
         // Direct user → vault transfer using the Diamond's existing
         // allowance from `user`. Token contract sees msg.sender =
@@ -391,6 +393,9 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         address token,
         uint256 amount
     ) external onlyDiamondInternal {
+        // Every caller books the wallet's own Permit2 pull for an opening
+        // step or a deposit, so the asset is asked its kind here (PLT-110).
+        LibAssetKind.requireFungible(token);
         LibVaipakam.recordVaultDeposit(user, token, amount);
     }
 
@@ -569,6 +574,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         uint256 tokenId
     ) external onlyDiamondInternal {
         LibPositionNFT.requireNotPositionToken(nftContract); // #3667 part A
+        LibAssetKind.requireKind(nftContract, LibVaipakam.AssetType.ERC721);
         address proxy = getOrCreateUserVault(user);
         IERC721(nftContract).safeTransferFrom(from, proxy, tokenId);
         if (IERC721(nftContract).ownerOf(tokenId) != proxy) revert NftNotDelivered(nftContract, tokenId, proxy);
@@ -595,6 +601,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         uint256 amount
     ) external onlyDiamondInternal {
         LibPositionNFT.requireNotPositionToken(nftContract); // #3667 part A
+        LibAssetKind.requireKind(nftContract, LibVaipakam.AssetType.ERC1155);
         address proxy = getOrCreateUserVault(user);
         uint256 before = IERC1155(nftContract).balanceOf(proxy, tokenId);
         IERC1155(nftContract).safeTransferFrom(from, proxy, tokenId, amount, "");

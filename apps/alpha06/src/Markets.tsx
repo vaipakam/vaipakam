@@ -1,4 +1,6 @@
 import { useDisplayText } from './displayContext.ts'
+import {useOrderClock} from './useOrderClock.ts'
+import {currentOrders, utcStamp} from './datedOrder.ts'
 import { WalletAction } from './walletContext.ts'
 import { recentLoans } from './discovery.ts'
 import { Help } from './help/Guide.tsx'
@@ -320,7 +322,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                     </span>
                     <b>
                       {pct(o.rate)}
-                      <small>{o.days} days</small>
+                      <small>{o.days} days{o.dueBy ? ' if filled now · Due by '+utcStamp(o.dueBy) : ''}</small>
                     </b>
                     <span className="volume">
                       <i style={{ width: Number((o.open * 100n) / max) + '%' }} />
@@ -445,7 +447,8 @@ export function Market({
     }
   }
   const current = verified ? mergeMarket(feed, verified.changes, verified.snapshot) : feed
-  const orders = current.orders.filter((x) => x.pair === pair.id),
+  useOrderClock(current.orders)
+  const orders = currentOrders(current.orders).filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [picked, copy] = useState<PickRate>()
   const text = useDisplayText()
@@ -453,6 +456,18 @@ export function Market({
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState({ apr: 0, amount: 0n })
   const [lend, setLend] = useState(initialLend)
+  // Re-evaluate the UTC term even if the market feed is idle.
+  const [, refreshTerm] = useState(0)
+  useEffect(() => {
+    if (!date) return
+    const refresh = () => refreshTerm(value => value + 1)
+    const timer = setInterval(refresh, 15000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [date])
   const days = termDays(date, Date.now())
   return (
     <>
@@ -516,6 +531,7 @@ export function Market({
               <Chart loans={loans} />
             ) : tab === 'Order book' ? (
               <Depth
+                date={date}
                 key={[pair.id, days, account, viewer].join('/')}
                 pick={(selection) => {
                   setLend(selection.lend)
@@ -569,6 +585,14 @@ export function Market({
           )}
         </div>
         <Ticket initialPost={initialPost}
+          compareTerm={() => {
+            choose('Order book')
+            requestAnimationFrame(() => {
+              const panel = document.getElementById('date-sources')
+              panel?.focus({preventScroll:true})
+              panel?.scrollIntoView({block:'start'})
+            })
+          }}
           draft={draft}
           picked={picked}
           setBudget={setBudget}

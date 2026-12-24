@@ -94,7 +94,7 @@ test('a renter posts a request to rent: a shortfall is stated first, then the re
   await expect(receipt).toContainText('None: a rental has no collateral and no health factor');
   await expect(receipt).toContainText('starts the rental at once, with no further step from you');
   await expect(receipt).toContainText('You cannot withdraw them until you cancel it or it ends');
-  await expect(receipt).toContainText('Wallet prompts: 2.');
+  await expect(receipt).toContainText('Wallet prompts: 3.');
   await fitsWidth(page);
 
   await flow.getByTestId('rent-request-consent').check();

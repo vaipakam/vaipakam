@@ -57,7 +57,7 @@ vi.mock('../chain/receiptSync', () => ({
   publishReceiptInvalidationGlobal: () => {},
 }));
 
-import { ensureAllowance, trackApproval } from '../contracts/erc20';
+import { ensureAllowance, raiseAllowance, trackApproval } from '../contracts/erc20';
 import { copy } from '../content/copy';
 import { StandingApprovalNotice } from './StandingApprovalNotice';
 import { clearStandingApproval, flowSettled, noteStandingApproval, standingApprovals } from './standingApprovals';
@@ -68,6 +68,11 @@ import {
   readAgain,
   setWalletReadSource,
 } from './walletReads';
+import type { ApprovalFlow } from '../contracts/approvalFlow';
+
+/** A step on its own, outside `withApprovals`: these tests judge the record
+ *  the read-again keeps, not the step's own end. */
+const approvalStep = () => beginFlow() as ApprovalFlow;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -168,9 +173,9 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
     const publicClient = chain.publicClient as unknown as PublicClient;
     const walletClient = chain.walletClient as unknown as WalletClient;
     // The old screen's step approves, then has to put the approval back.
-    const flow = beginFlow();
+    const flow = approvalStep();
     const approval = trackApproval();
-    await ensureAllowance({
+    await raiseAllowance({
       flow,
       publicClient,
       walletClient,
@@ -258,9 +263,9 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
   it('records it when the cleanup fails on a read, before the fence', async () => {
     const publicClient = chain.publicClient as unknown as PublicClient;
     const walletClient = chain.walletClient as unknown as WalletClient;
-    const flow = beginFlow();
+    const flow = approvalStep();
     const approval = trackApproval();
-    await ensureAllowance({
+    await raiseAllowance({
       flow,
       publicClient,
       walletClient,
@@ -282,9 +287,9 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
     vi.unstubAllEnvs();
     const publicClient = chain.publicClient as unknown as PublicClient;
     const walletClient = chain.walletClient as unknown as WalletClient;
-    const flow = beginFlow();
+    const flow = approvalStep();
     const approval = trackApproval();
-    await ensureAllowance({
+    await raiseAllowance({
       flow,
       publicClient,
       walletClient,
@@ -302,11 +307,11 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
   it('an approval a step left open is recorded when the figures are read again (Codex #4636 r10, r14)', async () => {
     const publicClient = chain.publicClient as unknown as PublicClient;
     const walletClient = chain.walletClient as unknown as WalletClient;
-    const flow = beginFlow();
+    const flow = approvalStep();
     // No tracking of its own (the VPFI deposit's shape): approve, then write.
     await ensureAllowance({ flow, publicClient, walletClient, token: TOKEN, owner: ACCOUNT, spender: DIAMOND, amount: 5n });
     // A step whose write already succeeded leaves nothing behind.
-    const other = beginFlow();
+    const other = approvalStep();
     await ensureAllowance({ flow: other, publicClient, walletClient, token: `0x${'04'.repeat(20)}`, owner: ACCOUNT, spender: DIAMOND, amount: 5n });
     flowSettled(other);
     expect(standingApprovals()).toHaveLength(0);

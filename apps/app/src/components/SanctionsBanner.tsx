@@ -13,6 +13,11 @@
  * said. Each has a different party to contact. The flag and the reason are
  * one read at one block, so the banner never pairs a flag with a reason from
  * another moment.
+ *
+ * Two screens can flag a wallet. The opening screen blocks new positions
+ * only; the bar also blocks claims, payouts and running others' steps. The
+ * banner states the restriction that applies, never the wider one, and says so
+ * when the bar has not been read.
  */
 import { OctagonAlert } from 'lucide-react';
 import { copy } from '../content/copy';
@@ -56,11 +61,18 @@ export function recourseLine(source: SanctionsSource): string {
   }
 }
 
+/** What stays open to a flagged wallet. Only a bar that answered "not barred"
+ *  says claims and withdrawals are open; one not read says that it is not. */
+export function restrictionLine(barred: boolean, barRead: boolean): string {
+  if (barred) return copy.sanctions.line3;
+  return barRead ? copy.sanctions.line3OpeningOnly : copy.sanctions.line3BarUnread;
+}
+
 export function SanctionsBanner() {
-  // The flag and its explanation come from one read at one block, so they
-  // arrive, refresh and clear together.
-  const { flagged, reasons } = useSanctionsCheck();
-  if (!flagged) return null;
+  // The flag shows as soon as it is read; why it stands follows on its own
+  // read, and is dropped with the flag.
+  const { barred, barRead, opening, reasons } = useSanctionsCheck();
+  if (!barred && opening !== 'flagged') return null;
   return (
     <div className="banner banner-danger" role="alert">
       <OctagonAlert aria-hidden />
@@ -68,7 +80,7 @@ export function SanctionsBanner() {
         <div className="banner-title">{copy.sanctions.title}</div>
         <p style={{ margin: '6px 0 0' }}>{copy.sanctions.line1}</p>
         <p style={{ margin: '6px 0 0' }}>{copy.sanctions.line2}</p>
-        <p style={{ margin: '6px 0 0' }}>{copy.sanctions.line3}</p>
+        <p style={{ margin: '6px 0 0' }}>{restrictionLine(barred, barRead)}</p>
         {reasons.map((reason) => (
           <p key={reason} style={{ margin: '6px 0 0' }}>
             {recourseLine(reason)}

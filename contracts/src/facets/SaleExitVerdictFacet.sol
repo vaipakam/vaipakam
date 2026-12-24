@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
@@ -194,7 +195,7 @@ contract SaleExitVerdictFacet {
             }
         }
 
-        // Tier-1 screen of the submitting address (fail-open, as at the entry).
+        // Tier-1 screen of the submitting address (the same as at the entry).
         bool callerFlagged = LibVaipakam.isSanctionedAddress(caller);
         if (callerFlagged) {
             _add(r, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, caller), 0);
@@ -268,7 +269,7 @@ contract SaleExitVerdictFacet {
             if (_full(r)) return _trim(r);
         }
 
-        // The holder receives the proceeds. The listing screens it fail-open
+        // The holder receives the proceeds. The listing screens it by the closing rule
         // at creation; the direct sale moves the position under the fail-closed
         // move gate, which refuses a confirmed flag during an oracle outage too.
         if (
@@ -317,7 +318,7 @@ contract SaleExitVerdictFacet {
             }
         }
         // The listing vehicle escrows no collateral, so it needs ERC-20 collateral.
-        if (listing && loan.collateralAssetType != LibVaipakam.AssetType.ERC20) {
+        if (listing && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) {
             _add(
                 r,
                 abi.encodeWithSelector(EarlyWithdrawalFacet.SaleOfferCollateralMustBeERC20.selector),
@@ -417,7 +418,7 @@ contract SaleExitVerdictFacet {
         // Governance's per-asset pause covers both legs on both routes.
         _assetPause(r, loan.principalAsset);
         if (_full(r)) return _trim(r);
-        _assetPause(r, loan.collateralAsset);
+        _assetPause(r, LibLoanCollateral.asset(loan));
         if (_full(r)) return _trim(r);
 
 

@@ -7,6 +7,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHANGE_KINDS,
+  AUTO_STEPS,
+  AUTO_STEP_REASONS,
+  DUE_NOTICE_STAGES,
   LOCK_OUTCOMES,
   OUTFLOW_CLASS_NAMES,
   OUTFLOW_ITEMS_MAX,
@@ -517,6 +520,76 @@ describe('vault code alerts (#3422)', () => {
   });
 });
 
+describe('the automatic-step notice (#4425)', () => {
+  const ns = (over: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: {
+      kind: 'automationNotRun',
+      loanId: 7,
+      stage: 'repaymentOpen',
+      dueAt: 1_800_000_000,
+      graceEndAt: 1_800_086_400,
+      steps: [{ step: 'extend', reason: 'unfunded' }],
+      ...over,
+    },
+  });
+
+  it('refuses an unknown stage, step or reason, a repeated step, and a grace end before the due date', () => {
+    expect(parseAddressedAlert(ns())).not.toBeNull();
+    expect(parseAddressedAlert(ns({ stage: 'late' }))).toBeNull();
+    expect(parseAddressedAlert(ns({ steps: [{ step: 'sell', reason: 'waiting' }] }))).toBeNull();
+    expect(parseAddressedAlert(ns({ steps: [{ step: 'extend', reason: 'because' }] }))).toBeNull();
+    expect(parseAddressedAlert(ns({ steps: [] }))).toBeNull();
+    expect(
+      parseAddressedAlert(ns({ steps: [{ step: 'extend', reason: 'waiting' }, { step: 'extend', reason: 'unread' }] })),
+    ).toBeNull();
+    expect(parseAddressedAlert(ns({ graceEndAt: 1_799_999_999 }))).toBeNull();
+    expect(parseAddressedAlert(ns({ loanId: 1.5 }))).toBeNull();
+  });
+
+  it('names each step and its reason, the dates in UTC, and what the borrower can do, with no amount', () => {
+    const { text, title } = renderTelegramAlert(parseAddressedAlert(ns()) as AddressedAlert, ctx);
+    expect(title).toBe('An automatic step has not run yet');
+    expect(text).toContain('Automatic extension: your payment reserve and other free balance do not cover');
+    expect(text).toContain(`${new Date(1_800_000_000 * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+    expect(text).toContain('Paused time does not count');
+    expect(text).toContain('https://app.example/loans/7');
+    expect(text).not.toMatch(/\d+(\.\d+)? (USDC|ETH|WETH)/);
+  });
+
+  it('says a step the automation service is not running is not being tried, never that it may still run', () => {
+    const off = [{ step: 'extend', reason: 'notRunning' }];
+    const { text } = renderTelegramAlert(parseAddressedAlert(ns({ steps: off })) as AddressedAlert, ctx);
+    expect(text).toContain("Automatic extension: the platform's automation service is not running this step");
+    expect(text).toContain('none of these steps will run by itself');
+    expect(text).not.toContain('may still run');
+    expect(text).not.toContain('tried again');
+    // A refinance no lender can take is the same.
+    for (const reason of ['noRequest', 'requestEnded']) {
+      const r = renderTelegramAlert(parseAddressedAlert(ns({ steps: [...off, { step: 'refinance', reason }] })) as AddressedAlert, ctx);
+      expect(r.text).toContain('none of these steps will run by itself');
+      expect(r.text).not.toContain('no lender offer has filled');
+    }
+    const mixed = [...off, { step: 'refinance', reason: 'noMatch' }];
+    const m = renderTelegramAlert(parseAddressedAlert(ns({ steps: mixed })) as AddressedAlert, ctx);
+    expect(m.text).toContain('It may still run');
+  });
+
+  it('says at the due date that the loan is in grace and can be defaulted after it', () => {
+    const steps = [
+      { step: 'refinance', reason: 'noMatch' },
+      { step: 'repay', reason: 'reserveShort' },
+    ];
+    const { text, title } = renderTelegramAlert(parseAddressedAlert(ns({ stage: 'due', steps })) as AddressedAlert, ctx);
+    expect(title).toBe('Loan due: no automatic step has run');
+    expect(text).toContain('in its grace period');
+    expect(text).toContain('After that the loan can be defaulted.');
+    expect(text).toContain('Automatic refinance: no lender offer has filled your refinance request yet.');
+    expect(text).toContain('Repayment from your payment reserve: the payment reserve is short of the whole repayment.');
+  });
+});
+
 // ─── #4889 — the content rules over every alert ─────────────────────────────
 
 describe('content rules over every alert (#4889)', () => {
@@ -530,6 +603,13 @@ describe('content rules over every alert (#4889)', () => {
       (['entered', 'week', 'day'] as const).map((stage) => ({ kind: 'fallbackEnd', loanId: 3, role, stage, endAt: AT })),
     ),
     ...LOCK_OUTCOMES.map((outcome) => (outcome === 'refused' ? { kind: 'lock', outcome, reason: 'NotOwner' } : { kind: 'lock', outcome })),
+    // #4425 — both stages, every reason, and the case where no step is tried.
+    ...DUE_NOTICE_STAGES.flatMap((stage) =>
+      AUTO_STEP_REASONS.map((reason) => ({
+        kind: 'automationNotRun', loanId: 7, stage, dueAt: AT, graceEndAt: AT + 86_400,
+        steps: AUTO_STEPS.map((step) => ({ step, reason })),
+      })),
+    ),
     { kind: 'locked', by: null },
     { kind: 'locked', by: OTHER },
     { kind: 'replacement', nominee: OTHER, by: OTHER },
@@ -595,7 +675,7 @@ describe('content rules over every alert (#4889)', () => {
 
   it('covers every alert kind and every change kind', () => {
     const kinds = new Set(parsed.map((m) => m.alert.kind));
-    for (const k of ['hf', 'preGrace', 'preGraceBorrowing', 'fallbackEnd', 'lock', 'locked', 'replacement', 'gather', 'payout', 'change', 'termsAnnounced', 'outflow', 'delegation', 'vaultCode']) {
+    for (const k of ['hf', 'preGrace', 'preGraceBorrowing', 'automationNotRun', 'fallbackEnd', 'lock', 'locked', 'replacement', 'gather', 'payout', 'change', 'termsAnnounced', 'outflow', 'delegation', 'vaultCode']) {
       expect(kinds.has(k as AddressedAlert['alert']['kind']), k).toBe(true);
     }
     const changes = new Set(parsed.flatMap((m) => (m.alert.kind === 'change' ? [m.alert.change] : [])));

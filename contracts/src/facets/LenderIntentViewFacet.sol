@@ -7,6 +7,10 @@ import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
 import {LibMarketLedger} from "../libraries/LibMarketLedger.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {LenderIntentFacet} from "./LenderIntentFacet.sol";
+import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
@@ -57,7 +61,9 @@ contract LenderIntentViewFacet {
     ///         effect, and whether the owner chose it (`chosen`) or it is the
     ///         default (on when the slot has no end date, off when it has one).
     ///         While it is on, anyone may run the roll and the re-commit for the
-    ///         slot's loans; the slot owner always may.
+    ///         slot's loans; the slot owner always may. A basket slot
+    ///         (`collateralAsset` zero, #4537) reads off: its loans are not
+    ///         rolled or re-committed in v1.
     function getRelendReturns(
         address owner,
         address lendingAsset,
@@ -69,16 +75,54 @@ contract LenderIntentViewFacet {
         enabled = LibIntentTerms.relendOn(s, owner, lendingAsset, collateralAsset, slot);
     }
 
+    /// @notice The one admission rule for what a slot names, pair slot and
+    ///         basket slot alike: the lending asset is an ERC-20 (it does not
+    ///         answer as an NFT), is not priced by an exchange rate, and is
+    ///         priced now, with the smallest fill worth at least the governed
+    ///         floor; a pair slot's collateral is an ERC-20 and is priced now.
+    ///         Returns when the slot may be set; reverts otherwise.
+    /// @dev    `LenderIntentFacet.setLenderIntent` and
+    ///         `BasketSlotFacet.setBasketSlot` self-call it, so refresh those
+    ///         facets with this one. A view: it reads and holds nothing.
+    ///
+    ///         Both legs of a pair are priced by the one shared value rule:
+    ///         every fill is sized from the lender's loan-to-value ceiling,
+    ///         which needs both prices, so a slot on an unpriced leg could
+    ///         never fill. The collateral is valued at one base unit only to
+    ///         run the rule's refusals. The smallest fill's floor is also the
+    ///         least money each balance in the keeper's feed locks (#3811), so
+    ///         one-unit slots cannot enter it. Asked when a slot is set: a
+    ///         later price move does not evict it, and a re-set asks again.
+    /// @param lendingAsset    The asset the slot lends.
+    /// @param collateralAsset The pair slot's collateral asset, or zero for a
+    ///                        basket slot, whose assets
+    ///                        `BasketFacet.requireBasketLegsAdmitted` checks.
+    /// @param minFillAmount   The slot's smallest fill.
+    function requireSlotAdmitted(address lendingAsset, address collateralAsset, uint256 minFillAmount) external view {
+        LibPriceGuard.requireNotRatePricedLending(lendingAsset); // #3683
+        LibAssetKind.requireFungible(lendingAsset);
+        NumeraireValueFacet values = NumeraireValueFacet(address(this));
+        if (collateralAsset != address(0)) {
+            LibAssetKind.requireFungible(collateralAsset);
+            values.getNumeraireValue(collateralAsset, 1, false);
+        }
+        uint256 value = values.getNumeraireValue(lendingAsset, minFillAmount, false);
+        uint256 minimum = LibVaipakam.cfgMinIntentFillNumeraire();
+        if (value < minimum) revert LenderIntentFacet.LenderIntentFillBelowMinimum(value, minimum);
+    }
+
     /// @notice Read a standing intent. `active == false` ⇒ none / cancelled.
+    /// @dev    #4537 — `collateralAsset` zero reads the owner's BASKET slot on
+    ///         `lendingAsset` (its accepted assets and caps are on
+    ///         `BasketSlotFacet.getBasketSlot`); a basket slot's
+    ///         `maxInitLtvBps` is always zero.
     function getLenderIntent(
         address owner,
         address lendingAsset,
         address collateralAsset,
         uint8 slot
     ) external view returns (LibVaipakam.LenderIntent memory) {
-        return LibVaipakam.storageSlot().lenderIntent[owner][lendingAsset][
-            collateralAsset
-        ][slot];
+        return LibVaipakam.intentAt(LibVaipakam.storageSlot(), owner, lendingAsset, collateralAsset, slot);
     }
 
     /// @notice Aggregate LIVE principal currently out from `owner`'s intent on
@@ -201,8 +245,12 @@ contract LenderIntentViewFacet {
             // (cancelled, or its lend-until time leaves no room for another
             // loan): `rollIntentLoan` would refuse it, and it settles through
             // the normal claim.
+            // #4537 — a basket slot's loan is never rolled in version 1
+            // (`rollIntentLoan` refuses it by name); it settles through the
+            // normal claim.
+            if (io.collateralAsset == address(0)) continue;
             LibVaipakam.LenderIntent storage intent =
-                s.lenderIntent[io.owner][io.lendingAsset][io.collateralAsset][io.slot];
+                LibVaipakam.intentAt(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot);
             if (!intent.active || !LibIntentTerms.windowOpen(intent)) continue;
             buf[n] = LibMetricsTypes.toRollableIntentLoan(loanId, io, open, held);
             n++;
@@ -257,7 +305,7 @@ contract LenderIntentViewFacet {
                 _summary(s, key, s.lendingBalance[key.owner][key.lendingAsset]);
             intents[i] = LibMetricsTypes.OwnerLenderIntentSummary({
                 intent: row,
-                active: s.lenderIntent[key.owner][key.lendingAsset][key.collateralAsset][key.slot].active
+                active: LibVaipakam.intentAt(s, key.owner, key.lendingAsset, key.collateralAsset, key.slot).active
             });
         }
     }
@@ -269,7 +317,7 @@ contract LenderIntentViewFacet {
         returns (LibMetricsTypes.LenderIntentSummary memory)
     {
         LibVaipakam.LenderIntent storage intent =
-            s.lenderIntent[key.owner][key.lendingAsset][key.collateralAsset][key.slot];
+            LibVaipakam.intentAt(s, key.owner, key.lendingAsset, key.collateralAsset, key.slot);
         uint256 live = s.lenderIntentLivePrincipal[key.owner][key.lendingAsset][key.collateralAsset][key.slot];
         uint256 could = LibIntentTerms.windowOpen(intent) ? LibMarketLedger.slotCouldFill(intent, live, balance) : 0;
         return LibMetricsTypes.toLenderIntentSummary(key, intent, live, could);

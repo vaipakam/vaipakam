@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
@@ -198,7 +199,7 @@ library LibTierExclusion {
         } else if (
             !lenderSide &&
             loan.status == LibVaipakam.LoanStatus.FallbackPending &&
-            loan.collateralAsset == s.vpfiToken
+            LibLoanCollateral.asset(loan) == s.vpfiToken
         ) {
             // #1566 slice 2 — the fallback custody clause (see the header):
             // the whole custody row, charged to the stored borrower whoever

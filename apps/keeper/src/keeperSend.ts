@@ -22,7 +22,7 @@
 import { keccak256, type Address, type Hex, type PublicClient, type WalletClient } from 'viem';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
 import { signGuarded } from './signingGuard';
-import { broadcastSigned, heldUnminedNonces, isDefinitiveRejection, isSendPastDeadline, withGasLimitRule, withSubmissionSlot } from './submissionQueue';
+import { broadcastSigned, heldUnminedNonces, isDefinitiveRejection, sendDeferral, withGasLimitRule, withSubmissionSlot } from './submissionQueue';
 
 /** Null when the keeper has no unmined transaction; otherwise the reason
  *  to hold this send. */
@@ -42,11 +42,12 @@ export async function keeperTxPending(
 }
 
 /** The skip reason an attempt's thrown error is logged under (#2572): a send
- *  the slot refused past its run's deadline is a deferral, said as one —
+ *  the slot put off (its run's deadline, #4921) is a deferral, said as one —
  *  nothing was sent and the next run retries — not an error. */
 export function attemptErrorReason(err: unknown): string {
-  return isSendPastDeadline(err)
-    ? 'deferred:run-deadline-passed (nothing sent; next run)'
+  const deferral = sendDeferral(err);
+  return deferral
+    ? `deferred:${deferral.slug} (nothing sent; next run)`
     : `error:${describeFailure(err)}`;
 }
 

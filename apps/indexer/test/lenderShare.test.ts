@@ -234,6 +234,41 @@ describe('lender own share: the daily samples', () => {
     expect(checked(input({ events })).assets[0]).toMatchObject({ daysCounted: 1, waitingSum: '800' });
   });
 
+  it('lowers a basket loan by each step that repaid principal, and not by a settlement that closed it', () => {
+    const steps = [
+      ev(T0 + 10, 'BasketReduced', { loanId: '7', principalRepaid: '300' }),
+      ev(T0 + DAY + 10, 'BasketRepaySettled', { loanId: '7', kind: 5, principalPaid: '100' }),
+      ev(T0 + 2 * DAY + 10, 'BasketRepaySettled', { loanId: '7', kind: 7, principalPaid: '50' }),
+      // A close: the loan's status ends it, never this figure.
+      ev(T0 + 3 * DAY + 10, 'BasketRepaySettled', { loanId: '7', kind: 4, principalPaid: '550' }),
+    ];
+    const a = checked(input({ events: [opened(T0 - 5), ...steps], acquisitions: [held], loanAssets: usdcLoan, to: T0 + 5 * DAY }));
+    // Held from after day 0: 700, 600, 550, 550.
+    expect(a.assets[0]).toMatchObject({ daysCounted: 4, lentSum: '2400' });
+  });
+
+  it('does not take a basket reduce off twice when a match read at the block\'s end already holds it', () => {
+    const m = ev(T0 + 10, 'InternalMatchExecuted', { loanIdA: '7', loanIdB: '9', loanIdC: '0' });
+    const reduce = ev(T0 + 10, 'BasketReduced', { loanId: '7', principalRepaid: '100' });
+    const pinned = new Map([[`7|${m.block}|${m.logIndex}`, 500n]]);
+    const a = checked(input({ events: [opened(T0 - 5), m, reduce], acquisitions: [held], loanAssets: usdcLoan, pinned, to: T0 + 2 * DAY }));
+    expect(a.assets[0]).toMatchObject({ daysCounted: 1, lentSum: '500' });
+  });
+
+  it('counts the one lending balance while a basket slot can fill, once however many slots share it', () => {
+    const on = [
+      ev(T0 - 10, 'LendingBalanceSet', { owner: ME, lendingAsset: USDC, balance: '800', openRoom: '0' }),
+      ev(T0 - 4, 'LenderIntentEnabledSet', { enabled: true }),
+      ev(T0 - 3, 'BasketSlotSet', { owner: ME, lendingAsset: USDC, slot: 0, terms: { maxExposure: '1000', lendUntil: '0' }, assets: [WETH, DAI] }),
+    ];
+    const pair = ev(T0 - 2, 'LenderIntentSet', { owner: ME, lendingAsset: USDC, collateralAsset: WETH, slot: 0, maxExposure: '1000', lendUntil: 0 });
+    const cancelled = ev(T0 + DAY + 1, 'BasketSlotCancelled', { owner: ME, lendingAsset: USDC, slot: 0 });
+    // Days 0 and 1 with the basket slot alone; none after its cancel.
+    expect(checked(input({ events: [...on, cancelled] })).assets[0]).toMatchObject({ daysCounted: 2, waitingSum: '1600' });
+    // With a pair slot of the same number beside it, the balance counts once, and the pair slot outlives the cancel.
+    expect(checked(input({ events: [...on, pair, cancelled] })).assets[0]).toMatchObject({ daysCounted: 4, waitingSum: '3200' });
+  });
+
   it('does not take a reduction off twice when a match read at the block\'s end already holds it', () => {
     const m = ev(T0 + 10, 'InternalMatchExecuted', { loanIdA: '7', loanIdB: '9', loanIdC: '0' });
     const liq = ev(T0 + 10, 'LoanPartiallyLiquidated', { loanId: '7', principalRepaid: '100' });
@@ -488,6 +523,43 @@ describe('lender own share: the route', () => {
       // Day 0 at 00:00 is before the match (1000), days 1 and 2 after it (600).
       { lendingAsset: USDC, daysCounted: 3, lentSum: '2200', waitingSum: '0', shareBps: 10_000, daysLeftOut: [] },
     ]);
+  });
+
+  it('reads a basket loan\'s principal steps and the wallet\'s basket slot from the index', async () => {
+    const { env, event, insert } = setup();
+    insert('loan_participants', { chain_id: CHAIN, loan_id: 7, wallet: ME, role: 'lender', from_at: T0 - DAY, last_event_block: 1, last_event_log_index: 0 });
+    event({ block: 1, at: T0 - DAY, kind: 'LoanInitiated', loanId: 7, args: { loanId: '7', principal: '1000' } });
+    event({ block: 1, at: T0 - DAY, kind: 'LoanInitiatedDetails', args: { loanId: '7', details: { principalAsset: USDC, assetType: 0 } } });
+    event({ block: 2, at: T0 + 10, kind: 'BasketReduced', loanId: 7, args: { loanId: '7', principalRepaid: '300' } });
+    event({ block: 3, at: T0 + 20, kind: 'BasketRepaySettled', loanId: 7, args: { loanId: '7', kind: 5, principalPaid: '100' } });
+    event({ block: 1, at: T0 - DAY, kind: 'LendingBalanceSet', args: { owner: ME, lendingAsset: USDC, balance: '800', openRoom: '0' }, wallets: [ME] });
+    event({ block: 1, at: T0 - DAY, kind: 'LenderIntentEnabledSet', args: { enabled: true } });
+    event({ block: 1, at: T0 - DAY, kind: 'BasketSlotSet', args: { owner: ME, lendingAsset: USDC, slot: 0, terms: { maxExposure: '1000', lendUntil: '0' } }, wallets: [ME] });
+    event({ block: 4, at: T0 + 30, kind: 'BasketSlotCancelled', args: { owner: ME, lendingAsset: USDC, slot: 0 }, wallets: [ME] });
+    const r = await get(env, `chainId=${CHAIN}&from=${T0}&to=${T0 + 2 * DAY}`);
+    const a = parseLenderOwnShareAnswer(await r.json(), { chainId: CHAIN, wallet: ME, from: T0, to: T0 + 2 * DAY });
+    // Day 0: 1000 lent, 800 waiting. Day 1: 600 lent, the slot cancelled.
+    expect(a.assets).toMatchObject([{ lendingAsset: USDC, daysCounted: 2, lentSum: '1600', waitingSum: '800' }]);
+  });
+
+  it('leaves out a signed order still held for named takers, and counts it once anyone may take it (Codex #4884 r5)', async () => {
+    const { env, insert } = setup();
+    // The index has read to T0 + 2 days + 100 s. Order A is open to anyone;
+    // order B opens to anyone only after that, so its amount stays private.
+    const order = (hash: string, amount: string, publicFrom: number) =>
+      insert('signed_offers', {
+        chain_id: CHAIN, order_hash: hash, signer: ME, order_json: '{}', signature: '0xsig',
+        offer_type: 0, lending_asset: USDC, collateral_asset: WETH, duration_days: 30,
+        asset_type: 0, collateral_asset_type: 0, interest_rate_bps: 500, interest_rate_bps_max: 500,
+        amount, amount_max: '0', collateral_amount: '1', collateral_amount_max: '1',
+        fill_mode: 0, expires_at: 0, deadline: 0, nonce: '1', status: 'active', filled_amount: '0',
+        created_at: T0 - DAY, updated_at: T0 - DAY, public_from: publicFrom, min_term_days: 1,
+      });
+    order('0x' + '31'.repeat(32), '500', 0);
+    order('0x' + '32'.repeat(32), '700', T0 + 3 * DAY);
+    const q = `chainId=${CHAIN}&from=${T0}&to=${T0 + 2 * DAY}`;
+    const held = parseLenderOwnShareAnswer(await (await get(env, q)).json(), { chainId: CHAIN, wallet: ME, from: T0, to: T0 + 2 * DAY });
+    expect(held.assets).toEqual([{ lendingAsset: USDC, daysCounted: 2, lentSum: '0', waitingSum: '1000', shareBps: 0, daysLeftOut: [] }]);
   });
 
   it('finds an offer the wallet received by its token, and counts it only from the transfer', async () => {

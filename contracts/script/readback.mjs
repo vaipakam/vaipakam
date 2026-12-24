@@ -41,6 +41,7 @@ import {
   CONTRACTS_DIR,
   REPO_ROOT,
   addressGetters,
+  governedSwitches,
   canonicalOf,
   derivedLanes,
   derivedRewardSources,
@@ -48,7 +49,10 @@ import {
   loaderValues,
   readDesired,
   settingChains,
+  refusalAnswer,
   settingExpect,
+  settingReads,
+  switchChains,
   termsVersions,
   validate,
 } from './deploy-plan.mjs';
@@ -204,7 +208,35 @@ export function readback(d, ctx) {
     }
     for (const st of d.settings ?? []) {
       if (!settingChains(st, d).includes(s)) continue;
-      cmp(`setting.${st.getter.split('(')[0]}${st.getterArgs?.length ? `[${st.getterArgs.join(',')}]` : ''}`, s, `setting ${st.setter}`, D, st.getter, st.getterArgs ?? [], settingExpect(st));
+      if (st.refusal) {
+        const id = `setting.${st.setter.split('(')[0]}`;
+        const [want] = settingExpect(st);
+        let answer;
+        try {
+          call(s, D, st.refusal.call, st.refusal.args);
+          answer = 'the call was not refused';
+        } catch (e) {
+          const text = String(e.message ?? e);
+          const v = refusalAnswer(st.refusal, text);
+          if (v !== undefined) { R.push(row(id, s, want, v, v === want ? MET : NOT_MET, `setting ${st.setter}, by refusal`)); continue; }
+          answer = text.split('\n')[0];
+        }
+        R.push(row(id, s, want, answer, UNREADABLE, `setting ${st.setter}, by refusal`));
+        continue;
+      }
+      for (const rd of settingReads(st)) {
+        cmp(`setting.${st.getter.split('(')[0]}${rd.getterArgs.length ? `[${rd.getterArgs.join(',')}]` : ''}`, s, `setting ${st.setter}`, D, st.getter, rd.getterArgs, rd.expect);
+      }
+    }
+    // The switches no settings row carries: read against the stated value, or
+    // shown while a ruling is awaited.
+    for (const [sw, e] of Object.entries(d.switches ?? {})) {
+      if (!switchChains(e, d).includes(s)) continue;
+      const id = `switch.${sw.split('(')[0]}`;
+      if (e.kind !== 'awaitingRuling') { cmp(id, s, `switch (${e.kind})`, D, e.getter, [], e.expect); continue; }
+      const why = `awaiting a ruling: ${e.reason}`;
+      const r = e.getter ? ask(s, D, e.getter) : { ok: true, w: ['the Diamond has no read for it'] };
+      R.push(r.ok ? row(id, s, why, r.w[0], AWAITING, 'switch') : row(id, s, why, r.err, UNREADABLE, 'switch'));
     }
 
     // ── Roles ───────────────────────────────────────────────────────────
@@ -227,6 +259,7 @@ export function readback(d, ctx) {
 
     // ── Rewards ─────────────────────────────────────────────────────────
     cmp('rewards.role', s, 'reward role (0 canonical, 1 mirror)', D, 'getRewardRole()(uint8)', [], [s === canon ? '0' : '1']);
+    cmp('rewards.vpfiCanonical', s, 'the chain VPFI is minted on', D, 'isCanonicalVpfiChain()(bool)', [], [String(s === canon)]);
     cmp('rewards.custody', s, 'reward custody activated', D, 'rewardCustodyActivated()(bool)', [], ['true']);
     {
       const r = ask(s, D, 'getInteractionLaunchTimestamp()(uint256)');
@@ -419,7 +452,7 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   try { ({ d } = readDesired(file)); } catch (e) { err(`  ✗ cannot read ${file}: ${e.message}`); return 1; }
   const terms = termsVersions();
   const getters = addressGetters();
-  const problems = validate(d, { flags: keeperFlags(), terms, getters });
+  const problems = validate(d, { flags: keeperFlags(), terms, getters, switches: governedSwitches() });
   for (const p of problems) err(`  ✗ ${p}`);
   if (problems.length) return 1;
 

@@ -13,7 +13,7 @@ const errors = []
 try {
   for (const locale of ['en','es','fr','de','ta','hi','zh','ja','ko','ar']) {
     if (output) await mkdir(join(output,locale), {recursive:true})
-    for (const width of [375,1280]) {
+    for (const width of [375,1280]) for(const theme of ['light','dark']) {
       const page = await browser.newPage({serviceWorkers:'block', locale, viewport:{width,height:844}})
       page.setDefaultTimeout(8000)
       page.on('pageerror', e => errors.push([locale,e.message]))
@@ -25,7 +25,7 @@ try {
         if (!/^\/(?:assets\/[\w.-]+\.(js|css)|[\w-]+\.svg)?$/.test(pathname)) return route.abort()
         return route.fulfill({path:'dist'+(pathname==='/'?'/index.html':pathname)})
       })
-      await page.addInitScript(lang=>{localStorage.theme=innerWidth<600?'dark':'light';localStorage.setItem('alpha06.language',lang)},locale)
+      await page.addInitScript(([lang,mode])=>{localStorage.theme=mode;localStorage.setItem('alpha06.language',lang)},[locale,theme])
       if (connected) await page.addInitScript(() => {
         window.ethereum = {
           on() {}, removeListener() {},
@@ -63,11 +63,11 @@ try {
         const info=await page.evaluate(()=>({text:document.body.innerText,dir:document.documentElement.dir,overflow:document.documentElement.scrollWidth-innerWidth}))
         if(info.text.length<80 || info.overflow>1 || (locale==='ar')!==(info.dir==='rtl'))errors.push([locale,route,width,info.overflow,info.dir])
         screens[route]=info.text
-        if(output) await page.screenshot({path:join(output,locale,width+'-'+route.replace('/','-')+'.png'),fullPage:true,animations:'disabled'})
+        if(output) await page.screenshot({path:join(output,locale,width+'-'+theme+'-'+route.replace('/','-')+'.png'),fullPage:true,animations:'disabled'})
       }
-      if(output)await writeFile(join(output,locale,width+'.json'),JSON.stringify(screens))
+      if(output)await writeFile(join(output,locale,width+'-'+theme+'.json'),JSON.stringify(screens))
       await page.close()
-      console.log(locale,width,'checked')
+      console.log(locale,width,theme,'checked')
     }
   }
   assert.deepEqual(errors,[])

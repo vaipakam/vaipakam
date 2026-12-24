@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibScanPage} from "../libraries/LibScanPage.sol";
 // #195 / #3744 — an inline access gate admits the manager of the offer
@@ -319,6 +320,17 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         return st != LibVaipakam.LoanStatus.Active && st != LibVaipakam.LoanStatus.FallbackPending;
     }
 
+    /// @dev #4537 — cancel a borrower's basket offer: release the one lien
+    ///      naming its legs, then return each leg to its holder as a single
+    ///      offer's collateral is returned.
+    function _refundBasketLegs(uint256 offerId, LibVaipakam.Offer storage offer, bool byHolder) private {
+        LibEncumbrance.releaseOfferBasket(offerId);
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(offer);
+        for (uint256 i; i < legs.length; ++i) {
+            LibOfferRefund.refund(offerId, LibVaultOutflow.ERC20, legs[i].asset, 0, legs[i].amount, byHolder);
+        }
+    }
+
     /// @notice #3336 — whether anyone may cancel `offerId` because the route it
     ///         is bound to is dead: an offset or lender-sale vehicle whose
     ///         position moved (or whose route was closed), a refinance
@@ -540,7 +552,12 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             // the creator's vault. The stored flag is immune to that drift.
             bool carryOver = offer.refinanceCarryOver;
             if (offer.assetType == LibVaipakam.AssetType.ERC20) {
-                if (offer.collateralAssetType == LibVaipakam.AssetType.ERC20) {
+                if (LibLoanCollateral.isBasket(offer)) {
+                    // #4537 — a borrower's basket offer: release its one lien
+                    // and return every leg (a basket offer fills whole, so
+                    // nothing of a leg was used).
+                    _refundBasketLegs(offerId, offer, byHolder);
+                } else if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC20) {
                     // #573 — release the offer-collateral lock BEFORE the
                     // refund withdraw (symmetric to the lender-principal
                     // release above). The remaining lock covers exactly
@@ -575,19 +592,19 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                     // fund-lock vector. Symmetric with the lender
                     // side's `effAmountMax - amountFilled` refund.
                     uint256 borrowerColMax = offer.collateralAmountMax == 0
-                        ? offer.collateralAmount
+                        ? LibLoanCollateral.amount(offer)
                         : offer.collateralAmountMax;
                     uint256 borrowerColRefund = borrowerColMax - offer.collateralAmountFilled;
                     if (borrowerColRefund > 0 && !carryOver) {
-                        LibOfferRefund.refund(offerId, LibVaultOutflow.ERC20, offer.collateralAsset, 0, borrowerColRefund, byHolder);
+                        LibOfferRefund.refund(offerId, LibVaultOutflow.ERC20, LibLoanCollateral.asset(offer), 0, borrowerColRefund, byHolder);
                     }
-                } else if (offer.collateralAssetType == LibVaipakam.AssetType.ERC721) {
+                } else if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC721) {
                     if (!carryOver) {
-                        LibOfferRefund.refund(offerId, LibVaultOutflow.ERC721, offer.collateralAsset, offer.collateralTokenId, 1, byHolder);
+                        LibOfferRefund.refund(offerId, LibVaultOutflow.ERC721, LibLoanCollateral.asset(offer), LibLoanCollateral.tokenId(offer), 1, byHolder);
                     }
-                } else if (offer.collateralAssetType == LibVaipakam.AssetType.ERC1155) {
+                } else if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC1155) {
                     if (!carryOver) {
-                        LibOfferRefund.refund(offerId, LibVaultOutflow.ERC1155, offer.collateralAsset, offer.collateralTokenId, offer.collateralQuantity, byHolder);
+                        LibOfferRefund.refund(offerId, LibVaultOutflow.ERC1155, LibLoanCollateral.asset(offer), LibLoanCollateral.tokenId(offer), LibLoanCollateral.quantity(offer), byHolder);
                     }
                 }
             } else if (
@@ -604,6 +621,15 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 uint256 buffer = (prepayAmount * LibVaipakam.effectiveRentalBufferBps(offer)) /
                     LibVaipakam.BASIS_POINTS;
                 uint256 totalPrepay = prepayAmount + buffer;
+                // The offer's lien holds exactly this prepayment: released
+                // before the refund moves it, as for the ERC-20 stakes above.
+                LibFacet.crossFacetCall(
+                    abi.encodeWithSelector(
+                        EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
+                        offerId
+                    ),
+                    bytes4(0)
+                );
                 LibOfferRefund.refund(offerId, LibVaultOutflow.ERC20, offer.prepayAsset, 0, totalPrepay, byHolder);
             }
         }
@@ -645,8 +671,9 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             offer.lendingAsset,
             offer.amount,
             offer.tokenId,
-            offer.collateralAsset,
-            offer.collateralAmount,
+            // #4537 — a basket offer names no single collateral here.
+            LibLoanCollateral.pairKeyAsset(offer),
+            LibLoanCollateral.isBasket(offer) ? 0 : LibLoanCollateral.amount(offer),
             offer.interestRateBps,
             offer.durationDays,
             offer.amountMax,

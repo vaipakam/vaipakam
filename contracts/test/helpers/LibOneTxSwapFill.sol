@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
+import {Address} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 import {IntentDispatchFacet} from "../../src/facets/IntentDispatchFacet.sol";
 
 /**
@@ -36,7 +37,11 @@ contract SwapFillDriver {
         IERC20 takerAsset,
         uint256 takingAmount
     ) external {
+        // #3334 — the pre-hook re-checks the order's maker (the loan's vault) and receiver (the
+        // Diamond) at every fill, so the stand-in names both, as the commit's order does.
         IOrderMixin.Order memory order;
+        order.maker = Address.wrap(uint256(uint160(maker)));
+        order.receiver = Address.wrap(uint256(uint160(address(diamond))));
         diamond.preInteraction(order, "", orderHash, taker, lot, takingAmount, lot, "");
         require(makerAsset.transferFrom(maker, taker, lot), "maker to taker failed");
         require(takerAsset.transfer(address(diamond), takingAmount), "taker to maker failed");

@@ -21,6 +21,7 @@ import { mapLimit } from '../reads/mapLimit';
 import type { BookRow } from './book';
 import { readOffer } from './reads';
 import type { StoredOffer } from './acceptTerms';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -48,6 +49,8 @@ export interface ChainBook {
   unread: number;
   /** Open offers the walk did not reach (older than the ones read). */
   notRead: bigint;
+  /** The lowest offer number the walk reached; null when it reached none. */
+  oldestRead: bigint | null;
 }
 
 /** A stored offer as a book row. The two figures only the index keeps are
@@ -68,7 +71,9 @@ export function chainBookRow(o: StoredOffer): BookRow {
     interestRateBpsMax: o.interestRateBpsMax,
     collateralAmount: o.collateralAmount,
     collateralAmountMax: o.offerType === OFFER_TYPE_LENDER ? o.collateralAmount : o.collateralAmountMax,
-    durationDays: o.durationDays,
+    // #4734 — the term a fill now binds, and the date it is read from.
+    durationDays: BigInt(offerTermNow(o)),
+    dueBy: o.dueBy,
     useFullTermInterest: o.useFullTermInterest,
     fillMode: o.fillMode,
     tokenId: o.tokenId,
@@ -130,5 +135,5 @@ export async function readChainBook(c: PublicClient, diamond: Hex, cap = CHAIN_B
     else rows.push(r.row);
   }
   const reached = BigInt(wanted.length);
-  return { block, total, rows, heldBack, unread, notRead: total > reached ? total - reached : 0n };
+  return { block, total, rows, heldBack, unread, notRead: total > reached ? total - reached : 0n, oldestRead: wanted.at(-1) ?? null };
 }

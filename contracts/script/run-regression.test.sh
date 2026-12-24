@@ -170,6 +170,30 @@ rr --verify-shards "$WORK/m3" -vvv > /dev/null 2>&1; expect "rejects forge argum
 bash "$HERE/predeploy-check.sh" --shard 1/2 > /dev/null 2>&1; expect "predeploy-check refuses --shard without --full" 2 $?
 bash "$HERE/predeploy-check.sh" --full --shard > /dev/null 2>&1; expect "predeploy-check refuses --shard with no value" 2 $?
 
+# ── The deploy-sanity chunks CI runs one per runner ─────────────────────────
+# ci.yml builds its matrix from this list, so a suite missing here is a suite
+# no CI job runs.
+rm -f "$WORK/forge.log"
+STUB_LOG="$WORK/forge.log" bash "$HERE/predeploy-check.sh" --list-deploy-chunks > "$WORK/deploy.globs" 2>/dev/null
+expect "--list-deploy-chunks succeeds on the tree" 0 $?
+if [ ! -e "$WORK/forge.log" ]; then ok "--list-deploy-chunks runs no forge"; else bad "--list-deploy-chunks invoked forge"; fi
+# Each glob is `dir/{A,B}.t.sol` or `dir/A.t.sol`; expand it back to files.
+sed -E 's#^(.*)/\{(.*)\}\.t\.sol$#\1 \2#; s#^(.*)/([^/ ]*)\.t\.sol$#\1 \2#' "$WORK/deploy.globs" \
+  | while read -r d stems; do tr ',' '\n' <<<"$stems" | sed "s#.*#$d/&.t.sol#"; done | LC_ALL=C sort > "$WORK/deploy.listed"
+(cd "$HERE/.." && find test/deploy -name '*.t.sol' | LC_ALL=C sort) > "$WORK/deploy.files"
+if [ -s "$WORK/deploy.files" ] && cmp -s "$WORK/deploy.listed" "$WORK/deploy.files"; then ok "the deploy chunks hold every deploy suite exactly once"; else bad "the deploy chunks do not hold every deploy suite exactly once"; fi
+mkdir -p "$WORK/nest/test/deploy/sub" "$WORK/none/test/deploy"
+touch "$WORK/nest/test/deploy/A.t.sol" "$WORK/nest/test/deploy/sub/B.t.sol"
+for t in nest none; do
+  (cd "$WORK/$t" && source "$HERE/lib/forge-chunks.sh" && deploy_sanity_globs 16) > "$WORK/out" 2>/dev/null; rc=$?
+  expect "the deploy chunk list refuses the '$t' tree" 1 $rc
+  if [ ! -s "$WORK/out" ]; then ok "and prints no chunk for it"; else bad "a refused list still printed a chunk"; fi
+done
+for other in --full --list-deploy-chunks; do
+  bash "$HERE/predeploy-check.sh" --without-deploy-suites "$other" > /dev/null 2>&1
+  expect "predeploy-check refuses --without-deploy-suites with $other" 2 $?
+done
+
 echo
 echo "$PASS passed, $FAILS failed"
 (( FAILS == 0 ))

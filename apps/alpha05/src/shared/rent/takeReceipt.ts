@@ -16,6 +16,7 @@ import { assetName, exactTokenAmount, type TokenMetaMap } from '../reads/tokens'
 import { formatBps, formatSpan } from '../ui/format';
 import { takeApprovalPrompts, takeCost, takeNeedsApproval, takePromptCount, type TakeReview } from './takeReview';
 import { rentalRiskKey } from '../risk/keyRisks';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -45,7 +46,7 @@ export function takeReceipt(r: TakeReview, meta: TokenMetaMap | null, copy: Pick
     textRow('rentTake.rowRenter', o.creator, true),
     textRow('rentTake.rowUse', text('rentTake.use'), true),
     { label: text('rent.rowDailyFee'), value: amount(cost.dailyFee), binding: true },
-    textRow('rent.rowTerm', format('rentTake.term', { days: o.durationDays.toString() }), true),
+    textRow('rent.rowTerm', format('rentTake.term', { days: BigInt(offerTermNow(o)).toString() }), true),
     textRow('rent.rowRule', text(o.useFullTermInterest ? 'rentList.ruleFullTerm' : 'rentList.ruleProRata'), true),
     textRow('rentTake.rowHeld', format('rentTake.held', { total: exact(cost.total), rent: exact(cost.rent), buffer: exact(cost.buffer) }), true),
     textRow(

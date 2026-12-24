@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.29;
 
 /**
@@ -36,8 +36,17 @@ interface IVaipakamErrors {
     ///         its new loan failed without a reason of its own.
     error KeeperLatchFailed();
     /// @notice The self-call that records an opened loan and emits its
-    ///         details event failed without a reason (W6b seam move).
+    ///         events (`LoanOpenRecordFacet.recordLoanOpened`, #3851) failed
+    ///         without a reason.
     error OpenedLoanRecordFailed();
+    /// @notice #4537 — the self-call that opens a basket loan's collateral
+    ///         (`BasketLoanFacet.openBasketCollateral`) failed without a reason.
+    error BasketOpenFailed();
+    /// @notice #4537 — offer `offerId` holds a basket of collateral legs, and
+    ///         this route opens a loan from a single collateral only. A
+    ///         basket offer is accepted through `BasketAcceptFacet`, with the
+    ///         acceptor's signed legs.
+    error BasketOfferNeedsBasketAccept(uint256 offerId);
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();
@@ -1339,11 +1348,9 @@ interface IVaipakamErrors {
     error IntentPending(uint256 loanId);
 
     /// @notice #569 decision D-2 (2026-06-13) — VPFI may not be used as
-    ///         the prepay asset for an NFT-rental offer. The rental
-    ///         prepay pool is intentionally NOT protected by a collateral
-    ///         lien (decision D-1), so allowing VPFI prepay would expose
-    ///         it to the `VPFIDiscountFacet.withdrawVPFIFromVault`
-    ///         staking-unwind drain with no protection. Enforced at BOTH
+    ///         the prepay asset for an NFT-rental offer. Prepaid
+    ///         rent sits in the renter's vault under the loan's rent lien,
+    ///         and it must never count toward a holding tier. Enforced at BOTH
     ///         offer-create (`OfferCreateFacet._createOfferSetup`) AND
     ///         offer-accept (`OfferAcceptFacet._acceptOffer`) — the
     ///         accept-time check closes the window where an offer was
@@ -1991,11 +1998,8 @@ interface IVaipakamErrors {
     ///         17 useFullTermInterest · 18 allowsPartialRepay ·
     ///         19 allowsPrepayListing · 20 allowsParallelSale ·
     ///         21 refinanceTargetLoanId · 22 parallelSaleOrderHash ·
-    ///         23 periodicInterestCadence · 24 linkedLoanId.
+    ///         23 periodicInterestCadence · 24 linkedLoanId · 25 dueBy.
     error OfferTermsMismatch(uint8 field);
-    /// @notice The EIP-712 `AcceptTerms` signature did not verify for
-    ///         `terms.acceptor` (ECDSA or ERC-1271).
-    error AcceptSignatureInvalid();
     /// @notice `terms.acceptor` was not the account whose funds move on this
     ///         accept (the direct caller, or the resolved signed-offer
     ///         acceptor) — the digest is bound to one account by design.

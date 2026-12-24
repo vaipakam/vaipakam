@@ -69,7 +69,7 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 | reserves, limits | Reject excess deposits, fund and release a payment reserve, require an end date and confirm a refinance limit. |
 | backup, recovery | Reject the same account and an invalid proof. Sign as a backup, then register a valid proof from the fork setup as the owner. |
 | refinance | Reject an unknown request and fund the real replacement loan. |
-| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the wallet. |
+| repay, payoff, claim | Explore interest and collateral controls, pay part or all from the wallet, check activity and claim through the alert into the vault, then review a separate withdrawal. |
 | vault, release | Reject excess funds, queue a protected payout and confirm delivery after the delay. |
 
 To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
@@ -106,6 +106,7 @@ Record the branch, block, transaction links, observed amounts, remaining allowan
 
 ### Safe receipts
 
+- An opening receipt encoded with the exported event, including where the loan came from (`sourceKind`, `sourceRef`), must decode to the right coin, days and rate (`tests/openings.test.ts`).
 - The access suite checks indexed and legacy Safe execution events, wrong Safe or proposal, failed execution, reverted outer calls, direct injected receipts and activity reconciliation by chain hash.
 - The fork suite runs a disposable single-owner Safe 1.4.1 approval through the app sender. It checks the executed token allowance and receipt participants, then restores the snapshot. The provider emulates Safe Apps hash mapping. Live multisig coordination still needs an actual Safe.
 
@@ -365,10 +366,108 @@ Run `npm run test:portfolio` for source count, duplicate sources, timing limits 
 - Verify permission starts off, requires consent and rejects a borrower. Check immediate permission, scheduled replacement, expiry and clearing. On a funded buying slot, verify refusal before consent, execution for exactly 98.5% after consent, transfer of the position, and that the new holder has no active instruction. No service is assumed to execute a permission.
 - Check both roles in NFT collateral and rental dialogs at desktop and mobile widths in both themes. Verify early return, approval, payoff, both claims and withdrawal. Advance only the isolated clock to check daily rent, repeated deduction refusal, post-grace repayment refusal and both types of default. Screenshots use ALPHA06_SCREENSHOTS.
 
+### Wave 9 compatibility (#4933)
+
+Run these commands from Alpha06 with the repository's pinned package manager and the same Foundry release as the protocol fixture (1.8.6). Install the workspace with the frozen lockfile first.
+
+- `node scripts/contractAudit.mjs 58e372f92` inventories protocol names in source and scripts and compares input signatures, outputs, tuple field names, indexed event fields and mutability. Supply the prior release revision when comparing a new release. This is a literal scan. Review dynamically assembled names and typed messages separately.
+- `npm run test:wave9` checks the provisional signing, encoding, event, refusal and date cases from 4dc64b1fa. Reconcile the data in tests/fixtures/wave9.json with the final handover. The second stage reconstructs typed messages from call arguments with the shared workspace builders. This file contains public development examples only. Never submit its signatures.
+- `npm run test:fresh` builds a disposable chain from source, publishes the known terms hash locally, enables local lending switches and connects two disposable wallets. The browser uses a temporary build with a local deployment alias. It checks lending and borrowing reviews, liquidation disclosures and order receipts at desktop and phone widths in both themes, including instant borrowing after two local hourly checkpoints. The transaction checks cover acceptance, both positions, a reserve, private cancellation and fill, lending balance funding, instant borrowing, source references and resulting slot exposure. Screenshots go to ALPHA06_CAPTURE_DIR (default /tmp). Use a TMPDIR outside any Git or Foundry project. The fixture uses mWETH since its WETH runtime differs from the pinned public deployment.
+- After switching the disposable Anvil chain from 31337 to 84532, use local dispatch for each fixture account. Verify the sender and active chain before submitting a transaction, refuse a mismatched request chain and retain wallet signatures for typed data.
+- `npm test` and `npm run build` cover the broader suite and both TypeScript projects. The older fixed-block fork remains historical. Its deployed contracts cannot consume Wave 9 messages. Re-pin the fork and re-run release checks after fresh deployment.
+
+The new chain starts without indexed records. Public market responses and wallet feeds require the correct network and Diamond with no pending reset. Test reset, stale deployment, duplicated chain, and missing health data. Direct offers with unresolved or changing due-by terms and basket collateral stay outside single-asset execution. A stale or missing liquidation bound stops borrowing. Health equal to one is outside the below-one liquidation condition.
+
+Wave 9 signs NO_RENEWAL for every addition to a lending balance. Check that no ceiling, interest or end date control appears and Reinvest remains specific to each rule. Verify omission counts per network and wallet for dated orders, unknown dates and multiple collateral assets. Expired requests can only start a replacement draft when the term is verified as fixed.
+
+Do not publish until the final event definitions, fresh addresses, token identities, indexer, alerts and keeper have been verified per testnet. Local execution cannot establish live service readiness.
+
+### Opening LTV and loan health
+
+- Run `npm run test:markets` for price scales, directional rounding, the conditional order minimum, unavailable bounds, over-cap inputs including fractions of one basis point, price scenarios and partial-payment limits.
+- Run `npm run test:fresh` with the Wave 9 contracts. Check both wallets at 1366 and 390 pixels in light and dark themes. The opening cap must appear before an amount is entered. Switch the fixed amount and edit LTV or health using the keyboard. An over-cap entry stays visible. Returning the slider to the cap must edit only the unfixed field. Check the price scenarios, per-fill health and the actual transaction confirmations. In Portfolio, set targets for extra collateral and a partial payment, review the payment and confirm it on the disposable chain.
+- For network checks, browse without a wallet and with a wallet on a different chain. Missing prices must leave manual entry available without an estimate. Compare the block and thresholds with the selected deployment. In Auto-lend only the rule limit changes. In refinancing the principal and collateral remain fixed.
+
+### Managing one loan
+
+- Run `npm run test:portfolio` for stage boundaries, partial charges including a late fee, unknown and exceeded release limits, search and contextual help.
+- Run `npm run test:fresh` for lender and borrower dialogs on the disposable deployment. Each scenario starts at its own snapshot. Check both themes at 390 and 1366 pixels. Verify the listing quote, open and close help, return from review, confirm the rate survives while consent clears, and submit a listing. Check the partial debit and confirm repayment. Reject an oversized collateral release and submit an eligible release. Move only the local clock to grace and beyond, check both roles and ensure ordinary repayment closes.
+- Provider discovery depends on funded slots and the advance switch. Verify missing pages are reported as incomplete, changed amounts invalidate results, and each source gets a fresh review. See docs/LoanManagementPreviews.md for limits on available data.
+- Sale regression: open manual entry once, verify the number field is visible, refuse an invalid number without a transaction, then complete a discovered sale.
+- Before reverting each release snapshot, verify pledged collateral fell by 0.001 mWETH, free collateral in the borrower vault rose by that amount and principal stayed unchanged.
+
+### Loan actions and settlement
+
+- Run the portfolio tests for the full payoff boundary, missing or invalid totals, first refusal, stale permissions, unavailable funding and excessive fee.
+- Run the fresh deployment suite using the local lender, borrower and independent buyer. Verify payment and renewal shortcuts, keyboard focus, light and dark modes, invalid manual buyer input and a wallet rejection with no transaction. Returning to the listing must retain editable amounts and clear consent.
+- Verify the two completed price records before testing a funded sale. Check transfer of holder rights and the seller vault credit. Check the advance switch off, then on with slot consent on the disposable chain. Verify the listing restriction and partial and capped payoff. Verify renewal changes the due time and preserves principal.
+- Move only the isolated chain to grace and beyond. Disable the local test adapter inside a snapshot. Check borrower refusal, in-kind completion, direct claim and retry, including the lender vault credit. Restore snapshots and keep subsequent block numbers above the recorded receipt height. External indexing, keeper operation and production notification delivery are outside this suite.
+- Check scheduled interest refusal even for fully paid periods, catalogue selectors for renewal, collateral-denominated and principal-denominated claims, unknown claims and empty claims.
+
+### Separate withdrawals after a claim
+
+- Run the portfolio tests and check both claim modes encode only the selected claim calls. A collateral addition remains an explicit atomic choice.
+- On fresh Anvil, verify borrower collateral release estimates in the review, including an unavailable reading in the calculation tests. In both themes at 390 and 1366 pixels, confirm a lender claim, review the credited amount and reject the wallet withdrawal. Check the retired position, vault credit, unchanged wallet and single submitted transaction.
+- With a protected vault, verify a refused withdrawal leaves the claim intact. With the restriction removed on the isolated fixture, verify the withdrawal has a different transaction hash and moves the credited amount once.
+- For long decimal credits, verify that the withdrawal label and amount fit inside the button on both the single and batch claim screens.
+
+### Combined Wave 9 rehearsal
+
+Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 52 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
+
+### Deployment dashboard
+
+Run npm run --silent dashboard > /tmp/alpha06.html. Each network uses a separate block for contract reads. Verify the address and block time, seven selectors, feature switches, previous two hourly records, index agreement and recent network scans. Missing evidence is Unknown. The dashboard cannot determine contract version from selectors or replace a test transaction and manual notification check.
+
+### Interrupted transactions
+
+Activity → My activity → Submitted in this tab. Reload after submission. Check the original receipt on the matching wallet and chain. A rejection before submission saves nothing. Missing, mismatched or replaced receipts must stay unverified. Clearing this tab's list must not affect the wallet or remove existing duplicate-submission guards. No automatic signing or retry.
+
+### Receipt consistency
+
+Confirm two transactions in the same block. The balance view and first Activity page must refresh again even with the same leading block. Rechecking a confirmed platform receipt after reload must update local views without duplicating the indexed row. Other networks and older paginated results stay separate.
+
+### Initial page cost
+
+After npm run build, run npm run test:panels. Check that the market, order creator and alert settings modules have separate chunks. Load Home with a clean cache, then visit Markets and open Settings. The header stays usable while the route loads.
+
+### Keyboard and reduced motion
+
+Run npm run test:keyboard after building. Check the skip button with Tab and Enter, Settings with Escape and focus return, the dialog close target, and guide width in both themes and viewport sizes.
+
+### Conditional translations
+
+Check all vault authorization and extension refusals in English and nine translations. No translation changes the selector, the input to a review, or a transaction. Wallet-supplied strings without an exact catalogue match stay unchanged. Check receipt status and amounts in right-to-left mode.
+
+### Funding by term
+
+Run npm run test:markets and npm run test:date-sources after building. Check the seven-day comparison at 390 and 1366 pixels, light and dark. Verify that Edit date returns focus without clearing the amount and that the help topic opens without a wallet. The same order must count once per term. Own, expired and cross-network rows are excluded. A stale or mismatched read cannot certify a lender's permission. A direct take still uses the posted term. Posted amounts can change before a fill.
+
+### Release evidence
+
+Run npm run rehearse in a clean Alpha06 checkout after installing the locked workspace dependencies and Foundry. Use ALPHA06_REPORT_DIR outside the checkout for persistent evidence. Open index.html in the new folder. The default rehearsal uses local accounts, mocked services and Anvil. ALPHA06_NETWORK_REPORT=1 adds an optional read-only testnet snapshot. A passing local report cannot authorise deployment. Missing checkpoints, a changed checkout or a failed command prevent a passing report.
+
+### Missing liquidation threshold
+
+A zero or missing threshold for pledged ERC-20 collateral stops review before signing, even if the discount is zero. Recheck the bounds during construction. A positive threshold with zero discount remains valid. NFT collateral and rental exceptions are unchanged.
+
+### Due by orders
+
+Run npm run test:markets for deadline validation, remaining whole days on an unchanged snapshot, expiry and unknown data. Portfolio uses one ownership block for open and expired requests. A dated or unverified request cannot seed a replacement.
+
+In a fresh Anvil deployment, post a Due by request through the browser. Confirm the cutoff, exact approved amount and positive liquidation line. At the last permitted second before expiry a fill still needs a whole day. An expiry inside the waiting period blocks review. Due on retains its same-day window and Fixed term retains its original day count.
+
+### Public Due by orders
+
+Run npm test for datedOrder and openings. Check rollover, missing dates, expiry equality, unsupported roles, offer age, and receipt association against exported event definitions. Run npm run test:date-sources for the read-only calendar comparison.
+
+Run npm run test:fresh with a new ALPHA06_CAPTURE_DIR. In freshBorrow inspect the UTC deadline, last funding time and estimated maturity before posting. In the separate cross-day scenario, post a four-day request, read it back from the borrower's vault inventory, advance Anvil and refuse the stale four-day review. In freshDated the lender must see three days in Orders, review, sign and confirm a loan with the actual scheduled maturity from the same receipt. Capture the book, review and receipt at 390 and 1366 in both themes. Revert each browser snapshot, cross another term boundary inside the lender signature prompt and verify only the token approval was sent. Then expire the original request and verify cancellation from the borrower's inventory. This tests local contracts with controlled feed data. Verify public indexing and live deployment support separately.
 ### Language review
 
-After the production build, run `npm run test:languages` with Chromium available. Set `CHROMIUM_PATH` for a system installation and `LOCALE_OUTPUT` to save screenshots and visible text outside the repository. Each of the ten locales runs at 375 pixels in dark mode and 1280 pixels in light mode. The public and wallet passes use an empty market snapshot and an offline wallet that cannot sign. This checks navigation, failure states and visible controls, without verifying live balances or transaction text. Check the screenshots for correct lending and borrowing roles, the distinction between renting and renting out, wrapped controls, and Arabic reading direction. Detailed transaction content and guide articles remain in English.
+After the production build, run `npm run test:languages` with Chromium available. Set `CHROMIUM_PATH` for a system installation and `LOCALE_OUTPUT` to save screenshots and visible text outside the repository. Each of the ten locales runs at 375 and 1280 pixels in both light and dark modes. The public and wallet passes use an empty market snapshot and an offline wallet that cannot sign. This checks navigation, failure states and visible controls, without verifying live balances or transaction text. Check the screenshots for correct lending and borrowing roles, the distinction between renting and renting out, wrapped controls, and Arabic reading direction. Detailed transaction content and guide articles remain in English.
 
 ### Transaction language
 
 Run `npm run test:transaction-languages` with Chromium installed. Set `CHROMIUM_PATH` to select a local executable and `LOCALE_OUTPUT` to save the review screenshots. The offline fixture renders the order review with a deterministic preparation result, checks the source amount, numeric rows, overflow and initial consent, and checks that acceptance enables the button. It never submits. Cover both sides in every language at 375 and 1280 pixels in light and dark mode. Check that each movement explanation has translations and unknown messages pass through unchanged. The screenshots cover standard order reviews only. Keep signed content and wallet errors verbatim.
+
+Test each language at 375 and 1280 in both themes for fixed-term reviews, borrower Due by requests and lender fills. Compare all four UTC timestamp rows, token amounts, the initially unchecked consent and the enabled state after agreement. A translated review leaves the signed terms unchanged.

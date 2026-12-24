@@ -12,6 +12,7 @@ import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
@@ -149,6 +150,14 @@ contract LienHarness {
         return LibEncumbrance.rekeyCollateralLienOnRefinance(
             oldId, newId, LibVaipakam.storageSlot().loans[newId]
         );
+    }
+
+    /// @dev #3379 B3 part 2c-3c — the lien writer states each new collateral
+    ///      row's loan to the borrower's vault through a self-call to this
+    ///      route (`CollateralLienFacet.stateCollateralTerms` on the Diamond);
+    ///      the same body here, so the harness opens liens as the Diamond does.
+    function stateCollateralTerms(uint256 loanId) external {
+        LibEncumbrance.stateTerms(loanId, LibVaipakam.storageSlot().loans[loanId]);
     }
 
     function pledged(address asset) external view returns (uint256) {
@@ -778,6 +787,32 @@ contract CollateralConcentrationTest is Test {
         assertEq(e.roomValue, 0);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, asset, 0, 1));
         cc.requireExposureRoom(asset, 1);
+    }
+
+    /// @dev #4164 — the obligation handover's admission: with the asset past
+    ///      its limit, an incoming pledge no larger than the loan's is new
+    ///      exposure of nothing and is not asked; one unit more is refused
+    ///      for the whole new pledge (the old lien is already released).
+    /// @custom:statement PRC-540
+    /// @custom:statement PRC-541
+    function test_HandoverAdmitted_AsksTheLimitOnlyForALargerPledge() public {
+        _tier(3);
+        store.setPledged(asset, TIER1_DEPTH * 25);
+        _tiers(1, 1, 3);
+        store.setLoan(7, 70, asset, 1_000, false);
+        cc.requireHandoverAdmitted(7, 1_000, 0, 10_000);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, asset, 0, 1_001));
+        cc.requireHandoverAdmitted(7, 1_001, 0, 10_000);
+    }
+
+    /// @dev #4475 — the same admission holds the incoming borrower's bound
+    ///      against the stamp the loan records (the handover stamps nothing),
+    ///      with the error loan creation raises.
+    function test_HandoverAdmitted_RefusesAStampOutsideTheBound() public {
+        store.setLoan(7, 70, asset, 1_000, false);
+        cc.requireHandoverAdmitted(7, 1_000, 0, 10_000);
+        vm.expectRevert(abi.encodeWithSelector(LibCollateralStamp.OpeningStampBelowBound.selector, 0, 1, 0, 10_000));
+        cc.requireHandoverAdmitted(7, 1_000, 1, 10_000);
     }
 
     /// @custom:statement PRC-540

@@ -1,3 +1,8 @@
+import {checkWindow} from './datedOrder.ts'
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
+import {openingHealth} from "./ltv.ts"
+import { expiredTerm } from './accountFilters.ts'
 import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId,network} from './chains.ts'
 import { sameMembers } from './borrowings.ts'
@@ -25,6 +30,10 @@ import collateralAdd from '@vaipakam/contracts/abis/AddCollateralFacet.json'
 import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
 import { paymentStep, loanCall, type Purpose, type Source } from './loanTools.ts'
 import { termsHash, supportedTerms } from './terms.ts'
+import { offerPostCommitment, offerStake, type CreateOfferParamsLike } from '@vaipakam/lib/offerPostCommitment'
+import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment'
+import { signCommitment, vaultAddress } from './vaultCommitment.ts'
+import { bindsStamp, readStamp, signedBound, type Stamp } from './openingStamp.ts'
 import { outstanding } from './planning.ts'
 import fallback from '@vaipakam/contracts/abis/FallbackCustodyFacet.json'
 import {
@@ -74,6 +83,7 @@ import { assets, exact, names, pairs, symbol, type Pair, type Quote } from './mo
 export const diamond = deployments[networkId].diamond as Address
 export const explorer = network.blockExplorers.default.url+''
 export type Trade = {
+  deadline?: {dueBy:number; expiry:number}
   schedule?: Schedule
   route?: { orders: Quote[]; index: number; atomic?: boolean }
   minimum?: bigint
@@ -104,7 +114,10 @@ export type Review = {
   risk?: { level: number; nonce: bigint; version: bigint }
   tokenWarning?: string
   warning?: string
+  health?: bigint
   ltv?: bigint
+  // Set when this wallet would be the borrower. It signs these as limits.
+  stamp?: Stamp
   floor?: bigint
   amountCap?: bigint
   cap?: bigint
@@ -115,6 +128,7 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...parseAbi(['function openingSanctionsStatus(address who) view returns (uint8)']),
   ...riskPreview,
   ...valuation,
   ...payoffAbi,
@@ -209,6 +223,7 @@ export type Offer = {
   allowsPrepayListing: boolean
   refinanceTargetLoanId: bigint
   linkKind: number
+  dueBy: bigint
 }
 export async function prepare(trade: Trade, account: Address, provider: EIP1193Provider, fromVault = false) {
   const tokenWarning = await requireTokens(legs(trade.pair), provider)
@@ -218,6 +233,20 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const { pair, lend, amount, collateral, take, rate, days } = trade
+  if (trade.deadline || take?.dueBy) {
+    const eligibility = await read<number>('openingSanctionsStatus',account).catch(()=>undefined)
+    if (eligibility !== 0) throw Error(eligibility === 1
+      ? 'This wallet cannot open a position.' : 'Opening eligibility unavailable on this network.')
+  }
+  if (trade.deadline) {
+    const [age,config] = await Promise.all([
+      read<bigint>('getMinTermsAgeSec'),read<unknown[]>('getProtocolConfigBundle')
+    ])
+    const max = config.at(-1)
+    if (typeof max !== 'bigint' || BigInt(days) > max)
+      throw Error('The requested term exceeds the network limit or the limit is unavailable.')
+    checkWindow(trade.deadline.dueBy,trade.deadline.expiry,days,block.timestamp,age)
+  }
   if (trade.schedule) {
     if (
       lend ||
@@ -256,6 +285,12 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   ])
   if (offer && take) {
     const o = offer
+    if (take.dueBy) {
+      if (!lend || trade.refinance || trade.route || trade.deadline ||
+          BigInt(take.dueBy) !== o.dueBy || BigInt(take.expiry) !== o.expiresAt)
+        throw Error('The request deadline changed. Close this review and check the order again.')
+      checkWindow(take.dueBy,take.expiry,days,block.timestamp)
+    }
     if (
       o.id !== BigInt(take.id) ||
       o.accepted ||
@@ -270,12 +305,13 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       o.allowsPrepayListing ||
       o.refinanceTargetLoanId !== (trade.refinance ?? 0n) ||
       o.linkKind ||
+      o.dueBy !== BigInt(take.dueBy ?? 0) ||
       o.lendingAsset.toLowerCase() !== assets[pair.coin].toLowerCase() ||
       o.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
       (lend ? o.amount : o.amountMax) !== amount ||
       o.collateralAmount !== collateral ||
       (lend ? o.interestRateBpsMax : o.interestRateBps) !== BigInt(rate) ||
-      o.durationDays !== BigInt(days) ||
+      (!take.dueBy && o.durationDays !== BigInt(days)) ||
       o.allowsPartialRepay !== take.partial ||
       o.useFullTermInterest === take.pro ||
       (o.expiresAt !== 0n && o.expiresAt <= block.timestamp) ||
@@ -354,13 +390,19 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     )
   let concentrationAtOpen: Concentration | undefined
   if (!review.stop) {
-    const [[floor, , amountCap], ltv, [cap], concentration] = await Promise.all([
+    const [[floor, , amountCap], ltv, [cap], concentration, stamp] = await Promise.all([
       read<[bigint, boolean, bigint]>('initRiskBounds', assets[pair.coin], assets[pair.pledge], amount, collateral),
       read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
       read<[bigint, number, number, boolean]>('newLoanInitLtvCapBps', assets[pair.pledge]),
       read<Concentration>('getConcentration', assets[pair.pledge]),
+      bindsStamp(trade) ? readStamp(read, assets[pair.pledge]) : undefined,
     ])
     concentrationAtOpen = concentration
+    // Every later check compares the digest, so a changed limit needs a new review.
+    review.stamp = stamp
+    const previewStamp = stamp ?? await readStamp(read, assets[pair.pledge]).catch(() => undefined)
+    review.health = await openingHealth(read, assets[pair.coin], amount, assets[pair.pledge], collateral, previewStamp?.line)
+    review.digest = json([digest, stamp])
     review.ltv = ltv
     review.cap = cap
     if (concentration.level)
@@ -467,14 +509,19 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   }
   return { review, offer }
 }
-export function post(trade: Trade, time: bigint, acknowledge = false) {
+export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: Stamp) {
   const { pair, lend, days } = trade
+  if (trade.deadline) {
+    if (lend || trade.take || trade.refinance || trade.schedule || !trade.limit || pair.collectible || trade.route)
+      throw Error('Due by is available only for public token borrow requests.')
+    checkWindow(trade.deadline.dueBy,trade.deadline.expiry,days,time)
+  }
   return {
     offerType: lend ? 0 : 1,
     lendingAsset: assets[pair.coin],
     ...orderBounds(trade),
     collateralAsset: assets[pair.pledge],
-    durationDays: BigInt(days),
+    durationDays: trade.deadline ? 0n : BigInt(days),
     assetType: 0,
     tokenId: 0n,
     quantity: 1n,
@@ -485,7 +532,7 @@ export function post(trade: Trade, time: bigint, acknowledge = false) {
     collateralQuantity: 0n,
     allowsPartialRepay: true,
     periodicInterestCadence: 0,
-    expiresAt: trade.schedule?.cutoff ?? time + 604800n,
+    expiresAt: trade.deadline ? BigInt(trade.deadline.expiry) : trade.schedule?.cutoff ?? time + 604800n,
     allowsPrepayListing: false,
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
@@ -495,13 +542,38 @@ export function post(trade: Trade, time: bigint, acknowledge = false) {
     linkKind: 0,
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: acknowledge,
+    ...signedBound(trade, stamp),
+    dueBy: BigInt(trade.deadline?.dueBy ?? 0),
   }
+}
+// The creator signs the whole order and what it sets aside. Every post goes
+// through here, so what is signed is always what is sent.
+export async function postOffer(
+  account: Address,
+  provider: EIP1193Provider,
+  progress: Progress,
+  params: CreateOfferParamsLike,
+  deadline: bigint,
+  stake: Parameters<typeof offerStake>[1],
+  recheck: () => Promise<unknown>,
+) {
+  const reserved = offerStake(params, stake)
+  const proof = await signCommitment(
+    clients(provider, account),
+    diamond,
+    deadline,
+    (window) => offerPostCommitment(params, reserved, window),
+    () => progress('Sign the order terms in your wallet'),
+  )
+  await recheck()
+  return sender(account, provider, progress)('createOffer', [params, deadline, proof])
 }
 export async function execute(
   r: Review,
   progress: (s: string, hash?: Hex) => void,
   revoke = false,
   acknowledge = false,
+  onOpening?: (logs: TransactionReceipt['logs'])=>void,
 ) {
   const { trade, account, provider, stake, token } = r
   if (trade.route?.atomic) throw Error('Use the all-or-nothing review.')
@@ -537,18 +609,27 @@ export async function execute(
     await check()
   }
   const deadline = r.time + 600n
-  if (!offer) return send('createOffer', [post(trade, r.time, acknowledge), deadline])
+  if (!offer)
+    return postOffer(account, provider, progress, post(trade, r.time, acknowledge, r.stamp), deadline, {}, check)
   const args = await signAcceptance(r, offer, deadline, progress)
   await check()
-  return send('acceptOffer', args)
+  return sender(account,provider,progress,false,onOpening)('acceptOffer', args)
 }
 
-export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
+export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
   const { account, provider, trade } = r
   const { client, wallet, guard } = clients(provider, account)
   const acknowledge = r.band.outside
+  if (offer.dueBy) {
+    const take=trade.take
+    if (signedKey || !trade.lend || !take?.dueBy || offer.id!==BigInt(take.id) ||
+        BigInt(take.dueBy)!==offer.dueBy || BigInt(take.expiry)!==offer.expiresAt)
+      throw Error('Dated terms unavailable. Review the request again.')
+    checkWindow(take.dueBy,take.expiry,trade.days,(await client.getBlock({blockTag:'latest'})).timestamp)
+  }
   const values: Record<string, unknown> = {
     ...offer,
+    durationDays: offer.dueBy ? BigInt(trade.days) : offer.durationDays,
     acceptor: account,
     offerCreator: offer.creator,
     offerKey: signedKey ?? keccak256(toHex(offer.id, { size: 32 })),
@@ -567,16 +648,19 @@ export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'
     acceptorAllowFullDowngrade: false,
     integrator: zeroAddress,
     rateFarFromAverageAcknowledged: acknowledge,
+    ...signedBound(trade, r.stamp),
   }
+  const vault = await vaultAddress(client, diamond, account)
   await guard()
   progress('Sign the exact loan terms in your wallet')
   const message = Object.fromEntries(termsType.map(({ name }) => [name, values[name]]))
-  const signature = await wallet.signTypedData({
-    domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId: chain.id, verifyingContract: diamond },
-    primaryType: 'AcceptTerms',
-    types: { AcceptTerms: termsType },
-    message,
-  })
+  if (termsType.some(({ name }) => message[name] === undefined)) throw Error('Loan terms version unavailable.')
+  // Signed for the acceptor's own vault. The call still carries every term.
+  const signature = await wallet.signTypedData(
+    acceptTypedData(message as unknown as AcceptTermsLike, chain.id, vault) as unknown as Parameters<
+      typeof wallet.signTypedData
+    >[0],
+  )
   return [offer.id, message, signature]
 }
 
@@ -631,6 +715,7 @@ export function sender(
         ' in your wallet',
     )
     const hash = await wallet.writeContract(nonce === undefined ? request : { ...request, nonce })
+    submitted(submissionNetwork, diamond, account, address, hash)
     if (nonce !== undefined) saveAccess(account, { hash, nonce })
     progress('Waiting for confirmation', hash)
     const result = await client.waitForTransactionReceipt({
@@ -671,6 +756,7 @@ export function sender(
 }
 
 export type LiveLoan = {
+  treasuryFeeBpsAtInit?: number
   offerId: bigint
   liquidationLtvBpsAtInit: number
   id: bigint
@@ -798,6 +884,9 @@ export async function inspect(
     }
     if (adding) hf = await read<bigint>('calculateHealthFactor', id).catch(() => undefined)
   }
+  const afterHealth = purpose === 'Partial repayment'
+    ? await openingHealth(read, l.principalAsset, l.principal - part, l.collateralAsset, l.collateralAmount, l.liquidationLtvBpsAtInit)
+    : undefined
   await guard()
   return {
     p,
@@ -817,6 +906,7 @@ export async function inspect(
     source,
     available,
     hf,
+    afterHealth,
   }
 }
 export type Payment = Awaited<ReturnType<typeof inspect>>
@@ -943,6 +1033,8 @@ export async function allowances(account: Address, provider: EIP1193Provider) {
 }
 
 export type HeldOffer = {
+  dueBy?: number
+  term?: 'fixed' | 'dated' | 'unknown'
   id: number
   tokenId: bigint
   pair: Pair
@@ -1007,6 +1099,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
   const block = await latest(minimum)
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
+  let hiddenOrders = 0, hiddenPositions = 0
   const nftPositions:{id:number;rent:boolean;borrower:boolean;status:number;contract:Address}[]=[]
   const orders: HeldOffer[] = [],
     loans: Holding[] = []
@@ -1018,10 +1111,14 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
       read<Page>('getUserPositionLoansPaginated', account, start, limit),
     ])
     const [items, views] = await Promise.all([
-      ids.length ? read<Omit<Offer, 'refinanceTargetLoanId' | 'refinanceCarryOver'>[]>('getOffersWithState', ids) : [],
-      loanIds.length ? read<{ loan: LiveLoan & {lender: Address; durationDays: bigint} }[]>('getLoansBatch', loanIds) : [],
+      ids.length ? read<(Omit<Offer, 'refinanceTargetLoanId' | 'refinanceCarryOver' | 'dueBy'> & {collateralKind:number})[]>('getOffersWithState', ids) : [],
+      loanIds.length ? read<{ loan: LiveLoan & {collateralKind:number; lender: Address; durationDays: bigint} }[]>('getLoansBatch', loanIds) : [],
     ])
     for (const [i, o] of items.entries()) {
+      if (o.collateralKind !== 0) {
+        hiddenOrders++
+        continue
+      }
       const pair = supported(o.lendingAsset, o.collateralAsset)
       if (
         pair &&
@@ -1041,6 +1138,10 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
         })
     }
     for (const [i, { loan: l }] of views.entries()) {
+      if (l.collateralKind !== 0) {
+        hiddenPositions++
+        continue
+      }
       if((l.assetType||l.collateralAssetType)&&l.id===loanIds[i]&&(l.borrowerTokenId===loanTokens[i]||l.lenderTokenId===loanTokens[i])&&l.id<=BigInt(Number.MAX_SAFE_INTEGER)){
         nftPositions.push({id:Number(l.id),rent:!!l.assetType,borrower:l.borrowerTokenId===loanTokens[i],status:l.status,contract:l.assetType?l.principalAsset:l.collateralAsset})
         continue
@@ -1070,6 +1171,18 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
         })
     }
     if (start + limit >= total) break
+  }
+  // Read open and expired borrower terms at the same block as ownership.
+  const requests = orders.filter(o => !o.lender)
+  for (let i = 0; i < requests.length; i += 4) {
+    await Promise.all(requests.slice(i, i + 4).map(async order => {
+      const detail = await read<Offer>('getOfferDetails', BigInt(order.id)).catch(() => undefined)
+      order.term = expiredTerm(order, detail)
+      if (order.term === 'dated' && detail) {
+        if (detail.dueBy > 0n && detail.dueBy <= 253402300799n) order.dueBy = Number(detail.dueBy)
+        else order.term = 'unknown'
+      }
+    }))
   }
   const protectedLoans = new Map<bigint, Holding[]>()
   // Bound each wallet request and keep missing price reads distinct from zero.
@@ -1216,7 +1329,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
     })
   }
   await guard()
-  return { loans, orders, nftPositions, time: block.timestamp }
+  return { loans, orders, nftPositions, hiddenOrders, hiddenPositions, time: block.timestamp }
 }
 
 type Reader = <T>(name: string, ...args: unknown[]) => Promise<T>

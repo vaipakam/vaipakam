@@ -7,6 +7,7 @@
  * part payment's interest (partialReview); otherwise every interest and
  * total figure reads "at most", and a consequence says why.
  */
+import { orderHold } from '../eligibility/repay';
 import type { CopyAccess } from '../copy/useCopy';
 import { figured, textValue, type Receipt, type ReceiptValue } from '../receipt/types';
 import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
@@ -55,6 +56,7 @@ export function partialReceipt(r: PartialReview, meta: TokenMetaMap | null, copy
     ...(r.period ? [format('partial.periodCounts', { time: formatUtc(Number(r.period.periodEndAt)) })] : r.periodUnread ? [text('partial.periodUnread')] : []),
     ...(r.maturity !== null ? [format('partial.dueStays', { time: formatUtc(Number(r.maturity)) })] : []),
     text('partial.lenderRouting'),
+    ...(orderHold(r) === 'taken-down' ? [text('repay.orderTakenDown')] : []),
     ...(r.approvalSteps > 0 ? [format('repay.losePutBack', { amount: allowanceFigure(r.allowance, asset, meta, copy) })] : []),
     ...(partialFunds(r) === 'unproven'
       ? [figured((x) => format('partial.balanceUnproven', { amount: tokenAmount(r.balance, asset, meta, format, x) }))]

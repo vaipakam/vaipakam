@@ -124,6 +124,19 @@
   "0149_vault_code_alerts.sql",
   "0150_rate_curve_reference_reading.sql",
   "0151_protocol_config_outage_window.sql",
+  "0152_collateral_legs.sql",
+  "0153_basket_slot_assets.sql",
+  "0154_keeper_pass_posture.sql",
+  "0155_grace_sale_orders.sql",
+  "0156_basket_leg_bound_and_stamps.sql",
   "0159_keeper_step_status.sql",
-  "0160_keeper_step_reason.sql"
+  "0160_keeper_step_reason.sql",
+  "0161_signed_offer_public_from.sql",
+  "0162_lender_wait_ended_held.sql",
+  "0163_offer_due_by.sql",
+  "0164_delete_pre_w9_signed_offers.sql",
+  "0165_offer_min_term.sql",
+  "0166_signed_offer_ended_at.sql",
+  "0168_slot_history_indexes.sql",
+  "0169_offer_refund_holds.sql"
 ]

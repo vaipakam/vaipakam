@@ -132,7 +132,7 @@ function RecommitFlow({ loanId, chain, own, meta, asset, onClose }: HeldRecommit
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('heldRecommit.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('heldRecommit.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measureRecommit(review, receipt.logs, diamond, amount, copy) : []),
@@ -160,9 +160,9 @@ function RecommitFlow({ loanId, chain, own, meta, asset, onClose }: HeldRecommit
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId,
-    changed: (before, next) => recommitChanged(before, next, copy) !== null,
+    changed: (before, next) => recommitChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

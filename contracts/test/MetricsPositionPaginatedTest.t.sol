@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BUSL-1.1
 pragma solidity 0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
@@ -6,6 +6,7 @@ import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @dev #769 — `getUserPositionLoansPaginated` / `getUserPositionOffersPaginated`
 ///      bound the per-wallet `balanceOf`-loop so a holder griefed with a huge
@@ -21,7 +22,7 @@ contract MetricsPositionPaginatedTest is SetupTest {
     function _lenderOffer(uint256 amount) internal returns (uint256 offerId) {
         _fundActorVault(lender, mockERC20, amount);
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -55,7 +56,10 @@ contract MetricsPositionPaginatedTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibFallback} from "./LibFallback.sol";
 
@@ -123,13 +124,13 @@ library LibDiscountedLiquidation {
     {
         uint256 collForDebt;
         (priced, collForDebt) = LibFallback.collateralEquivalent(
-            address(this), totalDebt, loan.collateralAsset, loan.principalAsset, Math.Rounding.Floor
+            address(this), totalDebt, LibLoanCollateral.asset(loan), loan.principalAsset, Math.Rounding.Floor
         );
         if (!priced) return (false, 0);
         seized = (collForDebt * (LibVaipakam.BASIS_POINTS + discountBps)) / LibVaipakam.BASIS_POINTS;
         // An underwater loan gives up all its collateral. The liquidator's
         // profit or loss is settled at its own sale price; the protocol's
         // books are whole once `totalDebt` lands at the lender and treasury.
-        if (seized > loan.collateralAmount) seized = loan.collateralAmount;
+        if (seized > LibLoanCollateral.amount(loan)) seized = LibLoanCollateral.amount(loan);
     }
 }

@@ -31,6 +31,7 @@ import { askThrough } from '../tx/simulate';
 import { formatBps, formatUtc } from '../ui/format';
 import { fillable, readSignedStandings, SIGNED_OFFER, type MySignedOrder, type SignedStanding } from './mySignedOrders';
 import { lapsesAt, SIGNED_LENDER, signedCeiling, signedStake, signedStakeLeft, typedMessage, type SignedOrderWire } from './signedOrder';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -197,7 +198,8 @@ export function orderSentence(o: SignedOrderWire, amount: AmountWords, copy: Cop
   return copy.format(lender ? 'signedOrders.lend' : 'signedOrders.borrow', {
     amount: span(o.amount, o.amountMax, (v) => amount(o.lendingAsset as Hex, v, exact)),
     rate: span(o.interestRateBps, o.interestRateBpsMax, formatBps),
-    days: o.durationDays,
+    // #4734 — on an order due by a date, the whole days left to it now.
+    days: String(offerTermNow(o)),
     collateral: span(o.collateralAmount, o.collateralAmountMax, (v) => amount(o.collateralAsset as Hex, v, exact)),
   });
 }

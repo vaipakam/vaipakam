@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibGraceSale} from "./LibGraceSale.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibBorrowing} from "./LibBorrowing.sol";
@@ -176,12 +177,18 @@ library LibStandingInstructions {
     }
 
     /// @notice The skip reasons every instruction shares (StandingInstructions
-    ///         design §4.4), in order; 0 when none applies.
+    ///         design §4.4), in order; 0 when none applies. `cures` is true
+    ///         for a step that pays the loan down or tops it up: like the same
+    ///         step made by hand, it takes down an order anyone posted for the
+    ///         lender in the grace period, so such an order does not skip it
+    ///         ({LibGraceSale.intentBlocksRepay}). An exit sells the
+    ///         collateral that order offers, so any live order skips it.
     function commonSkip(
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
-        address holder
+        address holder,
+        bool cures
     ) internal view returns (uint8) {
         if (LibPositionNFT.ownerOf(loan.borrowerTokenId) != holder) return SKIP_HOLDER_CHANGED;
         // #3887 — only the protocol-wide pause skips: every instruction this
@@ -193,7 +200,7 @@ library LibStandingInstructions {
         if (
             s.loanToOffsetOfferId[loanId] != 0 ||
             s.prepayListingOrderHash[loanId] != bytes32(0) ||
-            s.intentCommits[loanId].orderHash != bytes32(0) ||
+            (cures ? LibGraceSale.intentBlocksRepay(loanId) : s.intentCommits[loanId].orderHash != bytes32(0)) ||
             LibRefinanceRequest.live(loanId) != 0
         ) return SKIP_LOAN_BUSY;
         return 0;

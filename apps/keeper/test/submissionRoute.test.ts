@@ -15,13 +15,18 @@ import {
   readSubmissionRoutes,
   resetSubmissionRoutes,
   submissionRouteFor,
+  mustSendUnseen,
+  OPEN_TESTNET_CHAIN_IDS,
+  pendingTxsArePublic,
+  unseenSendRoute,
+  withPrivateOnly,
   type PrivateRoute,
 } from '../src/submissionRoute';
 import {
   broadcastSigned,
   FLOOR_TTL_MS,
   isDefinitiveRejection,
-  isSendPastDeadline,
+  isSendDeferred,
   resetSubmissionQueues,
   setPrivateSubmissionClientForTest,
   chooseNonce,
@@ -249,7 +254,7 @@ describe('the private nonce record (Codex #3275 r1)', () => {
     };
     const s = setup({ fallback: true, reservations: slow, priv: async () => keccak256(RAW) });
     const err = await broadcastSigned(s.wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(true);
+    expect(isSendDeferred(err)).toBe(true);
     expect(isDefinitiveRejection(err)).toBe(true);
     expect(s.calls).toEqual([]);
     expect(reservations.rows.size).toBe(0);
@@ -419,7 +424,7 @@ describe('the private nonce record (Codex #3275 r1)', () => {
     let t = 0;
     const refused = setup({ fallback: true, priv: async () => { t = 100; throw rpcRefusal(); } });
     const err = await broadcastSigned(refused.wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(true);
+    expect(isSendDeferred(err)).toBe(true);
     expect(refused.calls).toEqual(['private']);
     expect(refused.reservations.rows.size).toBe(0);
     t = 0;
@@ -452,7 +457,7 @@ describe('the private nonce record (Codex #3275 r1)', () => {
     armSubmissionRoutes(readSubmissionRoutes('', ''), slowRead);
     const wallet = createWalletClient({ account, transport: rpc(async () => keccak256(RAW), calls, 'public') });
     const err = await broadcastSigned(wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(true);
+    expect(isSendDeferred(err)).toBe(true);
     expect(calls).toEqual([]);
   });
 
@@ -691,7 +696,7 @@ describe('#3408 — the private broadcast over several endpoints', () => {
     let t = 0;
     const s = setupTwo({ fallback: true, a: async () => { t = 100; throw rpcRefusal(); }, b: async () => keccak256(RAW) });
     const err = await broadcastSigned(s.wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(true);
+    expect(isSendDeferred(err)).toBe(true);
     expect(s.calls.map((c) => c.name)).toEqual(['a']);
   });
 
@@ -700,7 +705,7 @@ describe('#3408 — the private broadcast over several endpoints', () => {
     let t = 0;
     const s = setupTwo({ fallback: true, a: async () => { t = 100; throw lost(); }, b: async () => keccak256(RAW) });
     const err = await broadcastSigned(s.wallet, 1, RAW, 50, () => t).catch((e: unknown) => e);
-    expect(isSendPastDeadline(err)).toBe(false);
+    expect(isSendDeferred(err)).toBe(false);
     expect(isDefinitiveRejection(err)).toBe(false);
     expect(s.calls.map((c) => c.name)).toEqual(['a']);
   });
@@ -773,5 +778,90 @@ describe('#4320 — the lease is asked again at the broadcast seam (Codex #4331 
     expect(isDefinitiveRejection(err)).toBe(false);
     expect(s.calls.map((c) => c.name)).toEqual(['a']);
     expect(s.pubCalls).toEqual([]);
+  });
+});
+
+describe('#4451 — sends that go only by a private route', () => {
+  it('counts every network as showing pending transactions except the single-sequencer ones', () => {
+    for (const id of [8453, 84532, 42161, 421614, 10, 11155420, 31337]) expect(pendingTxsArePublic(id)).toBe(false);
+    for (const id of [1, 11155111, 56, 97, 137, 1101, 999_999]) expect(pendingTxsArePublic(id)).toBe(true);
+  });
+
+  it('lets only BNB Chain testnet send in the open, from a fixed list in code (PRC-528)', () => {
+    for (const id of [8453, 84532, 42161, 421614]) expect(mustSendUnseen(id)).toBe(false);
+    for (const id of [1, 56, 137, 1101, 999_999, 11155111, 97]) expect(mustSendUnseen(id)).toBe(true);
+    expect([...OPEN_TESTNET_CHAIN_IDS]).toEqual([97]);
+    armSubmissionRoutes(readSubmissionRoutes('', ''), memoryNonceReservations());
+    // The test network with no private route reads in the open.
+    expect(unseenSendRoute(97)).toEqual({ how: 'open-testnet' });
+    // Ethereum Sepolia is left out on purpose.
+    expect(unseenSendRoute(11155111)).toMatchObject({ refused: expect.stringContaining('no private route') });
+    expect(unseenSendRoute(84532)).toEqual({ how: 'open' });
+    expect(unseenSendRoute(421614)).toEqual({ how: 'open' });
+    // With a private route set there, the test network uses it.
+    armSubmissionRoutes(readSubmissionRoutes(`97=${URL_ETH}`, ''), memoryNonceReservations());
+    expect(unseenSendRoute(97)).toEqual({ how: 'private' });
+  });
+
+  it('refuses an open send on every main network that shows pending transactions (PRC-528)', () => {
+    armSubmissionRoutes(readSubmissionRoutes('', ''), memoryNonceReservations());
+    for (const id of [1, 56, 137, 1101, 43114, 250, 100, 999_999]) {
+      expect(OPEN_TESTNET_CHAIN_IDS.has(id), String(id)).toBe(false);
+      expect(unseenSendRoute(id), String(id)).toMatchObject({ refused: expect.stringContaining('no private route') });
+    }
+    // The single-sequencer main networks need no exception: their own route is not seen.
+    for (const id of [8453, 42161, 10]) expect(unseenSendRoute(id)).toEqual({ how: 'open' });
+  });
+
+  it('says on the route line where a test network sends in the open (PRC-528)', () => {
+    const r = readSubmissionRoutes('', '');
+    const line = describeSubmissionRoutes(r, [{ id: 97, name: 'BNB testnet' }, { id: 56, name: 'BNB' }]);
+    expect(line).toMatch(/BNB testnet\(97\)[^;]*a test network: sends that must not be seen pending go in the open here, PRC-528/);
+    expect(line.split('; ')[1]).not.toContain('PRC-528');
+  });
+
+  it('says how an unseen send can go: open, private, or refused with the reason', () => {
+    armSubmissionRoutes(readSubmissionRoutes(`1=${URL_ETH}`, '1'), memoryNonceReservations());
+    expect(unseenSendRoute(8453)).toEqual({ how: 'open' });
+    expect(unseenSendRoute(1)).toEqual({ how: 'private' });
+    expect(unseenSendRoute(56)).toMatchObject({ refused: expect.stringContaining('no private route') });
+    armSubmissionRoutes(readSubmissionRoutes('garbage', ''));
+    expect(unseenSendRoute(1)).toMatchObject({ refused: expect.any(String) });
+  });
+
+  it('refuses a public route before anything is read, inside the scope only', async () => {
+    const calls: string[] = [];
+    const wallet = createWalletClient({ account, transport: rpc(async () => keccak256(RAW), calls, 'public') });
+    const send = vi.fn();
+    const err = await withPrivateOnly('a confidence reading', () =>
+      withSubmissionSlot(wallet, 56, account.address, FAR, send),
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SubmissionRouteUnread);
+    expect(String(err)).toContain('a confidence reading goes only by a private route');
+    expect(send).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    // Outside the scope the same chain sends as before.
+    await broadcastSigned(wallet, 56, RAW, FAR);
+    expect(calls).toEqual(['public']);
+  });
+
+  it('never falls back to the public RPC, even on a chain whose route allows it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = setupTwo({ fallback: true, a: async () => { throw rpcRefusal(); }, b: async () => { throw rpcRefusal(); } });
+    await expect(withPrivateOnly('a confidence reading', () => broadcastSigned(s.wallet, 1, RAW, FAR))).rejects.toThrow();
+    expect(s.pubCalls).toEqual([]);
+    expect(s.alerts).toEqual([]);
+    // The same failure outside the scope does fall back.
+    await broadcastSigned(s.wallet, 1, RAW, FAR);
+    expect(s.pubCalls).toEqual(['public']);
+  });
+
+  it('records no accepted send for a later public copy', async () => {
+    const s = setupTwo({ fallback: true, a: async () => keccak256(RAW), b: async () => keccak256(RAW) });
+    expect(await withPrivateOnly('a confidence reading', () => broadcastSigned(s.wallet, 1, RAW, FAR))).toBe(keccak256(RAW));
+    expect(s.accepted).toEqual([]);
+    expect(s.pubCalls).toEqual([]);
+    await broadcastSigned(s.wallet, 1, RAW, FAR);
+    expect(s.accepted).toHaveLength(1);
   });
 });

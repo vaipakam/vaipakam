@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { StandingInstructionFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
 import { OPEN } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
-import { discoverReserveBorrowings, RESERVE_KINDS, reserveDrawable, reserveLogs, reserveRowKey, reserveRowShown, reserveVerdict, type BorrowingLoan, type ReserveRow } from './reserve';
-import { measureReserve, reserveBlockers, reserveReceipt, type ReserveReview } from './reserveReview';
+import { discoverReserveBorrowings, RESERVE_COLLATERAL, RESERVE_KINDS, RESERVE_PAYMENT, reserveDrawable, reserveOfKind, reserveLogs, reserveRowKey, reserveRowShown, reserveVerdict, type BorrowingLoan, type ReserveRow } from './reserve';
+import { measureReserve, reserveBlockers, reserveCall, reserveCopyKey, reserveReceipt, type ReserveReview } from './reserveReview';
+import { reserveKey } from './ReserveWithdraw';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -19,7 +20,7 @@ function loan(over: Partial<LoanDetails> = {}, counts: boolean | null = true, lo
   return { loanId, loan: { status: 0, assetType: 0, periodicInterestCadence: 0, principalAsset: WETH, borrowerTokenId: 2n, ...over } as LoanDetails, counts };
 }
 function row(over: Partial<ReserveRow> = {}): ReserveRow {
-  return { borrowingId: 3n, reserve: { owner: ME, asset: WETH, reserved: 500n }, loans: [loan()], ...over };
+  return { borrowingId: 3n, kind: RESERVE_PAYMENT, reserve: { owner: ME, asset: WETH, reserved: 500n }, loans: [loan()], ...over };
 }
 const reserve = (reserved: bigint, owner: Hex = ME) => ({ owner, asset: WETH, reserved });
 const code = (v: ReturnType<typeof reserveVerdict>) => (v.state === 'open' ? 'open' : v.state === 'unknown' ? 'unknown' : v.refusals[0]!.code);
@@ -50,18 +51,44 @@ describe('borrowing reserve rules', () => {
   });
 
   it('checks the pause first, then a flagged wallet, then what is reserved', () => {
-    expect(code(reserveVerdict(row(), false, copy, 1))).toBe('open');
-    expect(code(reserveVerdict(row(), null, copy, 1))).toBe('unknown');
-    const paused = reserveVerdict(row(), true, copy, 1);
+    expect(code(reserveVerdict(row(), false, 'self', copy, 1))).toBe('open');
+    expect(code(reserveVerdict(row(), null, 'self', copy, 1))).toBe('unknown');
+    const paused = reserveVerdict(row(), true, 'self', copy, 1);
     expect(code(paused)).toBe('EnforcedPause');
     expect(paused.state !== 'open' && paused.switchClass).toBe('2');
-    expect(code(reserveVerdict(row(), false, copy, 1, 'flagged'))).toBe('SanctionedAddress');
-    // The caller screen lets an outage through: the dry run decides.
-    expect(code(reserveVerdict(row(), false, copy, 1, 'outage'))).toBe('open');
-    expect(code(reserveVerdict(row({ reserve: null }), false, copy, 1))).toBe('unknown');
-    expect(code(reserveVerdict(row({ reserve: reserve(0n) }), false, copy, 1))).toBe('LoanReserveZeroAmount');
+    expect(code(reserveVerdict(row(), false, 'self', copy, 1, 'flagged'))).toBe('SanctionedAddress');
+    // Flagged before, while the screen cannot be read: refused the same way.
+    expect(code(reserveVerdict(row(), false, 'self', copy, 1, 'outage'))).toBe('SanctionedAddress');
+    expect(code(reserveVerdict(row(), false, 'self', copy, 1, 'unknown'))).toBe('open');
+    expect(code(reserveVerdict(row({ reserve: null }), false, 'self', copy, 1))).toBe('unknown');
+    expect(code(reserveVerdict(row({ reserve: reserve(0n) }), false, 'self', copy, 1))).toBe('LoanReserveZeroAmount');
     // Open whatever its loans' states, and whoever owns the borrowing now.
-    expect(code(reserveVerdict(row({ reserve: reserve(500n, OTHER), loans: [loan({ status: 1 }, false)] }), false, copy, 1))).toBe('open');
+    expect(code(reserveVerdict(row({ reserve: reserve(500n, OTHER), loans: [loan({ status: 1 }, false)] }), false, 'self', copy, 1))).toBe('open');
+  });
+
+  it('is open only for the wallet that manages the account, after the pause and before the screen', () => {
+    expect(code(reserveVerdict(row(), false, 'manager', copy, 1))).toBe('open');
+    expect(code(reserveVerdict(row(), false, 'other', copy, 1, 'flagged'))).toBe('NotAccountManager');
+    expect(code(reserveVerdict(row(), true, 'other', copy, 1))).toBe('EnforcedPause');
+    expect(code(reserveVerdict(row(), false, 'unread', copy, 1))).toBe('unknown');
+  });
+
+  it('reads the collateral reserve from its own fields, and lets a top-up draw while a counting loan runs', () => {
+    const view = { owner: ME, paymentAsset: WETH, paymentReserve: 500n, collateralAsset: OTHER, collateralReserve: 70n };
+    expect(reserveOfKind(view as never, RESERVE_PAYMENT)).toEqual({ owner: ME, asset: WETH, reserved: 500n });
+    expect(reserveOfKind(view as never, RESERVE_COLLATERAL)).toEqual({ owner: ME, asset: OTHER, reserved: 70n });
+    const col = (over: Partial<ReserveRow> = {}) => row({ kind: RESERVE_COLLATERAL, ...over });
+    expect(reserveDrawable(col(), ME)).toBe(true);
+    // A cadence loan still takes a top-up.
+    expect(reserveDrawable(col({ loans: [loan({ periodicInterestCadence: 1 })] }), ME)).toBe(true);
+    // Every loan ended or moved: nothing can draw on it, so it is the claims list's to release.
+    expect(reserveDrawable(col({ loans: [loan({ status: 1 })] }), ME)).toBe(false);
+    expect(reserveDrawable(col({ loans: [loan({}, false)] }), ME)).toBe(false);
+    expect(reserveDrawable(col({ loans: [loan({ status: 1 }), loan({}, null, 8n)] }), ME)).toBeNull();
+    // The two kinds of one borrowing never share a review.
+    expect(reserveRowKey(col())).not.toBe(reserveRowKey(row()));
+    expect(reserveCopyKey(RESERVE_COLLATERAL, 'title')).toBe('reserve.collateralTitle');
+    expect(reserveCopyKey(RESERVE_PAYMENT, 'kind')).toBe('reserve.paymentKind');
   });
 
   it('reopens a review when the reserve, the owner or a loan moves', () => {
@@ -104,37 +131,58 @@ const released = (amount: bigint, class_ = 19, ref = 3n) =>
   log(VaultOutflowFacetABI as Abi, DIAMOND, 'VaultOutflow', { owner: ME, vault: VAULT, asset: WETH, tokenId: 0n, amount, delivered: amount, to: VAULT, class_, reason: 1, ref });
 
 function review(r: ReserveRow, over: Partial<ReserveReview> = {}): ReserveReview {
-  return { identity: '1:0xaa', borrowingId: 3n, row: r, paused: false, protection: null, route: 'credit', frozen: null, dryRun: null, verdict: OPEN, readAt: 1, ...over };
+  return { identity: '1:0xaa', borrowingId: 3n, kind: r.kind, account: ME, managed: null, manager: ME, row: r, paused: false, protection: null, route: 'credit', frozen: null, dryRun: null, verdict: OPEN, readAt: 1, ...over };
 }
 
 describe('reserve withdrawal record', () => {
   it('reads only this wallet’s withdrawal for this borrowing', () => {
-    expect(reserveLogs([withdrawn(500n), withdrawn(9n, 0n, 8n)], DIAMOND, 3n, ME)).toEqual([{ asset: WETH, amount: 500n, reserved: 0n }]);
-    // The collateral reserve (kind 1) is not this list's.
-    expect(reserveLogs([withdrawn(3n, 0n, 3n, 1)], DIAMOND, 3n, ME)).toEqual([]);
+    expect(reserveLogs([withdrawn(500n), withdrawn(9n, 0n, 8n)], DIAMOND, 3n, ME, RESERVE_PAYMENT)).toEqual([{ asset: WETH, amount: 500n, reserved: 0n }]);
+    // Each kind reads only its own withdrawal.
+    expect(reserveLogs([withdrawn(3n, 0n, 3n, 1)], DIAMOND, 3n, ME, RESERVE_PAYMENT)).toEqual([]);
+    expect(reserveLogs([withdrawn(500n), withdrawn(3n, 0n, 3n, 1)], DIAMOND, 3n, ME, RESERVE_COLLATERAL)).toEqual([{ asset: WETH, amount: 3n, reserved: 0n }]);
   });
 
   it('measures the release into the account’s own vault, and says what stays reserved', () => {
     const r = review(row());
-    const done = measureReserve(r, [withdrawn(500n), released(500n)], DIAMOND, ME, words, copy);
+    const done = measureReserve(r, [withdrawn(500n), released(500n)], DIAMOND, words, copy);
     expect(done.map((l) => l.status)).toEqual(['done']);
     expect(done[0]!.label).toBe('payout.legCredit{"what":"500"}');
-    expect(measureReserve(r, [], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
+    expect(measureReserve(r, [], DIAMOND, words, copy)[0]!.status).toBe('not-done');
     // A wallet transfer, another class or another loan is not the release.
-    expect(measureReserve(r, [withdrawn(500n), transfer(500n)], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
-    expect(measureReserve(r, [withdrawn(500n), released(500n, 20)], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
-    expect(measureReserve(r, [withdrawn(500n), released(500n, 19, 4n)], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
-    expect(measureReserve(r, [withdrawn(500n), released(300n)], DIAMOND, ME, words, copy)[0]!.status).toBe('unknown');
-    const left = measureReserve(r, [withdrawn(500n, 30n), released(500n)], DIAMOND, ME, words, copy);
+    expect(measureReserve(r, [withdrawn(500n), transfer(500n)], DIAMOND, words, copy)[0]!.status).toBe('not-done');
+    expect(measureReserve(r, [withdrawn(500n), released(500n, 20)], DIAMOND, words, copy)[0]!.status).toBe('not-done');
+    expect(measureReserve(r, [withdrawn(500n), released(500n, 19, 4n)], DIAMOND, words, copy)[0]!.status).toBe('not-done');
+    expect(measureReserve(r, [withdrawn(500n), released(300n)], DIAMOND, words, copy)[0]!.status).toBe('unknown');
+    const left = measureReserve(r, [withdrawn(500n, 30n), released(500n)], DIAMOND, words, copy);
     expect(left.map((l) => l.label)).toContain('reserve.legLeft{"amount":"30"}');
   });
 
+  it('returns a managed account’s reserve to that account’s vault, in its name', () => {
+    const r = review(row(), { managed: ME, manager: OTHER });
+    const done = measureReserve(r, [withdrawn(500n), released(500n)], DIAMOND, words, copy);
+    expect(done.map((l) => l.status)).toEqual(['done']);
+    expect(done[0]!.label.startsWith('payout.legCreditManaged')).toBe(true);
+    const receipt = reserveReceipt(r, copy);
+    expect(receipt.title).toBe('reserve.mTitle{"id":"3"}');
+    expect(receipt.rows[0]!.label).toBe('reserve.mRowReserved');
+    expect(receipt.consequences.some((c) => String(c).startsWith('payout.creditManagedNote'))).toBe(true);
+    expect(reserveCall(3n, ME, RESERVE_PAYMENT, 500n).args).toEqual([ME, 3n, 0, 500n]);
+  });
+
+  it('keeps each account’s withdrawal under its own key, the wallet’s own unchanged', () => {
+    expect(reserveKey(3n, RESERVE_COLLATERAL)).toBe('claim.borrowingReserve.3-collateral');
+    expect(reserveKey(3n, RESERVE_COLLATERAL, OTHER)).toBe(`claim.borrowingReserve.${OTHER.toLowerCase()}-3-collateral`);
+  });
+
   it('states the reserve and where it lands, and that a running extension loses it', () => {
-    const receipt = reserveReceipt(review(row()), ME, copy);
+    const receipt = reserveReceipt(review(row()), copy);
     expect(receipt.rows.map((x) => x.label)).toEqual(['reserve.rowReserved', 'takeBack.rowTo']);
     expect(receipt.rows[0]!.value).toEqual({ kind: 'amount', asset: WETH, amount: 500n });
     expect(receipt.consequences).toContain('reserve.afterDrawable');
-    expect(reserveReceipt(review(row({ loans: [loan({ status: 1 })] })), ME, copy).consequences).not.toContain('reserve.afterDrawable');
+    expect(reserveReceipt(review(row({ loans: [loan({ status: 1 })] })), copy).consequences).not.toContain('reserve.afterDrawable');
+    const col = reserveReceipt(review(row({ kind: RESERVE_COLLATERAL })), copy);
+    expect(col.title).toBe('reserve.collateralTitle{"id":"3"}');
+    expect(col.consequences).toContain('reserve.collateralAfterDrawable');
   });
 
   it('says a dry-run refusal for a retired account in its own words', () => {

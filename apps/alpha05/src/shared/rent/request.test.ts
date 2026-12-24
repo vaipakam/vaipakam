@@ -59,8 +59,8 @@ describe('requestBlockers', () => {
     expect(requestCost(r)).toMatchObject({ rent: 20_000_000n, buffer: 1_000_000n, total: 21_000_000n });
     expect(requestBlockers(r, null, copy)).toEqual([]);
     expect(requestNeedsApproval(r)).toBe(true);
-    expect(requestPromptCount(r)).toBe(2);
-    expect(requestPromptCount(review({ approvalSteps: 0, funds: { balance: 100_000_000n, allowance: 21_000_000n } }))).toBe(1);
+    expect(requestPromptCount(r)).toBe(3);
+    expect(requestPromptCount(review({ approvalSteps: 0, funds: { balance: 100_000_000n, allowance: 21_000_000n } }))).toBe(2);
   });
   it('states a shortfall instead of the protocol’s pull refusal', () => {
     const r = review({ funds: { balance: 20_000_000n, allowance: 0n }, verdict: { kind: 'refused', code: 'ERC20InsufficientBalance', reason: 'x' } });
@@ -103,7 +103,7 @@ describe('requestReceipt', () => {
     expect(receipt.consequences).toContain('rentRequest.loseBufferRace');
     expect(receipt.rows.find((x) => x.label === 'rent.rowBuffer')?.binding).toBe(false);
     expect(receipt.rows.find((x) => x.label === 'rent.rowPay')?.binding).toBe(false);
-    expect(receipt.prompts).toBe(2);
+    expect(receipt.prompts).toBe(3);
   });
   it('says when the token does not exist yet, and when the request lapses', () => {
     const receipt = requestReceipt(review({ draft: draft({ expiresAt: 1_900_000_000n }), token: { owner: null, approved: null, approvedForAll: false, blockNumber: 1n } }), null, copy);

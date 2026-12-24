@@ -1,4 +1,8 @@
 import { useTransactionText } from './displayContext.ts'
+import { Notice } from './Notice.tsx'
+import {healthTextAtOpen} from "./ltv.ts"
+import { refusal } from './waveRefusal.ts'
+import { stampText } from './openingStamp.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
@@ -32,6 +36,8 @@ function estimate(value: bigint) {
   return text.replaceAll(',', '') === exact(value) ? text : '≈ ' + text
 }
 function explain(e: unknown) {
+  const reason=refusal(e)
+  if(reason) return reason
   return e instanceof Error && e.constructor === Error && e.message.length < 160 && !e.message.includes('http')
     ? e.message
     : 'Could not confirm this action. Check your wallet, market access and current prices.'
@@ -63,13 +69,13 @@ function useProgress() {
   }
   const info = (
     <>
-      {message && <p role="status">{txText(message)}</p>}
+      {message && <p role="status"><Notice text={txText(message)}/></p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           {txText('View transaction')} ↗
         </a>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><Notice text={error}/></p>}
     </>
   )
   return { busy, error, report, run, info }
@@ -325,7 +331,7 @@ function InstantReview({
               </strong>
               <p>
                 {exact(f.amount) + coin} · {pct(Number(f.rateBps))} APR · {days} days ·{' '}
-                {exact(f.collateral) + token} collateral
+                {exact(f.collateral) + token} collateral · Est. health {healthTextAtOpen(q.health[i])}
               </p>
             </section>
           ))}
@@ -336,6 +342,7 @@ function InstantReview({
               separate transaction.
             </p>
           )}
+          {q.stamp && <p className="fundFlow">{stampText(q.stamp)}</p>}
           <dl className="reviewFigures">
             {[
               ['Borrow', exact(amount) + coin],

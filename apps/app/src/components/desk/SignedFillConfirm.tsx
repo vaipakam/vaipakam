@@ -38,18 +38,21 @@ import {
   useAcceptorCeilingRecheck,
 } from '../../contracts/useAcceptTerms';
 import { ensureAllowance, useTokenMeta } from '../../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../../contracts/approvalFlow';
 import {
-  assertAssetNotPausedLive,
-  assertErc20BalanceLive,
   assertSignedFillKycEligibleLive,
   assertSignedFillRiskAccessLive,
 } from '../../contracts/preflights';
-import { assertWalletNotSanctionedLive } from '../../data/sanctions';
+import { checkOpeningStep } from '../../contracts/openingChecks';
 import { ConsentLabel } from '../ConsentLabel';
 import { useReviewConsent } from '../../hooks/useReviewConsent';
 import { ConsentWithdrawnNote } from '../ConsentWithdrawnNote';
 import { LifecycleTermsList } from '../LifecycleTermsList';
+import { OpeningStampList } from '../OpeningStampList';
+import { useOpeningStampReview } from '../../contracts/useOpeningStampReview';
+import { acceptorBindsStamp } from '../../contracts/openingStamp';
 import { reviewedTermsFromOrder } from '../../contracts/acceptReview';
+import { useOfferTermView } from '../../lib/useOfferTermView';
 import { screenTargets, useTokenScreen } from '../../contracts/acceptTokenScreen';
 import { TokenScreenBanner } from '../TokenScreenBanner';
 import {
@@ -73,7 +76,6 @@ import {
   formatTokenAmountExact,
   shortAddress,
 } from '../../lib/format';
-import { beginFlow } from '../../chainOnly/walletReads';
 
 const text = copy.desk.signed;
 
@@ -96,7 +98,31 @@ export function SignedFillConfirm({
   // #2725 — every term the fill signature binds, built from the order this
   // card displays; the lifecycle rows below render from it and the signer
   // refuses to sign anything else.
-  const reviewed = useMemo(() => reviewedTermsFromOrder(o), [o]);
+  // #4475 — the liquidation line and discount the loan would record, shown
+  // to a borrower taking a lender's order and signed as their bound. The
+  // card shows no leg as illiquid (the signer refuses an illiquid pair).
+  const openingStamp = useOpeningStampReview(
+    {
+      binds: acceptorBindsStamp({
+        offerType: Number(o.offerType),
+        collateralAssetType: Number(o.collateralAssetType),
+        collateralAsset: o.collateralAsset,
+      }),
+      collateralAsset: o.collateralAsset,
+    },
+    false,
+  );
+  const reviewedStamp = openingStamp.stamp ?? null;
+  // #4734 (Codex #4884 r3) — the term this card shows, resolved once from
+  // the one rule and again when the clock crosses a day of an order due by
+  // a date. The terms below, the ceiling checks and the tariff quote all
+  // read this one value, and the signer compares it with the chain's term.
+  const termView = useOfferTermView(o);
+  const termAsOf = termView?.asOf;
+  const reviewed = useMemo(
+    () => reviewedTermsFromOrder(o, reviewedStamp, termAsOf),
+    [o, reviewedStamp, termAsOf],
+  );
   const isLenderOrder = Number(o.offerType) === 0;
   // The taker's escrowed leg (see the header note). Role amount for a
   // borrower order is its `amount` (the direct-accept headline the
@@ -167,7 +193,10 @@ export function SignedFillConfirm({
     Boolean(address) && signed.signer.toLowerCase() === address!.toLowerCase();
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, submitSteps);
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -179,26 +208,6 @@ export function SignedFillConfirm({
         throw new Error(copy.wallet.connectFirst);
       }
       if (own) throw new Error(copy.match.ownOffer);
-      // Re-screen the CONNECTED wallet live before any approval mines;
-      // the maker is screened too (the fill Tier-1-gates both parties
-      // on-chain — fail before the taker spends anything; fail-open on
-      // read errors like the direct accept's creator check).
-      await assertWalletNotSanctionedLive(
-        publicClient,
-        walletChain.diamondAddress,
-        address,
-      );
-      const makerFlagged = await publicClient
-        .readContract({
-          address: walletChain.diamondAddress,
-          abi: DIAMOND_ABI_VIEM,
-          functionName: 'isSanctionedAddress',
-          args: [signed.signer as `0x${string}`],
-        })
-        .catch(() => false);
-      if (makerFlagged) {
-        throw new Error(copy.match.counterpartyBlocked);
-      }
       // MAKER-FUNDING preflight: the vault-backed fill moves the
       // maker's leg from their vault FREE balance
       // (`SignedOfferInsufficientFreeBalance` otherwise), and nothing
@@ -223,27 +232,17 @@ export function SignedFillConfirm({
       if (makerFree < stakeAmount) {
         throw new Error(text.makerNotFunded);
       }
-      // Paused legs + the taker's own balance, one live round-trip —
-      // same trio the direct accept re-checks before its approval.
-      await Promise.all([
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: o.lendingAsset as `0x${string}`,
-        }),
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: o.collateralAsset as `0x${string}`,
-        }),
-        assertErc20BalanceLive({
-          publicClient,
-          token: payToken,
-          owner: address,
-          amount: payAmount,
-          symbol: payMeta.data?.symbol,
-        }),
-      ]);
+      // Both parties' screens (the fill refuses either), the legs' pauses and
+      // the taker's own balance, read live before the signature and again
+      // before every later prompt.
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        others: [{ signer: signed.signer as `0x${string}` }],
+        assets: [o.lendingAsset as `0x${string}`, o.collateralAsset as `0x${string}`],
+        pulls: [{ token: payToken, amount: payAmount, symbol: payMeta.data?.symbol }],
+      });
       // KYC gate (Codex #1145 round-3 P2): the materialized fill runs
       // `_acceptOffer`'s `meetsKYCRequirement` for BOTH parties at the
       // deal's numeraire value and reverts `KYCRequired` — preview it
@@ -322,7 +321,7 @@ export function SignedFillConfirm({
           recheckCeiling({
             lendingAsset: o.lendingAsset as `0x${string}`,
             amount: signedOfferCeiling(o),
-            durationDays: BigInt(o.durationDays),
+            durationDays: reviewed.durationDays,
             fullTariff,
           }),
         publicClient,
@@ -384,7 +383,7 @@ export function SignedFillConfirm({
       await recheckCeiling({
         lendingAsset: o.lendingAsset as `0x${string}`,
         amount: signedOfferCeiling(o),
-        durationDays: BigInt(o.durationDays),
+        durationDays: reviewed.durationDays,
         fullTariff,
       });
       const { hash } = await write(flow, 'acceptSignedOffer', [
@@ -436,7 +435,7 @@ export function SignedFillConfirm({
         <span title={`${rateBps} bps`}>
           {text.rateLine(
             formatBpsAsPercent(rateBps),
-            formatDurationDays(Number(o.durationDays)),
+            formatDurationDays(Number(reviewed.durationDays)),
           )}
         </span>{' '}
         ·{' '}
@@ -455,6 +454,7 @@ export function SignedFillConfirm({
       </p>
 
       <LifecycleTermsList terms={reviewed} />
+      <OpeningStampList review={openingStamp} />
 
       {Number(o.assetType) === 0 ? (
         // #1355 — ERC-20 fills only (a rental order bears no tariff).
@@ -465,7 +465,7 @@ export function SignedFillConfirm({
           // lender order's `amountMax == 0` sentinel would otherwise
           // zero the quote and dead-end the card.
           principal={signedOfferCeiling(o)}
-          durationDays={Number(o.durationDays)}
+          durationDays={Number(reviewed.durationDays)}
           value={fullTariff}
           onChange={(v) => {
             setFullTariff(v);
@@ -539,6 +539,7 @@ export function SignedFillConfirm({
               busy ||
               !consent.given ||
               !tokenScreen.ok ||
+              !openingStamp.known ||
               !onSupportedChain ||
               killed ||
               own ||

@@ -1,4 +1,8 @@
 import { useTransactionText } from './displayContext.ts'
+import { Notice } from './Notice.tsx'
+import {healthTextAtOpen} from "./ltv.ts"
+import { refusal } from './waveRefusal.ts'
+import { stampText } from './openingStamp.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
@@ -16,6 +20,8 @@ function estimate(value: bigint) {
   return rounded.replaceAll(',', '') === exact(value) ? rounded : '≈ ' + rounded
 }
 function problem(e: unknown) {
+  const reason=refusal(e)
+  if(reason) return reason
   return e instanceof Error && e.constructor === Error && e.message.length < 150 && !e.message.includes('http')
     ? e.message
     : 'Could not verify the full route. Check your wallet, access and current offers.'
@@ -115,6 +121,7 @@ export function AtomicDialog({
           <FundFlow amount={exact(plan.stake)+token} from="Your wallet" to="Collateral across the loans"
             effect="Net proceeds go to your vault. A separate token approval can remain if opening fails."/>
           <p>Open all {plan.legs.length} loans together. If one fails, no loan opens. Gas may still be charged.</p>
+          {plan.legs[0].r.stamp && <p className="fundFlow">{stampText(plan.legs[0].r.stamp)}</p>}
           <dl className="reviewFigures">
             {[
               ['Borrow', exact(plan.amount) + coin],
@@ -158,7 +165,7 @@ export function AtomicDialog({
               </p>
               <p>
                 {exact(o.collateral) + token} collateral · LTV{' '}
-                {r.ltv === undefined ? 'unavailable' : pct(Number(r.ltv))} · Opening fee {estimate(fee) + coin} ·
+                {r.ltv === undefined ? 'unavailable' : pct(Number(r.ltv))} · Est. health {healthTextAtOpen(r.health)} · Opening fee {estimate(fee) + coin} ·
                 Interest {estimate(interest) + coin}
               </p>
               <small>
@@ -206,7 +213,7 @@ export function AtomicDialog({
         </>
       )}
       {done && <OpenedLoans account={account} hash={hash}/>}
-      {message && <p role="status">{txText(message)}</p>}
+      {message && <p role="status"><Notice text={txText(message)}/></p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           {txText('View transaction')} ↗
@@ -214,7 +221,7 @@ export function AtomicDialog({
       )}
       {error && (
         <>
-          <p role="alert">{error}</p>
+          <p role="alert"><Notice text={error}/></p>
           <button disabled={busy} onClick={recheck}>
             Recheck
           </button>
