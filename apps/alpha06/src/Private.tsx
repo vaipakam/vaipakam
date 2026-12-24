@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
@@ -34,20 +34,22 @@ import {
 type Link = Awaited<ReturnType<typeof decode>>
 const href = (raw: string) => location.origin + location.pathname + '#/portfolio/private/' + encodeURIComponent(raw)
 function Summary({ o }: { o: Invite }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const { pair, amount, collateral } = tradeFor(o, true)
   return (
     <div className="privRow">
       <strong>
-        {exact(amount)} {pair.coin} · {pct(o.rate)} APR · {o.days} days
+        {exact(amount)} {pair.coin} · {pct(o.rate)} APR · {o.days} {txText('days')}
       </strong>
       <div>
-        Collateral · {exact(collateral)} {pair.pledge}
+        {txText('Collateral')} · {exact(collateral)} {pair.pledge}
       </div>
-      <div>Accept before {new Date(Number(o.expiry) * 1000).toLocaleString()}</div>
+      <div>{a('until')} {new Date(Number(o.expiry) * 1000).toLocaleString()}</div>
       <p>
-        Lender · {o.maker}
+        {a('lender')} · <bdi>{o.maker}</bdi>
         <br />
-        Borrower · {o.taker}
+        {a('borrower')} · <bdi>{o.taker}</bdi>
       </p>
     </div>
   )
@@ -188,6 +190,8 @@ function Review({
   close: () => void
   progress: (s: string) => void
 }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const { o, r } = v,
     { pair, amount, days, rate, lend } = r.trade
   const [yes, agree] = useState(false)
@@ -196,45 +200,43 @@ function Review({
   const gap = r.stake - r.balance
   return (
     <>
-      <h2>{lend ? 'Review private offer' : 'Review borrowing'}</h2>
+      <h2>{lend ? a('review') + ' · ' + a('private') : txText('Review request')}</h2>
           {r.stamp && <p className="fundFlow">{stampText(r.stamp)}</p>}
       <Summary o={o} />
       <FundFlow amount={lend ? exact(amount)+' '+pair.coin : exact(r.stake)+' '+pair.pledge}
         from={lend?'Your vault':'Your wallet'} to={lend?'Loan funding on acceptance':'Pledged collateral'}
         effect={lend?'Signing does not move funds. A valid offer can be filled until cancelled or expired.':'Acceptance opens a loan. Net borrowed funds go to your vault.'}/>
       <p>
-        {lend ? 'Free in your vault' : 'Collateral in your wallet'} · {exact(r.balance)}{' '}
+        {lend ? a('free') : txText('Collateral') + ' · ' + txText('Your wallet')} · {exact(r.balance)}{' '}
         {lend ? pair.coin : pair.pledge}
       </p>
       <p>
-        Loan-to-value / opening limit ·{' '}
-        {r.ltv != null && r.cap != null ? pct(Number(r.ltv)) + ' / ' + pct(Number(r.cap)) : 'Unavailable'}
+        {txText('Loan-to-value / opening limit')} ·{' '}
+        {r.ltv != null && r.cap != null ? pct(Number(r.ltv)) + ' / ' + pct(Number(r.cap)) : txText('Unavailable')}
       </p>
       <p>
-        Estimated opening fee {exact(fee)} {pair.coin} · Borrower receives {exact(amount - fee)} {pair.coin} in their
-        vault. At maturity the borrower owes about {exact(amount + interest)} {pair.coin}. Estimated lender interest
-        after the {pct(Number(r.share))} protocol share is {exact(interest - (interest * r.share) / 10000n)} {pair.coin}
-        .
+        {txText('Opening fee')} ≈ {exact(fee)} {pair.coin} · {txText('Borrower receives in vault')} ≈ {exact(amount - fee)} {pair.coin}
+        <br/>{a('borrower')} · {a('due')} ≈ {exact(amount + interest)} {pair.coin}
+        <br/>{txText('Protocol share of interest')} · {pct(Number(r.share))}
+        <br/>{a('lender')} · {txText('Estimated net interest at maturity · {amount} after protocol fees, assuming a full fill at this rate.',{amount:exact(interest - (interest * r.share) / 10000n)+' '+pair.coin})}
       </p>
       <p>
-        Before discounts and gas. Fee limits · {pct(o.fee)} opening, {pct(o.share)} of interest. One full loan, due{' '}
-        {days} days after acceptance. Partial repayment allowed. Early repayment reduces interest.
+        {a('feeCaps',{fee:pct(o.fee),share:pct(o.share),days})} {txText('Partial repayment allowed.')} {txText('Early repayment reduces interest.')}
       </p>
       <p>
-        Collateral can be liquidated. The lender may recover less than the loan or receive collateral instead.{' '}
-        {r.tokenWarning} {r.warning} {r.band.outside && 'This rate is far from the market average.'}
+        {a('loss')}{' '}
+        {r.tokenWarning} {r.warning} {r.band.outside && a('outlier')}
       </p>
       {lend ? (
         <p>
-          Signing costs no gas and reserves nothing. The borrower can take this amount once from your vault before
-          expiry. Cancelling requires a transaction.
+          {a('noReserve')}
         </p>
       ) : (
         <p>
-          Collateral approval · {exact(r.allowance)} {pair.pledge}.{' '}
+          {txText('Collateral')} · {txText('Current approval')} · {exact(r.allowance)} {pair.pledge}.{' '}
           {r.allowance === 0n
-            ? 'Approve the exact collateral, then sign and confirm the loan.'
-            : 'Sign and confirm the loan.'}
+            ? a('approveExact')
+            : a('signLoan')}
         </p>
       )}
       {original ? (
@@ -242,8 +244,7 @@ function Review({
           <h3>Cancel the original first</h3>
           <Summary o={original} />
           <p>
-            Gas applies. Cancellation permanently stops new fills once confirmed. It cannot reverse a loan that already
-            opened. You will review and sign a new offer separately.
+            {a('cancelEffect')}
           </p>
           <button
             onClick={() =>
@@ -254,15 +255,13 @@ function Review({
               })
             }
           >
-            Confirm cancellation on-chain
+            {a('cancelPrivate')}
           </button>
         </div>
       ) : gap > 0n && lend ? (
         <>
           <p>
-            Adding funds covers the free balance gap. Protected funds may still need a Ready increase. This requires an
-            exact approval and a transaction. If interrupted, check remaining approvals in Portfolio. Funds remain
-            subject to vault withdrawal limits. Review the offer again afterwards.
+            {a('gap')}
           </p>
           <button
             onClick={() =>
@@ -273,16 +272,15 @@ function Review({
               })
             }
           >
-            Add {exact(gap)} {pair.coin} to your vault
+            {a('add')} · {exact(gap)} {pair.coin} · {txText('Your vault')}
           </button>
         </>
       ) : !lend && r.allowance !== 0n && r.allowance !== r.stake ? (
-        <p>Reset your existing approval in Portfolio first.</p>
+        <p>{a('reset')}</p>
       ) : (
         <>
           <label className="privCheck">
-            <input type="checkbox" checked={yes} onChange={(e) => agree(e.target.checked)} />I accept these terms and
-            risks{r.band.outside ? ', including the unusual rate' : ''}.
+            <input type="checkbox" checked={yes} onChange={(e) => agree(e.target.checked)} />{a('accept')} {r.band.outside && a('unusual')}
           </label>
           <button
             disabled={!yes}
@@ -299,11 +297,11 @@ function Review({
               })
             }
           >
-            {lend ? 'Sign private offer' : 'Accept and borrow'}
+            {lend ? a('privateSign') : a('acceptBorrow')}
           </button>
         </>
       )}
-      <button onClick={close}>Back</button>
+      <button onClick={close}>{a('back')}</button>
     </>
   )
 }

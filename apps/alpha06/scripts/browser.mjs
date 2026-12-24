@@ -529,7 +529,7 @@ export async function visit(
         await fill('100', '0.08')
         await click('Check instant rate')
         await see(/Auto-lend · Rule/, dialog)
-        assert.match(await dialog.innerText(),/Est. health [0-9]/)
+        assert.match(await dialog.innerText(),/Estimated opening health \d+\.\d+/)
         await see('5.50%', dialog)
         await width()
         await dialog.getByText(/Minimum liquidation threshold/).evaluate(el=>el.scrollIntoView({block:'center'}))

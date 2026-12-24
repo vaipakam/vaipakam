@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { knownZero } from './accountFilters.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
@@ -159,6 +159,7 @@ export function Balances({
   )
 }
 export function Transfer({ funds, close, preview }: { funds: Funds; close: () => void; preview?: bigint }) {
+  const a = useAdvancedText()
   const txText = useTransactionText()
   const { account, coin, id, amount: max } = funds,
     release = id !== undefined
@@ -201,7 +202,7 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
     }
   }
   return (
-    <Dialog topic="settings/withdrawals" title={(release ? 'Release ' : 'Withdraw ') + coin} close={busy ? undefined : close}>
+    <Dialog topic="settings/withdrawals" title={a(release ? 'releaseAction' : 'withdraw') + ' ' + coin} close={busy ? undefined : close}>
       {!hash && (
         <>
           {expected === undefined && !release ? (
@@ -242,11 +243,11 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
             </>
           ) : (
             <p>
-              {release ? 'Queued' : 'Requested'} · {exact(amount)} {coin}
+              {release ? txText('Queued payout') : a('withdraw')} · {exact(amount)} {coin}
             </p>
           )}
           <p className="destination">
-            Requested wallet · {network.name}
+            {txText('Requested wallet')} · {network.name}
             <br />
             {account}
           </p>
@@ -256,16 +257,15 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
                 effect="Limits can delay a payout. Recovery settings can redirect it."/>
               <p>
                 {expected
-                  ? 'Expected now · ' + exact(expected) + ' ' + coin
-                  : 'Expected to queue. Return here to release after the delay.'}
+                  ? a('expected') + ' · ' + exact(expected) + ' ' + coin
+                  : a('queue')}
               </p>
-              {release && <p>The amount may increase up to the queued balance as withdrawal limits reset.</p>}
+              {release && <p>{a('increase')}</p>}
               <p>
-                Limits and withdrawal settings can delay payment. A release may be partial. If an emergency exit opens, the
-                protocol may direct funds to a recovery address.
+                {a('limitsNotice')}
               </p>
               <button disabled={busy} onClick={() => review(undefined)}>
-                Back
+                {a('back')}
               </button>{' '}
             </>
           )}
