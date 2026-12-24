@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {LibIntegrator} from "../libraries/LibIntegrator.sol";
@@ -223,6 +224,7 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
         uint8 slot,
         address integrator
     ) external {
+        LibBasketSlot.requirePairKey(collateralAsset);
         // The owner wallet, or its controller once a replacement retired it.
         LibProtectedAccount.requireManager(owner);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();

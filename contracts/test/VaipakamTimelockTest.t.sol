@@ -318,4 +318,53 @@ contract VaipakamTimelockTest is Test {
         timelock.cancel(removeOld);
         assertEq(timelock.getPendingProposalsCount(), 0);
     }
+
+    // ─── #4273: the urgent approvers are enumerable ──────────────────
+
+    /// @dev The holder set follows every grant, revoke and renounce, so the
+    ///      launch check can name who holds the urgent approver role.
+    function test_UrgentApprovers_FollowGrantRevokeRenounce() public {
+        bytes32 role = timelock.URGENT_APPROVER_ROLE();
+        assertEq(timelock.getUrgentApprovers().length, 0);
+        address a = makeAddr("approverA");
+        address b = makeAddr("approverB");
+        vm.startPrank(address(timelock));
+        timelock.grantRole(role, a);
+        timelock.grantRole(role, b);
+        timelock.grantRole(role, a); // a repeated grant adds nothing
+        vm.stopPrank();
+        address[] memory h = timelock.getUrgentApprovers();
+        assertEq(h.length, 2);
+        assertEq(h[0], a);
+        assertEq(h[1], b);
+
+        vm.prank(address(timelock));
+        timelock.revokeRole(role, a);
+        h = timelock.getUrgentApprovers();
+        assertEq(h.length, 1);
+        assertEq(h[0], b);
+
+        vm.prank(b);
+        timelock.renounceRole(role, b);
+        assertEq(timelock.getUrgentApprovers().length, 0);
+    }
+
+    /// @dev Another role's grant never enters the set.
+    function test_UrgentApprovers_IgnoreOtherRoles() public {
+        bytes32 proposerRole = timelock.PROPOSER_ROLE();
+        vm.prank(address(timelock));
+        timelock.grantRole(proposerRole, makeAddr("other"));
+        assertEq(timelock.getUrgentApprovers().length, 0);
+    }
+
+    /// @dev Approvers named at construction are in the set.
+    function test_UrgentApprovers_ConstructorHoldersListed() public {
+        address[] memory none = new address[](0);
+        address[] memory urgent = new address[](1);
+        urgent[0] = makeAddr("constructed");
+        VaipakamTimelock t = new VaipakamTimelock(DELAY, DELAY, address(0), none, none, none, urgent);
+        address[] memory h = t.getUrgentApprovers();
+        assertEq(h.length, 1);
+        assertEq(h[0], urgent[0]);
+    }
 }

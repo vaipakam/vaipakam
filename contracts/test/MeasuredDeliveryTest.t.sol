@@ -48,6 +48,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {defaultQuote, liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @dev Exposes {LibDelivery.pullExact}, which only libraries reach.
 contract LibDeliveryHarness {
@@ -467,7 +468,7 @@ contract MeasuredDeliveryTest is SetupTest {
     ///         a lien over collateral the vault does not hold.
     function test_Accept_CollateralRefusedUnlessAllArrives() public {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(_lenderErc20Offer(), type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), _lenderErc20Offer(), type(uint64).max);
         _chargesFee(col, address(0));
 
         LibAcceptTerms.AcceptTerms memory t =
@@ -489,7 +490,7 @@ contract MeasuredDeliveryTest is SetupTest {
     /// @dev    Kills: the borrower owing principal they never received.
     function test_Accept_PrincipalRefusedUnlessAllArrives() public {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(_lenderErc20Offer(), type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), _lenderErc20Offer(), type(uint64).max);
         _chargesFee(mockERC20, _vault(lender));
 
         LibAcceptTerms.AcceptTerms memory t =
@@ -544,14 +545,15 @@ contract MeasuredDeliveryTest is SetupTest {
         PrecloseFacet(address(diamond)).precloseDirect(loanId);
     }
 
-    /// @notice A rental default whose prepay withdrawal lands short takes the
-    ///         shortfall from the treasury's fee before the lender's share, and
-    ///         the lender's claim is what the lender's vault received.
+    /// @notice A rental default whose payments land short finishes: each share
+    ///         goes straight from the renter's vault to where it is owed, bears
+    ///         only its own transfer's charge, and the lender's claim is what
+    ///         the lender's vault received.
     /// @dev    The treasury is an external address here (the documented
     ///         mainnet topology), so every move out of the Diamond is a real
     ///         transfer. Kills: the default forwarding the recorded prepay
-    ///         (drawn from `OTHER`), and a shortfall taken from the lender.
-    function test_RentalDefault_ShortfallFromTreasuryFeeFirst() public {
+    ///         (drawn from `OTHER`), and a claim above what arrived.
+    function test_RentalDefault_EachShareBearsItsOwnShortfall() public {
         address treasury = makeAddr("externalTreasury");
         LibTestVaultBeacon.setTreasury(address(diamond), treasury);
         uint256 loanId = _openRental();
@@ -575,15 +577,13 @@ contract MeasuredDeliveryTest is SetupTest {
         );
         assertEq(_bal(mockERC20, address(diamond)), diamond0, "the Diamond's other holdings paid nothing");
         uint256 treasuryFee = (l.prepayAmount * 1000) / 10_000;
-        uint256 shortfall = l.prepayAmount - _less(l.prepayAmount);
-        assertLt(shortfall, treasuryFee, "fixture: the treasury fee covers the shortfall");
         (, uint256 claim, ) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
-        assertEq(claim, _less(l.prepayAmount - treasuryFee), "the lender's whole share, less the push's own fee");
+        assertEq(claim, _less(l.prepayAmount - treasuryFee), "the lender's whole share, less its one transfer's charge");
         assertEq(_bal(mockERC20, lVault) - lVault0, claim, "the lender's vault holds the claim");
         assertEq(
             _bal(mockERC20, treasury),
-            _less(l.bufferAmount) + _less(treasuryFee - shortfall),
-            "the treasury bore the shortfall"
+            _less(l.bufferAmount) + _less(treasuryFee),
+            "the treasury's two shares, each as it arrived"
         );
     }
 
@@ -1049,7 +1049,10 @@ contract MeasuredDeliveryTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -1059,7 +1062,7 @@ contract MeasuredDeliveryTest is SetupTest {
         uint256 rent = DAILY_FEE * RENTAL_DAYS;
         uint256 totalPrepay = rent + (rent * 500) / 10_000;
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1091,7 +1094,10 @@ contract MeasuredDeliveryTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

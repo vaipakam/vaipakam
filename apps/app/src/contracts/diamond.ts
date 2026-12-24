@@ -14,7 +14,7 @@ import { copy } from '../content/copy';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import type { Abi, TransactionReceipt } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { assertSettled } from './ownReceipt';
+import { assertSettled, TxNotSettledError } from './ownReceipt';
 import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidation } from '../chain/receiptSync';
 import { isExitWrite } from './tosWriteGate';
@@ -29,6 +29,7 @@ import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } f
 import { assertFiguresReadThroughWallet, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 import { assertCopyCarriesTerms } from '../chainOnly/copyTerms';
 import { flowSettled } from '../chainOnly/standingApprovals';
+import { approvalsUsed, flowNotRun, flowSubmitted, runStepCheck } from './approvalFlow';
 
 export { DIAMOND_ABI_VIEM };
 
@@ -334,6 +335,9 @@ export function useDiamondWrite() {
         });
         if (!proceed) throw new NetworkFeeCancelledError();
       }
+      // What the step checked before its first prompt, once more: approvals
+      // mined and prompts were held since.
+      await runStepCheck(flow);
       // A single write: the read node's estimate plus the shared margin.
       // When the estimate itself fails (the call would revert now), no
       // limit is set and the wallet estimates: it then reports the same
@@ -400,6 +404,9 @@ export function useDiamondWrite() {
         chain: walletClient.chain,
         ...(gas !== undefined ? { gas } : {}),
       });
+      // The step's approvals are left alone from here until the outcome is
+      // established (`approvalFlow`).
+      flowSubmitted(flow, publicClient, hash);
       opts?.onSubmitted?.(hash);
       // Not just "did a transaction succeed" but "did OUR CALL run":
       // viem follows replacements, so a cancelled write resolves with the
@@ -415,11 +422,13 @@ export function useDiamondWrite() {
       // change is the hash — so the receipt has to come back from the
       // wait rather than be re-fetched by the submitted hash, which for a
       // sped-up transaction has no receipt at all (#1529 review round 12).
-      const receipt = await assertSettled(
-        publicClient,
-        hash,
-        `The ${functionName} transaction`,
-      );
+      let receipt: TransactionReceipt;
+      try {
+        receipt = await assertSettled(publicClient, hash, `The ${functionName} transaction`);
+      } catch (err) {
+        if (err instanceof TxNotSettledError) flowNotRun(flow);
+        throw err;
+      }
       // RPC read-diet PR A (§4.1.4) — the centralized post-receipt
       // floor: every confirmed Diamond write dirties the standard
       // own-state set (here, in every other tab via broadcast, and
@@ -430,6 +439,7 @@ export function useDiamondWrite() {
       // The step's approvals did what they were for (Codex #4636 r14): a
       // later read-again has nothing of this step's to record.
       flowSettled(flow);
+      approvalsUsed(flow);
       // The MINED hash, not the submitted one. On a Speed Up they differ,
       // and callers put this straight into an explorer link on the
       // success panel — the submitted hash never mined, so the link goes

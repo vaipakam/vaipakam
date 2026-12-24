@@ -26,7 +26,7 @@
  * gave. The keeper's own copy logged a "skipping" line per subscriber
  * instead, and logged nothing when a send failed except the error itself.
  */
-import { publishedRailRow, pushRailStatus, sendPush, type PushRailConfig } from '@vaipakam/push';
+import { isPushOffered, publishedRailRow, pushRailStatus, sendPush, type PushRailConfig } from '@vaipakam/push';
 import { publishPushRailStatus } from './db';
 import type { Env } from './env';
 import { assertEpochsHold } from './epochFence';
@@ -75,12 +75,12 @@ export function pushOf(alert: Alert, appOrigin: string): RenderedPush | null {
   return renderPushAlert(p.message ?? alert.message, { locale: p.locale, chainName: p.chainName, appOrigin });
 }
 
-type AlertEnv = Pick<Env, 'AGENT_ORIGIN' | 'KEEPER_AGENT_TOKEN' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS' | 'FRONTEND_ORIGIN'>;
+type AlertEnv = Pick<Env, 'AGENT_ORIGIN' | 'KEEPER_AGENT_TOKEN' | 'PUSH_ALERTS_OFFERED' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS' | 'FRONTEND_ORIGIN'>;
 
 
 /** This keeper's Push rail configuration, read from its env in ONE place. */
-export function pushRailConfigOf(env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>): PushRailConfig {
-  return { channelPk: env.PUSH_CHANNEL_PK, channelAddress: env.PUSH_CHANNEL_ADDRESS };
+export function pushRailConfigOf(env: Pick<Env, 'PUSH_ALERTS_OFFERED' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>): PushRailConfig {
+  return { offered: env.PUSH_ALERTS_OFFERED, channelPk: env.PUSH_CHANNEL_PK, channelAddress: env.PUSH_CHANNEL_ADDRESS };
 }
 
 /**
@@ -90,7 +90,7 @@ export function pushRailConfigOf(env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNE
  * finds the row stale and says it does not know, rather than trusting it.
  */
 export async function publishRailStatus(
-  env: Pick<Env, 'DB' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>,
+  env: Pick<Env, 'DB' | 'PUSH_ALERTS_OFFERED' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>,
   nowSec: number = Math.floor(Date.now() / 1000),
 ): Promise<void> {
   try {
@@ -114,12 +114,21 @@ export interface DeliveryOutcome {
   push: ChannelResult;
 }
 
-/** At least one channel accepted the alert. */
+/**
+ * At least one channel accepted the alert. The one test for recording a notice
+ * as sent: a record written on anything else ends the notice for someone who
+ * never got it. An alert no channel took leaves no such record and is sent
+ * again while it still holds, which repeats nothing, since nobody has it; one
+ * that a channel took is never sent again for the sake of the other channel.
+ */
 export function delivered(o: DeliveryOutcome): boolean {
   return o.telegram === 'sent' || o.push === 'sent';
 }
 
-/** No channel accepted it, and one may on another try. */
+/** No channel accepted it, and one may on another try as things stand (the
+ *  others need the owner to link a chat or subscribe, or a setting here). It
+ *  says WHY an alert was not delivered, for a report or for a feed that must
+ *  not wait on an owner nobody can reach; never whether it was sent. */
 export function worthRetrying(o: DeliveryOutcome): boolean {
   return !delivered(o) && (o.telegram === 'retry' || o.push === 'retry');
 }
@@ -198,7 +207,8 @@ export class AlertDelivery {
    * own failures, with the address, as they happen.
    */
   disclose(pass: string): void {
-    if (this.notRequested > 0) {
+    // Push alerts that are not offered are a choice, so nothing is reported.
+    if (this.notRequested > 0 && isPushOffered(this.push)) {
       const rail = pushRailStatus(this.push);
       const reason = rail.usable ? 'became usable during the pass' : rail.reason;
       console.warn(

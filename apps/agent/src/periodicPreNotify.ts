@@ -33,8 +33,8 @@ import { createPublicClient, http, type Abi, type Address, type PublicClient } f
 import { AdminFacetABI, LoanFacetABI, NumeraireConfigFacetABI } from '@vaipakam/contracts/abis';
 import type { Env } from './env';
 import { getChainConfigs } from './env';
-import { pushRailStatus, sendPush } from '@vaipakam/push';
-import { pushRailConfigOf } from './pushRail';
+import { isPushOffered, pushRailStatus, sendPush } from '@vaipakam/push';
+import { pushRailConfigOf, pushSignerOf } from './pushRail';
 import { sendMessage } from './telegram';
 import { phraseCopy } from './i18n';
 import type { AlertMark } from './telegramState/store';
@@ -139,16 +139,11 @@ export const MAX_SUBREQUESTS_PER_INVOCATION = 40;
 export const MAX_SENDS_PER_LOAN = 4;
 
 /**
- * The D1 a single loan costs: up to two subscriber lookups per counterparty
- * (the row, then the legacy fallback when it misses) and one checkpoint
- * stamp.
- *
- * WORST CASE, not typical, because the reservation exists so a started loan
- * always finishes (#2213 r27 `4016129218`). Reserving the typical four would
- * put the overshoot back where the ceiling is, which is the failure this
- * whole reservation prevents. The cost is a little allowance unused.
+ * The D1 a single loan costs: one settings lookup per counterparty and one
+ * checkpoint stamp. Reserved in full, because the reservation exists so a
+ * started loan always finishes (#2213 r27 `4016129218`).
  */
-export const MAX_D1_PER_LOAN = 5;
+export const MAX_D1_PER_LOAN = 3;
 
 export const MAX_SUBREQUESTS_PER_LOAN = MAX_SENDS_PER_LOAN + MAX_D1_PER_LOAN;
 
@@ -792,6 +787,7 @@ async function preNotifyChain(
   let checkpointLag = 0;
   let staleCheckpoint = 0;
   let unreadable = 0;
+  let settingsUnread = 0;
   let unmarkedBatches = 0;
   const pushUnconfigured = new Set<string>();
   const tgUnconfigured = new Set<string>();
@@ -845,6 +841,7 @@ async function preNotifyChain(
     checkpointLag += outcome.checkpointLag;
     staleCheckpoint += outcome.staleCheckpoint;
     unreadable += outcome.unreadable;
+    settingsUnread += outcome.settingsUnread;
     for (const w of outcome.pushUnconfigured) pushUnconfigured.add(w);
     for (const w of outcome.tgUnconfigured) tgUnconfigured.add(w);
     // WHAT THIS BATCH EXAMINED, marked as this pass's before the next batch
@@ -916,7 +913,7 @@ async function preNotifyChain(
         `service, ${transientRails} deferred by the service, ` +
         `${rejected} rejected by the chain, ${checkpointLag} awaiting the ` +
         `indexer, ${staleCheckpoint} with a checkpoint ahead of the chain, ` +
-        `${unreadable} unreadable — ` +
+        `${unreadable} unreadable, ${settingsUnread} with reminder settings unread — ` +
         `${failed ?? capped ?? scanned ?? 'stopping'}. ` +
         `The remainder is not dropped: nothing is stamped for it, and the ` +
         `next tick continues this pass with the loans it has not examined, ` +
@@ -931,7 +928,7 @@ async function preNotifyChain(
     );
   } else if (
     noRoute + unreached + failedRails + refusedRails + transientRails + rejected +
-      checkpointLag + staleCheckpoint + unreadable + unmarkedBatches + pass.malformedMarks >
+      checkpointLag + staleCheckpoint + unreadable + settingsUnread + unmarkedBatches + pass.malformedMarks >
       0 ||
     pass.unreadableRecord
   ) {
@@ -954,7 +951,8 @@ async function preNotifyChain(
         `${transientRails} deferred by the service, ` +
         `${rejected} rejected by the chain, ${checkpointLag} ` +
         `awaiting the indexer, ${staleCheckpoint} with a checkpoint ahead of ` +
-        `the chain, ${unreadable} unreadable.${unmarkedText}`,
+        `the chain, ${unreadable} unreadable, ${settingsUnread} with reminder ` +
+        `settings unread.${unmarkedText}`,
     );
   }
 
@@ -979,22 +977,10 @@ async function preNotifyChain(
     // operator to look for an unset binding when the value is sitting there
     // and invalid, which is the slower of the two things to discover.
     //
-    // THE CAUSES ARE NOW NAMED BY THE RAIL ITSELF (#2251). The shared rail
-    // answers why it cannot issue a request — no key, a key it cannot build a
-    // signer from, a signer that cannot sign the SDK's way, or a configured
-    // channel that is not an address — so the line names the setting to fix
-    // instead of listing every possibility.
-    //
-    // A THIRD CAUSE WAS REMOVED, not forgotten (#2220 r1). This line used to
-    // name "the installed Push SDK and the installed ethers major disagree
-    // about how to sign" and to spell out the v5 `_signTypedData` call. That
-    // WAS the live condition — the SDK pin was `^0.0.1`, which on a `0.0.x`
-    // version means exactly `0.0.1`, and that release signs the v5 way only.
-    // Correcting the pin removed it: `1.7.32` adapts to either signing style,
-    // and the rail's guard (`packages/push`) now accepts either too. Leaving the sentence
-    // would point a responder at a dependency pair that can no longer be the
-    // answer — the most expensive kind of stale diagnostic, because it reads
-    // as specific expertise.
+    // THE CAUSES ARE NAMED BY THE RAIL ITSELF (#2251). The shared rail answers
+    // why it cannot issue a request — no key, a key it cannot build a signer
+    // from, or a configured channel that is not an address — so the line names
+    // the setting to fix instead of listing every possibility.
     const rail = pushRailStatus(pushRailConfigOf(env));
     const cause = rail.usable ? 'unknown' : rail.reason;
     console.warn(
@@ -1003,8 +989,7 @@ async function preNotifyChain(
         `deployment cannot send Push at all, so no Push was sent to them and ` +
         `none can be. They were reached on Telegram or not at all. Cause: ` +
         `${cause} (signer-unset: PUSH_CHANNEL_PK is unset; signer-malformed: ` +
-        `it is set but not a valid key; signer-unsupported: the signer cannot ` +
-        `sign the way the Push SDK expects; channel-malformed: ` +
+        `it is set but not a valid key; channel-malformed: ` +
         `PUSH_CHANNEL_ADDRESS is set but not an address). Either way the Push ` +
         `channel on those subscriptions is inert, and the app says so.`,
     );
@@ -1063,6 +1048,9 @@ async function messageBatch(
   checkpointLag: number;
   staleCheckpoint: number;
   unreadable: number;
+  /** Loans left for a later tick because a party's reminder settings could
+   *  not be read: nothing was sent to either party. */
+  settingsUnread: number;
   /**
    * WHICH WALLETS, not how many occurrences (#2213 r27 `4016129208`). The
    * warning these feed says "N subscriber(s)", and a wallet that is a
@@ -1083,6 +1071,7 @@ async function messageBatch(
   let checkpointLag = 0;
   let staleCheckpoint = 0;
   let unreadable = 0;
+  let settingsUnread = 0;
   const pushUnconfigured = new Set<string>();
   const tgUnconfigured = new Set<string>();
   for (let i = 0; i < batch.length; i++) {
@@ -1093,7 +1082,7 @@ async function messageBatch(
     if (budget.remaining < MAX_SUBREQUESTS_PER_LOAN + EXAMINED_MARK_RESERVE) {
       return {
         consumed: i, reminded, unreached, noRoute, failedRails,
-        rejected, checkpointLag, staleCheckpoint, unreadable,
+        rejected, checkpointLag, staleCheckpoint, unreadable, settingsUnread,
         refusedRails, transientRails, pushUnconfigured, tgUnconfigured,
       };
     }
@@ -1216,18 +1205,27 @@ async function messageBatch(
     const daysUntil = Math.max(1, Math.ceil(chainSecsUntil / SECONDS_PER_DAY));
 
     // Push to BOTH counterparties — borrower first (they need to
-    // act), then lender (courtesy). Each lookup is a single D1
-    // query; subscribers usually overlap with HF-watcher rows so
-    // the table is hot in cache.
+    // act), then lender (courtesy). Both parties' settings are read
+    // before either is messaged: a setting that could not be read is
+    // unknown, never the default, so nothing is sent for the loan and
+    // nothing is stamped (the stamp is per loan, so messaging one party
+    // would close the other's reminder). A later tick reads again.
+    const borrowerSub = await readReminderSettings(env, chain, row.borrower, budget);
+    const lenderSub =
+      borrowerSub === 'unread' ? 'unread' : await readReminderSettings(env, chain, row.lender, budget);
+    if (borrowerSub === 'unread' || lenderSub === 'unread') {
+      settingsUnread += 1;
+      continue;
+    }
     const borrowerOutcome = await pushIfSubscribed(
-      env, chain, row, row.borrower, daysUntil, pauseCredit, 'borrower', budget, chats,
+      env, chain, row, row.borrower, borrowerSub, daysUntil, pauseCredit, 'borrower', budget, chats,
     );
     const lenderOutcome = await pushIfSubscribed(
-      env, chain, row, row.lender, daysUntil, pauseCredit, 'lender', budget, chats,
+      env, chain, row, row.lender, lenderSub, daysUntil, pauseCredit, 'lender', budget, chats,
     );
     // THREE OUTCOMES, COUNTED SEPARATELY (#2213 r10 `4013087415`).
     // "Reminded" is a claim about a person having been told, so it needs a
-    // rail that was CONFIRMED accepted. A Telegram 401 and a Push SDK throw
+    // rail that was CONFIRMED accepted. A Telegram 401 and a failed Push send
     // both issued a request — they are charged — and neither is evidence that
     // anyone was reached, so they are their own count rather than folded into
     // either neighbour.
@@ -1333,6 +1331,7 @@ async function messageBatch(
     checkpointLag,
     staleCheckpoint,
     unreadable,
+    settingsUnread,
     pushUnconfigured,
     tgUnconfigured,
   };
@@ -2158,7 +2157,7 @@ function stampDecision(
  * `attempted` is whether any rail issued a request — what the allowance was
  * charged for. `delivered` is whether a rail was CONFIRMED accepted, and it is
  * the only thing that may be reported as a reminder (#2213 r10 `4013087415`).
- * They genuinely disagree: a Telegram 401 and a Push SDK throw are both
+ * They genuinely disagree: a Telegram 401 and a failed Push send are both
  * attempted and neither delivered, and collapsing them let a run tell an
  * operator it had reminded people it had not reached.
  */
@@ -2260,42 +2259,46 @@ async function readBatchChats(
   }
 }
 
-async function pushIfSubscribed(
+/**
+ * One wallet's reminder settings: its row, `null` when it keeps none, or
+ * `unread` when the read failed. The one read of the due-date switch on this
+ * lane; a failed one is never answered with a default.
+ */
+async function readReminderSettings(
   env: Env,
   chain: { id: number; name: string },
-  loan: LoanRow,
   wallet: string,
-  daysUntil: number,
-  pauseCredit: bigint,
-  role: 'borrower' | 'lender',
   budget: TickBudget,
-  chats: BatchChats,
-): Promise<DeliveryOutcome> {
-  let sub: UserPushRow | null;
+): Promise<UserPushRow | null | 'unread'> {
+  budget.remaining -= 1; // D1 is a subrequest
   try {
-    budget.remaining -= 1; // the subscriber lookup — D1 is a subrequest
-    sub = await env.DB.prepare(
+    return await env.DB.prepare(
       `SELECT wallet, push_channel, locale, notify_maturity_approaching
        FROM user_thresholds
        WHERE chain_id = ? AND wallet = ?`,
     )
       .bind(chain.id, wallet.toLowerCase())
       .first<UserPushRow>();
-  } catch {
-    // Rollout window — migration 0027 not applied yet. Legacy column
-    // set with the opt-out defaulted to OPTED IN so reminders keep
-    // flowing (the safe direction); same fallback the keeper's
-    // listThresholdsForChain carries.
-    budget.remaining -= 1; // the legacy fallback lookup — also a subrequest
-    const legacy = await env.DB.prepare(
-      `SELECT wallet, push_channel, locale
-       FROM user_thresholds
-       WHERE chain_id = ? AND wallet = ?`,
-    )
-      .bind(chain.id, wallet.toLowerCase())
-      .first<Omit<UserPushRow, 'notify_maturity_approaching'>>();
-    sub = legacy ? { ...legacy, notify_maturity_approaching: 1 } : null;
+  } catch (err) {
+    console.error(
+      `[periodicPreNotify] chain=${chain.name}: reminder settings read failed (${describeFailure(err)})`,
+    );
+    return 'unread';
   }
+}
+
+async function pushIfSubscribed(
+  env: Env,
+  chain: { id: number; name: string },
+  loan: LoanRow,
+  wallet: string,
+  sub: UserPushRow | null,
+  daysUntil: number,
+  pauseCredit: bigint,
+  role: 'borrower' | 'lender',
+  budget: TickBudget,
+  chats: BatchChats,
+): Promise<DeliveryOutcome> {
   if (!sub) {
     return {
       optedOut: false, attempted: false, delivered: false,
@@ -2332,7 +2335,7 @@ async function pushIfSubscribed(
   // "non-sending thing holds the budget" failure, one layer down. The condition
   // that decides whether a request happens has to BE the condition that
   // charges for it.
-  const pushSigner = sub.push_channel ? env.PUSH_CHANNEL_PK : undefined;
+  const pushSigner = sub.push_channel ? pushSignerOf(env) : undefined;
   const pushRail = pushRailConfigOf(env);
   // #1722 — the linked chat lives in the agent's Telegram state object, not
   // on the shared row; the batch read it once (`readBatchChats`). A failed
@@ -2466,7 +2469,10 @@ async function pushIfSubscribed(
     // reported as "nobody to tell". The deployment-level disclosure exists
     // precisely for that case; sending it to the user bucket is the same
     // misattribution r19 and r22 removed, arriving through the one door left.
-    pushUnconfigured: Boolean(sub.push_channel) && (!env.PUSH_CHANNEL_PK || pushSignerUnusable),
+    // Push alerts that are not offered are a choice, not a setting to repair:
+    // nobody is owed another try for them, and nothing is reported.
+    pushUnconfigured:
+      Boolean(sub.push_channel) && isPushOffered(pushRail) && (!env.PUSH_CHANNEL_PK || pushSignerUnusable),
     tgUnconfigured: Boolean(tgChat) && !env.TG_BOT_TOKEN,
   };
 }

@@ -24,6 +24,10 @@ describe('signedDepthOf', () => {
     // #3411 — orders being re-read after a reorg rebuild: depth is missing for a known reason.
     expect(signedDepthOf({ data: { truncated: false, awaitingReplay: 2 }, isError: false }, true)).toBe('rebuilding');
   });
+  it('is partial when served orders were left out as unreadable', () => {
+    expect(signedDepthOf({ data: { truncated: false, unreadable: 1 }, isError: false }, true)).toBe('partial');
+    expect(signedDepthOf({ data: { truncated: false, unreadable: 0 }, isError: false }, true)).toBe('complete');
+  });
   it('names an unconfigured service as such, never as an outage (r4)', () => {
     expect(signedDepthOf({ data: null, isError: false }, false)).toBe('unconfigured');
     expect(signedDepthOf({ data: undefined, isError: false }, false)).toBe('unconfigured');

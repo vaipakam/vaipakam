@@ -3,7 +3,9 @@
  * figure carries the block and age of the index it came from; a stale
  * index is a tier-A notice, an unreadable one says figures are
  * unavailable rather than empty, an index describing another protocol
- * contract than this build is UNKNOWN, and the push rail's own state is
+ * contract than this build is UNKNOWN, an index that rebuilds its
+ * records or is many blocks behind says so on the stamp and beside each
+ * list, and the push rail's own state is
  * named (here: refused by the stand-in, so "unavailable, polling").
  */
 import { mine } from '../lib/anvil';
@@ -73,4 +75,53 @@ test('an index describing another protocol contract than this build is unknown, 
   await expect(stamp).toContainText('Index position unknown: The index describes a different protocol contract than this build.');
   await expect(stamp).not.toContainText('Index at block');
   await expect(page.getByRole('contentinfo').getByRole('link', { name: 'View network warning' })).toBeVisible();
+});
+
+test('an index that is rebuilding says so on the stamp and beside each list, whatever its age', async ({ launchWallet }) => {
+  // The scan is as young as a live one's: only the index's own statement
+  // tells the rebuild (#3733).
+  await setIndexPosture('rebuilding');
+  const { page } = await launchWallet('visitor');
+  await page.goto('/offers');
+  const stamp = page.locator('#network-alerts .stamp-row');
+  await expect(stamp).toContainText("The index is rebuilding this network's records after a new deployment, so lists and figures may be incomplete.");
+  await expect(stamp).toContainText(/It is 48[,. ]?000 blocks behind the chain\./);
+  // The book is read from the chain meanwhile, and says why.
+  await expect(page.getByTestId('offer-book-from-chain')).toContainText('because the offer index is rebuilding its records.', { timeout: 60_000 });
+
+  // The rebuild over, but far behind the chain.
+  await setIndexPosture('behind');
+  await stamp.getByRole('button', { name: 'Refresh' }).click();
+  await expect(stamp).toContainText(/The index is 48[,. ]?000 blocks behind the chain, so lists and figures may miss recent changes\./);
+  await expect(page.getByTestId('offer-book-from-chain')).toContainText('because the offer index is behind the chain.', { timeout: 60_000 });
+
+  // Level again: neither is said.
+  await setIndexPosture('live');
+  await stamp.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('#network-alerts')).toHaveCount(0);
+  await expect(page.getByTestId('index-note')).toHaveCount(0);
+  await expect(page.getByTestId('offer-book-from-chain')).toHaveCount(0);
+});
+
+test('while the index rebuilds, an empty list says only that nothing is found so far, and Activity offers the search of the chain', async ({ launchWallet }) => {
+  await setIndexPosture('rebuilding');
+  const { page } = await launchWallet('visitor');
+  await page.goto('/activity');
+  await expect(page.getByTestId('activity').getByTestId('index-note')).toHaveText('These records are being rebuilt, so what is listed here may be incomplete.');
+  await expect(page.getByTestId('activity-chain-search')).toContainText('The index may be incomplete.');
+  await expect(page.getByTestId('activity-empty')).toHaveCount(0);
+  await expect(page.getByTestId('activity-end')).toHaveCount(0);
+
+  await page.goto('/alerts');
+  await expect(page.getByTestId('alerts-inbox').getByTestId('index-note')).toBeVisible();
+  await expect(page.getByTestId('alerts-inbox')).not.toContainText('No alerts for this wallet');
+});
+
+test('an index that does not say whether it is rebuilding is never shown as current', async ({ launchWallet }) => {
+  await setIndexPosture('replay-unsaid');
+  const { page } = await launchWallet('visitor');
+  await page.goto('/');
+  const stamp = page.locator('#network-alerts .stamp-row');
+  await expect(stamp).toContainText('The index did not say whether it is rebuilding its records, so lists and figures may be incomplete.');
+  await expect(stamp).toContainText(/Index at block \d+/);
 });

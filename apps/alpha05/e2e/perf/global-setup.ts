@@ -2,15 +2,17 @@
  * The speed tier's bootstrap (#4443 part 2): the e2e chain, contracts,
  * stand-in Worker and wallets exactly as the scenario tier sets them up
  * (`../global-setup.ts`), then a PRODUCTION build of the app served
- * compressed, so the figures are those of what users download.
+ * compressed and over HTTP/2, as the live host serves it, so the figures are
+ * those of what users download.
  *
  * The build runs here, after the chain is up, and not as Playwright's
  * `webServer`: Playwright starts the web server before global setup, and the
  * build waits for the deployments bundle global setup writes, so a
  * build-and-serve web server would wait on itself.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import https from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_E2E_ENV } from '../../playwright.config';
@@ -23,12 +25,34 @@ export const PERF_DIST = path.join(STATE_DIR, 'dist-perf');
 export const PERF_PORT = 4176;
 const PIDS_FILE = path.join(STATE_DIR, 'pids.json');
 
-async function waitForHttp(url: string, timeoutMs = 30_000): Promise<void> {
+/** A key and certificate for this run's server on the loopback address. */
+function makeCertificate(): { key: string; cert: string } {
+  const key = path.join(STATE_DIR, 'perf-key.pem');
+  const cert = path.join(STATE_DIR, 'perf-cert.pem');
+  execFileSync(
+    'openssl',
+    ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', key, '-out', cert],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+  return { key, cert };
+}
+
+function statusOf(url: string, ca: Buffer): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { ca, timeout: 5_000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('timeout', () => req.destroy(new Error('no answer')));
+    req.on('error', reject);
+  });
+}
+
+async function waitForServer(url: string, ca: Buffer, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(url);
-      if (res.status < 500) return;
+      if ((await statusOf(url, ca)) < 500) return;
     } catch {
       /* not up yet */
     }
@@ -48,13 +72,14 @@ export default async function perfGlobalSetup(): Promise<void> {
   if (build.status !== 0) throw new Error(`production build failed (exit ${build.status})`);
   console.log('[perf] production build ready');
 
-  const server = spawn(process.execPath, [path.join(HERE, 'lib', 'static-server.mjs'), PERF_DIST, String(PERF_PORT)], {
+  const { key, cert } = makeCertificate();
+  const server = spawn(process.execPath, [path.join(HERE, 'lib', 'static-server.mjs'), PERF_DIST, String(PERF_PORT), key, cert], {
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   const pids = JSON.parse(fs.readFileSync(PIDS_FILE, 'utf8')) as number[];
   if (server.pid) pids.push(server.pid);
   fs.writeFileSync(PIDS_FILE, JSON.stringify(pids));
-  await waitForHttp(`http://127.0.0.1:${PERF_PORT}/`);
+  await waitForServer(`https://127.0.0.1:${PERF_PORT}/`, fs.readFileSync(cert));
   if (server.exitCode !== null) throw new Error(`static server exited early (code ${server.exitCode})`);
-  console.log(`[perf] serving the build on ${PERF_PORT}, compressed`);
+  console.log(`[perf] serving the build on ${PERF_PORT}, compressed, over HTTP/2`);
 }

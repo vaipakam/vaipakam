@@ -28,6 +28,7 @@ function json(over: Record<string, unknown> = {}): Record<string, unknown> {
     interestRateBpsMax: 900,
     collateralAmount: '5000',
     durationDays: 30,
+    dueBy: 0,
     prepayAsset: ZERO,
     expiresAt: 0,
     isSaleVehicle: false,
@@ -52,6 +53,13 @@ function indexer(answer: unknown): IndexerClient & { paths: string[] } {
 }
 
 describe('the offer book', () => {
+  it('counts a request whose due date the index has not read as unread, and no other offer', async () => {
+    const offers = [json({ offerId: 1, offerType: 1, dueBy: null }), json({ offerId: 2, offerType: 1, dueBy: undefined }), json({ offerId: 3, offerType: 1 }), json({ offerId: 4, offerType: 0, dueBy: null })];
+    const page = await readBookPage(indexer({ offers, nextBefore: null }), 84532, null);
+    expect(page.rows.map((r) => r.id)).toEqual([3n, 4n]);
+    expect(page.unread).toBe(2);
+  });
+
   it('reads a row with every amount exact and names what it is for', () => {
     const r = bookRowFrom(json({ amount: '123456789012345678901234567890' }));
     expect(r.id).toBe(12n);

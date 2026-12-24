@@ -179,6 +179,11 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Collateral sale listing (`prepayListingEnabled`, `prepayListingBufferBps`)': {
     shown: ['prepayListingEnabled', 'prepayListingBufferBps'],
   },
+  'Collection run by another (`claimRunEnabled`)': { shown: ['claimRunEnabled'] },
+  // #4537 — the basket-collateral switch.
+  'Basket loans (`basketsEnabled`)': { shown: ['basketsEnabled'] },
+  // #4829 — the lowest tier a basket asset may have.
+  'Lowest tier allowed in a basket (`basketLowestTier`)': { shown: ['basketLowestTier'] },
   'VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)': {
     shown: ['vpfiDiscountWeiPerVpfi', 'vpfiDiscountEthPriceAsset'],
   },

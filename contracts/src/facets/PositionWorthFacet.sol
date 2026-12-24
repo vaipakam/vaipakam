@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
@@ -152,9 +153,9 @@ contract PositionWorthFacet {
         LibVaipakam.Loan storage loan = s.loans[w.loanId];
         w.status = loan.status;
         w.principalAsset = loan.principalAsset;
-        w.collateralAsset = loan.collateralAsset;
+        w.collateralAsset = LibLoanCollateral.asset(loan);
         w.principal = loan.principal;
-        w.collateralAmount = loan.collateralAmount;
+        w.collateralAmount = LibLoanCollateral.amount(loan);
         _figures(w);
         _claims(s, w);
     }

@@ -19,6 +19,7 @@ export function OpenedLoans({account, hash}: {account:string;hash?:string}) {
     {opened.map(l=><div key={String(l.loanId)} className="fundFlow">
       <strong>Loan #{String(l.loanId)} · {l.coin ? exact(l.principal)+' '+l.coin : 'Asset unavailable'}</strong>
       <span>Lender · {l.lender}</span>
+      {l.sourceKind !== undefined && <span>Source · {['Accepted offer','Matched offer','Auto-lend slot','Signed offer','Collection offer','Rate auction'][l.sourceKind] ?? 'Opened another way'}</span>}
       <span>{l.rate === undefined ? 'APR unavailable' : pct(Number(l.rate))+' APR'} · {l.days ? String(l.days)+' days':'Term unavailable'}</span>
     </div>)}
   </section>

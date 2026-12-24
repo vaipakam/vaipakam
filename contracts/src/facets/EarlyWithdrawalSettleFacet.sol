@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
@@ -122,8 +123,8 @@ contract EarlyWithdrawalSettleFacet is
         // `loan.lender` is now authoritative: it is the seller, it is who
         // `acceptOffer` paid the sale principal to, and it is whose vault
         // physically holds `heldForLender`. Every operation below — the
-        // held-proceeds migration, the `releaseLenderProceeds` reservation
-        // release, and the shortfall settlement — keys on this single
+        // held-proceeds migration, its reservation's
+        // move, and the shortfall settlement — keys on this single
         // identity, so there is no stored-vs-economic divergence to reconcile.
         // (Codex #959 round-2 tried `ownerOf` here, which split settlement from
         // the held-proceeds custody under the stored lender; consolidating at the
@@ -280,12 +281,6 @@ contract EarlyWithdrawalSettleFacet is
         // Noah's (lender) vault and sends it to liam (borrower=offer.creator).
         // No second transfer needed here.
 
-        // #597 — release the old lender's held-for-lender VPFI reservation
-        // BEFORE the physical migration withdraws it below (else the #565
-        // chokepoint bricks the withdraw). `loan.lender` is still the old
-        // lender here. No-op for a non-VPFI / never-reserved loan. Re-reserved
-        // on the new lender after the position migrates (below).
-        LibEncumbrance.releaseLenderProceeds(loanId, loan.lender);
         // #998 S10 Class B (Codex fresh-round P2) — migrate the dedicated
         // active-held reservation off the OLD lender NOW, BEFORE the `priorHeldSale`
         // withdrawal below (the withdraw's free-balance guard subtracts
@@ -342,41 +337,6 @@ contract EarlyWithdrawalSettleFacet is
             );
         }
 
-        // #597 — re-reserve the held-for-lender VPFI on the NEW lender, where it
-        // now physically lives. `loan.lender` is now the new lender. Released to
-        // the new lender at claim. Gated on VPFI.
-        //
-        // #998 S10 Class B (Codex fresh-round P2) — re-reserve only the
-        // NON-active-held slice; the Class B active portion was already migrated to
-        // the buyer in its dedicated ledger above, so re-reserving the full held
-        // would double-count it (subset ⇒ no underflow).
-        if (loan.principalAsset == s.vpfiToken) {
-            uint256 nonActiveHeld = s.heldForLender[loanId] -
-                s.heldForLenderEncumbered[loanId];
-            LibEncumbrance.encumberLenderProceeds(
-                loanId, loan.lender, loan.principalAsset, nonActiveHeld
-            );
-            // #1503 item 27 (#1817) — mirror of the direct route: the sale
-            // moved VPFI through both parties' vaults (held migration off
-            // the seller, held credit + settlement movements on the buyer),
-            // so run the post-balance discount / staking checkpoint for
-            // each. Cross-facet entry keeps the rollup body off this
-            // EIP-170-tight facet. `originalLender` is the seller captured
-            // before the migration; `newLender` is the buyer. The seller is
-            // stamped only when their vault actually moved (Codex #1819 r3
-            // P2) — the held migration is their sale-side vault movement, so
-            // with none held their stamp would be an unrelated broadcast-
-            // budget spend. (No buyer debit trough exists on THIS route: the
-            // buyer's principal was escrowed in Diamond custody at accept,
-            // so completion only credits their vault.)
-            // No party stamps remain here (r6): the DEPARTED lender is
-            // stamped at the held-withdrawal site, and the buyer at each
-            // credit site — the rate-shortfall deposit and the held
-            // migration. With neither movement (the legacy/manual-recovery
-            // completion), nobody's vault moved and nothing may broadcast:
-            // an exhausted push budget must not be able to revert the only
-            // recovery hook (r6 P2).
-        }
 
         // Old lender forfeits interaction rewards to treasury; new lender
         // gets a fresh entry covering the residual loan window. #1067 — routed
@@ -430,18 +390,18 @@ contract EarlyWithdrawalSettleFacet is
             ),
             bytes4(0)
         );
-        if (tempLoan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-            if (tempLoan.collateralAmount > 0) {
-                LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC20, tempLoan.collateralAsset, 0, tempLoan.collateralAmount, tempLoanId, OutflowReason.COLLATERAL_RELEASE);
+        if (LibLoanCollateral.assetType(tempLoan) == LibVaipakam.AssetType.ERC20) {
+            if (LibLoanCollateral.amount(tempLoan) > 0) {
+                LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC20, LibLoanCollateral.asset(tempLoan), 0, LibLoanCollateral.amount(tempLoan), tempLoanId, OutflowReason.COLLATERAL_RELEASE);
             }
         } else if (
-            tempLoan.collateralAssetType == LibVaipakam.AssetType.ERC721
+            LibLoanCollateral.assetType(tempLoan) == LibVaipakam.AssetType.ERC721
         ) {
-            LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC721, tempLoan.collateralAsset, tempLoan.collateralTokenId, 1, tempLoanId, OutflowReason.COLLATERAL_RELEASE);
+            LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC721, LibLoanCollateral.asset(tempLoan), LibLoanCollateral.tokenId(tempLoan), 1, tempLoanId, OutflowReason.COLLATERAL_RELEASE);
         } else if (
-            tempLoan.collateralAssetType == LibVaipakam.AssetType.ERC1155
+            LibLoanCollateral.assetType(tempLoan) == LibVaipakam.AssetType.ERC1155
         ) {
-            LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC1155, tempLoan.collateralAsset, tempLoan.collateralTokenId, tempLoan.collateralQuantity, tempLoanId, OutflowReason.COLLATERAL_RELEASE);
+            LibVaultOutflow.releaseOwn(originalLender, LibVaultOutflow.ERC1155, LibLoanCollateral.asset(tempLoan), LibLoanCollateral.tokenId(tempLoan), LibLoanCollateral.quantity(tempLoan), tempLoanId, OutflowReason.COLLATERAL_RELEASE);
         }
 
         // Mark temp loan as Repaid with zeroed-out claim records so
@@ -489,7 +449,7 @@ contract EarlyWithdrawalSettleFacet is
             claimed: true
         }));
         s.borrowerClaims[tempLoanId] = LibVaipakam.ClaimInfo({
-            asset: tempLoan.collateralAsset,
+            asset: LibLoanCollateral.asset(tempLoan),
             amount: 0,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,

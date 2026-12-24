@@ -23,7 +23,8 @@ import { isRevertError } from '@vaipakam/lib/swapRoutes';
 import type { SafetyStep } from '@vaipakam/lib/safetyStep';
 import { ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS } from '@vaipakam/lib/hashSignature';
 import { rpcSafetyStepReader } from '@vaipakam/lib/safetyStepAdmission';
-import { sendTransport, type ProviderList } from '../src/providers';
+import { sendSessionOf, sendTransport, type ProviderList } from '../src/providers';
+import { broadcastPublic, nextPublicNonce } from '../src/publicSends';
 import type { RelayerChain, RelayerQuote } from '../src/safetyRelayer';
 import { estimateNonGasFeeWei, receiptNonGasFeeWei, txFeeModel } from '../src/txFee';
 
@@ -46,6 +47,8 @@ export function safetyRelayerChain(opts: {
   providers: ProviderList;
   diamond: Address;
   privateKey: Hex;
+  /** The run's lease, renewed: asked before signed bytes go to one more provider. */
+  holdLease: () => Promise<boolean>;
   calls?: SafetyStepCalls | null;
 }): RelayerChain {
   const calls = opts.calls === undefined ? BOUND_SAFETY_STEP_CALLS : opts.calls;
@@ -57,6 +60,20 @@ export function safetyRelayerChain(opts: {
     opts.chainId,
     calls ? (c, signer, nonce) => calls.nonceUsed(c as PublicClient, opts.diamond, signer, nonce) : undefined,
   );
+  /** One provider for the whole of `fn`, or an error (#4921). */
+  const onOneProvider = async <T>(fn: (position: number) => Promise<T>): Promise<T> => {
+    const span = sendSessionOf(client).hold();
+    try {
+      return await fn(span.position);
+    } finally {
+      span.release();
+    }
+  };
+  /** The provider the finalized nonce was read from, or null before it is. */
+  let finalizedFrom: number | null = null;
+  const guard = async () => {
+    if (!(await opts.holdLease())) throw new Error('the lease is held by another runner; this run sends nothing more');
+  };
   const unboundReason = 'this build carries no SafetyStepFacet binding, so the relayer cannot send yet';
 
   return {
@@ -96,9 +113,13 @@ export function safetyRelayerChain(opts: {
       if (!calls) throw new Error(unboundReason);
       // Signed here, sent separately, so the hash is known (and recorded)
       // before anything reaches the network.
-      const fees = await client.estimateFeesPerGas();
+      const { fees, nonce } = await onOneProvider(async () => {
+        const fees = await client.estimateFeesPerGas();
+        const pending = await client.getTransactionCount({ address: account.address, blockTag: 'pending' });
+        // Past every send of this account a provider may not show yet.
+        return { fees, nonce: await nextPublicNonce({ client, chainId: opts.chainId, address: account.address, pending, guard }) };
+      });
       const maxPriorityFeePerGas = fees.maxPriorityFeePerGas < maxFeePerGas ? fees.maxPriorityFeePerGas : maxFeePerGas;
-      const nonce = await client.getTransactionCount({ address: account.address, blockTag: 'pending' });
       const raw = await account.signTransaction({
         type: 'eip1559',
         chainId: opts.chainId,
@@ -116,19 +137,30 @@ export function safetyRelayerChain(opts: {
       // The relayer account's nonce at the finalized block: every transaction
       // of this account below it is final, mined or replaced, so a send at a
       // lower nonce with no receipt can never be mined.
-      return client.getTransactionCount({ address: account.address, blockTag: 'finalized' });
+      return onOneProvider(async (position) => {
+        const nonce = await client.getTransactionCount({ address: account.address, blockTag: 'finalized' });
+        finalizedFrom = position;
+        return nonce;
+      });
     },
     async broadcast(raw) {
-      await client.sendRawTransaction({ serializedTransaction: raw });
+      await broadcastPublic({ client, chainId: opts.chainId, address: account.address, serialized: raw, guard });
     },
     async receipt(hash) {
-      try {
-        const r = await client.getTransactionReceipt({ hash });
-        return { status: r.status, feeWei: r.gasUsed * r.effectiveGasPrice + (await receiptNonGasFeeWei(client, opts.chainId, r)) };
-      } catch (err) {
-        if (err instanceof TransactionReceiptNotFoundError) return 'pending';
-        throw err;
-      }
+      return onOneProvider(async (position) => {
+        try {
+          const r = await client.getTransactionReceipt({ hash });
+          return { status: r.status, feeWei: r.gasUsed * r.effectiveGasPrice + (await receiptNonGasFeeWei(client, opts.chainId, r)) };
+        } catch (err) {
+          if (!(err instanceof TransactionReceiptNotFoundError)) throw err;
+          // "No receipt" beside a final nonce proves a send dropped only when
+          // both come from one provider: another may simply lack the receipt.
+          if (finalizedFrom !== null && finalizedFrom !== position) {
+            throw new Error('the provider that answered "no receipt" is not the one the finalized nonce came from, so it proves nothing');
+          }
+          return 'pending';
+        }
+      });
     },
   };
 }

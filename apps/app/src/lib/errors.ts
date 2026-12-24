@@ -14,7 +14,7 @@
 import i18n from 'i18next';
 import { BaseError, UserRejectedRequestError } from 'viem';
 import { NetworkFeeCancelledError } from '../data/networkFeeConfirm';
-import { decodeContractError, extractRevertSelector } from '@vaipakam/lib';
+import { contractErrorRow, decodeContractError, extractRevertName, extractRevertSelector } from '@vaipakam/lib';
 import { copy } from '../content/copy';
 import { recordLastError } from '../diagnostics/lastError';
 
@@ -62,6 +62,22 @@ export function submitErrorText(err: unknown): string {
     fallback: copy.errors.txFailed,
     translate: translateContractError,
   });
+}
+
+/** {@link submitErrorText} for a step that calls a token somebody else chose:
+ *  a refusal is worded only when the protocol's own error catalogue knows it.
+ *  Any other refusal reads as a plain "it failed", never in the token's own
+ *  words. The app's own messages (plain errors) pass unchanged. */
+export function protocolErrorText(err: unknown): string {
+  if (isUserRejection(err)) return submitErrorText(err);
+  const fromCall =
+    err instanceof BaseError ||
+    typeof err !== 'object' ||
+    err === null ||
+    ['shortMessage', 'code', 'data'].some((k) => k in err);
+  if (!fromCall) return submitErrorText(err);
+  const known = contractErrorRow({ name: extractRevertName(err), selector: extractRevertSelector(err) });
+  return known || isGasEstimationTrap(err) ? submitErrorText(err) : copy.errors.txFailed;
 }
 
 /** Flatten a raw error's human-readable text for signal detection that

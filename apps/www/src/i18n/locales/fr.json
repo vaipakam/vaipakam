@@ -37,7 +37,7 @@
     "terms": "Conditions",
     "privacy": "Confidentialité",
     "cookieSettings": "Paramètres des cookies",
-    "license": "Licence BUSL 1.1",
+    "license": "Licences",
     "tagline": "Prêts vault-to-vault non dépositaires et locations de NFT, à un taux et une durée fixes convenus entre les deux parties. Transparents et on-chain.",
     "comingSoon": "Bientôt disponible",
     "supportedNetworks": "Réseaux pris en charge",
@@ -194,7 +194,7 @@
     "precloseTitle": "Pré-clôture et refinancement",
     "precloseDesc": "L'emprunteur peut rembourser par anticipation, transférer la dette à un autre emprunteur ou la compenser par une nouvelle position de prêteur — tout en protégeant le prêteur initial.",
     "alertsTitle": "Alertes de position",
-    "alertsDesc": "Alertes Telegram gratuites quand le facteur de santé d’un prêt baisse, avant la fin d’un remboursement ou d’un délai de grâce, et avant l’échéance des intérêts périodiques. Les notifications Push sont proposées là où l’expéditeur les prend en charge, payées uniquement avec le consentement de votre wallet."
+    "alertsDesc": "Alertes Telegram gratuites quand le facteur de santé d’un prêt baisse, avant la fin d’un remboursement ou d’un délai de grâce, et avant l’échéance des intérêts périodiques."
   },
   "howItWorksSection": {
     "sectionLabel": "Comment ça marche",
@@ -214,7 +214,7 @@
     "step3Desc": "Suivre la position depuis le tableau de bord. Ajouter du collatéral si le LTV augmente. Retirer l'excédent lorsque le Health Factor est solide. Être averti avant que des seuils critiques ne soient franchis.",
     "step3Detail1": "Suivi du LTV en temps réel",
     "step3Detail2": "Gestion du collatéral",
-    "step3Detail3": "Alertes Telegram et Push",
+    "step3Detail3": "Alertes Telegram",
     "step4Title": "Régler ou retirer",
     "step4Desc": "Remboursez à temps et récupérez le collatéral. Le prêteur retire le principal et les intérêts à l'aide du NFT. En cas de défaut, la liquidation ou le transfert intégral du collatéral suit les règles du protocole.",
     "step4Detail1": "Présenter le NFT pour retirer les fonds",
@@ -306,7 +306,7 @@
       "basics-custody": {
         "q": "Qui détient réellement mon argent pendant qu'un prêt est actif ?",
         "a1": "Personne d'autre que vous. Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et ne sont jamais mélangés aux fonds d'autres utilisateurs. Vous seul pouvez en retirer. La plateforme ne déplace ce qu'il contient que dans le cadre des prêts et des offres que vous acceptez, et toute modification du code du vault est annoncée au moins 7 jours avant de s'appliquer.",
-        "a2": "Les contrats sont open source, et des audits tiers sont requis avant le déploiement sur mainnet. En cas d'urgence, l'équipe peut mettre en pause les points d'entrée du protocole pour empêcher de nouveaux changements d'état jusqu'au retour à la normale. Une pause, la protection du compte ou la limite de retrait peuvent retarder un retrait."
+        "a2": "Le code source des contrats est public, et des audits tiers sont requis avant le déploiement sur mainnet. En cas d'urgence, l'équipe peut mettre le protocole en pause. Pendant une pause, les nouveaux prêts, les réclamations et les retraits ordinaires attendent, tandis que le remboursement d'un prêt depuis votre wallet et l'ajout de garantie restent ouverts. Une pause, la protection du compte ou la limite de retrait peuvent retarder un retrait."
       },
       "basics-vpfi-intro": {
         "q": "Qu'est-ce que VPFI, et faut-il en posséder pour utiliser l'app ?",

@@ -5,6 +5,7 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaultProtectionStorage} from "../vault/LibVaultProtectionStorage.sol";
 import {LibVaultLedgerStorage} from "../vault/LibVaultLedgerStorage.sol";
+import {LibVaultCommitmentsStorage} from "../vault/LibVaultCommitmentsStorage.sol";
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -68,6 +69,14 @@ contract StorageLayoutProbeVaultProtection {
 contract StorageLayoutProbeVaultLedger {
     // slither-disable-next-line unused-state
     LibVaultLedgerStorage.Layout internal probe;
+}
+
+/// @dev #3379 B3 part 2 — a vault's record of its owner's commitments: the
+///      used set, and the slot reserved for NFT sends (ERC-7201), written only by
+///      {VaultCommitments}.
+contract StorageLayoutProbeVaultCommitments {
+    // slither-disable-next-line unused-state
+    LibVaultCommitmentsStorage.Layout internal probe;
 }
 
 contract StorageLayoutProbeAccessControl {

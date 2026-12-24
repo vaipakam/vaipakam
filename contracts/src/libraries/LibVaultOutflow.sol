@@ -231,12 +231,25 @@ library LibVaultOutflow {
     /// @notice A new loan's net principal from the lender's vault into the
     ///         vault of the borrower of this accept of `offerId`, which the
     ///         policy derives from the offer and the accept in flight.
-    function toBorrowerAtAccept(address lender, address asset, uint256 amount, uint256 offerId)
+    /// @param valueBorrower #3851 — for an offer carried as a value
+    ///        (`offerId` 0), which has no record to derive the borrower from,
+    ///        the borrower the accept resolved, passed as an argument; the
+    ///        policy ignores it for a stored offer.
+    function toBorrowerAtAccept(address lender, address asset, uint256 amount, uint256 offerId, address valueBorrower)
         internal
         returns (uint256)
     {
         return _go(
-            lender, ERC20, asset, 0, amount, address(0), VaultOutflowTypes.OutflowClass.PrincipalToBorrower, offerId, 0, OutflowReason.PRINCIPAL
+            lender,
+            ERC20,
+            asset,
+            0,
+            amount,
+            offerId == 0 ? valueBorrower : address(0),
+            VaultOutflowTypes.OutflowClass.PrincipalToBorrower,
+            offerId,
+            0,
+            OutflowReason.PRINCIPAL
         );
     }
 

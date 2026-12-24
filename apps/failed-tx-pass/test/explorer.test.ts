@@ -70,4 +70,18 @@ describe('explorer pacing and rate limits', () => {
     expect((e2 as ExplorerFailure).kind).toBe('unreadable');
     expect(calls).toBe(1);
   });
+
+  it.each([
+    ['Invalid API Key (MARKER-7f3a)', 'explorer: the key is not accepted'],
+    ['Free API access is not supported for this chain, MARKER-7f3a', "explorer: the key's plan does not cover this network"],
+    ['no such page /api?apikey=MARKER-7f3a', 'explorer: the list was refused'],
+    ['Max rate limit reached for MARKER-7f3a', 'explorer: over its rate limit'],
+  ])('describes a refusal in our own words (%s)', async (result, says) => {
+    const time = fakeTime();
+    const f = (async () => json({ status: '0', message: 'NOTOK MARKER-7f3a', result })) as unknown as typeof fetch;
+    const ex = txlistExplorer({ apiBase: 'https://x.test/api', apiKey: 'K', chainId: 1, fetch: f, pacer: keyPacer(0, time.sleep, time.clock), sleep: time.sleep });
+    const e = (await ex.failedSentTo('0x1', 1, 9).catch((x) => x)) as ExplorerFailure;
+    expect(e.message).toBe(says);
+    expect(e.stack).not.toContain('MARKER');
+  });
 });

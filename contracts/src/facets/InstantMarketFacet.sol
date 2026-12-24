@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -138,6 +139,13 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         uint64 validUntil;
         bool riskAndTermsConsent;
         bool rateFarFromAverageAcknowledged;
+        /// @dev #4475 — the borrower's bound on each loan's opening stamp:
+        ///      the lowest liquidation line and the largest liquidation
+        ///      discount accepted (none = 0 / 10000). A source whose loan
+        ///      would stamp outside it is skipped and reported, like any
+        ///      refusing source.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
         /// @dev The borrower's borrowing on this pair the loans join; 0 opens
         ///      a new one (Borrowing A ruling 7). A named borrowing's
         ///      settings bind the new loans at once, and a loan they could
@@ -327,6 +335,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         bool riskAndTermsConsent,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (fills || renewal || takeover) {
@@ -383,6 +392,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         whenNotPaused
         returns (uint256 borrowingId, InstantFill[] memory fills)
     {
+        // #4537 — the instant market lends against one collateral asset.
+        LibBasketSlot.requirePairKey(req.collateralAsset);
         LibTiming.requireDeadline(req.validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _requireRequest(s, req, sources, msg.sender);
@@ -637,6 +648,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         fr.amountWanted = req.amountWanted;
         fr.collateralOffered = req.collateralOffered;
         fr.rateFarFromAverageAcknowledged = req.rateFarFromAverageAcknowledged;
+        fr.minLiquidationLtvBps = req.minLiquidationLtvBps;
+        fr.maxLiqDiscountBps = req.maxLiqDiscountBps;
     }
 
     /// @notice #3761 — whether the instant market is on, and whether
@@ -708,9 +721,11 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             if (br.lendingAsset != req.lendingAsset || br.collateralAsset != req.collateralAsset) {
                 revert LibBorrowing.BorrowingPairMismatch(b, 0);
             }
-            uint256 n = LibBorrowing.countedCount(s, b);
-            if (n >= room) revert LibBorrowing.BorrowingFull(b, room);
-            room -= n;
+            // The add's own rule: the places a rate auction keeps are not room.
+            (uint256 c, uint256 kept) = LibBorrowing.ordinaryCap(s, b);
+            uint256 n = LibBorrowing.countedCount(s, b) + kept;
+            if (n >= c) revert LibBorrowing.BorrowingFull(b, c);
+            room = c - n;
         }
         if (room < maxFills) maxFills = room;
     }

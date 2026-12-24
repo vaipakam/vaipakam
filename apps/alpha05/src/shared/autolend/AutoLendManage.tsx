@@ -4,7 +4,7 @@ import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { legVerdict, moved } from '../offers/acceptOutcome';
 import { readVault } from '../offers/reads';
 import { parseAmount } from '../post/postModel';
@@ -27,7 +27,12 @@ import { Notice } from '../ui/Notice';
 import { WhyLink } from '../help/WhyLink';
 import { manageCall, manageLogs, type ManageDraft, type ManageKind, type ManagePair } from './manage';
 import { manageBlockers, manageKey, manageReceipt, manageRouteChanged, readManageReview, type ManageReview } from './manageReview';
-import { fundingMeasured } from './autoLend';
+import { fundingMeasured, localToday } from './autoLend';
+import { proveLendingBalance } from './balanceCommit';
+import { parseRenewal, type RenewalError, type RenewalField } from './renewal';
+import { readCommitVault, type VaultProof } from '../post/vaultCommit';
+import { readValidUntil } from '../tx/deadline';
+import { signTypedDataFor } from '../tx/walletGuard';
 
 type Hex = `0x${string}`;
 
@@ -120,6 +125,11 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
   const key = manageKeyFor(lending, pair);
   const [typed, setTyped] = useStoredValue<string>(`${key}:amount`);
   const [keepSetAside, setKeepSetAside] = useStoredValue<boolean>(`${key}:keep`);
+  // #3379 B3 part 2c-3a — the renewal terms an addition is signed under, as
+  // the owner typed them; never pre-filled, not even from the last terms.
+  const [renewCeiling, setRenewCeiling] = useStoredValue<string>(`${key}:renewCeiling`);
+  const [renewInterest, setRenewInterest] = useStoredValue<boolean>(`${key}:renewInterest`);
+  const [renewUntil, setRenewUntil] = useStoredValue<string>(`${key}:renewUntil`);
   const [draft, setDraft] = useStoredValue<ManageDraft>(`${key}:draft`);
   const [review, setReview] = useStoredValue<ManageReview>(`${key}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -141,14 +151,13 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
     send: async () => {
       if (!review) throw new Error('no step under review');
       const d = review.draft;
-      const call = manageCall(d, account);
       approvalLeft.current = null;
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run is asked at or after it.
       let approvedAt: bigint | null = null;
       let n = 0;
-      const total = review.approvalSteps + 1;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      // The approvals, the commitment's signature when adding, the send.
+      const total = review.approvalSteps + (d.kind === 'add' ? 2 : 1);
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       if (d.kind === 'add') {
         // The approval, when needed: exactly the wallet's part of the amount
         // added (the vault's spendable money pays first, #3811), read again
@@ -162,15 +171,39 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
           const since = await approveExactly(io, lending, walletPart, prior);
           approvedAt = since;
           approvalLeft.current = { prior, amount: walletPart, since };
-          putItBack = () => putBack(lending, prior, walletPart, since);
         }
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'ManageStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'ManageStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('ManageStopped', reason);
       };
+      // An addition carries the owner's LendingBalance commitment (#3379 B3
+      // part 2c-3a): the wallet signs exactly the amount and the renewal
+      // terms, in its vault's own domain, good until the deadline and once.
+      // It moves nothing.
+      let proof: VaultProof | null = null;
+      if (d.kind === 'add') {
+        let deadline: bigint;
+        try {
+          deadline = await readValidUntil(own, 'autoLendSetup');
+        } catch (e) {
+          return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
+        }
+        const proved = await proveLendingBalance(
+          {
+            chainId: chain.chainId,
+            readVault: async () => (await own.read((c) => readCommitVault(c, diamond, account))).value,
+            say: () => say(text('vaultCommit.stepSign')),
+            sign: (typed) => signTypedDataFor(config, chain.chainId, { account, ...typed }),
+          },
+          { lendingAsset: d.lending, amount: d.amount, renewal: d.renewal },
+          deadline,
+        );
+        if (proved.kind === 'no-vault') return stop(format('vaultCommit.noVault', { reason: refusalFromError(proved.error).reason }));
+        if (proved.kind === 'not-signed') return stop(format('autoLend.stoppedAfterApproval', { reason: refusalFromError(proved.error).reason }));
+        proof = proved.proof;
+      }
+      const call = manageCall(d, account, proof);
       let dry: Awaited<ReturnType<typeof askAfter>>;
       try {
         dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
@@ -183,9 +216,10 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('autoLend.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('ManageStopped', e, (reason) => format('autoLend.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
@@ -293,9 +327,9 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
     review,
     read: (before) => read(before.draft, before.identity),
     sameSubject: (a, b) => a.draft === b.draft,
-    changed: (before, next) => manageKey(before) !== manageKey(next) || manageRouteChanged(before, next),
+    changed: (before, next) => (manageKey(before) !== manageKey(next) || manageRouteChanged(before, next) ? text('autoLend.changed') : null),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   // Open the review once a draft is confirmed.
@@ -355,6 +389,9 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
     clear();
     setTyped(null);
     setKeepSetAside(null);
+    setRenewCeiling(null);
+    setRenewInterest(null);
+    setRenewUntil(null);
     onClose();
   };
   const back = () => {
@@ -371,9 +408,25 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       : parsed.error === 'decimals'
         ? format('autoLend.errDecimals', { symbol: meta?.[lending.toLowerCase()]?.symbol ?? '', decimals: String(decimals ?? 0) })
         : text(parsed.error === 'empty' ? 'autoLend.errEmpty' : parsed.error === 'zero' ? 'autoLend.errZero' : 'autoLend.errInvalid');
+  // The renewal terms, for an addition only.
+  const today = localToday();
+  const renewal = kind !== 'add' || decimals === null ? null : parseRenewal({ renewCeiling: renewCeiling ?? '', renewInterest: renewInterest === true, renewUntil: renewUntil ?? '' }, decimals, today);
+  const renewErrors: Partial<Record<RenewalField, RenewalError>> = renewal !== null && !renewal.ok && asked ? renewal.errors : {};
+  const renewErrorText = (e: RenewalError | undefined): string | null => {
+    if (e === undefined) return null;
+    if (e === 'decimals') return format('autoLend.errDecimals', { symbol: meta?.[lending.toLowerCase()]?.symbol ?? '', decimals: String(decimals ?? 0) });
+    if (e === 'date') return text('autoLend.errDate');
+    if (e === 'past') return text('autoLend.errPast');
+    return text(e === 'empty' ? 'autoLend.errEmpty' : 'autoLend.errInvalid');
+  };
+  const renews = !/^\s*0*\.?0*\s*$/.test(renewCeiling ?? '');
   // Adding and stopping act on a setting; only a take-back runs without one.
-  const draftOf = (amount: bigint): ManageDraft | null =>
-    kind === 'takeBack' ? { kind, lending, pair, amount } : pair === null ? null : { kind, lending, pair, amount };
+  const draftOf = (amount: bigint): ManageDraft | null => {
+    if (kind === 'takeBack') return { kind, lending, pair, amount };
+    if (pair === null) return null;
+    if (kind === 'stop') return { kind, lending, pair, amount };
+    return renewal !== null && renewal.ok ? { kind, lending, pair, amount, renewal: renewal.terms } : null;
+  };
   const confirm = () => {
     setAsked(true);
     if (kind === 'stop') {
@@ -381,6 +434,7 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       return;
     }
     if (parsed === null || !parsed.ok) return;
+    if (kind === 'add' && (renewal === null || !renewal.ok)) return;
     setDraft(draftOf(parsed.value));
   };
 
@@ -427,6 +481,54 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
               />
             )}
           </FormField>
+        )}
+        {kind === 'add' && (
+          <fieldset className="advanced-set" data-testid="autolend-renewal">
+            <legend>{text('autoLend.renewTitle')}</legend>
+            <FormField
+              label={format('autoLend.renewCeilingLabel', { symbol: meta?.[lending.toLowerCase()]?.symbol ?? '' })}
+              hint={text('autoLend.renewCeilingHint')}
+              error={renewErrorText(renewErrors.renewCeiling)}
+            >
+              {({ id, describedBy, invalid }) => (
+                <input
+                  id={id}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid}
+                  value={renewCeiling ?? ''}
+                  onChange={(e) => setRenewCeiling(e.target.value)}
+                  onBlur={() => setAsked(true)}
+                  data-testid="autolend-renewCeiling"
+                />
+              )}
+            </FormField>
+            {renews && (
+              <>
+                <div className="field field-check">
+                  <label>
+                    <input type="checkbox" checked={renewInterest === true} onChange={(e) => setRenewInterest(e.target.checked)} data-testid="autolend-renewInterest" />
+                    <span>{text('autoLend.renewInterestLabel')}</span>
+                  </label>
+                </div>
+                <FormField label={text('autoLend.renewUntilLabel')} hint={text('autoLend.renewUntilHint')} error={renewErrorText(renewErrors.renewUntil)}>
+                  {({ id, describedBy, invalid }) => (
+                    <input
+                      id={id}
+                      type="date"
+                      min={today}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      value={renewUntil ?? ''}
+                      onChange={(e) => setRenewUntil(e.target.value)}
+                      data-testid="autolend-renewUntil"
+                    />
+                  )}
+                </FormField>
+              </>
+            )}
+          </fieldset>
         )}
         <p className="actions">
           <button type="submit" className="btn btn-primary" disabled={kind !== 'stop' && decimals === null} data-testid="autolend-manage-review">

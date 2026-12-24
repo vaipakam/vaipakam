@@ -13,6 +13,12 @@ import {IPositionNFTSource} from "./interfaces/IPositionNFTSource.sol";
 import {LibVaipakam} from "./libraries/LibVaipakam.sol";
 import {LibHolderClaim, IHolderClaimDiamond} from "./libraries/LibHolderClaim.sol";
 import {LibSwap} from "./libraries/LibSwap.sol";
+import {LibVaultCommitmentTypes as T} from "./vault/LibVaultCommitmentTypes.sol";
+
+/// @dev The adapter's own vault: it authorizes its commitments there.
+interface IAdapterVaultCommit {
+    function authorize(bytes32 commitment) external;
+}
 
 /**
  * @title  IVaipakamIntentSurface
@@ -42,7 +48,18 @@ interface IVaipakamIntentSurface {
     function cancelLenderIntent(address lendingAsset, address collateralAsset, uint8 slot)
         external;
 
-    function addLendingBalance(address lendingAsset, uint256 amount) external;
+    function addLendingBalance(
+        address lendingAsset,
+        uint256 amount,
+        uint256 renewCeiling,
+        bool renewInterest,
+        uint64 renewUntil,
+        T.VaultProof calldata proof
+    ) external;
+
+    function getUserVault(address user) external returns (address);
+
+    function getUserVaultAddress(address user) external view returns (address);
 
     function withdrawLendingBalance(address account, address lendingAsset, uint256 amount) external;
 
@@ -59,9 +76,8 @@ interface IVaipakamIntentSurface {
 
     function isSanctionedAddress(address who) external view returns (bool);
 
-    function getSanctionsOracle() external view returns (address);
 
-    function sanctionsStatus(address who) external view returns (LibVaipakam.SanctionsRead);
+    function openingSanctionsStatus(address who) external view returns (LibVaipakam.SanctionsRead);
 
     function claimAsLender(uint256 loanId) external;
 
@@ -546,14 +562,42 @@ contract AggregatorAdapterImplementation is
         IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
         uint256 before = IERC20(lend).balanceOf(address(this));
         IERC20(lend).forceApprove(diamond, amount);
-        d.addLendingBalance(lend, amount);
+        _addCommitted(d, lend, amount, false);
         uint256 pulled = before - IERC20(lend).balanceOf(address(this));
         if (pulled < amount) {
             uint256 left = amount - pulled;
             IERC20(lend).forceApprove(diamond, left);
-            d.addLendingBalance(lend, left);
+            _addCommitted(d, lend, left, false);
         }
         IERC20(lend).forceApprove(diamond, 0);
+    }
+
+    /// @dev #3379 B3 part 2c-3a — add `amount` of `lend` to the adapter's
+    ///      lending balance under the adapter's own `LendingBalance`
+    ///      commitment: the adapter owns its vault, so it authorizes the
+    ///      commitment there and sends the add with the call proof, in this
+    ///      transaction. No renewal: the adapter re-adds what its loans return
+    ///      itself. `tolerant`: a refused add (or no vault yet) leaves the
+    ///      tokens here, sweepable, instead of reverting; an authorization
+    ///      left unused names only this one-off commitment and ends with the
+    ///      transaction.
+    function _addCommitted(IVaipakamIntentSurface d, address lend, uint256 amount, bool tolerant) private {
+        address v = tolerant ? d.getUserVaultAddress(address(this)) : d.getUserVault(address(this));
+        if (v == address(0)) return;
+        uint256 nonce = uint256(keccak256(abi.encode(block.number, lend, amount, gasleft())));
+        IAdapterVaultCommit(v).authorize(
+            T.structHash(
+                T.KIND_LENDING_BALANCE,
+                abi.encode(nonce, block.timestamp, lend, uint256(0), amount, uint256(0), false, uint64(0))
+            )
+        );
+        T.VaultProof memory proof =
+            T.VaultProof({proof: T.PROOF_CALL, nonce: nonce, deadline: block.timestamp, sig: ""});
+        if (!tolerant) {
+            d.addLendingBalance(lend, amount, 0, false, 0, proof);
+            return;
+        }
+        try d.addLendingBalance(lend, amount, 0, false, 0, proof) {} catch {}
     }
 
     /// @dev Pull the un-lent capital back from the intent (Diamond -> this),
@@ -646,9 +690,10 @@ contract AggregatorAdapterImplementation is
         if (_openingBlocked(authorizedPrincipal)) revert PrincipalSanctioned();
     }
 
-    /// @dev The fail-open screen for the principal's own withdrawal and sweeps:
-    ///      a flagged principal is refused, but an unreadable screen lets the
-    ///      capital out (PLT-065: a wallet's own withdrawal stays open).
+    /// @dev The screen for the principal's own withdrawal and sweeps: a flagged
+    ///      principal is refused, and while the list cannot be read only one
+    ///      confirmed flagged earlier is (PLT-065: a wallet's own withdrawal
+    ///      stays open).
     function _screenPrincipalForExit() private view {
         if (IVaipakamIntentSurface(diamond).isSanctionedAddress(authorizedPrincipal)) {
             revert PrincipalSanctioned();
@@ -656,15 +701,13 @@ contract AggregatorAdapterImplementation is
     }
 
     /// @dev PLT-065 — the Diamond's strict OPENING screen, read through its
-    ///      external views: refused when the screen is set and `who` is
+    ///      external view: refused when the screen is set and `who` is
     ///      flagged OR the screen cannot be read. An unset screen passes. Used
     ///      on every row that lends anew (fund, match, roll, re-fund); the
-    ///      withdrawal row keeps the fail-open read, so an outage never traps
+    ///      withdrawal row asks {_screenPrincipalForExit}, so an outage never traps
     ///      the principal's capital.
     function _openingBlocked(address who) private view returns (bool) {
-        IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
-        if (d.getSanctionsOracle() == address(0)) return false;
-        return d.sanctionsStatus(who) != LibVaipakam.SanctionsRead.Clean;
+        return IVaipakamIntentSurface(diamond).openingSanctionsStatus(who) != LibVaipakam.SanctionsRead.Clean;
     }
 
     /// @notice Keeper/principal: fill this adapter's intent against an on-chain
@@ -834,7 +877,7 @@ contract AggregatorAdapterImplementation is
             // sweepable.
             if (gatesOpen && _fundingOpen()) {
                 IERC20(lend).forceApprove(diamond, recovered);
-                try IVaipakamIntentSurface(diamond).addLendingBalance(lend, recovered) {} catch {}
+                _addCommitted(IVaipakamIntentSurface(diamond), lend, recovered, true);
                 IERC20(lend).forceApprove(diamond, 0); // clear approval
             }
         }

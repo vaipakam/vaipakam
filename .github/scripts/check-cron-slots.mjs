@@ -162,7 +162,9 @@ const SKIP_CARVEOUTS = ['docs/ReleaseNotes/unreleased/'];
  * world was excluding 83 text files, any of which could have carried a
  * restatement past a blocking gate.
  */
-const MAX_SCAN_BYTES = 2 * 1024 * 1024;
+// Raised from 2 MiB when the generated error-raiser map passed it; read in full,
+// not exempted.
+const MAX_SCAN_BYTES = 4 * 1024 * 1024;
 
 /**
  * Paths git itself classifies as BINARY, from `git ls-files --eol`: the `i/`

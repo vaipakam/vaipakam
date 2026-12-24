@@ -93,6 +93,9 @@
  *   POST /keeper/lock/poll|pending|handled  — keeper → LOCK requests (#1722;
  *                                             KEEPER_AGENT_TOKEN, keeperRoutes.ts)
  *   POST /keeper/alerts                     — keeper → owner alerts as data
+ *   POST /keeper/intent/posted              — keeper → a grace-period sale order
+ *                                             it posted, for the order relay
+ *                                             (#3334, graceSaleRelay.ts)
  *   POST /view-links                        — owner → create a read-only
  *                                             link (signed, #4207)
  *   POST /view-links/list|withdraw          — owner → list or withdraw links
@@ -182,6 +185,7 @@ import { stateStub } from './telegramState/object';
 import type { LinkStatus } from './telegramState/store';
 import { verifyOnChain, type ChainSigChecker } from './walletSigVerify';
 import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
+import { handleGraceRelayPosture, handOffGraceOrder, relayDeps, runGraceSaleRelay } from './graceSaleRelay';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
@@ -202,8 +206,8 @@ const CURRENT_DIAMONDS: Record<number, string> = Object.fromEntries(
 import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDelivery, sendMessage, type TelegramUpdate } from './telegram';
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
-import { pushRailConfigOf } from './pushRail';
-import { makeOwnerAlertPush } from './ownerAlertPush';
+import { pushMeant, pushRailConfigOf, pushSignerOf } from './pushRail';
+import { makeOwnerAlertPush, type OwnerAlertPush } from './ownerAlertPush';
 import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
@@ -213,7 +217,7 @@ import {
 } from './linkAuth';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
-import { AGENT_TICK_CADENCE_MINUTES, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
+import { AGENT_TICK_CADENCE_MINUTES, graceRelayPassAt, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
 import { newAlertBudget, take as takeBudget, type AlertBudget } from './ownerAlertBudget';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
@@ -288,7 +292,12 @@ const worker = {
     // #3434 — the owner alert passes have minutes of their own
     // (`tickCadence.ts`), so each has a whole invocation's allowance.
     const ownerPass = ownerAlertPassAt(controller.scheduledTime);
-    if (!ownerPass && !isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+    // #3334 — the grace relay pass has a minute of its own too.
+    const relayPass = graceRelayPassAt(controller.scheduledTime);
+    if (!ownerPass && !relayPass && !isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+      return;
+    }
+    if (relayPass && !isArmed(env.GRACE_SALE_RELAY_ENABLED)) {
       return;
     }
     // A pass that is not armed costs its minute nothing: not even the
@@ -313,6 +322,19 @@ const worker = {
     if (schema.state !== 'current') {
       // eslint-disable-next-line no-console
       console.warn(schemaDeclineNotice(WORKER_NAME, 'this tick', schema));
+      return;
+    }
+    if (relayPass) {
+      // The grace-period sale relay pass: every open grace order, whoever
+      // posted it, is handed to the order relay until acknowledged or ended
+      // (`graceSaleRelay.ts`). Ships dark: armed only by
+      // GRACE_SALE_RELAY_ENABLED = "true" (checked above).
+      ctx.waitUntil(
+        runGraceSaleRelay(relayDeps(resolved)).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error('[agent] runGraceSaleRelay pass failed:', redactedError(err));
+        }),
+      );
       return;
     }
     if (ownerPass) {
@@ -542,10 +564,16 @@ const worker = {
     if (url.pathname === '/quote/readiness' && req.method === 'GET') {
       return handleQuoteReadiness(resolved, resolveAllowedOrigin(req, resolved));
     }
+    // #3334 — whether this service sends grace-period sale orders to the
+    // order relay on its own, for the app's "shown to buyers" line. Same
+    // CORS handling as the reads above; spends nothing.
+    if (url.pathname === '/intent/grace/relay-posture' && req.method === 'GET') {
+      return handleGraceRelayPosture(resolved, resolveAllowedOrigin(req, resolved));
+    }
     // #2251 — whether Push can be sent, read by the app before it offers the
-    // opt-in; both senders' rails when the keeper's is known (#2667).
+    // opt-in.
     if (url.pathname === '/push/status' && req.method === 'GET') {
-      return await handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
+      return handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
     // Whether alpha05 offers NEW passkey accounts: a dashboard var the app
     // reads at run time, so a flip needs no rebuild. Existing passkey
@@ -976,12 +1004,11 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
   });
   if (!authorised.ok) return refusal(authorised, corsOrigin);
   // #2251 — a NEW Push opt-in is accepted only where Push can honour it: the
-  // same answer `GET /push/status` gives, so both senders' rails when the
-  // keeper's is known (#2667); see `decidePushOptIn` for what is refused and
-  // what is kept.
+  // same answer `GET /push/status` gives; see `decidePushOptIn` for what is
+  // refused and what is kept.
   const decision = await decidePushOptIn(
     parsed,
-    await servicePushStatus(env),
+    servicePushStatus(env),
     () => hasStoredPushOptIn(env.DB, parsed.wallet, parsed.chain_id),
   );
   if ('refused' in decision) {
@@ -1143,7 +1170,7 @@ function channelDeps(env: Env): ChannelDeps {
  * on it.
  */
 async function pushChatChanged(env: Env, wallet: string, chainId: number): Promise<void> {
-  const signer = env.PUSH_CHANNEL_PK;
+  const signer = pushSignerOf(env);
   if (!signer) return;
   try {
     const row = await env.DB.prepare(`SELECT push_channel, locale FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
@@ -1186,7 +1213,7 @@ async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<voi
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
-  const push = ownerAlertPush(env);
+  const push = ownPassPush(env);
   for (const chain of rotated(getChainConfigs(env))) {
     try {
       const r = await runVaultOutflowPass({
@@ -1214,7 +1241,7 @@ async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<voi
 async function runDelegationWatch(env: Env, budget: AlertBudget): Promise<void> {
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
-  const push = ownerAlertPush(env);
+  const push = ownPassPush(env);
   for (const chain of rotated(getChainConfigs(env))) {
     try {
       // The identity probe: at most one request, charged before it is made.
@@ -1250,7 +1277,7 @@ async function runVaultCodeAlerts(env: Env, budget: AlertBudget): Promise<void> 
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
-  const push = ownerAlertPush(env);
+  const push = ownPassPush(env);
   for (const chain of rotated(getChainConfigs(env))) {
     try {
       const beacon = getDeployment(chain.id)?.vaultBeacon?.toLowerCase() ?? null;
@@ -1323,24 +1350,30 @@ function rotated<T>(chains: readonly T[]): T[] {
   return [...chains.slice(start), ...chains.slice(0, start)];
 }
 
-/** #3434 — the Push notice for an owner alert; undefined when this agent has
- *  no Push signer. The notice itself is written by the one Push renderer
+/** #3434 — the one Push sender for owner alerts, the agent's own and the
+ *  keeper's. The notice itself is written by the one Push renderer
  *  (`ownerAlertPush.ts`, #4889). */
-function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
-  const signer = env.PUSH_CHANNEL_PK;
-  if (!signer) return undefined;
+function ownerAlertPush(env: Env): OwnerAlertPush {
   const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
   return makeOwnerAlertPush({
     db: env.DB,
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
-    // Only an accepted send counts: the helper reports a failure, it does not throw.
-    send: (notice) => sendPush({ ...pushRailConfigOf(env), channelPk: signer }, notice),
+    meant: pushMeant(env),
+    send: (notice) => sendPush(pushRailConfigOf(env), notice),
   });
 }
 
+/** The same sender for the agent's own passes, which only need to know
+ *  whether the notice was sent; undefined when Push alerts are not offered or this agent has no Push signer. */
+function ownPassPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
+  if (!pushSignerOf(env)) return undefined;
+  const push = ownerAlertPush(env);
+  return async (wallet, m) => (await push(wallet, m)) === 'sent';
+}
+
 /** #1722 — what the keeper routes need: the token, the state object, the
- *  owner's locale, a Telegram send, this bundle's Diamonds and the app's
+ *  owner's locale, a Telegram send, a Push send, this bundle's Diamonds and the app's
  *  origin. */
 function keeperRouteDeps(env: Env): KeeperRouteDeps {
   const token = env.TG_BOT_TOKEN;
@@ -1350,10 +1383,12 @@ function keeperRouteDeps(env: Env): KeeperRouteDeps {
     state: stateStub(env),
     locales: d1LocaleReader(env.DB),
     send: token ? (chatId, text) => sendMessage(token, chatId, text) : undefined,
+    push: ownerAlertPush(env),
     diamondOf: (chainId) => getDeployment(chainId)?.diamond ?? null,
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     now: () => Math.floor(Date.now() / 1000),
+    graceRelay: (r) => handOffGraceOrder(env, r),
   };
 }
 

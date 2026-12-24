@@ -43,8 +43,8 @@ function setup() {
     `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
        lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
        interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
-       collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount)
-     VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 700, 0, ?, ?, '1', '0', 0, 0, ?, '0', 'active', ?, ?, ?)`,
+       collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount, min_term_days)
+     VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 700, 0, ?, ?, '1', '0', 0, 0, ?, '0', 'active', ?, ?, ?, 1)`,
   );
   return { h, env, now, offer, signed };
 }
@@ -129,6 +129,19 @@ describe('GET /market/asset-depth', () => {
     t.h.db.prepare('UPDATE indexer_cursor SET last_block = ? WHERE chain_id = ? AND kind = ?').run(1_100, CHAIN, CURSOR_KIND);
     const a = parseAssetDepthAnswer(await (await handleAssetDepth(new Request(url()), t.env)).json());
     expect(a.signed).toEqual({ state: 'shown', count: 1, amount: '70' });
+  });
+
+  it('answers from the public book alone while a held order is ahead of the cursor', async () => {
+    const t = setup();
+    t.offer.run(CHAIN, 1, OWNER, 0, USDC, WETH, '1000', '0', t.now, t.now, t.now, 'active', 0, 0, 10);
+    t.signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, USDC, WETH, '10', '100', 0, t.now, t.now, '30');
+    t.h.db.prepare('UPDATE signed_offers SET last_event_block = 1100, public_from = NULL').run();
+    const a = parseAssetDepthAnswer(await (await handleAssetDepth(new Request(url()), t.env)).json());
+    expect(a.offers).toEqual({ state: 'shown', count: 1, amount: '1000' });
+    expect(a.signed).toEqual({ state: 'shown', count: 0, amount: '0' });
+    // Once it is in the book, its fill read holds the figures back as any other's.
+    t.h.db.prepare('UPDATE signed_offers SET public_from = 0').run();
+    expect((await handleAssetDepth(new Request(url()), t.env)).status).toBe(503);
   });
 
   it('refuses a malformed asset and a spent caller budget', async () => {

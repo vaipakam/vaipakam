@@ -15,6 +15,16 @@ const quantity = /^0x(?:0|[1-9a-f][0-9a-f]*)$/i
 const word = /^0x[\da-f]{64}$/i
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 
+// Anvil 1.8 sends EIP-1898 block hashes. Share the height cache only for
+// the verified fork itself. Forward the original selector on a miss.
+function cacheParams(params, block) {
+  if (!Array.isArray(params)) return params
+  const ref = params.at(-1)
+  if (ref?.blockHash === block.hash && Object.keys(ref).length === 1)
+    return [...params.slice(0, -1), block.number]
+  return params
+}
+
 // Only exact-height account reads are reusable. Never persist requests, IDs,
 // provider errors, mutable tags, full transactions, receipts or local writes.
 function reusable({ method, params }, height) {
@@ -89,8 +99,9 @@ export async function forkCache({
     // chain and block again. Never publish a partially verified batch.
     const pending = new Map()
     const one = async (request) => {
-      const { method, params, id } = request
-      const validate = reusable(request, block.number)
+      const { method, id } = request
+      const params = cacheParams(request.params, block)
+      const validate = reusable({ method, params }, block.number)
       let key
       if (validate) {
         key = digest(JSON.stringify([chain, block.number, block.hash, method, params]))
@@ -105,7 +116,7 @@ export async function forkCache({
       if (reply.id !== id || reply.jsonrpc !== '2.0') throw Error('Unexpected archive reply')
       if (
         method === 'eth_getBlockByNumber' &&
-        params?.[0] === block.number &&
+        request.params?.[0] === block.number &&
         !matches(validateHeader(reply.result), block)
       )
         throw Error('Fork block changed')

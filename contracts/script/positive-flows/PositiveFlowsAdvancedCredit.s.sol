@@ -15,6 +15,7 @@ import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {PrecloseFacet} from "../../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../../src/facets/PrecloseOffsetFacet.sol";
 import {OfferMatchFacet} from "../../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatch} from "../../src/libraries/LibOfferMatch.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
@@ -29,6 +30,7 @@ import {MetricsFacet} from "../../src/facets/MetricsFacet.sol";
 import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {LibAutoRefinanceCheck} from "../../src/libraries/LibAutoRefinanceCheck.sol";
 import {LibOfferMatchExecute} from "../../src/libraries/LibOfferMatchExecute.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsAdvancedCredit
@@ -116,7 +118,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
             // Lender posts an offer with partial-repay opt-in ON.
             vm.startBroadcast(lenderKey);
             usdc.approve(diamond, LOAN_AMOUNT);
-            uint256 posted = OfferCreateFacet(diamond).createOffer(_lenderOfferAllowsPartial(), type(uint64).max);
+            uint256 posted = OfferPostCommit.post(lenderKey, diamond, _lenderOfferAllowsPartial(), type(uint64).max);
             vm.stopBroadcast();
             console.log("Lender offer with allowsPartialRepay=true:", posted);
             return _keep(OFFER, posted);
@@ -235,7 +237,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         AutoLifecycleSettingsFacet(diamond).setAutoRefinanceCaps(
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
-        uint256 requestId = OfferCreateFacet(diamond).createOffer(request, type(uint64).max);
+        uint256 requestId = OfferPostCommit.post(borrowerKey, diamond, request, type(uint64).max);
         vm.stopBroadcast();
         // The wallet's share of the payoff, through the request's permit.
         if (!_attachPayoffPermit(borrowerKey, oldLoanId, requestId)) {
@@ -360,14 +362,14 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         request.refinanceTargetLoanId = oldLoanId;
         _requireRefused(
             borrower,
-            abi.encodeWithSelector(OfferCreateFacet.createOffer.selector, request, type(uint64).max),
+            abi.encodeCall(OfferCreateFacet.createOffer, (request, type(uint64).max, OfferPostCommit.unproven())),
             abi.encodeWithSelector(LibAutoRefinanceCheck.RefinanceRateExceedsCap.selector),
             "PF-215: a request priced above the caps should be refused (RefinanceRateExceedsCap)"
         );
 
         request.interestRateBpsMax = capRateBps;
         vm.startBroadcast(borrowerKey);
-        uint256 requestId = OfferCreateFacet(diamond).createOffer(request, type(uint64).max);
+        uint256 requestId = OfferPostCommit.post(borrowerKey, diamond, request, type(uint64).max);
         vm.stopBroadcast();
         // The wallet's share of the payoff, through the request's permit.
         if (!_attachPayoffPermit(borrowerKey, oldLoanId, requestId)) {
@@ -423,7 +425,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         uint256 borrowerOffer2 = _kept(OTHER_OFFER);
         vm.startBroadcast(newBorrowerKey);
         LibOfferMatch.MatchResult memory preview2 =
-            OfferMatchFacet(diamond).previewMatch(lenderOfferId, borrowerOffer2, newBorrower, newBorrower);
+            MatchPreviewFacet(diamond).previewMatch(lenderOfferId, borrowerOffer2, newBorrower, newBorrower);
         // newBorrower also doubles as the matcher here — fine, the
         // matcher just gets paid the LIF kickback regardless of
         // identity overlap with the borrower (no self-deal guard
@@ -468,7 +470,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
 
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, amountMax);
-        uint256 lenderOfferId = OfferCreateFacet(diamond).createOffer(
+        uint256 lenderOfferId = OfferPostCommit.post(lenderKey, diamond, 
             _rangedLenderOffer(amountMin, amountMax, rateMin, rateMax, lenderCollateral),
             type(uint64).max
         );
@@ -484,7 +486,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         // $3400 — comfortably above the 2.5k principal target.
         vm.startBroadcast(borrowerKey);
         weth.approve(diamond, COLLATERAL_AMOUNT * 3);
-        uint256 borrowerOffer1 = OfferCreateFacet(diamond).createOffer(
+        uint256 borrowerOffer1 = OfferPostCommit.post(borrowerKey, diamond, 
             _matchableBorrowerOffer(2_500e6, 500, COLLATERAL_AMOUNT * 3),
             type(uint64).max
         );
@@ -500,7 +502,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         uint256 borrowerOffer1 = _kept(REQUEST);
         // Preview the match before submitting — real bot's flow.
         LibOfferMatch.MatchResult memory preview =
-            OfferMatchFacet(diamond).previewMatch(lenderOfferId, borrowerOffer1, vm.addr(newBorrowerKey), vm.addr(newBorrowerKey));
+            MatchPreviewFacet(diamond).previewMatch(lenderOfferId, borrowerOffer1, vm.addr(newBorrowerKey), vm.addr(newBorrowerKey));
         console.log("previewMatch errorCode:", uint8(preview.errorCode));
         require(
             uint8(preview.errorCode) == 0, // MatchError.Ok
@@ -545,7 +547,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         vm.startBroadcast(newBorrowerKey);
         uint256 b2Collateral = (COLLATERAL_AMOUNT * 25) / 10; // 2.5 WETH
         weth.approve(diamond, b2Collateral);
-        uint256 borrowerOffer2 = OfferCreateFacet(diamond).createOffer(
+        uint256 borrowerOffer2 = OfferPostCommit.post(newBorrowerKey, diamond, 
             _matchableBorrowerOfferAs(newBorrower, 2_000e6, 500, b2Collateral),
             type(uint64).max
         );
@@ -635,7 +637,10 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 
@@ -684,7 +689,10 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 
@@ -739,7 +747,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         // (HANDOVER_DURATION_DAYS), collateralAmount >= l1.collateralAmount.
         vm.startBroadcast(benKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 benOfferId = OfferCreateFacet(diamond).createTakeoverOffer(loanL1, _borrowerOfferTakeoverFor(ben), type(uint64).max);
+        uint256 benOfferId = OfferPostCommit.postTakeover(benKey, diamond, loanL1, _borrowerOfferTakeoverFor(ben), type(uint64).max);
         vm.stopBroadcast();
         console.log("Ben's takeover offer:", benOfferId);
         _keep(LOAN, loanL1);
@@ -805,7 +813,10 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 

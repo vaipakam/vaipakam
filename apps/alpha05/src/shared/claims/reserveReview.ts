@@ -3,27 +3,31 @@
  * go through the wallet's connection, the receipt it is confirmed against,
  * and its outcome measured from the transaction's own record.
  *
- * `withdrawBorrowingReserve` (kind 0, the payment reserve) takes the whole
- * reserve the review read for one borrowing and releases it as free balance
+ * `withdrawBorrowingReserve` (kind 0, the payment reserve, or kind 1, the
+ * collateral reserve) takes the whole reserve of that kind the review read
+ * for one borrowing and releases it as free balance
  * in the wallet's OWN vault (`OwnRelease`, the payout rule, owner decision
  * 2026-11-19): nothing reaches a wallet, and only the account's own Withdraw
  * takes it out (RB-PAYOUT-ROUTE). An extension that
  * draws on the reserve before the withdrawal confirms makes the amount too
- * large; the protocol then refuses it and nothing moves.
+ * large (a collateral top-up does the same to the collateral reserve); the
+ * protocol then refuses it and nothing moves.
  */
 import type { PublicClient } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
-import type { CopyAccess } from '../copy/useCopy';
+import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal, Verdict } from '../eligibility/types';
 import { freedInVault, OWN_RELEASE, readProtection, type PayoutRoute, type Protection } from '../protection/payout';
-import { freedLeg, routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
-import { frozenRefusal, frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { forReader } from '../protection/managedCopy';
+import { actingFor, readManagerOf } from '../protection/manager';
+import { creditLeg, freedLeg, routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
+import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
 import type { LegOutcome } from '../tx/outcome';
 import { readPaused } from './sellerClaim';
-import { readReserveRow, RESERVE_PAYMENT, STANDING, reserveDrawable, reserveLogs, reserveRowKey, reserveVerdict, type ReserveRow } from './reserve';
+import { readReserveRow, RESERVE_COLLATERAL, STANDING, reserveDrawable, reserveLogs, reserveRowKey, reserveVerdict, type ReserveKind, type ReserveRow } from './reserve';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -31,8 +35,16 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 export interface ReserveReview {
   identity: string;
   borrowingId: bigint;
+  kind: ReserveKind;
+  /** The account the reserve belongs to and is released to. */
+  account: Hex;
+  /** That account when it is not the reader's own (they manage it), else null. */
+  managed: Hex | null;
+  /** The wallet that manages the account now; null when unread. */
+  manager: Hex | null;
   row: ReserveRow;
   paused: boolean | null;
+  /** The account's protected mode. */
   protection: Protection | null;
   route: PayoutRoute;
   /** The wallet's standing with the sanctions screen at the review's block. */
@@ -45,38 +57,76 @@ export interface ReserveReview {
   readAt: number;
 }
 
-/** The call the review stands for: the wallet's own reserve for the
+/** The call the review stands for: `account`'s reserve of `kind` for the
  *  borrowing, all of it. */
-export function reserveCall(borrowingId: bigint, account: Hex, amount: bigint) {
-  return { abi: STANDING, functionName: 'withdrawBorrowingReserve' as const, args: [account, borrowingId, RESERVE_PAYMENT, amount] as const };
+export function reserveCall(borrowingId: bigint, account: Hex, kind: ReserveKind, amount: bigint) {
+  return { abi: STANDING, functionName: 'withdrawBorrowingReserve' as const, args: [account, borrowingId, kind, amount] as const };
 }
 
-export async function readReserveReview(own: OwnStateClient, diamond: Hex, borrowingId: bigint, identity: string, copy: Pick<CopyAccess, 'text'>): Promise<ReserveReview> {
-  const wallet = own.account;
+/** The copy key for `key` on a reserve of `kind`: the collateral reserve has
+ *  its own words where the payment reserve's name an extension. */
+type ReserveCopyPart = 'title' | 'drawable' | 'notDrawable' | 'drawUnread' | 'afterDrawable' | 'kind';
+const PAYMENT_COPY: Record<ReserveCopyPart, CopyKey> = {
+  title: 'reserve.title',
+  drawable: 'reserve.drawable',
+  notDrawable: 'reserve.notDrawable',
+  drawUnread: 'reserve.drawUnread',
+  afterDrawable: 'reserve.afterDrawable',
+  kind: 'reserve.paymentKind',
+};
+const COLLATERAL_COPY: Record<ReserveCopyPart, CopyKey> = {
+  title: 'reserve.collateralTitle',
+  drawable: 'reserve.collateralDrawable',
+  notDrawable: 'reserve.collateralNotDrawable',
+  drawUnread: 'reserve.collateralDrawUnread',
+  afterDrawable: 'reserve.collateralAfterDrawable',
+  kind: 'reserve.collateralKind',
+};
+export function reserveCopyKey(kind: ReserveKind, part: ReserveCopyPart): CopyKey {
+  return (kind === RESERVE_COLLATERAL ? COLLATERAL_COPY : PAYMENT_COPY)[part];
+}
+
+export async function readReserveReview(
+  own: OwnStateClient,
+  diamond: Hex,
+  borrowingId: bigint,
+  kind: ReserveKind,
+  account: Hex,
+  identity: string,
+  copy: Pick<CopyAccess, 'text'>,
+): Promise<ReserveReview> {
+  const reader = own.account;
+  const managed = account.toLowerCase() === reader.toLowerCase() ? null : account;
   const facts = await own
     .read(async (c: PublicClient) => {
       // One block for everything the review states.
       const block = await c.getBlockNumber({ cacheTime: 0 });
-      const [row, paused, protection, posture] = await Promise.all([
-        readReserveRow(c, diamond, borrowingId, wallet, block),
+      const [row, paused, protection, manager, posture] = await Promise.all([
+        readReserveRow(c, diamond, borrowingId, account, kind, block),
         readPaused(c, diamond, block),
-        readProtection(c, diamond, wallet, block),
-        readSanctionsPosture(c, diamond, wallet, block),
+        readProtection(c, diamond, account, block),
+        readManagerOf(c, diamond, account, block),
+        // The protocol screens the wallet that sends the withdrawal.
+        readSanctionsPosture(c, diamond, reader, block),
       ]);
-      return { row, paused, protection, frozen: frozenState(posture) };
+      return { row, paused, protection, manager, frozen: frozenState(posture) };
     })
     .then((x) => x.value);
   const readAt = Date.now();
-  const verdict = reserveVerdict(facts.row, facts.paused, copy, readAt, facts.frozen);
+  const verdict = reserveVerdict(facts.row, facts.paused, actingFor(account, facts.manager, reader), copy, readAt, facts.frozen, managed);
   let dryRun: ReserveReview['dryRun'] = null;
   if (verdict.state === 'open' && facts.row.reserve) {
-    const call = reserveCall(borrowingId, wallet, facts.row.reserve.reserved);
-    const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account: wallet }));
+    const call = reserveCall(borrowingId, account, kind, facts.row.reserve.reserved);
+    const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account: reader }));
     dryRun = dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null;
   }
   return {
     identity,
     borrowingId,
+    kind,
+    account,
+    managed,
+    manager: facts.manager,
     row: facts.row,
     paused: facts.paused,
     protection: facts.protection,
@@ -94,8 +144,8 @@ export async function readReserveReview(own: OwnStateClient, diamond: Hex, borro
  *  states moved. */
 export function reserveChanged(a: ReserveReview, b: ReserveReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
-  if (reserveRowKey(a.row) !== reserveRowKey(b.row)) return text('reserve.changed');
-  if (a.paused !== b.paused) return text('repay.changedHolders');
+  if (reserveRowKey(a.row) !== reserveRowKey(b.row)) return text(forReader('reserve.changed', b.managed));
+  if (a.paused !== b.paused || a.manager !== b.manager) return text('repay.changedHolders');
   if (a.frozen !== b.frozen) return text('repay.changedVerdict');
   if (routeChanged(a, b)) return text('payout.changed');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
@@ -106,8 +156,6 @@ export function reserveChanged(a: ReserveReview, b: ReserveReview, copy: Pick<Co
 export function reserveBlockers(r: ReserveReview, copy: Copy): string[] {
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
   if (r.dryRun === 'unread') return [copy.text('reserve.dryRunUnread')];
-  // A sanctions refusal is said in the frozen-proceeds words (RB-FROZEN).
-  if (r.dryRun !== null && isFrozenRefusal(r.dryRun)) return [frozenRefusal(r.dryRun.code === 'SanctionsOracleUnavailable' ? 'outage' : 'flagged', copy).reason];
   if (r.dryRun !== null && r.dryRun.code === 'NotAccountManager') return [copy.text('reserve.notManager')];
   if (r.dryRun !== null) return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
@@ -118,41 +166,41 @@ export interface ReserveWords {
   amount: (asset: Hex, v: bigint, exact: boolean) => string;
 }
 
-export function reserveReceipt(r: ReserveReview, account: Hex, copy: Copy): Receipt {
-  const { text, format } = copy;
+export function reserveReceipt(r: ReserveReview, copy: Copy): Receipt {
+  const text = (k: CopyKey) => copy.text(forReader(k, r.managed));
   const unknown = { kind: 'unknown' as const, why: text('receipt.unknown') };
   const rows: ReceiptRow[] = [];
   const f = r.row.reserve;
   rows.push({ label: text('reserve.rowReserved'), value: f === null ? unknown : { kind: 'amount', asset: f.asset, amount: f.reserved }, binding: true });
-  const to = r.route === 'wallet' ? text('loanClaim.toWallet') : routedDestination(r.route, r.protection, copy);
+  const to = r.route === 'wallet' ? text('loanClaim.toWallet') : routedDestination(r.route, r.protection, copy, r.managed);
   rows.push({ label: text('takeBack.rowTo'), value: to === null ? unknown : { kind: 'text', text: to }, binding: true });
 
   const consequences: ReceiptText[] = [];
-  const drawable = reserveDrawable(r.row, account);
-  if (drawable === true) consequences.push(text('reserve.afterDrawable'));
-  else if (drawable === null) consequences.push(text('reserve.drawUnread'));
-  consequences.push(...routeNotes(r.route, r.protection, copy), text('loanClaim.pauseHolds'));
-  return { title: format('reserve.title', { id: r.borrowingId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
+  const drawable = reserveDrawable(r.row, r.account);
+  if (drawable === true) consequences.push(text(reserveCopyKey(r.kind, 'afterDrawable')));
+  else if (drawable === null) consequences.push(text(reserveCopyKey(r.kind, 'drawUnread')));
+  consequences.push(...routeNotes(r.route, r.protection, copy, r.managed), text('loanClaim.pauseHolds'));
+  return { title: copy.format(forReader(reserveCopyKey(r.kind, 'title'), r.managed), { id: r.borrowingId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
 }
 
 /** RB-CONFIDENCE — the finish card: what left the reserve, released as free
  *  balance in the account's own vault, from the protocol's own record of the
  *  release (`OwnRelease`, ref = the borrowing). */
-export function measureReserve(r: ReserveReview, logs: Parameters<typeof reserveLogs>[0], diamond: Hex, account: Hex, w: ReserveWords, copy: Copy): LegOutcome[] {
+export function measureReserve(r: ReserveReview, logs: Parameters<typeof reserveLogs>[0], diamond: Hex, w: ReserveWords, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
-  const withdrawn = reserveLogs(logs, diamond, r.borrowingId, account);
-  if (withdrawn.length === 0) return [{ status: 'not-done', label: format('reserve.title', { id: r.borrowingId.toString() }), reason: text('reserve.notWithdrawn') }];
+  const withdrawn = reserveLogs(logs, diamond, r.borrowingId, r.account, r.kind);
+  if (withdrawn.length === 0) return [{ status: 'not-done', label: format(forReader(reserveCopyKey(r.kind, 'title'), r.managed), { id: r.borrowingId.toString() }), reason: text(forReader('reserve.notWithdrawn', r.managed)) }];
   const legs: LegOutcome[] = [];
   for (const wd of withdrawn) {
     const want = r.row.reserve?.reserved ?? wd.amount;
     legs.push(
       freedLeg(
         {
-          freed: freedInVault(logs, diamond, account, wd.asset, [OWN_RELEASE], { ref: r.borrowingId }),
+          freed: freedInVault(logs, diamond, r.account, wd.asset, [OWN_RELEASE], { ref: r.borrowingId }),
           expected: want,
           what: (v) => w.amount(wd.asset, v, false),
           exact: (v) => w.amount(wd.asset, v, true),
-          label: (what) => format('payout.legCredit', { what }),
+          label: (what) => creditLeg(what, copy, r.managed),
         },
         copy,
       ),

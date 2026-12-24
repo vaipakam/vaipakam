@@ -2,6 +2,7 @@
   "name": "@vaipakam/fork-scenarios",
   "private": true,
   "version": "0.0.0",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "Advanced-user scenario driver against a local fork of a live Vaipakam deployment.",
   "scripts": {
