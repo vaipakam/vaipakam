@@ -2429,7 +2429,6 @@
       "match": {
         "matchable": "Emparejable a {{rate}}",
         "pairTitle": "{{rate}} bps · ofertas #{{lenderId}} × #{{borrowerId}}",
-        "body": "Estas ofertas de la punta del libro pueden cruzarse. Cualquiera puede ejecutar este emparejamiento y ganar la comisión de matcher — tú pagas el gas de red para ejecutarlo.",
         "amount": "{{amount}} {{symbol}} se emparejaría.",
         "execute": "Ejecutar emparejamiento",
         "executing": "Emparejando…",

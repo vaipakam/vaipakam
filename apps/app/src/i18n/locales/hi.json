@@ -2429,7 +2429,6 @@
       "match": {
         "matchable": "{{rate}} पर matchable",
         "pairTitle": "{{rate}} bps · offers #{{lenderId}} × #{{borrowerId}}",
-        "body": "ये top-of-book offers cross कर सकते हैं। कोई भी इस match को execute करके matcher fee earn कर सकता है — execute करने के लिए network gas आप pay करते हैं।",
         "amount": "{{amount}} {{symbol}} match होगा।",
         "execute": "Match execute करें",
         "executing": "Matching…",

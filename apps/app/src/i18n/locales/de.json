@@ -2429,7 +2429,6 @@
       "match": {
         "matchable": "Matchbar bei {{rate}}",
         "pairTitle": "{{rate}} bps · Angebote #{{lenderId}} × #{{borrowerId}}",
-        "body": "Diese Angebote an der Buchspitze können sich kreuzen. Jeder kann dieses Matching ausführen und die Matcher-Gebühr verdienen — das Netzwerk-Gas für die Ausführung zahlen Sie.",
         "amount": "{{amount}} {{symbol}} würde gematcht.",
         "execute": "Match ausführen",
         "executing": "Matching läuft…",

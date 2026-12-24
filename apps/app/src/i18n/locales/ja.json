@@ -2429,7 +2429,6 @@
       "match": {
         "matchable": "{{rate}} でマッチ可能",
         "pairTitle": "{{rate}} bps · オファー #{{lenderId}} × #{{borrowerId}}",
-        "body": "これらのトップオブブックのオファーはクロスできます。誰でもこのマッチを実行して matcher fee を得られます — 実行のネットワーク gas はあなたが支払います。",
         "amount": "{{amount}} {{symbol}} がマッチします。",
         "execute": "マッチを実行",
         "executing": "マッチング中…",

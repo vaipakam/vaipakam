@@ -2429,7 +2429,6 @@
       "match": {
         "matchable": "Appariable à {{rate}}",
         "pairTitle": "{{rate}} bps · offres #{{lenderId}} × #{{borrowerId}}",
-        "body": "Ces offres en haut de carnet peuvent se croiser. N'importe qui peut exécuter ce matching et gagner les frais de matcher — vous payez le gas réseau pour l'exécuter.",
         "amount": "{{amount}} {{symbol}} serait apparié.",
         "execute": "Exécuter le matching",
         "executing": "Appariement…",
