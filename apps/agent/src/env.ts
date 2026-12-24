@@ -164,6 +164,10 @@ interface BaseEnv {
   // Telegram (public bot handle — used to build the `t.me` deep
   // link; the bot TOKEN is the separate Secrets Store binding).
   TG_BOT_USERNAME?: string;
+  /** Whether Push alerts are offered. Only `"true"` offers them; the value is
+   *  set in `wrangler.jsonc`, so a change is a reviewed commit. Read by the
+   *  shared rail in `packages/push`, before any other Push setting. */
+  PUSH_ALERTS_OFFERED?: string;
   /** #1456 — the Push channel posted as; unset = the signer's own address.
    *  Read by the shared rail in `packages/push`. */
   PUSH_CHANNEL_ADDRESS?: string;
