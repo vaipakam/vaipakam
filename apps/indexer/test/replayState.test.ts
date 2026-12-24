@@ -227,6 +227,29 @@ describe('the replay latch', () => {
     expect((await readReplayStates(old.d1 as never)).size).toBe(0);
   });
 
+  it('a record written before the replay was tracked is unknown until the cursor is seen caught up', async () => {
+    const all = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
+    const ddl = (f: string) => readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8');
+    const h = createSqliteD1(all.filter((f) => f < '0170').map(ddl));
+    h.db
+      .prepare(`INSERT INTO indexer_deployment (chain_id, diamond, deploy_block, adopted_at) VALUES (?, ?, 1, 1)`)
+      .run(BASE, NEW);
+    for (const f of all.filter((f) => f >= '0170')) h.db.exec(ddl(f));
+    const state = () => readReplayState(h.d1 as never, BASE);
+    const pass = async (cursor: number, safeHead: bigint | null) => {
+      setCursor(h, cursor);
+      expect((await adoptDeployment(h.d1 as never, { chainId: BASE, diamond: NEW, deployBlock: 1n })).outcome).toBe('same');
+      await recordChainHead(h.d1 as never, { chainId: BASE, safeHead });
+    };
+    expect(await state()).toMatchObject({ replaying: null, reason: null });
+    await pass(100, 50_000n);
+    expect(await state()).toMatchObject({ replaying: null, reason: null, lagBlocks: 49_900 });
+    await pass(49_900, null);
+    expect(await state()).toMatchObject({ replaying: null });
+    await pass(49_900, 50_000n);
+    expect(await state()).toMatchObject({ replaying: false, reason: null, lagBlocks: 100 });
+  });
+
   it('a read that fails for another reason propagates', async () => {
     const faulty = {
       prepare: () => ({

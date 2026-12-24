@@ -33,6 +33,9 @@
  *  - No cursor yet (a reset just cleared it): the lag is null.
  *  - No deployment record, or a database without migration 0170: `replaying`
  *    is null (unknown), not false.
+ *  - A deployment record older than that migration: its `replay_reason` is the
+ *    column's default, 'unrecorded', which is unknown too, until a settled
+ *    pass finds the cursor caught up and clears it.
  *
  * The safe head lives on the deployment record, not in a chain-scoped table,
  * so it costs the pass one statement and survives the resets it is read
@@ -129,7 +132,7 @@ function fromRow(r: Row): ReplayState {
   const cursorBlock = r.last_block;
   const safeHead = r.safe_head;
   const lagBlocks = cursorBlock === null || safeHead === null ? null : safeHead - cursorBlock;
-  let replaying: boolean;
+  let replaying: boolean | null;
   let reason: ReplayReason | null;
   if ((r.reset_pending ?? 0) !== 0) {
     // A reset claimed and not yet landed: the rows are about to be cleared.
@@ -137,7 +140,9 @@ function fromRow(r: Row): ReplayState {
     reason = r.reset_pending === RESET_REBUILD ? REPLAY_REBUILD : REPLAY_DEPLOYMENT;
   } else {
     reason = toReason(r.replay_reason);
-    replaying = reason !== null;
+    // Only an empty latch says it is not replaying. A value that names no
+    // reason ('unrecorded') says nobody noted it.
+    replaying = r.replay_reason === null ? false : reason === null ? null : true;
   }
   return {
     replaying,

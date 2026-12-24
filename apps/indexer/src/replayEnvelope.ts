@@ -1,7 +1,8 @@
 /**
  * The `ingest` field on every chain-keyed read (#3733).
  *
- * Every route in `routeChainReads` (index.ts) serves rows the scan builds.
+ * Every route in `routeChainReads` (index.ts), and `/metrics/recycling` before
+ * it, serves rows the scan builds.
  * While a chain's rows are being replayed (a deployment adopted, or a reorg
  * rebuild), those rows are partial. So every 200 answer states that chain's
  * replay state, under one key, beside whatever the route returns:

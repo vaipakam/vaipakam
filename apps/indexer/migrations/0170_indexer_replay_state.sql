@@ -14,13 +14,16 @@
 --   * `replay_reason` — set when a replay begins and kept until the scan
 --     cursor first comes within one scan pass of the safe head: 'deployment'
 --     (a deployment was adopted, the first one included) or 'rebuild' (the
---     reorg guard found an indexed block replaced).
+--     reorg guard found an indexed block replaced). A row that predates the
+--     column, or that is written without it, holds 'unrecorded': nobody noted
+--     whether a replay was under way, so none is denied until the cursor is
+--     seen that close to the safe head.
 --   * `safe_head` — the safe head the last pass resolved; NULL when that pass
 --     could not read one (or none has been recorded).
 --   * `safe_head_at` — when that pass ran (unix seconds).
 --
--- Additive: three nullable columns. The serving Workers never read them, and
+-- Additive: three nullable columns, one with a default. The serving Workers never read them, and
 -- the read paths that do tolerate their absence.
-ALTER TABLE indexer_deployment ADD COLUMN replay_reason TEXT;
+ALTER TABLE indexer_deployment ADD COLUMN replay_reason TEXT DEFAULT 'unrecorded';
 ALTER TABLE indexer_deployment ADD COLUMN safe_head INTEGER;
 ALTER TABLE indexer_deployment ADD COLUMN safe_head_at INTEGER;

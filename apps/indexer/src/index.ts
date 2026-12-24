@@ -670,7 +670,10 @@ const worker = {
       if (req.method === 'GET') {
         // Skips `resolveEnv` — see `earlyRouteEnv` for why it is a named
         // function rather than a cast (#2202 r1).
-        return handleRecyclingSeries(req, earlyRouteEnv(env));
+        // Built from events like the chain reads below, so it states the
+        // chain's replay state too (#3733).
+        const early = earlyRouteEnv(env);
+        return withReplayEnvelope(await handleRecyclingSeries(req, early), early.DB, requestedChainId(url));
       }
       return new Response('Not found', { status: 404 });
     }
@@ -756,6 +759,9 @@ const worker = {
     // ─── /config/:chainId ───────────────────────────────────────
     // RPC read-diet PR B — display protocol-config snapshot (public,
     // open CORS like /offers: the bundle is re-derivable from chain).
+    // No `ingest` here: the snapshot is one whole read of the chain at its
+    // `sourceBlock`, not rows built up by the scan. A reset removes it, and
+    // the route then says there is none, never a part of one.
     {
       const m = url.pathname.match(/^\/config\/(\d+)$/);
       if (m && req.method === 'GET') {

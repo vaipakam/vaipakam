@@ -167,8 +167,9 @@ describe('public reads on an earlier schema', () => {
   }, 60_000);
 
   it("states the chain's replay state on every answer that reads one chain's records (#3733)", async () => {
-    // These name their chain themselves, or answer for no one chain.
-    const OUTSIDE = ['/health/ingest', '/assets/rankings', '/config/', '/metrics/recycling'];
+    // These answer for no one chain, state the replay under their own key, or
+    // (the config) serve one whole read of the chain rather than built-up rows.
+    const OUTSIDE = ['/health/ingest', '/assets/rankings', '/config/'];
     const now = await answersOn(FILES);
     for (const [path, a] of now) {
       if (a.status !== 200) continue;
