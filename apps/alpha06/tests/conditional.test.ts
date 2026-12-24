@@ -7,7 +7,7 @@ import {languages} from '../src/language.ts'
 
 test('all Wave 9 and renewal refusals have explicit translations and external text stays intact',()=>{
  const vault=[...readFileSync('src/waveRefusal.ts','utf8').matchAll(/return '([^']+)'/g)].map(m=>m[1])
- assert.equal(vault.length,9)
+ assert.equal(vault.length,10)
  const expected=[...vault,...renewalMessages.map(r=>r[1])]
  for(const lang of languages){
    for(const text of expected){

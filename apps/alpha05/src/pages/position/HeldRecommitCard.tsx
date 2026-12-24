@@ -160,9 +160,9 @@ function RecommitFlow({ loanId, chain, own, meta, asset, onClose }: HeldRecommit
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId,
-    changed: (before, next) => recommitChanged(before, next, copy) !== null,
+    changed: (before, next) => recommitChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

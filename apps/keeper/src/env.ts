@@ -102,6 +102,10 @@ interface BaseEnv {
   // sent and the LOCK step reads no requests; each run says so.
   AGENT_ORIGIN?: string;
 
+  // Whether Push alerts are offered. Only 'true' offers them; unset or
+  // anything else, no Push alert is sent. The agent reads the same name.
+  PUSH_ALERTS_OFFERED?: string;
+
   // The Push channel the alerts post as (#1456). A plain var, OPTIONAL:
   // unset or empty, the channel is the `PUSH_CHANNEL_PK` signer's own
   // address, as it always was. Set to another address, the signer posts as a
@@ -785,6 +789,7 @@ export const SECRET_BINDING_KEYS = [
 export const PLAIN_VAR_KEYS = [
   'FRONTEND_ORIGIN',
   'AGENT_ORIGIN',
+  'PUSH_ALERTS_OFFERED',
   'PUSH_CHANNEL_ADDRESS',
   'KEEPER_ENABLED',
   'KEEPER_RUNNER_ID',
@@ -1047,6 +1052,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     KEEPER_DB: resolveD1Binding(raw.KEEPER_DB, WORKER_NAME) as KeeperD1,
     FRONTEND_ORIGIN: raw.FRONTEND_ORIGIN,
     AGENT_ORIGIN: raw.AGENT_ORIGIN,
+    PUSH_ALERTS_OFFERED: raw.PUSH_ALERTS_OFFERED,
     PUSH_CHANNEL_ADDRESS: raw.PUSH_CHANNEL_ADDRESS,
     KEEPER_ENABLED: raw.KEEPER_ENABLED,
     KEEPER_RUNNER_ID: raw.KEEPER_RUNNER_ID,

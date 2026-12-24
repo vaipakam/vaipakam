@@ -498,9 +498,9 @@ function TopUpFlow({
     review,
     read: (before) => readTopUpReview(own, diamond, before.loanId, before.choice, before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId && JSON.stringify(a.choice, big) === JSON.stringify(b.choice, big),
-    changed: (before, next) => topUpChanged(before, next, copy) !== null,
+    changed: (before, next) => topUpChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

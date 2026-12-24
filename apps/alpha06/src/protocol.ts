@@ -1,3 +1,4 @@
+import {checkWindow} from './datedOrder.ts'
 import { submitted } from './receiptRecovery.ts'
 import { networkId as submissionNetwork } from './chains.ts'
 import {openingHealth} from "./ltv.ts"
@@ -82,6 +83,7 @@ import { assets, exact, names, pairs, symbol, type Pair, type Quote } from './mo
 export const diamond = deployments[networkId].diamond as Address
 export const explorer = network.blockExplorers.default.url+''
 export type Trade = {
+  deadline?: {dueBy:number; expiry:number}
   schedule?: Schedule
   route?: { orders: Quote[]; index: number; atomic?: boolean }
   minimum?: bigint
@@ -126,6 +128,7 @@ export type Review = {
   provider: EIP1193Provider
 }
 const abi = [
+  ...parseAbi(['function openingSanctionsStatus(address who) view returns (uint8)']),
   ...riskPreview,
   ...valuation,
   ...payoffAbi,
@@ -230,6 +233,20 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
   const { pair, lend, amount, collateral, take, rate, days } = trade
+  if (trade.deadline || take?.dueBy) {
+    const eligibility = await read<number>('openingSanctionsStatus',account).catch(()=>undefined)
+    if (eligibility !== 0) throw Error(eligibility === 1
+      ? 'This wallet cannot open a position.' : 'Opening eligibility unavailable on this network.')
+  }
+  if (trade.deadline) {
+    const [age,config] = await Promise.all([
+      read<bigint>('getMinTermsAgeSec'),read<unknown[]>('getProtocolConfigBundle')
+    ])
+    const max = config.at(-1)
+    if (typeof max !== 'bigint' || BigInt(days) > max)
+      throw Error('The requested term exceeds the network limit or the limit is unavailable.')
+    checkWindow(trade.deadline.dueBy,trade.deadline.expiry,days,block.timestamp,age)
+  }
   if (trade.schedule) {
     if (
       lend ||
@@ -268,6 +285,12 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   ])
   if (offer && take) {
     const o = offer
+    if (take.dueBy) {
+      if (!lend || trade.refinance || trade.route || trade.deadline ||
+          BigInt(take.dueBy) !== o.dueBy || BigInt(take.expiry) !== o.expiresAt)
+        throw Error('The request deadline changed. Close this review and check the order again.')
+      checkWindow(take.dueBy,take.expiry,days,block.timestamp)
+    }
     if (
       o.id !== BigInt(take.id) ||
       o.accepted ||
@@ -282,14 +305,13 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       o.allowsPrepayListing ||
       o.refinanceTargetLoanId !== (trade.refinance ?? 0n) ||
       o.linkKind ||
-      // A due date shortens the term at every fill. The shown days would be wrong.
-      o.dueBy ||
+      o.dueBy !== BigInt(take.dueBy ?? 0) ||
       o.lendingAsset.toLowerCase() !== assets[pair.coin].toLowerCase() ||
       o.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
       (lend ? o.amount : o.amountMax) !== amount ||
       o.collateralAmount !== collateral ||
       (lend ? o.interestRateBpsMax : o.interestRateBps) !== BigInt(rate) ||
-      o.durationDays !== BigInt(days) ||
+      (!take.dueBy && o.durationDays !== BigInt(days)) ||
       o.allowsPartialRepay !== take.partial ||
       o.useFullTermInterest === take.pro ||
       (o.expiresAt !== 0n && o.expiresAt <= block.timestamp) ||
@@ -489,12 +511,17 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
 }
 export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: Stamp) {
   const { pair, lend, days } = trade
+  if (trade.deadline) {
+    if (lend || trade.take || trade.refinance || trade.schedule || !trade.limit || pair.collectible || trade.route)
+      throw Error('Due by is available only for public token borrow requests.')
+    checkWindow(trade.deadline.dueBy,trade.deadline.expiry,days,time)
+  }
   return {
     offerType: lend ? 0 : 1,
     lendingAsset: assets[pair.coin],
     ...orderBounds(trade),
     collateralAsset: assets[pair.pledge],
-    durationDays: BigInt(days),
+    durationDays: trade.deadline ? 0n : BigInt(days),
     assetType: 0,
     tokenId: 0n,
     quantity: 1n,
@@ -505,7 +532,7 @@ export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: St
     collateralQuantity: 0n,
     allowsPartialRepay: true,
     periodicInterestCadence: 0,
-    expiresAt: trade.schedule?.cutoff ?? time + 604800n,
+    expiresAt: trade.deadline ? BigInt(trade.deadline.expiry) : trade.schedule?.cutoff ?? time + 604800n,
     allowsPrepayListing: false,
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
@@ -516,7 +543,7 @@ export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: St
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: acknowledge,
     ...signedBound(trade, stamp),
-    dueBy: 0n,
+    dueBy: BigInt(trade.deadline?.dueBy ?? 0),
   }
 }
 // The creator signs the whole order and what it sets aside. Every post goes
@@ -546,6 +573,7 @@ export async function execute(
   progress: (s: string, hash?: Hex) => void,
   revoke = false,
   acknowledge = false,
+  onOpening?: (logs: TransactionReceipt['logs'])=>void,
 ) {
   const { trade, account, provider, stake, token } = r
   if (trade.route?.atomic) throw Error('Use the all-or-nothing review.')
@@ -585,15 +613,23 @@ export async function execute(
     return postOffer(account, provider, progress, post(trade, r.time, acknowledge, r.stamp), deadline, {}, check)
   const args = await signAcceptance(r, offer, deadline, progress)
   await check()
-  return send('acceptOffer', args)
+  return sender(account,provider,progress,false,onOpening)('acceptOffer', args)
 }
 
 export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
   const { account, provider, trade } = r
   const { client, wallet, guard } = clients(provider, account)
   const acknowledge = r.band.outside
+  if (offer.dueBy) {
+    const take=trade.take
+    if (signedKey || !trade.lend || !take?.dueBy || offer.id!==BigInt(take.id) ||
+        BigInt(take.dueBy)!==offer.dueBy || BigInt(take.expiry)!==offer.expiresAt)
+      throw Error('Dated terms unavailable. Review the request again.')
+    checkWindow(take.dueBy,take.expiry,trade.days,(await client.getBlock({blockTag:'latest'})).timestamp)
+  }
   const values: Record<string, unknown> = {
     ...offer,
+    durationDays: offer.dueBy ? BigInt(trade.days) : offer.durationDays,
     acceptor: account,
     offerCreator: offer.creator,
     offerKey: signedKey ?? keccak256(toHex(offer.id, { size: 32 })),
@@ -997,6 +1033,7 @@ export async function allowances(account: Address, provider: EIP1193Provider) {
 }
 
 export type HeldOffer = {
+  dueBy?: number
   term?: 'fixed' | 'dated' | 'unknown'
   id: number
   tokenId: bigint
@@ -1135,13 +1172,16 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
     }
     if (start + limit >= total) break
   }
-  // The batch omits dueBy. These rows never display a term. Only an expired
-  // request can seed a new draft, and only after verifying it was fixed term.
-  const expired = orders.filter(o => !o.lender && o.expired)
-  for (let i = 0; i < expired.length; i += 4) {
-    await Promise.all(expired.slice(i, i + 4).map(async order => {
+  // Read open and expired borrower terms at the same block as ownership.
+  const requests = orders.filter(o => !o.lender)
+  for (let i = 0; i < requests.length; i += 4) {
+    await Promise.all(requests.slice(i, i + 4).map(async order => {
       const detail = await read<Offer>('getOfferDetails', BigInt(order.id)).catch(() => undefined)
       order.term = expiredTerm(order, detail)
+      if (order.term === 'dated' && detail) {
+        if (detail.dueBy > 0n && detail.dueBy <= 253402300799n) order.dueBy = Number(detail.dueBy)
+        else order.term = 'unknown'
+      }
     }))
   }
   const protectedLoans = new Map<bigint, Holding[]>()

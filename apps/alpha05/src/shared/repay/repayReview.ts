@@ -206,25 +206,32 @@ export const STATED_LOAN_FIELDS = [
   'borrowerTokenId',
 ] as const satisfies readonly (keyof LoanDetails)[];
 
-/** What a re-read found changed, in words, or null when nothing the review
- *  states moved. The payoff now is not compared: it grows by the second,
- *  and the approval is sized to the figure at the kept moment. */
+/** Whether a loan date moved against the payer: sooner, or to or from unread.
+ *  A date that moves later is not a change to confirm: every second of a
+ *  pause moves both dates by a second, and repaying stays open meanwhile. */
+export const dateSooner = (a: bigint | null, b: bigint | null): boolean => (a === null || b === null ? a !== b : b < a);
+
+/** What a re-read found changed, in words, or null when nothing the payer
+ *  agreed to moved. Figures that move by themselves are restated and never
+ *  asked again: the payoff now grows by the second, and the transaction can
+ *  take no more than the approved figure at the kept moment, so only a higher
+ *  one counts. Who holds the lender side is restated too: the protocol pays
+ *  whoever holds it, and the payer's debt and cost are the same. */
 export function changedBetween(a: RepayReview, b: RepayReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
   if (STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('repay.changedLoan');
   if (
-    a.lenderHolder !== b.lenderHolder ||
     a.borrowerHolder !== b.borrowerHolder ||
     a.borrowerLock !== b.borrowerLock ||
     a.swapOrderDead !== b.swapOrderDead ||
     a.orderByAnyone !== b.orderByAnyone ||
-    a.graceEnd !== b.graceEnd ||
-    a.maturity !== b.maturity ||
+    dateSooner(a.graceEnd, b.graceEnd) ||
+    dateSooner(a.maturity, b.maturity) ||
     a.refinance?.offerId !== b.refinance?.offerId ||
     a.refinance?.live !== b.refinance?.live
   )
     return text('repay.changedHolders');
-  if (a.payoff.by !== b.payoff.by || a.payoff.atBy !== b.payoff.atBy) return text('repay.changedPayoff');
+  if (b.payoff.by < a.payoff.by || b.payoff.atBy > a.payoff.atBy) return text('repay.changedPayoff');
   if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.balance < a.payoff.now !== b.balance < b.payoff.now) return text('repay.changedFunds');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;

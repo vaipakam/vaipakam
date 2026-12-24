@@ -118,9 +118,9 @@ export function DestinationActionFlow({ chain, own, choice, saved, onClose }: Pr
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.action === b.action && a.destination.toLowerCase() === b.destination.toLowerCase(),
-    changed: (before, next) => destinationChanged(before, next, copy) !== null,
+    changed: (before, next) => destinationChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

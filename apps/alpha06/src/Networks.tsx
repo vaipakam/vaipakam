@@ -1,3 +1,4 @@
+import {utcStamp} from './datedOrder.ts'
 import { indexed } from './indexAgreement.ts'
 import { limited } from './discovery.ts'
 import { Dialog } from './ui.tsx'
@@ -360,7 +361,7 @@ export function NetworkPositions({
                 Open →
               </a> : <small>Selected</small>}
             </div>
-            {!!record?.orders?.hidden && <p>{omission(record.orders.hidden, 'order')} This overview excludes due-by orders, unverified terms and multiple collateral assets.</p>}
+            {!!record?.orders?.hidden && <p>{omission(record.orders.hidden, 'order')} This overview excludes unverified terms and multiple collateral assets.</p>}
             {!!record?.loans?.hidden && <p>{omission(record.loans.hidden, 'position')} This overview excludes loans with multiple collateral assets.</p>}
             {owned.map((l) => {
               const borrower = l.borrowerCurrentOwner.toLowerCase() === address
@@ -393,6 +394,9 @@ export function NetworkPositions({
                 </div>
               )
             })}
+            {!alerts && orders.filter(o=>o.dueBy).map(o=><p key={'date'+o.offerId}>
+              #{o.offerId} · {o.expiresAt <= Date.now()/1000 ? 'Expired · ' : ''}Due by {utcStamp(o.dueBy!)}
+            </p>)}
             {orders
               .filter((o) => !alerts && (o.assetType || o.collateralAssetType))
               .map((o) => (

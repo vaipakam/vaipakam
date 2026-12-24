@@ -1,3 +1,4 @@
+import {dueWindow,utcStamp} from './datedOrder.ts'
 import { DraftRisk } from './DraftRisk.tsx'
 import { WalletAction } from './walletContext.ts'
 import { Help } from './help/Guide.tsx'
@@ -82,17 +83,19 @@ export function Ticket({initialPost, compareTerm,
     automate(false)
     rate(String(picked.rate / 100))
   }, [picked])
-  const [fixed, fix] = useState(!!draft)
+  const [termMode, setTermMode] = useState(draft ? 'Due on' : 'Due by')
   const [before, cutoff] = useState('')
-  const dated = fixed && !find && !lend
+  const dated = termMode !== 'Fixed term' && !find && !lend
+  const by = dated && termMode === 'Due by'
+  const deadline = by ? dueWindow(date) : undefined
   const [, tick] = useState(0)
   useEffect(() => {
     if (!dated) return
     const timer = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(timer)
   }, [dated])
-  const windowEnd = dated ? schedule(date, d, before) : undefined
-  const openWindow = windowEnd && usable(windowEnd, d, BigInt(Math.floor(Date.now() / 1000)), 0n)
+  const windowEnd = dated && !by ? schedule(date, d, before) : undefined
+  const openWindow = by ? deadline && deadline.expiry > Date.now()/1000 : windowEnd && usable(windowEnd, d, BigInt(Math.floor(Date.now() / 1000)), 0n)
   const ok =
     (!dated || openWindow) &&
     validMinimum &&
@@ -208,7 +211,7 @@ export function Ticket({initialPost, compareTerm,
           {(pair.pledge === 'WETH' || pair.coin === 'WETH') && (
             <small>WETH is the configured wrapped asset on {network.name}. Mock mWETH is a separate token.</small>
           )}
-          {draft && dated && (
+          {draft && !lend && !find && (
             <p role="status">
               New draft from expired request #{draft.id}. Only the remaining amount was copied. Check your balance
               and choose new terms. Cancel the old order separately to release any locked funds.
@@ -229,18 +232,16 @@ export function Ticket({initialPost, compareTerm,
                   days: d,
                   limit: true,
                   schedule: windowEnd,
+                  deadline,
                   minimum: partial ? minimum : undefined,
                 })
             }}
           >
             {!lend && !find && (
               <div className="switch">
-                <button type="button" aria-pressed={!fixed} onClick={() => fix(false)}>
-                  Fixed term
-                </button>
-                <button type="button" aria-pressed={fixed} onClick={() => fix(true)}>
-                  Due on
-                </button>
+                {['Due by','Due on','Fixed term'].map(label=>
+                  <button key={label} type="button" aria-pressed={termMode===label}
+                    onClick={()=>setTermMode(label)}>{label}</button>)}
               </div>
             )}
             {!lend && valid && (dated || (find && !list.length)) && orders.length > 0 && (
@@ -275,7 +276,7 @@ export function Ticket({initialPost, compareTerm,
                     ? 'Funds due by'
                     : 'Borrow until at least'
                   : dated
-                    ? 'Due on'
+                    ? termMode
                     : 'Target repayment date'
               }
             />
@@ -455,7 +456,7 @@ export function Ticket({initialPost, compareTerm,
                           <div className="match" key={q.id}>
                             <div className="between">
                               <b>
-                                {q.rate / 100}% APR · {q.days} days
+                                {q.rate / 100}% APR · {q.days} days{q.dueBy && <small>Due by {utcStamp(q.dueBy)}</small>}
                               </b>
                               <button type="button" onClick={() => review(direct(pair, q))}>
                                 Review #{q.id}
@@ -471,7 +472,15 @@ export function Ticket({initialPost, compareTerm,
               </>
             ) : (
               <>
-                {dated ? (
+                {by ? (
+                  <div className="dueWindow">
+                    <p>Each fill uses the whole days left. Loans can fall due earlier and at different times.</p>
+                    {deadline && openWindow && d > 0 ? <small>
+                      Funding closes {utcStamp(deadline.expiry)}. A fill now runs for {d} days.
+                      {d > 1 && ' After midnight UTC it runs for '+(d-1)+' days.'}
+                    </small> : <small role="status">Choose a date with at least one whole day left.</small>}
+                  </div>
+                ) : dated ? (
                   <div>
                     <label>
                       Stop funding earlier today · UTC (optional)
@@ -559,7 +568,7 @@ export function Ticket({initialPost, compareTerm,
                     </small>
                   )}
                   <small>
-                    {dated ? 'Funding today only' : 'Open for 7 days'} · Partial repayments · Interest for time
+                    {by ? 'Funding ends one day before the deadline' : dated ? 'Funding today only' : 'Open for 7 days'} · Partial repayments · Interest for time
                     borrowed
                   </small>
                 </div>

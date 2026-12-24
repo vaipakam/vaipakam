@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatUnits, type Abi, type Log } from 'viem';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
-import { RepayFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
+import { LoanFacetABI, RepayFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
@@ -29,12 +29,14 @@ import { formatUtc, shortAddress } from '../ui/format';
 import { allowanceFigure } from './approvalCap';
 import { partialReceipt } from './partialReceipt';
 import { partialPrincipalAfter } from './repaidLog';
+import type { LoanDetails } from '../positions/loanView';
 import { amountSentence, partialBlockers, partialChanged, partialPromptCount, readPartialFloor, readPartialReview, type PartialReview } from './partialReview';
 
 type Hex = `0x${string}`;
 
 const REPAY_ABI = RepayFacetABI as Abi;
 const PERIODIC_ABI = RepayPeriodicFacetABI as Abi;
+const LOAN_ABI = LoanFacetABI as Abi;
 
 /** The store key a loan's partial repayment keeps its state under: one per
  *  loan, apart from the full repayment's. */
@@ -312,17 +314,18 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
         reason: format('partial.paidOther', { amount: exact(asset, paid), part: exact(asset, r.amount), interest: exact(asset, r.interestBy) }),
       });
     if (r.period) {
-      const before = r.period;
       try {
-        const p = await at.read(
+        const [p, after] = await at.read(
           (c, b) =>
-            c.readContract({ address: diamond, abi: PERIODIC_ABI, functionName: 'previewPeriodicSettle', args: [loanId], ...b }) as Promise<
-              readonly [number, bigint, bigint, bigint, bigint, bigint, boolean]
-            >,
+            Promise.all([
+              c.readContract({ address: diamond, abi: PERIODIC_ABI, functionName: 'previewPeriodicSettle', args: [loanId], ...b }),
+              c.readContract({ address: diamond, abi: LOAN_ABI, functionName: 'getLoanDetails', args: [loanId], ...b }),
+            ]) as Promise<[readonly [number, bigint, bigint, bigint, bigint, bigint, boolean], LoanDetails]>,
         );
         const [, periodEndAt, , , paidToward] = p;
         legs.push(
-          periodEndAt > before.periodEndAt
+          // By the record, not the end date: a pause moves that later too.
+          after.lastPeriodicInterestSettledAt > r.loan.lastPeriodicInterestSettledAt
             ? { status: 'done', label: format('partial.legPeriodMoved', { time: formatUtc(Number(periodEndAt)) }) }
             : {
                 status: 'done',
@@ -358,9 +361,9 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     review,
     read: (before) => readPartialReview(own, diamond, before.loanId, before.amount, before.identity, copy, keepOf(before)),
     sameSubject: (a, b) => a.loanId === b.loanId && a.amount === b.amount,
-    changed: (before, next) => partialChanged(before, next, copy) !== null,
+    changed: (before, next) => partialChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

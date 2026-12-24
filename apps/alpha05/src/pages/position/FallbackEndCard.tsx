@@ -209,9 +209,9 @@ function FinishFlow({
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId,
-    changed: (before, next) => finishChanged(before, next, copy) !== null,
+    changed: (before, next) => finishChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

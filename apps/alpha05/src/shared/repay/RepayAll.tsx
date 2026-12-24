@@ -185,9 +185,9 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
     review,
     read: (before) => readRepayAllReview(own, diamond, before.borrowingId, before.identity, copy, keepOf(before)),
     sameSubject: (a, b) => a.borrowingId === b.borrowingId,
-    changed: (before, next) => repayAllChanged(before, next, copy) !== null,
+    changed: (before, next) => repayAllChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -11,7 +11,7 @@ import { assets, pairs } from '../src/model.ts'
 import * as privateLoan from '../src/privateOffer.ts'
 import { snapshot, submit } from '../src/automationData.ts'
 import {
-  diamond,
+  diamond, post, cancelOrder, inspectCancellation,
   inspect,
   pay,
   prepare,
@@ -93,6 +93,69 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.ok(take)
   // Review the confirmed offer from the local chain before accepting it.
   await visit('freshBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
+  // Cross a whole-day boundary on an isolated deployment, then restore
+  // the ordinary fixed-term flow and its original balances and approvals.
+  const previousReceipts = [...(confirmations(borrower) ?? [])]
+  assert.ok(previousReceipts.length, 'Borrower setup receipt missing')
+  const branch = await call('evm_snapshot')
+  try {
+    const now=Number((await c.getBlock()).timestamp)
+    const dueBy=(Math.floor(now/86400)+5)*86400-1
+    const deadline={dueBy,expiry:dueBy-86400}
+    const request={...t,lend:false,limit:true,days:4,deadline}
+    const initial=(await prepare(request,borrower,bp)).review
+    assert.ok(!initial.stop && !initial.setup,initial.stop||initial.setup)
+    const params=post(request,initial.time,initial.band.outside,initial.stamp)
+    assert.equal(params.durationDays,0n)
+    assert.equal(params.dueBy,BigInt(dueBy))
+    await execute(initial,console.log,false,initial.band.outside)
+    const held=(await inventory(borrower,bp)).orders.find(o=>o.dueBy===dueBy)
+    assert.ok(held && held.term==='dated' && !held.expired)
+    const active=async()=> (await recentOffers(lender,lp,pair,[])).snapshot.orders.get(held.id)!
+    const early=await active()
+    assert.equal(early.days,4)
+    await call('evm_setNextBlockTimestamp',[dueBy-3*86400-3600])
+    await call('evm_mine')
+    await refresh()
+    await assert.rejects(prepare({...t,days:4,take:early},lender,lp),/window or term changed/)
+    const live=await active()
+    assert.equal(live.days,3)
+    await visit('freshDated',{account:lender,provider:lp,pair},{orders:[live]})
+    // Roll over while the wallet prompt is open. Only the exact token approval
+    // may have been sent. The old acceptance must never be submitted.
+    let signed=false, sends=0
+    const delayWallet={request:async (payload:any)=>{
+      if(payload.method==='eth_sendTransaction') sends++
+      const answer=await lp.request(payload)
+      if(payload.method.startsWith('eth_sign')){
+        signed=true
+        await call('evm_setNextBlockTimestamp',[dueBy-3*86400+1])
+        await call('evm_mine')
+      }
+      return answer
+    }} as EIP1193Provider
+    const delayed=(await prepare({...t,days:3,take:live},lender,delayWallet)).review
+    assert.ok(!delayed.stop && !delayed.setup,delayed.stop||delayed.setup)
+    await assert.rejects(execute(delayed,console.log,false,delayed.band.outside),/window or term changed/)
+    assert.ok(signed)
+    assert.equal(sends,1)
+    assert.equal((await active()).days,2)
+    console.log('Verified cross-day signature refused before submission')
+    await call('evm_setNextBlockTimestamp',[deadline.expiry])
+    await call('evm_mine')
+    const expired=(await inventory(borrower,bp)).orders.find(o=>o.id===held.id)
+    assert.ok(expired?.expired && expired.term==='dated')
+    await cancelOrder(expired,borrower,bp,console.log,await inspectCancellation(expired,borrower,bp))
+    assert.ok(!(await inventory(borrower,bp)).orders.some(o=>o.id===held.id))
+    console.log('Verified due-by rollover, refusal and expired cancellation')
+  } finally {
+    assert.ok(await call('evm_revert',[branch]))
+    // The node snapshot cannot roll back the harness tab's receipt history.
+    // Restore the same pre-branch history so latest() still enforces its block.
+    const history = confirmations(borrower)!
+    history.splice(0,history.length,...previousReceipts)
+    assert.ok(history[0].block <= (await c.getBlock()).number)
+  }
   const acceptance = await prepare({ ...t, lend: false, take }, borrower, bp)
   assert.ok(acceptance.review.stamp?.line && !acceptance.review.stop, acceptance.review.stop)
   // Use the actual acceptance builder with an Anvil wallet. The boundary
@@ -112,15 +175,16 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.equal(prompts,1)
   assert.equal((message as Record<string, unknown>).minLiquidationLtvBps,line)
   assert.equal((message as Record<string, unknown>).maxLiqDiscountBps,0)
-  await execute(acceptance.review, console.log, false, acceptance.review.band.outside)
-  const opening = (kind: number) => {
-    const row = confirmations(borrower)?.[0]?.opened[0]
+  const directHash = await execute(acceptance.review, console.log, false, acceptance.review.band.outside)
+  // Anvil rollback restores chain state but leaves previous tab receipts in memory.
+  const opening = (kind: number, hash: string) => {
+    const row = confirmations(borrower)?.find(item=>item.hash===hash)?.opened[0]
     assert.ok(row?.sourceRef, 'Missing companion event')
     assert.equal(row.sourceKind, kind)
     assert.equal(row.lender.toLowerCase(), lender.toLowerCase())
     return row
   }
-  assert.equal(BigInt(opening(0).sourceRef!), BigInt(take.id))
+  assert.equal(BigInt(opening(0,directHash).sourceRef!), BigInt(take.id))
   const [loan] = (await inventory(borrower, bp)).loans
   assert.ok(loan.borrower && loan.principal === amount)
   assert.ok((await inventory(lender, lp)).loans.some((l) => l.id === loan.id && !l.borrower))
@@ -228,10 +292,10 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   await privateLoan.cancel(first.offer, lender, lp, console.log)
   await assert.rejects(privateLoan.check(first.offer, borrower, bp, first.signature), /Filled or cancelled/)
   const second = await invite()
-  await privateLoan.fill(await privateLoan.check(second.offer, borrower, bp, second.signature), console.log)
+  const privateHash = await privateLoan.fill(await privateLoan.check(second.offer, borrower, bp, second.signature), console.log)
   assert.equal((await inventory(borrower, bp)).loans.length, 2)
   // Signed fills currently accept a stored offer and report its ID.
-  assert.ok(BigInt(opening(0).sourceRef!) > 0n)
+  assert.ok(BigInt(opening(0,privateHash).sourceRef!) > 0n)
   console.log('Private cancellation and fill verified')
   const key = { account: lender, provider: lp, coin: 'mUSDC' as const }
   const funds = { kind: 'Add funds' as const, amount }
@@ -269,7 +333,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     { pair, amount, collateral: t.collateral, days: 3, apr: 600 },
   )
   const instant = await executeInstant(quote, quote.unusual, console.log)
-  assert.equal(BigInt(opening(2).sourceRef!), BigInt(rule.slot))
+  assert.equal(BigInt(opening(2,instant.openingHash).sourceRef!), BigInt(rule.slot))
   assert.equal(instant.amount, amount)
   assert.equal(instant.rateBps, 550n)
   assert.equal((await automatic(key)).rules[0].livePrincipal, amount)

@@ -196,9 +196,9 @@ function StandingFlow({ loanId, step, chain, own, meta, onClose }: { loanId: big
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.read.loanId === b.read.loanId && a.step === b.step,
-    changed: (before, next) => standingChanged(before, next, copy) !== null,
+    changed: (before, next) => standingChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

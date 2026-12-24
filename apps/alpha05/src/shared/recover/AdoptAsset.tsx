@@ -317,9 +317,9 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
     review,
     read: (before) => read(before.draft, before.identity),
     sameSubject: (a, b) => sameDraft(a.draft, b.draft),
-    changed: (before, next) => adoptChanged(before, next, copy) !== null,
+    changed: (before, next) => adoptChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

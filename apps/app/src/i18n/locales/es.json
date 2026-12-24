@@ -370,6 +370,10 @@
       "pushEnabled": "La entrega Push está activa para esta billetera.",
       "pushButton": "Abrir el canal Push",
       "pushChecking": "Comprobando si ahora se pueden enviar alertas Push…",
+      "pushNotOfferedTitle": "Alertas Push",
+      "pushNotOffered": "Las alertas Push todavía no están disponibles. Telegram envía las mismas alertas, gratis.",
+      "pushNotOfferedKept": "La opción de Push que elegiste antes para esta cartera se conserva, pero por ahora no se envía nada por Push.",
+      "pushNotOfferedLink": "Vincula Telegram para recibir avisos fuera de esta app: hasta entonces, las alertas solo te llegan aquí.",
       "pushUnavailable": "Push no se puede activar ahora: esta implementación no puede enviar recordatorios de pago por Push en este momento.",
       "pushScopeAgent": "Esta comprobación cubre los recordatorios de pago. Los avisos cuando un préstamo se vuelve arriesgado se envían por separado, y esta página no puede confirmar que lleguen a Push — mantén otro canal de alertas activado para ellos.",
       "pushUnknown": "No pudimos comprobar si ahora se pueden enviar alertas Push, así que la opción está desactivada. Vuelve a intentarlo más tarde.",
@@ -470,7 +474,7 @@
       "linkStatusUnknown": "Ahora mismo no se sabe si Telegram está vinculado en esta red. Vuelve a comprobarlo en un momento; el registro propio de este navegador no se muestra en su lugar.",
       "pendingKindStatus": "Comprobar el vínculo de Telegram",
       "markerTitle": "Marcador junto a la frase (opcional)",
-      "markerBody": "Elige una imagen que se muestre junto a tu frase en nuestros mensajes de Telegram, para reconocerlos de un vistazo. Solo te ayuda a reconocerlos: nunca la tomes como prueba de que un mensaje es nuestro.",
+      "markerBody": "Elige un emoji que se muestre junto a tu frase en nuestros mensajes de Telegram, para reconocerlos de un vistazo. Solo te ayuda a reconocerlos: nunca lo tomes como prueba de que un mensaje es nuestro.",
       "markerRepick": "Al establecer la frase también se establece el marcador, así que elígelo cada vez que cambies la frase. Nunca mostramos qué marcador elegiste.",
       "markerNone": "Sin marcador",
       "phraseStatusMarkerSet": "Hay un marcador junto a ella.",
@@ -855,7 +859,7 @@
         },
         "alerts": {
           "q": "¿Cómo recibo alertas antes de un vencimiento o liquidación?",
-          "a": "En la tarjeta de alertas puedes vincular Telegram (y activar las alertas del canal de Push Protocol de Vaipakam) para recibir aviso cuando un préstamo se acerca a su vencimiento o baja la salud de una posición. Vincular requiere una firma única; enviarte una alerta de prueba muestra si el servicio de alertas acepta un mensaje para tu chat antes de depender de él."
+          "a": "En la tarjeta de alertas puedes vincular Telegram para recibir aviso cuando un préstamo se acerca a su vencimiento o baja la salud de una posición. Vincular requiere una firma única; enviarte una alerta de prueba muestra si el servicio de alertas acepta un mensaje para tu chat antes de depender de él."
         },
         "claimCenter": {
           "q": "¿Para qué sirve el centro de reclamos?",

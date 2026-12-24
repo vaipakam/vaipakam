@@ -129,9 +129,9 @@ export function SignerActionFlow({ chain, own, account, storeKey, choice, saved,
     read: (before) => read(before.identity),
     sameSubject: (a, b) =>
       a.action === b.action && a.signer.toLowerCase() === b.signer.toLowerCase() && a.facts.account.toLowerCase() === b.facts.account.toLowerCase(),
-    changed: (before, next) => signerChanged(before, next, copy) !== null,
+    changed: (before, next) => signerChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -370,6 +370,10 @@
       "pushEnabled": "此钱包的 Push 投递已开启。",
       "pushButton": "打开 Push 频道",
       "pushChecking": "正在检查当前是否可以发送 Push 提醒…",
+      "pushNotOfferedTitle": "Push 提醒",
+      "pushNotOffered": "目前尚未提供 Push 提醒。Telegram 免费发送相同的提醒。",
+      "pushNotOfferedKept": "你之前为此钱包做出的 Push 选择会被保留，但目前不会通过 Push 发送任何内容。",
+      "pushNotOfferedLink": "关联 Telegram 即可在此应用之外收到提醒：在此之前，提醒只会显示在这里。",
       "pushUnavailable": "目前无法开启 Push：此部署暂时无法通过 Push 发送还款提醒。",
       "pushScopeAgent": "此检查仅涵盖还款提醒。贷款变得有风险时的警告是单独发送的，本页面无法确认这些警告能送达 Push——请为它们保留另一个提醒渠道。",
       "pushUnknown": "我们暂时无法确认是否可以发送 Push 提醒，因此该选项已关闭。请稍后再试。",
@@ -470,7 +474,7 @@
       "linkStatusUnknown": "目前无法得知 Telegram 是否在此网络上链接。请稍后再检查；不会用此浏览器自己的记录代替显示。",
       "pendingKindStatus": "检查 Telegram 链接",
       "markerTitle": "短语旁的标记(可选)",
-      "markerBody": "选择一个图案,显示在我们 Telegram 消息中你的短语旁边,方便你一眼认出。它只帮助你辨认:切勿把它当作消息来自我们的证明。",
+      "markerBody": "选择一个表情符号,显示在我们 Telegram 消息中你的短语旁边,方便你一眼认出。它只帮助你辨认:切勿把它当作消息来自我们的证明。",
       "markerRepick": "设置短语时也会设置标记,因此每次更改短语时都请选择标记。我们从不显示你选择了哪个标记。",
       "markerNone": "无标记",
       "phraseStatusMarkerSet": "旁边已设置标记。",
@@ -855,7 +859,7 @@
         },
         "alerts": {
           "q": "如何在截止日期或清算前收到警报？",
-          "a": "在警报卡片中，您可以关联 Telegram（并开启来自 Vaipakam 的 Push Protocol 频道的警报），以便在贷款临近到期或持仓健康度下降时收到提醒。关联只需一次签名；给自己发送测试警报，可以在真正依赖它之前看到警报服务是否接受发往您聊天的消息。"
+          "a": "在警报卡片中，您可以关联 Telegram，以便在贷款临近到期或持仓健康度下降时收到提醒。关联只需一次签名；给自己发送测试警报，可以在真正依赖它之前看到警报服务是否接受发往您聊天的消息。"
         },
         "claimCenter": {
           "q": "领取中心有什么用？",
