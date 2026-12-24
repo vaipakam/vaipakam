@@ -7,7 +7,9 @@ import { toFunctionSelector } from 'viem';
 import { readComposedAbi, readManifest } from './build-diamond-abi.mjs';
 import {
   CATALOGUE_PATH,
+  OTHER_REPAY,
   RAISERS_PATH,
+  WALLET_REPAY,
   buildCatalogue,
   errorSignature,
   platformErrors,
@@ -109,4 +111,35 @@ test('Error(string) and Panic(uint256) are always catalogued; Panic is internal'
   const catalogue = JSON.parse(readFileSync(CATALOGUE_PATH, 'utf8')).errors;
   assert.equal(catalogue[sel('Error(string)')].source, 'builtin');
   assert.equal(catalogue[sel('Panic(uint256)')].internal, true);
+});
+
+test('an error that stops another repayment but not the wallet one must be tagged, or exempt with a reason', () => {
+  const errors = errs('E()', 'F()', 'G()', 'H()');
+  const raisers = {
+    raisers: {
+      [sel('E()')]: [`${OTHER_REPAY[0]}(0x00000001)`],
+      [sel('F()')]: [`${OTHER_REPAY[0]}(0x00000001)`, `${WALLET_REPAY[0]}(0x00000002)`],
+      [sel('G()')]: ['OtherFacet.other(0x00000003)'],
+      [sel('H()')]: [`${OTHER_REPAY[1]}(0x00000001)`],
+    },
+  };
+  const entries = { E: msg('e'), F: msg('f'), G: msg('g'), H: { ...msg('h', 'nobody'), internal: true } };
+  const run = (walletRepay) => buildCatalogue({ errors, meanings: meanings(entries, { walletRepay }), raisers });
+  assert.match(run(undefined).problems.join('\n'), /^E can stop another way of repaying/);
+  assert.deepEqual(run({ exempt: { E: 'why' } }).problems, []);
+  const tagged = run({ tagged: ['E'] });
+  assert.deepEqual(tagged.problems, []);
+  assert.equal(tagged.rows.get(sel('E()')).walletRepayOpen, true);
+  assert.equal(tagged.rows.get(sel('F()')).walletRepayOpen, undefined);
+  const bad = run({ tagged: ['E', 'Gone'], exempt: { E: '' } }).problems.join('\n');
+  assert.match(bad, /Gone: no error the platform ships/);
+  assert.match(bad, /E: tagged and exempt at once/);
+  assert.match(bad, /E: say why it is exempt/);
+});
+
+test('the repayment entries the rule reads are entries the platform has', () => {
+  const seen = new Set(
+    Object.values(JSON.parse(readFileSync(RAISERS_PATH, 'utf8')).raisers).flat().map((e) => e.slice(0, e.indexOf('('))),
+  );
+  for (const e of [...WALLET_REPAY, ...OTHER_REPAY]) assert.ok(seen.has(e), e);
 });
