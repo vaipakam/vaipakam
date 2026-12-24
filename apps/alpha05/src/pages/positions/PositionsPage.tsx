@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
+import { canMove } from '../../shared/move/movable';
 import { ASSET_ERC20, positionKey } from '../../shared/positions/model';
 import { EndedSection, LoansSection, PayoutsSection } from '../../shared/positions/PositionSections';
 import { PositionsSummary } from '../../shared/positions/PositionsSummary';
@@ -96,6 +97,13 @@ export function PositionsPage() {
               <LoansSection read={loans} meta={meta} unit={book.numeraire.data ?? text('home.exposureUnit')} />
               <EndedSection read={ended} meta={meta} payoutKeys={payoutKeys} />
             </>
+          )}
+          {side !== 'lent' && canMove(book.loans.data?.rows ?? []) && (
+            <p>
+              <Link to="/move" data-testid="positions-move-link">
+                {text('move.link')}
+              </Link>
+            </p>
           )}
           {/* #3624: shown with or without loans, since a funded Auto-lend
               that has lent nothing yet is still money of the wallet's. */}

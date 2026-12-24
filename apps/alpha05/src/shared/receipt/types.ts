@@ -77,6 +77,8 @@ export interface ReceiptRisk {
   afterBps: bigint;
   limitBps: bigint | null;
   lineBps: bigint;
+  /** #4533 — which loan the bar is for, on a review that changes two. */
+  of?: string;
 }
 
 export interface Receipt {
@@ -93,7 +95,7 @@ export interface Receipt {
    *  after the "if things go wrong" line and before the consequences. */
   sections?: readonly ReceiptSection[];
   /** #4531 — drawn under the rows when every figure was read. */
-  risk?: ReceiptRisk;
+  risk?: ReceiptRisk | readonly ReceiptRisk[];
   /** The wallet prompts this flow needs (RB-CLICKS: one where possible). */
   prompts: number;
   /** Prompts that may follow once the flow took effect, to put back what it
