@@ -24,7 +24,7 @@
     "test:browser": "npm run build && npm run test:recovery && node scripts/anvil.mjs --browser",
     "test:recovery": "node scripts/networkRecovery.mjs",
     "test:channels": "node scripts/channelBrowser.mjs",
-    "test:advanced-languages": "node --experimental-strip-types --test tests/advancedText.test.ts && node --experimental-strip-types scripts/advancedScreens.mjs && node --experimental-strip-types scripts/repaymentScreens.mjs && node --experimental-strip-types scripts/privateScreens.mjs",
+    "test:advanced-languages": "node --experimental-strip-types --test tests/advancedText.test.ts tests/*Copy.test.ts && node --experimental-strip-types scripts/advancedScreens.mjs && node --experimental-strip-types scripts/repaymentScreens.mjs && node --experimental-strip-types scripts/privateScreens.mjs",
     "test:transaction-languages": "node --experimental-strip-types --test tests/transactionText.test.ts && node scripts/transactionScreens.mjs",
     "test:languages": "node scripts/languageScreens.mjs && LOCALE_WALLET=1 node scripts/languageScreens.mjs",
     "test:wallet-modes": "node scripts/walletModes.mjs",
