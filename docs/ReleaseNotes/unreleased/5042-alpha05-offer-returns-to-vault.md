@@ -1,4 +1,4 @@
-## alpha05 — an offer's money goes back to your vault (PR #TBD)
+## alpha05 — an offer's money goes back to your vault (PR #5164)
 
 When an offer is cancelled, lapses or closes with something left, what it held
 becomes free in the vault of whoever holds the offer's position token. alpha05
