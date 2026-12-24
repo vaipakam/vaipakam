@@ -1,4 +1,4 @@
-## Thread — Signed diagnostics requests, legal-hold operators and the active-loans card (PR #TBD)
+## Thread — Signed diagnostics requests, legal-hold operators and the active-loans card (PR #5169)
 
 The people who may place, lift or change a legal hold on error-diagnostics records are now a list the owner sets in the agent service's own settings, as wallet addresses. A hold is a record this service keeps, so no network is asked who may change it. With no list set, or a list holding something that is not a wallet address, nobody may change a hold and the service says which of the two it is.
 
