@@ -3024,3 +3024,14 @@ html[dir="rtl"] .flowArrow {
 .termFilter button.topicInfo { flex:none; }
 .ticket > .switch button, .ticket .marketAccess button { white-space:normal; overflow-wrap:anywhere; min-width:0; }
 .ticket button.compareTerm:dir(rtl) svg { transform:scaleX(-1); }
+
+/* Keep help beside its subject when a label needs more than one line. */
+.pairHeading, .fundFlow > small:has(> .topicInfo), .reviewFigures dt:has(> .topicInfo) {
+  display:flex;
+  align-items:center;
+  gap:.2rem;
+}
+.pairHeading .identity { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.pairHeading .coins { flex:none; }
+:is(.pairHeading,.fundFlow,.reviewFigures) button.topicInfo { flex:none; }
+.reviewFigures > div:has(> dt .topicInfo) { align-items:center; }

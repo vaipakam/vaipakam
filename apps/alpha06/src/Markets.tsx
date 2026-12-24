@@ -512,8 +512,8 @@ export function Market({
         {text('All markets')}
       </a>
       <div className="between">
-        <h1>
-          <Identity pair={pair} /><Help topic="markets/explore" />
+        <h1 className="pairHeading">
+          <Identity pair={pair} /><Help topic="markets/pair" />
         </h1>
         <span className="tag"><Badge id={networkId} /></span>
       </div>

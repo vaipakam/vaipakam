@@ -372,6 +372,12 @@ export async function visit(
       assert.equal(await dialog.getByText(/Minimum liquidation threshold/).count(),lend?0:1)
       await width()
       await captureFresh()
+      const explanations = dialog.locator('.fundFlow small > .topicInfo, .reviewFigures dt > .topicInfo')
+      assert.ok(await explanations.count() >= 4)
+      assert.ok(await explanations.evaluateAll(icons => icons.every(icon => {
+        const box = icon.getBoundingClientRect()
+        return box.width >= 44 && getComputedStyle(icon.parentElement).display === 'flex'
+      })))
       const disclosure=dialog.getByText(lend?/One wallet signature/:/Minimum liquidation threshold/)
       await disclosure.evaluate(element=>element.scrollIntoView({block:'center'}))
       await captureFresh('-terms')

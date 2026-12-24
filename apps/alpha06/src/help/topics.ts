@@ -1,7 +1,8 @@
 // Stable public paths. Keep transaction data and wallet addresses out of these links.
 import { marketLabels as m } from './marketText.ts'
 export const topics = {
-  'markets/order-term': [m.loanTerm.en, m.exactFilter.en, m.filterDetail.en],
+  'markets/pair': ['Loan and collateral tokens', 'The first token is lent or borrowed. The second is the collateral for each loan on this network.', 'The order book shows offers and requests for this pair. Amounts are in the loan token unless the collateral token is shown. The same symbols on another network refer to separate markets and balances.'],
+  'markets/order-term': [m.loanTerm.en, m.exactFilter.en, m.direct.en+' '+m.by.en],
   'borrowing/timing': [m.timing.en, 'Due by sets a deadline. Due on schedules a UTC date. Fixed term sets a duration.', m.worked.en],
   'markets/request-terms': [m.requests.en, m.demand.en, m.compare.en+' '+m.matched.en],
   'markets/search-term': [m.search.en, m.filter.en, m.filterDetail.en],

@@ -116,6 +116,11 @@ try {
       await terms.first().waitFor()
       assert.deepEqual(await amounts(), ['80', '30', '20'])
       assert.equal(await p.locator('html').getAttribute('lang'), language)
+      assert.ok(await p.locator('.pairHeading').evaluate(el => {
+        const pair = el.querySelector('.identity').getBoundingClientRect()
+        const info = el.querySelector('.topicInfo').getBoundingClientRect()
+        return info.top < pair.bottom && pair.top < info.bottom
+      }))
       const choice = ticket.locator('.timingChoice')
       const tip = choice.locator('.topicInfo')
       const modes = choice.locator('.switch button')
