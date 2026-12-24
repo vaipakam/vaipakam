@@ -44,7 +44,10 @@ export function PriceSources({ chain, lending, collateral }: { chain: SupportedC
       <ul>
         {s.state !== 'unread' && <li>{text(s.fromRate === true ? 'priceSources.mainRate' : 'priceSources.main')}</li>}
         {s.checks.map((k) => (
-          <li key={k.name}>{format(CHECK[k.says], { source: k.name })}</li>
+          <li key={k.name}>
+            {format(CHECK[k.says], { source: k.name })}
+            {k.onHold !== null && <>. {text(k.onHold === 'cross' ? 'priceSources.holdCross' : 'priceSources.holdSecond')}</>}
+          </li>
         ))}
         {s.checksUnread && <li>{text('priceSources.checksUnread')}</li>}
       </ul>

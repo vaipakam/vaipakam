@@ -14,9 +14,16 @@ function client(over: Record<string, unknown> = {}): PublicClient {
     crossCheckState: { feedId: FEED, readingCounts: true, diverging: false, muted: false, primaryUpdatedAt: 1_800_000_000n },
     secondaryReadings: [0, 4, 5],
     isRatePriced: false,
+    config: `0x${'0'.repeat(64)}`,
+    secondaryState: 0,
     ...over,
   };
-  return { readContract: async ({ functionName }: { functionName: string }) => (functionName in answers && answers[functionName] !== undefined ? answers[functionName] : refused()) } as unknown as PublicClient;
+  return {
+    readContract: async ({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+      const a = answers[functionName];
+      return a === undefined ? refused() : typeof a === 'function' ? a(...(args ?? [])) : a;
+    },
+  } as unknown as PublicClient;
 }
 
 describe('where a pair’s prices come from (#4531)', () => {
@@ -27,7 +34,11 @@ describe('where a pair’s prices come from (#4531)', () => {
       state: 'priced',
       fromRate: false,
       updatedAt: 1_800_000_000n,
-      checks: [{ name: 'Pyth', says: 'agrees' }, { name: 'API3', says: 'agrees' }, { name: 'DIA', says: 'differs' }],
+      checks: [
+        { name: 'Pyth', says: 'agrees', onHold: null },
+        { name: 'API3', says: 'agrees', onHold: null },
+        { name: 'DIA', says: 'differs', onHold: null },
+      ],
       checksUnread: false,
     });
   });
@@ -38,6 +49,36 @@ describe('where a pair’s prices come from (#4531)', () => {
   it('what the guard does not answer is unread, never a price of nothing', async () => {
     const r = await readPairSources(client({ getAssetPriceStatus: undefined, crossCheckState: undefined, secondaryReadings: undefined }), A, A, B);
     expect(r.lending).toMatchObject({ price: null, state: 'unread', updatedAt: null, checks: [], checksUnread: true });
+  });
+  it('a source on hold stays listed with its answer, since a difference still blocks the price', async () => {
+    const cross = { feedId: FEED, readingCounts: true, diverging: true, muted: true, primaryUpdatedAt: 1_800_000_000n };
+    const r = await readPairSources(client({ crossCheckState: cross, secondaryState: (i: number) => (i === 1 ? 1 : 0) }), A, A, B);
+    expect(r.lending.checks).toEqual([
+      { name: 'Pyth', says: 'differs', onHold: 'cross' },
+      { name: 'API3', says: 'agrees', onHold: 'second' },
+      { name: 'DIA', says: 'differs', onHold: null },
+    ]);
+    expect(r.lending.checksUnread).toBe(false);
+  });
+  it('a second source whose standing is unread is not listed as if it counted', async () => {
+    const r = await readPairSources(client({ secondaryState: undefined }), A, A, B);
+    expect(r.lending.checks.map((k) => k.name)).toEqual(['Pyth']);
+    expect(r.lending.checksUnread).toBe(true);
+  });
+  it('a token priced from a rate is cross-checked on the asset under it', async () => {
+    const asked: unknown[] = [];
+    const over = {
+      config: FEED,
+      rateBindingOf: { underlying: B },
+      crossCheckState: (a: unknown) => {
+        asked.push(a);
+        return { feedId: FEED, readingCounts: true, diverging: false, muted: false, primaryUpdatedAt: 1n };
+      },
+    };
+    await readPairSources(client(over), A, A, A);
+    expect(asked).toEqual([B, B]);
+    const unread = await readPairSources(client({ ...over, rateBindingOf: undefined }), A, A, A);
+    expect(unread.lending).toMatchObject({ checksUnread: true, updatedAt: null });
   });
   it('a source that is not set for the asset is not listed', () => {
     expect([0, 1, 2, 3, 4, 5].map(secondaryCheck)).toEqual([null, null, 'none', 'none', 'agrees', 'differs']);
