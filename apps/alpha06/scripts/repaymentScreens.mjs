@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {mkdir} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {languages} from '../src/language.ts'
+import {instantText} from '../src/instantCopy.ts'
 import {repaymentText} from '../src/repaymentCopy.ts'
 
 const entry=resolve('repayment-review.jsx')
@@ -16,6 +17,8 @@ const result=await build({
     resolveId(id){if(id===entry)return id},
     transform(code,id){
       if(id.endsWith('/src/Advanced.tsx'))return code+'\nexport {Sale,Refinance}'
+      if(id.endsWith('/src/Instant.tsx'))return code.replace('availability(access)','Promise.resolve(undefined)')
+        .replace('await permission(k, rule.slot)','({rule:{termsSetAt:1n},consent:{fills:false},age:3600n,ready:0n,now:1n})')
     },
     load(id){
       if(id!==entry)return
@@ -24,7 +27,8 @@ import {createRoot} from 'react-dom/client'
 import {DisplayLanguage} from './src/displayContext.ts'
 import {Sale,Refinance} from './src/Advanced.tsx'
 import {Dialog} from './src/ui.tsx'
-import {pairs} from './src/model.ts'
+import {InstantBorrow,InstantRule} from './src/Instant.tsx'
+import {pairs,assets} from './src/model.ts'
 import './src/style.css'
 import './src/accessibility.css'
 import './src/controls.css'
@@ -36,6 +40,13 @@ window.show=(lang,theme,scenario)=>{
   document.documentElement.lang=lang
   document.documentElement.dir=lang==='ar'?'rtl':'ltr'
   document.querySelector('#root').className='app '+theme
+  if(scenario==='instant'){
+    root.render(<DisplayLanguage.Provider value={lang}><div className="automation panel pad" key={lang+theme}>
+      <InstantBorrow access={{pair,account}} terms={{pair,days:30,apr:500,amount:unit,collateral:unit}} ready={true}/>
+      <InstantRule data={{coin:pair.coin,account}} rule={{collateralAsset:assets[pair.pledge],detail:{termsSetAt:1n},slot:0,maxDurationDays:30,minRateBps:450,maxExposure:10n*unit}} changed={()=>{}}/>
+    </div></DisplayLanguage.Provider>)
+    return
+  }
   const d={p:{pair,account},s:{funds:[{balance:0n},{allowance:0n}],paused:false},
     old:{interestRateBps:500n,collateralAmount:unit},routes:[],hold:[2,1800086400n],
     now:1800000000n,grace:1800086400n,auto:false,caps:{enabled:true,maxRateBps:550,maxNewExpiry:1809086400n},
@@ -65,11 +76,25 @@ try{
     const r=repaymentText(lang)
     for(const width of [390,1366])for(const theme of ['dark','light']){
       await page.setViewportSize({width,height:844})
-      for(const scenario of ['permit','limits','convert']){
+      for(const scenario of ['permit','limits','convert','instant']){
         const key=[scenario,lang,width,theme].join('-')
         await page.evaluate(async args=>{window.show(...args);await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)))},[lang,theme,scenario])
         assert.deepEqual(errors,[],key)
         const dialog=page.locator('dialog[open]')
+        if(scenario==='instant'){
+          const t=instantText(lang)
+          await page.getByText(t('Check instant rate'),{exact:true}).waitFor({timeout:2500})
+          if(directory)await page.screenshot({path:resolve(directory,'borrow-'+key+'.png')})
+          await page.getByText(t('Instant lending settings'),{exact:true}).click()
+          assert.deepEqual(errors,[],key)
+          const content=await dialog.innerText({timeout:2500})
+          assert.ok(content.includes(t('Instant fills disabled.')),key)
+          assert.match(content,/3600/)
+          assert.match(content,/10 mUSDC/)
+          assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1),key)
+          if(directory)await page.screenshot({path:resolve(directory,key+'.png')})
+          continue
+        }
         const text=await dialog.innerText()
         assert.ok(text.includes(r(scenario==='permit'?'Maximum wallet share through expiry':scenario==='limits'?'New term':'Use pledged collateral')),key)
         assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1),key)

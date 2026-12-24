@@ -98,3 +98,20 @@ test('preserve external warnings and asset names beside a localized testnet noti
     assert.equal(tokenNoticeText('provider warning',language),'provider warning')
   }
 })
+
+import {instantLabels,instantText} from '../src/instantCopy.ts'
+test('instant permissions and grouping preserve the loan IDs and time limits',()=>{
+  for(const [source,row] of Object.entries(instantLabels)){
+    assert.equal(row.length,languages.length-1)
+    for(const text of row){
+      assert.ok(text.trim() && text!==source,source)
+      assert.deepEqual(text.match(/\{\w+\}|\d+/g)?.sort(),source.match(/\{\w+\}|\d+/g)?.sort(),source)
+    }
+  }
+  for(const lang of languages){
+    const t=instantText(lang)
+    const grouped=t(Object.keys(instantLabels).find(k=>k.includes('{direct}'))!,{direct:'123',group:'456',auto:'789'})
+    for(const value of ['123','456','789'])assert.ok(grouped.includes(value))
+    assert.equal(t('Unknown service message'),'Unknown service message')
+  }
+})
