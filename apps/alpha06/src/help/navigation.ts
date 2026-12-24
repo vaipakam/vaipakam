@@ -1,14 +1,15 @@
+import { guideCopy } from './catalogue.ts'
 import { marketText } from './marketText.ts'
 import { translate, type Language } from '../language.ts'
 import { transactionLabel } from '../transactionText.ts'
 import { topics, searchTopics, topicIds, type Topic } from './topics.ts'
 
-export const sections: Record<string,string> = {
+export const sections = {
   start:'Getting started', markets:'Markets', borrowing:'Borrowing', lending:'Lending',
   portfolio:'Portfolio and vault', automation:'Automation', settings:'Settings and alerts',
   private:'Private offers', nfts:'NFTs and rentals',
 }
-export const glossary: [Topic,string,string,string][] = [
+export const glossary = [
   ['markets/interest','APR','The fixed annual rate used to calculate interest.','annual percentage rate'],
   ['markets/ltv','LTV','The loan amount as a percentage of the collateral value.','loan to value'],
   ['portfolio/vault','Vault','Your account on a network where available and reserved assets are recorded.','balance'],
@@ -18,10 +19,15 @@ export const glossary: [Topic,string,string,string][] = [
   ['automation/reserves','Reserve','Funds set aside for a borrowing.','reserved funds'],
   ['private/lists','Wallet list','Signed addresses and suggested nicknames for choosing a recipient.','address book contacts'],
   ['settings/channels','Notifications','Optional alerts for supported events.','telegram messages'],
-]
-export function terms(query: string) {
+] as const satisfies readonly [Topic,string,string,string][]
+export function terms(query: string, language: Language = 'en') {
   const words = query.toLowerCase().trim().split(/\s+/)
-  return glossary.filter(row=>words.every(w=>row.slice(1).join(' ').toLowerCase().includes(w)))
+  const copy = guideCopy(language)
+  return glossary.flatMap(([id, name, meaning, aliases]) => {
+    const localized = copy?.glossary[id] ?? [name, meaning]
+    const text = [name, meaning, aliases, ...localized].join(' ').toLowerCase()
+    return words.every(w => text.includes(w)) ? [[id, ...localized] as const] : []
+  })
 }
 export function timingRows(language: Language) {
   const t = marketText(language)
@@ -48,6 +54,8 @@ export function article(id: Topic, language: Language) {
     case 'markets/search-term': return local(t('search'), t('filter'), t('filterDetail'))
     case 'lending/loan-term': return local(t('loan'), t('demand'), t('fixed')+' '+t('direct'))
     default: {
+      const translated = guideCopy(language)?.articles[id]
+      if (translated) return local(...translated)
       const [title,brief,detail] = topics[id]
       return {title,brief,detail,language:'en' as const}
     }
@@ -61,7 +69,7 @@ export function results(query: string, language: Language = 'en') {
     const text = [title,brief,detail,...(id === 'borrowing/timing' ? timingRows(language).flat() : [])].join(' ').toLowerCase()
     return words.every(word=>text.includes(word))
   })
-  return [...new Set([...searchTopics(query), ...terms(query).map(([id])=>id), ...local])]
+  return [...new Set([...searchTopics(query), ...terms(query,language).map(([id])=>id), ...local])]
 }
 export function related(current: Topic) {
   return topicIds.filter(id=>id!==current && id.split('/')[0]===current.split('/')[0]).slice(0,3)
