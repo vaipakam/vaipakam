@@ -15,6 +15,7 @@ import { formatBps, formatSpan } from '../ui/format';
 import { cadenceText, needsApproval, promptCount, valueRows, ZERO, ZERO_HASH, type AcceptReview } from './acceptReview';
 import { sourceLabel } from './acceptSource';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
+import { shortTermSections } from '../shortTerm/shortTerm';
 import { whatIfSection } from '../whatIf/whatIf';
 import { stampRows } from '../risk/openingStamp';
 
@@ -242,6 +243,11 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
           graceSeconds: r.graceSeconds,
           lateFee: r.lateFee,
         },
+        copy,
+      ),
+      ...shortTermSections(
+        { termDays: o.durationDays, graceSeconds: r.graceSeconds, lateFee: r.lateFee, principal: f.principal, proRata: !o.useFullTermInterest },
+        (v, exact) => (exact ? exactTokenAmount(v, lending, meta, format) : tokenAmount(v, lending, meta, format)),
         copy,
       ),
     ],

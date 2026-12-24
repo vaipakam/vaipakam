@@ -43,7 +43,7 @@ export const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 
 /** OFF-04: the duration buckets the picker offers. None is chosen for the
  *  user: the term is a decision the wizard asks for (#4520). */
-export const DURATION_BUCKETS = [7, 14, 30, 60, 90, 180, 365] as const;
+export const DURATION_BUCKETS = [1, 3, 7, 14, 30, 60, 90, 180, 365] as const;
 
 /** OFF-12: how long the request stays open before it lapses unaccepted;
  *  `custom` takes a typed number of days. */

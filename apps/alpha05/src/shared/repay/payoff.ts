@@ -16,11 +16,12 @@
  * figure "ahead" is never really today's.
  */
 import { hexToBigInt, type Abi, type PublicClient } from 'viem';
-import { RepayFacetABI } from '@vaipakam/contracts/abis';
+import { LoanFacetABI, RepayFacetABI } from '@vaipakam/contracts/abis';
 
 type Hex = `0x${string}`;
 
 const REPAY = RepayFacetABI as Abi;
+const LOAN = LoanFacetABI as Abi;
 
 /** How far ahead the approval reaches: long enough for the wallet steps,
  *  short enough that a repayment confirmed later is refused rather than
@@ -82,4 +83,22 @@ export async function readPayoff(client: PublicClient, diamond: Hex, loanId: big
   // The later figure is read on the same block's state, only its time moved.
   const atBy = by === chainNow ? now : await readPayoffAt(client, diamond, loanId, by, block.number);
   return { now, chainNow, chainReadAt, atBy, by };
+}
+
+export interface RepayNow {
+  /** What a full repayment costs at the block read. */
+  total: bigint;
+  /** The principal still owed at that same block. */
+  principal: bigint;
+}
+
+/** #4546 — the full repayment and the principal in it, both at one block, so
+ *  the part above the principal is never the gap between two reads. */
+export async function readRepayNow(client: PublicClient, diamond: Hex, loanId: bigint): Promise<RepayNow> {
+  const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+  const [total, loan] = await Promise.all([
+    client.readContract({ address: diamond, abi: REPAY, functionName: 'calculateRepaymentAmount', args: [loanId], blockNumber }) as Promise<bigint>,
+    client.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], blockNumber }) as Promise<{ principal: bigint }>,
+  ]);
+  return { total, principal: loan.principal };
 }

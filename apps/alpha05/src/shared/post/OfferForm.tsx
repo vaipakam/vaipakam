@@ -1332,6 +1332,11 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
               <span data-testid="lend-shorter-term-note">{text('lendOffer.shorterTermNote')}</span>
             </Notice>
           )}
+          {!input.fullTerm && !lender && (
+            <p className="tier-a" data-testid="request-repay-any-day">
+              {text('request.repayAnyDay')}
+            </p>
+          )}
           {!input.fullTerm && (
             <Notice tone="info" tier="A">
               {/* #3615: a pro-rata match runs for the borrower's term, never longer than the lender's. */}

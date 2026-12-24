@@ -54,6 +54,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     },
     maxDurationDays: 365n,
     graceSeconds: 86_400n,
+    lateFee: { firstDayBps: 100n, perDayBps: 50n, capBps: 500n },
     periodGraceSeconds: null,
     tariff: null,
     guardPriced: null,

@@ -65,7 +65,7 @@ export interface ReceiptRow {
 /** A titled statement on a review. */
 export interface ReceiptSection {
   title: string;
-  body: readonly string[];
+  body: readonly ReceiptText[];
 }
 
 export interface Receipt {
