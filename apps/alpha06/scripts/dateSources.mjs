@@ -140,6 +140,27 @@ try {
       assert.ok(await ticket.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
       await capture('selector')
+      if (width === 390 && language === 'ta') {
+        for (const compact of [{width:320,height:640},{width:360,height:740}]) {
+          await p.setViewportSize(compact)
+          const shortcuts = ticket.locator('.milestones')
+          assert.ok(await shortcuts.evaluate(el => el.scrollWidth <= el.clientWidth))
+          assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), compact.width)
+          await activate(tip)
+          const brief = p.locator('.guidePanel.brief[open]')
+          await brief.waitFor()
+          for (const action of [brief.locator('.icon'), brief.locator(':scope > button')]) {
+            const box = await action.boundingBox()
+            assert.ok(box && box.x >= 0 && box.x + box.width <= compact.width)
+            assert.ok(box.y >= 0 && box.y + box.height <= compact.height && box.height >= 44)
+          }
+          const dir = process.env.ALPHA06_CAPTURE_DIR
+          if (dir) await p.screenshot({path: dir + '/ta-brief-' + compact.width + '-' + theme + '.png'})
+          await activate(brief.locator('.icon'))
+          await brief.waitFor({state:'hidden'})
+        }
+        await p.setViewportSize({width,height:900})
+      }
       await tip.press('Enter')
       const help = p.locator('.guidePanel[open]')
       await help.waitFor()

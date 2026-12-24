@@ -572,3 +572,5 @@ After building, run `ALPHA06_ALL_LANGUAGES=1 npm run test:date-sources`. In the 
 The long Tamil LTV retry label must fit the ticket at 390 px before opening help. A wider layout can shift the touch target for the guide button below the visible viewport. Assert the ticket and document widths before opening the brief, then activate the actual guide button without forcing it.
 
 For the price scenarios, verify that the translated headings fit, each price change has a row header and the 30% price decline shows LTV 71.42% and health 1.12 for the synthetic quote. Keep the two draft metrics separate from the three opening limits. Verify the same structure against a real local deployment in the browser rehearsal.
+
+The all-language run additionally resizes the Tamil borrowing form to 320 × 640 and 360 × 740. Date shortcuts must wrap within the form. Both help actions must remain visible and at least 44 px high. Verify dismissal by touch before returning to the standard viewport and continuing with the same draft.
