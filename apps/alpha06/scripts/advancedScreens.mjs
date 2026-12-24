@@ -20,7 +20,7 @@ import { createRoot } from 'react-dom/client'
 import { DisplayLanguage } from './src/displayContext.ts'
 import { WalletContext } from './src/walletContext.ts'
 import { Transfer } from './src/Balances.tsx'
-import { Confirm } from './src/Auto.tsx'
+import { Confirm, NewRule } from './src/Auto.tsx'
 import { Dialog } from './src/ui.tsx'
 import { ReviewDialog } from './src/ReviewDialog.tsx'
 import { AtomicDialog } from './src/AtomicDialog.tsx'
@@ -37,6 +37,15 @@ const provider={request(){throw Error('Wallet access forbidden')}}
 const pair=pairs.find(p=>p.id==='mUSDC-mWETH')
 const amount=10n**19n,collateral=6500000000000000n
 const props={account,close(){},refresh(){}}
+window.renderRule=(lang,theme)=>{
+  document.documentElement.lang=lang
+  document.documentElement.dir=lang==='ar'?'rtl':'ltr'
+  document.querySelector('#root').className='app '+theme
+  const data={rules:[],timestamp:BigInt(Math.floor(Date.now()/1000)),coin:pair.coin,limits:{},lines:{},stops:{},enabled:true,available:amount}
+  root.render(<DisplayLanguage.Provider value={lang}><Dialog key={lang+theme} title={pair.id} close={props.close}>
+    <NewRule data={data} market={{pair,ready:true,date:new Date(Date.now()+30*86400000).toISOString().slice(0,10),setDate(){}}} choose={()=>{throw Error('Unexpected rule submission')}}/>
+  </Dialog></DisplayLanguage.Provider>)
+}
 window.renderReview=(lang,side,theme)=>{
   document.documentElement.lang=lang
   document.documentElement.dir=lang==='ar'?'rtl':'ltr'
@@ -68,7 +77,7 @@ window.renderReview=(lang,side,theme)=>{
     transform(code,id){
       if(id.endsWith('/src/ReviewDialog.tsx'))return code.replace('prepare(trade, account, provider)','Promise.resolve({review:window.fixture})')
       if(id.endsWith('/src/AtomicDialog.tsx'))return code.replace('previewAtomic(trade, account, selectedProvider)','Promise.resolve(window.batch)')
-      if(id.endsWith('/src/Auto.tsx'))return code.replace('await previewAuto(data, action)',"{gate:true,debit:action.amount,token:action.kind==='Add funds'}")+'\nexport { Confirm }'
+      if(id.endsWith('/src/Auto.tsx'))return code.replace('await previewAuto(data, action)',"{gate:true,debit:action.amount,token:action.kind==='Add funds'}")+'\nexport { Confirm, NewRule }'
       if(id.endsWith('/src/Private.tsx'))return code+'\nexport { Review }'
       if(id.endsWith('/src/Instant.tsx'))return code.replace('await reconcile({ pair, account, provider }, report)','false').replace('await quoteInstant({ pair, account, provider }, terms)','window.quote')+'\nexport { InstantReview }'
     }
@@ -145,6 +154,29 @@ try{
         }
         assert.equal(await submit.isEnabled(),true,key)
       }
+    }
+    const {ruleText}=await import('../src/ruleCopy.ts')
+    const t=ruleText(lang)
+    for(const width of [375,1280])for(const theme of ['light','dark']){
+      await page.setViewportSize({width,height:900})
+      await page.evaluate(args=>window.renderRule(...args),[lang,theme])
+      const dialog=page.locator('dialog[open]')
+      await dialog.getByText(t('New Auto-lend rule'),{exact:true}).waitFor()
+      const key=[lang,width,theme,'rule'].join('-')
+      const text=await dialog.innerText()
+      assert.ok(text.includes(t('Opening limit unavailable for this collateral.')),key)
+      assert.ok(text.includes(t('Minimum loan size unavailable. Refresh before creating a rule.')),key)
+      assert.ok(await dialog.getByRole('button',{name:t('Review rule'),exact:true}).isDisabled(),key)
+      assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1),key)
+      if(folder)await page.screenshot({path:resolve(folder,key+'.png')})
+      await dialog.locator('.dateTrigger').click()
+      const calendar=page.getByRole('dialog',{name:t('End date · UTC')})
+      await calendar.getByRole('button',{name:t('Next month')}).waitFor()
+      assert.equal(await calendar.locator('.monthDays small').count(),7,key)
+      assert.ok(await calendar.evaluate(d=>d.scrollWidth<=d.clientWidth+1),key)
+      if(folder)await page.screenshot({path:resolve(folder,key+'-calendar.png')})
+      await page.keyboard.press('Escape')
+      assert.deepEqual(errors,[],key)
     }
     console.log(lang,'passed')
   }
