@@ -6,8 +6,11 @@
  * The rule is closed, so nothing has to guess which text is a request: EVERY
  * path-shaped text in an app's source (a string, template or `+` chain that
  * starts with `/word`, after an origin or not) must be one of
- *   1. served: a route of the indexer's or the agent's `src/index.ts`;
- *   2. a page of the app itself, read from its own route table;
+ *   1. served: a route of the indexer's or the agent's `src/index.ts`, read
+ *      from its tests on the request's own `.pathname`;
+ *   2. a page of the app itself, read from its own route table, unless the
+ *      text is asked of a service: handed to a function named in `requests`,
+ *      or put after the indexer's or the agent's address;
  *   3. a static file (`/logo.svg`);
  *   4. named in `service-paths.json`: `elsewhere` (another site's path, or an
  *      app's own address the route table does not carry; `*` = in any app), `joined` (a path put
@@ -15,11 +18,13 @@
  *      served), or `gaps` (called before its service is in, with its issue).
  * Anything else fails by file and line. An entry nothing needs any more fails
  * too, so the list cannot go stale: the change that adds a service's route
- * removes its gap.
+ * removes its gap. A served path handed to a function `requests` does not name
+ * fails as well, so a new way of asking is named with its first use.
  *
- * Two limits, stated: it compares paths, not methods, and a path no text in
+ * Three limits, stated: it compares paths, not methods; a path no text in
  * the source holds from its first `/` on (`origin + '/' + path`) is seen only
- * as `/*`, which is why `joined` exists.
+ * as `/*`, which is why `joined` exists; and a path that is also a page of the
+ * app passes as the page when it is kept in a name before it is asked for.
  *
  * `node packages/lib/scripts/check-service-paths.mjs`
  */
@@ -46,30 +51,43 @@ function walk(node, visit) {
 export const segments = (path) =>
   path.split('/').slice(1).map((s) => (/^[a-zA-Z][\w.-]*$/.test(s) ? s : '*'));
 
+const isPathname = (n) => ts.isPropertyAccessExpression(n) && n.name.text === 'pathname';
+
+/** What a test on the request's path accepts: `{ exact }`, `{ prefix }` or
+ *  nothing. A test on any other value (a caller budget's `path`) is no route. */
+function pathTest(n) {
+  if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken) {
+    const [at, text] = isPathname(n.left) ? [n.left, n.right] : [n.right, n.left];
+    if (isPathname(at) && ts.isStringLiteralLike(text) && /^\/\w/.test(text.text)) return { exact: segments(text.text) };
+  } else if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && isPathname(n.expression.expression)) {
+    const [arg] = n.arguments;
+    const method = n.expression.name.text;
+    if (method === 'match' && arg?.kind === ts.SyntaxKind.RegularExpressionLiteral) {
+      // `^\/loans\/(\d+)$`: a part that is not a plain word is a parameter.
+      const whole = /^\/\^((?:\\\/.+)+)\$\/\w*$/.exec(arg.text);
+      if (whole) return { exact: whole[1].split('\\/').slice(1).map((s) => (/^[a-zA-Z][\w-]*$/.test(s) ? s : '*')) };
+    } else if (method === 'startsWith' && arg && ts.isStringLiteralLike(arg) && /^\/\w.*\/$/.test(arg.text)) {
+      return { prefix: segments(arg.text.slice(0, -1)) };
+    }
+  }
+  return undefined;
+}
+
 /** The routes a service's request handler answers. */
 export function servedPaths(text) {
   const exact = [];
   const prefixes = [];
   walk(parse('index.ts', text), (n) => {
-    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken) {
-      for (const side of [n.left, n.right])
-        if (ts.isStringLiteralLike(side) && /^\/\w/.test(side.text)) exact.push(segments(side.text));
-    } else if (n.kind === ts.SyntaxKind.RegularExpressionLiteral) {
-      // `^\/loans\/(\d+)$`: a part that is not a plain word is a parameter.
-      const whole = /^\/\^((?:\\\/.+)+)\$\/\w*$/.exec(n.text);
-      if (whole) exact.push(whole[1].split('\\/').slice(1).map((s) => (/^[a-zA-Z][\w-]*$/.test(s) ? s : '*')));
-    } else if (
-      ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) &&
-      n.expression.name.text === 'startsWith' && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]) &&
-      /^\/\w.*\/$/.test(n.arguments[0].text)
-    ) {
-      prefixes.push(segments(n.arguments[0].text.slice(0, -1)));
-    }
+    const found = pathTest(n);
+    if (found?.exact) exact.push(found.exact);
+    if (!ts.isIfStatement(n)) return;
+    // A block that tests the path again answers the routes it spells out, and
+    // is counted by those. Any other prefix block answers all below it.
+    let spelledOut = false;
+    walk(n.thenStatement, (inner) => { spelledOut ||= pathTest(inner) !== undefined; });
+    if (!spelledOut) walk(n.expression, (c) => { const p = pathTest(c)?.prefix; if (p) prefixes.push(p); });
   });
-  // A prefix serves what is below it only when the routes below are not
-  // spelled out: otherwise it is just the block those routes stand in.
-  const under = (p, e) => p.every((s, i) => s === e[i]);
-  return { exact, prefixes: prefixes.filter((p) => !exact.some((e) => under(p, e))) };
+  return { exact, prefixes };
 }
 
 const same = (called, served) => called.length === served.length && called.every((s, i) => s === served[i]);
@@ -96,7 +114,24 @@ export function pagePaths(name, text) {
 
 const SERVICE_NAME = /indexer|agent|origin|root/i;
 
-/** Every path-shaped text of a source file: `{ path, line }`. */
+/** `+`, `??`, `||` and `&&` give their text on; a comparison does not. */
+const JOINS = new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken]);
+
+/** The name of the function a text is handed to, itself or as one of its
+ *  choices: `getJson` for `getJson(x ? '/one' : '/two')`. */
+function handedTo(n) {
+  let at = n;
+  while (ts.isParenthesizedExpression(at.parent) || ts.isConditionalExpression(at.parent) || (ts.isBinaryExpression(at.parent) && JOINS.has(at.parent.operatorToken.kind)) || ts.isTemplateSpan(at.parent) || ts.isTemplateExpression(at.parent))
+    at = at.parent;
+  const call = at.parent;
+  if (!ts.isCallExpression(call) || !call.arguments.includes(at)) return undefined;
+  const callee = call.expression;
+  return ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : undefined;
+}
+
+/** Every path-shaped text of a source file: `{ path, line }`, with `to` the
+ *  function it is handed to and `service` when a service's address stands
+ *  before it. */
 export function writtenPaths(name, text) {
   const source = parse(name, text);
   const found = [];
@@ -112,10 +147,11 @@ export function writtenPaths(name, text) {
     ts.isBinaryExpression(n) ? first(n.left) : ts.isTemplateExpression(n) && n.head.text === '' ? n.templateSpans[0].expression : n;
   const take = (n) => {
     const whole = flat(n).split(/[?#]/)[0];
-    const toService = whole.startsWith('*/') && SERVICE_NAME.test(first(n).getText());
+    const before = whole.startsWith('*/') ? first(n).getText() : '';
+    const toService = SERVICE_NAME.test(before);
     const path = whole.replace(/^\*(?=\/)/, '');
     if (toService ? /^\/[\w*]/.test(path) : /^\/[a-zA-Z]/.test(path))
-      found.push({ path, line: source.getLineAndCharacterOfPosition(n.getStart()).line + 1 });
+      found.push({ path, line: source.getLineAndCharacterOfPosition(n.getStart()).line + 1, to: handedTo(n), service: /indexer|agent/i.test(before) });
   };
   const visit = (n) => {
     if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) return;
@@ -146,7 +182,7 @@ const isPage = (path, pages) => readings(path).some((p) => pages.some((page) => 
 const isFile = (path) => /\.[a-z]\w*$/.test(path);
 
 /**
- * `written`: `{ app, file, path, line }[]`. Returns the problems, one text each.
+ * `written`: `{ app, file, path, line, to, service }[]`. Returns the problems, one text each.
  */
 export function check({ written, services, pages, lists }) {
   const problems = [];
@@ -157,13 +193,23 @@ export function check({ written, services, pages, lists }) {
     return hit && kind;
   };
   const elsewhere = Object.entries(lists.elsewhere).flatMap(([app, paths]) => paths.map((path) => ({ app, path })));
+  const asks = new Set();
   for (const w of written) {
-    if (isServed(w.path, services)) continue;
+    const page = isPage(w.path, pages[w.app]);
+    const asked = w.service || lists.requests.includes(w.to);
+    if (lists.requests.includes(w.to)) asks.add(w.to);
+    if (isServed(w.path, services)) {
+      if (w.to !== undefined && !asked && !page)
+        problems.push(`apps/${w.app}/${w.file}:${w.line} — ${w.to}() is handed the service path ${w.path}: name it in "requests".`);
+      continue;
+    }
     if (entry('gap', lists.gaps, w) || entry('joined', lists.joined, w)) continue;
-    if (isPage(w.path, pages[w.app]) || isFile(w.path)) continue;
+    if ((page && !asked) || isFile(w.path)) continue;
     if (entry('elsewhere', elsewhere, w)) continue;
-    problems.push(`apps/${w.app}/${w.file}:${w.line} — ${w.path} is not served by the indexer or the agent, and is no page of the app.`);
+    problems.push(`apps/${w.app}/${w.file}:${w.line} — ${w.path} is not served by the indexer or the agent, and is ${page ? 'asked of a service here' : 'no page of the app'}.`);
   }
+  for (const name of lists.requests)
+    if (!asks.has(name)) problems.push(`service-paths.json — requests ${name} is handed no path any more: remove the entry.`);
   for (const j of lists.joined)
     for (const path of j.calls)
       if (!isServed(path, services)) problems.push(`service-paths.json — joined ${j.app} ${j.path} calls ${path}, which nothing serves.`);

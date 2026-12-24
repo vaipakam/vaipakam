@@ -9,10 +9,13 @@ const SERVICE = servedPaths(`
   const id = url.pathname.match(/^\\/loans\\/(\\d+)$/);
   if (url.pathname.startsWith('/notes/')) { const m = url.pathname.match(/^\\/notes\\/(0x[0-9a-fA-F]{40})$/); }
   if (url.pathname.startsWith('/refresh/84532/')) {}
+  if (url.pathname === '/steps/status') {}
+  if (url.pathname.startsWith('/steps/') && req.method === 'GET') return read(url.pathname.slice('/steps/'.length));
+  function budgetFor(path) { if (path === '/quote' || path.startsWith('/priced/')) return 'QUOTE'; }
 `);
 const served = (p) => isServed(p, [SERVICE]);
 const paths = (text) => writtenPaths('x.ts', text).map((p) => p.path);
-const lists = (over = {}) => ({ gaps: [], joined: [], elsewhere: {}, ...over });
+const lists = (over = {}) => ({ requests: [], gaps: [], joined: [], elsewhere: {}, ...over });
 const run = (text, l = lists(), pages = []) =>
   check({ written: writtenPaths('src/x.ts', text).map((p) => ({ app: 'a', file: 'src/x.ts', ...p })), services: [SERVICE], pages: { a: pages }, lists: l });
 
@@ -20,6 +23,29 @@ test('a service serves its exact paths, its parameters and what only a prefix co
   assert.ok(served('/loans/recent') && served('/loans/*') && served('/notes/*') && served('/refresh/*/*'));
   // A word is never a parameter, and a block of spelled-out routes serves no other.
   assert.ok(!served('/loans/history') && !served('/notes/*/old') && !served('/loans') && !served('/refresh/*'));
+});
+
+test('a prefix that answers by itself serves beside a route spelled out under it', () => {
+  assert.ok(served('/steps/status') && served('/steps/*'));
+});
+
+test('only a test on the request path is a route: a caller budget serves nothing', () => {
+  assert.ok(!served('/quote') && !served('/priced/*'));
+});
+
+test('a page does not stand in for a path asked of a service', () => {
+  const pages = pagePaths('t.ts', "[{ path: '/offers/:id' }]");
+  const l = lists({ requests: ['getJson'] });
+  assert.match(run('getJson(`/offers/${id}?c=1`)', l, pages)[0], /is asked of a service here/);
+  assert.match(run('indexer.getJson(own ? `/offers/${id}` : null)', l, pages)[0], /is asked of a service here/);
+  assert.equal(run('open(`${indexerOrigin}/offers/${id}`)', lists(), pages).length, 1);
+  assert.deepEqual(run('go(`/offers/${id}`)', lists(), pages), []);
+});
+
+test('a function handed a served path is named, and no name outlives its use', () => {
+  assert.match(run("ask('/loans/recent')")[0], /ask\(\) is handed the service path \/loans\/recent/);
+  assert.deepEqual(run("ask('/loans/recent')", lists({ requests: ['ask'] })), []);
+  assert.match(run('', lists({ requests: ['ask'] }))[0], /requests ask is handed no path any more/);
 });
 
 test('a path is read from a string, a template, a chain and a choice', () => {
