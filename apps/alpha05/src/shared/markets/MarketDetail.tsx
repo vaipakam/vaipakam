@@ -24,6 +24,11 @@ import { DurationChart } from './DurationChart';
 import type { PairMarket } from './pairs';
 
 const RateCanvas = lazy(() => import('./RateCanvas').catch(() => ({ default: ChartUnavailable })));
+const PriceSources = lazy(() => import('./PriceSources').then((m) => ({ default: m.PriceSources }), () => ({ default: PricesUnavailable })));
+function PricesUnavailable() {
+  const { text } = useCopy();
+  return <p>{text('priceSources.failed')}</p>;
+}
 function ChartUnavailable() {
   const { text } = useCopy();
   return <p>{text('markets.tableFallback')}</p>;
@@ -44,6 +49,7 @@ export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, da
   const date = dateFilter?.value ?? localDate;
   const setDate = dateFilter?.change ?? setLocalDate;
   const windowDays = daysInWindow(date, clock);
+  const [prices, setPrices] = useState(false);
   const meta = useTokenMeta([pair.lending, pair.collateral]).data;
   const market = { lending: pair.lending, collateral: pair.collateral, durationDays: pair.days[0] ?? 30 };
   const world = useWorldRail();
@@ -96,7 +102,13 @@ export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, da
         <IndexNote chainId={chain.chainId} />
         <div className="market-columns">
           <div className="market-chart">
-            <History market={pair} windowDays={windowDays} />
+            <div className="market-modes" role="group" aria-label={text('priceSources.group')}>
+              <button type="button" aria-pressed={!prices} onClick={() => setPrices(false)}>{text('priceSources.ratesTab')}</button>
+              <button type="button" aria-pressed={prices} onClick={() => setPrices(true)} data-testid="market-prices">{text('priceSources.tab')}</button>
+            </div>
+            {prices ? <Suspense fallback={<p>{text('priceSources.reading')}</p>}>
+              <PriceSources chain={chain} lending={pair.lending} collateral={pair.collateral} />
+            </Suspense> : <History market={pair} windowDays={windowDays} />}
           </div>
           {date && !windowDays ? null :
             <Depth chain={chain} market={market} windowDays={windowDays} borrow={borrow} viewer={viewer} />}

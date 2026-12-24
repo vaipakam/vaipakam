@@ -17,6 +17,7 @@
  * step clears; it is named as such, and the dry run after the approval is
  * the protocol's verdict on the whole request.
  */
+import { readOpenLimit } from '../risk/riskChange';
 import type { Abi, PublicClient } from 'viem';
 import { OfferCreateFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -138,6 +139,9 @@ export interface PostReview {
    *  collateral with no market price). null for a lending offer or an NFT.
    *  Read by the one rule every route shares (`readStampBasis`). */
   stampBasis: StampBasis | null;
+  /** #4531 — the highest loan-to-value a loan on this collateral may open at
+   *  now; null when unread or when no loan-to-value applies. */
+  openLimitBps: bigint | null;
   readAt: number;
 }
 
@@ -447,7 +451,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
           .catch((e: unknown) => ({ kind: 'unread' as const, reason: refusalFromError(e).reason }))
       : Promise.resolve({ kind: 'unpriced' as const });
   const collateralRanged = parsed.collateralFloor < parsed.collateral;
-  const [direct, largest, largestAtFloor, probe, start, partialFill, periodGraceSeconds, tariff, guardPriced] = await Promise.all([
+  const [direct, largest, largestAtFloor, probe, start, partialFill, periodGraceSeconds, tariff, guardPriced, openLimitBps] = await Promise.all([
     lender ? ltv(parsed.amountMax, parsed.collateral) : ltv(parsed.amount, parsed.collateralFloor),
     ranged ? ltv(parsed.amountMax, parsed.collateral) : Promise.resolve(null),
     ranged && collateralRanged ? ltv(parsed.amountMax, parsed.collateralFloor) : Promise.resolve(null),
@@ -475,6 +479,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     parsed.cadence === 0 ? Promise.resolve(null) : r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(periodGraceLookupDays(parsed.cadence)))).catch(() => null),
     readPostTariff(own, diamond, parsed, pair, lendingClass),
     parsed.guardBps === null ? Promise.resolve(null) : r<boolean>((c) => readGuardPriced(c, diamond, pair.lending, pair.collateral)),
+    priced && !lender ? r<bigint | null>((c) => readOpenLimit(c, diamond, pair.collateral)).catch(() => null) : Promise.resolve(null),
   ]);
   const probed = probe === null ? null : judgeLimit(probe, allowanceCovers);
   const risk: PostRisk = {
@@ -496,6 +501,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     lendingClass,
     collateralClass,
     stampBasis,
+    openLimitBps,
     risk,
     maxDurationDays,
     graceSeconds,

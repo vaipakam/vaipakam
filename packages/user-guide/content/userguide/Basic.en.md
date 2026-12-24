@@ -10,6 +10,14 @@ section corresponds to an `(i)` info icon next to a card title.
 > right) → **Mode** → **Advanced**. The (i) "Learn more" links
 > inside the app will then start opening the Advanced guide.
 
+#### What the new app does
+
+You borrow or lend at a fixed rate for a fixed term that both sides
+agree. Each side's tokens sit in that side's own vault. Collateral can
+be sold if a loan's health falls too low, or if the loan is unpaid
+after its grace period. Your wallet asks you to sign every step. The
+app shows these points once, on your first visit.
+
 ---
 
 <a id="chapter.dashboard"></a>
@@ -509,6 +517,14 @@ where the position becomes unsafe are on the same card.
 If the collateral is illiquid (an NFT or a token with no live
 price feed), these numbers can't be computed. Both sides agreed to
 that outcome at offer creation.
+
+#### Before and after a change
+
+When you add collateral, take some back or repay a part, the review
+shows both figures now and after the step. One bar places them beside
+the highest loan-to-value a loan may open at and the point where the
+loan can be liquidated. A review that opens a loan shows the same bar.
+Prices keep moving, so the figures can differ once your step confirms.
 
 <a id="loan-details.collateral-risk:lender"></a>
 

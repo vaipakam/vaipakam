@@ -43,6 +43,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     lendingClass: 'liquid',
     collateralClass: 'liquid',
     stampBasis: null,
+    openLimitBps: null,
     risk: {
       direct: { kind: 'value', bps: 5_000n },
       largest: null,

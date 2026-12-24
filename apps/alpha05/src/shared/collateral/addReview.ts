@@ -7,10 +7,10 @@
  *
  * A top-up moves exactly the amount chosen (the protocol pulls that amount
  * and checks it all arrived), so a larger standing approval is left as it
- * is and a smaller one is raised to exactly the amount. No view states the
- * health factor a top-up leads to ahead of the call, so the review states
- * the figures now and the finish card states the protocol's own figures
- * after, from the transaction's log.
+ * is and a smaller one is raised to exactly the amount. The review
+ * states the health factor now and the one the top-up leads to at today's
+ * prices (`risk/riskChange`); the finish card states the protocol's own
+ * figures after, from the transaction's log.
  */
 import { sameVaultPay, topUpConsolidates, vaultPayAvailability, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '@vaipakam/lib/vaultPay';
 import { erc20Abi, type Abi, type PublicClient } from 'viem';
