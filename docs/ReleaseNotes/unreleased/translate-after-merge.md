@@ -1,4 +1,4 @@
-## Thread — New app and guide text ships in English first (PR #TBD)
+## Thread — New app and guide text ships in English first (PR #5174)
 
 Adding or changing text in the main app, the site or the user guides no longer needs the other languages in the same change. Until a text is translated, readers of the other languages see it in English, never an empty place or a key name.
 
