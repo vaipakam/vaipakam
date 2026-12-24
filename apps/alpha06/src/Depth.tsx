@@ -17,7 +17,7 @@ import { direct } from './Trade.tsx'
 import { directGap, displayLevels, ladder, type PickRate, type Floor as Level } from './orderBook.ts'
 import type { Trade } from './protocol.ts'
 
-type Budget = { apr: number; amount: bigint }
+import type { MarketIntent, TermSnapshot } from './termComparison.ts'
 
 type Capacity = { termDays: number; total: string; lenders: number; levels: Level[]; judgedAt: number }
 
@@ -104,6 +104,9 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
 
 export function Depth({
   date,
+  lend,
+  snapshot,
+  setDate,
   budget,
   pair,
   rows,
@@ -114,7 +117,10 @@ export function Depth({
   pick,
 }: {
   date: string
-  budget: Budget
+  lend: boolean
+  snapshot: TermSnapshot
+  setDate: (date: string) => void
+  budget: MarketIntent
   pair: Pair
   rows: Quote[]
   days: number
@@ -175,8 +181,8 @@ export function Depth({
           </Dialog>
         )}
       </div>
-      {days > 0 && <DateSources bookDays={days} pair={pair} rows={rows} date={date} account={account} viewer={viewer}
-        now={now} auto={auto ? autoTotal : undefined}/>}
+      {budget.mode !== 'auto' && <DateSources lend={lend} snapshot={snapshot} setDate={setDate} intent={budget} bookDays={days} pair={pair} date={date} account={account} viewer={viewer}
+        auto={auto ? autoTotal : undefined}/>}
       <div className="bookViews" role="group" aria-label="Order book sides">
         {['Both', 'Lend offers', 'Borrow requests'].map(label =>
           <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>{text(label)}</button>

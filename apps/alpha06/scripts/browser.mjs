@@ -73,6 +73,21 @@ export async function visit(
         headers:{'Access-Control-Allow-Origin':origin},
         json:{chains:[{chainId:84532,deployment:{diamond:fixtureDiamond,resetPending:false}}]},
       })
+      // Serve a controlled three-day estimate even on the two-day query.
+      // The UI must reject the wrong term and never add it to the posted offer.
+      if (stage === 'freshBorrow' && u.origin === 'https://indexer.vaipakam.com' && u.pathname === '/market/lend-book') {
+        const total = String(25n * 10n ** 18n)
+        return route.fulfill({
+          headers: { 'Access-Control-Allow-Origin': origin },
+          json: {
+            chainId: 84532, indexBehind: false, termDays: 3, judgedAt: now / 1000,
+            lendingAsset: fixtureTokens.liquidToken2.toLowerCase(),
+            collateralAsset: fixtureTokens.mWeth.toLowerCase(),
+            allocation: 'balance-counted-once-lowest-floor-first', total, lenders: 1,
+            levels: [{ amount: total, rateBps: 500, atLeast: false }],
+          },
+        })
+      }
       if (u.origin !== origin) return route.abort()
       if (u.pathname === '/api/token-check') {
         const rows = stage === 'welcome' ? {
@@ -274,12 +289,24 @@ export async function visit(
         await captureFresh('-form')
       }
       const writesBeforeComparison = walletWrites
-      if (!lend) await ticket.locator('.compareTerm').click()
+      await ticket.locator('.compareTerm').click()
       const sources = page.locator('#date-sources')
-      assert.equal(await sources.locator('dd').first().textContent(),lend?'0':'100')
-      await sources.locator('summary').click()
-      if (!lend) await sources.getByRole('columnheader',{name:'2d'}).waitFor()
-      else await sources.getByText('No other lender offers in this snapshot.').waitFor()
+      if (lend) {
+        await sources.getByText('Shorter requests').waitFor()
+      } else {
+        const auto = sources.locator('dd').last()
+        const term = d => sources.locator('.termChoices button').filter({hasText:'· '+d+'d'})
+        await auto.filter({hasText:/^25$/}).waitFor({timeout:15000})
+        assert.equal(await sources.locator('.termChoices [aria-pressed=true] > bdi').textContent(),'100')
+        await term(2).click()
+        await page.getByText('Fresh Auto-lend data unavailable.',{exact:true}).waitFor({timeout:15000})
+        assert.equal(await auto.textContent(),'Unavailable')
+        assert.equal(await sources.locator('.termChoices [aria-pressed=true] > bdi').textContent(),'100')
+        await term(3).click()
+        await auto.filter({hasText:/^25$/}).waitFor({timeout:15000})
+        await sources.locator('summary').click()
+        await sources.getByRole('columnheader',{name:'2d'}).waitFor()
+      }
       await sources.evaluate(el=>el.scrollIntoView({block:'center'}))
       await width()
       await captureFresh('-date-sources')

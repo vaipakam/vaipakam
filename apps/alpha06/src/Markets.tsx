@@ -1,3 +1,4 @@
+import { termSnapshot, type MarketIntent } from './termComparison.ts'
 import { useDisplayText } from './displayContext.ts'
 import {useOrderClock} from './useOrderClock.ts'
 import {currentOrders, utcStamp} from './datedOrder.ts'
@@ -481,18 +482,18 @@ export function Market({
   }
   const current = verified ? mergeMarket(feed, verified.changes, verified.snapshot) : feed
   useOrderClock(current.orders)
-  const orders = currentOrders(current.orders).filter((x) => x.pair === pair.id),
+  const now = Date.now()
+  const orders = currentOrders(current.orders, now / 1000).filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [picked, copy] = useState<PickRate>()
   const text = useDisplayText()
   const [tab, choose] = useState('Order book')
   const [date, setDate] = useState('')
-  const [budget, setBudget] = useState({ apr: 0, amount: 0n })
+  const [budget, setBudget] = useState<MarketIntent>({ apr: 0, amount: 0n, mode: 'find' })
   const [lend, setLend] = useState(initialLend)
   // Re-evaluate the UTC term even if the market feed is idle.
   const [, refreshTerm] = useState(0)
   useEffect(() => {
-    if (!date) return
     const refresh = () => refreshTerm(value => value + 1)
     const timer = setInterval(refresh, 15000)
     document.addEventListener('visibilitychange', refresh)
@@ -500,8 +501,9 @@ export function Market({
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [date])
-  const days = termDays(date, Date.now())
+  }, [])
+  const days = termDays(date, now)
+  const snapshot = termSnapshot(orders, pair.id, now, viewer ?? account, lend, days, budget.draft, feed.time)
   return (
     <>
       <a href="#/markets" className="back">
@@ -572,6 +574,9 @@ export function Market({
                   document.querySelector('.ticket')?.scrollIntoView({ block: 'start' })
                 }}
                 budget={budget}
+                lend={lend}
+                snapshot={snapshot}
+                setDate={setDate}
                 pair={pair}
                 rows={orders}
                 account={account}
@@ -617,7 +622,7 @@ export function Market({
             </section>
           )}
         </div>
-        <Ticket initialPost={initialPost}
+        <Ticket initialPost={initialPost} snapshot={snapshot}
           compareTerm={() => {
             choose('Order book')
             requestAnimationFrame(() => {
