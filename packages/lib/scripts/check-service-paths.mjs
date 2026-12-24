@@ -64,7 +64,7 @@ function pathTest(n) {
     const method = n.expression.name.text;
     if (method === 'match' && arg?.kind === ts.SyntaxKind.RegularExpressionLiteral) {
       // `^\/loans\/(\d+)$`: a part that is not a plain word is a parameter.
-      const whole = /^\/\^((?:\\\/.+)+)\$\/\w*$/.exec(arg.text);
+      const whole = /^\/\^(\\\/.+)\$\/\w*$/.exec(arg.text);
       if (whole) return { exact: whole[1].split('\\/').slice(1).map((s) => (/^[a-zA-Z][\w-]*$/.test(s) ? s : '*')) };
     } else if (method === 'startsWith' && arg && ts.isStringLiteralLike(arg) && /^\/\w.*\/$/.test(arg.text)) {
       return { prefix: segments(arg.text.slice(0, -1)) };
