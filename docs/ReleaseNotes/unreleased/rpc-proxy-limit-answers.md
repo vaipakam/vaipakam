@@ -1,4 +1,4 @@
-## Thread — A provider's spent limit never holds a page to the RPC proxy (PR #TBD)
+## Thread — A provider's spent limit never holds a page to the RPC proxy (PR #5168)
 
 The connected apps read a network through our read-only proxy and, when it can't answer, through the network's public endpoint. When the provider behind the proxy refuses a call with an HTTP error, the proxy answers with one too, and the app moves on.
 
