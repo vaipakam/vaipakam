@@ -26,7 +26,7 @@ import {
 } from '../src/protocol.ts'
 import { exerciseLifecycle, type Visit } from './direct.ts'
 export async function run(url: string, deployed: Address, refresh: () => Promise<void>, visit: Visit) {
-  assert.equal(url, 'http://127.0.0.1:8547')
+  assert.equal(url, 'http://127.0.0.1:8548')
   assert.equal(deployed.toLowerCase(), diamond.toLowerCase())
   const c = createPublicClient({ transport: http(url, { retryCount: 0 }) })
   const call = (method: string, params: unknown[] = []) => c.request({ method, params } as never)

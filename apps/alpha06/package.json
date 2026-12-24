@@ -12,6 +12,7 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "test:wave9": "node --experimental-strip-types --test tests/wave9.test.ts tests/instant.test.ts && pnpm --filter @vaipakam/anvil-harness exec tsx ../../apps/alpha06/scripts/checkBuilders.mjs",
     "test:fresh": "pnpm --filter @vaipakam/anvil-harness exec tsx ../../apps/alpha06/scripts/fresh.mjs",
+    "test:services": "pnpm --dir ../keeper exec vitest run --config ../alpha06/scripts/services/vitest.config.mjs",
     "test:date-sources": "node scripts/dateSources.mjs",
     "test:markets": "node --experimental-strip-types --test tests/channels.test.ts tests/testMarkets.test.ts tests/discovery.test.ts tests/contacts.test.ts tests/walletLists.test.ts tests/listFixtures.test.ts tests/market.test.ts tests/calendar.test.ts tests/termComparison.test.ts tests/orderBook.test.ts tests/planning.test.ts tests/range.test.ts tests/routing.test.ts tests/atomic.test.ts tests/instant.test.ts tests/marketChanges.test.ts tests/datedOrder.test.ts tests/liveMarket.test.ts",
     "test:portfolio": "node --experimental-strip-types --test tests/positionRules.test.ts tests/channels.test.ts tests/accountNotices.test.ts tests/guide.test.ts tests/openings.test.ts tests/actions.test.ts tests/confirmations.test.ts tests/funds.test.ts tests/claimPlan.test.ts tests/loanTools.test.ts tests/advanced.test.ts tests/receiptRecovery.test.ts",
@@ -32,6 +33,7 @@
     "dashboard": "node --experimental-strip-types scripts/dashboard.mjs",
     "test:panels": "node --experimental-strip-types --test tests/panels.test.ts && node scripts/panelBudget.mjs",
     "test:keyboard": "node scripts/accessibility.mjs",
+    "rehearse:services": "node scripts/rehearse.mjs --services",
     "rehearse": "node scripts/rehearse.mjs"
   },
   "dependencies": {
