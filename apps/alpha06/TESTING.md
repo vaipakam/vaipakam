@@ -76,9 +76,15 @@ To extend the suite, add a named visit in the fork rehearsal when its prerequisi
 
 ## Live alert checks
 
+Run npm run test:channels. A failed readiness check hides setup. Retry within Settings without signing. Simulated opt-in, status, link, phrase and unlink must pass at both widths in both themes. Malformed codes remain hidden. A valid 24-character testnet code with a null URL opens only @VaipakamBot, as does a matching service URL. The link expires and stays out of browser storage. Other destinations, including support, are refused. This does not verify live delivery.
+
+
 Compare the bell to Needs attention on both sides. Grant browser permission in an isolated profile, verify one generic notification for outstanding actions and none for an empty inbox. Compare My activity receipt blocks to the wallet RPC, including a terms-only wallet. Check /health/ingest and /keeper/steps on the indexer. Only a recent owner alert ledger scan indicates coverage. Browser notifications, subscription and actual remote delivery are separate checks.
 
 ## Additional device and deployment checks
+
+After building, run `npm run test:layout` with Playwright Chromium (or CHROMIUM_PATH). Set LAYOUT_OUTPUT to a new directory for screenshots. The offline empty feed must render Home, Markets and the guide at eight widths from 320 to 1920 in both themes without page errors or horizontal overflow.
+
 
 Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.
 
@@ -203,6 +209,9 @@ Open Orders sorted by newest in a borrower tab and Markets and Portfolio in inde
 While the index still shows an active loan after repayment, replace the pending window. The affected history row shows Updating… during verification and Unverified on a failed or missing wallet result. Other rows retain their status.
 
 ## Private offers and contacts
+
+Search by address and by nickname. Removing a contact shows the full wallet address. Keep contact cancels. A stale removal after a rename in a second tab must fail.
+
 
 Run `npm run test:markets` for contacts and signed list boundaries, then `npm run test:release` for the private loan. On the isolated fork verify the vault shortfall deposit, mobile contact entry, invalid address, zero-transaction signature, wrong wallet, cancellation, acceptance, replay refusal and both positions. Check the public offer book receives no signed link payload.
 
