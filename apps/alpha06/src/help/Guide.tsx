@@ -1,3 +1,4 @@
+import { useDisplayText } from '../displayContext.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Info, X } from 'lucide-react'
@@ -19,27 +20,28 @@ function Article({ id, panel }: {id: Topic; panel?: boolean}) {
 }
 
 export function Guide({ path }: {path: string}) {
+  const t = useDisplayText()
   const [query, search] = useState('')
   const found = topicIds.find(id => id === path)
   const rows = results(query)
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => { heading.current?.focus({preventScroll:true}) }, [path])
   const definitions = terms(query)
-  return <section lang="en" dir="ltr" className="userGuide">
-    <a href={path ? '#/guide' : '#/home'}>← {path ? 'All topics' : 'Home'}</a>
-    <h1 ref={heading} tabIndex={-1}>User guide</h1>
+  return <section className="userGuide">
+    <a href={path ? '#/guide' : '#/home'}>← {t(path ? 'All topics' : 'Home')}</a>
+    <h1 ref={heading} tabIndex={-1}>{t('User guide')}</h1>
     {found ? <div className="panel pad"><Article id={found}/></div> : <>
       {path && <p role="status">Topic unavailable. Browse or search the guide.</p>}
-      <input type="search" aria-label="Search guide" placeholder="Search the guide" value={query} onChange={e=>search(e.target.value)}/>
+      <input type="search" aria-label={t('Search the guide')} placeholder={t('Search the guide')} value={query} onChange={e=>search(e.target.value)}/>
       {!rows.length && <p role="status">No topics found. Try a different search.</p>}
-      {definitions.length > 0 && <details className="panel pad">
+      {definitions.length > 0 && <details lang="en" dir="ltr" className="panel pad">
         <summary>Glossary · {definitions.length}</summary>
         <dl>{definitions.map(([key,name,description])=>
           <div key={key}><dt><strong>{name}</strong></dt><dd>{description}</dd></div>)}</dl>
       </details>}
       {Object.entries(sections).map(([section,label])=>{
         const matches = rows.filter(id=>id.startsWith(section+'/'))
-        return matches.length ? <section key={section} className="section">
+        return matches.length ? <section lang="en" dir="ltr" key={section} className="section">
           <h2>{label}</h2>
           <div className="guideGrid">{matches.map(id=><a className="panel pad" key={id} href={'#/guide/'+id}>
             <h3>{topics[id][0]}<span aria-hidden>→</span></h3>
