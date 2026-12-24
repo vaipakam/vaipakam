@@ -16,9 +16,9 @@ const result=await build({
     name:'read-only-forms',
     resolveId(id){if(id===entry)return id},
     transform(code,id){
+      if(id.endsWith('/src/Advanced.tsx'))return code+'\nexport {Sale,Refinance}'
       if(id.endsWith('/src/Instant.tsx'))return code.replace('availability(access)','Promise.resolve(undefined)')
         .replace('await permission(k, rule.slot)','({rule:{termsSetAt:1n},consent:{fills:false},age:3600n,ready:0n,now:1n})')
-      if(id.endsWith('/src/Advanced.tsx'))return code+'\nexport {Sale,Refinance}'
     },
     load(id){
       if(id!==entry)return

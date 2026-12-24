@@ -1074,6 +1074,14 @@ summary svg {
   padding-inline: 5px;
   font-size: 13px;
 }
+.instantPermission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-block-start: 12px;
+}
+.instantPermission p { line-height: 1.55; }
+
 .endDate {
   margin-block: 14px;
   max-width: 100%;
@@ -2951,11 +2959,3 @@ html[dir="rtl"] .flowArrow {
 .reviewFigures dt {
   text-align: start;
 }
-
-.instantPermission {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  margin-block-start: 12px;
-}
-.instantPermission p { line-height: 1.55; }
