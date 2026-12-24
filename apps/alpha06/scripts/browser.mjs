@@ -584,9 +584,44 @@ export async function visit(
         await page.getByText('Enter a valid wallet address.').waitFor()
         await field.fill(other)
         await click('Save contact')
+        const slot = 'alpha06.private.1.' + account.toLowerCase()
+        const savedName = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)).contacts[0]?.name, slot)
+        for (const size of [1280,375]) {
+          await page.setViewportSize({width:size,height:812})
+          for (const light of [true,false]) {
+            if (!!(await page.locator('.app.light').count()) !== light) await switchTheme()
+            await page.locator(light ? '.app.light' : '.app:not(.light)').waitFor()
+            await click('Remove')
+            await dialog.getByText('Remove this contact?').waitFor()
+            assert.ok((await dialog.innerText()).toLowerCase().includes(other.toLowerCase()))
+            assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth + 1))
+            if (process.env.ALPHA06_SCREENSHOTS) await page.screenshot({
+              path: process.env.ALPHA06_SCREENSHOTS+'/contact-review-'+size+'-'+(light?'light':'dark')+'.png',
+            })
+            await click('Keep contact', dialog)
+            assert.equal(await savedName(), 'Test borrower')
+          }
+        }
+        await click('Remove')
+        await page.evaluate(key => {
+          const book = JSON.parse(localStorage.getItem(key))
+          book.contacts[0].name = 'Renamed'
+          localStorage.setItem(key, JSON.stringify(book))
+          window.dispatchEvent(new StorageEvent('storage',{key}))
+        }, slot)
+        await click('Remove contact', dialog)
+        await page.getByText(/contact changed in another tab/).waitFor()
+        assert.equal(await savedName(), 'Renamed')
+        await click('Remove')
+        await dialog.getByText('Renamed', {exact:true}).waitFor()
+        await click('Remove contact', dialog)
+        await page.getByText(/Contact removed/).waitFor()
+        assert.equal(await savedName(), undefined)
+        await page.getByLabel('Nickname',{exact:true}).fill('Test borrower')
+        await field.fill(other)
+        await click('Save contact')
         await click('Edit nickname')
         await page.getByLabel('Nickname',{exact:true}).fill('Unsaved edit')
-        const slot = 'alpha06.private.1.' + account.toLowerCase()
         await page.evaluate(key => {
           const book = JSON.parse(localStorage.getItem(key))
           book.contacts[0].name = 'Other tab'
@@ -606,6 +641,7 @@ export async function visit(
         await page.getByLabel('Import signed list').setInputFiles({
           name:'list.json', mimeType:'application/json', buffer:Buffer.from(listFileText(file)),
         })
+        await see('1 wallet · 1 added · 0 removed · 0 renamed')
         await see('Keep Other tab')
         await click('Save list and new contacts')
         await see('Visitors · v1')
@@ -622,6 +658,7 @@ export async function visit(
             await page.locator(light ? '.app.light' : '.app:not(.light)').waitFor()
             await btn('Save list and new contacts').scrollIntoViewIfNeeded()
             await width()
+            await see('1 wallet · 1 added · 1 removed · 0 renamed')
             await see('Removed · Suggested')
           }
         }
