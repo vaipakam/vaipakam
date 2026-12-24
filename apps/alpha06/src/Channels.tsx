@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import { useEffect, useState } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
 import {
@@ -119,6 +120,7 @@ function DisableLocal({ wallet }: { wallet: string }) {
 }
 
 export function ChannelSettings({ account }: { account?: string }) {
+  const t = useDisplayText()
   const provider = useWalletProvider()
   const [check, set] = useState<{ wallet: string; provider: EIP1193Provider; ok: boolean; availability?: Availability }>()
   const [attempt, retry] = useState(0)
@@ -136,7 +138,7 @@ export function ChannelSettings({ account }: { account?: string }) {
   return (
     <div className="channelSettings">
       <strong>
-        Notification settings
+        {t('Notification settings')}
         <Help topic="settings/channels" />
       </strong>
       <small>{network.name} · Wallet actions and account changes stay visible in Alerts.</small>

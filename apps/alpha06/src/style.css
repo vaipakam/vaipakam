@@ -2908,3 +2908,31 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .alertPreferences [role=status]:not(:empty) { padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--wash) }
 .alertPreferences > summary::after { content:'+'; margin-left:auto }
 .alertPreferences[open] > summary::after { content:'−' }
+/* Allow long labels to use another line without moving actions off the screen. */
+.toolbar .tabs, .activityLinks { min-width:0; flex-wrap:wrap }
+.toolbar .tabs button, .directoryTools .networks button, .directoryTools .networks a,
+.activityLinks a, .featuredMarkets a, .choice > div { min-width:0; overflow-wrap:anywhere; white-space:normal }
+@media (max-width:760px) {
+  nav a { min-width:0; text-align:center }
+  .directoryTools .networkTrigger { min-width:0; white-space:normal }
+  .directoryTools .networkMarks { flex-shrink:0 }
+  html:not([lang=en]) .directoryTools {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html:not([lang=en]) .directoryTools .scopeBar {grid-column:1/-1}
+  html:not([lang=en]) .directoryTools .networks button {grid-column:1/-1;grid-row:3;justify-content:center}
+  .toolbar .tabs button { flex:1 1 25%; justify-content:center }
+}
+main > footer.between button, .bookViews button, .marketTabs button, .portfolioTabs a {
+  min-width:0;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+main > footer.between button { text-align:start }
+html:not([lang=en]) .marketTabs { flex-wrap:wrap }
+html:not([lang=en]) .toolbar .tabs button { flex-basis:auto }
+
+/* The wallet picker renders English and positions its slides from the left.
+   Inheriting RTL moves the active desktop slide outside the viewport. */
+html[dir="rtl"] #__CONNECTKIT__ {
+  direction: ltr;
+}

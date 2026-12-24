@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import type { Network } from './chains.ts'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -121,7 +122,8 @@ export function History({ loans, market }: {
   loans: (Loan & {origin?: Network})[]
   market?: (origin: Network, pair: Pair) => ReactNode
 }) {
-  if (!loans.length) return <p className="empty">No matching loans in recent history.</p>
+  const text = useDisplayText()
+  if (!loans.length) return <p className="empty">{text('No matching loans in recent history.')}</p>
   return (
     <Pages
       rows={loans}
