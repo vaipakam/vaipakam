@@ -18,6 +18,7 @@ import {SellerClaimFacet} from "../src/facets/SellerClaimFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {IRepriceDiamondViews} from "./lib/RepriceVenueReport.sol";
+import {OfferPostCommit} from "./lib/OfferPostCommit.sol";
 
 /**
  * @title BaseSepoliaSellerClaim
@@ -105,7 +106,7 @@ contract BaseSepoliaSellerClaim is Script {
         vm.startBroadcast(lenderKey);
         ERC20Mock(mUsdc).mint(lender, principal);
         ERC20Mock(mUsdc).approve(diamond, principal);
-        uint256 offerId = OfferCreateFacet(diamond).createOffer(
+        uint256 offerId = OfferPostCommit.post(lenderKey, diamond, 
             _lenderOffer(mUsdc, principal, tLiq, collateral, rateBps),
             type(uint64).max
         );
@@ -145,7 +146,7 @@ contract BaseSepoliaSellerClaim is Script {
         vm.startBroadcast(buyerKey);
         ERC20Mock(loan.principalAsset).mint(buyer, loan.principal);
         ERC20Mock(loan.principalAsset).approve(diamond, loan.principal);
-        uint256 buyOfferId = OfferCreateFacet(diamond).createOffer(_buyOffer(loan), type(uint64).max);
+        uint256 buyOfferId = OfferPostCommit.post(buyerKey, diamond, _buyOffer(loan), type(uint64).max);
         vm.stopBroadcast();
         console.log("Posted buy offer (predicted id - read OfferCreated from the receipt):", buyOfferId);
         console.log("Next, a few seconds from now: SC_STAGE=sell SC_LOAN_ID / SC_BUY_OFFER_ID =", loanId, buyOfferId);

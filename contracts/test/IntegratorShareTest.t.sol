@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -24,6 +25,9 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title IntegratorShareTest — #3682 / #3719 / #3720
 /// @notice The integrator registry and the integrator's slice of the loan
@@ -108,14 +112,17 @@ contract IntegratorShareTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
     function _lenderOffer() internal returns (uint256 offerId) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, address(0)), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -382,6 +389,52 @@ contract IntegratorShareTest is SetupTest {
         assertEq(reg.getIntegrator(integ).loansBrought, 1, "a suspended entry's loans still count");
     }
 
+    /// @dev A screen that flags exactly `who`.
+    function _flagOnly(address who) internal {
+        MockSanctionsList oracle = new MockSanctionsList();
+        oracle.setFlagged(who, true);
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
+    }
+
+    /// A flagged integrator refuses no loan and is paid nothing: its share
+    /// stays with the platform's part of the fee, the fee the borrower pays is
+    /// the same, and the event names the refusal (design ruling 2026-12-08:
+    /// the code is right, PLT-060's "flagged integrator" changes).
+    /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-003 extra
+    function test_flaggedIntegrator_loanOpens_shareKeptByThePlatform_feeUnchanged() public {
+        _register(integ, payout, 0, "Acme");
+        _flagOnly(integ);
+        uint256 offerId = _lenderOffer();
+        uint256 t0 = _treasuryBal();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.Flagged);
+        uint256 loanId = _acceptVia(offerId, integ);
+        assertGt(loanId, 0, "the loan opens");
+        assertEq(_vaultBal(payout), 0, "the flagged integrator is paid nothing");
+        assertEq(_vaultBal(integ), 0, "nor its own wallet's vault");
+        assertEq(_treasuryBal() - t0, FEE, "a direct accept pays no matcher, and the refused share stays in the treasury leg: the whole fee");
+        assertEq(_vaultBal(borrower), PRINCIPAL - FEE, "the fee charged is the same");
+    }
+
+    /// The same when only the integrator's payout account is flagged.
+    /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-003 extra
+    function test_flaggedIntegratorPayout_loanOpens_shareKeptByThePlatform_feeUnchanged() public {
+        _register(integ, payout, 0, "Acme");
+        _flagOnly(payout);
+        uint256 offerId = _lenderOffer();
+        uint256 t0 = _treasuryBal();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.Flagged);
+        uint256 loanId = _acceptVia(offerId, integ);
+        assertGt(loanId, 0, "the loan opens");
+        assertEq(_vaultBal(payout), 0, "the flagged payout account is paid nothing");
+        assertEq(_treasuryBal() - t0, FEE, "a direct accept pays no matcher, and the refused share stays in the treasury leg: the whole fee");
+        assertEq(_vaultBal(borrower), PRINCIPAL - FEE, "the fee charged is the same");
+    }
+
     function test_borrowerIsDeclaredContract_paysNothing() public {
         address[] memory declared = new address[](1);
         declared[0] = borrower;
@@ -471,7 +524,7 @@ contract IntegratorShareTest is SetupTest {
     function test_borrowerOffer_integratorPaidOnAccept() public {
         _register(integ, payout, 0, "Acme");
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, integ), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -494,7 +547,7 @@ contract IntegratorShareTest is SetupTest {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true); // the match entry's switch
         uint256 lo = _lenderOffer();
         vm.prank(borrower);
-        uint256 bo = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, integ), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
@@ -512,7 +565,7 @@ contract IntegratorShareTest is SetupTest {
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender, integ);
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
         uint256 t0 = _treasuryBal();
         _acceptVia(offerId, address(0));
@@ -547,7 +600,7 @@ contract IntegratorShareTest is SetupTest {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         uint256 lo = _lenderOffer();
         vm.prank(borrower);
-        uint256 bo = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, integ), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
@@ -566,5 +619,33 @@ contract IntegratorShareTest is SetupTest {
         uint256 loanId = _acceptVia(offerId, address(0));
         assertEq(_keptFee(loanId), FEE);
         assertEq(_keptFee(loanId), _treasuryBal() - t0);
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The loan opens for every integrator; one confirmed listed, by
+    ///         its id or by its payout account, is paid nothing while the list
+    ///         cannot be read, any other is paid.
+    /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-065 functional
+    function test_integratorShare_confirmedFlagRemembered() public {
+        _register(integ, payout, 0, "Acme");
+        uint256 offerId = _lenderOffer();
+        address[2] memory asked = [integ, payout];
+        for (uint256 i; i < asked.length; ++i) {
+            for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+                uint256 snap = vm.snapshotState();
+                bool barred = LibTestListCase.put(address(diamond), asked[i], LibTestListCase.Case(c));
+                if (barred) {
+                    vm.expectEmit(true, true, true, true, address(diamond));
+                    emit IntegratorShareSettled(
+                        _nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.Flagged
+                    );
+                }
+                assertGt(_acceptVia(offerId, integ), 0, "the loan opens");
+                assertEq(_vaultBal(payout) + IERC20(mockERC20).balanceOf(payout) > 0, !barred, "the share");
+                vm.revertToState(snap);
+            }
+        }
     }
 }

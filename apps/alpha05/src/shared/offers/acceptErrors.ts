@@ -69,8 +69,23 @@ export const ACCEPT_ERRORS = [
   // #4399 — the collateral asset's pledged total is short, so new loans in it
   // are stopped until the record is corrected.
   'PledgeRecordShort',
+  // #4475 — the collateral's opening stamp is outside the bound the
+  // borrower's request carries.
+  'OpeningStampOutsideBound',
+  // #4810 — a signed order's taker stages: the taker is not on the order's
+  // list, a malformed taker form, or the list stage has not opened yet.
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ] as const;
-export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised';
+/** The app's own refusal beside the protocol's: the opening screen can't be
+ *  read, so an acceptance is refused though the preview, which reports only
+ *  a real flag, names nothing (`readPreview`). */
+export const SCREEN_UNAVAILABLE = 'ScreenUnavailable';
+export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised' | typeof SCREEN_UNAVAILABLE;
 
 export function acceptErrorName(code: number): AcceptErrorName {
   return ACCEPT_ERRORS[code] ?? 'Unrecognised';

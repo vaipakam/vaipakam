@@ -15,8 +15,9 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError, UNRECOGNISED } from '../eligibility/refusal';
 import { SWITCH_EFFECTS } from '../eligibility/switchClasses';
 import { diamondMayMove, holds, readErc721, readErc1155, type Erc721State, type Erc1155State } from '../nft/nft';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { readGraceSeconds, readTreasuryFeeBps, readVault } from '../offers/reads';
+import { assumedProof, assumeSignedOverride } from '../post/vaultCommit';
 import { CREATE_ABI, judgeDryRun, readMaxDurationDays, type CreateVerdict } from '../post/postReview';
 import { needFromRefusal, type RiskNeed, type RiskPair } from '../risk/riskAccess';
 import { askThrough } from '../tx/simulate';
@@ -84,7 +85,7 @@ export async function readListReview(own: OwnStateClient, diamond: Hex, draft: L
     draft.standard === 'erc721'
       ? r<Erc721State>((c) => readErc721(c, draft.nft, draft.tokenId, account, diamond))
       : r<Erc1155State>((c) => readErc1155(c, draft.nft, draft.tokenId, account, diamond)),
-    r<AssetClass>((c) => readAssetClass(c, diamond, draft.payment)),
+    r<AssetClass>((c) => readOpeningClass(c, diamond, draft.payment)),
     r<bigint>((c) => readTodayBufferBps(c, diamond)),
     r<bigint>((c) => readGraceSeconds(c, diamond, draft.days)),
     r<bigint>((c) => readMaxDurationDays(c, diamond)),
@@ -94,7 +95,12 @@ export async function readListReview(own: OwnStateClient, diamond: Hex, draft: L
   ]);
   const holding: ListHolding = draft.standard === 'erc721' ? { kind: 'erc721', state: held as Erc721State } : { kind: 'erc1155', state: held as Erc1155State };
   const covers = !needsMove({ holding, diamond });
-  const dry = await askThrough(own, async (c) => c.simulateContract({ address: diamond, abi: CREATE_ABI, functionName: 'createOffer', args: [params, await chainValidUntil(c, 'postRentalListing')], account }));
+  // The review signs nothing (#3379): the vault commitment is dry-run with
+  // the signature assumed, and the send-time dry run carries the real one.
+  const dry = await askThrough(own, async (c) => {
+    const validUntil = await chainValidUntil(c, 'postRentalListing');
+    return c.simulateContract({ address: diamond, abi: CREATE_ABI, functionName: 'createOffer', args: [params, validUntil, assumedProof(validUntil)], account, stateOverride: assumeSignedOverride(account) });
+  });
   return {
     identity,
     account,
@@ -131,9 +137,10 @@ export function listApprovalPrompts(r: Pick<ListReview, 'holding' | 'diamond'>):
   return r.holding.kind === 'erc721' ? 1 : 2;
 }
 
-/** The wallet prompts posting asks for: the approval steps, and the listing. */
+/** The wallet prompts posting asks for: the approval steps, the vault
+ *  commitment's signature (#3379), and the listing. */
 export function listPromptCount(r: Pick<ListReview, 'holding' | 'diamond'>): number {
-  return 1 + listApprovalPrompts(r);
+  return 2 + listApprovalPrompts(r);
 }
 
 /** What the wallet lacks of the NFT the listing names. */

@@ -5,9 +5,14 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
-import {LibPermit2, ISignatureTransfer} from "../libraries/LibPermit2.sol";
 import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
+import {LibOfferCommitment} from "../libraries/LibOfferCommitment.sol";
+import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -15,7 +20,6 @@ import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
-import {LibUserVault} from "../libraries/LibUserVault.sol";
 
 /**
  * @title OfferCreateFacet
@@ -362,15 +366,31 @@ contract OfferCreateFacet is
      *        wants. Checked by `LibTiming.requireDeadline`, the one rule every
      *        price-exposed entry uses. Distinct from `params.expiresAt`, which
      *        is how long the posted OFFER lives.
+     * @param proof The creator's proof of its `OfferPost` commitment to these
+     *        exact arguments (#3379 B3 part 2c, `LibOfferCommitment`): its own
+     *        `authorize` call on its vault earlier in this transaction, or
+     *        its EIP-712 signature in the vault's domain. The creator's vault checks it and opens
+     *        the offer's lien from the commitment; a post whose arguments
+     *        differ from the commitment by one field is refused. A Permit2
+     *        proof also moves the stake: the creator's vault pulls it from
+     *        the wallet with itself as the spender and the commitment as the
+     *        witness (an ERC-20 stake only: the lending asset of a lender
+     *        offer, the collateral of a borrower offer, or a rental's prepay).
+     *        Any other proof takes the stake through the
+     *        vault deposit.
      * @return offerId The ID of the created offer.
      */
     function createOffer(
         LibVaipakam.CreateOfferParams calldata params,
-        uint64 validUntil
+        uint64 validUntil,
+        LibVaultCommitmentTypes.VaultProof calldata proof
     ) external nonReentrant whenNotPaused returns (uint256 offerId) {
         LibTiming.requireDeadline(validUntil);
+        if (proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT) _requireErc20Stake(params);
         (offerId, ) = LibOfferCreate.setup(msg.sender, params);
-        _pullCreatorAssetsClassic(offerId, msg.sender, params);
+        if (_diamondTakesStake(proof.proof)) _pullCreatorAssetsClassic(offerId, msg.sender, params);
+        LibOfferCommitment.open(msg.sender, offerId, 0, params, proof);
+        LibOfferCreate.lienCreatorStake(msg.sender, offerId, params, true);
         LibOfferCreate.finish(msg.sender, offerId, params, LibOfferAdmission.Route.UserPosted);
     }
 
@@ -387,8 +407,10 @@ contract OfferCreateFacet is
      *         for a named loan, never through an ordinary borrow request. For
      *         the same reason an offer that names a loan never opens a new
      *         loan: accept, match and their previews refuse it
-     *         ({IVaipakamErrors.TakeoverOfferNotFillable}). Classic asset pull
-     *         only (no Permit2 variant). The loan's own terms (assets, term,
+     *         ({IVaipakamErrors.TakeoverOfferNotFillable}). #3379 B3 part 2c:
+     *         the creator's vault checks the creator's `TakeoverPost`
+     *         commitment, which names the loan, exactly as {createOffer}
+     *         checks an `OfferPost` (a Permit2 proof moves the stake). The loan's own terms (assets, term,
      *         collateral floor, principal range) are checked when the handover
      *         consumes the offer, against the loan as it stands then.
      * @param loanId     The Active loan whose obligation the creator offers to
@@ -397,12 +419,15 @@ contract OfferCreateFacet is
      *                   parallel-sale offer.
      * @param validUntil The caller's MANDATORY transaction deadline, exactly
      *                   as {createOffer}.
+     * @param proof      The creator's proof of its `TakeoverPost` commitment
+     *                   to `loanId` and these exact arguments, as {createOffer}.
      * @return offerId   The created offer's id.
      */
     function createTakeoverOffer(
         uint256 loanId,
         LibVaipakam.CreateOfferParams calldata params,
-        uint64 validUntil
+        uint64 validUntil,
+        LibVaultCommitmentTypes.VaultProof calldata proof
     ) external nonReentrant whenNotPaused returns (uint256 offerId) {
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -417,9 +442,12 @@ contract OfferCreateFacet is
             params.refinanceTargetLoanId != 0 ||
             params.allowsParallelSale
         ) revert InvalidTakeoverOffer(loanId);
+        if (proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT) _requireErc20Stake(params);
         (offerId, ) = LibOfferCreate.setup(msg.sender, params);
         s.takeoverOfferLoan[offerId] = loanId;
-        _pullCreatorAssetsClassic(offerId, msg.sender, params);
+        if (_diamondTakesStake(proof.proof)) _pullCreatorAssetsClassic(offerId, msg.sender, params);
+        LibOfferCommitment.open(msg.sender, offerId, loanId, params, proof);
+        LibOfferCreate.lienCreatorStake(msg.sender, offerId, params, true);
         LibOfferCreate.finish(msg.sender, offerId, params, LibOfferAdmission.Route.UserPosted);
         emit TakeoverOfferPosted(loanId, offerId, msg.sender);
     }
@@ -462,7 +490,56 @@ contract OfferCreateFacet is
         }
         (offerId, ) = LibOfferCreate.setup(creator, params);
         _pullCreatorAssetsClassic(offerId, creator, params);
+        // #3379 B3 part 2c: the offset and the lender sale present the
+        // creator's commitment in a later slice; until then the Diamond
+        // opens the lien's row itself.
+        LibOfferCreate.lienCreatorStake(creator, offerId, params, false);
         LibOfferCreate.finish(creator, offerId, params, LibOfferAdmission.Route.OnBehalf);
+    }
+
+    /**
+     * @notice Check and build an offer that will never rest on the book
+     *         (#3851): the side a same-call fill builds for an Auto-lend slot
+     *         or for the instant borrower's own request. Runs, on the value
+     *         and in creation's order, every check an offer creation runs
+     *         ({LibOfferCreate.build}), then the checks of the book's entry
+     *         that apply to an offer filled the moment it exists: the
+     *         protected-account screen, the opening rule (network open,
+     *         Terms current), the rate-priced principal refusal, the value
+     *         floor and the rate terms (the link, and the warning band with
+     *         the step's acknowledgement). The open-offer cap does not apply:
+     *         it counts only offers a wallet posts to the book.
+     * @dev Moved here from `OfferBookFacet` (#4537) for that facet's EIP-170
+     *      room: it is creation's own build, which this facet already
+     *      carries. Diamond-internal and writes nothing: the value's id is zero, it
+     *      carries no position token, no lien, no book entry and no terms
+     *      age (its source's own age is checked by its builder). A value
+     *      never carries a lender's "either" marks, a refinance target or a
+     *      sale link, which only a posted offer may carry.
+     * @param creator The side's party: the slot's owner, or the borrower.
+     * @param params  The side's terms, from storage or the caller's own
+     *                request, as its builder checked them.
+     * @return offer  The value, with id zero.
+     */
+    function buildOfferValue(address creator, LibVaipakam.CreateOfferParams calldata params)
+        external
+        returns (LibVaipakam.Offer memory offer)
+    {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (params.refinanceTargetLoanId != 0 || params.lifecycleFlex != 0) revert InvalidOfferType();
+        offer = LibOfferCreate.build(creator, params);
+        LibProtectedAccount.requireCanOpen(creator);
+        LibTerms.requireMayOpen(creator);
+        if (offer.assetType != LibVaipakam.AssetType.ERC20) revert InvalidOfferType();
+        LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
+        LibOfferAdmission.enforceValue(offer.lendingAsset, offer.assetType, offer.amount);
+        RateLinkFacet(address(this)).requireLinkAdmissible(offer.lendingAsset, offer.linkKind, offer.linkMarginBps);
+        uint256 checkedRate = offer.offerType == LibVaipakam.OfferType.Lender || offer.interestRateBpsMax == 0
+            ? offer.interestRateBps
+            : offer.interestRateBpsMax;
+        RateLinkFacet(address(this)).checkRateWrite(
+            offer.lendingAsset, offer.durationDays, checkedRate, params.rateFarFromAverageAcknowledged
+        );
     }
 
     /// @notice #3328 — Diamond-only entry `CollectionOfferFacet` uses to post
@@ -480,117 +557,35 @@ contract OfferCreateFacet is
         }
         (offerId, ) = LibOfferCreate.setup(creator, params);
         _pullCreatorAssetsClassic(offerId, creator, params);
+        // #3379 B3 part 2c: the collection offer presents its commitment in
+        // a later slice; until then the Diamond opens the lien's row itself.
+        LibOfferCreate.lienCreatorStake(creator, offerId, params, false);
         LibOfferCreate.finish(creator, offerId, params, LibOfferAdmission.Route.UserPosted);
     }
 
-    /**
-     * @notice Permit2 variant of {createOffer} (Phase 8b.1).
-     *
-     * @dev Pulls the creator's ERC-20 asset (principal for a Lender
-     *      offer, collateral for a Borrower offer) via Uniswap's
-     *      canonical Permit2 using an off-chain signature. Saves the
-     *      separate `approve` tx the classic path would need.
-     *
-     *      Valid ONLY for ERC-20 offers on both legs — NFTs use
-     *      `setApprovalForAll` flows that Permit2 doesn't cover, and
-     *      NFT-rental prepay (ERC-20 prepayAsset) is handled via the
-     *      classic path. Reverts {InvalidAssetType} on any non-ERC-20
-     *      asset type on the side that would be pulled.
-     *
-     *      `permit.permitted.token` is bound to the signed EIP-712
-     *      digest — Permit2 itself rejects any mismatch, so a silent
-     *      wrong-asset transfer is impossible. `amount` MUST be ≤
-     *      `permit.permitted.amount`.
-     *
-     * @param params    Same `CreateOfferParams` as {createOffer}.
-     * @param permit    `PermitTransferFrom` struct the user signed.
-     * @param signature 65-byte ECDSA signature over the EIP-712 digest.
-     * @param validUntil The caller's MANDATORY transaction deadline, exactly
-     *        as {createOffer}.
-     * @return offerId  The created offer's id.
-     */
-    function createOfferWithPermit(
-        LibVaipakam.CreateOfferParams calldata params,
-        ISignatureTransfer.PermitTransferFrom calldata permit,
-        bytes calldata signature,
-        uint64 validUntil
-    ) external nonReentrant whenNotPaused returns (uint256 offerId) {
-        LibTiming.requireDeadline(validUntil);
-        // Permit2 only covers ERC-20 pulls. Reject NFT offers here so
-        // the caller can't accidentally sign a Permit2 payload that
-        // never gets honoured.
-        if (params.offerType == LibVaipakam.OfferType.Lender) {
-            if (params.assetType != LibVaipakam.AssetType.ERC20) {
-                revert InvalidAssetType();
-            }
-        } else {
-            // Borrower: either ERC-20 collateral (Permit2 target) or
-            // NFT rental with ERC-20 prepay. Permit2 targets the
-            // pulled asset — collateral for ERC-20 loans, prepay for
-            // NFT rentals. Both cases valid.
-            if (
-                params.assetType == LibVaipakam.AssetType.ERC20 &&
-                params.collateralAssetType != LibVaipakam.AssetType.ERC20
-            ) {
-                revert InvalidAssetType();
-            }
-        }
+    /// @dev Whether the Diamond moves the creator's stake into its vault
+    ///      (the vault deposit), or the stake arrived with the proof itself:
+    ///      a Permit2 proof, where the vault pulls it (#3379 B3 part 2).
+    ///      Pulling again on that would take the stake twice.
+    function _diamondTakesStake(uint8 proof) private pure returns (bool) {
+        return proof != LibVaultCommitmentTypes.PROOF_PERMIT;
+    }
 
-        address vault;
-        (offerId, vault) = LibOfferCreate.setup(msg.sender, params);
-        uint256 amount = LibOfferCreate.creatorPullAmount(offerId, params);
-        // Resolve the asset the protocol actually expects to pull for
-        // this offer shape. Permit2's signature digest binds the user
-        // to a specific token, but Permit2 alone can't tell whether
-        // that signed token matches what Vaipakam will record as the
-        // funded leg — without this binding a permit signed for the
-        // wrong ERC-20 would be honoured and the offer would be
-        // recorded as funded against the unfunded protocol asset.
-        address expectedAsset;
+    /// @dev A Permit2 post moves only an ERC-20 stake; an NFT goes through
+    ///      the vault deposit (#3379 B3 part 2).
+    function _requireErc20Stake(LibVaipakam.CreateOfferParams calldata params) private pure {
+        bool erc20Loan = params.assetType == LibVaipakam.AssetType.ERC20;
         if (params.offerType == LibVaipakam.OfferType.Lender) {
-            expectedAsset = params.lendingAsset;
-        } else if (params.assetType == LibVaipakam.AssetType.ERC20) {
-            // Borrower ERC-20 offer — Permit2 pulls the collateral
-            // (collateral is required to be ERC-20 here, enforced in
-            // the asset-type guard above).
-            expectedAsset = params.collateralAsset;
-        } else {
-            // Borrower NFT rental offer — Permit2 pulls the prepay.
-            expectedAsset = params.prepayAsset;
+            if (!erc20Loan) revert InvalidAssetType();
+        } else if (erc20Loan && params.collateralAssetType != LibVaipakam.AssetType.ERC20) {
+            revert InvalidAssetType();
         }
-        // #576 — a CARRY-OVER refinance offer pledges NO fresh collateral, so
-        // skip the Permit2 pull + deposit-record entirely (mirrors the
-        // classic-path skip in `_pullCreatorAssetsClassic`); RefinanceFacet
-        // retags the old lien. Without this, a Permit2 refinance would force a
-        // second collateral batch and lose the carry-over.
-        if (LibVaipakam.storageSlot().offers[offerId].refinanceCarryOver) {
-            LibOfferCreate.finish(msg.sender, offerId, params, LibOfferAdmission.Route.UserPosted);
-            return offerId;
-        }
-        LibPermit2.pull(msg.sender, vault, expectedAsset, amount, permit, signature);
-        // Permit2 already moved funds to the user's vault. Record
-        // the deposit in the protocolTrackedVaultBalance counter so
-        // it stays the symmetric mirror of the classic-path
-        // `vaultDepositERC20` flow above. Every Permit2-funded leg
-        // here is ERC-20 (the asset-type guards at the top of the
-        // function reject any other shape), so the counter is the
-        // right home for it.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                VaultFactoryFacet.recordVaultDepositERC20.selector,
-                msg.sender,
-                expectedAsset,
-                amount
-            ),
-            VaultDepositFailed.selector
-        );
-        LibOfferCreate.finish(msg.sender, offerId, params, LibOfferAdmission.Route.UserPosted);
     }
 
     /// @dev Classic-path asset pull: the big if/else that lives in
     ///      {createOffer}. Handles every combination of offer side +
-    ///      asset type. Permit2 callers skip this and invoke
-    ///      `LibPermit2.pull` with the signed permit instead.
+    ///      asset type. A Permit2 post skips it: the creator's vault pulls
+    ///      the stake itself (`LibOfferCommitment.open`).
     ///
     ///      Every deposit routes through the vault's own deposit entries
     ///      (`VaultFactoryFacet.vaultDepositERC20` for ERC-20s, and
@@ -720,13 +715,13 @@ contract OfferCreateFacet is
      * @notice Resolve (creating lazily) a user's per-user vault proxy.
      * @dev Public Diamond entrypoint, retained on this facet post-split
      *      (Issue #67). The cross-facet wrapper body now lives in
-     *      {LibUserVault.getOrCreate} so `OfferAcceptFacet` can share it
-     *      without re-hosting the selector. Reverts GetUserVaultFailed
-     *      on cross-facet call failure.
+     *      {LibFacet.getOrCreateVault}, which every facet shares without
+     *      re-hosting the selector. A refusal carries the vault factory's
+     *      own error.
      * @param user The user whose vault to resolve (created lazily).
      * @return proxy The user's vault proxy address.
      */
     function getUserVault(address user) public returns (address proxy) {
-        return LibUserVault.getOrCreate(user);
+        return LibFacet.getOrCreateVault(user);
     }
 }

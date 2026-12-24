@@ -308,10 +308,21 @@ export async function resolveOpsAlerts(env: Env, keys: readonly string[], deadli
 
 /** The condition behind `key` has cleared: the next occurrence alerts at once. */
 export async function resolveOpsAlert(env: Env, key: string): Promise<void> {
+  await resolveOpsAlertConfirmed(env, key);
+}
+
+/**
+ * `resolveOpsAlert` for a caller that remembers the clear: never throws, and
+ * resolves `true` only when the record was removed, so a refused clear can be
+ * tried again.
+ */
+export async function resolveOpsAlertConfirmed(env: Env, key: string): Promise<boolean> {
   try {
     await clearOpsAlert(env.KEEPER_DB, key);
+    return true;
   } catch (err) {
     console.error(`[keeper] ops alert ${key} clear failed: ${redactedError(err, { stack: false })}`);
+    return false;
   }
 }
 

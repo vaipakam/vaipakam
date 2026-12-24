@@ -30,14 +30,16 @@ import {
   stepOrder,
   type ProtectedAccount,
 } from '../src/protectedAccount';
-import { VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { encodePos, type EventLedger, type LedgerPos, type LedgerRow } from '../src/eventLedger';
 import { SEND_RESERVE_MS } from '../src/runWindow';
+import { forgetTurns } from '../src/itemTurns';
 import { memoryScanCursors } from '../src/scanCursors';
 import type { KeeperContext } from '../src/keeper';
 import { pushOf, type Alert, type ChannelResult, type DeliveryOutcome } from '../src/alertDelivery';
-import { AgentDiamondMismatch } from '../src/agentClient';
-import { ALERT_NEXT_ITEM, ALERT_PAGE, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
+import { STEP_SENDS } from '../src/protectedAccount';
+import { AgentDiamondMismatch, AgentRequestFailed } from '../src/agentClient';
+import { ALERT_NEXT_ITEM, ALERT_PAGE, decodePlace, encodePlace, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
 import { renderTelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
 
 const CHAIN = 84532;
@@ -98,6 +100,8 @@ interface Payout {
   /** The asset kind and token id the record keeps (ERC-20 and 0 unless set). */
   kind?: number;
   tokenId?: bigint;
+  /** What the withdrawal limit has room for now; the whole amount unless set. */
+  room?: bigint;
 }
 
 /** #3379 B2 — each account's vault, where its protected record lives. */
@@ -138,6 +142,8 @@ class FakeDiamond {
   /** Each borrowing's owner; a borrowing in `borrowingUnreadable` fails to read. */
   borrowings = new Map<bigint, Address>();
   borrowingUnreadable = new Set<bigint>();
+  /** Accounts whose settings fail to read. */
+  settingsUnreadable = new Set<Address>();
   // A vault's signers and its recovery address record (VLT-602 copies).
   signers = new Map<Address, Address[]>();
   /** A vault's signers as a read at a past block sees them (the head's
@@ -223,6 +229,7 @@ class FakeDiamond {
         return p !== undefined && p.state === 1 && this.needsCosign(p);
       }
       case 'getProtection': {
+        if (this.settingsUnreadable.has(a[0])) throw new Error('no answer');
         const r = this.acct(a[0]);
         return [vaultOf(a[0]), r.requireCosign, r.pendingCosignOffAt];
       }
@@ -349,6 +356,12 @@ class FakeDiamond {
         if (this.needsCosign(p) && !p.cosigned) throw revert('CosignRequired', [a[0]]);
         if (p.recipient === FLAGGED) throw revert('SanctionedAddress', [FLAGGED]);
         return () => {
+          if (p.room !== undefined && p.room < p.amount) {
+            const amount = p.room;
+            p.amount -= amount;
+            this.lastLogs = [logOf('PayoutPartlyReleased', { account: p.user, id: a[0], asset: ASSET, amount, delivered: amount - 1n, remaining: p.amount, recipient: p.recipient })];
+            return;
+          }
           p.state = 2;
           this.lastLogs = [logOf('PayoutReleased', { account: p.user, id: a[0], asset: ASSET, amount: p.amount, delivered: p.amount - 1n, recipient: p.recipient })];
         };
@@ -433,10 +446,20 @@ class FakeDiamond {
   }
 }
 
+/** Every event of the Diamond and of the vault's protection, with its fields. */
+const LEDGER_FIELDS = new Map(
+  ([...DIAMOND_ABI_VIEM, ...VaultProtectionABI] as Abi).flatMap((e) => (e.type === 'event' ? [[e.name, new Set(e.inputs.map((x) => x.name))] as const] : [])),
+);
+
 class FakeLedger implements EventLedger {
   rows: LedgerRow[] = [];
 
   add(kind: string, args: Record<string, unknown>, block?: number): void {
+    // A row carries only the event's own fields, by their own names: a row the
+    // chain could not write proves nothing about what the pass reads.
+    const fields = LEDGER_FIELDS.get(kind);
+    if (!fields) throw new Error(`no event ${kind} in the ABIs`);
+    for (const f of Object.keys(args)) if (!fields.has(f)) throw new Error(`${kind} has no field ${f}`);
     const n = block ?? this.rows.length + 1;
     this.rows.push({ kind, args, blockAt: n, block: n, log: 0, tx: '0x' });
   }
@@ -451,18 +474,35 @@ class FakeLedger implements EventLedger {
   }
 }
 
+beforeEach(() => forgetTurns());
+
 describe('changeOf', () => {
   it('reads each kind of announced change, and nothing from a row it cannot read', () => {
     const row = (kind: string, args: Record<string, unknown>): LedgerRow => ({ kind, args, blockAt: 1, block: 1, log: 0, tx: '0x' });
-    expect(changeOf(row('SettingChangeRequested', { account: ALICE, kind: 5, value: '0', effectiveAt: '10' }))).toEqual({ t: 'setting', account: ALICE, kind: 5, at: 10n });
-    expect(changeOf(row('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: '12' }))).toEqual({ t: 'allow', account: ALICE, other: DEST, at: 12n });
+    expect(changeOf(row('ProtectionSettingRequested', { account: ALICE, action: 4, value: '0', at: '10' }))).toEqual({ t: 'setting', account: ALICE, kind: 5, at: 10n });
+    expect(changeOf(row('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: '12' }))).toEqual({ t: 'allow', account: ALICE, other: DEST, at: 12n });
     expect(changeOf(row('ReplacementScheduled', { account: ALICE, nominee: BOB, readyAt: '13' }))).toEqual({ t: 'replace', account: ALICE, other: BOB, at: 13n });
     expect(changeOf(row('SettingChangeRequested', { account: ALICE, kind: 9, effectiveAt: '10' })), 'an unknown setting').toBeNull();
-    expect(changeOf(row('SignerAddRequested', { account: 'nope', signer: SIGNER, effectiveAt: '1' }))).toBeNull();
+    expect(changeOf(row('SignerAddRequested', { account: 'nope', signer: SIGNER, readyAt: '1' }))).toBeNull();
   });
 
   it('names the same events the step reads', () => {
-    expect([...CHANGE_EVENTS].sort()).toEqual(['AllowlistAddRequested', 'ReplacementScheduled', 'SettingChangeRequested', 'SignerAddRequested', 'SignerRemoveRequested']);
+    expect([...CHANGE_EVENTS].sort()).toEqual(['AllowlistAddRequested', 'ProtectionSettingRequested', 'ReplacementScheduled', 'SettingChangeRequested', 'SignerAddRequested', 'SignerRemoveRequested']);
+  });
+
+  it('reads the time and the subject of every request from fields its event has', () => {
+    // One value per field, by the event's own ABI: a renamed field reads as no change.
+    const value: Record<string, unknown> = { account: ALICE, by: ALICE, destination: DEST, signer: SIGNER, nominee: BOB, action: '4', kind: '4', value: '0', at: '10', readyAt: '10', effectiveAt: '10' };
+    for (const kind of CHANGE_EVENTS) {
+      const args = Object.fromEntries([...LEDGER_FIELDS.get(kind)!].map((f) => [f, value[f]]));
+      expect(changeOf({ kind, args, blockAt: 1, block: 1, log: 0, tx: '0x' }), kind).toMatchObject({ account: ALICE, at: 10n });
+    }
+  });
+
+  it('reads each setting the vault holds, and none it applies at once', () => {
+    const of = (action: number) => changeOf({ kind: 'ProtectionSettingRequested', args: { account: ALICE, action, value: '0', at: '10', by: ALICE }, blockAt: 1, block: 1, log: 0, tx: '0x' });
+    expect([2, 3, 4].map((a) => (of(a) as { kind: number } | null)?.kind)).toEqual([2, 1, 5]);
+    expect(of(1), 'switching the mode on waits for nothing').toBeNull();
   });
 });
 
@@ -529,6 +569,15 @@ describe('a run', () => {
       d.sent = [];
       expect((await run()).released.map((x) => x.id)).toEqual([3n]);
       expect(cursors.rows.get(PAYOUT_FLOOR_ITEM)).toBe(encodePos(ledger.rows[2]));
+    });
+
+    it('states what a part payment delivered and what stays queued, and pays the rest later', async () => {
+      queuePayout(1n, { room: 40n });
+      const first = await run();
+      expect(first.released).toEqual([{ id: 1n, delivered: 39n, remaining: 60n }]);
+      expect(describeReport(first)).toContain('payouts-released=1(delivered 39, 60 still queued)');
+      d.payouts.get(1n)!.room = undefined;
+      expect((await run()).released).toEqual([{ id: 1n, delivered: 59n }]);
     });
 
     it("reads the rows' records and their accounts in one batch, so the accounts never wait for the records", async () => {
@@ -711,8 +760,8 @@ describe('a run', () => {
     it("applies an account's due vault settings in one call, an unlock included, whose platform side lands with it (#3379 B2, #3489 r12)", async () => {
       d.accounts.set(ALICE, account({ locked: true, pendingUnlockAt: NOW - 5n }));
       d.accounts.set(BOB, account({ pendingDelayAt: NOW - 5n, pendingCosignOffAt: NOW - 1n }));
-      ledger.add('SettingChangeRequested', { account: ALICE, kind: 5, value: '0', effectiveAt: String(NOW - 5n) });
-      ledger.add('SettingChangeRequested', { account: BOB, kind: 2, value: '7200', effectiveAt: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: ALICE, action: 4, value: '0', at: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: BOB, action: 2, value: '7200', at: String(NOW - 5n) });
       ledger.add('SettingChangeRequested', { account: BOB, kind: 4, value: '0', effectiveAt: String(NOW - 1n) });
       ledger.add('SettingChangeRequested', { account: BOB, kind: 3, value: '0', effectiveAt: String(NOW - 1n) });
       const r = await run();
@@ -734,9 +783,9 @@ describe('a run', () => {
       d.accounts.set(BOB, account({ pendingDisableAt: NOW - 5n, pendingDelayAt: NOW - 5n }));
       d.openRows.add(ALICE);
       d.openRows.add(BOB);
-      ledger.add('SettingChangeRequested', { account: ALICE, kind: 1, value: '0', effectiveAt: String(NOW - 5n) });
-      ledger.add('SettingChangeRequested', { account: BOB, kind: 1, value: '0', effectiveAt: String(NOW - 5n) });
-      ledger.add('SettingChangeRequested', { account: BOB, kind: 2, value: '7200', effectiveAt: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: ALICE, action: 3, value: '0', at: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: BOB, action: 3, value: '0', at: String(NOW - 5n) });
+      ledger.add('ProtectionSettingRequested', { account: BOB, action: 2, value: '7200', at: String(NOW - 5n) });
       const r = await run();
       // Bob's call lands and applies only the lowered delay, which its
       // receipt reports; Alice's is refused. Both switch-offs wait.
@@ -763,8 +812,8 @@ describe('a run', () => {
     it('treats a change whose pending time moved on as finished, and sends nothing for it', async () => {
       // Cancelled and asked again: the chain holds a later time than the row.
       d.allowPending.set(`${ALICE}:${DEST}`, NOW + 100n);
-      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: String(NOW - 100n) });
-      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: String(NOW + 100n) });
+      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: String(NOW - 100n) });
+      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: String(NOW + 100n) });
       const r = await run();
       expect(fns()).toEqual([]);
       expect(r.waiting.get('change-not-due')).toBe(1);
@@ -774,13 +823,13 @@ describe('a run', () => {
     it('waits on a locked account, an expired allowlist addition, an unaccepted or expired signer addition, and a replacement short of its approvals', async () => {
       d.accounts.set(BOB, account({ locked: true }));
       d.allowPending.set(`${ALICE}:${DEST}`, NOW - 3601n);
-      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: String(NOW - 3601n) });
+      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: String(NOW - 3601n) });
       d.allowPending.set(`${BOB}:${DEST}`, NOW - 1n);
-      ledger.add('AllowlistAddRequested', { account: BOB, destination: DEST, effectiveAt: String(NOW - 1n) });
+      ledger.add('AllowlistAddRequested', { account: BOB, destination: DEST, readyAt: String(NOW - 1n) });
       d.signerChanges.set(`${ALICE}:${SIGNER}`, { addAt: NOW - 1n, accepted: false, removeAt: 0n });
-      ledger.add('SignerAddRequested', { account: ALICE, signer: SIGNER, effectiveAt: String(NOW - 1n) });
+      ledger.add('SignerAddRequested', { account: ALICE, signer: SIGNER, readyAt: String(NOW - 1n) });
       d.signerChanges.set(`${ALICE}:${DEST}`, { addAt: NOW - 3601n, accepted: true, removeAt: 0n });
-      ledger.add('SignerAddRequested', { account: ALICE, signer: DEST, effectiveAt: String(NOW - 3601n) });
+      ledger.add('SignerAddRequested', { account: ALICE, signer: DEST, readyAt: String(NOW - 3601n) });
       d.replacements.set(ALICE, { nominee: BOB, proposedBy: SIGNER, readyAt: NOW - 1n, approvals: 1n, threshold: 2n });
       ledger.add('ReplacementScheduled', { account: ALICE, nominee: BOB, readyAt: String(NOW - 1n) });
       const r = await run();
@@ -796,11 +845,11 @@ describe('a run', () => {
 
     it('finalizes a matured allowlist addition, an accepted signer, a signer removal and a manager-led replacement', async () => {
       d.allowPending.set(`${ALICE}:${DEST}`, NOW - 1n);
-      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, effectiveAt: String(NOW - 1n) });
+      ledger.add('AllowlistAddRequested', { account: ALICE, destination: DEST, readyAt: String(NOW - 1n) });
       d.signerChanges.set(`${ALICE}:${SIGNER}`, { addAt: NOW - 1n, accepted: true, removeAt: 0n });
-      ledger.add('SignerAddRequested', { account: ALICE, signer: SIGNER, effectiveAt: String(NOW - 1n) });
+      ledger.add('SignerAddRequested', { account: ALICE, signer: SIGNER, readyAt: String(NOW - 1n) });
       d.signerChanges.set(`${BOB}:${SIGNER}`, { addAt: 0n, accepted: false, removeAt: NOW - 1n });
-      ledger.add('SignerRemoveRequested', { account: BOB, signer: SIGNER, effectiveAt: String(NOW - 1n) });
+      ledger.add('SignerRemoveRequested', { account: BOB, signer: SIGNER, readyAt: String(NOW - 1n) });
       d.replacements.set(BOB, { nominee: DEST, proposedBy: BOB, readyAt: NOW - 1n, approvals: 0n, threshold: 2n });
       ledger.add('ReplacementScheduled', { account: BOB, nominee: DEST, readyAt: String(NOW - 1n) });
       const r = await run();
@@ -1002,13 +1051,63 @@ describe('the Telegram steps', () => {
   it('locks an already-locked account again, so a pending unlock cannot mature in the same run', async () => {
     d.lockGranted.add(BOB);
     d.accounts.set(BOB, account({ locked: true, pendingUnlockAt: NOW - 5n }));
-    ledger.add('SettingChangeRequested', { account: BOB, kind: 5, value: '0', effectiveAt: String(NOW - 5n) });
+    ledger.add('ProtectionSettingRequested', { account: BOB, action: 4, value: '0', at: String(NOW - 5n) });
     store.requests = [request(1, BOB)];
     const r = await run(true, false);
     expect(r.locks!.map((l) => l.outcome)).toEqual(['locked-again']);
     expect(store.answered).toEqual([[BOB, 'locked-again']]);
     expect(d.sent.map((s) => s.fn)).toEqual(['lockVaultFor']);
     expect(d.accounts.get(BOB)!.locked, 'the unlock was dropped, not applied').toBe(true);
+  });
+
+  it('passes over a wallet whose settings cannot be read, and tries it after the others next run however often it sends LOCK', async () => {
+    d.lockGranted.add(BOB);
+    d.settingsUnreadable.add(ALICE);
+    store.requests = [request(1, ALICE, 2 * 3600), request(2, BOB), request(3, ALICE)];
+    const r = await run(true, false);
+    expect(r.locks!.map((l) => [l.wallet, l.outcome]), 'the one behind it has its turn').toEqual([[BOB, 'locked-again']]);
+    expect(r.unread.get(`lock:${ALICE}`)).toMatch(/its account's settings/);
+    expect(store.handled.has(1), 'its own fresh LOCK is never dropped').toBe(false);
+    d.settingsUnreadable.clear();
+    d.lockGranted.add(ALICE);
+    d.accounts.set(CAROL, account({ enabled: false }));
+    store.requests.push(request(4, CAROL));
+    const again = await run(true, false);
+    expect(again.locks!.map((l) => [l.wallet, l.outcome])).toEqual([[CAROL, 'not-protected'], [ALICE, 'locked']]);
+  });
+
+  it('stops the LOCK step after a few unread wallets in a row, and starts the next run at the ones it did not reach', async () => {
+    d.lockGranted.add(BOB);
+    for (const w of [ALICE, CAROL, DEST]) d.settingsUnreadable.add(w);
+    store.requests = [request(1, ALICE), request(2, CAROL), request(3, DEST), request(4, BOB)];
+    expect((await run(true, false)).locks).toEqual([]);
+    const again = await run(true, false);
+    expect(again.locks!.map((l) => l.wallet)).toEqual([BOB]);
+  });
+
+  it('goes on past a report the agent refuses for itself', async () => {
+    d.lockGranted.add(ALICE);
+    d.lockGranted.add(BOB);
+    store.requests = [request(1, ALICE), request(2, BOB)];
+    const mark = store.markHandled.bind(store);
+    store.markHandled = async (c, w, id, o) => {
+      if (w === ALICE) throw new AgentRequestFailed('/keeper/lock/handled', 400, 'bad-reason');
+      return mark(c, w, id, o);
+    };
+    const r = await run(true, false);
+    expect(r.locks!.map((l) => [l.wallet, l.recorded])).toEqual([[ALICE, null], [BOB, true]]);
+  });
+
+  it('answers a request that needs no lock once the lock budget is used', async () => {
+    const many = Array.from({ length: STEP_SENDS.lock + 1 }, (_, i) => `0x${(0xa00 + i).toString(16).padStart(40, '0')}` as Address);
+    for (const w of many) {
+      d.accounts.set(w, account());
+      d.lockGranted.add(w);
+    }
+    store.requests = [...many.map((w, i) => request(i + 1, w)), request(90, SIGNER)];
+    const r = await run(true, false);
+    expect(r.locks!.map((l) => l.outcome)).toEqual([...Array(STEP_SENDS.lock).fill('locked'), 'not-protected']);
+    expect((await run(true, false)).locks!.map((l) => l.wallet), 'the one without a send keeps its place').toEqual([many.at(-1)]);
   });
 
   it('reads requests again when their report did not land, and never locks for them twice', async () => {
@@ -1121,12 +1220,12 @@ describe('the Telegram steps', () => {
     ledger.rows.push({ kind: 'BorrowingGatherQueued', args: { borrowingId: '4', loanId: '11', setBy: SIGNER, effectiveAt: String(effectiveAt) }, blockAt: at, block: 1, log: 0, tx: '0x' });
     ledger.rows.push({ kind: 'BorrowingGatherQueued', args: { borrowingId: '5', loanId: '12', setBy: SIGNER, effectiveAt: String(effectiveAt) }, blockAt: NOW_SEC - 7200, block: 2, log: 0, tx: '0x' }); // stale: no read
     let r = await run(false, true);
-    expect(r.alerts).toEqual({ sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 });
+    expect(r.alerts).toEqual({ sent: 0, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 0, copies: 0, copiesMissed: 0 });
     expect(sent).toEqual([]);
-    expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBeUndefined();
+    expect(decodePlace(cursors.rows.get(ALERT_NEXT_ITEM)).after, 'the cursor stays before it').toBeNull();
     d.borrowingUnreadable.clear();
     r = await run(false, true);
-    expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 0, copies: 0, copiesMissed: 0 });
+    expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 });
     expect(sent.map((a) => [tgTo(a), pushTo(a)])).toEqual([[ALICE, ALICE]]);
     expect(sent[0].message.wallet).toBe(ALICE);
     expect(sent[0].message.alert).toEqual({ kind: 'gather', loanId: 11, borrowingId: 4, by: SIGNER, effectiveAt });
@@ -1546,6 +1645,93 @@ describe('the Telegram steps', () => {
     store.pollThrows = new AgentDiamondMismatch(CHAIN, '0x' + 'e'.repeat(40));
     await expect(run(true, false)).rejects.toBeInstanceOf(AgentDiamondMismatch);
     expect(d.sent, 'nothing was sent on chain').toEqual([]);
+  });
+
+  it("holds back only its own owner's alerts behind one that waits, and sends each once", async () => {
+    const at = NOW_SEC - 30;
+    for (const w of [ALICE, BOB]) store.chats.set(w, `chat-${w}`);
+    const lock = (account: Address, by: Address, block: number) => ledger.rows.push({ kind: 'VaultLocked', args: { account, by }, blockAt: at, block, log: 0, tx: `0x${block}` });
+    lock(ALICE, ALICE, 1);
+    lock(BOB, BOB, 2);
+    lock(ALICE, SIGNER, 3);
+    lock(BOB, SIGNER, 4);
+    outcomes = [{ telegram: 'retry', push: 'off' }];
+    const first = await run(false, true);
+    expect(first.alerts).toMatchObject({ sent: 2, retrying: 1 });
+    expect(sent.map((a) => a.message.wallet)).toEqual([ALICE, BOB, BOB]);
+    expect(decodePlace(cursors.rows.get(ALERT_NEXT_ITEM)), 'the cursor stays before the one that waits').toEqual({ after: null, ahead: [encodePos(ledger.rows[1]), encodePos(ledger.rows[3])] });
+    sent = [];
+    lock(BOB, BOB, 5);
+    const second = await run(false, true);
+    expect(second.alerts).toMatchObject({ sent: 3, retrying: 0 });
+    expect(sent.map((a) => a.message.wallet), 'the one that waited comes after the others, its own order kept').toEqual([BOB, ALICE, ALICE]);
+    expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[4]));
+    sent = [];
+    await run(false, true);
+    expect(sent).toEqual([]);
+  });
+
+  it("keeps one owner's alerts in order when a gather that names only its borrowing waits", async () => {
+    const at = NOW_SEC - 30;
+    d.borrowings.set(4n, ALICE);
+    for (const w of [ALICE, BOB]) store.chats.set(w, 'c');
+    const row = (kind: string, args: Record<string, unknown>, block: number) => ledger.rows.push({ kind, args, blockAt: at, block, log: 0, tx: `0x${block}` });
+    row('BorrowingGatherQueued', { borrowingId: '4', loanId: '11', setBy: SIGNER, effectiveAt: String(NOW_SEC + 3600) }, 1);
+    row('VaultLocked', { account: ALICE, by: ALICE }, 2);
+    row('VaultLocked', { account: BOB, by: BOB }, 3);
+    outcomes = [{ telegram: 'retry', push: 'off' }];
+    await run(false, true);
+    const told = () => sent.map((a) => [a.message.wallet, a.message.alert.kind]);
+    expect(told(), "ALICE's lock waits behind her gather, BOB's does not").toEqual([[ALICE, 'gather'], [BOB, 'locked']]);
+    sent = [];
+    await run(false, true);
+    expect(told()).toEqual([[ALICE, 'gather'], [ALICE, 'locked']]);
+  });
+
+  it('repeats only its own alert after a run whose place could not be recorded, never one an earlier run recorded', async () => {
+    const at = NOW_SEC - 30;
+    for (const w of [ALICE, BOB]) store.chats.set(w, 'c');
+    const lock = (account: Address, block: number) => ledger.rows.push({ kind: 'VaultLocked', args: { account, by: account }, blockAt: at, block, log: 0, tx: `0x${block}` });
+    lock(ALICE, 1);
+    lock(BOB, 2);
+    outcomes = [{ telegram: 'retry', push: 'off' }];
+    await run(false, true);
+    // The next run finishes the one that waited; its write is lost, as the
+    // store loses one: said in the log, not thrown.
+    const put = cursors.put;
+    cursors.put = async () => {};
+    sent = [];
+    await run(false, true);
+    expect(sent.map((a) => a.message.wallet)).toEqual([ALICE]);
+    cursors.put = put;
+    sent = [];
+    await run(false, true);
+    expect(sent.map((a) => a.message.wallet), "BOB's is still known as finished").toEqual([ALICE]);
+    sent = [];
+    await run(false, true);
+    expect(sent).toEqual([]);
+  });
+
+  it('reads back the place it wrote, and one written before it had two parts', () => {
+    const after = { block: 7, log: 2 };
+    for (const place of [{ after: null, ahead: [] }, { after, ahead: [] }, { after, ahead: ['9:0', '9:4'] }, { after: null, ahead: ['9:0'] }]) {
+      expect(decodePlace(encodePlace(place))).toEqual(place);
+    }
+    expect(decodePlace(encodePos(after))).toEqual({ after, ahead: [] });
+    expect(decodePlace(undefined)).toEqual({ after: null, ahead: [] });
+  });
+
+  it('stops the alerts after a few owners in a row wait, and gives the others the next run', async () => {
+    const owners = [ALICE, BOB, CAROL, DEST];
+    owners.forEach((account, i) => {
+      store.chats.set(account, 'c');
+      ledger.rows.push({ kind: 'VaultLocked', args: { account, by: SIGNER }, blockAt: NOW_SEC - 30, block: i + 1, log: 0, tx: `0x${i}` });
+    });
+    outcomes = Array.from({ length: 3 }, () => ({ telegram: 'retry' as const, push: 'off' as const }));
+    expect((await run(false, true)).alerts).toMatchObject({ sent: 0, retrying: 3 });
+    sent = [];
+    expect((await run(false, true)).alerts).toMatchObject({ sent: 4, retrying: 0 });
+    expect(sent[0].message.wallet).toBe(DEST);
   });
 
   it('gives the alerts a share of the window: a slow channel leaves the LOCK step its time, and nothing sent is sent twice', async () => {

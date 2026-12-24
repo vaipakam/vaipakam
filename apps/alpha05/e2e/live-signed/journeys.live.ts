@@ -173,6 +173,7 @@ test('a lender sets up Auto-lend and sees it on Positions', async ({ launchWalle
   await l.page.getByTestId('lend-choice-keep').check();
   await l.page.getByTestId('lend-offer-open').click();
   await l.page.getByTestId('autolend-amount').fill('200');
+  await l.page.getByTestId('autolend-renewCeiling').fill('0');
   await l.page.getByTestId('autolend-rate').fill('5');
   await l.page.getByTestId('autolend-ltv').fill('50');
   await l.page.getByTestId('autolend-days').fill('30');

@@ -53,6 +53,9 @@ export interface RepayReview {
   /** #4245 — whether the pending swap-to-repay order can no longer fill;
    *  null when none is pending or unread. */
   swapOrderDead: boolean | null;
+  /** Whether the pending order is one anyone posted in the grace period,
+   *  which the repayment takes down; null when none is pending or unread. */
+  orderByAnyone: boolean | null;
   /** The refinance request recorded for this loan: its offer id (0n when
    *  none was ever recorded) and whether it still stands by the protocol's
    *  own rule (`getRefinanceRequest`'s `live`: not cancelled, taken,
@@ -85,7 +88,7 @@ export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigin
     loan.status === STATUS_FALLBACK_PENDING
       ? null
       : answerOrNull(c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], blockNumber }) as Promise<readonly [bigint, bigint, bigint, bigint]>),
-    readBorrowerRoute(c, diamond, loan.borrowerTokenId, blockNumber),
+    readBorrowerRoute(c, diamond, loan.borrowerTokenId, loanId, blockNumber),
     answerOrNull(c.readContract({ address: diamond, abi: REFINANCE, functionName: 'getRefinanceRequest', args: [loanId], blockNumber }) as Promise<readonly [bigint, boolean]>),
   ]);
   return {
@@ -96,6 +99,7 @@ export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigin
     maturity: dates ? dates[2] : null,
     borrowerLock: borrowerRoute.lock,
     swapOrderDead: borrowerRoute.swapOrderDead,
+    orderByAnyone: borrowerRoute.orderByAnyone,
     refinance: refinance ? { offerId: refinance[0], live: refinance[1] } : null,
   };
 }
@@ -151,6 +155,7 @@ export async function readRepayReview(
       chainNow: payoff.chainNow,
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
+      orderByAnyone: facts.orderByAnyone,
     },
     account,
     copy,
@@ -166,6 +171,7 @@ export async function readRepayReview(
     maturity: facts.maturity,
     borrowerLock: facts.borrowerLock,
     swapOrderDead: facts.swapOrderDead,
+    orderByAnyone: facts.orderByAnyone,
     refinance: facts.refinance,
     payoff,
     capped,
@@ -200,24 +206,32 @@ export const STATED_LOAN_FIELDS = [
   'borrowerTokenId',
 ] as const satisfies readonly (keyof LoanDetails)[];
 
-/** What a re-read found changed, in words, or null when nothing the review
- *  states moved. The payoff now is not compared: it grows by the second,
- *  and the approval is sized to the figure at the kept moment. */
+/** Whether a loan date moved against the payer: sooner, or to or from unread.
+ *  A date that moves later is not a change to confirm: every second of a
+ *  pause moves both dates by a second, and repaying stays open meanwhile. */
+export const dateSooner = (a: bigint | null, b: bigint | null): boolean => (a === null || b === null ? a !== b : b < a);
+
+/** What a re-read found changed, in words, or null when nothing the payer
+ *  agreed to moved. Figures that move by themselves are restated and never
+ *  asked again: the payoff now grows by the second, and the transaction can
+ *  take no more than the approved figure at the kept moment, so only a higher
+ *  one counts. Who holds the lender side is restated too: the protocol pays
+ *  whoever holds it, and the payer's debt and cost are the same. */
 export function changedBetween(a: RepayReview, b: RepayReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
   if (STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('repay.changedLoan');
   if (
-    a.lenderHolder !== b.lenderHolder ||
     a.borrowerHolder !== b.borrowerHolder ||
     a.borrowerLock !== b.borrowerLock ||
     a.swapOrderDead !== b.swapOrderDead ||
-    a.graceEnd !== b.graceEnd ||
-    a.maturity !== b.maturity ||
+    a.orderByAnyone !== b.orderByAnyone ||
+    dateSooner(a.graceEnd, b.graceEnd) ||
+    dateSooner(a.maturity, b.maturity) ||
     a.refinance?.offerId !== b.refinance?.offerId ||
     a.refinance?.live !== b.refinance?.live
   )
     return text('repay.changedHolders');
-  if (a.payoff.by !== b.payoff.by || a.payoff.atBy !== b.payoff.atBy) return text('repay.changedPayoff');
+  if (b.payoff.by < a.payoff.by || b.payoff.atBy > a.payoff.atBy) return text('repay.changedPayoff');
   if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.balance < a.payoff.now !== b.balance < b.payoff.now) return text('repay.changedFunds');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;

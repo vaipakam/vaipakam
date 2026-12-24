@@ -2,6 +2,7 @@
   "name": "@vaipakam/app",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "The Vaipakam connected app \u2014 app.vaipakam.com. Naive-user-first: intent-first guided flows, Basic/Advanced mode, light/dark theme, mobile-first. Replaced the retired apps/defi surface.",
   "engines": {
@@ -9,7 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "typecheck": "tsc -b --noEmit && eslint . && node scripts/check-hardcoded-strings.mjs && node scripts/check-accept-errors.mjs && tsx scripts/check-locale-coverage.ts && tsx scripts/check-coverage-matrix.ts && node ../../packages/lib/scripts/check-wording.mjs src e2e index.html",
+    "typecheck": "tsc -b --noEmit && eslint . && node scripts/check-hardcoded-strings.mjs && node scripts/check-accept-errors.mjs && tsx scripts/check-locale-coverage.ts && tsx scripts/check-coverage-matrix.ts && node ../../packages/lib/scripts/check-wording.mjs src e2e index.html && node ../../packages/lib/scripts/check-offer-term-reads.mjs tsconfig.app.json ../../packages/anvil-harness/tsconfig.json",
     "i18n:check": "node scripts/check-hardcoded-strings.mjs",
     "prebuild": "node scripts/generate-seo.mjs",
     "build": "tsc -b tsconfig.build.json && vite build",

@@ -7,6 +7,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibProtectedAccount, IVaultProtectionRead} from "../libraries/LibProtectedAccount.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -16,7 +17,6 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultBeacon} from "../VaultBeacon.sol";
-import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
 
 /// @dev The vault deposit and withdraw routes, reached by self-call.
 interface IVaultRoutes {
@@ -290,6 +290,7 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
         if (kind == uint8(LibVaipakam.AssetType.ERC721)) amount = 1;
         if (amount == 0) revert IVaipakamErrors.RecoveryAmountZero();
         if (block.timestamp > deadline) revert IVaipakamErrors.RecoveryDeadlineExpired();
+        LibAssetKind.requireKind(asset, LibVaipakam.AssetType(kind));
 
         uint256 nonce = s.recoveryNonce[msg.sender];
         bytes32 digest = adoptionDigest(msg.sender, kind, asset, tokenId, declaredSource, amount, nonce, deadline);
@@ -306,18 +307,22 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
             revert IVaipakamErrors.RecoveryAmountExceedsUnsolicited();
         }
 
-        address oracle = s.sanctionsOracle;
-        if (oracle == address(0)) revert IVaipakamErrors.SanctionsOracleUnavailable();
-        bool sourceFlagged;
-        try ISanctionsList(oracle).isSanctioned(declaredSource) returns (bool flagged) {
-            sourceFlagged = flagged;
-        } catch {
-            revert IVaipakamErrors.SanctionsOracleUnavailable();
+        // Asked of the platform's own list first: only its flag bans, and only
+        // its flag is ever confirmed (PLT-067).
+        LibVaipakam.SanctionsRead source = LibVaipakam.ownListRead(declaredSource);
+        if (source == LibVaipakam.SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
+        // An adoption brings new money in, so a source the own list clears is
+        // asked of the whole screen too: one only a second screen flags, or a
+        // second screen that cannot be read, refuses with no ban recorded.
+        if (source == LibVaipakam.SanctionsRead.Clean) {
+            LibVaipakam.SanctionsRead whole = LibVaipakam.openingListRead(declaredSource);
+            if (whole == LibVaipakam.SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
+            if (whole == LibVaipakam.SanctionsRead.Flagged) revert LibVaipakam.SanctionedAddress(declaredSource);
         }
         unchecked {
             s.recoveryNonce[msg.sender] = nonce + 1;
         }
-        if (sourceFlagged) {
+        if (source == LibVaipakam.SanctionsRead.Flagged) {
             // Returns rather than reverts so the ban persists. The ban is the
             // vault's (keyed by the account, so it binds the owner wallet in
             // force, VLT-173) and lasts while the SOURCE stays flagged: every
@@ -450,10 +455,9 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice What of `asset` / `tokenId` in `user`'s vault is not held by a
     ///         lien or an earmark: the tracked holding (for an ERC-20, never
-    ///         more than the vault holds) minus liens minus earmark. It counts balances the
-    ///         protocol keeps there for a loan, offer or claim without a lien,
-    ///         so it is an upper bound, not what the owner may withdraw (that
-    ///         is {withdrawableNow}).
+    ///         more than the vault holds) minus liens minus earmark. Never more than
+    ///         the owner's own holding ({getDepositoryHolding}) while the vault
+    ///         holds what it recorded; {withdrawableNow} is what may leave.
     function freeHolding(address user, uint8 kind, address asset, uint256 tokenId) public view returns (uint256) {
         // THE vault free-balance rule, shared with the outflow policy
         // (#3205 part 2): an ERC-20 capped at the vault's balance, an NFT at

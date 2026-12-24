@@ -10,6 +10,7 @@ import {LibLendingBalance} from "../src/libraries/LibLendingBalance.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LendingWaitingSinceTest
@@ -26,7 +27,7 @@ contract LendingWaitingSinceTest is InstantMarketBase {
 
     function _add(address who, uint256 amount) internal {
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _since(address who) internal view returns (uint64) {

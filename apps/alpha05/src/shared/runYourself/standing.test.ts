@@ -116,8 +116,13 @@ describe('run it yourself part 2: the review', () => {
   it('says when what the step moves changed, and blocks on an unread or refused dry run', () => {
     const a = review(read({ plan: plan({ topUps }) }));
     const b = review(read({ plan: plan({ topUps: [{ ...topUps[0]!, amount: 5n }] }) }));
-    expect(standingChanged(a, b, copy)).toBe('runYourself.planChanged');
+    // The amount follows the price; another loan in the plan is another step.
+    expect(standingChanged(a, b, copy)).toBeNull();
+    expect(standingChanged(a, review(read({ plan: plan({ topUps: [...topUps, { ...topUps[0]!, loanId: 8n }] }) })), copy)).toBe('runYourself.planChanged');
     expect(standingChanged(a, a, copy)).toBeNull();
+    // The same amount of another token, or of another borrower's, is another step.
+    const other = '0x00000000000000000000000000000000000000ee' as Hex;
+    for (const over of [{ collateralAsset: other }, { owner: other }]) expect(standingChanged(a, review(read({ plan: plan({ topUps, ...over }) })), copy)).toBe('runYourself.planChanged');
     expect(standingBlockers(review(read({ plan: plan({ topUps }) }), 'unread'), copy)).toEqual(['runYourself.dryRunUnread']);
     expect(standingBlockers(review(read({ plan: plan({ topUps }) })), copy)).toEqual([]);
   });
@@ -145,6 +150,27 @@ describe('run it yourself part 2: what the step did', () => {
     const legs = measureStanding(r, logs, DIAMOND, amount, copy);
     expect(legs.map((l) => l.status)).toEqual(['done', 'not-done']);
     expect(legs[0]!.label).toContain('"amount":"4"');
+  });
+
+  it('states a basket leg top-up in the leg asset the event names, never the plan asset', () => {
+    const LEG = '0x0000000000000000000000000000000000000003' as Hex;
+    const r: StandingReview = { identity: 'x', step: 'topUp', read: read({ plan: plan() }), dryRun: null, readAt: 1 };
+    const seen: Hex[] = [];
+    const byAsset = (a: Hex, v: bigint) => {
+      seen.push(a);
+      return `${v}`;
+    };
+    const logs = [eventLog(StandingInstructionFacetABI, 'BasketLegTopUpRun', { loanId: 7n, asset: LEG, amount: 9n })];
+    const legs = measureStanding(r, logs, DIAMOND, byAsset, copy);
+    expect(legs.map((l) => l.status)).toEqual(['done']);
+    expect(legs[0]!.label).toContain('"amount":"9"');
+    expect(seen).toEqual([LEG]);
+  });
+
+  it('states a single-asset top-up whose token it cannot read without an amount', () => {
+    const r: StandingReview = { identity: 'x', step: 'topUp', read: read({ plan: null }), dryRun: null, readAt: 1 };
+    const legs = measureStanding(r, [eventLog(StandingInstructionFacetABI, 'CollateralTopUpRun', { loanId: 7n, amount: 4n })], DIAMOND, amount, copy);
+    expect(legs[0]!.label).toContain('runYourself.legTopUpAssetUnread');
   });
 
   it('reads the rent taken, and says when nothing ran', () => {

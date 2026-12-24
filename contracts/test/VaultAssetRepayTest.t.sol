@@ -32,6 +32,7 @@ import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title VaultAssetRepayTest
 /// @notice #4210 — repaying a loan by selling a token from the holder's own
@@ -70,7 +71,7 @@ contract VaultAssetRepayTest is SetupTest {
 
     function _createLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -102,7 +103,10 @@ contract VaultAssetRepayTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -285,7 +289,7 @@ contract VaultAssetRepayTest is SetupTest {
         vm.startPrank(borrower);
         ERC20Mock(coll).mint(borrower, 500 ether);
         IERC20(coll).approve(address(diamond), 500 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 1, 500 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 1, 500 ether);
         vm.stopPrank();
         uint256 own0 = _own(borrower, coll);
         uint256 inVault = IERC20(coll).balanceOf(_vault(borrower));
@@ -627,7 +631,7 @@ contract VaultAssetRepayTest is SetupTest {
     ///      refused before anything leaves the vault.
     function test_rental_refused() public {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -659,7 +663,10 @@ contract VaultAssetRepayTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

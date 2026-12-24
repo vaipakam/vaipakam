@@ -4,6 +4,10 @@ pragma solidity ^0.8.29;
 import {Test, Vm} from "forge-std/Test.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestTerms} from "../helpers/LibTestTerms.sol";
+import {LibTestTiming} from "../helpers/LibTestTiming.sol";
+import {LibTestCalmPair} from "../helpers/LibTestCalmPair.sol";
 
 /**
  * @title  PriorityRoutingLiveFork
@@ -46,7 +50,6 @@ interface IDiamondForProof {
     // LenderIntentFacet
     function setLenderIntentEnabled(bool) external;
     function setLenderIntent(address, address, uint8, uint256, uint256, uint16, uint32, uint256, bool, uint64, bool, bool, LibVaipakam.IntentRateTerms calldata, uint64) external;
-    function addLendingBalance(address, uint256) external;
     function setLenderIntentPriority(address, address, uint8, bool) external;
     function getLenderIntentPriority(address, address, address, uint8, address, address)
         external
@@ -54,7 +57,6 @@ interface IDiamondForProof {
         returns (bool, uint256, bool, bool);
     // OfferMatchIntentFacet / OfferCreateFacet / RiskFacet / VPFIDiscountFacet / Admin
     function matchIntent(address, address, address, uint8, uint256, uint256) external returns (uint256);
-    function createOffer(LibVaipakam.CreateOfferParams calldata, uint64) external returns (uint256);
     function updateRiskParams(address, uint256, uint256) external;
     function depositVPFIToVault(uint256) external;
     function getVPFIToken() external view returns (address);
@@ -275,21 +277,26 @@ contract PriorityRoutingLiveFork is Test {
 
     function _openIntent(address who) internal {
         _kyc(who);
+        LibTestTerms.accept(address(d), who);
         ERC20Mock(lendAsset).mint(who, 10 * PRINCIPAL);
         vm.startPrank(who);
         d.setLenderIntent(lendAsset, collAsset, 0, 10_000 ether, MIN_RATE_BPS, 5000, MAX_DURATION, 100 ether, false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max);
         ERC20Mock(lendAsset).approve(address(d), 5 * PRINCIPAL);
-        d.addLendingBalance(lendAsset, 5 * PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(d), lendAsset, 5 * PRINCIPAL);
         vm.stopPrank();
+        LibTestTiming.waitOutIntentAge(address(d), who, lendAsset, collAsset);
     }
 
     function _postBorrower(string memory name) internal returns (uint256 offerId) {
         address b = makeAddr(name);
         _kyc(b);
+        LibTestTerms.accept(address(d), b);
         ERC20Mock(collAsset).mint(b, 1_000_000 ether);
-        vm.startPrank(b);
+        vm.prank(b);
         ERC20Mock(collAsset).approve(address(d), type(uint256).max);
-        offerId = d.createOffer(
+        // One call's prank: the poster pranks as the creator itself.
+        vm.prank(b);
+        offerId = LibTestOfferPost.poster().createOffer(address(d), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -321,11 +328,13 @@ contract PriorityRoutingLiveFork is Test {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
-        vm.stopPrank();
     }
 
     function _count(Vm.Log[] memory logs, bytes32 topic0) internal view returns (uint256 n) {
@@ -455,7 +464,18 @@ contract PriorityRoutingLiveFork is Test {
         //     fill that would not otherwise have happened (Codex #2582 r6). A
         //     bucket seen for the first time holds exactly one free action, so
         //     this fill is also what first spends the solver's capacity.
-        _coveredFillKeepsTheCredit();
+        //     Every offer the proof fills is posted first, and one wait lets the
+        //     newest terms reach the minimum age: no time passes after the bucket
+        //     is exhausted, so it cannot refill between the steps below.
+        uint256 cp0 = _postBorrower("proof-borrower-0");
+        uint256 cp1 = _postBorrower("proof-borrower-1");
+        uint256 cp2 = _postBorrower("proof-borrower-2");
+        uint256 cp3 = _postBorrower("proof-borrower-3");
+        uint256 cp4 = _postBorrower("proof-borrower-4");
+        LibTestTiming.waitOutTermsAge(address(d), cp4);
+        // A slot fills only a pair with the last two hourly prices on record.
+        LibTestCalmPair.checkpoint(address(d), lendAsset, collAsset);
+        _coveredFillKeepsTheCredit(cp0);
 
         // 3b. Exhaust whatever capacity is left through the Diamond-gated charge
         //     the gated routes use, until the limiter refuses; the loop does not
@@ -474,8 +494,6 @@ contract PriorityRoutingLiveFork is Test {
         _assertPriority(plain, false, 1, false, false, "exhausted, control not opted in");
 
         // The deployed preview — what the keeper decides by — agrees for both.
-        uint256 cp1 = _postBorrower("proof-borrower-1");
-        uint256 cp2 = _postBorrower("proof-borrower-2");
         _assertOkPreview(_preview(flagged, cp1), true, "preview flagged");
         _assertRefusedPreview(_preview(plain, cp2), "preview control");
 
@@ -483,11 +501,10 @@ contract PriorityRoutingLiveFork is Test {
         //    (2 -> 1, then 1 -> 0), with no capacity charge.
         _priorityFill(cp1, "proof-borrower-1", 1);
         _assertPriority(flagged, true, 1, false, true, "exhausted, one credit left");
-        _priorityFill(_postBorrower("proof-borrower-4"), "proof-borrower-4", 0);
+        _priorityFill(cp4, "proof-borrower-4", 0);
 
         // 4b. The same opted-in intent with its credit spent is refused like any
         //     other: the opt-in alone unlocks nothing (Codex #2582 r6).
-        uint256 cp3 = _postBorrower("proof-borrower-3");
         _assertPriority(flagged, true, 0, false, false, "zero credits");
         _assertRefusedPreview(_preview(flagged, cp3), "zero credits");
         vm.prank(solver);
@@ -530,8 +547,7 @@ contract PriorityRoutingLiveFork is Test {
 
     /// @dev The flagged intent's fill while capacity covers it: charged to the
     ///      solver, the credit untouched, no priority record.
-    function _coveredFillKeepsTheCredit() internal {
-        uint256 cp0 = _postBorrower("proof-borrower-0");
+    function _coveredFillKeepsTheCredit(uint256 cp0) internal {
         _assertPriority(flagged, true, 2, true, false, "covered");
         _assertOkPreview(_preview(flagged, cp0), false, "covered preview");
         LibVaipakam.CapacityBucket memory b0 = d.getCapacityBucket(SOLVER, solver);

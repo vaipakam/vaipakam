@@ -25,6 +25,8 @@ import { getChainConfigs, resolveEnv, type ChainConfig, type WorkerEnv } from '.
 import { readClient } from '../providers';
 import { armEpochFenceWith, configuredDiamonds, type IndexerAdoptionRow } from '../epochFence';
 import { armDecisionRecord, setRunSink, type JournaledRun, type SendNote } from '../decisionRecord';
+import { disarmPassPosture } from '../passPosture';
+import { messageFeeVars } from '../messageFees';
 import { armSigningGuard, armedGasCeiling, runUnderLeaseFence, type LeaseFence, type LeaseVerdict, type PreparedFees } from '../signingGuard';
 import { armSubmissionRoutes, readSubmissionRoutes } from '../submissionRoute';
 import { d1NonceReservations } from '../privateNonce';
@@ -214,12 +216,16 @@ export async function runChainOnlyTick(
   // The epoch fence, held by the record. The host checked that the record
   // names exactly these Diamonds; a mismatch here still refuses every send.
   armEpochFenceWith(async () => recordAdoptions(deps.record), configuredDiamonds(chains));
+  // #4584 — the pass posture goes to the shared database, which this stay does
+  // not use. Nothing is reported from here, so the app's rows age to unknown.
+  disarmPassPosture();
 
   armSigningGuard(
     {
       GAS_MAX_FEE_PER_GAS_WEI: resolved.GAS_MAX_FEE_PER_GAS_WEI,
       GAS_MAX_PRIORITY_FEE_PER_GAS_WEI: resolved.GAS_MAX_PRIORITY_FEE_PER_GAS_WEI,
       GAS_MAX_TX_FEE_WEI: resolved.GAS_MAX_TX_FEE_WEI,
+      ...messageFeeVars(resolved),
     },
     { held: (chainId, line) => deps.alert(`Keeper send held on chain ${chainId} (chain-only mode): ${line}`) },
   );

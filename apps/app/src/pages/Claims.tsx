@@ -15,12 +15,14 @@ import { useClaimPayoutText } from '../data/useClaimPayout';
 import { useHeldReward, useInteractionRewards } from '../data/rewards';
 import { inFinalNotice, useRewardExpiryCountdown } from '../data/rewardExpiry';
 import { useNowSec } from '../hooks/useNowSec';
-import { assertRewardRecipientNotBarredLive, useRewardBarCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
 import { EmptyState, UnavailableState } from '../components/EmptyState';
 import { ClaimAllCard } from '../components/ClaimAllCard';
 import { SellerClaimsCard, useSellerClaimsListed } from '../components/SellerClaimsCard';
+import { KeptOfferAmountsCard } from '../components/KeptOfferAmountsCard';
+import { useKeptOfferAmountsListed } from '../data/keptOfferAmounts';
 import { ExtendReservesCard, useExtendReservesListed } from '../components/ExtendReservesCard';
 import { AssetType } from '../lib/types';
 import { formatDate, formatTokenAmount } from '../lib/format';
@@ -49,7 +51,7 @@ function RewardsCard() {
   // carrying a committed marker while the oracle is unreachable. This gate
   // reads that same predicate (Codex #2489 r8), so a marked wallet in an outage
   // is shown blocked rather than handed a button that can only revert.
-  const sanctions = useRewardBarCheck();
+  const sanctions = useRecipientBarCheck();
   const sanctionsClear = sanctions.ready && !sanctions.barred;
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
@@ -69,7 +71,7 @@ function RewardsCard() {
     if (!address || !walletChain || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
-    await assertRewardRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
+    await assertRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
   }
 
   async function claimHeld() {
@@ -318,13 +320,16 @@ export function Claims() {
   // #2814 — an extension reserve is the depositor's own money, withdrawable
   // at any time, and listed in its own card.
   const extendReservesListed = useExtendReservesListed();
+  // #3744 — offer amounts kept for this wallet's offer tokens.
+  const keptAmountsListed = useKeptOfferAmountsListed();
   const hasOtherClaimable =
     (rewards.data?.pending ?? 0n) > 0n ||
     // #1787 — a claim that only moves on is the card's one action.
     Boolean(rewards.data?.movesOnOnly) ||
     (rewards.isError && (held.data ?? 0n) > 0n) ||
     sellerClaimsListed ||
-    extendReservesListed;
+    extendReservesListed ||
+    keptAmountsListed;
 
   return (
     <div>
@@ -345,6 +350,7 @@ export function Claims() {
         <>
           <RewardsCard />
           <SellerClaimsCard />
+          <KeptOfferAmountsCard />
           <ExtendReservesCard />
           {/* #1268 / E-10 — one-signature Claim-All over the settled,
               confirmed claimables (+ rewards + free vault VPFI). Only

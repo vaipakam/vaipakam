@@ -13,12 +13,14 @@ import { HelpPanel } from '../shared/help/HelpPanel';
 import { InboxBell } from '../shared/inbox/InboxBell';
 import { WhyLink } from '../shared/help/WhyLink';
 import { useWorldRail } from '../shared/reads/world/WorldRailContext';
+import { indexCurrent } from '../shared/reads/world/ingestHealth';
 import { FreshnessStamp } from '../shared/ui/FreshnessStamp';
 import { ControlIcon, PlaceIcon } from '../shared/ui/Icon';
 import { OutstandingTx } from '../shared/tx/OutstandingTx';
 import { AccountQueue } from '../shared/tx/AccountQueue';
 import { PasskeyConfirm } from '../shared/passkey/PasskeyConfirm';
 import { NAV_ADVANCED, NAV_BASIC } from '../routes/pageMap';
+import { copyrightLine, LICENSING_URL } from '@vaipakam/lib/copyright';
 
 /** The desktop panel's collapsed choice is remembered per browser (a
  *  convenience; nothing depends on it, and an unreadable store means open). */
@@ -57,7 +59,7 @@ export function Shell() {
   const developer = developerVisible(address, status, typeof __DEVELOPER_DIGESTS__ === 'undefined' ? [] : __DEVELOPER_DIGESTS__);
   const world = useWorldRail();
   const { freshness } = world;
-  const indexWarning = freshness.kind !== 'fresh' || freshness.refreshError !== null || freshness.halted !== null;
+  const indexWarning = !indexCurrent(freshness);
   const marketStatus = (
     <div className="stamp-row">
       <FreshnessStamp freshness={freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />
@@ -362,7 +364,9 @@ export function Shell() {
         <p className="tier-b">
           <Link to="/wallet-keys">{text('walletKeys.footerLink')}</Link>
         </p>
-
+        <p className="tier-b">
+          <a href={LICENSING_URL} target="_blank" rel="noreferrer">{copyrightLine()}</a>
+        </p>
       </footer>
       <nav className="bottom-bar" aria-label="Quick access">
         {quick.map((e) => (

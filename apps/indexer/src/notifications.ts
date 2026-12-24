@@ -154,6 +154,18 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // allowlisted below — the loan stays active there.)
   HFLiquidationTriggered: { kind: 'loan_defaulted', recipients: 'both' },
   LiquidationDiscounted: { kind: 'loan_defaulted', recipients: 'both' },
+  // #4537 part E — a basket loan's two closes. Each terminalizes Active →
+  // Defaulted and emits only its own event (no LoanDefaulted companion); the
+  // indexer projects both to 'defaulted', so the terminal-status gate passes.
+  BasketLiquidated: { kind: 'loan_defaulted', recipients: 'both' },
+  BasketDefaulted: { kind: 'loan_defaulted', recipients: 'both' },
+  // #4537 C3b — the holder's swap-to-repay on a basket loan. One event for
+  // both forms, told apart by `kind` in {@link NOTIF_ARG_VARIANTS}: this entry
+  // is the full form (kind 4: the loan closes Active → Repaid with no
+  // LoanRepaid / SwapToRepayExecuted companion; the indexer projects it to
+  // 'repaid'); the partial form (kind 5) is a `partial_repay` row to the
+  // lender, like SwapToRepayPartialExecuted.
+  BasketRepaySettled: { kind: 'loan_repaid', recipients: 'both' },
   // Terminal repayment close-outs that flip the loan to Repaid inline and
   // emit ONLY their own event (dedicated indexer branches, verified: no
   // LoanRepaid companion in PrecloseFacet / RefinanceFacet /
@@ -206,6 +218,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   OfferMatched: 'PR2 — "your offer matched (X of Y)" to both offer creators',
   OfferAccepted: 'PR2 — "your offer was accepted" to the offer creator',
   PeriodicInterestSettled: 'PR2 — periodic-interest settled row to the lender',
+  BasketPeriodicInterestSettled: 'PR2 — the basket form of the periodic-interest settled row to the lender (#4537 C3a); queued with PeriodicInterestSettled',
   LoanSettled: 'PR2 — folded into the claim-available row precision pass',
   LoanSaleCompleted: 'PR2 — secondary-market sale completed → new/old lender',
   LoanSold: 'PR2 — secondary-market sale → both sides',
@@ -226,10 +239,14 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   StandingInstructionsSet: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   StandingInstructionsCleared: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   CollateralTopUpRun: "PR2 — a top-up from the collateral reserve → borrower; the keeper's #3681 owner alerts carry it meanwhile",
+  BasketLegTopUpRun: "#4537 A4 — the basket form of CollateralTopUpRun (reserve into one leg) → borrower; queued with it, the keeper's #3681 owner alerts carry it meanwhile",
+  ReserveLegSet: "#4537 A4 — own action: the owner names the leg a basket borrowing's collateral reserve tops up; the app shows it, no inbox row",
   InterestPaidFromWallet: "#3779 — interest paid from a wallet; the holder's alert for a payment by another address follows with the app work",
   InterestPaidFromReserve: "PR2 — interest paid from the payment reserve → borrower; the keeper's #3681 owner alerts carry it meanwhile",
   DueRepaymentRun: '#3681 — companion of LoanRepaid in the same transaction, which carries the loan_repaid row',
   RepaymentLegsFromReserve: "#3681 — companion of the reserve repayment's LoanRepaid, which carries the row",
+  GraceSaleOrderPosted: "#3334 — the open order is kept in grace_sale_orders and shown on the loan's page; an inbox row telling the holder that someone else posted one is a follow-up",
+  GraceSaleOrderEnded: "#3334 — ends the order row in grace_sale_orders; the repayment, cure or fill that ended it carries its own row where it has one",
   RepaidWithVaultAsset: "#4210 — companion of the LoanRepaid or PartialRepaid that RepayFacet emits in the same transaction, which carries the row",
   InterestPaymentBooked:
     'companion of InterestPaidFromReserve, the periodic sale or an internal match (#3819), which carry the user-facing meaning',
@@ -247,6 +264,17 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     "#3808 — a waiting exit-instruction change, due or not, cancelled by a lock or replacement of the owner's protected vault; the queued change has no inbox row (#3752), and the lock's own alerts tell the owner",
   ExitInstructionRun: "PR2 — a loan closed by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
   ExitReductionRun: "PR2 — a loan reduced by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
+  BasketExitRun:
+    "#4537 C3c — the run record of the exit instruction on a basket loan; the repaid or part-repaid row comes from BasketRepaySettled (kind 6 or 7) in the same transaction, as for the holder's own swap-to-repay",
+  // ── #4537 C4 basket in-kind close-out ─────────────────────────────
+  BasketInKindSplit:
+    "#4537 C4 — the in-kind split of a basket close-out; the same transaction's BasketLiquidated or BasketDefaulted carries the loan_defaulted row to both parties, which says to see what they can claim",
+  BasketSliceHandedOver:
+    "#4537 C4 — a lender slice moved to the lender position holder's vault by that holder's own claim (the lender's claim or claimBasketSlices); a party's own step gets no inbox row, and both parties see it on their Activity page",
+  BasketRestHeld:
+    "#4537 C4 r2 — a flagged borrower holder's rest, held at the in-kind split; the same transaction's BasketLiquidated or BasketDefaulted carries the loan_defaulted row to both parties, which says to see what they can claim",
+  BasketRestReleased:
+    "#4537 C4 r2 — a held borrower rest released by the borrower position holder's own claimAsBorrower; a party's own step gets no inbox row, and both parties see it on their Activity page",
   // ── General safety nets — the SPECIFIC event carries the notification ─
   // #1782 — emitted by `LibLifecycle.transition` for EVERY status edge, so it
   // fires alongside whichever specific terminal event applies. Mapping it would
@@ -282,12 +310,15 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LenderLegPaid:
     'companion to the settlement step it rides in (#3268) — that step\'s own event notifies; the per-leg record (purpose, principal part, parked) is read from the event, not a separate inbox row',
   LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row; its terms ride on the loan_matched row (#3719)',
+  BasketLegsOpened:
+    "#4537 — a basket loan's legs, recorded in collateral_legs; companion to the same step's LoanInitiated (mapped), whose row states them",
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.
   ExtensionFeeCharged:
     'companion to the same transaction\'s LoanExtended, which carries the extension\'s row (PR2 entry above); the fee is shown on the payer\'s Activity page',
   // ── Internal / companion / transient — no user-facing notification ─
   OfferCreated: 'own action — the creator initiated it; no inbound notification',
+  BasketLegsOffered: "#4537 — a basket offer's legs, recorded in collateral_legs; no LOAN-PARTY row: the creator's own terms row (`offer_terms`) states them (@vaipakam/lib/termsAlertNotifications)",
   OfferCreatedDetails: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   CollectionOfferCreated: 'own action — the lender posted its own collection offer (#3328)',
   CollectionOfferReduced: 'own action — the lender lowered its own collection offer\'s loan count (#3328)',
@@ -316,8 +347,13 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   CollateralSwapped:
     '#4191 — the borrower swapped the whole collateral for an asset the lender agreed to through their slot; a lender inbox row is a follow-up (the lender\'s consent was given beforehand), and the swap is surfaced through activity_events',
   SwapInSlotSet: 'own action — a slot owner\'s consent to collateral swaps onto the slot\'s asset (#4191)',
+  BasketSlotSet: "no LOAN-PARTY row: the slot owner's own terms row (`slot_terms`) comes from @vaipakam/lib/termsAlertNotifications (#4537)",
+  BasketSlotCancelled: 'own action — a lender cancels a basket Auto-lend slot (#4537)',
   LoanFallbackPending: 'transient — status stays active through the fallback episode',
   LoanCuredFromFallback: 'transient — pairs with LoanFallbackPending',
+  BasketReduced:
+    '#4537 — the basket reduce leaves the loan ACTIVE with a lower principal and lower legs (NOT terminal), like LoanPartiallyLiquidated',
+  BasketLegsStamped: "#4537 — each leg's tier and line at opening, recorded in basket_leg_stamps; companion to the same step's LoanInitiated (mapped)",
   LoanPartiallyLiquidated: 'partial-liquidation companion — loan stays ACTIVE with reduced size (NOT terminal), unlike the mapped terminal HFLiquidationTriggered',
   AutoDailyDeducted: 'NFT-rental daily-fee deduction — high-frequency, not per-event notified',
   AutoListOptOutCleared: 'UI-facing auto-list signal — no loan-state notification',
@@ -496,6 +532,33 @@ export interface NotifRow {
  * `materializeNotifications` does the D1 read that feeds `partiesByLoan`
  * and the writes.
  */
+
+/**
+ * Events whose row depends on an argument, not only on the event: the
+ * variant returns the row's mapping for this log, or null for no row. Each
+ * key is also in {@link EVENT_NOTIF_MAP} (the coverage guardrail reads that
+ * map), whose entry is the variant's main form.
+ */
+export const NOTIF_ARG_VARIANTS: Readonly<
+  Record<string, (args: Record<string, unknown>) => NotifMapping | null>
+> = {
+  BasketRepaySettled: (args) => {
+    // The holder's swap-to-repay (4, 5) and the exit instruction's run
+    // (6, 7, C3c) settle the same way: a close is a repaid loan, a partial
+    // a part repayment (`basketSettlementForm`).
+    const form = basketSettlementForm(args.kind);
+    if (form === 'close') return EVENT_NOTIF_MAP.BasketRepaySettled;
+    if (form === 'partial') return { kind: 'partial_repay', recipients: 'lender' };
+    return null;
+  },
+};
+
+/** The row mapping for one log, or undefined/null for no row. */
+function notifMappingOf(log: NotifSourceLog): NotifMapping | null | undefined {
+  const variant = NOTIF_ARG_VARIANTS[log.eventName];
+  return variant ? variant(log.args) : EVENT_NOTIF_MAP[log.eventName];
+}
+
 export function planNotifications(
   chainId: number,
   logs: NotifSourceLog[],
@@ -504,9 +567,10 @@ export function planNotifications(
   nowSec: number,
 ): NotifRow[] {
   const rows: NotifRow[] = [];
-  const openedDetails = loanOpenedDetailsByLoan(logs);
+  const openedDetails = loanCompanionByLoan(logs, 'LoanInitiatedDetails');
+  const openedLegs = loanCompanionByLoan(logs, 'BasketLegsOpened');
   for (const log of logs) {
-    const mapping = EVENT_NOTIF_MAP[log.eventName];
+    const mapping = notifMappingOf(log);
     if (!mapping) continue;
     // #3719 — a loan opening carries its true terms, from the chain's own
     // events, so the platform tells both parties what was opened whichever
@@ -514,7 +578,11 @@ export function planNotifications(
     let dataJson: string | null = null;
     if (mapping.kind === 'loan_matched' && log.eventName === 'LoanInitiated') {
       const id = toLoanId(log.args.loanId);
-      const bag = loanOpenedTermsData(log.args, id === null ? null : openedDetails.get(id));
+      const bag = loanOpenedTermsData(
+        log.args,
+        id === null ? null : openedDetails.get(id),
+        id === null ? null : openedLegs.get(id),
+      );
       dataJson = bag === null ? null : JSON.stringify(bag);
     }
     if (mapping.kind === 'borrowing_gather') dataJson = JSON.stringify(gatherQueuedData(log.args));
@@ -751,10 +819,10 @@ export async function applyGatherUpdates(db: D1Database, updates: GatherUpdate[]
 
 /** #3719 — each loan's `LoanInitiatedDetails` args in a batch, by loan id.
  *  The opening emits it beside `LoanInitiated` in the same transaction. */
-function loanOpenedDetailsByLoan(logs: NotifSourceLog[]): Map<number, Record<string, unknown>> {
+function loanCompanionByLoan(logs: NotifSourceLog[], eventName: string): Map<number, Record<string, unknown>> {
   const out = new Map<number, Record<string, unknown>>();
   for (const log of logs) {
-    if (log.eventName !== 'LoanInitiatedDetails') continue;
+    if (log.eventName !== eventName) continue;
     const id = toLoanId(log.args.loanId);
     if (id !== null && !out.has(id)) out.set(id, log.args);
   }
@@ -816,7 +884,7 @@ export async function materializeNotifications(
     const partiesByLoan = await loadLoanParties(db, chainId, loanIds);
     if (partiesByLoan !== null) {
       // The details companions ride along so a loan opening carries its terms.
-      const details = logs.filter((l) => l.eventName === 'LoanInitiatedDetails');
+      const details = logs.filter((l) => LOAN_OPENED_COMPANIONS.has(l.eventName));
       rows.push(...planNotifications(chainId, [...worthy, ...details], partiesByLoan, blockTimestamps, nowSec));
     } else {
       partiesFailed = true;
@@ -908,6 +976,10 @@ export function planNotifiedWatermark(
   return { replayAfter: base, replayThrough, stampTo: replayThrough === gapEnd ? through : replayThrough, ...tail };
 }
 
+/** The events beside `LoanInitiated` that the opening row's terms are read
+ *  from: the loan's details and, for a basket loan, its assets (#4537). */
+const LOAN_OPENED_COMPANIONS: ReadonlySet<string> = new Set(['LoanInitiatedDetails', 'BasketLegsOpened']);
+
 /** The kinds the planners act on — the only archive rows a replay re-plans. */
 const REPLAYED_KINDS: ReadonlySet<string> = new Set([
   ...Object.keys(EVENT_NOTIF_MAP),
@@ -921,7 +993,7 @@ const REPLAYED_KINDS: ReadonlySet<string> = new Set([
   // #4890 — every protection step written as a `protection_step` row: the
   // vault's own (emitter-checked, like the role change) and the Diamond's.
   ...PROTECTION_STEP_ROW_EVENTS,
-  'LoanInitiatedDetails',
+  ...LOAN_OPENED_COMPANIONS,
   // #3808 — the events that close a waiting gather's row.
   'BorrowingLoanAdded',
   'BorrowingGatherCancelled',
@@ -1149,6 +1221,7 @@ import {
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
 
 /**
  * Inbox rows for terminals the repair found rather than an event announced

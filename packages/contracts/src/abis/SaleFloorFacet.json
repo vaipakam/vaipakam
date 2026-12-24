@@ -1,6 +1,72 @@
 [
   {
     "type": "function",
+    "name": "basketLegFloorBps",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "legIndex",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "legAmounts",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      },
+      {
+        "name": "debt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "f",
+        "type": "tuple",
+        "internalType": "struct SaleFloorFacet.SaleFloor",
+        "components": [
+          {
+            "name": "bps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "tier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "reason",
+            "type": "uint8",
+            "internalType": "enum SaleFloorFacet.FloorReason"
+          },
+          {
+            "name": "recordedTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "liveTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "fromRecord",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "checkpointHourlyPrices",
     "inputs": [
       {
@@ -115,14 +181,9 @@
     "name": "saleFloorBps",
     "inputs": [
       {
-        "name": "collateralAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "principalAsset",
-        "type": "address",
-        "internalType": "address"
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
       },
       {
         "name": "collateralAmount",
@@ -155,6 +216,21 @@
             "name": "reason",
             "type": "uint8",
             "internalType": "enum SaleFloorFacet.FloorReason"
+          },
+          {
+            "name": "recordedTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "liveTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "fromRecord",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -229,6 +305,21 @@
             "name": "reason",
             "type": "uint8",
             "internalType": "enum SaleFloorFacet.FloorReason"
+          },
+          {
+            "name": "recordedTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "liveTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "fromRecord",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

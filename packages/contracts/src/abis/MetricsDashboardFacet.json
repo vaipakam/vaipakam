@@ -164,6 +164,11 @@
                 "name": "minHealthFactorAtInit",
                 "type": "uint64",
                 "internalType": "uint64"
+              },
+              {
+                "name": "collateralKind",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.CollateralKind"
               }
             ]
           },
@@ -347,6 +352,11 @@
             "name": "state",
             "type": "uint8",
             "internalType": "enum LibMetricsTypes.OfferState"
+          },
+          {
+            "name": "collateralKind",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.CollateralKind"
           }
         ]
       }
@@ -559,6 +569,11 @@
                 "name": "minHealthFactorAtInit",
                 "type": "uint64",
                 "internalType": "uint64"
+              },
+              {
+                "name": "collateralKind",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.CollateralKind"
               }
             ]
           },
@@ -707,6 +722,11 @@
                 "name": "minHealthFactorAtInit",
                 "type": "uint64",
                 "internalType": "uint64"
+              },
+              {
+                "name": "collateralKind",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.CollateralKind"
               }
             ]
           },
@@ -860,6 +880,11 @@
             "name": "collateralQuantity",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "collateralKind",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.CollateralKind"
           }
         ]
       },

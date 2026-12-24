@@ -243,23 +243,17 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         if (blocker != address(0)) revert LibVaipakam.SanctionedAddress(blocker);
         uint256 net = l.parkedInterestNet;
         uint256 gross = l.parkedInterestGross;
-        uint256 reservedNet = l.parkedInterestReservedNet;
         // Paid now, or (past what the held balance still carries) left in the
         // seller's claim below; either way a later sale must not see it.
         l.parkedInterestNet = 0;
         l.parkedInterestGross = 0;
-        l.parkedInterestReservedNet = 0;
         uint256 held = s.heldForLender[loanId];
         if (held == 0) return;
         if (net > held) {
             gross = (gross * held) / net;
             net = held;
         }
-        // Only the frozen parks sit under the active-held reservation, so only
-        // their part of what leaves releases it; the rest of the reservation
-        // stays on the frozen funds that move on to the buyer.
-        if (reservedNet > net) reservedNet = net;
-        LibEncumbrance.releaseActiveHeldPart(loanId, heldAt, reservedNet);
+        LibEncumbrance.releaseActiveHeldPart(loanId, heldAt, net);
         LibLenderSide.subHeld(s, loanId, net);
         address asset = s.loans[loanId].principalAsset;
         uint256 credited = _payAuthorized(s, heldAt, seller, loanId, asset, net);

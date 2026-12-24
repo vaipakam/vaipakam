@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingExpect, termsVersions, validate, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
+import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingReads, termsVersions, validate, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
 import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantableRoles, readback, words } from '../../../contracts/script/readback.mjs';
 
 // The committed file, with the rate model's entry taken out so each test
@@ -70,16 +70,28 @@ function fakeCtx(d, w, over = {}) {
       if (sig.startsWith('remoteMessengerOf')) return w.peers[`${s}>${t}`] ?? w.records[t].ccipMessenger;
     }
     if (to === A(0x6000 + msgIdx) && sig.startsWith('isSanctioned')) return 'false';
+    const probe = byDiamond(s, to) && d.settings.find((x) => x.refusal?.call === sig);
+    if (probe) {
+      const planted = w.settings[s]?.[sig];
+      throw new Error(`Error: execution reverted\n\ndata: "${planted ?? Object.entries(probe.refusal.answers).find(([, v]) => v === probe.value)[0]}"`);
+    }
     if (!byDiamond(s, to)) throw new Error(`call to unknown ${to}`);
     // Several rows can read one getter (a switch and a figure of one tuple):
     // the chain answers the whole tuple, the longest expectation of them.
+    // A row's extra reads (#4423) answer the same getter at other arguments.
     // Only the rows that apply to this chain: one getter can carry a
     // different figure per chain (the instant market's fill limit).
     const st = d.settings
-      .filter((x) => x.getter === sig && (x.getterArgs ?? []).join(' ') === args.join(' ') && settingChains(x, d).includes(s))
-      .sort((a, b) => settingExpect(b).length - settingExpect(a).length)[0];
-    if (w.settings[s]?.[sig] !== undefined) return w.settings[s][sig];
-    if (st) return settingExpect(st).join(' ');
+      .flatMap((x) => (x.getter === sig && settingChains(x, d).includes(s) ? settingReads(x) : []))
+      .filter((r) => r.getterArgs.join(' ') === args.join(' '))
+      .sort((a, b) => b.expect.length - a.expect.length)[0];
+    // A planted answer wins, whether or not a setting row reads this getter on
+    // this chain.
+    const planted = w.settings[s]?.[`${sig}${args.length ? `[${args.join(',')}]` : ''}`] ?? w.settings[s]?.[sig];
+    if (planted !== undefined) return planted;
+    if (st) return st.expect.join(' ');
+    const sw = Object.values(d.switches ?? {}).find((e) => e.getter === sig);
+    if (sw) return sw.expect?.[0] ?? 'false';
     switch (sig) {
       case 'paused()(bool)': return w.paused[s];
       case 'getCurrentTos()(uint32,bytes32)': return `${d.terms.version}\n${terms.get(d.terms.version)}`;
@@ -91,6 +103,7 @@ function fakeCtx(d, w, over = {}) {
       case 'owner()(address)': return w.owner[s];
       case 'getTreasury()(address)': return TREASURY;
       case 'getRewardRole()(uint8)': return d.chains[s].role === 'canonical' ? '0' : '1';
+      case 'isCanonicalVpfiChain()(bool)': return String(d.chains[s].role === 'canonical');
       case 'rewardCustodyActivated()(bool)': return 'true';
       case 'getInteractionLaunchTimestamp()(uint256)': return String(w.anchor?.[s] ?? ANCHOR);
       case 'armedFreshLedger()(uint256,uint256)': return `${BigInt(d.rewards.baseRewardPoolVpfi) * 10n ** 18n} [1e23]\n0`;
@@ -152,6 +165,43 @@ test('a switch off fails its setting row', () => {
   const w = world(d);
   w.settings['arb-sepolia']['getPartialFillEnabled()(bool)'] = 'false';
   assert.deepEqual(bad(readback(d, fakeCtx(d, w))), ['arb-sepolia setting.getPartialFillEnabled']);
+});
+
+test('a chain still on the compiled 1-hour grace fails the 1- and 6-day read-backs (#4423)', () => {
+  const d = desired();
+  const w = world(d);
+  w.settings['bnb-testnet']['getEffectiveGraceSeconds(uint256)(uint256)[1]'] = '3600';
+  w.settings['bnb-testnet']['getEffectiveGraceSeconds(uint256)(uint256)[6]'] = '3600';
+  assert.deepEqual(bad(readback(d, fakeCtx(d, w))).sort(), [
+    'bnb-testnet setting.getEffectiveGraceSeconds[1]',
+    'bnb-testnet setting.getEffectiveGraceSeconds[6]',
+  ]);
+});
+
+test('a switch the file states elsewhere than settings is read back: a wrong value and a revert fail, an awaited one is shown', () => {
+  const d = desired();
+  d.settings = d.settings.filter((x) => x.setter !== 'setAdvancesEnabled(bool)');
+  d.switches['setAdvancesEnabled(bool)'] = { kind: 'awaitingRuling', getter: 'advancesEnabled()(bool)', reason: 'waiting for the design thread to rule on it' };
+  const w = world(d);
+  w.settings['arb-sepolia']['claimRunEnabled()(bool)'] = 'true';
+  w.settings['arb-sepolia']['getRateAuctionSettings()((bool,uint8,uint16,uint16,uint32,uint32,uint32))'] = '(true, 3, 100, 50, 1000, 604800, 86400)';
+  w.settings['bnb-testnet']['getInternalMatchConfigBundle()(bool,uint256,uint256,bool)'] = 'true\n200\n100\nfalse';
+  const base = fakeCtx(d, w);
+  const call = (s, to, sig, args) => { if (s === 'base-sepolia' && sig === 'advancesEnabled()(bool)') throw new Error('execution reverted'); return base.call(s, to, sig, args); };
+  const rows = readback(d, { ...base, call });
+  assert.deepEqual(bad(rows).sort(), ['arb-sepolia setting.claimRunEnabled', 'arb-sepolia setting.getRateAuctionSettings', 'base-sepolia switch.setAdvancesEnabled', 'bnb-testnet switch.setInternalMatchEnabled']);
+  const shown = rows.filter((r) => r.result === AWAITING);
+  assert.equal(shown.length, 3 - 1);
+});
+
+test('a switch with no read is read back by which error a refused call answers', () => {
+  const d = desired();
+  const w = world(d);
+  const sig = 'triggerLiquidationDiscounted(uint256,bytes)';
+  w.settings['arb-sepolia'][sig] = '0xde83bbec';
+  w.settings['bnb-testnet'][sig] = '0xd93c0665';
+  const rows = readback(d, fakeCtx(d, w)).filter((r) => r.id === 'setting.setDiscountPathEnabled');
+  assert.deepEqual(rows.map((r) => [r.chain, r.result]), [['base-sepolia', MET], ['arb-sepolia', NOT_MET], ['bnb-testnet', UNREADABLE]]);
 });
 
 test('the Diamond still paused fails the launch row', () => {

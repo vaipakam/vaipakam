@@ -44,6 +44,7 @@ import {LibTiming} from "../src/libraries/LibTiming.sol";
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {LibIntegrator} from "../src/libraries/LibIntegrator.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentMatchTest
@@ -164,7 +165,7 @@ contract LenderIntentMatchTest is SetupTest {
         returns (uint256 offerId)
     {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: integrator,
                 lifecycleFlex: 0,
@@ -196,7 +197,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -221,7 +225,7 @@ contract LenderIntentMatchTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _intentCapital() internal view returns (uint256) {
@@ -440,7 +444,7 @@ contract LenderIntentMatchTest is SetupTest {
         _fundIntent(PRINCIPAL);
         address b = _newBorrower("b1");
         vm.prank(b);
-        uint256 cp = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 cp = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -472,7 +476,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -490,7 +497,7 @@ contract LenderIntentMatchTest is SetupTest {
         _fundIntent(PRINCIPAL);
         address b = _newBorrower("b1");
         vm.prank(b);
-        uint256 cp = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 cp = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -522,7 +529,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: false, // ← disables the floor
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -540,7 +550,7 @@ contract LenderIntentMatchTest is SetupTest {
         _fundIntent(PRINCIPAL);
         address b = _newBorrower("b1");
         vm.prank(b);
-        uint256 cp = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 cp = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -572,7 +582,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -730,7 +743,7 @@ contract LenderIntentMatchTest is SetupTest {
         bool partialRepay
     ) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -762,7 +775,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: fullTerm,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1128,7 +1144,7 @@ contract LenderIntentMatchTest is SetupTest {
         vm.prank(b);
         ERC20(mockIlliquidERC20).approve(address(diamond), type(uint256).max);
         vm.prank(b);
-        uint256 cp = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 cp = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1160,7 +1176,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1720,7 +1739,7 @@ contract LenderIntentMatchTest is SetupTest {
         LibVaipakam.Loan memory pre =
             LoanFacet(address(diamond)).getLoanDetails(loanId);
         vm.prank(posBuyer);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1752,7 +1771,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1846,7 +1868,7 @@ contract LenderIntentMatchTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), 2 * PRINCIPAL);
         vm.prank(lender);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1878,7 +1900,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1967,7 +1992,7 @@ contract LenderIntentMatchTest is SetupTest {
             LoanFacet(address(diamond)).getLoanDetails(loanId);
         address posBuyer = _newBorrower("gfPositionBuyer");
         vm.prank(posBuyer);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1999,7 +2024,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2054,7 +2082,7 @@ contract LenderIntentMatchTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), 2 * PRINCIPAL);
         vm.prank(lender);
-        uint256 rebuyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 rebuyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2086,7 +2114,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2140,7 +2171,7 @@ contract LenderIntentMatchTest is SetupTest {
             LoanFacet(address(diamond)).getLoanDetails(loanId);
         address posBuyer = _newBorrower("gbPositionBuyer");
         vm.prank(posBuyer);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2172,7 +2203,10 @@ contract LenderIntentMatchTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

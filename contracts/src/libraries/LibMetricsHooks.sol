@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibMarketLedger} from "./LibMarketLedger.sol";
 import {LibIntegrator} from "./LibIntegrator.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
@@ -151,9 +152,10 @@ library LibMetricsHooks {
         // `claimAsLenderWithRetry`. Loans stay in the index across
         // Active ↔ FallbackPending edges (both are matchable); terminal
         // transitions remove via swap-and-pop in `onLoanStatusChanged`.
-        s.assetPairActiveLoanIds[loan.principalAsset][loan.collateralAsset].push(id);
-        s.assetPairActiveLoanIdsPos[loan.principalAsset][loan.collateralAsset][id] =
-            s.assetPairActiveLoanIds[loan.principalAsset][loan.collateralAsset].length;
+        address cAsset = LibLoanCollateral.pairKeyAsset(loan);
+        uint256[] storage pairLoans = s.assetPairActiveLoanIds[loan.principalAsset][cAsset];
+        pairLoans.push(id);
+        s.assetPairActiveLoanIdsPos[loan.principalAsset][cAsset][id] = pairLoans.length;
         // Instant market §8 — the loan now counts toward Lent.
         LibMarketLedger.syncLoan(s, loan);
 
@@ -169,11 +171,8 @@ library LibMetricsHooks {
         ) {
             s.nftsInVaultByCollection[loan.principalAsset] += 1;
         }
-        if (
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20 &&
-            loan.collateralAsset != address(0)
-        ) {
-            s.nftsInVaultByCollection[loan.collateralAsset] += 1;
+        if (cAsset != address(0) && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) {
+            s.nftsInVaultByCollection[cAsset] += 1;
         }
 
         // Position NFT → loan id reverse mapping (O(1) NFT-rental lookup). On
@@ -307,12 +306,16 @@ library LibMetricsHooks {
             ) {
                 s.nftsInVaultByCollection[loan.principalAsset] -= 1;
             }
+            // A basket's pair key asset is empty (its legs are ERC-20 only),
+            // so the empty key is tested first and the single-asset read,
+            // which refuses a basket, is never reached for one (#4537).
+            address cAsset = LibLoanCollateral.pairKeyAsset(loan);
             if (
-                loan.collateralAssetType != LibVaipakam.AssetType.ERC20 &&
-                loan.collateralAsset != address(0) &&
-                s.nftsInVaultByCollection[loan.collateralAsset] > 0
+                cAsset != address(0) &&
+                LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 &&
+                s.nftsInVaultByCollection[cAsset] > 0
             ) {
-                s.nftsInVaultByCollection[loan.collateralAsset] -= 1;
+                s.nftsInVaultByCollection[cAsset] -= 1;
             }
             // #393 v1-b — the intent live-principal release does NOT live here:
             // this hook inlines into every loan-transition facet and RiskFacet
@@ -354,9 +357,10 @@ library LibMetricsHooks {
 
         // Per-asset-pair active index — the OfferBook 2-filter
         // surface reads from this map. Push + record 1-based pos.
-        s.assetPairActiveOfferIds[offer.lendingAsset][offer.collateralAsset].push(id);
-        s.assetPairActiveOfferIdsPos[offer.lendingAsset][offer.collateralAsset][id] =
-            s.assetPairActiveOfferIds[offer.lendingAsset][offer.collateralAsset].length;
+        address cAsset = LibLoanCollateral.pairKeyAsset(offer);
+        uint256[] storage pairOffers = s.assetPairActiveOfferIds[offer.lendingAsset][cAsset];
+        pairOffers.push(id);
+        s.assetPairActiveOfferIdsPos[offer.lendingAsset][cAsset][id] = pairOffers.length;
 
         // #3242 — the creator's open-offer count moves with this index, in
         // and out, so the cap reads exactly what the index holds.
@@ -468,7 +472,7 @@ library LibMetricsHooks {
     ) private {
         LibVaipakam.Offer storage o = s.offers[id];
         address la = o.lendingAsset;
-        address ca = o.collateralAsset;
+        address ca = LibLoanCollateral.pairKeyAsset(o);
         uint256 pos = s.assetPairActiveOfferIdsPos[la][ca][id];
         if (pos == 0) return;
         uint256[] storage list = s.assetPairActiveOfferIds[la][ca];
@@ -496,7 +500,7 @@ library LibMetricsHooks {
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan
     ) private {
-        _removeFromPairLoanList(s, loan.id, loan.principalAsset, loan.collateralAsset);
+        _removeFromPairLoanList(s, loan.id, loan.principalAsset, LibLoanCollateral.pairKeyAsset(loan));
     }
 
     function _removeFromPairLoanList(LibVaipakam.Storage storage s, uint256 id, address pa, address ca) private {
@@ -525,7 +529,7 @@ library LibMetricsHooks {
         address pa = loan.principalAsset;
         if (s.assetPairActiveLoanIdsPos[pa][oldCollateral][id] != 0) {
             _removeFromPairLoanList(s, id, pa, oldCollateral);
-            address ca = loan.collateralAsset;
+            address ca = LibLoanCollateral.asset(loan);
             s.assetPairActiveLoanIds[pa][ca].push(id);
             s.assetPairActiveLoanIdsPos[pa][ca][id] = s.assetPairActiveLoanIds[pa][ca].length;
         }

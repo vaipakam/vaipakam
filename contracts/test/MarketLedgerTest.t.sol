@@ -18,6 +18,7 @@ import {LibMarketLedger} from "../src/libraries/LibMarketLedger.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  MarketLedgerTest
@@ -69,7 +70,7 @@ abstract contract MarketLedgerBase is SetupTest {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -88,7 +89,7 @@ abstract contract MarketLedgerBase is SetupTest {
 
     function _postBorrower(address creator, bool partialRepay) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -120,7 +121,10 @@ abstract contract MarketLedgerBase is SetupTest {
                 useFullTermInterest: !partialRepay,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

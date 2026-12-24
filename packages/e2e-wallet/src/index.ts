@@ -393,9 +393,20 @@ export async function connectWallet(page: Page, buttonName: RegExp = /^connect w
   if (!(await gone())) throw new Error('wallet never connected (Connect button still present)');
 }
 
+export interface LaunchOptions {
+  advanced?: boolean;
+  preAuthorized?: boolean;
+  walletChainId?: number;
+  /** The page the session opens on; the app's root when absent. */
+  path?: string;
+  /** Runs on the new page before it opens anything, so a suite can listen,
+   *  or set the page up, from its very first request. */
+  beforeOpen?: (session: WalletSession) => Promise<void>;
+}
+
 export type LaunchWallet<Role extends string> = (
   role: Role,
-  opts?: { advanced?: boolean; preAuthorized?: boolean; walletChainId?: number },
+  opts?: LaunchOptions,
 ) => Promise<WalletSession>;
 
 /**
@@ -436,10 +447,11 @@ export function walletTest<Role extends string>(options: WalletFixtureOptions<Ro
           if (m.type() === 'error') consoleErrors.push(m.text());
         });
         page.on('pageerror', (e) => consoleErrors.push('PAGEERROR: ' + e.message));
-        // Land on the app root once so the origin exists for localStorage.
-        await page.goto(baseURL ?? '/', { waitUntil: 'domcontentloaded' });
         const session = { ctx, page, account, consoleErrors, flags };
         sessions.push(session);
+        if (opts.beforeOpen) await opts.beforeOpen(session);
+        // Opened once here, so the origin exists for localStorage.
+        await page.goto(new URL(opts.path ?? '/', baseURL ?? 'http://localhost').href, { waitUntil: 'domcontentloaded' });
         return session;
       });
       const uncaught = sessions.flatMap((s) => s.consoleErrors.filter((e) => e.startsWith('PAGEERROR: ')));

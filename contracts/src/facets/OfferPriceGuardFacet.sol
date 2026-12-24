@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -9,7 +12,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LegalFacet} from "./LegalFacet.sol";
-import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
 
@@ -181,7 +184,9 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      */
     function requireOfferPriceGuardsClear(uint256 offerId, uint256 otherOfferId) external view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        _requireClear(s, offerId);
+        // #3851 — id 0 is a side built in the call, which carries no maker
+        // guard; it is skipped by name, never read.
+        if (offerId != 0) _requireClear(s, offerId);
         if (otherOfferId != 0) _requireClear(s, otherOfferId);
     }
 
@@ -209,7 +214,11 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         // #4399 (PRC-636) — the collateral asset's pledged total is short,
         // so new exposure in it is stopped until the record is corrected:
         // loan opening refuses `PledgeRecordShort(asset)`. Appended.
-        PledgeRecordShort
+        PledgeRecordShort,
+        // #4475 — the collateral's opening stamp is outside the bound a
+        // borrower's offer carries; loan creation refuses
+        // `OpeningStampBelowBound`. Appended.
+        OpeningStampOutsideBound
     }
 
     /// @notice #4164 — what the accept preview asks of the origination rules
@@ -228,6 +237,10 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
     /// @param collateralAsset  The collateral the loan pledges.
     /// @param collateralAmount What it pledges; 0 or a non-ERC-20 pledge asks
     ///                         no exposure question.
+    /// @param borrowerOffer    #4475 — the offer is a borrower's, so loan
+    ///                         creation stamps inside the bound it carries.
+    /// @param minLiquidationLtvBps #4475 — that bound's lowest line.
+    /// @param maxLiqDiscountBps    #4475 — that bound's largest discount.
     struct AcceptOrigination {
         uint256 offerId;
         uint256 saleLoanId;
@@ -237,6 +250,9 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         LibCadenceAdmission.Terms cadence;
         address collateralAsset;
         uint256 collateralAmount;
+        bool borrowerOffer;
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /**
@@ -247,8 +263,8 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      *         closing state, the holder of each offer's token where it is not
      *         the creator (#3744), the parties' Terms acceptance, the exposure
      *         limit on `collateralAmount` of the offer's collateral (#4164),
-     *         the cadence rule, then the price-move guards, in loan
-     *         creation's order.
+     *         the cadence rule, the price-move guards, then the borrower's
+     *         bound on the opening stamp (#4475), in loan creation's order.
      * @dev The match and standing-intent previews ask it; each check asks
      *      the entry loan creation itself calls, so the refusal is the one it
      *      would raise. Not for a lender-sale vehicle, which the cadence rule
@@ -274,12 +290,19 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (held != OriginationRefusal.None) return held;
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
         LibVaipakam.Offer storage o = s.offers[offerId];
-        OriginationRefusal ex = _exposureRefusal(offerId, o.collateralAssetType, o.lendingAsset, o.collateralAsset, collateralAmount);
+        OriginationRefusal ex = _exposureRefusal(offerId, LibLoanCollateral.assetType(o), o.lendingAsset, LibLoanCollateral.asset(o), collateralAmount);
         if (ex != OriginationRefusal.None) return ex;
-        try OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(o, principal)) {} catch {
+        try CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(o, principal)) {} catch {
             return OriginationRefusal.CadenceNotAdmitted;
         }
-        return _guardsClear(s, offerId, otherOfferId) ? OriginationRefusal.None : OriginationRefusal.PriceGuardRefused;
+        if (!_guardsClear(s, offerId, otherOfferId)) return OriginationRefusal.PriceGuardRefused;
+        // #4475 — loan creation stamps the collateral inside the borrower's
+        // bound; the host answers false for an offer that carries none.
+        CollateralConcentrationFacet cc = CollateralConcentrationFacet(address(this));
+        if (cc.openingStampOutsideBound(offerId) || (otherOfferId != 0 && cc.openingStampOutsideBound(otherOfferId))) {
+            return OriginationRefusal.OpeningStampOutsideBound;
+        }
+        return OriginationRefusal.None;
     }
 
     /**
@@ -303,11 +326,21 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         r = _exposureRefusal(q.offerId, q.cadence.collateralAssetType, q.cadence.lendingAsset, q.collateralAsset, q.collateralAmount);
         if (r != OriginationRefusal.None) return r;
         if (q.saleLoanId == 0) {
-            try OfferPreviewFacet(address(this)).requireCadenceAdmitted(q.cadence) {} catch {
+            try CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(q.cadence) {} catch {
                 return OriginationRefusal.CadenceNotAdmitted;
             }
         }
         if (!_guardsClear(LibVaipakam.storageSlot(), q.offerId, 0)) return OriginationRefusal.PriceGuardRefused;
+        // #4475 — loan creation stamps the collateral inside the bound a
+        // borrower's offer carries, read from the offer's values so a signed
+        // order (not stored, `offerId` 0) is checked as a stored one is. A
+        // vehicle binds no borrower.
+        if (
+            q.borrowerOffer && q.saleLoanId == 0
+                && CollateralConcentrationFacet(address(this)).openingStampOutsideBoundOf(
+                    q.collateralAsset, q.cadence.assetType, q.minLiquidationLtvBps, q.maxLiqDiscountBps
+                )
+        ) return OriginationRefusal.OpeningStampOutsideBound;
     }
 
     /// @dev The opening rule's refusal for a loan between `a` and `b` (0 =
@@ -330,12 +363,16 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         view
         returns (LibCarried.CadenceTerms memory)
     {
+        // #4734 — a due-by request's cadence is admitted on the term a fill
+        // takes now; where none can be taken the caller's preview reports
+        // that first, and the stored term stands in.
+        (uint256 termDays, bool ok) = LibDueBy.tryTerm(o.durationDays, o.dueBy);
         return LibCarried.CadenceTerms({
             lendingAsset: o.lendingAsset,
             assetType: o.assetType,
-            collateralAsset: o.collateralAsset,
-            collateralAssetType: o.collateralAssetType,
-            durationDays: o.durationDays,
+            collateralAsset: LibLoanCollateral.asset(o),
+            collateralAssetType: LibLoanCollateral.assetType(o),
+            durationDays: ok ? termDays : o.durationDays,
             cadence: o.periodicInterestCadence,
             principal: principal
         });
@@ -382,7 +419,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
     function _holderRefusal(LibVaipakam.Storage storage s, uint256 offerId) private view returns (OriginationRefusal) {
         address holder = LibOfferRefund.holder(s.offers[offerId]);
         if (holder == s.offers[offerId].creator) return OriginationRefusal.None;
-        if (LibVaipakam.isSanctionedAddress(holder)) return OriginationRefusal.OfferHolderFlagged;
+        if (LibVaipakam.openingScreenFlags(holder)) return OriginationRefusal.OfferHolderFlagged;
         (, address blocked,) = LegalFacet(address(this)).openingBlocker(holder, address(0));
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
         return OriginationRefusal.None;
@@ -406,6 +443,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      *         a new intent in the slot starts with the check on.
      */
     function setIntentCalmCheck(address lendingAsset, address collateralAsset, uint8 slot, bool on) external {
+        LibBasketSlot.requirePairKey(collateralAsset);
         if (slot >= LibVaipakam.MAX_INTENT_SLOTS) revert IntentSlotOutOfRange(slot);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!on && (s.isAggregatorAdapter[msg.sender])) {

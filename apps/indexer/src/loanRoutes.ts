@@ -13,6 +13,9 @@
  *                                        offerId / kind.
  */
 
+import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
+import { isBasketCollateral } from './pairScope';
+import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { type Env } from './env';
 import {
   graceSecondsFromBuckets,
@@ -21,6 +24,7 @@ import {
 } from '@vaipakam/lib/loanClock';
 import { readLoanClockSnapshot, type LoanClockSnapshotRead } from '@vaipakam/lib/loanClockSnapshot';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { gracePublicError } from '@vaipakam/lib/graceRelay';
 import { chainNotServed, parseChainId, requestedChainId } from './servedChain';
 import { CURSOR_KIND } from './chainIndexer';
 import { PENDING_MAX_ROWS, readPendingLane, type PendingLaneJson } from './pendingLane';
@@ -99,6 +103,9 @@ function jsonResponse(
 }
 
 interface LoanRow {
+  /** #3921 B2 — the block of the event that last changed the row; #4537
+   *  reads it to tell a current legs read from an older one. */
+  last_event_block?: number | null;
   chain_id: number;
   loan_id: number;
   offer_id: number;
@@ -216,7 +223,35 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
   };
 }
 
-function loanToJson(row: LoanRow, clock: LoanClockView): Record<string, unknown> {
+/** What every loan in a response is rendered with: the loan clock (#2808)
+ *  and, for a basket loan, its collateral legs (#4537), each read once per
+ *  response. */
+interface LoanJsonContext {
+  clock: LoanClockView;
+  legs: Map<number, CollateralLegsJson>;
+}
+
+async function loanJsonContext(env: Env, chainId: number, rows: readonly LoanRow[]): Promise<LoanJsonContext> {
+  const [clock, legs] = await Promise.all([
+    loanClockView(env, chainId),
+    collateralLegsJson(
+      env.DB,
+      chainId,
+      'loan',
+      rows.map((r) => ({
+        id: r.loan_id,
+        collateralAsset: r.collateral_asset,
+        assetType: r.asset_type,
+        collateralAssetType: r.collateral_asset_type,
+        lastEventBlock: r.last_event_block ?? null,
+      })),
+    ),
+  ]);
+  return { clock, legs };
+}
+
+function loanToJson(row: LoanRow, ctx: LoanJsonContext): Record<string, unknown> {
+  const { clock } = ctx;
   const deadlines = deadlinesJson(row, clock);
   return {
     chainId: row.chain_id,
@@ -254,6 +289,12 @@ function loanToJson(row: LoanRow, clock: LoanClockView): Record<string, unknown>
     collateralAssetType: row.collateral_asset_type,
     lendingAsset: row.lending_asset,
     collateralAsset: row.collateral_asset,
+    // #4537 — a basket loan's collateral legs (2-3 ERC-20s). `null` = single
+    // collateral, stated by the columns around it. For a basket those columns
+    // are empty (zero address, zero amount) and this is the whole collateral:
+    // `state: 'not-read'` = the legs are UNKNOWN until the indexer reads them,
+    // never "no collateral". See collateralLegs.ts.
+    collateralLegs: ctx.legs.get(row.loan_id) ?? null,
     durationDays: row.duration_days,
     tokenId: row.token_id,
     collateralTokenId: row.collateral_token_id,
@@ -354,8 +395,8 @@ export async function handleLoansActive(req: Request, env: Env): Promise<Respons
            ORDER BY loan_id DESC LIMIT ?`,
         ).bind(chainId, limit);
     const rows = await stmt.all<LoanRow>();
-    const clock = await loanClockView(env, chainId);
-    const loans = (rows.results ?? []).map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows.results ?? []);
+    const loans = (rows.results ?? []).map((r) => loanToJson(r, ctx));
     const next =
       loans.length === limit && loans.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -365,6 +406,90 @@ export async function handleLoansActive(req: Request, env: Env): Promise<Respons
     console.error('[loanRoutes] active failed', redactedError(err));
     return jsonResponse({ error: 'active-failed' }, 500);
   }
+}
+
+interface GraceSaleRow {
+  order_hash: string;
+  poster: string;
+  lot: string;
+  start_price: string;
+  min_price: string;
+  start_time: number;
+  end_time: number;
+  named_taker: string | null;
+  by_anyone: number;
+  route: number;
+  sizing: number;
+  posted_tx_hash: string;
+  relay_status: string | null;
+  relay_attempts: number | null;
+  relay_last_attempt_at: number | null;
+  relay_acknowledged_at: number | null;
+  relay_last_error: string | null;
+}
+
+/**
+ * #3334 — the grace-period sale order open on a loan, if any, with what the
+ * agent recorded about handing it to the order relay. The order's live price
+ * is the chain's (`getGraceSale`), never this row's: the row holds the
+ * posting's figures. `relay` is null when nothing is recorded, which the app
+ * shows as unknown, never as shown to buyers.
+ *
+ * Undefined before migration 0155: a loan read must not fail for a table only
+ * this part of the answer needs (#4944 r6), and it must not say "no order"
+ * where it could not look.
+ */
+async function readGraceSaleOf(db: D1Database, chainId: number, loanId: number) {
+  const now = Math.floor(Date.now() / 1000);
+  let grace: GraceSaleRow | null;
+  try {
+    grace = await db.prepare(
+      `SELECT g.order_hash, g.poster, g.lot, g.start_price, g.min_price,
+              g.start_time, g.end_time, g.named_taker, g.by_anyone, g.route,
+              g.sizing, g.posted_tx_hash,
+              r.status AS relay_status, r.attempts AS relay_attempts,
+              r.last_attempt_at AS relay_last_attempt_at,
+              r.acknowledged_at AS relay_acknowledged_at,
+              r.last_error AS relay_last_error
+         FROM grace_sale_orders g
+         LEFT JOIN grace_sale_relay r
+           ON r.chain_id = g.chain_id AND r.order_hash = g.order_hash
+        WHERE g.chain_id = ? AND g.loan_id = ? AND g.ended_at IS NULL
+          AND g.end_time >= ?
+        ORDER BY g.posted_block DESC, g.posted_log_index DESC
+        LIMIT 1`,
+    )
+      .bind(chainId, loanId, now)
+      .first<GraceSaleRow>();
+  } catch (err) {
+    if (err instanceof Error && /no such table: (main\.)?grace_sale_/.test(err.message)) return undefined;
+    throw err;
+  }
+  return grace
+    ? {
+        orderHash: grace.order_hash,
+        poster: grace.poster,
+        lot: grace.lot,
+        startPrice: grace.start_price,
+        minPrice: grace.min_price,
+        startTime: grace.start_time,
+        endTime: grace.end_time,
+        namedTaker: grace.named_taker,
+        byAnyone: grace.by_anyone === 1,
+        route: grace.route,
+        sizing: grace.sizing,
+        postedTxHash: grace.posted_tx_hash,
+        relay: grace.relay_status
+          ? {
+              status: grace.relay_status,
+              attempts: grace.relay_attempts ?? 0,
+              lastAttemptAt: grace.relay_last_attempt_at,
+              acknowledgedAt: grace.relay_acknowledged_at,
+              lastError: gracePublicError(grace.relay_last_error),
+            }
+          : null,
+      }
+    : null;
 }
 
 /** GET /loans/:id?chainId=8453 — returns the loan row plus, if a
@@ -419,7 +544,7 @@ export async function handleLoanById(
         block_number: number;
         log_index: number;
       }>();
-    const payload: Record<string, unknown> = loanToJson(row, await loanClockView(env, chainId));
+    const payload: Record<string, unknown> = loanToJson(row, await loanJsonContext(env, chainId, [row]));
     // #3205 — each side's last position-NFT move, for the listing's and the
     // intent's moved verdicts below (one rule: `movedSinceOpened`).
     const moves = await readLastMoves(env, chainId, [loanId]);
@@ -506,6 +631,10 @@ export async function handleLoanById(
         ),
       };
     }
+    // #3334 — left out while the grace-sale tables are not there yet: absent
+    // is "not known", null is "no order".
+    const graceSale = await readGraceSaleOf(env.DB, chainId, loanId);
+    if (graceSale !== undefined) payload.graceSale = graceSale;
     // #3205 — the open offers bound to this loan's positions (its lender-sale
     // listing, offset offer and refinance requests), each with whether its
     // side's position NFT moved since it opened. Served so a page that does
@@ -594,8 +723,8 @@ export async function handleLoansByParticipant(
            LIMIT ?`,
         ).bind(chainId, addr, limit);
     const rows = (await stmt.all<LoanRow>()).results ?? [];
-    const clock = await loanClockView(env, chainId);
-    const loans = rows.map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows);
+    const loans = rows.map((r) => loanToJson(r, ctx));
     const next =
       rows.length === limit && rows.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -657,8 +786,8 @@ export async function handleLoansByCurrentHolder(
            LIMIT ?`,
         ).bind(chainId, addr, addr, limit);
     const rows = (await stmt.all<LoanRow>()).results ?? [];
-    const clock = await loanClockView(env, chainId);
-    const loans = rows.map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows);
+    const loans = rows.map((r) => loanToJson(r, ctx));
     const next =
       rows.length === limit && rows.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -922,6 +1051,29 @@ async function handleWalletActivity(
 }
 
 /**
+ * SQL: whether a basket loan still holds a collateral slice for its lender
+ * side after a hand-over tried it (#4537): a `BasketSliceKept` with no
+ * `BasketSliceHandedOver` of the same leg after it. Such a slice is collected
+ * later by the holder of the lender position, whose token is not retired
+ * until the last one has moved. A borrower's held remainder is another record
+ * (`BasketRestHeld`) and is not read here.
+ */
+export function lenderSliceOpenSql(chainId: string, loanId: string): string {
+  return `EXISTS (
+             SELECT 1 FROM activity_events kept
+              WHERE kept.chain_id = ${chainId} AND kept.loan_id = ${loanId}
+                AND kept.kind = 'BasketSliceKept' AND json_valid(kept.args_json)
+                AND NOT EXISTS (
+                  SELECT 1 FROM activity_events moved
+                   WHERE moved.chain_id = kept.chain_id AND moved.loan_id = kept.loan_id
+                     AND moved.kind = 'BasketSliceHandedOver' AND json_valid(moved.args_json)
+                     AND json_extract(moved.args_json, '$.asset') = json_extract(kept.args_json, '$.asset')
+                     AND (moved.block_number > kept.block_number
+                       OR (moved.block_number = kept.block_number AND moved.log_index > kept.log_index))
+                ))`;
+}
+
+/**
  * GET /claimables/:addr?chainId=8453
  *
  * Returns the wallet's open claim opportunities — loans where this
@@ -995,6 +1147,9 @@ export async function handleClaimables(
     // the cross-side split (a both-sides holder's row can be claimed
     // on one side only). The NOT EXISTS probes idx_activity_chain_loan
     // per examined row, all of which are the wallet's own.
+    // A lender's claim on a basket loan can leave a collateral slice its token
+    // refused (`lenderSliceOpenSql`): the claim happened, the lender side is
+    // not done, and the position token stays. Both exclusions ask that rule.
     const sideRows = (
       col: 'lender_current_owner' | 'borrower_current_owner',
       claimKind: 'LenderFundsClaimed' | 'BorrowerFundsClaimed',
@@ -1003,11 +1158,11 @@ export async function handleClaimables(
         `SELECT * FROM loans
          WHERE chain_id = ? AND ${col} = ?
            AND status IN ('repaid', 'defaulted', 'liquidated', 'internal_matched')
-           AND NOT EXISTS (
+           AND (NOT EXISTS (
              SELECT 1 FROM activity_events e
               WHERE e.chain_id = loans.chain_id AND e.loan_id = loans.loan_id
                 AND e.kind = '${claimKind}' AND e.actor = ?
-           )
+           )${claimKind === 'LenderFundsClaimed' ? ` OR ${lenderSliceOpenSql('loans.chain_id', 'loans.loan_id')}` : ''})
          ORDER BY (terminal_at IS NULL) ASC, terminal_at DESC, loan_id DESC
          LIMIT ?`,
       )
@@ -1088,7 +1243,8 @@ export async function handleClaimables(
       await env.DB.prepare(
         `SELECT DISTINCT loan_id FROM activity_events
          WHERE chain_id = ? AND kind = 'LenderFundsClaimed' AND actor = ?
-           AND loan_id IN (SELECT value FROM json_each(?))`,
+           AND loan_id IN (SELECT value FROM json_each(?))
+           AND NOT ${lenderSliceOpenSql('activity_events.chain_id', 'activity_events.loan_id')}`,
       )
         .bind(chainId, addr, keptIdsJson)
         .all<{ loan_id: number }>()
@@ -1119,12 +1275,12 @@ export async function handleClaimables(
         asBorrower.push(row);
       }
     }
-    const clock = await loanClockView(env, chainId);
+    const ctx = await loanJsonContext(env, chainId, [...asLender, ...asBorrower]);
     return jsonResponse({
       chainId,
       address: addr,
-      asLender: asLender.map((r) => loanToJson(r, clock)),
-      asBorrower: asBorrower.map((r) => loanToJson(r, clock)),
+      asLender: asLender.map((r) => loanToJson(r, ctx)),
+      asBorrower: asBorrower.map((r) => loanToJson(r, ctx)),
       truncated,
     });
   } catch (err) {
@@ -1631,8 +1787,8 @@ export async function handleLoansRecent(req: Request, env: Env): Promise<Respons
     } else {
       rows = await stmt.all<LoanRow>();
     }
-    const clock = await loanClockView(env, chainId);
-    const loans = (rows.results ?? []).map((r) => loanToJson(r, clock));
+    const ctx = await loanJsonContext(env, chainId, rows.results ?? []);
+    const loans = (rows.results ?? []).map((r) => loanToJson(r, ctx));
     const next =
       loans.length === limit && loans.length > 0
         ? (loans[loans.length - 1] as { loanId: number }).loanId
@@ -1883,6 +2039,12 @@ export async function handleLoansRateCandles(
     market.durationDays === null
   ) {
     return jsonResponse({ error: 'market-filter-required' }, 400);
+  }
+  // #4537 — an ERC-20 loan whose single collateral is the zero address is a
+  // basket (collateral legs). Baskets are no pair, so the zero address names
+  // no market here and is refused rather than charted as one.
+  if (isBasketCollateral(market.collateralAsset)) {
+    return jsonResponse({ error: 'basket-not-a-market' }, 400);
   }
   // Own-property lookups only: a raw query key like `interval=toString`
   // must read as undefined (→ 400), never an inherited Object.prototype
@@ -2182,9 +2344,9 @@ export async function handleLoansByHistoricalParticipant(
       .bind(...binds, limit)
       .all<LoanRow & { participant_roles: string; participated_at: number }>();
     const results = rows.results ?? [];
-    const clock = await loanClockView(env, chainId);
+    const ctx = await loanJsonContext(env, chainId, results);
     const loans = results.map((row) => ({
-      ...loanToJson(row, clock),
+      ...loanToJson(row, ctx),
       // When the wallet's newest participation on the loan was observed
       // (unix seconds) — the value the ordering + cursor run on.
       participatedAt: row.participated_at,
@@ -2241,12 +2403,12 @@ function parseMarketFilter(url: URL): MarketFilter | 'bad' {
   if (rawDays !== null) {
     const n = Number(rawDays);
     // Upper bound is the contracts' hard governance ceiling:
-    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL = 4385` (LibVaipakam.sol:417)
+    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL` (contractBounds)
     // — `ConfigFacet.setMaxOfferDurationDays` range-bounds every value to it,
     // so no offer/loan can ever carry a longer tenor. Anything above is
     // clearly malformed input, never a tenor the contracts could allow
     // (Codex #1134 round-5 P2 — the earlier 3650 under-shot the ceiling).
-    if (!Number.isInteger(n) || n < 1 || n > 4385) return 'bad';
+    if (!Number.isInteger(n) || n < 1 || n > MAX_OFFER_DURATION_DAYS_CEIL) return 'bad';
     out.durationDays = n;
   }
   return out;

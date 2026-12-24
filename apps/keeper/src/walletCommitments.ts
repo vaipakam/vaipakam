@@ -55,6 +55,7 @@ import {
   MetricsFacetABI,
 } from '@vaipakam/contracts/abis';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
+import { signedOfferCurrentSql, signedTakeableSql, signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
 import { batchedRead, type ReadClient } from './batchRead';
 import { shortErr } from './callErrors';
 
@@ -235,8 +236,12 @@ export async function readWalletCommitments(src: CommitmentSources, wallet: Addr
 }
 
 /** The wallets of `wallets` (any spelling) with a signed offer off the book
- *  that can still fill: active in the indexer's book, unexpired and inside
- *  its signature deadline (0 = none for either). Lowercase. Null when the book
+ *  that can still fill: active in the indexer's book, in the shape this
+ *  release signs, unexpired, inside its signature deadline (0 = none for
+ *  either) and with a term its interest schedule still admits. An order held
+ *  for a named wallet or a list counts: that taker can fill it. So does one
+ *  waiting for its replay (`replay_pending_through`): its signature may still
+ *  be good, and leaving it out could skip a notice its maker needs. Lowercase. Null when the book
  *  cannot be read. The list is read in chunks under D1's bound-parameter cap. */
 export async function d1SignedOfferSigners(
   db: Pick<D1Database, 'prepare'>,
@@ -247,14 +252,17 @@ export async function d1SignedOfferSigners(
   const lower = [...new Set(wallets.map((x) => x.toLowerCase()))];
   const out = new Set<string>();
   try {
-    for (const c of chunkD1InList(lower, { before: [chainId, nowSec, nowSec] })) {
+    for (const c of chunkD1InList(lower, { before: [chainId, nowSec, nowSec, nowSec] })) {
+      // signed-offer-read: never served; the maker's own Terms notice. An order
+      // held for a named wallet or a list can fill, so it counts here.
       // eslint-disable-next-line no-await-in-loop
       const r = await db
         .prepare(
           `SELECT DISTINCT signer FROM signed_offers
             WHERE chain_id = ? AND status = 'active'
-              AND (expires_at = 0 OR expires_at > ?)
-              AND (deadline = 0 OR deadline > ?)
+              AND ${signedUnexpiredSql('', '?')}
+              AND ${signedOfferCurrentSql('signed_offers')}
+              AND ${signedTakeableSql('', '?')}
               AND signer IN (${c.placeholders})`,
         )
         .bind(...c.binds)

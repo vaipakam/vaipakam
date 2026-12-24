@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibLaunchReadiness, ILaunchReadableDiamond} from "./LibLaunchReadiness.sol";
 import {ILaunchGate} from "../interfaces/ILaunchGate.sol";
 import {LaunchCrossChainChecks} from "./LaunchCrossChainChecks.sol";
+import {LaunchPriceChecks} from "./LaunchPriceChecks.sol";
 
 /**
  * @title LaunchGate
@@ -49,10 +50,13 @@ import {LaunchCrossChainChecks} from "./LaunchCrossChainChecks.sol";
  *      for a production launch.
  *
  *      The two cross-chain requirements (the VPFI pool and its CCIP lanes)
- *      are read by a companion, {LaunchCrossChainChecks}, because all ten in
- *      one contract exceed EIP-170 (#2975). The constructor creates the
- *      companion, so the companion's creation code is part of the gate's and
- *      the gate's address commits to both; the list itself is still put
+ *      are read by a companion, {LaunchCrossChainChecks}, and the price and
+ *      route rows (price feed, swap route, WETH quote route, feed registry,
+ *      confidence read reach) by a second, {LaunchPriceChecks}, because the
+ *      whole list in one contract exceeds EIP-170 (#2975, #4451). The
+ *      constructor creates both companions, so their creation code is part
+ *      of the gate's and the gate's address commits to all three; the list
+ *      itself is still put
  *      together by {LibLaunchReadiness.compose}, the same composer the
  *      launch script's {LibLaunchReadiness.check} uses.
  */
@@ -61,8 +65,13 @@ contract LaunchGate is ILaunchGate {
     ///         created with this gate (#2975).
     LaunchCrossChainChecks public immutable crossChainChecks;
 
+    /// @notice The companion that reads the price and route requirements,
+    ///         created with this gate (#4451).
+    LaunchPriceChecks public immutable priceChecks;
+
     constructor() {
         crossChainChecks = new LaunchCrossChainChecks();
+        priceChecks = new LaunchPriceChecks();
     }
 
     /// @notice A launch requirement does not hold. `state` is the printed
@@ -163,12 +172,15 @@ contract LaunchGate is ILaunchGate {
     }
 
     /// @dev The one list ({LibLaunchReadiness.compose}), with the
-    ///      cross-chain pair read by the companion.
+    ///      cross-chain pair and the price and route rows read by the
+    ///      companions.
     function _checks(address diamond, LibLaunchReadiness.Declared calldata declared)
         private
         view
         returns (LibLaunchReadiness.Check[] memory)
     {
-        return LibLaunchReadiness.compose(diamond, declared, crossChainChecks.checks(diamond, declared));
+        return LibLaunchReadiness.compose(
+            diamond, declared, crossChainChecks.checks(diamond, declared), priceChecks.checks(diamond, declared)
+        );
     }
 }

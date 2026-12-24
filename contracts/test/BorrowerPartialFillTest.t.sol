@@ -6,6 +6,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -19,6 +20,7 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title BorrowerPartialFillTest
@@ -147,7 +149,7 @@ contract BorrowerPartialFillTest is SetupTest {
         uint256 collateralMax
     ) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -179,7 +181,10 @@ contract BorrowerPartialFillTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -215,7 +220,7 @@ contract BorrowerPartialFillTest is SetupTest {
         uint256 collateralRequired
     ) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -247,7 +252,10 @@ contract BorrowerPartialFillTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -350,18 +358,18 @@ contract BorrowerPartialFillTest is SetupTest {
         uint8 role = uint8(LibVaipakam.ServiceCapacityRole.Solver);
         ServiceCapacityFacet(address(diamond)).setCapacityCurve(role, 1e18, 1e16, 100e18, 1e18);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo1, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo1, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.Ok),
             "straddle: the one free action covers the first match"
         );
         OfferMatchFacet(address(diamond)).matchOffers(lo1, bo);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo2, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo2, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.CapacityExhausted),
             "an exhausted matcher previews the refusal"
         );
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo2, bo, makeAddr("fresh-matcher"), makeAddr("fresh-matcher")).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo2, bo, makeAddr("fresh-matcher"), makeAddr("fresh-matcher")).errorCode),
             uint8(LibOfferMatch.MatchError.Ok),
             "#2459 r2: the preview reads the NAMED matcher's bucket, not its caller's"
         );
@@ -396,7 +404,7 @@ contract BorrowerPartialFillTest is SetupTest {
             ServiceCapacityFacet(address(diamond)).getCapacityBucket(role, adapter).seen, "the adapter is never charged"
         );
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo2, bo, adapter, makeAddr("any-origin")).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo2, bo, adapter, makeAddr("any-origin")).errorCode),
             uint8(LibOfferMatch.MatchError.CapacityExhausted),
             "the preview reads the bound operator's bucket too"
         );
@@ -404,7 +412,7 @@ contract BorrowerPartialFillTest is SetupTest {
         TestMutatorFacet(address(diamond)).setAggregatorAdapterRaw(adapter, address(0));
         address origin = makeAddr("match-origin");
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo2, bo, adapter, origin).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo2, bo, adapter, origin).errorCode),
             uint8(LibOfferMatch.MatchError.Ok),
             "straddle: a fresh originator's free action covers it"
         );
@@ -671,7 +679,7 @@ contract BorrowerPartialFillTest is SetupTest {
 
         // previewMatch surfaces the structured error.
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.AmountNoOverlap),
@@ -713,7 +721,7 @@ contract BorrowerPartialFillTest is SetupTest {
         });
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.RateNoOverlap),
@@ -758,7 +766,7 @@ contract BorrowerPartialFillTest is SetupTest {
 
     function _assertTermsMismatch(uint256 lenderOfferId, uint256 borrowerOfferId) internal {
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.LifecycleTermsMismatch),
@@ -804,7 +812,7 @@ contract BorrowerPartialFillTest is SetupTest {
         o.prepayAsset = address(0xBEEF);
         TestMutatorFacet(address(diamond)).setOffer(bo, o);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "ERC-20 match ignores prepayAsset");
     }
 
@@ -863,7 +871,10 @@ contract BorrowerPartialFillTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -873,7 +884,7 @@ contract BorrowerPartialFillTest is SetupTest {
             collateralMin: 500, collateralMax: 5_000
         });
         vm.prank(lender);
-        lo = OfferCreateFacet(address(diamond)).createOffer(
+        lo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _flexParams(flex, LibVaipakam.OfferType.Lender), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
@@ -925,10 +936,11 @@ contract BorrowerPartialFillTest is SetupTest {
 
     /// @dev Interest mode and cadence stay exact whatever the lender marks.
     function test_3621_flexLeavesInterestModeAndCadenceExact() public {
-        (uint256 lo, uint256 bo) = _pairWithFlex(LibVaipakam.LIFECYCLE_FLEX_MASK);
+        uint8 both = LibVaipakam.LIFECYCLE_FLEX_PARTIAL_REPAY | LibVaipakam.LIFECYCLE_FLEX_PREPAY_LISTING;
+        (uint256 lo, uint256 bo) = _pairWithFlex(both);
         _setTerms(bo, true, false);
         _assertTermsMismatch(lo, bo);
-        (lo, bo) = _pairWithFlex(LibVaipakam.LIFECYCLE_FLEX_MASK);
+        (lo, bo) = _pairWithFlex(both);
         LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(bo);
         o.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.Monthly;
         TestMutatorFacet(address(diamond)).setOffer(bo, o);
@@ -949,15 +961,15 @@ contract BorrowerPartialFillTest is SetupTest {
     function test_3621_borrowerOfferCannotCarryFlex() public {
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSignature("LifecycleFlexNotAllowed()"));
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _flexParams(LibVaipakam.LIFECYCLE_FLEX_PARTIAL_REPAY, LibVaipakam.OfferType.Borrower), type(uint64).max
         );
     }
 
     function test_3621_unknownBitsAreRefused() public {
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSignature("LifecycleFlexUnknownBits(uint8)", uint8(4)));
-        OfferCreateFacet(address(diamond)).createOffer(_flexParams(4, LibVaipakam.OfferType.Lender), type(uint64).max);
+        vm.expectRevert(abi.encodeWithSignature("LifecycleFlexUnknownBits(uint8)", uint8(8)));
+        LibTestOfferPost.poster().createOffer(address(diamond), _flexParams(8, LibVaipakam.OfferType.Lender), type(uint64).max);
     }
 
     // ─────────────────────────────────────────────────────────────────
@@ -965,7 +977,7 @@ contract BorrowerPartialFillTest is SetupTest {
     // ─────────────────────────────────────────────────────────────────
 
     function _preview(uint256 lo, uint256 bo) internal view returns (LibOfferMatch.MatchResult memory) {
-        return OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+        return MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
     }
 
     /// @notice Two overlapping ranges with ample collateral fill the top of
@@ -1162,5 +1174,74 @@ contract BorrowerPartialFillTest is SetupTest {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanA).durationDays, 20, "first loan on its term");
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanB).durationDays, 10, "second loan on its term");
         assertEq(OfferCancelFacet(address(diamond)).getOffer(lo).durationDays, 30, "the lender offer keeps its term");
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // "This term or shorter" — a full-term lender offer's opt-in
+    // ─────────────────────────────────────────────────────────────────
+
+    /// @dev A full-term-interest lender offer marked "this term or shorter",
+    ///      posted through `createOffer` so the admission rule runs, and a
+    ///      full-term borrower request of `borrowerDays`.
+    function _shorterTermPair(uint256 borrowerDays) internal returns (uint256 lo, uint256 bo) {
+        bo = _postBorrowerOffer({
+            creator: borrower, amountMin: 1_000, amountMax: 5_000, rateMin: 500, rateMax: 600,
+            collateralMin: 500, collateralMax: 5_000
+        });
+        _setTerms(bo, true, false);
+        _setDuration(bo, borrowerDays);
+        LibVaipakam.CreateOfferParams memory p =
+            _flexParams(LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM, LibVaipakam.OfferType.Lender);
+        p.useFullTermInterest = true;
+        vm.prank(lender);
+        lo = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        LibTestTiming.waitOutTermsAge(address(diamond), lo);
+    }
+
+    /// @notice A 20-day full-term request matches a 30-day full-term lender
+    ///         offer that opted in; the loan runs 20 days on full-term interest.
+    function test_shorterTerm_fullTermShorterRequestMatches() public {
+        (uint256 lo, uint256 bo) = _shorterTermPair(20);
+        assertEq(uint8(_preview(lo, bo).errorCode), uint8(LibOfferMatch.MatchError.Ok), "preview agrees");
+        uint256 loanId = OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(loan.durationDays, 20, "the loan runs the borrower's term");
+        assertTrue(loan.useFullTermInterest, "full-term loan");
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(lo).durationDays, 30, "the lender offer keeps its term");
+    }
+
+    /// @notice The same term still matches; a longer request never does.
+    function test_shorterTerm_equalMatchesLongerRefused() public {
+        (uint256 lo, uint256 bo) = _shorterTermPair(30);
+        assertEq(uint8(_preview(lo, bo).errorCode), uint8(LibOfferMatch.MatchError.Ok), "equal term");
+        (lo, bo) = _shorterTermPair(31);
+        _assertDurationMismatch(lo, bo);
+    }
+
+    /// @notice The mark does not bridge interest modes: a pro-rata request
+    ///         with a shorter term is refused by the term rule.
+    function test_shorterTerm_proRataRequestRefused() public {
+        (uint256 lo, uint256 bo) = _shorterTermPair(20);
+        _setTerms(bo, false, false);
+        _assertDurationMismatch(lo, bo);
+    }
+
+    /// @notice The mark belongs only on a full-term-interest offer.
+    function test_shorterTerm_proRataOfferCannotCarryTheMark() public {
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSignature("ShorterTermNeedsFullTermInterest()"));
+        LibTestOfferPost.poster().createOffer(address(diamond),
+            _flexParams(LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM, LibVaipakam.OfferType.Lender),
+            type(uint64).max
+        );
+    }
+
+    /// @notice Without the mark, full-term terms stay equal (#3615).
+    function test_shorterTerm_unmarkedFullTermStillEqual() public {
+        (uint256 lo, uint256 bo) = _shorterTermPair(20);
+        LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(lo);
+        o.lifecycleFlex = 0;
+        TestMutatorFacet(address(diamond)).setOffer(lo, o);
+        _assertDurationMismatch(lo, bo);
     }
 }

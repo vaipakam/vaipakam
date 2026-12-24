@@ -29,9 +29,9 @@ import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { batchLoanFeeStep } from '../data/networkFeeConfirm';
 import {
   ensureAllowance,
-  trackApproval,
   useTokenMeta,
 } from '../contracts/erc20';
+import { type ApprovalFlow, approvalsUnused, endApprovals, lastApprovalBlock, withApprovals } from '../contracts/approvalFlow';
 import { assertErc20BalanceLive } from '../contracts/preflights';
 import { LOAN_STATUS_ACTIVE, readLoanLive } from '../contracts/loanLive';
 import { LoanStatus } from '../lib/types';
@@ -55,7 +55,6 @@ import {
   type OfferGroup,
 } from '../data/batchCloseOut';
 import { chunkForMulticall, encodeBestEffort } from '../data/multicall';
-import { beginFlow } from '../chainOnly/walletReads';
 
 type Stage =
   | { kind: 'idle' }
@@ -119,7 +118,22 @@ export function BatchCloseOutCard({
   }
 
   async function confirm(action: CloseOutAction, plans: CloseOutPlan[]) {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError,
+        // The review holds its buttons while the approvals are put back; a
+        // result already on screen stays.
+        setBusy: (on) =>
+          setStage((s) => {
+            if (on) return s.kind === 'done' ? s : { kind: 'sending', action, step: 'approving' };
+            return s.kind === 'sending' ? { kind: 'review', action, plans } : s;
+          }),
+      },
+      (flow) => confirmSteps(flow, action, plans),
+    );
+  }
+
+  async function confirmSteps(flow: ApprovalFlow, action: CloseOutAction, plans: CloseOutPlan[]) {
     if (!ctx || !walletClient || !walletChain || !address) return;
     setError(null);
     const leftOut: BatchOutcome[] = plans
@@ -127,20 +141,11 @@ export function BatchCloseOutCard({
       .map((p) => ({ loanId: p.loanId, kind: 'left-out', reason: p.reason }));
     const readyIds = plans.filter((p) => p.kind === 'ready').map((p) => p.loanId);
     const totals = pullTotals(plans);
-    const approvals = totals.map((t) => ({ token: t.token, tracker: trackApproval() }));
-    const unwindClients = {
-      publicClient: ctx.publicClient,
-      walletClient,
-      owner: address,
-      spender: walletChain.diamondAddress,
-    };
-    const unwindAll = async (): Promise<boolean> =>
-      (await Promise.all(approvals.map((a) => a.tracker.unwind({ ...unwindClients, flow })))).every(Boolean);
     try {
       // The wallet must hold every loan's padded figure at once, and one
       // approval covers them all.
       setStage({ kind: 'sending', action, step: 'approving' });
-      for (const [i, t] of totals.entries()) {
+      for (const t of totals) {
         await assertErc20BalanceLive({
           publicClient: ctx.publicClient,
           token: t.token,
@@ -155,7 +160,6 @@ export function BatchCloseOutCard({
           owner: address,
           spender: walletChain.diamondAddress,
           amount: t.approve,
-          ...approvals[i].tracker.hooks(t.token),
         });
       }
       const functionName = action === 'repay' ? 'repayLoan' : 'precloseDirect';
@@ -216,30 +220,27 @@ export function BatchCloseOutCard({
         outcomes.push(...(await readBack(ctx, ids, functionName, mined)));
       }
       let note: string | null = null;
-      if (approvals.length > 0) {
+      if (totals.length > 0) {
         // Set the approval back only when it is ESTABLISHED that no loan
         // closed: an unreadable outcome may be a close that spent part of
         // it. Either way the figure stated is the one read from the chain
         // afterwards, never what the unwind is assumed to have done — the
         // unwind leaves an allowance it did not write untouched.
         const noneClosed = outcomes.every((o) => o.kind === 'open' || o.kind === 'changed');
-        const cleanupFailed = noneClosed && !(await unwindAll());
+        if (noneClosed) approvalsUnused(flow);
+        const cleanupFailed = (await endApprovals(flow)) === 'left';
         // Read from a node that has reached every write this flow made
         // (the approval, each batch, the restore): a lagging one could
         // answer from before them and understate what is left.
-        const notBefore = approvals.reduce((max, a) => {
-          const b = a.tracker.lastMinedBlock();
-          return b !== null && b > max ? b : max;
-        }, lastBatchBlock);
+        const approvedAt = lastApprovalBlock(flow) ?? 0n;
+        const notBefore = approvedAt > lastBatchBlock ? approvedAt : lastBatchBlock;
         const left = await approvalLeftNote(ctx, totals.map((t) => t.token), amount, notBefore);
         note = cleanupFailed ? `${copy.errors.approvalCleanupFailed} ${left}` : left;
       }
       setStage({ kind: 'done', action, outcomes: [...outcomes, ...leftOut], note });
     } catch (err) {
       // Nothing was sent: the failure is in a check or the approval.
-      const message = captureTxError(err);
-      const unwound = await unwindAll();
-      setError(unwound ? message : `${message} ${copy.errors.approvalCleanupFailed}`);
+      setError(captureTxError(err));
       setStage({ kind: 'review', action, plans });
     } finally {
       for (const key of ['loan', 'loanLive', 'loanLiveStatus', 'myLoans', 'claimables']) {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOwnSpend} from "../src/libraries/LibOwnSpend.sol";
@@ -32,6 +34,11 @@ import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
+import {RiskFacet} from "../src/facets/RiskFacet.sol";
+import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title VaultRepayTest
 /// @notice #4211 — repaying a loan (in full or in part) and adding
@@ -63,7 +70,7 @@ contract VaultRepayTest is SetupTest {
     ///      the borrower; returns nothing (ids are counted by the caller).
     function _createLoanOf(address lending, address collateral) internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -95,7 +102,10 @@ contract VaultRepayTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -423,6 +433,80 @@ contract VaultRepayTest is SetupTest {
         assertEq(own0 - _own(borrower, mockERC20), paid, "the vault paid exactly the wallet figure");
     }
 
+    /// @dev Every price read of `asset`, and the health factor, refuse.
+    function _refusePrices(address asset) internal {
+        address guard = LibTestPriceGuard.guardOf(address(diamond));
+        bytes4[7] memory reads = [
+            IPriceGuard.getAssetPrice.selector,
+            IPriceGuard.getAssetPriceStatus.selector,
+            IPriceGuard.tryGetAssetPrice.selector,
+            IPriceGuard.getAssetPriceCloseOut.selector,
+            IPriceGuard.getAssetPriceAt.selector,
+            IPriceGuard.getAssetPriceStatusAt.selector,
+            IPriceGuard.tryGetAssetPriceAt.selector
+        ];
+        for (uint256 i; i < reads.length; ++i) {
+            vm.mockCallRevert(guard, abi.encodeWithSelector(reads[i], asset), "price refused");
+        }
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), "hf refused"
+        );
+    }
+
+    /// @dev One part repayment from each source; both must be accepted.
+    function _repayPartsFromBothSources() internal {
+        uint256 collateral = _loan().collateralAmount;
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayPartial(loanId, 200 ether);
+        VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, 300 ether);
+        vm.stopPrank();
+        assertEq(_loan().principal, 500 ether, "both parts applied");
+        assertEq(_loan().collateralAmount, collateral, "collateral unchanged");
+    }
+
+    function test_partRepayment_readsNoPrice_lendingAsset() public {
+        _refusePrices(mockERC20);
+        _repayPartsFromBothSources();
+    }
+
+    function test_partRepayment_readsNoPrice_collateralAsset() public {
+        _refusePrices(mockCollateralERC20);
+        _repayPartsFromBothSources();
+    }
+
+    /// @dev Over any amount and either source: what the preview accepts, the
+    ///      step takes, the debt falls by exactly that part and the collateral
+    ///      stays where it is; what the preview refuses, the step refuses.
+    /// @custom:spec PRC-340 extra
+    function testFuzz_partRepayment_debtFalls_collateralStays(uint256 part, uint32 waited, bool fromVault) public {
+        part = bound(part, 0, 1_100 ether);
+        vm.warp(block.timestamp + bound(waited, 0, 80 days));
+        _refusePrices(mockERC20);
+        _refusePrices(mockCollateralERC20);
+        _addToVault(borrower, mockERC20, 200 ether);
+        // The added balance waits like any other; the wait is not under test.
+        vm.warp(block.timestamp + 1 days);
+
+        bytes memory refusal = RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, part).refusal;
+        LibVaipakam.Loan memory before = _loan();
+        uint256 dueBefore = _due();
+        uint256 heldBefore = IERC20(mockCollateralERC20).balanceOf(_vault(borrower));
+
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        if (refusal.length != 0) vm.expectRevert(refusal);
+        if (fromVault) VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, part);
+        else RepayFacet(address(diamond)).repayPartial(loanId, part);
+        vm.stopPrank();
+
+        uint256 applied = refusal.length == 0 ? part : 0;
+        assertEq(_loan().principal, before.principal - applied, "the debt falls by the part");
+        if (applied != 0) assertLt(_due(), dueBefore, "less is due");
+        assertEq(_loan().collateralAmount, before.collateralAmount, "collateral unchanged");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(_vault(borrower)), heldBefore, "collateral stays in the vault");
+    }
+
     function test_partialFromVault_shortBalanceRefused() public {
         assertLt(_own(borrower, mockERC20), 999 ether, "own balance below the part");
         vm.prank(borrower);
@@ -442,7 +526,7 @@ contract VaultRepayTest is SetupTest {
         assertLt(own0, due, "the free balance alone does not cover the due");
         vm.startPrank(borrower);
         IERC20(mockERC20).approve(address(diamond), due);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, due);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, due);
         vm.stopPrank();
         assertEq(_own(borrower, mockERC20), own0, "the reserve is not free balance");
 
@@ -528,6 +612,24 @@ contract VaultRepayTest is SetupTest {
             0,
             "no longer the owner's own balance"
         );
+    }
+
+    /// @dev PLT-041: the vault route needs no price either, missing or
+    ///      not vouched for; the figures are logged as not read.
+    function test_addCollateralFromVault_openWithoutAPrice() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether);
+        bytes4[2] memory errs = [OracleFacet.NoPriceFeed.selector, OracleFacet.OraclePriceDivergence.selector];
+        for (uint256 i; i < errs.length; ++i) {
+            uint256 before = _loan().collateralAmount;
+            bytes memory err = abi.encodeWithSelector(errs[i]);
+            vm.mockCallRevert(address(diamond), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector), err);
+            vm.mockCallRevert(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), err);
+            vm.expectEmit(true, true, false, true, address(diamond));
+            emit AddCollateralFacet.CollateralAdded(loanId, borrower, 100 ether, before + 100 ether, 0, 0);
+            vm.prank(borrower);
+            AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 100 ether);
+            assertEq(_loan().collateralAmount, before + 100 ether);
+        }
     }
 
     /// @dev A top-up larger than the free balance is refused whole: nothing
@@ -622,7 +724,7 @@ contract VaultRepayTest is SetupTest {
 
     function _createRental() internal returns (uint256) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -654,7 +756,10 @@ contract VaultRepayTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

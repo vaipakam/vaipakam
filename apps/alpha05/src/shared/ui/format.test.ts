@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAge, formatBps, formatExact, formatFigure, formatFigureText, formatScaled, formatSpan, formatUnits, formatUtc, shortAddress } from './format';
+import { formatAge, formatBps, formatCount, formatExact, formatFigure, formatFigureText, formatScaled, formatSpan, formatUnits, formatUtc, shortAddress } from './format';
 
 describe('formatAge', () => {
   it('states seconds, minutes, then hours with the remaining minutes', () => {
@@ -90,5 +90,12 @@ describe('formatFigure', () => {
   it('marks a cut figure in a sentence', () => {
     expect(formatFigureText(958_904_109_589_041_095n, 18)).toBe('≈ 0.9589');
     expect(formatFigureText(10n ** 16n, 18)).toBe('0.01');
+  });
+});
+
+describe('formatCount', () => {
+  it('groups the digits of a whole count', () => {
+    expect(formatCount(48_000, 'en-US')).toBe('48,000');
+    expect(formatCount(7, 'en-US')).toBe('7');
   });
 });

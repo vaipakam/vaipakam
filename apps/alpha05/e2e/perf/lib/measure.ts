@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page, Request } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { WalletFlags } from '@vaipakam/e2e-wallet';
 import { STATE_DIR } from '../../lib/artifacts';
 
@@ -33,52 +33,95 @@ export async function throttle(page: Page): Promise<void> {
   });
 }
 
-type RpcCall = { id?: unknown; method?: string };
+/** A chain call longer than this would reach the meter without its body, which fails the task. */
+const MAX_CALL_BYTES = 16 * 1024 * 1024;
 
-function rpcBody(req: Request): RpcCall[] {
-  if (req.method() !== 'POST' || !/\/rpc\/\d+/.test(req.url())) return [];
+type RpcCall = { id?: unknown; method?: string };
+type RpcReply = { id?: unknown; result?: unknown };
+
+function parseAll<T>(text: string): T[] {
   try {
-    const body = JSON.parse(req.postData() ?? 'null') as RpcCall | RpcCall[] | null;
+    const body = JSON.parse(text) as T | T[] | null;
     return Array.isArray(body) ? body : body ? [body] : [];
   } catch {
     return [];
   }
 }
 
-/** Counts the app's chain reads and notes when it first sees each receipt. */
+/**
+ * Counts the app's chain reads and notes when it first sees each receipt.
+ *
+ * It listens on its own debugging session and not with `page.on('request')`
+ * and `page.on('response')` (#4770): those make Playwright mirror every
+ * request and response of the page, script files included, and its mirror
+ * lost track of one while a page was being replaced ("Object with guid
+ * response@… was not bound in the connection"), which ended the run. Here
+ * only the chain calls are looked at, and only a receipt's reply is read.
+ */
 export class PageMeter {
   private reads = 0;
   private receiptIds = new Set<string>();
-  readonly receiptsAt: number[] = [];
+  private fault?: string;
+  /** One entry per answered receipt call: when the reply began to arrive, and
+   *  once it is read, whether it held a receipt. */
+  private readonly replies: { at: number; receipt: Promise<boolean> }[] = [];
 
-  constructor(page: Page) {
-    page.on('request', (req) => {
-      const calls = rpcBody(req);
-      this.reads += calls.length;
-      for (const c of calls) if (c.method === 'eth_getTransactionReceipt') this.receiptIds.add(JSON.stringify(c.id));
-    });
-    page.on('response', async (res) => {
-      const calls = rpcBody(res.request());
-      if (!calls.some((c) => c.method === 'eth_getTransactionReceipt')) return;
-      const at = Date.now();
-      try {
-        const body = (await res.json()) as { id?: unknown; result?: unknown } | { id?: unknown; result?: unknown }[];
-        const replies = Array.isArray(body) ? body : [body];
-        if (replies.some((r) => this.receiptIds.has(JSON.stringify(r.id)) && r.result)) this.receiptsAt.push(at);
-      } catch {
-        /* not JSON: not a receipt */
+  private constructor() {}
+
+  /** Starts counting on `page`; what it sent before is not counted. */
+  static async on(page: Page): Promise<PageMeter> {
+    const meter = new PageMeter();
+    const cdp = await page.context().newCDPSession(page);
+    /** Receipt calls in flight, with the moment their reply began to arrive. */
+    const awaiting = new Map<string, number | undefined>();
+
+    cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
+      if (request.method !== 'POST' || !/\/rpc\/\d+/.test(request.url)) return;
+      if (request.postData === undefined) {
+        meter.fault = `the browser did not report the body of a chain call to ${request.url}`;
+        return;
       }
+      const calls = parseAll<RpcCall>(request.postData);
+      meter.reads += calls.length;
+      const receipts = calls.filter((c) => c.method === 'eth_getTransactionReceipt');
+      for (const c of receipts) meter.receiptIds.add(JSON.stringify(c.id));
+      if (receipts.length > 0) awaiting.set(requestId, undefined);
     });
+    cdp.on('Network.responseReceived', ({ requestId }) => {
+      if (awaiting.has(requestId)) awaiting.set(requestId, Date.now());
+    });
+    cdp.on('Network.loadingFailed', ({ requestId }) => void awaiting.delete(requestId));
+    cdp.on('Network.loadingFinished', ({ requestId }) => {
+      const at = awaiting.get(requestId);
+      awaiting.delete(requestId);
+      if (at === undefined) return;
+      const receipt = cdp.send('Network.getResponseBody', { requestId }).then(({ body, base64Encoded }) => {
+        const answers = parseAll<RpcReply>(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body);
+        return answers.some((r) => meter.receiptIds.has(JSON.stringify(r.id)) && !!r.result);
+      });
+      // Reported where the figure is taken; a reply after that is nobody's figure.
+      receipt.catch(() => {});
+      meter.replies.push({ at, receipt });
+    });
+    await cdp.send('Network.enable', { maxPostDataSize: MAX_CALL_BYTES });
+    return meter;
   }
 
   /** Reads so far; take the difference across a task. */
   get readCount(): number {
+    // Never a silent undercount: a figure that misses calls would pass its budget.
+    if (this.fault) throw new Error(this.fault);
     return this.reads;
   }
 
-  /** The last receipt the app read at or before `t`. */
-  lastReceiptBefore(t: number): number | undefined {
-    return this.receiptsAt.filter((r) => r <= t).at(-1);
+  /** The latest receipt that reached the app at or before `t`, by when its
+   *  reply began to arrive. Every reply up to `t` is read first; one that
+   *  cannot be read fails the task, because it may be the latest. */
+  async lastReceiptBefore(t: number): Promise<number | undefined> {
+    const upTo = this.replies.filter((r) => r.at <= t);
+    const held = await Promise.all(upTo.map((r) => r.receipt));
+    const times = upTo.filter((_, i) => held[i]).map((r) => r.at);
+    return times.length > 0 ? Math.max(...times) : undefined;
   }
 }
 
@@ -130,7 +173,7 @@ export class TaskMeter {
   }
 
   /** The finish card shows the new state: records the task's figures. */
-  finished(): Record<string, number> {
+  async finished(): Promise<Record<string, number>> {
     const at = Date.now();
     const p = prompts(this.flags);
     const figures: Record<string, number> = {
@@ -139,7 +182,7 @@ export class TaskMeter {
       [`${this.name}.reads`]: this.meter.readCount - this.readsAtStart,
     };
     if (this.quoteMs !== undefined) figures[`${this.name}.quoteMs`] = this.quoteMs;
-    const receipt = this.meter.lastReceiptBefore(at);
+    const receipt = await this.meter.lastReceiptBefore(at);
     if (receipt !== undefined) figures[`${this.name}.confirmToScreenMs`] = at - receipt;
     record(figures);
     return figures;

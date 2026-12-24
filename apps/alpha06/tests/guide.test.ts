@@ -53,3 +53,7 @@ test('receipt loan terms match both exported opening events',()=>{
     assert.deepEqual(e.inputs.map(i=>!!i.indexed), ref.inputs.map((i:{indexed:boolean})=>!!i.indexed))
   }
 })
+test('lender guidance explains the overlap without inferring a payout',()=>{
+  for(const id of ['lending/records','portfolio/interest'] as const) assert.match(topics[id][1],/include interest already held/)
+  assert.doesNotMatch(files,/Current accrual excludes past payments|Unpaid interest before fees/)
+})
