@@ -253,6 +253,10 @@
   ],
   "leftOut": [
     {
+      "pattern": "DBUS_SESSION_BUS_ADDRESS",
+      "reason": "The desktop login session's own socket, which only shares the hashed *_ADDRESS suffix: no script reads it, and a login shell has it where a service unit does not."
+    },
+    {
       "pattern": "*PRIVATE_KEY",
       "reason": "Signing keys: a rehearsal holds none and pins them to zero (design section 18, kind 1)."
     },

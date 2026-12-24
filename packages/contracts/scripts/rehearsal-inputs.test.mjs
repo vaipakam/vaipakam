@@ -115,3 +115,10 @@ test('every setting a wrapper takes from its caller is in the digest or named as
   const p = checkShellReads(new Map([['script/deploy-x.sh', text]]), spec);
   assert.deepEqual(p.map((x) => x.split(' ')[2]).sort(), ['NEW_FLAG', 'NEW_MULTIPLIER', 'SELF_DEFAULT']);
 });
+
+test("a login session's own address is not a deploy input; a role's address still is", () => {
+  const spec = readInputs();
+  const base = inputDigest({}, [], spec).digest;
+  assert.equal(inputDigest({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' }, [], spec).digest, base);
+  assert.notEqual(inputDigest({ NEW_ROLE_ADDRESS: '0x1' }, [], spec).digest, base);
+});

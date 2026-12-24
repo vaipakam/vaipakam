@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingReads, termsVersions, validate, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
-import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantableRoles, readback, words } from '../../../contracts/script/readback.mjs';
+import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantableRoles, madeWithRecorded, readback, words } from '../../../contracts/script/readback.mjs';
 
 // The committed file, with the rate model's entry taken out so each test
 // states the getter rule it exercises on its own.
@@ -304,6 +304,45 @@ test('a record dropped, an address not recorded, and a missing layout record eac
   // Listed under notRecorded with its reason, the mock is accepted.
   d.notRecorded = { MockFeed: 'a rehearsal stand-in feed, never part of the deployment' };
   assert.ok(!bad(readback(d, fakeCtx(d, w))).includes('base-sepolia records.created'));
+});
+
+test('what a recorded contract was made with is accounted for by proof, never by name', () => {
+  const step = A(0xa001), set = A(0xa002), impl = A(0xa003), gate = A(0xa004);
+  const three = [A(0xa011), A(0xa012), A(0xa013)], two = [A(0xa021), A(0xa022)];
+  const left = [
+    { address: step, name: '' }, { address: set, name: 'VaultCodeSet' }, { address: gate, name: 'LaunchGate' },
+    ...three.map((address) => ({ address, name: 'part' })), ...two.map((address) => ({ address, name: 'companion' })),
+  ];
+  const answers = (over = {}) => ({
+    [`${set} LEDGER()(address)`]: three[0], [`${set} OUTSIDE_CALLS()(address)`]: three[1], [`${set} COMMITMENTS()(address)`]: three[2],
+    [`${impl} LEDGER()(address)`]: three[0], [`${impl} OUTSIDE_CALLS()(address)`]: three[1], [`${impl} COMMITMENTS()(address)`]: three[2],
+    [`${gate} crossChainChecks()(address)`]: two[0], [`${gate} priceChecks()(address)`]: two[1],
+    ...over,
+  });
+  const run = (over = {}, ctx = {}, list = left) => {
+    const t = answers(over);
+    return madeWithRecorded('base-sepolia', list, new Set([A(0x1000)]), { vaultImpl: impl }, {
+      call: (_s, to, sig) => { const v = t[`${to} ${sig}`]; if (!v) throw new Error('execution reverted'); return v; },
+      firstCreated: (a) => (a === step ? A(0x1000) : A(0xffff)),
+      launchGateAddress: () => gate,
+      ...ctx,
+    });
+  };
+  assert.deepEqual([...run()].sort(), left.map((c) => c.address.toLowerCase()).sort());
+  // The step's first contract is not a recorded one.
+  assert.ok(!run({}, { firstCreated: () => A(0xffff) }).has(step));
+  // The recorded vault code runs other parts than this set names: none of the four.
+  const other = run({ [`${impl} COMMITMENTS()(address)`]: A(0xbad) });
+  for (const a of [set, ...three]) assert.ok(!other.has(a));
+  // A set that does not answer, and a gate that is not this build's.
+  assert.ok(!run({ [`${set} LEDGER()(address)`]: undefined }).has(set));
+  assert.ok(!run({}, { firstCreated: () => { throw new Error('cast exited 1'); } }).has(step));
+  const mute = run({ [`${gate} priceChecks()(address)`]: undefined });
+  for (const a of [gate, ...two]) assert.ok(!mute.has(a));
+  const foreign = run({}, { launchGateAddress: () => A(0xbad) });
+  for (const a of [gate, ...two]) assert.ok(!foreign.has(a));
+  // A stranger under a known name is not accounted for.
+  assert.equal(run({}, {}, [{ address: A(0xeee), name: 'VaultCodeSet' }, { address: A(0xeef), name: 'LaunchGate' }, { address: A(0xef0), name: 'VaultLedger' }]).size, 0);
 });
 
 test('the archive manifest must name the retired Diamond, and the Diamond must be new', () => {
