@@ -3035,3 +3035,27 @@ html[dir="rtl"] .flowArrow {
 .pairHeading .coins { flex:none; }
 :is(.pairHeading,.fundFlow,.reviewFigures) button.topicInfo { flex:none; }
 .reviewFigures > div:has(> dt .topicInfo) { align-items:center; }
+
+.ticket .dueWindow { margin: .8rem 0; }
+.fundingWindow {
+  padding: .85rem;
+  border-radius: .75rem;
+  background: var(--input);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.fundingWindow dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: .4rem .7rem;
+  margin: 0 0 .6rem;
+  padding-bottom: .6rem;
+  border-bottom: 1px solid var(--line);
+  font-size: .8rem;
+}
+.fundingWindow dt { color: var(--muted); }
+.fundingWindow dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.fundingWindow time { display: inline-block; }
+.ticket .summary { gap: .5rem; flex-wrap: wrap; overflow-wrap: anywhere; }
+.ticket .summary bdi { margin-inline-start: auto; }
+.ticket .fillChoice .check small { margin-inline-start: 1.45rem; }

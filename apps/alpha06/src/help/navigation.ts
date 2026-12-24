@@ -38,6 +38,7 @@ export function article(id: Topic, language: Language) {
     case 'markets/date-sources': return local(t('funding'), t('supply'), language === 'en'
       ? topics[id][2] : [t('compare'),t('separate'),t('wallet')].join(' '))
     case 'markets/order-term': return local(t('loanTerm'), t('exactFilter'), t('direct')+' '+t('by'))
+    case 'markets/terms': return local(t('fills'), t('splitBrief'), t('splitDetail'))
     case 'markets/search-term': return local(t('search'), t('filter'), t('filterDetail'))
     case 'lending/loan-term': return local(t('loan'), t('demand'), t('fixed')+' '+t('direct'))
     default: {
