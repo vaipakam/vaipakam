@@ -62,6 +62,9 @@ try {
         assert.equal(await page.locator('html').getAttribute('lang'),locale)
         const info=await page.evaluate(()=>({text:document.body.innerText,dir:document.documentElement.dir,overflow:document.documentElement.scrollWidth-innerWidth}))
         if(info.text.length<80 || info.overflow>1 || (locale==='ar')!==(info.dir==='rtl'))errors.push([locale,route,width,info.overflow,info.dir])
+        if (connected && locale !== 'en') {
+          assert.doesNotMatch(info.text, /Indexed deadlines|Cannot check wallet actions|Positions unavailable|Orders unavailable|Loading alert preferences|Could not verify wallet terms|Account updates unavailable|Market data could not refresh/, locale+' '+route)
+        }
         screens[route]=info.text
         if(output) await page.screenshot({path:join(output,locale,width+'-'+theme+'-'+route.replace('/','-')+'.png'),fullPage:true,animations:'disabled'})
       }

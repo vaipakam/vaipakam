@@ -1,5 +1,5 @@
 import { repaymentLabels, windowLabels } from './advancedText.ts'
-import { DisplayLanguage, useAdvancedText, useTransactionText } from './displayContext.ts'
+import { DisplayLanguage, useDisplayText, useAdvancedText, useTransactionText } from './displayContext.ts'
 import {utcStamp} from './datedOrder.ts'
 import { payoffParts } from './positionRules.ts'
 import {DraftFields} from "./managementDraft.ts"
@@ -75,6 +75,7 @@ export function Portfolio({
   feed?: Feed
   account: Address
 }) {
+  const t = useDisplayText()
   const selectedProvider = useWalletProvider()
   const own = (a: string) => !!a && a.toLowerCase() === account.toLowerCase()
   const loans = (feed?.loans ?? []).filter((l) =>
@@ -158,14 +159,14 @@ export function Portfolio({
     <>
       {badge &&
         createPortal(
-          <span className="bellBadge" title="Wallet alerts unavailable">
+          <span className="bellBadge" title={t('Wallet alerts unavailable')}>
             !
           </span>,
           badge,
         )}
       {view !== 'background' && (
         <p role="status">
-          Cannot check wallet actions. <button onClick={() => reload((x) => x + 1)}>Retry</button>
+          {t('Cannot check wallet actions.')} <button onClick={() => reload((x) => x + 1)}>{t('Retry')}</button>
         </p>
       )}
     </>
