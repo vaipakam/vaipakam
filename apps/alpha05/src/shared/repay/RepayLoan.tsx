@@ -1,8 +1,9 @@
+import type { PaySource } from '@vaipakam/lib/vaultPay';
 import { useEffect, useRef, useState } from 'react';
 import type { Abi, Log } from 'viem';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
-import { RepayFacetABI } from '@vaipakam/contracts/abis';
+import { RepayFacetABI, VaultRepayFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
@@ -16,7 +17,7 @@ import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
 import type { LegOutcome } from '../tx/outcome';
 import { readLiveHolderOrNull } from '../positions/positionNft';
-import { askAfter } from '../tx/simulate';
+import { askAfter, askThrough } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
@@ -27,11 +28,15 @@ import { shortAddress } from '../ui/format';
 import { allowanceFigure } from './approvalCap';
 import { repaidStatus } from './repaidLog';
 import { repayReceipt } from './repayReceipt';
-import { changedBetween, payerHolderBlocker, promptCount, readRepayReview, reviewBlockers, type RepayReview } from './repayReview';
+import { changedBetween, payerHolderBlocker, promptCount, readRepayReview, repayVaultAvailability, reviewBlockers, type RepayReview } from './repayReview';
+import { PaySourceChoice } from '../vault/PaySourceChoice';
+import { readVaultPayLive, vaultPayNote } from '../vault/vaultPay';
+import { repaidFromVaultLeg } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;
 
 const REPAY_ABI = RepayFacetABI as Abi;
+const VAULT_REPAY_ABI = VaultRepayFacetABI as Abi;
 
 /** `LibVaipakam.LoanStatus.Repaid`. */
 const STATUS_REPAID = 1;
@@ -66,6 +71,12 @@ interface RepayLoanProps {
  * approval is put back afterwards (best effort, stated either way). The
  * outcome is measured from the transaction's own logs: the status its
  * repayment left the loan in, and what left the wallet.
+ *
+ * #4211: the borrower side's holder may pay from their own vault instead
+ * (`repayLoanFromVault`): no approval, the same settlement figure, opened by
+ * the outflow policy's guard (a lock refuses; a newly held borrower side
+ * waits the withdrawal delay). Everything that decides it is read again
+ * right before the prompt, and the outcome states what left the vault.
  */
 export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, showClaimLink }: RepayLoanProps) {
   const copy = useCopy();
@@ -104,6 +115,8 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
       const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
       leftover.current = null;
+
+      if (r.source === 'vault') return sendFromVault(r, say);
 
       // The allowance is read again now: the value a stop puts back is the
       // one the wallet holds right before this flow's approval.
@@ -175,7 +188,26 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     },
   });
 
-  /** What the repayment left the loan as (its own log), and what left the wallet. */
+  /** #4211 — the repayment from the vault: the vault's side read again now
+   *  and judged by the one rule, then the dry run, then the one prompt. */
+  const sendFromVault = async (r: RepayReview, say: (what: string) => void): Promise<Hex> => {
+    const refuse = (reason: string): never => {
+      throw stopped('RepayStopped', reason);
+    };
+    const live = await askThrough(own, (c) => readVaultPayLive(c, diamond, 'repay', loanId, account, r.payoff.now));
+    if (live.kind === 'unreadable') return refuse(format('flow.unreadable', { reason: live.reason }));
+    if (live.kind === 'reverted') return refuse(format('flow.unreadable', { reason: refusalFromError(live.error).reason }));
+    const note = vaultPayNote(live.value, copy, (v) => tokenAmount(v, r.loan.principalAsset, meta, format));
+    if (note !== null) return refuse(note);
+    const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: VAULT_REPAY_ABI, functionName: 'repayLoanFromVault', args: [loanId], account }));
+    if (dry.kind === 'reverted') return refuse(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
+    if (dry.kind === 'unreadable') return refuse(format('flow.unreadable', { reason: dry.reason }));
+    say(text('repay.stepSend'));
+    return sendWrite(config, { address: diamond, abi: VAULT_REPAY_ABI, functionName: 'repayLoanFromVault', args: [loanId], chainId: chain.chainId, account });
+  };
+
+  /** What the repayment left the loan as (its own log), and what left the
+   *  wallet, or, from the vault, what left the vault (its own log). */
   const measure = async (r: RepayReview, logs: readonly Log[], at: AnchoredReader): Promise<LegOutcome[]> => {
     const asset = r.loan.principalAsset;
     const legs: LegOutcome[] = [];
@@ -184,6 +216,17 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     // sides later in the same block settles the loan, after it was repaid.
     const status = repaidStatus(logs, diamond, loanId);
     legs.push(status === STATUS_REPAID ? { status: 'done', label: repaidLabel } : { status: 'not-done', label: repaidLabel, reason: text('repay.notRepaid') });
+    if (r.source === 'vault') {
+      legs.push(
+        await repaidFromVaultLeg(
+          { logs, diamond, loanId, payer: account, repaid: status === STATUS_REPAID, low: r.payoff.now, high: r.payoff.atBy, by: r.payoff.by },
+          at,
+          { amount: (v) => tokenAmount(v, asset, meta, format), exact: (v) => exact(asset, v) },
+          copy,
+        ),
+      );
+      return legs;
+    }
     // What left the wallet: the protocol takes the figure as of this block,
     // which lies between the two figures the review stated.
     const paid = moved(logs, asset, account, null);
@@ -204,7 +247,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
   const mounted = useMounted();
   const load = async () => {
     try {
-      const next = await readRepayReview(own, diamond, loanId, identity, copy);
+      const next = await readRepayReview(own, diamond, loanId, identity, copy, null, review?.source ?? 'wallet');
       if (!mounted.current) return;
       setLoadError(null);
       setReview(next);
@@ -223,8 +266,8 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     chainId: chain.chainId,
     active: onReview,
     review,
-    read: (before) => readRepayReview(own, diamond, before.loanId, before.identity, copy, keepOf(before)),
-    sameSubject: (a, b) => a.loanId === b.loanId,
+    read: (before) => readRepayReview(own, diamond, before.loanId, before.identity, copy, keepOf(before), before.source),
+    sameSubject: (a, b) => a.loanId === b.loanId && a.source === b.source,
     changed: (before, next) => changedBetween(before, next, copy),
     setReview,
     // No consent to clear: the review itself shows what changed.
@@ -260,11 +303,12 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loanId]);
 
-  const shortText = (asset: Hex) => (short: bigint) => format('repay.short', { amount: tokenAmount(short, asset, meta, format) });
-  // Every blocker of a review: the protocol's and the wallet's, then the
-  // payer's own (#3769: the holder this page named is still the holder).
+  const amountText = (asset: Hex) => (v: bigint) => tokenAmount(v, asset, meta, format);
+  // Every blocker of a review: the protocol's and the wallet's (or the
+  // vault's), then the payer's own (#3769: the holder this page named is
+  // still the holder).
   const allBlockers = (r: RepayReview): string[] => {
-    const base = reviewBlockers(r, shortText(r.loan.principalAsset));
+    const base = reviewBlockers(r, account, copy, amountText(r.loan.principalAsset));
     const payer = payerHolderBlocker(r, account, namedHolder);
     if (payer === null) return base;
     const line =
@@ -276,7 +320,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
     let next: RepayReview;
     try {
-      next = await readRepayReview(own, diamond, loanId, review.identity, copy, keepOf(review));
+      next = await readRepayReview(own, diamond, loanId, review.identity, copy, keepOf(review), review.source);
     } catch (e) {
       return { kind: 'unreadable', reason: refusalFromError(e).reason };
     }
@@ -292,18 +336,31 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
   };
 
   const blockers = review ? allBlockers(review) : [];
+  /** #4211 — the payer's choice of source, kept on the review: the receipt,
+   *  the blockers and the prompts all follow it. */
+  const choose = (source: PaySource) => {
+    if (review && review.source !== source) setReview({ ...review, source });
+  };
   const gate = review
     ? {
         ready: blockers.length === 0,
         node: (
           <div className="repay-gate">
+            <PaySourceChoice
+              name={flowKey}
+              source={review.source}
+              onChange={choose}
+              availability={repayVaultAvailability(review, account)}
+              spendableText={review.vault?.spendable != null ? tokenAmount(review.vault.spendable, review.loan.principalAsset, meta, format) : null}
+              amountText={amountText(review.loan.principalAsset)}
+            />
             {blockers.map((b) => (
               <Notice key={b} tone="danger" tier="A">
                 {b}
               </Notice>
             ))}
             <GraceClock dates={{ maturity: review.maturity, graceEnd: review.graceEnd, chainNow: review.payoff.chainNow, chainReadAt: review.payoff.chainReadAt }} />
-            <WhyLink summaryKey="repay.payoffSummary" detailKey="repay.payoffWhy" />
+            {review.source === 'wallet' && <WhyLink summaryKey="repay.payoffSummary" detailKey="repay.payoffWhy" />}
           </div>
         ),
       }
