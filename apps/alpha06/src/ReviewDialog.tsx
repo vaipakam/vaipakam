@@ -165,7 +165,7 @@ export function ReviewDialog({
       close={busy ? undefined : close}
     >
       <p data-review-attempt={attempt}>{network.name} · {short(account)}</p>
-      <Identity pair={pair} /><Help topic="borrowing/loan-to-value"/>
+      <Identity pair={pair} />
       {opened && take?.dueBy && <p role="status">{actual
         ? 'Loan #'+actual.loanId+' · '+actual.days+' days · Due '+utcStamp(Number(actual.due))
         : 'Loan confirmed. Deadline unavailable in this receipt. See Portfolio.'}</p>}
@@ -260,7 +260,12 @@ export function ReviewDialog({
               ['Allowance', exact(data.allowance) + ' ' + (lend ? pair.coin : pair.pledge)],
             ].map(([k, v]) => (
               <div key={k}>
-                <dt>{txText(k)}</dt>
+                <dt>{txText(k)}
+                  {k === 'Loan-to-value / opening limit' && <Help topic="borrowing/loan-to-value" />}
+                  {(k === 'Due by' || k === 'Scheduled due date (UTC)' || k === 'Due if funded today (UTC)') &&
+                    <Help topic={lend && trade.limit ? 'lending/loan-term' : 'borrowing/timing'} />}
+                  {k === 'Interest at maturity' && <Help topic="markets/interest" />}
+                </dt>
                 <dd><bdi dir="ltr">{v}</bdi></dd>
               </div>
             ))}

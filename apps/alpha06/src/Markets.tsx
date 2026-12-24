@@ -319,7 +319,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
             <option key={x} value={x}>{t(x)}</option>
           ))}
         </select>
-        <select value={term} aria-label={t('Loan term')} onChange={(e) => days(e.target.value)}>
+        <div className="termFilter"><select value={term} aria-label={t('Loan term')} onChange={(e) => days(e.target.value)}>
           <option value="">{t('All terms')}</option>
           {[...new Set(rows.map((o) => o.days))]
             .sort((a, b) => a - b)
@@ -329,6 +329,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
               </option>
             ))}
         </select>
+        <Help topic="markets/order-term" /></div>
         <select value={sort} aria-label={t('Sort orders')} onChange={(e) => order(e.target.value)}>
           {['APR by side', 'Newest', 'Shortest term'].map((x) => (
             <option key={x} value={x}>{t(x)}</option>
@@ -512,7 +513,7 @@ export function Market({
       </a>
       <div className="between">
         <h1>
-          <Identity pair={pair} />
+          <Identity pair={pair} /><Help topic="markets/explore" />
         </h1>
         <span className="tag"><Badge id={networkId} /></span>
       </div>
@@ -522,7 +523,7 @@ export function Market({
       </div>
       {!orders.some(o=>!o.expiry||o.expiry>Date.now()/1000)&&<div className="panel pad">
         <strong>{text('No open direct orders in this snapshot')}</strong>
-        <p>Check Auto-lend for other liquidity or post your own terms. Funding depends on matching. Cancel an unfilled order to release its reserved funds.</p>
+        <p>Auto-lend and posted orders have separate availability. Funding depends on matching. Cancelling an unfilled order releases its reserved funds.</p>
         <div className="networks"><a href={'#/markets/'+pair.id+'/post-lend'}>{text('Post lending offer')}</a><a href={'#/markets/'+pair.id+'/post-borrow'}>{text('Post borrowing request')}</a></div>
       </div>}
       {account && (

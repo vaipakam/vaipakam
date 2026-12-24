@@ -1,4 +1,7 @@
-import { searchTopics, topicIds, type Topic } from './topics.ts'
+import { marketText } from './marketText.ts'
+import type { Language } from '../language.ts'
+import { transactionLabel } from '../transactionText.ts'
+import { topics, searchTopics, topicIds, type Topic } from './topics.ts'
 
 export const sections: Record<string,string> = {
   start:'Getting started', markets:'Markets', borrowing:'Borrowing', lending:'Lending',
@@ -20,8 +23,38 @@ export function terms(query: string) {
   const words = query.toLowerCase().trim().split(/\s+/)
   return glossary.filter(row=>words.every(w=>row.slice(1).join(' ').toLowerCase().includes(w)))
 }
-export function results(query: string) {
-  return [...new Set([...searchTopics(query), ...terms(query).map(([id])=>id)])]
+export function timingRows(language: Language) {
+  const t = marketText(language)
+  return [['Due by', t('by')], ['Due on', t('on')], ['Fixed term', t('fixed')]]
+    .map(([name, description]) => [transactionLabel(language, name), description])
+}
+
+export function article(id: Topic, language: Language) {
+  const t = marketText(language)
+  const local = (title: string, brief: string, detail: string) => ({ title, brief, detail, language })
+  switch (id) {
+    case 'borrowing/timing': return local(t('timing'), '', t('worked'))
+    case 'markets/request-terms': return local(t('requests'), t('demand'), t('compare')+' '+t('matched'))
+    case 'markets/date-sources': return local(t('funding'), t('supply'), language === 'en'
+      ? topics[id][2] : [t('compare'),t('separate'),t('wallet')].join(' '))
+    case 'markets/order-term': return local(t('loanTerm'), t('exactFilter'), t('direct')+' '+t('by'))
+    case 'markets/search-term': return local(t('search'), t('filter'), t('filterDetail'))
+    case 'lending/loan-term': return local(t('loan'), t('demand'), t('fixed')+' '+t('direct'))
+    default: {
+      const [title,brief,detail] = topics[id]
+      return {title,brief,detail,language:'en' as const}
+    }
+  }
+}
+
+export function results(query: string, language: Language = 'en') {
+  const words = query.toLowerCase().trim().split(/\s+/)
+  const local = topicIds.filter(id => {
+    const { title, brief, detail } = article(id, language)
+    const text = [title,brief,detail,...(id === 'borrowing/timing' ? timingRows(language).flat() : [])].join(' ').toLowerCase()
+    return words.every(word=>text.includes(word))
+  })
+  return [...new Set([...searchTopics(query), ...terms(query).map(([id])=>id), ...local])]
 }
 export function related(current: Topic) {
   return topicIds.filter(id=>id!==current && id.split('/')[0]===current.split('/')[0]).slice(0,3)

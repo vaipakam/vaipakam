@@ -216,7 +216,7 @@ export const transactionText: Record<string, Record<Exclude<Language, 'en'>, str
     es: "Vence a más tardar el",
     fr: "Échéance au plus tard le",
     de: "Fällig spätestens am",
-    ta: "இறுதித் தவணை நாள்",
+    ta: "கடைசி செலுத்தும் தேதி",
     hi: "भुगतान की अंतिम तारीख",
     zh: "最迟还款日",
     ja: "返済期限",

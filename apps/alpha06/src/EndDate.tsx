@@ -1,3 +1,5 @@
+import { Help } from './help/Guide.tsx'
+import type { Topic } from './help/topics.ts'
 import {DisplayLanguage,useDisplayText} from './displayContext.ts'
 import {ruleText} from './ruleCopy.ts'
 import { useContext, useState } from 'react'
@@ -10,8 +12,10 @@ export function EndDate({
   date,
   setDate,
   label,
+  topic = 'lending/auto-lend',
+  showHelp = false,
   optional = false,
-}: DateChoice & { label: string; optional?: boolean }) {
+}: DateChoice & { label: string; optional?: boolean; topic?: Topic; showHelp?: boolean }) {
   const [opened, open] = useState(false)
   const locale=useContext(DisplayLanguage)
   const l=ruleText(locale)
@@ -24,7 +28,7 @@ export function EndDate({
     new Date(day).toLocaleDateString(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
   return (
     <div className="endDate">
-      <span className="dateLabel">{label} · UTC</span>
+      <span className="dateLabel">{label} · UTC{showHelp && <Help topic={topic}/>}</span>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -43,7 +47,7 @@ export function EndDate({
           : l('Choose date')}
         {days > 0 && <small>{days}{locale==='en'?'d':' '+t('days')}</small>}
       </button>
-      {opened && <Calendar date={date} setDate={setDate} close={() => open(false)} />}
+      {opened && <Calendar topic={topic} date={date} setDate={setDate} close={() => open(false)} />}
       <div className="between">
         <small>{l(caption)}</small>
         {(date || optional) && (
@@ -71,7 +75,7 @@ export function EndDate({
   )
 }
 
-function Calendar({ date, setDate, close }: DateChoice & { close: () => void }) {
+function Calendar({ date, setDate, close, topic }: DateChoice & { topic: Topic; close: () => void }) {
   const locale=useContext(DisplayLanguage)
   const l=ruleText(locale)
   const now = Date.now()
@@ -82,7 +86,7 @@ function Calendar({ date, setDate, close }: DateChoice & { close: () => void }) 
   const offset = (n: number) => utcDate(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + n, 1)).slice(0, 7)
   const count = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate()
   return (
-    <Dialog topic="markets/terms" title={l('End date · UTC')} close={close}>
+    <Dialog topic={topic} title={l('End date · UTC')} close={close}>
       <div className="monthNav">
         <button
           type="button"

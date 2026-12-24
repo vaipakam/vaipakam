@@ -289,6 +289,18 @@ export async function visit(
         await captureFresh('-form')
       }
       const writesBeforeComparison = walletWrites
+      const timing = btn(lend ? 'About Maximum loan term' : 'About Repayment timing', ticket)
+      const dateBeforeHelp = await ticket.locator('.dateTrigger').innerText()
+      await timing.press('Enter')
+      await page.locator('.guidePanel.brief').waitFor()
+      await captureFresh('-term-help')
+      await click('How it works →')
+      await page.locator('.guidePanel.article').waitFor()
+      await page.keyboard.press('Escape')
+      await page.locator('.guidePanel').waitFor({state:'hidden'})
+      assert.equal(await ticket.locator('.dateTrigger').innerText(),dateBeforeHelp)
+      assert.equal(await ticket.locator('input[inputmode=decimal]').first().inputValue(),'100')
+      assert.equal(walletWrites,writesBeforeComparison)
       await ticket.locator('.compareTerm').click()
       const sources = page.locator('#date-sources')
       if (lend) {

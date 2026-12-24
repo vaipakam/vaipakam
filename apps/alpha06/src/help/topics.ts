@@ -1,5 +1,12 @@
 // Stable public paths. Keep transaction data and wallet addresses out of these links.
+import { marketLabels as m } from './marketText.ts'
 export const topics = {
+  'markets/order-term': [m.loanTerm.en, m.exactFilter.en, m.filterDetail.en],
+  'borrowing/timing': [m.timing.en, 'Due by sets a deadline. Due on schedules a UTC date. Fixed term sets a duration.', m.worked.en],
+  'markets/request-terms': [m.requests.en, m.demand.en, m.compare.en+' '+m.matched.en],
+  'markets/search-term': [m.search.en, m.filter.en, m.filterDetail.en],
+  'lending/loan-term': [m.loan.en, m.demand.en, m.fixed.en+' '+m.direct.en],
+  'markets/apr-groups': ['APR grouping', 'A row can combine several posted annual rates. Grouping changes the display only.', 'A smaller step shows finer rate differences. Expanding a row shows the original orders. Each loan keeps its own fixed rate, amount, term and lender.'],
   'lending/records': ['Lender payment records', 'Interest earned is shown before fees and can include interest already held.', 'Earlier sellers can be owed interest first. A recorded claim may be in the loan asset or the collateral asset. Its amount can be unknown while an advance is open. These amounts cannot be added to estimate a payout. Prior holders, fees or an advance may affect what reaches your vault. Check the current position for any amount available to collect.'],
   'lending/buyers': ['How buyers are checked', 'One buyer takes your entire lending position. The borrower keeps the existing loan terms.', 'Find buyers searches a page of offers and funded slots. You can also enter a buy offer number or the provider wallet address and slot number. A buying slot pays its quoted price. A takeover slot takes over at outstanding principal. Selected alternatives share one minimum credit. Only the first successful buyer receives the position.'],
   'lending/listing': ['Sale APR and expiry', 'Sale APR is the rate used to price your position for a buyer. The borrower’s fixed APR stays unchanged.', 'Enter a sale APR and duration in whole hours. The listing ends by maturity. Check the minimum credit to your vault and held funds that may transfer. Listing locks transfers and approvals. Cancellation normally becomes available after five minutes and can lose a race with a fill.'],
