@@ -57,3 +57,15 @@ test('lender guidance explains the overlap without inferring a payout',()=>{
   for(const id of ['lending/records','portfolio/interest'] as const) assert.match(topics[id][1],/include interest already held/)
   assert.doesNotMatch(files,/Current accrual excludes past payments|Unpaid interest before fees/)
 })
+
+import { related, results, sections, terms } from '../src/help/navigation.ts'
+test('guide sections cover all links and search includes glossary aliases', () => {
+  for (const id of topicIds) {
+    assert.ok(sections[id.split('/')[0]])
+    assert.ok(!related(id).includes(id))
+    for (const key of related(id)) assert.ok(topics[key])
+  }
+  assert.ok(results('pay back').includes('borrowing/repayment'))
+  assert.deepEqual(terms('missing-abc'), [])
+  assert.equal(results('').length, topicIds.length)
+})
