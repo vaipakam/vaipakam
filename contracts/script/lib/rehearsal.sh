@@ -221,6 +221,27 @@ vk_cast_send() {
   fi
 }
 
+# rehearsal_copy_contracts_pkg PACKAGE_DIR COPY_DIR — the rehearsal's own copy
+# of packages/contracts, which the abi-sync step exports into. The whole
+# package is copied, never a list of its folders: a list went stale when the
+# error meanings (`errors/`) were added. The installed dependencies are linked,
+# because the export's scripts import them (viem) and Node looks for them from
+# the script's own folder upwards. Either gap failed the last step of a
+# rehearsal where the real run, which exports in place, does not.
+rehearsal_copy_contracts_pkg() {
+  local from="$1" to="$2" entry
+  if [ ! -d "$from/node_modules" ]; then
+    echo "Error: $from/node_modules missing — run \`pnpm install\` at the monorepo root first." >&2
+    return 1
+  fi
+  rm -rf "$to"
+  mkdir -p "$to"
+  for entry in "$from"/*; do
+    [ "$(basename "$entry")" = node_modules ] || cp -R "$entry" "$to/"
+  done
+  ln -s "$from/node_modules" "$to/node_modules"
+}
+
 # forge — shadows the binary for the deploy scripts that source this file. In
 # a rehearsal, a broadcasting `forge script` gets forge's unlocked sending with
 # the deployer as the default sender; the script's own Signers calls choose

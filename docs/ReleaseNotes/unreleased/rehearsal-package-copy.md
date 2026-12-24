@@ -1,0 +1,3 @@
+## Thread — A deploy rehearsal's last step exports as a real deploy does
+
+A rehearsal's last plan step exports the contract interfaces and the deployment records into the rehearsal's own copy of the shared contracts package. Three gaps stopped it there, none of them in a real deploy, which exports in place. The copy left out the package's installed dependencies and its error meanings; both deploy scripts now make the copy through one shared helper that takes the whole package and links the dependencies. And the records export looked for the launch list and the network gas table beside the rehearsal's records; reviewed files are now always read from the repository, and only the records come from the rehearsal. A real deploy exports the same files as before.

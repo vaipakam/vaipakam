@@ -112,6 +112,45 @@ source "$SCRIPT_DIR/lib/retired-deployment.sh"
 out=$(seed_retired_deployments_now "$WORK/no-repo")
 expect_true "rehearsal: the real indexer database is never seeded" '[[ "$out" == *"not seeded"* ]]'
 
+# The abi-sync step's copy of packages/contracts: its scripts import installed
+# packages, so an import from the copy must resolve as it does in the package.
+P="$WORK/pkg"
+mkdir -p "$P/src" "$P/scripts" "$P/errors" "$P/node_modules/dep"
+echo '{}' > "$P/errors/meanings.json"
+echo '{}' > "$P/package.json"
+echo 'export const x = 1;' > "$P/node_modules/dep/index.mjs"
+echo '{"name":"dep","exports":"./index.mjs"}' > "$P/node_modules/dep/package.json"
+echo "import { x } from 'dep'; console.log(x);" > "$P/scripts/a.mjs"
+COPY="$WORK/run/.bundle/contracts-pkg"
+mkdir -p "$COPY/src"; echo stale > "$COPY/src/old.json"
+rehearsal_copy_contracts_pkg "$P" "$COPY"
+expect_true "the package copy's scripts find the installed packages" '[ "$(node "$COPY/scripts/a.mjs")" = 1 ]'
+expect_true "every folder of the package is copied" '[ -f "$COPY/errors/meanings.json" ] && [ -f "$COPY/package.json" ]'
+expect_true "the package copy starts clean" '[ ! -e "$COPY/src/old.json" ]'
+rehearsal_copy_contracts_pkg "$P" "$COPY"
+expect_true "a second copy leaves the package's own dependencies in place" '[ -f "$P/node_modules/dep/index.mjs" ]'
+rm -rf "$P/node_modules"
+expect_false "a package without installed dependencies is refused" 'rehearsal_copy_contracts_pkg "$P" "$COPY" 2>/dev/null'
+for s in deploy-testnet.sh deploy-mainnet.sh; do
+  expect_true "$s copies the package through the one helper" 'grep -q "rehearsal_copy_contracts_pkg \"" "$SCRIPT_DIR/$s"'
+done
+
+# The deployments export on a rehearsal's own records, exactly as the driver
+# lays them out: the per-chain folders in the scratch root and nothing beside
+# them. The reviewed files it checks against come from the repository.
+CONTRACTS="$(cd "$SCRIPT_DIR/.." && pwd)"
+XROOT="deployments/.forge-test/rehearsal/export-test-$$"
+trap 'rm -rf "$WORK" "$CONTRACTS/deployments/.forge-test/rehearsal/export-test-$$"' EXIT
+mkdir -p "$CONTRACTS/$XROOT/.bundle/contracts-pkg/src"
+for d in "$CONTRACTS"/deployments/*/; do cp -R "$d" "$CONTRACTS/$XROOT/"; done
+if VAIPAKAM_REHEARSAL=1 VAIPAKAM_REHEARSAL_ROOT="$XROOT" CONTRACTS_PKG_DIR="$CONTRACTS/$XROOT/.bundle/contracts-pkg" \
+  bash "$SCRIPT_DIR/exportFrontendDeployments.sh" > "$WORK/export.log" 2>&1; then
+  ok "a rehearsal's records export"
+else
+  bad "a rehearsal's records export"; tail -5 "$WORK/export.log"
+fi
+expect_true "the rehearsal's bundle names the active chains only" '[ "$(python3 -c "import json,sys;print(sorted(map(int,json.load(open(sys.argv[1])))))" "$CONTRACTS/$XROOT/.bundle/contracts-pkg/src/deployments.json")" = "$(python3 -c "import json,sys;print(sorted(map(int,json.load(open(sys.argv[1])))))" "$CONTRACTS/../packages/contracts/src/deployments.json")" ]'
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails rehearsal case(s) failed." >&2; exit 1; fi
 echo "All rehearsal cases pass."
