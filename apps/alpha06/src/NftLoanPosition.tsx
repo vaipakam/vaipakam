@@ -109,12 +109,14 @@ export function NftLoanPosition({
                     </button>
                   </>
                 ) : (
-                  <small>{l('net')}</small>
+                  <small>{l('lender')}</small>
                 )}
               </>
             )}
           </div>
         </>
+      ) : claim?.empty ? (
+        <p>{l('empty')}</p>
       ) : claim ? (
         <div className="rentSummary">
           <strong>

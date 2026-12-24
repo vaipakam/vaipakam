@@ -318,8 +318,13 @@ export async function visit(
     }
     async function itemState(name) {
       await click('Manage #'+id)
-      await btn(name,dialog).waitFor({timeout:10000})
-      assert.ok(await btn(name,dialog).isEnabled())
+      if(stage==='noPayout') {
+        await dialog.getByText('No assets are recorded for this borrower to claim.',{exact:true}).waitFor({timeout:10000})
+        assert.equal(await btn('Claim to vault',dialog).count(),0)
+      } else {
+        await btn(name,dialog).waitFor({timeout:10000})
+        assert.ok(await btn(name,dialog).isEnabled())
+      }
       assert.equal(await btn('Return NFT',dialog).count(),Number(stage==='rentalGrace'))
       if(stage==='pledgeGrace') await dialog.getByText('Interest and late charges',{exact:true}).waitFor({timeout:5000})
       if(stage==='pledgeLate') assert.equal(await btn('Repay in full',dialog).count(),0)
@@ -718,6 +723,7 @@ export async function visit(
       lendTake:()=>itemTake(false,false),
       pledgeGrace:()=>itemState('Approve payment'),
       pledgeLate:()=>itemState('Start default settlement'),
+      noPayout:()=>itemState(),
       defaultClaim:()=>itemState('Claim to vault'),
       pledgeReturn:()=>itemState('Claim to vault'),
       proceeds:()=>itemState('Claim to vault'),

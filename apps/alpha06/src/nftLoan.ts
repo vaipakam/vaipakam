@@ -47,3 +47,10 @@ export function fixedNftLoan(o: AssetOrder) {
     (o.collateralAssetType === 2 || (o.collateralAssetType === 1 && BigInt(o.collateralQuantity) === 1n))
   )
 }
+
+// LibCloseoutFreeze.borrowerSideOpen for a single collateral asset. A returned
+// NFT counts at zero cash, and a surplus has its own collection flag.
+export function borrowerPayout(claimed: boolean, kind: number, amount: bigint, paid: boolean, extra: bigint) {
+  const surplus = paid ? 0n : extra
+  return { surplus, empty: (claimed || (!kind && amount === 0n)) && surplus === 0n }
+}

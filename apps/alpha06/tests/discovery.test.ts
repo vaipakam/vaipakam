@@ -228,7 +228,7 @@ test('renter record check follows the vault interface including its explicit ERC
   assert.equal(rentalInterface,'0x'+id.toString(16))
 })
 
-import { fixedNftLoan, loanDraft, termLoan } from '../src/nftLoan.ts'
+import { borrowerPayout, fixedNftLoan, loanDraft, termLoan } from '../src/nftLoan.ts'
 import type { AssetOrder } from '../src/model.ts'
 
 test('NFT loans use gross simple interest for the entire pledge, including explicit zero APR', () => {
@@ -258,4 +258,13 @@ test('fixed NFT loans reject ranges, missing quantities, dated orders and partia
     {collateralQuantity:'2'}, {collateralQuantity:'0'}, {collateralTokenId:'-1'}, {collateralTokenId:String(2n**256n)},
     {collateralQuantity:undefined}, {collateralLegs:[]}, {durationDays:0}, {amount:'x',amountMax:'x'}])
     assert.equal(fixedNftLoan({...row, ...change} as AssetOrder), false)
+})
+
+test('a borrower claim requires collateral or unpaid surplus, not just an unclaimed flag', () => {
+  assert.equal(borrowerPayout(false, 0, 0n, false, 0n).empty, true)
+  assert.equal(borrowerPayout(false, 1, 0n, false, 0n).empty, false)
+  assert.equal(borrowerPayout(false, 2, 0n, false, 0n).empty, false)
+  assert.equal(borrowerPayout(false, 0, 1n, true, 4n).empty, false)
+  assert.deepEqual(borrowerPayout(true, 1, 0n, false, 4n), { surplus: 4n, empty: false })
+  assert.deepEqual(borrowerPayout(true, 1, 0n, true, 4n), { surplus: 0n, empty: true })
 })

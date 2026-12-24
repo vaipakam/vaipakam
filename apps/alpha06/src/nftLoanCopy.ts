@@ -375,6 +375,30 @@ export const nftLoanCopy = {
     ko: '단계를 확인하거나 완료할 수 없습니다. 재시도 전에 NFT, 잔액, 승인, 네트워크 및 영수증을 확인하세요.',
     ar: 'تعذّر التحقق من الخطوة أو إتمامها. تحقّق من NFT والرصيد والأذونات والشبكة وأي إيصال قبل إعادة المحاولة.',
   },
+  empty: {
+    en: 'No assets are recorded for this borrower to claim.',
+    es: 'No hay activos registrados que este prestatario pueda reclamar.',
+    fr: 'Aucun actif à réclamer n’est enregistré pour cet emprunteur.',
+    de: 'Für diesen Kreditnehmer sind keine Vermögenswerte zur Abholung erfasst.',
+    ta: 'இந்தக் கடன் வாங்கியவர் பெறுவதற்குச் சொத்துகள் எதுவும் பதிவாகவில்லை.',
+    hi: 'इस उधारकर्ता के दावे के लिए कोई संपत्ति दर्ज नहीं है।',
+    zh: '未记录该借款人可领取的资产。',
+    ja: 'この借り手が受け取れる資産は記録されていません。',
+    ko: '이 차입자가 청구할 수 있는 자산이 기록되어 있지 않습니다.',
+    ar: 'لا توجد أصول مسجّلة يمكن لهذا المقترض المطالبة بها.',
+  },
+  lender: {
+    en: 'The payment shown is what the borrower owes. Lender proceeds depend on fees and settlement.',
+    es: 'El pago mostrado es la deuda del prestatario. El prestamista cobra según las comisiones y la liquidación.',
+    fr: 'Le montant affiché est dû par l’emprunteur. Le montant reçu par le prêteur dépend des frais et du règlement.',
+    de: 'Angezeigt ist die Schuld des Kreditnehmers. Der Erlös des Kreditgebers hängt von Gebühren und Abrechnung ab.',
+    ta: 'காட்டிய தொகை கடன் வாங்கியவர் செலுத்த வேண்டியது. கடன் கொடுத்தவர் பெறும் தொகை கட்டணங்களையும் இறுதிக் கணக்கையும் பொறுத்தது.',
+    hi: 'दिखाई गई राशि उधारकर्ता पर बकाया है। ऋणदाता को मिलने वाली रकम शुल्क और निपटान पर निर्भर है।',
+    zh: '显示的是借款人应还金额。出借人实收金额取决于费用和结算结果。',
+    ja: '表示額は借り手の返済額です。貸し手の受取額は手数料と決済結果で変わります。',
+    ko: '표시된 금액은 차입자가 갚을 금액입니다. 대여자의 수령액은 수수료와 정산 결과에 따라 달라집니다.',
+    ar: 'المبلغ المعروض مستحق على المقترض. يعتمد ما يحصل عليه المُقرِض على الرسوم والتسوية.',
+  },
 } satisfies Record<string, Record<Language, string>>
 
 export function useNftLoanText() {

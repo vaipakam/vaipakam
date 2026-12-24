@@ -202,6 +202,11 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
         assert.equal(outcome.status, 2)
         assert.ok(outcome.claim?.available)
         if (collateralOnly) {
+          const noPayout = await read()
+          assert.ok(noPayout.claim?.empty)
+          assert.ok(!noPayout.claim.available)
+          await assert.rejects(settle(noPayout, () => {}), /Review again/)
+          await visit('noPayout', borrower, { id: Number(loanId) })
           assert.ok(outcome.claim.nft.endsWith('#' + token))
           await visit('defaultClaim', lender, { id: Number(loanId) })
           await settle(outcome, console.log)

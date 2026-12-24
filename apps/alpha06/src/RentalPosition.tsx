@@ -1,3 +1,4 @@
+import { useNftLoanText } from './nftLoanCopy.ts'
 import { useContext } from 'react'
 import type { settlement } from './collectibles.ts'
 import { DisplayLanguage, useDisplayText, useTransactionText } from './displayContext.ts'
@@ -19,6 +20,7 @@ export function RentalPosition({
   busy: boolean
   act: (action: 'settle' | 'day' | 'default') => void
 }) {
+  const l = useNftLoanText()
   const language = useContext(DisplayLanguage)
   const t = useDisplayText(),
     tx = useTransactionText(),
@@ -129,7 +131,9 @@ export function RentalPosition({
         </>
       )}
       {!!loan.status &&
-        (claim ? (
+        (claim?.empty ? (
+          <p>{l('empty')}</p>
+        ) : claim ? (
           <>
             <dl className="rentFigures">
               {row(r('recorded'), claim.amount)}

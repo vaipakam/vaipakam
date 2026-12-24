@@ -110,6 +110,7 @@ try {
           ['nftLender', 'lender'],
           ['pledgeGrace', 'borrower'],
           ['pledgeLate', 'lender'],
+          ['noPayout', 'borrower'],
           ['defaultClaim', 'lender'],
           ['pledgeReturn', 'borrower'],
           ['proceeds', 'lender'],

@@ -1,3 +1,4 @@
+import { borrowerPayout } from './nftLoan.ts'
 import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
 import { phase } from './positionRules.ts'
 import type { Abi } from 'viem'
@@ -297,7 +298,7 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
       [Address, bigint, boolean, number, bigint, bigint, bigint, boolean]
     >('getClaimable', !borrower)
     const supported = (a: Address) => a.toLowerCase() === assets.mUSDC.toLowerCase()
-    if (claimed || (!kind && amount && !supported(asset))) throw Error()
+    if ((claimed && !borrower) || (!claimed && !kind && amount && !supported(asset))) throw Error()
     let available = true
     if (held) {
       const [coin, value, , ready] = await read<[Address, bigint, Address, boolean]>('getHeldForLender')
@@ -308,12 +309,18 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
       ? await read<[Address, bigint, boolean]>('getBorrowerSurplusClaim')
       : ([zeroAddress, 0n, false] as const)
     if (!paid && extra && !supported(coin)) throw Error()
+    // Only borrowers need an open payout lane. A lender may retire a recorded zero claim.
+    const { surplus, empty } = borrower
+      ? borrowerPayout(claimed, kind, amount, paid, extra)
+      : { surplus: 0n, empty: false }
+    if (claimed && empty) throw Error()
     return {
-      amount: kind ? 0n : amount,
+      amount: claimed || kind ? 0n : amount,
       held,
-      available,
-      surplus: paid ? 0n : extra,
-      nft: returnsNFT ? 'Rental NFT return' : kind ? String(units) + ' × ' + asset + ' #' + token : '',
+      available: available && !empty,
+      empty,
+      surplus,
+      nft: claimed ? '' : returnsNFT ? 'Rental NFT return' : kind ? String(units) + ' × ' + asset + ' #' + token : '',
     }
   }
   const claim = loan.status ? await claimPreview().catch(() => undefined) : undefined

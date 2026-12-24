@@ -13,7 +13,7 @@ Borrowers have a specific token. Lenders have an amount and need to identify the
 
 ## Manage from Portfolio
 
-Show the actual position holder's role, network, block, exact pledge, rate, due time and grace deadline. A borrower sees the repayment quote, wallet approval amount and full payment step. A lender sees the same borrower quote separately from any recorded claim. Group interest and late charges after maturity. A payment approval can leave unused allowance. Full repayment creates separate claims. A default is available only after the grace period and a successful simulation. Show each recorded claim independently, including the actual token and units. A claim goes to the holder's vault. A wallet withdrawal is separate.
+Show the actual position holder's role, network, block, exact pledge, rate, due time and grace deadline. A borrower sees the repayment quote, wallet approval amount and full payment step. A lender sees the same borrower quote separately from any recorded claim. Group interest and late charges after maturity. A payment approval can leave unused allowance. Full repayment creates separate claims. A default is available only after the grace period and a successful simulation. Show each recorded claim independently, including the actual token and units. If no collateral or surplus is owed to the borrower, the screen shows that fact without a claim button. A claim goes to the holder's vault. A wallet withdrawal is separate.
 
 ## Protocol and boundaries
 
