@@ -1,4 +1,4 @@
-## Thread — What linking Telegram does, and since when it is linked (PR #TBD)
+## Thread — What linking Telegram does, and since when it is linked (PR #5183)
 
 The Alerts card in Settings now says, before the wallet signs, what the signature leads to: it starts linking a Telegram chat, and the chat that then sends the code to our bot is the one that will receive this wallet's alerts.
 
