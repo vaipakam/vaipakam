@@ -101,7 +101,10 @@ export function loansWords(s: LoansSummary): { headline: string; notes: string[]
   if (s.nothingRead) {
     return {
       headline: "Couldn't check this wallet",
-      notes: ['No network could be read just now. Try again shortly.'],
+      notes: [
+        'No network could be read just now. Try again shortly.',
+        ...(s.unread.length > 0 ? [`Not read: ${s.unread.join(', ')}.`] : []),
+      ],
     };
   }
   const loans = `active loan${s.count === 1 ? '' : 's'}`;

@@ -113,12 +113,15 @@ describe('the active-loans card', () => {
     }
   });
 
-  it('gives no figure when no network could be read', async () => {
+  it('gives no figure, and names every network, when none could be read', async () => {
     const { html, svg } = await card(envFor([]));
     for (const text of [html, svg]) {
       expect(text).toMatch(/Couldn('|&#39;)t check this wallet/);
       expect(text).not.toContain('active loans on');
       expect(text).not.toContain('No active loans');
+      // The picture wraps its lines, so it is read as one run of words.
+      const words = text === svg ? [...svg.matchAll(/>([^<]+)<\/text>/g)].map((m) => m[1]).join(' ') : text;
+      for (const n of networks) expect(words).toContain(n.name);
     }
   });
 
