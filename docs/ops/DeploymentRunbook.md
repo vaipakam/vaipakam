@@ -2864,6 +2864,17 @@ about the machine.
 
 ### 8b. Push Protocol channel
 
+> **Push alerts are not offered yet.** Telegram and the in-app inbox carry
+> every alert. The switch is `PUSH_ALERTS_OFFERED` in
+> `apps/agent/wrangler.jsonc` (`"false"`), and while it is off the agent
+> does not bind `PUSH_CHANNEL_PK`, so it publishes whether or not the store
+> holds that secret. Skip this section until Push is wanted. To turn it on,
+> do the steps below, then in ONE reviewed commit set the switch to `"true"`
+> and add the `PUSH_CHANNEL_PK` entry to the agent's
+> `secrets_store_secrets`; set `PUSH_ALERTS_OFFERED=true` in the keeper's
+> env file too while the keeper sends Push itself. To turn it off again,
+> undo that commit.
+
 1. **One-time channel creation.** Connect a fresh dedicated EOA at
    <https://app.push.org/>, fund it with 50 PUSH (the staking deposit;
    refundable on channel deletion), and create the Vaipakam channel
@@ -2875,8 +2886,10 @@ about the machine.
      the channel the AGENT reports from `GET /push/status` (#2251) —
      the channel it actually posts as. There is no app-side setting for
      it any more; `VITE_PUSH_CHANNEL_ADDRESS` is retired.
-   - Optional, recommended: set `PUSH_CHANNEL_ADDRESS` to this address
-     as a plain var on the agent (#1456). Unset, the agent posts as the
+   - Wherever Push is meant to be sent, set `PUSH_CHANNEL_ADDRESS` to this
+     address as a plain var on the agent (#1456): it is also how the agent
+     tells a missing signer from Push switched off (both unset = off on
+     purpose). Unset, the agent posts as the
      signer's own address, which is this channel only while the signer
      IS the channel owner. Set, the signer may instead be a delegate of
      the channel (Push `addDelegate`), which is what lets a later key

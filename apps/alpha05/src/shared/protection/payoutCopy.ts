@@ -27,8 +27,10 @@ export function queuedWallet(protection: Protection | null, copy: Copy, to?: Hex
 /** Where a payment the mode routes away from the wallet lands, or null for
  *  the plain wallet route (the flow names it), for an unread mode, and for a
  *  recovery address (the flow names the address it read). A
- *  queued release that needs a secondary signer says so. */
-export function routedDestination(route: PayoutRoute, protection: Protection | null, copy: Copy): string | null {
+ *  queued release that needs a secondary signer says so. `managed` is the
+ *  account the reader acts for when the payment is not the reader's own: a
+ *  credit is then named as that account's vault. */
+export function routedDestination(route: PayoutRoute, protection: Protection | null, copy: Copy, managed: Hex | null = null): string | null {
   switch (route) {
     case 'queued':
       return copy.format(protection?.requireCosign ? 'payout.toQueuedCosign' : 'payout.toQueued', {
@@ -40,7 +42,7 @@ export function routedDestination(route: PayoutRoute, protection: Protection | n
     case 'vault':
       return copy.text('payout.toVault');
     case 'credit':
-      return copy.text('payout.toCredit');
+      return managed !== null ? copy.format('payout.toCreditManaged', { address: shortAddress(managed) }) : copy.text('payout.toCredit');
     case 'closed':
       return copy.text('payout.toClosed');
     case 'recovery':
@@ -51,7 +53,7 @@ export function routedDestination(route: PayoutRoute, protection: Protection | n
 }
 
 /** The consequences the route adds to a receipt. */
-export function routeNotes(route: PayoutRoute, protection: Protection | null, copy: Copy): string[] {
+export function routeNotes(route: PayoutRoute, protection: Protection | null, copy: Copy, managed: Hex | null = null): string[] {
   switch (route) {
     case 'queued':
       return [
@@ -63,6 +65,7 @@ export function routeNotes(route: PayoutRoute, protection: Protection | null, co
     case 'vault':
       return [copy.text('payout.vaultNote')];
     case 'credit':
+      if (managed !== null) return [copy.format('payout.creditManagedNote', { address: shortAddress(managed) })];
       // Credited whatever the account's mode; only taking it out to the
       // wallet later is a payout the mode delays.
       return [
@@ -80,9 +83,15 @@ export function routeNotes(route: PayoutRoute, protection: Protection | null, co
   }
 }
 
+/** A credit's finish-card line: the reader's vault, or the vault of the
+ *  account they manage. */
+export function creditLeg(what: string, copy: Copy, managed: Hex | null = null): string {
+  return managed !== null ? copy.format('payout.legCreditManaged', { what, address: shortAddress(managed) }) : copy.format('payout.legCredit', { what });
+}
+
 /** A routed payment's finish-card line: `what` (an amount or an NFT, in
  *  words) queued, kept in the vault, or paid into it. */
-export function routedLeg(o: PayoutOutcome, what: string, protection: Protection | null, copy: Copy): string {
+export function routedLeg(o: PayoutOutcome, what: string, protection: Protection | null, copy: Copy, managed: Hex | null = null): string {
   if (o.kind === 'queued')
     return copy.format(protection?.requireCosign ? 'payout.legQueuedCosign' : 'payout.legQueued', {
       what,
@@ -93,7 +102,7 @@ export function routedLeg(o: PayoutOutcome, what: string, protection: Protection
   // its queue is full (`LibProtectedAccount.gate`); the cause is named only
   // when the account read as locked, both otherwise.
   if (o.kind === 'held') return copy.format(protection?.locked === true ? 'payout.legHeld' : 'payout.legHeldEither', { what });
-  if (o.kind === 'credit') return copy.format('payout.legCredit', { what });
+  if (o.kind === 'credit') return creditLeg(what, copy, managed);
   return copy.format('payout.legVault', { what });
 }
 

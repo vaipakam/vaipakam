@@ -350,6 +350,14 @@ p {
 .toolbar {
   margin: 28px 0 14px;
 }
+.toolbar .tabs {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.toolbar .tabs button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .tabs {
   gap: 6px;
 }

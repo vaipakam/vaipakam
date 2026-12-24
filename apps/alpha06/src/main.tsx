@@ -1,3 +1,6 @@
+import {useOrderClock} from './useOrderClock.ts'
+import {currentOrders} from './datedOrder.ts'
+import { NoticeLanguage } from './Notice.tsx'
 import { AccountNotices, useAccountNotices } from './AccountNotices.tsx'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
@@ -41,6 +44,7 @@ const AtomicDialog = lazy(() => import('./AtomicDialog.tsx').then((m) => ({ defa
 const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ default: m.ReviewDialog })))
 import type { Trade } from './protocol.ts'
 import './style.css'
+import './accessibility.css'
 
 const tabs = [
   ['home', 'Home', House],
@@ -180,7 +184,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     personal = page === 'activity' && id === 'mine'
   const notices = useAccountNotices(viewing, inbox)
   const { market, note } = useWalletMarket(account, feed)
-  const orders = market?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
+  const orders = currentOrders(market?.orders ?? [])
   const pendingOrder = useRef<{ order: Trade; path: string; until: number } | undefined>(undefined)
   const start = (t: Trade) => {
     if (account) return review(t)
@@ -228,6 +232,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     } catch {}
   }, [pair, itemPage, payload])
   const books = networks.books
+  useOrderClock([...(market?.orders ?? []), ...books.flatMap(b=>b.feed.orders)])
   const directory = browse && !(itemPage && payload)
   const showCurrent = (!directory && !marketLog) || networks.ids.includes(networkId)
   const needsWallet = (page === 'portfolio' && section !== 'networks') || inbox || pair || (itemPage && payload)
@@ -245,6 +250,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const portfolioPath = section === 'positions' ? 'portfolio' : 'portfolio/' + section
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
+      <button className="skipNav" type="button" onClick={() => {
+        const content = document.getElementById('alpha06-content')
+        content?.focus({preventScroll:true})
+        content?.scrollIntoView({block:'start'})
+      }}>
+        {t('Skip to content')}
+      </button>
       <header>
         <div className="wrap between">
           <div className="row navigation">
@@ -254,10 +266,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 <img className="wordmark" src={light ? '/logo-light.svg' : '/logo-dark.svg'} alt="" />
               </a>
             </div>
-            <nav>
+            <nav aria-label={t('Main navigation')}>
               {tabs.map(([key, title, Icon]) => (
                 <a key={key} href={'#/' + key} aria-current={page === key ? 'page' : undefined}>
-                  <Icon />
+                  <Icon aria-hidden />
                   {t(title)}
                 </a>
               ))}
@@ -279,7 +291,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               </span>}
               <span ref={slot} />
             </a>
-            <button className="icon" aria-label="Settings" aria-haspopup="dialog" onClick={() => settings(true)}>
+            <button className="icon" aria-label={t('Settings')} aria-haspopup="dialog" onClick={() => settings(true)}>
               <Settings />
             </button>
             <button
@@ -302,15 +314,15 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </div>
         </div>
       </header>
-      <main className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
+      <main id="alpha06-content" tabIndex={-1} className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
         {prefs && (
-          <Dialog topic="settings/preferences" title="Settings" close={() => settings(false)}>
+          <Dialog topic="settings/preferences" title={t('Settings')} close={() => settings(false)}>
             <div className="automation preferences">
-              <div role="group" aria-label="Appearance" className="appearance">
+              <div role="group" aria-label={t('Appearance')} className="appearance">
                 {([['system', 'System', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]] as const)
                   .map(([mode, name, Icon]) => (
                     <button key={mode} data-theme={mode} aria-pressed={appearance === mode} onClick={() => theme(mode)}>
-                      <Icon aria-hidden /> {name}
+                      <Icon aria-hidden /> {t(name)}
                     </button>
                   ))}
               </div>
@@ -339,7 +351,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('account')
                     }}
                   >
-                    <ShieldCheck aria-hidden /> Account controls
+                    <ShieldCheck aria-hidden /> {t('Account controls')}
                   </button>
                   <button
                     onClick={() => {
@@ -347,7 +359,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('access')
                     }}
                   >
-                    <KeyRound aria-hidden /> Market access
+                    <KeyRound aria-hidden /> {t('Market access')}
                   </button>
                 </>
               )}
@@ -615,7 +627,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <p>Compare posted offers and requests across token pairs.</p>
             <section className="panel">
               <Book
-                rows={books.flatMap((b) => b.feed.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000))}
+                rows={books.flatMap((b) => currentOrders(b.feed.orders))}
                 account={account}
                 review={start}
               />
@@ -715,7 +727,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       )}
     </div>
   )
-  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}>{layout}</SwitchTarget.Provider></TermsContext.Provider>
+  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}><NoticeLanguage.Provider value={lang}>{layout}</NoticeLanguage.Provider></SwitchTarget.Provider></TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
   !supportedNetwork ? (

@@ -11,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureDiamond=deployments[84532].diamond } = {},
+  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -88,8 +88,8 @@ export async function visit(
         if (offline) return route.fulfill({ status: 503 })
         const assets = {
           chainId: 84532,
-          lendingAsset: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
-          collateralAsset: '0x4200000000000000000000000000000000000006',
+          lendingAsset: fixtureTokens?.liquidToken2 ?? '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
+          collateralAsset: fixtureTokens?.mWeth ?? '0x4200000000000000000000000000000000000006',
           assetType: 0,
           collateralAssetType: 0,
         }
@@ -99,7 +99,8 @@ export async function visit(
           creator: o.owner,
           status: 'active',
           makerTerms: { state: 'current' },
-          offerType: 0,
+          offerType: o.lender === false ? 1 : 0,
+          dueBy: o.dueBy ?? 0,
           amount: String(o.direct),
           amountMax: String(o.direct),
           amountFilled: '0',
@@ -268,6 +269,23 @@ export async function visit(
       await click(lend?'One-time':'Set rate',ticket)
       await ticket.locator('.draftRisk').getByText(/Opening cap/).waitFor()
       await fill('100','0.08','5')
+      if (!lend) {
+        await btn('Due by',ticket).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-form')
+      }
+      const writesBeforeComparison = walletWrites
+      if (!lend) await ticket.locator('.compareTerm').click()
+      const sources = page.locator('#date-sources')
+      assert.equal(await sources.locator('dd').first().textContent(),lend?'0':'100')
+      await sources.locator('summary').click()
+      if (!lend) await sources.getByRole('columnheader',{name:'2d'}).waitFor()
+      else await sources.getByText('No other lender offers in this snapshot.').waitFor()
+      await sources.evaluate(el=>el.scrollIntoView({block:'center'}))
+      await width()
+      await captureFresh('-date-sources')
+      await sources.getByRole('button',{name:'Edit date'}).click()
+      assert.equal(await ticket.getByPlaceholder('0.00').first().inputValue(),'100')
+      assert.equal(walletWrites,writesBeforeComparison)
       const risk=ticket.locator('.draftRisk')
       const boxes=ticket.getByPlaceholder('0.00')
       const slider=risk.getByRole('slider',{name:'Target LTV'})
@@ -318,6 +336,11 @@ export async function visit(
       const disclosure=dialog.getByText(lend?/One wallet signature/:/Minimum liquidation threshold/)
       await disclosure.evaluate(element=>element.scrollIntoView({block:'center'}))
       await captureFresh('-terms')
+      if (!lend) {
+        const closes=dialog.getByText('Funding closes',{exact:true})
+        await closes.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-due-by')
+      }
       await agree('Confirm order')
       await page.getByText(/Order posted\./).first().waitFor()
       assert.equal(tx.length,2)
@@ -515,6 +538,28 @@ export async function visit(
         await see(/Loan #\d+ opened at/)
         assert.equal(tx.length,2)
         await width()
+      },
+      async freshDated(){
+        await link('orders')
+        await page.getByPlaceholder('Pair, #ID or address').fill('#'+orders[0].id)
+        const row=page.locator('.order').filter({hasText:'Borrower #'+orders[0].id})
+        await row.getByText(/3 days if filled now/).waitFor({timeout:15000})
+        await row.scrollIntoViewIfNeeded()
+        await width()
+        await captureFresh('-book')
+        await click('Lend',row)
+        await btn('Confirm loan',dialog).or(btn('Recheck',dialog)).first().waitFor()
+        assert.ok(await btn('Confirm loan',dialog).isVisible(),await dialog.innerText())
+        await dialog.getByText('Funding closes',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-review')
+        await agree('Confirm loan')
+        await dialog.getByText(/Loan transaction confirmed|Check receipts before retrying/).first().waitFor({timeout:30000})
+        assert.match(await dialog.innerText(),/Loan #\d+ · 3 days · Due /)
+        await width()
+        await dialog.getByText(/3 days · Due /).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-receipt')
+        assert.equal(tx.length,2)
       },
       freshBorrow:()=>freshReview(false),
       freshLend:()=>freshReview(true),

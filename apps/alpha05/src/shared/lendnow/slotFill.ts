@@ -17,7 +17,7 @@ import { resolveTermAt, type TermResolvedOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import { interestAtDue, refinancePayoff, BPS } from '../offers/model';
 import { readOffer, readTreasuryFeeBps } from '../offers/reads';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { INTENT_VIEW } from '../autolend/autoLend';
 import type { MyAutoLend } from '../autolend/myAutoLend';
 import { MY_AUTOLEND_LIMIT } from '../autolend/myAutoLend';
@@ -101,7 +101,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
     const oldLoan = refinancePayoff(offer);
     const [verdict, classes, refinanceCover] = await Promise.all([
       slot ? previewSlotFill(c, diamond, account, account, slot, offerId, fill, b).catch(() => null) : Promise.resolve(null),
-      Promise.all([readAssetClass(c, diamond, offer.lendingAsset, b), readAssetClass(c, diamond, offer.collateralAsset, b)]).then(
+      Promise.all([readOpeningClass(c, diamond, offer.lendingAsset, b), readOpeningClass(c, diamond, offer.collateralAsset, b)]).then(
         (r) => r as readonly [AssetClass, AssetClass],
         () => null,
       ),
@@ -137,6 +137,16 @@ export function slotFillBlockers(r: SlotFillReview, copy: Copy): string[] {
 /** What moved between two reads of one fill that the reader confirmed, in
  *  words; null when nothing did. */
 export function slotFillChanged(a: SlotFillReview, b: SlotFillReview, copy: Copy): string | null {
+  // The collateral the fill locks, including a move to or from unread: the
+  // protocol works it out from live prices and the slot's current limit
+  // (`LibIntentFill.admitFill`), so the figure the review showed can move
+  // while the amount, rate and verdict stay the same.
+  return slotFillTermsChanged(a, b, copy) ?? (lockedCollateral(a) !== lockedCollateral(b) ? copy.text('lendNow.changedCollateral') : null);
+}
+
+/** The same without the collateral, which moves with every price: the open
+ *  review restates it, and only the check at Confirm compares it. */
+export function slotFillTermsChanged(a: SlotFillReview, b: SlotFillReview, copy: Copy): string | null {
   if (a.fill !== b.fill) return copy.text('lendNow.changedAmount');
   const ra = a.verdict?.matchRateBps ?? null;
   const rb = b.verdict?.matchRateBps ?? null;
@@ -147,11 +157,6 @@ export function slotFillChanged(a: SlotFillReview, b: SlotFillReview, copy: Copy
   // Whether the fill spends one of the slot owner's priority credits: the
   // review states it, so a change is never signed over unseen.
   if ((a.verdict?.spendsPriorityCredit ?? false) !== (b.verdict?.spendsPriorityCredit ?? false)) return copy.text('lendNow.changedCredit');
-  // The collateral the fill locks, including a move to or from unread: the
-  // protocol works it out from live prices and the slot's current limit
-  // (`LibIntentFill.admitFill`), so the figure the review showed can move
-  // while the amount, rate and verdict stay the same.
-  if (lockedCollateral(a) !== lockedCollateral(b)) return copy.text('lendNow.changedCollateral');
   // The protocol's share, including a move to or from unread: the review
   // states it, so a change the reader did not see is never signed over.
   if (a.treasuryFeeBps !== b.treasuryFeeBps) return copy.text('lendNow.changedFee');

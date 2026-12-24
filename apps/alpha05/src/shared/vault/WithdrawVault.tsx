@@ -262,7 +262,7 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('vaultWithdraw.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('vaultWithdraw.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('vaultWithdraw.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measure(review, receipt.logs) : []),
@@ -344,9 +344,9 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
     review,
     read: (before) => read(before.draft, before.identity),
     sameSubject: (a, b) => sameDraft(a.draft, b.draft),
-    changed: (before, next) => withdrawChanged(before, next, copy) !== null,
+    changed: (before, next) => withdrawChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -71,7 +71,7 @@ try {
         for (const width of [1366, 390]) {
           const id = await node.control.rpc('evm_snapshot')
           try {
-            await visit(bundle, stage, session, { ...fixture, width, theme, captureRole: side, fixtureDiamond: diamond })
+            await visit(bundle, stage, session, { ...fixture, width, theme, captureRole: side, fixtureDiamond: diamond, fixtureTokens: artifact.testnetMocks })
           } finally {
             assert.ok(await node.control.rpc('evm_revert', [id]))
           }

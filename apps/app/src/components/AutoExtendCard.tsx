@@ -32,7 +32,7 @@ import { signReserveProof } from '../contracts/vaultFundingProof';
 import { borrowingTarget } from '@vaipakam/lib/borrowingTarget';
 import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertMayOpenLive, assertRecipientNotBarredLive } from '../data/sanctions';
-import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
+import { accountHold, ownFundingVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
@@ -151,10 +151,11 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
   const protection = useProtectedAccount();
-  // The contract refuses a withdrawal from a wallet whose account a
-  // replacement retired. Nothing here reaches a wallet: the reserve is
-  // released into the holder's own vault, so no payout route applies.
-  const verdict = ownWithdrawalVerdict(protection.data, protection.isError);
+  // The contract refuses this from a wallet whose account a replacement
+  // retired. Nothing here reaches a wallet: the reserve is released into the
+  // holder's own vault, so it is the vault's funding rule that applies, and
+  // no withdrawal rule.
+  const verdict = ownFundingVerdict(protection.data, protection.isError);
   const record = useRecordReserveOutcome();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);

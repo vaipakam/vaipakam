@@ -27,7 +27,7 @@ const withCollateral = () =>
 function answers(plan: readonly LoanRiskReadEntry[], over: Partial<Record<string, MulticallSlot>> = {}) {
   const base: Record<string, MulticallSlot> = {
     hf: ok(2n * WAD),
-    ltv: ok(4n * 10n ** 17n),
+    ltv: ok(4_000n),
     unitValue: ok(60_000n * WAD),
     numeraire: ok(USD),
   };
@@ -60,7 +60,7 @@ describe('loanRiskFromSlots', () => {
     expect(loanRiskFromSlots(plan, answers(plan))).toEqual({
       priced: true,
       healthFactor: 2n * WAD,
-      ltv: 4n * 10n ** 17n,
+      ltvBps: 4_000n,
       // HF 2.00 at 60,000 → the line is at 30,000.
       liquidationPrice: {
         kind: 'priced',
@@ -76,7 +76,7 @@ describe('loanRiskFromSlots', () => {
       expect(loanRiskFromSlots(plan, answers(plan, { [key]: fail }))).toEqual({
         priced: false,
         healthFactor: 0n,
-        ltv: 0n,
+        ltvBps: 0n,
       });
     }
   });

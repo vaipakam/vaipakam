@@ -45,6 +45,14 @@ export function cancelledRetentionDays(env: Pick<Env, 'CANCELLED_OFFER_RETENTION
  */
 export const KEEP_POSTED_WITHIN_DAYS = Math.max(...WAIT_WINDOWS) + 1;
 
+/**
+ * Removes the cancelled offers past both windows above.
+ *
+ * #3744 — an offer that still keeps an amount for its token's holder stays,
+ * however old: the holder can collect it at any time, and the kept-amounts
+ * list takes the asset's kind, which the collection needs, from this row.
+ * Once the amount is collected the row goes as any other.
+ */
 export async function pruneOldCancelledOffers(env: Env, now = Math.floor(Date.now() / 1000)): Promise<void> {
   const cutoff = now - cancelledRetentionDays(env) * DAY;
   const postedCutoff = now - KEEP_POSTED_WITHIN_DAYS * DAY;
@@ -54,7 +62,11 @@ export async function pruneOldCancelledOffers(env: Env, now = Math.floor(Date.no
        WHERE status = 'cancelled'
          AND cancelled_at IS NOT NULL
          AND cancelled_at < ?
-         AND created_at < ?`,
+         AND created_at < ?
+         AND NOT EXISTS (
+           SELECT 1 FROM offer_refund_holds h
+            WHERE h.chain_id = offers.chain_id AND h.offer_id = offers.offer_id
+              AND h.collected_block IS NULL)`,
     )
     .bind(cutoff, postedCutoff)
     .run();

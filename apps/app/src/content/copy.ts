@@ -1015,7 +1015,7 @@ const copySource = {
     // the phrase on Telegram. A recognition aid, never proof.
     markerTitle: 'Marker beside the phrase (optional)',
     markerBody:
-      'Pick a picture to show beside your phrase on our Telegram messages, so you can spot them at a glance. It only helps you recognise them: never treat it as proof that a message is from us.',
+      'Pick an emoji to show beside your phrase on our Telegram messages, so you can spot them at a glance. It only helps you recognise them: never treat it as proof that a message is from us.',
     markerRepick:
       'Setting the phrase sets the marker too, so pick it each time you change the phrase. We never show which marker you picked.',
     markerNone: 'No marker',
@@ -1045,6 +1045,13 @@ const copySource = {
     // #2251 — the Push option is offered only when the alert service says it
     // can send; every other state is stated rather than hidden.
     pushChecking: 'Checking whether Push alerts can be sent right now…',
+    // The service does not offer Push alerts (its own answer, a choice and
+    // not a fault).
+    pushNotOfferedTitle: 'Push alerts',
+    pushNotOffered: 'Push alerts aren’t offered yet. Telegram carries the same alerts, free.',
+    pushNotOfferedKept:
+      'The Push choice you made earlier for this wallet is kept, but nothing is sent on Push for now.',
+    pushNotOfferedLink: 'Link Telegram to be told outside this app: until then, alerts reach you only here.',
     pushUnavailable:
       'Push can’t be switched on right now: this deployment can’t send Push payment reminders at the moment.',
     // Codex #2665 r1 — the readiness answer covers the payment-reminder
@@ -1761,7 +1768,7 @@ const copySource = {
       },
       alerts: {
         q: 'How do I get alerts before a deadline or liquidation?',
-        a: 'On the alerts card you can link Telegram (and turn on alerts from Vaipakam’s Push Protocol channel) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it.',
+        a: 'On the alerts card you can link Telegram to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it.',
       },
       claimCenter: {
         q: 'What is the Claim Center for?',
@@ -3670,9 +3677,6 @@ const copySource = {
       ['controller'],
     ),
     rawUnitsNote: 'This token doesn’t report its decimal places, so amounts here are in its smallest raw units.',
-    escapeNote: 'The protocol has been paused for longer than its emergency-exit period, so the emergency exit is open: your withdrawal goes straight to your own wallet.',
-    protectionUnknown: 'We couldn’t read the protection settings or the queue of waiting payouts, so withdrawing is off until we can tell whether a withdrawal pays now, waits or is refused.',
-    escapeUnknown: 'We couldn’t check whether the emergency exit is open, so withdrawing is off until we can tell which route pays you.',
     untrackedNote: 'Part of this asset reached your vault outside the app, so it can’t be withdrawn yet.',
     untrackedLink: 'Add it to your vault',
     untrackedRetiredNote:
@@ -3706,19 +3710,51 @@ const copySource = {
     // Sent, but the receipt could not be read: it may be recorded already.
     disownUnconfirmed:
       'The disowning was sent, but we couldn’t read its result. It may already be recorded, or may still be. Check the transaction before disowning again; a second disowning only adds a second record.',
-    queuedNote: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
-    cosignNote: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
-    lockedNote: 'This account is locked, so nothing can be withdrawn until it is unlocked.',
     deposit: 'Add to vault',
     withdraw: 'Withdraw to my wallet',
     withdrawQueue: 'Queue withdrawal to my wallet',
+    withdrawRecovery: 'Withdraw to the recovery address',
     depositDone: 'Added. It can take a moment to show in your vault.',
-    withdrawDone: 'Withdrawn to your wallet.',
-    withdrawQueued: 'Withdrawal queued. Find it under Vault protection, with its request code.',
-    withdrawHeld: 'The account is locked or its queue is full, so nothing was paid: the amount stayed in your vault. Withdraw it again once the account can queue a payout.',
-    queueFullNote: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
     nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to add.',
   },
+  // Where the account's own withdrawal goes, said the same way on every step
+  // that takes an asset out of the vault to a wallet (`lib/withdrawalText.ts`).
+  withdrawal: {
+    protectionUnknown: 'We couldn’t read the protection settings or the queue of waiting payouts, so withdrawing is off until we can tell whether a withdrawal pays now, waits or is refused.',
+    escapeUnknown: 'We couldn’t check whether the emergency exit is open, so withdrawing is off until we can tell which route pays you.',
+    recoveryUnknown: 'The emergency exit is open, but we couldn’t read whether this account has a recovery address, which would be paid instead of your wallet. Withdrawing is off until we can tell.',
+    limitUnknown: 'We couldn’t check the platform’s withdrawal limit, so withdrawing is off until we can tell whether this pays now or waits.',
+    retired: tmpl(
+      'This wallet’s account was moved to {{controller}}. Only that wallet can withdraw from it now.',
+      ['controller'],
+    ),
+    locked: 'This account is locked, so nothing can be withdrawn until it is unlocked.',
+    queueFull: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
+    pausedQueue: 'The platform is paused, so no new payout can be queued. With protection on and no recovery address in force, this account can withdraw again when the pause ends.',
+    escape: 'The protocol has been paused for longer than its emergency-exit period, so the emergency exit is open: your withdrawal goes straight to your own wallet.',
+    recovery: tmpl(
+      'The platform is paused and its emergency exit is open. Until the pause ends, a withdrawal pays this account’s recovery address, {{address}}, at once, and not your wallet.',
+      ['address'],
+    ),
+    queued: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
+    limitLonger: 'The platform’s withdrawal limit applies too. Its wait is longer than your own delay, so that is how long this waits.',
+    cosign: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
+    limited: tmpl(
+      'The platform’s withdrawal limit applies, so the whole amount waits {{delay}} in your account’s queue and none of it is paid now. After the wait it can be released to your wallet. A release can pay part of it while the limit has little room, and the rest stays queued. You can cancel it meanwhile.',
+      ['delay'],
+    ),
+    toWallet: tmpl('{{amount}} back in your wallet.', ['amount']),
+    toQueue: tmpl('{{amount}}, queued for your wallet.', ['amount']),
+    toRecovery: tmpl('{{amount}}, paid to this account’s recovery address, not your wallet.', ['amount']),
+    changed: 'Where this withdrawal goes, or how long it waits, is no longer what was shown, or couldn’t be read again. Nothing was sent. Check it and try again.',
+    batchVpfi: 'About the VPFI withdrawal in this batch:',
+    batchVpfiSkipped: 'The VPFI withdrawal in this batch did not go through, so that VPFI is still in your vault.',
+    done: 'Withdrawn to your wallet.',
+    doneQueued: 'Withdrawal queued. Find it under Vault protection, with its request code.',
+    doneUnread: 'The withdrawal went through, but we couldn’t read its record. Check your vault, and Vault protection for a queued payout.',
+    doneRecovery: tmpl('Withdrawn to this account’s recovery address, {{address}}.', ['address']),
+  },
+
 
   // #4064 — the protection offer on a vault's first deposit, and the one
   // later reminder on /vault. Facts only: protection is a choice (VLT-460),
@@ -3728,7 +3764,7 @@ const copySource = {
   protectOffer: {
     title: 'Protect this account?',
     lead: 'This is the first time you add to your vault. Protection is your choice: you can switch it on now, later, or never.',
-    off: 'As things are, what you add can be withdrawn to your wallet or used at once.',
+    off: 'As things are, what you add can be used at once, and withdrawn to your wallet at once. Only a withdrawal over the platform’s withdrawal limit waits.',
     on: 'With protection on, what you add would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
     // VLT-460 / VLT-470: what the wait does not cover (positions).
     positions:
@@ -3752,15 +3788,8 @@ const copySource = {
     loading: 'Reading your protection settings…',
     vaultLink: 'Vault protection',
     claimPaysVault: 'A loan claim pays into your vault as free balance, not to your wallet. Withdraw it from your vault to move it to your wallet. With vault protection on, that withdrawal waits your delay.',
-    batchVpfiQueued: tmpl('Protection is on, so the VPFI withdrawal in this batch waits {{delay}} in your account’s queue before it reaches your wallet. Find it on the Vault protection page.', ['delay']),
-    payoutRouteCosign: 'A recovery signer must also co-sign it.',
     payoutRouteRewardsToVault: 'Protection is on, so interaction rewards in this batch are credited to your vault rather than your wallet. They do not queue.',
-    payoutOutcomeQueuedTo: tmpl('The payment is queued in the account and, because the account was moved to a new wallet, is paid to {{controller}} after the delay, not to this wallet.', ['controller']),
-    payoutOutcomeQueued: 'The payment is queued in your account and reaches your wallet after the delay. Follow it on the Vault protection page.',
     payoutRouteCreditedManaged: tmpl('This account was moved to a new wallet, so what this pays is credited to its vault rather than this wallet. Only {{manager}}, which now manages the account, can withdraw it.', ['manager']),
-    payoutOutcomeHeldManaged: tmpl('The payment stayed in this account’s vault. The account was moved to a new wallet, so only {{manager}}, which now manages it, can withdraw it.', ['manager']),
-    payoutOutcomeHeld: 'Your account is locked or its queue is full, so the payment stayed in your vault. Withdraw it from there once the account can queue a payout.',
-    payoutOutcomeInVault: 'Protection is on, so the payment went into your vault, not your wallet. Withdraw it through the delay.',
     vaultCardBody: 'Delay payouts to your wallet, add recovery signers, and lock your vault in an emergency.',
     statusOn: 'Protection is on',
     statusOff: 'Protection is off',
@@ -5851,6 +5880,32 @@ const copySource = {
       'Only the loans named by your most recent seller-claim records are checked here, so a claim from an older sale may not be listed.',
   },
 
+  // #3744 — offer amounts kept for the holder of an offer's position token.
+  keptOfferAmounts: {
+    title: 'Offer amounts kept for you',
+    lede: 'An offer’s amount belongs to whoever holds the offer’s position token. When part of it was returned by a step someone else started and the holder couldn’t be paid right then, it was kept for the token, in the vault of the wallet that made the offer and apart from that wallet’s own balance. Collecting moves it into the holder’s vault as free balance.',
+    from: tmpl('From offer #{{offer}}, kept for position token #{{token}}', ['offer', 'token']),
+    toYou: 'Goes to your vault.',
+    toManaged: tmpl('Goes to the vault of {{account}}, an account your wallet manages.', ['account']),
+    unknownAsset: tmpl('An amount of {{asset}}', ['asset']),
+    token: 'Token contract:',
+    unlisted: 'Not on our token list',
+    unlistedNote: 'Anyone can make a token and give it any name. For a token marked “Not on our token list”, check its contract address before you rely on its name or amount.',
+    collect: 'Collect into vault',
+    collecting: 'Collecting…',
+    collected: tmpl('Collected from offer #{{offer}}. It is now free balance in the vault it was kept for; a withdrawal from that vault moves it to a wallet.', ['offer']),
+    refused: tmpl('It can’t be collected right now: {{reason}}', ['reason']),
+    kindUnknown: 'We can’t tell yet whether this is a coin or an NFT, so it can’t be collected here right now. Try again shortly.',
+    checkFailed: 'We couldn’t check whether it can be collected right now. Try again shortly.',
+    gone: 'Nothing is kept for this position token any more, or the token has moved to another wallet. Nothing was sent.',
+    changed: 'The amount kept has changed. Nothing was sent; check the new amount and collect again.',
+    unavailable: 'We couldn’t check whether offer amounts are kept for you right now. Try again shortly.',
+    unread: tmpl('Kept amounts we couldn’t read right now: {{count}}. Try again shortly.', ['count']),
+    truncated: 'More amounts are kept than are listed here. Amounts in tokens on our token list are shown first.',
+    older: 'Check for more',
+    checkingOlder: 'Checking for more…',
+  },
+
   autoExtend: {
     title: 'Automatic extension',
     lede:
@@ -7364,17 +7419,6 @@ const copySource = {
       '{{amt}} moves from your wallet into your Vaipakam Vault.',
       ['amt'],
     ),
-    withdrawYouReceive: tmpl('{{amt}} back in your wallet.', ['amt']),
-    withdrawQueuedYouReceive: tmpl(
-      '{{amt}} queued for your wallet. Protection is on, so it is paid after {{delay}}, and you or a signer can cancel it meanwhile.',
-      ['amt', 'delay'],
-    ),
-    withdrawQueuedCosign: 'It also needs a signer’s co-signature before it can be released.',
-    withdrawQueuedDone: 'Withdrawal queued. It is paid to your wallet once the delay passes; follow it on the Protection page.',
-    withdrawHeldDone: 'Nothing was paid: the account is locked or its queue is full, so the VPFI stayed in your vault. Withdraw it again once the account can queue a payout.',
-    withdrawQueueFull: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
-    withdrawProtectionUnknown: 'We couldn’t read this account’s protection settings, so withdrawing is off until we can tell whether it pays now or waits.',
-    withdrawProtectionBlocked: 'This account is locked or was moved to a new wallet, so VPFI can’t be withdrawn from here. Manage it on the Protection page.',
     depositProtectionUnknown: 'We couldn’t read this account’s protection settings, so adding to it is off until we can tell whether this wallet may fund it.',
     depositRetired: tmpl(
       'This account was moved to a new wallet, so this wallet can’t add to it. It is now managed by {{controller}}.',
@@ -7394,7 +7438,7 @@ const copySource = {
       youReceive: 'Nothing now — a growing fee discount on eligible loans over time.',
       youCanLose: 'Nothing — free VPFI in your vault stays withdrawable.',
       fees: 'No Vaipakam fee for adding VPFI to your vault.',
-      whenThisEnds: 'Withdraw your free VPFI whenever you like.',
+      whenThisEnds: 'You can ask to withdraw your free VPFI at any time. It is paid at once, unless your protection delay or the platform’s withdrawal limit makes it wait.',
     },
     receiptWithdraw: {
       youCanLoseLead: 'Future fee discounts —',
@@ -7402,7 +7446,6 @@ const copySource = {
       whenThisEnds: 'Immediately — your remaining balance keeps earning discount history.',
     },
     depositDone: 'VPFI added. Your discount history starts building from now.',
-    withdrawDone: 'Withdrawal confirmed. The VPFI is back in your wallet.',
     optOutSyncFailed: 'Your opt-out is saved on this network, but syncing it to other networks didn’t go through — it will sync with your next VPFI action, or try toggling again.',
     educationTitle: 'How the discount works',
     // UX3-003 — the discount is three separate checks (CLAUDE.md "VPFI Fee

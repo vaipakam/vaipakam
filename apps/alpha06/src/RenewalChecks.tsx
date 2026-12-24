@@ -1,3 +1,4 @@
+import { Notice } from './Notice.tsx'
 import { exact, pct } from './model.ts'
 import type { State } from './management.ts'
 import { localTime } from './waitTime.ts'
@@ -9,7 +10,7 @@ export function RenewalChecks({ s }: { s: State }) {
   const f = c.funding
   return (
     <section className="loanFacts">
-      {c.reason && <strong>{c.reason}</strong>}
+      {c.reason && <strong><Notice text={c.reason}/></strong>}
       <dl>
         {(
           [

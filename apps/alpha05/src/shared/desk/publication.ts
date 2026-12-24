@@ -45,6 +45,22 @@ export type Publication =
 export type UnlistedReason = 'closed' | 'expired' | 'earlier-format' | 'term-too-short';
 const UNLISTED_REASONS: readonly unknown[] = ['closed', 'expired', 'earlier-format', 'term-too-short'] satisfies UnlistedReason[];
 
+/** The one step the maker can take on the book for an order it holds as `p`:
+ *  list it, take it off, or none. No status, no step. */
+export type BookStep = 'schedule' | 'withdraw' | null;
+export function bookStep(p: Publication | undefined): BookStep {
+  switch (p?.kind) {
+    case 'not-held':
+      return 'schedule';
+    case 'scheduled':
+    case 'listed':
+    case 'rechecking':
+      return 'withdraw';
+    default:
+      return null;
+  }
+}
+
 /** The status answer read as a publication; null for a shape this app
  *  cannot read. */
 export function publicationFrom(body: unknown): Publication | null {

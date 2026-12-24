@@ -32,7 +32,7 @@ For every regression, add the smallest failing example under tests, then fix it.
 
 The recent check is on demand. No background polling runs. The six hours start when the runner selects a finalized block. A changed block hash or a backwards clock causes a new selection. If the endpoint cannot provide a recent finalized block, investigate the provider instead of substituting latest state. Historical browser scenarios depend on specific positions and balances and stay pinned. When deliberately changing that fixture, review the height and hash together with the rehearsal assertions and release workflow.
 
-Each invocation starts a clean local chain with a temporary home and fresh test accounts. The relay stores only successful, exact-height code, balance, nonce and storage reads after rechecking the chain and block. Cache keys include the network, height, hash, method and parameters. Replies reuse the caller's current request ID. Credentials, signatures, mutable tags, local writes, snapshots and transaction receipts are never saved. The two counters report individual requests and hits, not billable units. A working archive is still required for identity checks and uncached data.
+Each invocation starts a clean local chain with a temporary home and fresh test accounts. The relay stores only successful, exact-height code, balance, nonce and storage reads after rechecking the chain and block. Anvil 1.8 requests that specify only the verified block hash reuse the same entries as exact block numbers. Other selectors bypass reuse. Cache keys include the network, height, hash, method and parameters. Replies reuse the caller's current request ID. Credentials, signatures, mutable tags, local writes, snapshots and transaction receipts are never saved. The two counters report individual requests and hits, not billable units. A working archive is still required for identity checks and uncached data.
 
 By default the private cache is under `~/.cache/vaipakam/alpha06`. On restricted machines set `ALPHA06_FORK_CACHE_DIR` to a persistent writable directory outside the checkout, for example `/workspace/scratch/alpha06-fork-cache` in Cloud. Use only a trusted private directory. Never commit, publish or restore this database from an untrusted build. Fresh hosted runners do not share it. To force a cold run, select a new empty directory. Discard an unreadable database only after all runners have exited. A new recent selection drops older recent entries but retains the pinned block.
 
@@ -297,6 +297,9 @@ The rules journey rechecks the lending balance before editing a rule. Offline ca
 
 ### Guide, language and reviews
 
+Check all ten locales in Settings and market filters. Changing the language must retain the sort value. Check Arabic direction and English fallback for unknown labels.
+
+
 Run `npm run test:portfolio` for link coverage, terminology, owner-specific returns and refusal freshness. Browser branches verify a draft survives guide use without a transaction, disabled consent and transfer destinations. The multi-network visual suite opens brief help, expands the guide, checks Escape and focus restoration, searches with and without results and visits Insights in both themes at phone and desktop widths. Check actual headings for clipping and ensure fees and warnings remain outside help.
 
 For the live lifecycle use a dedicated testnet rule, record initial available funds and confirm an independent match. Verify partial repayment, held return, full repayment and roll from receipts. Without adding lender funds, request more than the available balance before the roll. Verify a second match. Compare My activity with the receipts and check the missing-token fallback when the opening event is outside the loaded pages. A fork cannot verify the live service.
@@ -410,7 +413,7 @@ Do not publish until the final event definitions, fresh addresses, token identit
 
 ### Combined Wave 9 rehearsal
 
-Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 48 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
+Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 52 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
 
 ### Deployment dashboard
 
@@ -427,3 +430,37 @@ Confirm two transactions in the same block. The balance view and first Activity 
 ### Initial page cost
 
 After npm run build, run npm run test:panels. Check that the market, order creator and alert settings modules have separate chunks. Load Home with a clean cache, then visit Markets and open Settings. The header stays usable while the route loads.
+
+### Keyboard and reduced motion
+
+Run npm run test:keyboard after building. Check the skip button with Tab and Enter, Settings with Escape and focus return, the dialog close target, and guide width in both themes and viewport sizes.
+
+### Conditional translations
+
+Check all vault authorization and extension refusals in English and nine translations. No translation changes the selector, the input to a review, or a transaction. Wallet-supplied strings without an exact catalogue match stay unchanged. Check receipt status and amounts in right-to-left mode.
+
+### Funding by term
+
+Run npm run test:markets and npm run test:date-sources after building. Check the seven-day comparison at 390 and 1366 pixels, light and dark. Verify that Edit date returns focus without clearing the amount and that the help topic opens without a wallet. The same order must count once per term. Own, expired and cross-network rows are excluded. A stale or mismatched read cannot certify a lender's permission. A direct take still uses the posted term. Posted amounts can change before a fill.
+
+### Release evidence
+
+Run npm run rehearse in a clean Alpha06 checkout after installing the locked workspace dependencies and Foundry. Use ALPHA06_REPORT_DIR outside the checkout for persistent evidence. Open index.html in the new folder. The default rehearsal uses local accounts, mocked services and Anvil. ALPHA06_NETWORK_REPORT=1 adds an optional read-only testnet snapshot. A passing local report cannot authorise deployment. Missing checkpoints, a changed checkout or a failed command prevent a passing report.
+
+### Missing liquidation threshold
+
+A zero or missing threshold for pledged ERC-20 collateral stops review before signing, even if the discount is zero. Recheck the bounds during construction. A positive threshold with zero discount remains valid. NFT collateral and rental exceptions are unchanged.
+
+### Due by orders
+
+Run npm run test:markets for deadline validation, remaining whole days on an unchanged snapshot, expiry and unknown data. Portfolio uses one ownership block for open and expired requests. A dated or unverified request cannot seed a replacement.
+
+In a fresh Anvil deployment, post a Due by request through the browser. Confirm the cutoff, exact approved amount and positive liquidation line. At the last permitted second before expiry a fill still needs a whole day. An expiry inside the waiting period blocks review. Due on retains its same-day window and Fixed term retains its original day count.
+
+### Public Due by orders
+
+Run npm test for datedOrder and openings. Check rollover, missing dates, expiry equality, unsupported roles, offer age, and receipt association against exported event definitions. Run npm run test:date-sources for the read-only calendar comparison.
+
+Run npm run test:fresh with a new ALPHA06_CAPTURE_DIR. In freshBorrow inspect the UTC deadline, last funding time and estimated maturity before posting. In the separate cross-day scenario, post a four-day request, read it back from the borrower's vault inventory, advance Anvil and refuse the stale four-day review. In freshDated the lender must see three days in Orders, review, sign and confirm a loan with the actual scheduled maturity from the same receipt. Capture the book, review and receipt at 390 and 1366 in both themes. Revert each browser snapshot, cross another term boundary inside the lender signature prompt and verify only the token approval was sent. Then expire the original request and verify cancellation from the borrower's inventory. This tests local contracts with controlled feed data. Verify public indexing and live deployment support separately.
+
+The dated order tests resolve maxOfferDurationDays by name from the exported ConfigFacet ABI. An appended limit must leave the date check unchanged. Missing names, incomplete responses and incorrectly typed values must leave the limit unavailable and stop review before signing.

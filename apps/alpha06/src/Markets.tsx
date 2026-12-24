@@ -1,3 +1,5 @@
+import {useOrderClock} from './useOrderClock.ts'
+import {currentOrders, utcStamp} from './datedOrder.ts'
 import { WalletAction } from './walletContext.ts'
 import { recentLoans } from './discovery.ts'
 import { Help } from './help/Guide.tsx'
@@ -133,9 +135,9 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <SearchBox q={q} set={set} placeholder={t('Search markets')} />
           <label className="sort">
             <ArrowDownUp />
-            <select value={sort} aria-label="Sort markets" onChange={(e) => order(e.target.value)}>
+            <select value={sort} aria-label={t('Sort markets')} onChange={(e) => order(e.target.value)}>
               {['Orders', 'Name', 'Recent loans'].map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>{t(x)}</option>
               ))}
             </select>
           </label>
@@ -146,9 +148,9 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <span>Loan / Collateral</span>
           <span>Highest lend APR</span>
           <span>Lowest borrow APR</span>
-          <span>Offered</span>
-          <span>Requested</span>
-          <span>Orders</span>
+          <span>{t('Offered')}</span>
+          <span>{t('Requested')}</span>
+          <span>{t('Orders')}</span>
           <span />
         </div>
         {list.map(({ pair, orders, id, key }) => {
@@ -181,12 +183,12 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                   {best(orders, false)}
                 </span>
                 <span>
-                  <small>Offered</small>
-                  {count(orders, true)} <em>{pair.coin}</em>
+                  <small>{t('Offered')}</small>
+                  <bdi dir="ltr">{count(orders, true)} <em>{pair.coin}</em></bdi>
                 </span>
                 <span>
-                  <small>Requested</small>
-                  {count(orders, false)} <em>{pair.coin}</em>
+                  <small>{t('Requested')}</small>
+                  <bdi dir="ltr">{count(orders, false)} <em>{pair.coin}</em></bdi>
                 </span>
                 <span>{orders.length}</span>
                 <ChevronRight />
@@ -198,8 +200,8 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <p className="empty">
             {tab === 'Watchlist' && !stars.length
               ? 'Use the star beside a market to save it here.'
-              : !books.length ? 'Waiting for market data. Check network availability.' : 'No matching markets.'}
-            {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>Include empty pairs</button>}
+              : !books.length ? 'Waiting for market data. Check network availability.' : t('No matching markets.')}
+            {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>{t('Include empty pairs')}</button>}
           </p>
         )}
       </section>
@@ -210,7 +212,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
       <div className="between section">
         <h2>
           <ChartNoAxesCombined />
-          Recent loans<Help topic="settings/activity"/>
+          {t('Recent loans')}<Help topic="settings/activity"/>
         </h2>
         <small>Newest first · Selected networks</small>
       </div>
@@ -318,7 +320,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                     </span>
                     <b>
                       {pct(o.rate)}
-                      <small>{o.days} days</small>
+                      <small>{o.days} days{o.dueBy ? ' if filled now · Due by '+utcStamp(o.dueBy) : ''}</small>
                     </b>
                     <span className="volume">
                       <i style={{ width: Number((o.open * 100n) / max) + '%' }} />
@@ -442,13 +444,26 @@ export function Market({
     }
   }
   const current = verified ? mergeMarket(feed, verified.changes, verified.snapshot) : feed
-  const orders = current.orders.filter((x) => x.pair === pair.id),
+  useOrderClock(current.orders)
+  const orders = currentOrders(current.orders).filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [picked, copy] = useState<PickRate>()
   const [tab, choose] = useState('Order book')
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState({ apr: 0, amount: 0n })
   const [lend, setLend] = useState(initialLend)
+  // Re-evaluate the UTC term even if the market feed is idle.
+  const [, refreshTerm] = useState(0)
+  useEffect(() => {
+    if (!date) return
+    const refresh = () => refreshTerm(value => value + 1)
+    const timer = setInterval(refresh, 15000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [date])
   const days = termDays(date, Date.now())
   return (
     <>
@@ -512,6 +527,7 @@ export function Market({
               <Chart loans={loans} />
             ) : tab === 'Order book' ? (
               <Depth
+                date={date}
                 key={[pair.id, days, account, viewer].join('/')}
                 pick={(selection) => {
                   setLend(selection.lend)
@@ -565,6 +581,14 @@ export function Market({
           )}
         </div>
         <Ticket initialPost={initialPost}
+          compareTerm={() => {
+            choose('Order book')
+            requestAnimationFrame(() => {
+              const panel = document.getElementById('date-sources')
+              panel?.focus({preventScroll:true})
+              panel?.scrollIntoView({block:'start'})
+            })
+          }}
           draft={draft}
           picked={picked}
           setBudget={setBudget}

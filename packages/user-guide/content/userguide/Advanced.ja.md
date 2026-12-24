@@ -1339,11 +1339,15 @@ Alerts は advisory です — funds は move しません。
 
 ### Telegram、プッシュ、警告
 
+> Push 通知はまだ提供していません。Push では何も送信されず、料金もかかりません。このセクションの Push に関する説明は、提供開始後に適用されます。同じ通知を Telegram で無料で受け取れます。
+
 変更はどれも、操作、ウォレット、ネットワーク、時刻を記した平文メッセージへの EIP-191 署名です。アラートサービスは署名付きリクエストを 10 分以内に 1 回だけ受け付け、保存には変更する設定だけが含まれます。サービスはウォレット、ネットワーク、設定、連携後は Telegram のチャット ID を保存しますが、それを返さないため、各カードはこのブラウザーで行ったことを示します。Telegram の連携は、テストアラートがチャットに届いたときにだけ証明されます。通常のウォレットで連携を解除するとすべてのネットワークが解除され、スマートアカウントは署名したネットワークだけを解除し、保護モードが有効なネットワークでは保護の待機期間が過ぎるまでチャットが残ります。プッシュは、両方の送信元が 1 つのチャンネルで送信できるとサービスの状態が示すときだけ表示されます。リマインダーの送信元だけを対象とする場合、警告はプッシュに届かないことがあります。3 本のヘルスラインの既定値は 1.5、1.2、1.05 で、ここで変更でき、それぞれ次の値より上、最後は 1.0 より上にします。Telegram の連携とプッシュの有効化では先に規約を求めますが、オフにするときは求めません。
 
 <a id="alerts-paid-push"></a>
 
 ### 有料のプッシュアラート
+
+> Push 通知はまだ提供していません。Push では何も送信されず、料金もかかりません。このセクションの Push に関する説明は、提供開始後に適用されます。同じ通知を Telegram で無料で受け取れます。
 
 同意はオンチェーンに保存される上限で、ローンの各側につき支払う VPFI の最大額です。カードには、それが今の手数料をまかなうかについての、コントラクト自身の判定とともに表示されます。Basic では今の手数料で同意し、Advanced では手数料からプロトコルの上限 50 VPFI までの金額を入力できます。上限で同意すると、ガバナンスが設定しうるどの手数料も受け入れることになります。同意できるのは、アラートサービスが手数料をかけると答えたネットワークだけで、制裁チェックで指摘されたウォレットには表示されず、先に利用規約を確認します。最初に確認画面とドライランがあり、ウォレットが開く直前に手数料をもう一度読みます。変わっていれば何も送信しません。取り消しは上限をゼロにするもので、上限が保存されていればいつでも表示されます。プロトコルが一時停止中でも、アラートサービスに問い合わせられなくても同じです。同意の記録を持たないデプロイでは、どちらも表示せず、それでも手数料をかけうるかをカードで伝えます。
 
@@ -1361,6 +1365,8 @@ band より上に戻ると re-arm されます。default: 1.5 → 1.3 → 1.1。
 <a id="alerts.delivery-channels"></a>
 
 ### Delivery Channels
+
+> Push 通知はまだ提供していません。Push では何も送信されず、料金もかかりません。このセクションの Push に関する説明は、提供開始後に適用されます。同じ通知を Telegram で無料で受け取れます。
 
 2 つの rails:
 
@@ -2362,7 +2368,7 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 ### ボールトからの引き出し
 
-引き出しは `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` で、`account` と `recipient` はどちらも接続中のウォレットです。上限は `withdrawableNow(account, kind, asset, tokenId)`（超えると `AmountExceedsFree`）で、`requireManager(account)` を確認し、呼び出し元（Tier-1）と受取人を審査します。一時停止中は、保護アカウントで `isEscapeOpen` が真の場合を除き拒否されます。レビューは1つのブロックで `getUserVaultAddress`、`paused`、`isEscapeOpen`、制裁ステータス、`getProtectedAccount(wallet)`、`withdrawableNow` を読み、その後呼び出しをドライランします。保護モードがオフならボールトのルートがすぐにウォレットへ支払い、オンなら `LibProtectedAccount.queuePayout` が `delaySeconds` のあいだ支払いをキューに入れ、`ProtectedVaultLocked`、`RecipientNotAllowlisted`、`TooManyPendingRows` を拒否します。完了カードは `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`、`PayoutQueued`、ボールトからウォレットへのトークン自身の転送ログを読みます。入金記録がトークンIDなしで示すコレクションは、トークンIDを入力して引き出し、フォームの上限はそのトークンの `withdrawableNow` で、ブロックごとに読み直します。
+引き出しは `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` で、`account` と `recipient` はどちらも接続中のウォレットです。上限は `withdrawableNow(account, kind, asset, tokenId)`（超えると `AmountExceedsFree`）で、`requireManager(account)` を確認し、呼び出し元（Tier-1）と受取人を審査します。一時停止中は、保護アカウントで `isEscapeOpen` が真の場合を除き拒否されます。レビューは1つのブロックで `getUserVaultAddress`、`paused`、`isEscapeOpen`、制裁ステータス、`getProtectedAccount(wallet)`、`withdrawableNow` を読み、その後呼び出しをドライランします。保護モードがオフならボールトのルートがすぐにウォレットへ支払い、オンなら `LibProtectedAccount.queuePayout` が `delaySeconds` のあいだ支払いをキューに入れ、`ProtectedVaultLocked`、`RecipientNotAllowlisted`、`TooManyPendingRows` を拒否します。`OutflowLimitFacet.wouldWait(account, kind, asset, amount)` が理由を返す場合は、どちらのモードでも全額がキューに入り、`delaySeconds` と上限の待機時間のうち長い方を待ちます。完了カードは `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`、`PayoutQueued`、ボールトからウォレットへのトークン自身の転送ログを読みます。入金記録がトークンIDなしで示すコレクションは、トークンIDを入力して引き出し、フォームの上限はそのトークンの `withdrawableNow` で、ブロックごとに読み直します。
 
 <a id="vault-safety"></a>
 
@@ -2374,7 +2380,7 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 ### プロトコルが一時停止しているとき
 
-通知は同じブロックで `paused`、`VaultPayoutFacet.isEscapeOpen`、`escapeOpensAt`（手動一時停止の開始時刻に、開始時のエスケープ期間を足したもの。有効な一時停止がない場合や Diamond が一度も開始されていない場合はゼロ）、`getProtectedAccount(wallet)` を読み、ブロック時刻に対してカウントダウンします。ルートが閉じたまま一時停止中は `withdrawFromVault` が `EnforcedPause` でリバートし、レビューは一時停止が止めていると伝えます。`isEscapeOpen` が真になると、保護されたアカウントは引き続き `withdrawFromVault` を使い、キューへの登録が続きます。それ以外のウォレットの引き出しは `escapeWithdraw(kind, asset, tokenId, amount)` を呼びます。これは保護されたアカウントを拒否し（`EscapeNotForProtected`）、禁止された受取人を拒否し、ウォレット自身の入金残高と自由な数値で上限が決まり、呼び出し元に支払います。完了カードは `EscapeWithdrawal(account, asset, tokenId, amount)` と、ボールトからウォレットへのトークン自体の移転を読みます。一時停止、ルート、またはルートが開いている場合のモードが読めなければ、引き出しは送信されません。
+通知は同じブロックで `paused`、`VaultPayoutFacet.isEscapeOpen`、`escapeOpensAt`（手動一時停止の開始時刻に、開始時のエスケープ期間を足したもの。有効な一時停止がない場合や Diamond が一度も開始されていない場合はゼロ）、`getProtectedAccount(wallet)` を読み、ブロック時刻に対してカウントダウンします。ルートが閉じたまま一時停止中は `withdrawFromVault` が `EnforcedPause` でリバートし、レビューは一時停止が止めていると伝えます。`isEscapeOpen` が真になると、保護されたアカウントは引き続き `withdrawFromVault` を使います。これは有効な復旧用アドレスへすぐに支払い、ない場合は拒否します（`NoPayoutQueuedInPause`）。それ以外のウォレットの引き出しは `escapeWithdraw(kind, asset, tokenId, amount)` を呼びます。これは保護されたアカウントを拒否し（`EscapeNotForProtected`）、禁止された受取人を拒否し、ウォレット自身の入金残高と自由な数値で上限が決まり、呼び出し元に支払います。`escapeWithdraw` も、有効な復旧用アドレスがあれば呼び出し元ではなくそのアドレスに支払います。完了カードは `EscapeWithdrawal(account, asset, tokenId, amount)` と、ボールトからウォレットへのトークン自体の移転を読みます。一時停止、ルート、またはルートが開いている場合のモードが読めなければ、引き出しは送信されません。
 
 <a id="protection-addresses"></a>
 

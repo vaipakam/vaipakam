@@ -189,7 +189,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
       // The rule as if neither paused nor flagged: those stop the batch as a
       // whole and are said once, not per loan.
       const v = claimVerdict(
-        { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: false, holder: r.holder, claim: r.claim },
+        { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: false, holder: r.holder, manager: r.manager, claim: r.claim },
         i.account,
         copy,
         readAt,
@@ -198,7 +198,10 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
         gaps.push({ kind: 'loan', why: 'unread', loanId: r.loanId, side: r.side });
         continue;
       }
-      if (v.state !== 'open' || r.lanes.length === 0) continue;
+      if (v.state !== 'open') continue;
+      // A position held by an account this wallet manages pays that account's
+      // vault, so it is collected on its own, never in the wallet's batch.
+      if (r.holder === null || lower(r.holder) !== lower(i.account)) continue;
       if (r.side === 'lender' && isFallback(Number(r.loan.status))) {
         gaps.push({ kind: 'loan', why: 'own', loanId: r.loanId, side: r.side });
         continue;
@@ -207,6 +210,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
         gaps.push({ kind: 'loan', why: 'basket', loanId: r.loanId, side: r.side });
         continue;
       }
+      if (r.lanes.length === 0) continue;
       // A loan claim pays the holder's own vault, credited as its funds,
       // whatever the protected mode.
       legs.push(
