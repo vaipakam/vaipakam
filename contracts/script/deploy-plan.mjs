@@ -6,7 +6,14 @@
  *   check <desired.json>
  *       Validates the desired-state file: known chain slugs, exactly one
  *       canonical chain, every keeper flag one the keeper reads, every setting
- *       complete, the Terms version published by the site.
+ *       complete, the Terms version published by the site. A main network
+ *       must also arm every keeper flag permissionless-steps.json marks
+ *       `launch: "required"`, and no network may arm a step without the flag
+ *       of the pass it sits in, or turn on a feature with a step no keeper runs
+ *       (a test network may, where the feature's row states the gap: keeperGap).
+ *
+ *   launch-flags
+ *       Prints that list of required keeper flags, each with its reason.
  *
  *   plan <desired.json> [--anchor <unix>|today] [--env-file <path>]
  *       Prints the ordered plan `script/rehearse.sh --plan` executes and the
@@ -29,9 +36,10 @@
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PLAN_OFFERS, keeperLaunchList } from './check-permissionless-steps.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const CONTRACTS_DIR = join(HERE, '..');
@@ -59,8 +67,10 @@ export const CHAINS = {
 /** The source of a testnet setting copied from the deployment being replaced (design ruling 2026-11-22, item 6b). */
 export const CARRIED = 'carried from the deployment being replaced, not an owner decision';
 const ROLE_RE = /^[A-Z][A-Z0-9_]*_ROLE$/;
+/** The auto-pause watcher's role (#4190). Its account may hold no other. */
+export const WATCHER_ROLE = 'WATCHER_ROLE';
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
-const SIG_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\([a-z0-9,\[\]]*\)$/;
+const SIG_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\(([a-z0-9,\[\]]|\([a-z0-9,\[\]]+\))*\)$/; // #4423: a tuple-list parameter, such as (uint256,uint256)[]
 const GETTER_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\([a-z0-9,\[\]]*\)\([a-z0-9,\[\]()]+\)$/;
 
 /** Every `*_ENABLED` flag the keeper's environment type names. */
@@ -95,17 +105,176 @@ export function addressGetters(root = REPO_ROOT) {
   );
 }
 
+/** The two switches that name the canonical chain; see {governedSwitches}. */
+const CHAIN_ROLE_SWITCHES = new Set(['setIsCanonicalRewardChain', 'setCanonicalVPFIChain']);
+
+/**
+ * The Diamond's on/off switches an admin sets: every facet function that
+ * takes one bool and checks ADMIN_ROLE, in its header or its body. A
+ * wallet's own on/off choices check no role, so they are not in it. Nor are
+ * the two that say which chain is the canonical one: the file states that
+ * once, as each chain's role, and the readback compares both with it
+ * (`rewards.role`, `rewards.vpfiCanonical`).
+ */
+export function governedSwitches(root = CONTRACTS_DIR) {
+  const dir = join(root, 'src/facets');
+  const out = new Set();
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.sol'))) {
+    const text = readFileSync(join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+    for (const [fn, name] of text.matchAll(/\bfunction\s+(\w+)\s*\(\s*bool(?:\s+\w+)?\s*\)(?:(?!\bfunction\b)[\s\S])*/g)) {
+      if (!CHAIN_ROLE_SWITCHES.has(name) && /\b(external|public)\b/.test(fn) && /\bADMIN_ROLE\b/.test(fn)) out.add(`${name}(bool)`);
+    }
+  }
+  return out;
+}
+
+export const SWITCH_KINDS = ['launchList', 'byDesign', 'awaitingRuling'];
+
 const MIN_REASON = 20;
 
-/** A setting's setter arguments, getter arguments and expected read-back words. */
+/** A word safe to reach the shell unquoted. */
+const WORD_RE = /^[A-Za-z0-9_.:-]+$/;
+
+/**
+ * A setting's setter arguments, getter arguments and expected read-back words.
+ * An argument is one plain word, or (#4423) a list for an array parameter:
+ * each item a plain word, or a list of plain words for a tuple. A setter
+ * such as setGraceBuckets((uint256,uint256)[]) takes its whole schedule that
+ * way, as [["7","21600"],["30","86400"],...].
+ */
 export const settingArgs = (s) => s.args ?? (s.value === undefined ? [] : [s.value]);
 export const settingExpect = (s) => s.expect ?? (s.value === undefined ? [] : [s.value]);
+
+/**
+ * A setting whose switch the Diamond has no read for carries `refusal` in
+ * place of `getter`: a call that is always refused, and the setting's value
+ * by the selector of the refusal. It is asked only once the network has
+ * launched (a paused Diamond refuses every such call the same way).
+ */
+export const refusalAnswer = (refusal, errorText) => {
+  const hits = Object.entries(refusal.answers).filter(([sel]) => String(errorText).toLowerCase().includes(sel));
+  return hits.length === 1 ? hits[0][1] : undefined;
+};
+
+/** Every plain word in a setting's arguments, list arguments flattened. */
+export const argWords = (args) => args.flatMap((a) => (Array.isArray(a) ? a.flatMap((t) => (Array.isArray(t) ? t : [t])) : [a]));
+
+/** One argument as cast reads it: a word as is, a list as '[(a,b),(c,d)]'. */
+export const castArg = (a) => (Array.isArray(a) ? `'[${a.map((t) => (Array.isArray(t) ? `(${t.join(',')})` : t)).join(',')}]'` : a);
+
+/**
+ * The read-backs of a setting: the getter at its getterArgs against its
+ * expected words, then (#4423) each of `reads`, the same getter at other
+ * arguments, for a setting one read cannot show whole (a schedule read back
+ * at several loan lengths).
+ */
+export const settingReads = (s) => [
+  { getterArgs: s.getterArgs ?? [], expect: settingExpect(s) },
+  ...(s.reads ?? []).map((r) => ({ getterArgs: r.getterArgs ?? [], expect: r.expect ?? [] })),
+];
+
+/**
+ * What is wrong with the SHAPE of a setting's arguments and read-backs, or
+ * none. Everything that takes them apart (the checks below, the plan, the
+ * read-back) relies on it: `args`, `expect` and every `getterArgs` are lists,
+ * and `reads` is a list of { getterArgs, expect } with expected words.
+ */
+export function settingShapeProblems(s) {
+  const p = [];
+  for (const k of ['args', 'expect', 'getterArgs']) {
+    if (s[k] !== undefined && !Array.isArray(s[k])) p.push(`${k} must be a list`);
+  }
+  const okRead = (r) => r !== null && typeof r === 'object' && Array.isArray(r.expect) && r.expect.length > 0
+    && (r.getterArgs === undefined || Array.isArray(r.getterArgs));
+  if (s.reads !== undefined && (!Array.isArray(s.reads) || !s.reads.every(okRead))) {
+    p.push('reads must be a list of { getterArgs, expect } with expected words');
+  }
+  if (s.refusal !== undefined) {
+    const { call, args, answers } = s.refusal ?? {};
+    const sels = answers && typeof answers === 'object' ? Object.keys(answers) : [];
+    const values = sels.map((x) => answers[x]);
+    if (s.getter !== undefined || s.reads !== undefined) p.push('has a refusal in place of a getter, not both');
+    if (!SIG_RE.test(call ?? '') || !Array.isArray(args) || args.some((a) => typeof a !== 'string' || !WORD_RE.test(a))) {
+      p.push('refusal needs call, a signature, and args, a list of plain words');
+    }
+    // Both answers named, so the read-back tells the other value from a call
+    // that failed for an unrelated reason.
+    const want = settingExpect(s);
+    if (sels.length < 2 || sels.some((x) => !/^0x[0-9a-f]{8}$/.test(x)) || new Set(values).size !== values.length || !Array.isArray(want) || want.length !== 1 || !values.includes(want[0])) {
+      p.push('refusal.answers must give a distinct value for each of two or more error selectors, the wanted value among them');
+    }
+  }
+  return p;
+}
 
 export const canonicalOf = (d) => Object.entries(d.chains).find(([, c]) => c.role === 'canonical')?.[0];
 export const settingChains = (s, d) => (s.chains === 'all' ? Object.keys(d.chains) : s.chains);
 
+/** The chains a `switches` entry covers: the ones it lists, or all. */
+export const switchChains = (e, d) => e?.chains ?? Object.keys(d.chains);
+
+/**
+ * What is wrong with a file's `keeper.launchAssets`: the assets the keeper's
+ * confidence readings start with, by chain, since a fresh chain has no loan or
+ * offer to find them from. On mainnet they are named before the readings are
+ * armed. The ONE rule for that list: `validate` refuses a file by it, and so
+ * does the copy the services read
+ * (packages/contracts/scripts/build-launch-assets.mjs).
+ */
+export function launchAssetProblems(d) {
+  const p = [];
+  const slugs = Object.keys(d.chains ?? {}).filter((s) => Object.hasOwn(CHAINS, s));
+  const launchAssets = d.keeper?.launchAssets ?? {};
+  for (const [s, list] of Object.entries(launchAssets)) {
+    if (!slugs.includes(s)) p.push(`keeper.launchAssets: ${s} is not one of the file's chains`);
+    if (!Array.isArray(list) || !list.length || list.some((a) => !ADDR_RE.test(a) || /^0x0{40}$/i.test(a))) p.push(`keeper.launchAssets.${s}: must be a list of asset addresses`);
+    else if (new Set(list.map((a) => a.toLowerCase())).size !== list.length) p.push(`keeper.launchAssets.${s}: an asset is listed twice`);
+  }
+  if (d.network === 'mainnet') {
+    for (const s of slugs) {
+      if ((d.keeper?.armed?.[s] ?? []).includes('CONFIDENCE_READING_ENABLED') && !Object.hasOwn(launchAssets, s)) p.push(`keeper.armed.${s}: CONFIDENCE_READING_ENABLED needs every launch asset of the chain named in keeper.launchAssets.${s} first`);
+    }
+  }
+  return p;
+}
+
+/**
+ * The entries of the keeper's `CONFIDENCE_EXTRA_ASSETS`: every launch asset
+ * the file names and every test token it lists, each for its own chain
+ * (`chainId:address`). One keeper serves every chain from ONE setting, and a
+ * second line for it in a settings file replaces the first, so the plan prints
+ * this list once, whole, and never a part of it. A test token's address exists
+ * only once the deploy has made it, so its entry carries its name instead.
+ */
+export function keeperExtraAssets(d, slugs) {
+  const entries = slugs.flatMap((s) => [
+    ...(d.keeper.launchAssets?.[s] ?? []).map((a) => `${CHAINS[s].chainId}:${a}`),
+    ...(d.keeper.confidenceExtraAssets ?? []).map((name) => `${CHAINS[s].chainId}:<testnetMocks.${name}>`),
+  ]);
+  return [...new Set(entries)];
+}
+
+/** Whether the file turns `setter`, a switch, on for `chain`. Pure. */
+export function turnedOn(d, setter, chain) {
+  const row = (d.settings ?? []).find((s) => s.setter === setter && settingChains(s, d).includes(chain));
+  const e = d.switches?.[setter];
+  const expect = row ? settingExpect(row) : e && switchChains(e, d).includes(chain) ? e.expect : undefined;
+  return expect?.[0] === 'true';
+}
+
+/**
+ * Whether what a required keeper flag serves is offered on `chain`: `feature`
+ * as a ledger row writes it (check-permissionless-steps.mjs), absent when the
+ * flag serves every loan.
+ */
+export function offered(d, feature, chain) {
+  if (feature === undefined || feature === 'always') return true;
+  const own = PLAN_OFFERS.find((o) => feature === `keeper.${o}`);
+  return own ? d.keeper?.[own] === true : turnedOn(d, feature, chain);
+}
+
 /** Problems with a desired-state file, as strings. Pure over its inputs. */
-export function validate(d, { flags, terms, getters }) {
+export function validate(d, { flags, terms, getters, switches, launch = keeperLaunchList() }) {
   const p = [];
   if (!d || typeof d !== 'object') return ['not a JSON object'];
   if (!['testnet', 'mainnet'].includes(d.network)) p.push(`network must be testnet or mainnet`);
@@ -139,6 +308,21 @@ export function validate(d, { flags, terms, getters }) {
       p.push(`roles.bots.${name}: roles must be a list of *_ROLE names`);
     }
   }
+  // Asked of the account, not of the entry: two entries may name one address.
+  const held = new Map();
+  for (const [name, holder] of Object.entries(roles.bots ?? {})) {
+    if (!Array.isArray(holder?.roles)) continue;
+    const key = String(holder.address ?? '').toLowerCase();
+    const h = held.get(key) ?? { names: [], roles: new Set() };
+    h.names.push(name);
+    for (const x of holder.roles) h.roles.add(x);
+    held.set(key, h);
+  }
+  for (const h of held.values()) {
+    if (h.roles.has(WATCHER_ROLE) && h.roles.size > 1) {
+      p.push(`roles.bots.${h.names.join(', ')}: the account holding ${WATCHER_ROLE} may hold no other role (the auto-pause watcher sends nothing otherwise)`);
+    }
+  }
   if (d.records?.keeperAddress !== undefined && !Object.prototype.hasOwnProperty.call(roles.bots ?? {}, d.records.keeperAddress)) {
     p.push(`records.keeperAddress names ${d.records.keeperAddress}, which is not under roles.bots`);
   }
@@ -158,23 +342,111 @@ export function validate(d, { flags, terms, getters }) {
   for (const [i, s] of (d.settings ?? []).entries()) {
     const where = `settings[${i}] ${s.setter ?? ''}`;
     if (!SIG_RE.test(s.setter ?? '')) p.push(`${where}: setter must be a signature like setX(bool)`);
-    if (!GETTER_RE.test(s.getter ?? '')) p.push(`${where}: getter must be a signature with its return, like getX()(bool)`);
-    const words = [...settingArgs(s), ...(s.getterArgs ?? []), ...settingExpect(s)];
-    if (!settingArgs(s).length || !settingExpect(s).length) p.push(`${where}: needs value, or args and expect`);
-    if (words.some((w) => typeof w !== 'string' || !w || /[#'"`$\\\s(),]/.test(w))) p.push(`${where}: each value must be one plain word`);
+    if (s.refusal === undefined && !GETTER_RE.test(s.getter ?? '')) p.push(`${where}: getter must be a signature with its return, like getX()(bool)`);
+    const shape = settingShapeProblems(s);
+    p.push(...shape.map((m) => `${where}: ${m}`));
+    if (!shape.length) {
+      const listArgs = settingArgs(s).filter(Array.isArray);
+      if (listArgs.some((a) => !a.length || a.some((t) => Array.isArray(t) && (!t.length || t.some(Array.isArray))))) {
+        p.push(`${where}: a list argument needs items, each a plain word or a list of plain words`);
+      }
+      const words = [...argWords(settingArgs(s)), ...settingReads(s).flatMap((r) => [...r.getterArgs, ...r.expect])];
+      if (!settingArgs(s).length || !settingExpect(s).length) p.push(`${where}: needs value, or args and expect`);
+      // An allow-list, not a deny-list: a word reaches the shell unquoted, so
+      // anything but letters, digits and . _ : - is refused (#4423).
+      if (words.some((w) => typeof w !== 'string' || !WORD_RE.test(w))) p.push(`${where}: each value must be one plain word`);
+    }
     if (typeof s.source !== 'string' || s.source.length < 10) p.push(`${where}: source must say where the value comes from (an owner decision, or "${CARRIED}")`);
     else if (s.source === CARRIED && d.network === 'mainnet') p.push(`${where}: a mainnet value is the owner's to decide; a carried row is refused`);
     const on = s.chains === 'all' ? slugs : s.chains;
     if (!Array.isArray(on) || !on.length || on.some((c) => !slugs.includes(c))) p.push(`${where}: chains must be "all" or a list of the file's chains`);
   }
 
+  // Every admin switch is stated once on every chain: a settings row, or an
+  // entry here that says who decides it. A switch in neither place refuses
+  // the file, so a new one is never deployed off without a record.
+  const stated = new Set((d.settings ?? []).flatMap((s) => (s.chains === 'all' || Array.isArray(s.chains) ? settingChains(s, d).map((c) => `${s.setter} ${c}`) : [])));
+  for (const [sw, e] of Object.entries(d.switches ?? {})) {
+    const at = `switches.${sw}`;
+    if (switches && !switches.has(sw)) p.push(`${at}: not a switch an admin sets on the Diamond`);
+    if (!SWITCH_KINDS.includes(e?.kind)) p.push(`${at}: kind must be ${SWITCH_KINDS.join(', ')}`);
+    if (typeof e?.reason !== 'string' || e.reason.trim().length < MIN_REASON) p.push(`${at}: needs a reason of at least ${MIN_REASON} characters`);
+    if (e?.getter !== undefined && !GETTER_RE.test(e.getter)) p.push(`${at}: getter must be a signature with its return, like getX()(bool)`);
+    if (e?.kind === 'awaitingRuling') {
+      if (e.expect !== undefined) p.push(`${at}: a switch awaiting a ruling has no expected value`);
+      if (d.network === 'mainnet') p.push(`${at}: a mainnet file may hold no switch awaiting a ruling`);
+    } else if (!e?.getter || !Array.isArray(e?.expect) || e.expect.length !== 1 || !['true', 'false'].includes(e.expect[0])) {
+      p.push(`${at}: needs a getter and expect, ["true"] or ["false"]`);
+    }
+    if (e?.chains !== undefined && (!Array.isArray(e.chains) || !e.chains.length || e.chains.some((c) => !slugs.includes(c)))) {
+      p.push(`${at}: chains must list the file's chains it covers (leave it out for all)`);
+      continue;
+    }
+    for (const c of switchChains(e, d)) {
+      if (stated.has(`${sw} ${c}`)) p.push(`${at}: also a settings row on ${c}; state it once`);
+      stated.add(`${sw} ${c}`);
+    }
+  }
+  for (const sw of switches ?? []) {
+    const missing = slugs.filter((c) => !stated.has(`${sw} ${c}`));
+    if (missing.length) p.push(`${sw}: a switch an admin sets on the Diamond that the file does not state on ${missing.join(', ')}; add a settings row, or a switches entry with its reason`);
+  }
+
   const armed = d.keeper?.armed ?? {};
   for (const s of slugs) if (!Array.isArray(armed[s])) p.push(`keeper.armed: no list for ${s}`);
+  // The keeper reads one environment for every network it serves, so a flag
+  // armed for one is armed for all: lists that differ describe no machine.
+  const lists = slugs.filter((s) => Array.isArray(armed[s])).map((s) => [s, [...armed[s]].sort().join(' ')]);
+  for (const [s, l] of lists.slice(1)) {
+    if (l !== lists[0][1]) p.push(`keeper.armed.${s}: differs from ${lists[0][0]}'s list; a flag is set once per machine, for every network`);
+  }
+  // What the apps offer that no contract switch turns on: a main network says
+  // yes or no to each, so a keeper step behind one is never left out unseen.
+  for (const o of PLAN_OFFERS) {
+    const v = d.keeper?.[o];
+    if (typeof v !== 'boolean' && (v !== undefined || d.network === 'mainnet')) p.push(`keeper.${o}: must be true or false; it says whether the apps offer this`);
+  }
+  const extra = d.keeper?.confidenceExtraAssets;
+  if (extra !== undefined && (!Array.isArray(extra) || !extra.length || extra.some((x) => !/^[A-Za-z][A-Za-z0-9]*$/.test(x)))) {
+    p.push('keeper.confidenceExtraAssets must list testnetMocks names from addresses.json');
+  }
   for (const [s, list] of Object.entries(armed)) {
     if (!slugs.includes(s)) p.push(`keeper.armed: ${s} is not one of the file's chains`);
     for (const f of list ?? []) if (!flags.has(f)) p.push(`keeper.armed.${s}: ${f} is not a flag the keeper reads (apps/keeper/src/env.ts)`);
     if ((list ?? []).length && !(list ?? []).includes('KEEPER_ENABLED')) p.push(`keeper.armed.${s}: KEEPER_ENABLED is needed for any pass to run`);
+    for (const f of list ?? []) {
+      const parent = launch.parents.get(f);
+      if (parent && !list.includes(parent)) p.push(`keeper.armed.${s}: ${f} arms a step of a pass that ${parent} gates, so it does nothing without ${parent}`);
+      const oneOf = launch.needsOneOf?.get(f);
+      if (oneOf && !oneOf.some((x) => list.includes(x))) p.push(`keeper.armed.${s}: ${f} writes nothing without one of ${oneOf.join(', ')}`);
+    }
+    // One list for every main network: a pass with nothing to do there stays idle.
+    if (d.network === 'mainnet') {
+      for (const [f, { reason, feature, step }] of launch.required) {
+        if (!offered(d, feature, s)) continue;
+        if (!(list ?? []).includes(f)) p.push(`keeper.armed.${s}: ${f} is required on a main network (${reason}: ${step})`);
+      }
+    }
   }
+  // Every network, the test networks included: a feature stays off until a
+  // keeper runs each step it needs (AGENTS.md, "The feature's switch waits").
+  // A test network may differ only where the feature's own row says so, by the
+  // gap's issue and with a reason; a main network never may.
+  const gapStated = (feature, issue, s) =>
+    d.network === 'testnet' &&
+    (d.settings ?? []).some((x) => x.setter === feature && settingChains(x, d).includes(s) && String(x.keeperGap?.[issue] ?? '').trim().length >= 10);
+  for (const s of slugs) {
+    for (const { step, feature, issue } of launch.gaps ?? []) {
+      if (offered(d, feature, s) && !gapStated(feature, issue, s)) p.push(`${feature}: on for ${s}, and no keeper runs ${step} yet (${issue}); it stays off until one does`);
+    }
+  }
+  // A statement whose gap is closed is taken out again, so none outlives its reason.
+  for (const [i, x] of (d.settings ?? []).entries()) {
+    for (const issue of Object.keys(x.keeperGap ?? {})) {
+      if (!(launch.gaps ?? []).some((g) => g.feature === x.setter && g.issue === issue)) p.push(`settings[${i}] ${x.setter}: keeperGap names ${issue}, which is no open keeper gap of this switch`);
+    }
+  }
+  p.push(...launchAssetProblems(d));
 
   if (d.serviceCapacityEscrow !== undefined) {
     const e = d.serviceCapacityEscrow;
@@ -367,12 +639,15 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   for (const s of ordered) {
     for (const st of d.settings ?? []) {
       if (!settingChains(st, d).includes(s)) continue;
-      const exp = settingExpect(st);
-      const gargs = (st.getterArgs ?? []).map((a) => ` ${a}`).join('');
-      cmd(s, `${on(s)} vk_cast_send ADMIN "$D" '${st.setter}' ${settingArgs(st).join(' ')} --rpc-url "$R"`);
-      // The read-back compares the first words of the getter's output, with
+      cmd(s, `${on(s)} vk_cast_send ADMIN "$D" '${st.setter}' ${settingArgs(st).map(castArg).join(' ')} --rpc-url "$R"`);
+      // Each read-back compares the first words of the getter's output, with
       // cast's [1e18] annotations, tuple brackets and commas removed.
-      cmd(s, `${on(s)} test "$(cast call "$D" '${st.getter}'${gargs} --rpc-url "$R" | sed 's/ \\[[^]]*\\]//g' | tr -d '(),' | tr -s ' \\n' '  ' | cut -d' ' -f1-${exp.length} | tr 'A-F' 'a-f')" = "${exp.join(' ').toLowerCase()}"`);
+      if (st.refusal) continue; // after the launch, below
+      for (const rd of settingReads(st)) {
+        const exp = rd.expect;
+        const gargs = rd.getterArgs.map((a) => ` ${a}`).join('');
+        cmd(s, `${on(s)} test "$(cast call "$D" '${st.getter}'${gargs} --rpc-url "$R" | sed 's/ \\[[^]]*\\]//g' | tr -d '(),' | tr -s ' \\n' '  ' | cut -d' ' -f1-${exp.length} | tr 'A-F' 'a-f')" = "${exp.join(' ').toLowerCase()}"`);
+      }
     }
   }
 
@@ -431,11 +706,29 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   }
   for (const s of mirrors) L.push(`relay ${canon} ${s}`);
   for (const s of mirrors) step(s, 'launch');
+  const refused = (d.settings ?? []).filter((x) => x.refusal);
+  if (refused.length) say('Read back the settings that only a refused call shows, now that every network is open.');
+  for (const st of refused) {
+    const [want] = Object.entries(st.refusal.answers).find(([, v]) => v === settingExpect(st)[0]);
+    for (const s of ordered.filter((x) => settingChains(st, d).includes(x))) {
+      cmd(s, `${on(s)} A=$(cast call "$D" '${st.refusal.call}' ${st.refusal.args.join(' ')} --rpc-url "$R" 2>&1 || true); case "$A" in *${want}*) ;; *) echo "${st.setter} is not ${settingExpect(st)[0]}"; exit 1 ;; esac`);
+    }
+  }
   for (const s of ordered) step(s, 'verify');
   step(canon, 'abi-sync');
 
   say('Keeper passes to arm on each chain after the deploy (applied on the keeper machine, not here):');
   for (const s of ordered) say(`  ${s}: ${(d.keeper.armed[s] ?? []).join(' ')}`);
+  const named = ordered.filter((s) => d.keeper.launchAssets?.[s]);
+  if (named.length) {
+    say('Launch assets, which the keeper must be told before CONFIDENCE_READING_ENABLED is switched on:');
+    for (const s of named) say(`  ${s} (${CHAINS[s].chainId}): ${d.keeper.launchAssets[s].join(',')}`);
+  }
+  const extra = keeperExtraAssets(d, ordered);
+  if (extra.length) {
+    if (d.keeper.confidenceExtraAssets) say('Replace each <testnetMocks.name> below with that address from the chain\'s addresses.json, which this deploy writes; the keeper refuses an entry left as it is.');
+    say(`The keeper setting, whole: CONFIDENCE_EXTRA_ASSETS=${extra.join(',')}`);
+  }
   return `${L.join('\n')}\n`;
 }
 
@@ -449,8 +742,16 @@ export function readDesired(path) {
 
 export function main(argv = process.argv.slice(2), { now = () => Math.floor(Date.now() / 1000), env = process.env } = {}) {
   const [cmdName, file, ...rest] = argv;
+  if (cmdName === 'launch-flags') {
+    const { required, gaps } = keeperLaunchList();
+    console.log('KEEPER_ENABLED turns the keeper on; each flag below is needed on every main network:');
+    for (const [f, { reason, feature, step }] of required) console.log(`  ${f}  ${reason}${feature && feature !== 'always' ? `, while ${feature} is on` : ''}  (${step})`);
+    console.log('Switches that stay off, because no keeper runs a step they need yet (a test network may state an exception):');
+    for (const f of new Set(gaps.map((g) => g.feature))) console.log(`  ${f}  (${[...new Set(gaps.filter((g) => g.feature === f).map((g) => g.issue))].join(', ')})`);
+    return 0;
+  }
   if (!['check', 'plan'].includes(cmdName) || !file) {
-    console.error('usage: deploy-plan.mjs check <desired.json> | plan <desired.json> [--anchor <unix>|today] [--env-file <path>]');
+    console.error('usage: deploy-plan.mjs launch-flags | check <desired.json> | plan <desired.json> [--anchor <unix>|today] [--env-file <path>]');
     return 2;
   }
   let d;
@@ -462,7 +763,7 @@ export function main(argv = process.argv.slice(2), { now = () => Math.floor(Date
     return 1;
   }
   const terms = termsVersions();
-  const problems = validate(d, { flags: keeperFlags(), terms, getters: addressGetters() });
+  const problems = validate(d, { flags: keeperFlags(), terms, getters: addressGetters(), switches: governedSwitches() });
   for (const p of problems) console.error(`  ✗ ${p}`);
   if (problems.length) return 1;
   if (cmdName === 'check') {

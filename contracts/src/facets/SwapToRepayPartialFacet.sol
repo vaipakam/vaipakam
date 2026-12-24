@@ -8,6 +8,7 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
@@ -265,7 +266,7 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // Codex round-1 PR #390 P2 #4 (same fix as `swapToRepayFull`).
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
         ) revert UnsupportedLoanShape();
         if (
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
@@ -293,7 +294,7 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // Zero or more than the collateral: one unsigned test, since 0 - 1
         // wraps to the largest value (EIP-170 room).
         unchecked {
-            if (collateralSwapAmount - 1 >= loan.collateralAmount) revert InvalidAmount();
+            if (collateralSwapAmount - 1 >= LibLoanCollateral.amount(loan)) revert InvalidAmount();
         }
 
         uint256 graceEnd = LibLoanClock.graceEnd(loan);
@@ -315,7 +316,7 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // ── Slippage floor pre-flight ────────────────────────────────
         uint256 expectedProceeds = LibFallback.expectedSwapOutput(
             address(this),
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.principalAsset,
             collateralSwapAmount
         );
@@ -337,22 +338,22 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // refused: the sale never spends the Diamond's other balance.
         if (instructed) {
             LibDelivery.requireFull(
-                loan.collateralAsset,
+                LibLoanCollateral.asset(loan),
                 collateralSwapAmount,
                 LibSanctionedLock.pullToDiamond(
-                    s, loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
+                    s, loan.borrower, LibLoanCollateral.asset(loan), collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
                 )
             );
         } else {
             LibVaultOutflow.toDiamondExact(
-                loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
+                loan.borrower, LibLoanCollateral.asset(loan), collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
             );
         }
 
         (bool success, uint256 outputAmount, uint256 adapterUsed, uint256 actualCollateralConsumed) =
             LibSwap.swapWithFailoverUpTo(
                 loanId,
-                loan.collateralAsset,
+                LibLoanCollateral.asset(loan),
                 loan.principalAsset,
                 collateralSwapAmount,
                 minPrincipalOut,

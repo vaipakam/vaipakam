@@ -22,6 +22,17 @@ describe('chooseOrigin (#4427 A5)', () => {
     expect(c.index).toBe(1);
     expect(c.others).toEqual([{ index: 0, origin: A, reason: { kind: 'silent', lastBlock: 600 } }]);
   });
+  it('prefers an origin with whole records over one that is rebuilding, even one further on (#3733)', () => {
+    const rebuilding = (h: IngestHealth): IngestHealth => ({ ...h, chains: h.chains.map((c) => ({ ...c, replay: { replaying: true, reason: 'rebuild', lagBlocks: 9000, caughtUpWithinBlocks: 2000 } })) });
+    const c = chooseOrigin([at(A, rebuilding(health(600))), at(B, health(500))], 84532, DIAMOND)!;
+    expect(c.index).toBe(1);
+    expect(c.others).toEqual([{ index: 0, origin: A, reason: { kind: 'rebuilding' } }]);
+    // A rebuilding one is still read when nothing whole answers.
+    expect(chooseOrigin([at(A, null, 'down'), at(B, rebuilding(health(500)))], 84532, DIAMOND)!.index).toBe(1);
+    // But never one whose reset still waits: its rows may be another contract's.
+    const waiting: IngestHealth = { ...health(900), chains: health(900).chains.map((x) => ({ ...x, deployment: { diamond: DIAMOND, resetPending: true, adoptedBlind: false } })) };
+    expect(chooseOrigin([at(A, null, 'down'), at(B, waiting)], 84532, DIAMOND)!.index).toBe(0);
+  });
   it('judges each chain on its own', () => {
     const h: IngestHealth = { ...health(500), chains: [...health(500).chains, { chainId: 421614, lastBlock: 10, scannedAt: 999_940, ageSeconds: 60, deployment: { diamond: OTHER, resetPending: false, adoptedBlind: false } }] };
     expect(chooseOrigin([at(A, health(500)), at(B, h)], 421614, OTHER)!.index).toBe(1);

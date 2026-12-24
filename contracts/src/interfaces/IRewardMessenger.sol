@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.29;
 
 /// @notice #1222 M3 B2-b — one destination's flattened V2 broadcast

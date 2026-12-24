@@ -42,6 +42,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     verdict: { kind: 'needs-approval' },
     lendingClass: 'liquid',
     collateralClass: 'liquid',
+    stampBasis: null,
     risk: {
       direct: { kind: 'value', bps: 5_000n },
       largest: null,
@@ -135,7 +136,7 @@ describe('changedBetween', () => {
 describe('postReceipt', () => {
   it('counts the approval prompt and states every lifecycle term and the lapse rule', () => {
     const r = review();
-    expect(promptCount(r)).toBe(2);
+    expect(promptCount(r)).toBe(3);
     const receipt = postReceipt(r, null, copy);
     const labels = receipt.rows.map((x) => x.label);
     for (const k of [
@@ -164,6 +165,9 @@ describe('postReceipt', () => {
     expect(receipt.consequences).toContain('accept.loseIlliquidCollateral');
     expect(receipt.consequences).not.toContain('accept.loseLiquidation');
   });
+  it('says the classes are decided again when a token-backed loan opens', () => {
+    expect(postReceipt(review(), null, copy).consequences).toContain('request.classAtOpening');
+  });
 });
 
 /** A review of a request locking ERC-721 token #7, as the wallet stands on it. */
@@ -186,10 +190,10 @@ function nftReview(state: { owner: Hex | null; approved?: Hex | null; forAll?: b
 describe('an ERC-721 collateral (NFT-13)', () => {
   it('needs one approval prompt unless the token or the collection already lets the protocol move it', () => {
     expect(needsApproval(nftReview({ owner: account }))).toBe(true);
-    expect(promptCount(nftReview({ owner: account }))).toBe(2);
+    expect(promptCount(nftReview({ owner: account }))).toBe(3);
     expect(needsApproval(nftReview({ owner: account, approved: diamond }))).toBe(false);
     expect(needsApproval(nftReview({ owner: account, forAll: true }))).toBe(false);
-    expect(promptCount(nftReview({ owner: account, forAll: true }))).toBe(1);
+    expect(promptCount(nftReview({ owner: account, forAll: true }))).toBe(2);
   });
   it('names a token that does not exist or that another wallet holds, and keeps the pull refusal it explains out', () => {
     const refused = { verdict: { kind: 'refused' as const, code: 'X', reason: 'r' } };
@@ -218,7 +222,7 @@ describe('an ERC-721 collateral (NFT-13)', () => {
     const approval = receipt.rows.find((x) => x.label === 'accept.rowApproval');
     expect(approval?.value).toEqual({ kind: 'text', text: 'request.approvalToken' });
     expect(receipt.consequences).toContain('accept.loseIlliquidCollateral');
-    expect(receipt.prompts).toBe(2);
+    expect(receipt.prompts).toBe(3);
   });
 });
 
@@ -249,9 +253,9 @@ describe('an ERC-1155 collateral (NFT-13)', () => {
   });
   it('needs the grant and the revoke, two prompts, unless the collection is already approved (then left alone)', () => {
     expect(needsApproval(multiReview({ balance: 5n }))).toBe(true);
-    expect(promptCount(multiReview({ balance: 5n }))).toBe(3);
+    expect(promptCount(multiReview({ balance: 5n }))).toBe(4);
     expect(needsApproval(multiReview({ balance: 5n, forAll: true }))).toBe(false);
-    expect(promptCount(multiReview({ balance: 5n, forAll: true }))).toBe(1);
+    expect(promptCount(multiReview({ balance: 5n, forAll: true }))).toBe(2);
   });
   it('names a wallet holding too few, and keeps the pull refusal it explains out', () => {
     const refused = { verdict: { kind: 'refused' as const, code: 'X', reason: 'r' } };
@@ -271,7 +275,7 @@ describe('an ERC-1155 collateral (NFT-13)', () => {
     expect(receipt.rows.find((x) => x.label === 'accept.rowApproval')?.value).toEqual({ kind: 'text', text: 'request.approvalOperator' });
     const already = postReceipt(multiReview({ balance: 5n, forAll: true }), null, copy);
     expect(already.rows.find((x) => x.label === 'accept.rowApproval')?.value).toEqual({ kind: 'text', text: 'request.approvalOperatorEnough' });
-    expect(receipt.prompts).toBe(3);
+    expect(receipt.prompts).toBe(4);
   });
   it("classes the token's missing-operator error as the approval's to clear", () => {
     expect(judgeDryRun({ kind: 'reverted', error: revertWith('0xe237d922') }, false)).toEqual({ kind: 'needs-approval' });
@@ -540,7 +544,7 @@ describe('the Full fee tariff (OFF-22)', () => {
 
   it('adds nothing without the tariff', () => {
     expect(labels(review())).not.toContain('request.rowTariff');
-    expect(promptCount(review())).toBe(2);
+    expect(promptCount(review())).toBe(3);
   });
   it('states the choice, the switch, the tariff, the ceiling, the rule and the free VPFI, and counts the arm prompt', () => {
     const r = withTariff();
@@ -549,7 +553,7 @@ describe('the Full fee tariff (OFF-22)', () => {
     const rows = postReceipt(r, null, copy).rows;
     expect(rows.find((x) => x.label === 'request.rowTariffCeiling')?.binding).toBe(true);
     expect(rows.find((x) => x.label === 'request.rowTariffQuote')?.binding).toBe(false);
-    expect(promptCount(r)).toBe(3);
+    expect(promptCount(r)).toBe(4);
     expect(postReceipt(r, null, copy).consequences).toEqual(expect.arrayContaining(['request.loseTariffPaid', 'request.loseTariffLif', 'request.loseTariffGap']));
   });
   it('blocks when every loan would be refused, and warns instead when loans may open without it', () => {
@@ -747,7 +751,7 @@ describe("a lending offer's interest schedule and Full fee tariff (OFF-14 / OFF-
     expect(r.rows.find((x) => x.label === 'request.rowTariff')!.value).toMatchObject({ text: 'lendOffer.tariffArmedAfter' });
     expect(r.consequences).toEqual(expect.arrayContaining(['lendOffer.loseTariffPaid', 'lendOffer.loseTariffYield', 'lendOffer.loseTariffHolder', 'lendOffer.loseTariffGap']));
     expect(r.consequences).not.toContain('request.loseTariffLif');
-    expect(promptCount(tariffOffer())).toBe(3);
+    expect(promptCount(tariffOffer())).toBe(4);
   });
 
   it("refuses in the offer's words when every loan would be refused", () => {

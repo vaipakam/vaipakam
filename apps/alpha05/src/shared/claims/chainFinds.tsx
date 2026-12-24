@@ -17,6 +17,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
+import { forReader } from '../protection/managedCopy';
 import { ownKey } from '../reads/identityKey';
 import { mapLimit } from '../reads/mapLimit';
 import { borrowedLoanIds, soldLoanIds, walkComplete, walkPositionTokens, type PositionWalk } from '../reads/positionWalk';
@@ -57,24 +58,26 @@ export interface ChainFinds {
   remembered: number;
 }
 
-/** The scope this browser keeps a list's numbers under. */
-function useScope(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain): RememberScope {
-  return useMemo(() => ({ kind, chainId: chain.chainId, diamond: chain.diamondAddress, wallet: own.account }), [kind, chain.chainId, chain.diamondAddress, own.account]);
+/** The scope this browser keeps a list's numbers under: the account the list
+ *  is of (the reader's own, or one they manage). */
+function useScope(kind: RememberedKind, account: Hex, chain: SupportedChain): RememberScope {
+  return useMemo(() => ({ kind, chainId: chain.chainId, diamond: chain.diamondAddress, wallet: account }), [kind, chain.chainId, chain.diamondAddress, account]);
 }
 
 /** Keeps the numbers a list shows something for now, so they are read from
  *  the chain the next time the index cannot name them. */
-export function useRememberShown(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain, shownIds: readonly bigint[]): void {
-  const scope = useScope(kind, own, chain);
+export function useRememberShown(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain, shownIds: readonly bigint[], account: Hex = own.account): void {
+  const scope = useScope(kind, account, chain);
   const shownKey = shownIds.map(String).join(',');
   useEffect(() => {
     if (shownKey !== '') rememberIds(scope, shownKey.split(',').map(BigInt));
   }, [scope, shownKey]);
 }
 
-/** The chain's finds for one list, read only while `indexShort`. */
-export function useChainFinds(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain, indexShort: boolean): ChainFinds {
-  const scope = useScope(kind, own, chain);
+/** The chain's finds for one list of `account`'s, read only while
+ *  `indexShort`. */
+export function useChainFinds(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain, indexShort: boolean, account: Hex = own.account): ChainFinds {
+  const scope = useScope(kind, account, chain);
   // Read through the store's own change signal, so a number remembered while
   // the index stays down (a row just shown, a claim the walk just found) is
   // read too, not only those kept when the outage began.
@@ -85,8 +88,8 @@ export function useChainFinds(kind: RememberedKind, own: OwnStateClient, chain: 
   );
   const remembered = useMemo(() => parseRemembered(raw), [raw]);
   const walk = useQuery({
-    queryKey: ownKey({ chainId: own.chainId, account: own.account }, 'positionWalk', kind, chain.diamondAddress),
-    queryFn: async () => (await own.read((c) => readChainWalk(c, kind, chain.diamondAddress, own.account))).value,
+    queryKey: ownKey({ chainId: own.chainId, account: own.account }, 'positionWalk', kind, chain.diamondAddress, account.toLowerCase()),
+    queryFn: async () => (await own.read((c) => readChainWalk(c, kind, chain.diamondAddress, account))).value,
     enabled: indexShort,
     refetchInterval: WALK_POLL_MS,
     refetchIntervalInBackground: false,
@@ -133,27 +136,28 @@ export function chainFindsNoteFacts(finds: ChainFinds): ChainFindsNoteFacts {
 }
 
 /** What the chain read found, and what it cannot find. `prefix` is the
- *  list's copy block (`sellerClaim` or `reserve`). */
-export function ChainFindsNote({ finds, prefix, testId }: { finds: ChainFindsNoteFacts; prefix: 'sellerClaim' | 'reserve'; testId: string }) {
+ *  list's copy block (`sellerClaim` or `reserve`); `managed` the account it
+ *  is of when that is not the reader's own. */
+export function ChainFindsNote({ finds, prefix, testId, managed = null }: { finds: ChainFindsNoteFacts; prefix: 'sellerClaim' | 'reserve'; testId: string; managed?: Hex | null }) {
   const { text, format } = useCopy();
   if (!finds.active) return null;
   if (finds.walkError !== null) {
     return (
       <p className="tier-a" data-testid={testId}>
-        {format(`${prefix}.chainFailed`, { reason: finds.walkError, remembered: String(finds.remembered) })}
+        {format(forReader(`${prefix}.chainFailed`, managed), { reason: finds.walkError, remembered: String(finds.remembered) })}
       </p>
     );
   }
-  if (finds.walk === null) return <p className="tier-b">{text(`${prefix}.chainReading`)}</p>;
+  if (finds.walk === null) return <p className="tier-b">{text(forReader(`${prefix}.chainReading`, managed))}</p>;
   const walk = finds.walk;
   return (
     <div data-testid={testId}>
       <WhyLink
-        summaryKey={`${prefix}.chainFound`}
+        summaryKey={forReader(`${prefix}.chainFound`, managed)}
         detailKey={`${prefix}.chainFoundWhy`}
         vars={{ read: String(walk.read), remembered: String(finds.remembered) }}
       />
-      {walk.partial && <p className="tier-a">{format(`${prefix}.chainPartial`, { held: String(walk.held), read: String(walk.read), unanswered: String(walk.unanswered) })}</p>}
+      {walk.partial && <p className="tier-a">{format(forReader(`${prefix}.chainPartial`, managed), { held: String(walk.held), read: String(walk.read), unanswered: String(walk.unanswered) })}</p>}
     </div>
   );
 }

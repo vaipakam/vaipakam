@@ -14,6 +14,7 @@ import {
   OfferCancelFacetABI,
   OfferBookFacetABI,
   OfferPreviewFacetABI,
+  CadenceAdmissionFacetABI,
   OracleFacetABI,
   RiskAccessFacetABI,
   RiskPreviewFacetABI,
@@ -24,7 +25,9 @@ import {
 import type { AtBlock } from '../tx/anchored';
 import { answerOrNull, isContractAnswer } from '../reads/answer';
 import type { StoredOffer } from './acceptTerms';
-import { ACCEPT_ERRORS, acceptErrorName, type AcceptErrorName } from './acceptErrors';
+import { readOpeningState } from '../sanctions/posture';
+import { readOfferSide, type OfferOwnership } from './parties';
+import { ACCEPT_ERRORS, acceptErrorName, SCREEN_UNAVAILABLE, type AcceptErrorName } from './acceptErrors';
 
 type Hex = `0x${string}`;
 
@@ -33,6 +36,10 @@ export const READY_BALANCE = ReadyBalanceFacetABI as Abi;
 export const OFFER_CANCEL = OfferCancelFacetABI as Abi;
 export const OFFER_BOOK = OfferBookFacetABI as Abi;
 export const OFFER_PREVIEW = OfferPreviewFacetABI as Abi;
+/** #4475 — the cadence rule's host: its refusals (`CadenceNotAllowed`,
+ *  `PeriodicInterestDisabled`, ...) are declared here, not on the preview
+ *  facet, so the preview's collected revert data decodes against this ABI. */
+export const CADENCE_ADMISSION = CadenceAdmissionFacetABI as Abi;
 export const ORACLE = OracleFacetABI as Abi;
 export const RISK_ACCESS = RiskAccessFacetABI as Abi;
 export const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
@@ -44,10 +51,6 @@ export const VAULT_FACTORY = VaultFactoryFacetABI as Abi;
 /** `LibMetricsTypes.OfferState`, by enum position. */
 export const OFFER_STATES = ['open', 'accepted', 'cancelled', 'sale-consumed', 'expired'] as const;
 export type OfferState = (typeof OFFER_STATES)[number];
-
-/** `LibVaipakam.LiquidityStatus`, by enum position. */
-export const LIQUIDITY = ['liquid', 'illiquid'] as const;
-export type Liquidity = (typeof LIQUIDITY)[number];
 
 // The acceptance refusal codes live in their own module, free of any ABI
 // import, so a test that runs outside the bundler can read them too.
@@ -68,6 +71,12 @@ const SIGNED_ONLY: ReadonlySet<AcceptErrorName> = new Set<AcceptErrorName>([
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** Codes this build reads with `previewAccept` and that call never reports:
@@ -88,6 +97,12 @@ const NOT_FROM_PREVIEW_ACCEPT: ReadonlySet<AcceptErrorName> = new Set<AcceptErro
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** The refusal as the page states it: a code the preview that was read
@@ -134,6 +149,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     collateralAmountMax: (raw.collateralAmountMax as bigint) === 0n ? (raw.collateralAmount as bigint) : (raw.collateralAmountMax as bigint),
     collateralAmountFilled: raw.collateralAmountFilled as bigint,
     durationDays: raw.durationDays as bigint,
+    dueBy: BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
     tokenId: raw.tokenId as bigint,
     collateralTokenId: raw.collateralTokenId as bigint,
     quantity: raw.quantity as bigint,
@@ -192,16 +208,32 @@ export async function readOfferState(client: PublicClient, diamond: Hex, offerId
   return OFFER_STATES[s] ?? 'open';
 }
 
+/** `preview` as an acceptance meets it: the protocol's opening screen covers
+ *  every party of the new loan, and a screen that can't be read for one of
+ *  them refuses the acceptance, while the protocol's preview reports only a
+ *  real flag. So each party's opening answer is read beside the preview. One
+ *  that was not read stops the review too: an approval comes before the
+ *  final dry run. */
+export async function withOpeningScreen(client: PublicClient, diamond: Hex, parties: Promise<readonly Hex[]>, preview: Promise<AcceptPreview>, b?: AtBlock): Promise<AcceptPreview> {
+  const answers = parties.then((ws) => Promise.all(ws.map((w) => readOpeningState(client, diamond, w, b?.blockNumber))));
+  const [p, opening] = await Promise.all([preview, answers]);
+  return p.error === 'None' && opening.some((o) => o === 'unavailable' || o === 'unknown') ? { ...p, error: SCREEN_UNAVAILABLE } : p;
+}
+
 export async function readPreview(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex, b?: AtBlock): Promise<AcceptPreview> {
-  return previewFrom(
-    (await client.readContract({
+  const preview = client
+    .readContract({
       address: diamond,
       abi: OFFER_PREVIEW,
       functionName: 'previewAccept',
       args: [offerId, acceptor],
       ...at(b),
-    })) as Raw,
-  );
+    })
+    .then((raw) => previewFrom(raw as Raw));
+  const parties = client
+    .readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOffer', args: [offerId], ...at(b) })
+    .then(async (raw) => [acceptor, ...(await readOfferSide(client, diamond, raw as OfferOwnership, b?.blockNumber))]);
+  return withOpeningScreen(client, diamond, parties, preview, b);
 }
 
 /** #3443 — when an offer's terms become fillable: they must stand the
@@ -295,21 +327,6 @@ export async function readRiskTermsHash(client: PublicClient, diamond: Hex): Pro
   })) as Hex;
 }
 
-/** A leg's liquidity on this network, as the protocol classifies it now. A
- *  price the protocol distrusts reverts; the caller reports that, never a
- *  guessed class. */
-export async function readLiquidity(client: PublicClient, diamond: Hex, asset: Hex): Promise<Liquidity> {
-  const s = Number(
-    await client.readContract({
-      address: diamond,
-      abi: ORACLE,
-      functionName: 'checkLiquidityOnActiveNetwork',
-      args: [asset],
-    }),
-  );
-  return LIQUIDITY[s] ?? 'illiquid';
-}
-
 /** The ratio of the borrowed value to the collateral value, in basis
  *  points, by the protocol's own valuation rule. */
 export async function readPairLtvBps(client: PublicClient, diamond: Hex, borrowed: Hex, amount: bigint, collateral: Hex, collateralAmount: bigint): Promise<bigint> {
@@ -392,6 +409,8 @@ export async function readPairOfferIds(client: PublicClient, diamond: Hex, lendi
   return { ids: rankings.map((r) => r.id), total };
 }
 
+// stored-term: the protocol's ranking carries no date. Its readers keep only
+// lender offers, which are never dated, before they read the term.
 export interface PairRanking {
   id: bigint;
   offerType: number;

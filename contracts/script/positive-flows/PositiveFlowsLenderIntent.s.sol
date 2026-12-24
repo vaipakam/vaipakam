@@ -19,6 +19,7 @@ import {SaleFloorFacet} from "../../src/facets/SaleFloorFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsLenderIntent
@@ -266,7 +267,9 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         uint256 capitalBefore = _intentCapital();
         vm.startBroadcast(lenderKey);
         usdc.approve(diamond, amount);
-        LendingBalanceFacet(diamond).addLendingBalance(address(usdc), amount);
+        LendingBalanceFacet(diamond).addLendingBalance(
+            address(usdc), amount, 0, false, 0, OfferPostCommit.lendingBalanceProof(lenderKey, diamond, address(usdc), amount)
+        );
         vm.stopBroadcast();
         uint256 fromWallet = walletBefore - usdc.balanceOf(lender);
         require(fromWallet <= amount && _vaultBalance(usdc, lender) - vaultBefore == fromWallet,
@@ -284,7 +287,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
         request.collateralAmountMax = REQUEST_COLLATERAL;
         vm.startBroadcast(borrowerKey);
         weth.approve(diamond, REQUEST_COLLATERAL);
-        requestId = OfferCreateFacet(diamond).createOffer(request, type(uint64).max);
+        requestId = OfferPostCommit.post(borrowerKey, diamond, request, type(uint64).max);
         vm.stopBroadcast();
         console.log("Borrower request posted:", requestId);
     }

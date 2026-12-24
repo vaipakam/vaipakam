@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultLedger} from "../../src/libraries/LibVaultLedger.sol";
+import {LibDepositoryLedger} from "../../src/libraries/LibDepositoryLedger.sol";
+import {LibVaultLienTypes} from "../../src/vault/LibVaultLienTypes.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
 import {LibReentrancyGuard} from "../../src/libraries/LibReentrancyGuard.sol";
@@ -17,6 +19,8 @@ import {LibConsolidation} from "../../src/libraries/LibConsolidation.sol";
 import {LibPositionNFT} from "../../src/libraries/LibPositionNFT.sol";
 import {LibCollateralSettlement} from "../../src/libraries/LibCollateralSettlement.sol";
 import {LibPrepayCleanup} from "../../src/libraries/LibPrepayCleanup.sol";
+import {LibHolderStepGuard} from "../../src/libraries/LibHolderStepGuard.sol";
+import {VaultOutflowTypes} from "../../src/vault/VaultOutflowTypes.sol";
 
 /// @title TestMutatorFacet
 /// @notice Test-only facet that exposes full struct setters for Loan and
@@ -70,6 +74,12 @@ contract TestMutatorFacet {
     ///         live lender/borrower holders from the associated loan.
     function setOfferIdToLoanId(uint256 offerId, uint256 loanId) external {
         LibVaipakam.storageSlot().offerIdToLoanId[offerId] = loanId;
+    }
+
+    /// @notice #3851 test-only — read the `offerId → loanId` link directly,
+    ///         so a same-call fill can be shown to leave id 0's entry empty.
+    function getOfferIdToLoanIdRaw(uint256 offerId) external view returns (uint256) {
+        return LibVaipakam.storageSlot().offerIdToLoanId[offerId];
     }
 
     /// @notice #1503 item 25 test-only — read the position-token → loan reverse
@@ -294,7 +304,7 @@ contract TestMutatorFacet {
         c.held = held;
         c.proven = held;
         c.failRun = 0;
-        c.restoring = false;
+        delete c.stepLapsedAt;
         c.holdTier = 0;
         c.lowered = 0;
         c.lastReadingAt = uint40(block.timestamp);
@@ -649,16 +659,23 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().isCanonicalVpfiChain = canonical;
     }
 
-    /// #594 test — set a loan's per-loan lender-proceeds reservation (amount +
-    /// asset) directly, to exercise the partially-reserved VPFI-held exclusion.
-    function setLenderProceedsEncumberedRaw(
+    /// @notice Record `amount` of an ERC-20 already tracked in `user`'s vault
+    ///         as the user's own, as a deposit would.
+    function creditDepositoryHoldingRaw(address user, address asset, uint256 amount) external {
+        LibDepositoryLedger.credit(user, asset, 0, amount);
+    }
+
+    /// @notice Set a loan's record of what is reserved of its held lender
+    ///         payments (amount + asset) directly, beside
+    ///         `setHeldForLenderRaw` and `setEncumberedRaw`.
+    function setHeldForLenderEncumberedRaw(
         uint256 loanId,
         address asset,
         uint256 amount
     ) external {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.lenderProceedsEncumbered[loanId] = amount;
-        s.lenderProceedsEncumberedAsset[loanId] = asset;
+        s.heldForLenderEncumbered[loanId] = amount;
+        s.heldForLenderEncumberedAsset[loanId] = asset;
     }
 
     /// @notice Overwrite `s.lenderClaims[loanId].amount` directly.
@@ -1844,6 +1861,13 @@ contract TestMutatorFacet {
         if (!prev.released && prev.assetType == LibVaipakam.AssetType.ERC20 && prev.amount != 0) {
             s.collateralPledged[prev.asset] -= prev.amount;
         }
+        // An overwritten live lien's vault row goes with it, so the new one
+        // opens under the same key.
+        if (!prev.released && prev.amount != 0) {
+            LibVaultLedger.lienAdjust(
+                prev.user, LibVaultLienTypes.COLLATERAL, loanId, prev.asset, prev.tokenId, prev.amount, false
+            );
+        }
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: user,
             asset: asset,
@@ -1852,7 +1876,9 @@ contract TestMutatorFacet {
             assetType: assetType,
             released: false
         });
-        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+        // The vault's own row for the loan, as the real writer opens it, so a
+        // later release through LibEncumbrance finds it.
+        LibVaultLedger.lienAdjust(user, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
         if (assetType == LibVaipakam.AssetType.ERC20) s.collateralPledged[asset] += amount;
     }
 
@@ -1956,14 +1982,14 @@ contract TestMutatorFacet {
     /// @notice Set the terminal `lenderProceedsEncumberedAsset` directly — used to
     ///         prove a Class B active park (dedicated ledger) and a later in-kind
     ///         terminal reservation (this ledger) coexist on one loan under
-    ///         DIFFERENT assets without tripping the single-asset assert (F1).
-    function callEncumberLenderProceeds(
+    ///         DIFFERENT assets.
+    function callSetLenderProceeds(
         uint256 loanId,
         address lender,
         address asset,
         uint256 amount
     ) external {
-        LibEncumbrance.encumberLenderProceeds(loanId, lender, asset, amount);
+        LibEncumbrance.setLenderProceeds(loanId, lender, asset, amount);
     }
 
     /// @notice Drive `LibEncumbrance.migrateActiveHeld` (the consolidation/sale
@@ -1989,13 +2015,21 @@ contract TestMutatorFacet {
         uint256 interestNet
     ) external {
         _selfCall(
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderResidentOrPark.selector,
-                loanId,
-                asset,
-                amount,
-                interestGross,
-                interestNet
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderResidentOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        LibVaipakam.storageSlot().loans[loanId].lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        asset,
+                        amount,
+                        0
+                    ),
+                    LibVaipakam.storageSlot().loans[loanId].borrower,
+                    interestGross,
+                    interestNet
+                )
             )
         );
     }
@@ -2011,14 +2045,21 @@ contract TestMutatorFacet {
         uint256 interestNet
     ) external {
         _selfCall(
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderFromPayerOrPark.selector,
-                loanId,
-                payer,
-                asset,
-                amount,
-                interestGross,
-                interestNet
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromPayerOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        LibVaipakam.storageSlot().loans[loanId].lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        asset,
+                        amount,
+                        0
+                    ),
+                    payer,
+                    interestGross,
+                    interestNet
+                )
             )
         );
     }
@@ -2786,5 +2827,12 @@ contract TestMutatorFacet {
         uint256 cur = figure == LibVaultLedger.TRACKED ? t : figure == LibVaultLedger.LIENED ? e : h;
         if (amount > cur) LibVaultLedger.adjust(user, figure, asset, tokenId, amount - cur, true);
         else if (cur > amount) LibVaultLedger.adjust(user, figure, asset, tokenId, cur - amount, false);
+    }
+
+    /// @dev #3334 — the vault guard's grant check alone, outside a movement,
+    ///      so a test can show what it refuses independently of the fill's
+    ///      pre-hook.
+    function checkGrantRaw(address user, VaultOutflowTypes.Grant calldata g) external view {
+        LibHolderStepGuard.checkGrant(user, g);
     }
 }

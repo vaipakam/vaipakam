@@ -52,6 +52,7 @@ const review = (over: Partial<ExitReview> = {}): ExitReview => ({
   quote: { sell: 50n, form: EXIT_FORM.Close, calls: [], route: 'found' },
   validUntil: 1_300n,
   dryRun: null,
+  senderBar: null,
   readAt: 1,
   ...over,
 });
@@ -102,11 +103,13 @@ describe('run it yourself part 3: before sending', () => {
     const a = review();
     expect(exitChanged(a, review(), copy)).toBeNull();
     expect(exitChanged(a, review({ read: read({ preview: preview({ due: false }) }) }), copy)).toBe('runYourself.exitNoLongerDue');
-    expect(exitChanged(a, review({ quote: { ...a.quote, sell: 51n } }), copy)).toBe('runYourself.changedQuote');
+    expect(exitChanged(a, review({ quote: { ...a.quote, sell: 51n } }), copy)).toBeNull();
     expect(exitChanged(a, review({ read: read({ preview: preview({ form: EXIT_FORM.Reduce }) }) }), copy)).toBe('runYourself.exitFormChanged');
   });
   it('blocks on no route, an unread dry run, or a refusing one', () => {
     expect(exitBlockers(review(), copy)).toEqual([]);
+    expect(exitBlockers(review({ senderBar: 'flagged', dryRun: 'unread' }), copy)).toEqual(['runYourself.senderFlagged']);
+    expect(exitBlockers(review({ senderBar: 'outage' }), copy)).toEqual(['runYourself.senderOutage']);
     expect(exitBlockers(review({ dryRun: 'unread' }), copy)).toEqual(['runYourself.dryRunUnread']);
     expect(exitBlockers(review({ dryRun: { reason: 'r' } as never }), copy)[0]).toContain('runYourself.dryRunRefused');
     expect(exitBlockers(review({ quote: { sell: 50n, form: 1, calls: [], route: 'not-found' } }), copy).length).toBeGreaterThan(0);

@@ -72,6 +72,16 @@ export default [
             "internalType": "bool"
           },
           {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
             "name": "borrowingId",
             "type": "uint256",
             "internalType": "uint256"
@@ -374,6 +384,16 @@ export default [
             "name": "rateFarFromAverageAcknowledged",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           },
           {
             "name": "borrowingId",

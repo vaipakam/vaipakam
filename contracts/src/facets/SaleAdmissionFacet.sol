@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibSaleListing} from "../libraries/LibSaleListing.sol";
 import {OracleFacet} from "./OracleFacet.sol";
@@ -208,7 +209,7 @@ contract SaleAdmissionFacet {
         // the health read and surface an opaque `IlliquidLoanNoRiskMath` where
         // the honest answer is that the position is unpriceable.
         LibVaipakam.LiquidityStatus collLiq = _measurable(
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.collateralLiquidity
         );
         LibVaipakam.LiquidityStatus prinLiq = _measurable(
@@ -279,14 +280,14 @@ contract SaleAdmissionFacet {
         uint256 currentHf = LibVaipakam.admissionHealthFactorFloor();
         if (floor < currentHf) return (2, floor, currentHf);
 
-        uint8 effTier = _effectiveTierOrZero(loan.collateralAsset);
+        uint8 effTier = _effectiveTierOrZero(LibLoanCollateral.asset(loan));
 
         uint256 curLiqLtv = LibVaipakam.cfgTierLiquidationLtvBps(effTier);
         if (uint256(loan.liquidationLtvBpsAtInit) > curLiqLtv) {
             return (3, uint256(loan.liquidationLtvBpsAtInit), curLiqLtv);
         }
 
-        uint256 curCap = LibVaipakam.assetInitLtvCeilingBps(loan.collateralAsset);
+        uint256 curCap = LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan));
         if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
             uint256 tierCap = uint256(LibVaipakam.effectiveTierMaxInitLtvBps(effTier));
             if (tierCap < curCap) curCap = tierCap;

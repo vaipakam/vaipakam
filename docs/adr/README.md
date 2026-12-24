@@ -48,9 +48,10 @@ That's the point of the record.
 | [ADR-0006](0006-three-tier-ci-split.md) | Three-tier CI split — `contracts-fast`, `contracts-full`, `mainnet-gate` | Superseded by [ADR-0011](0011-ci-scope-cifast-profile.md) |
 | [ADR-0007](0007-functionalspecs-doc-sourced.md) | FunctionalSpecs are sourced from documents, never transcribed from code | Accepted |
 | [ADR-0008](0008-per-user-vault-factory.md) | Per-user UUPS vault via factory, not a commingled vault | Accepted |
-| [ADR-0009](0009-bsl-vs-mit-license.md) | BSL-1.1 on the protocol, MIT on the public reference keeper bot | Accepted |
+| [ADR-0009](0009-bsl-vs-mit-license.md) | BSL-1.1 on the protocol, MIT on the public reference keeper bot | Protocol half superseded by [ADR-0012](0012-busl-gpl-and-apache-integration-surface.md); the keeper bot stays MIT |
 | [ADR-0010](0010-canonical-rate-semantics.md) | Canonical limit-order semantics for Offer min/max fields (lender = ceiling, borrower = floor; LTV/HF derived not entered; `loanInitMaxLtvBps` live-at-match) | Accepted |
 | [ADR-0011](0011-ci-scope-cifast-profile.md) | CI compile scope narrowed to the `cifast` foundry profile; full regression is operator-local | Accepted (supersedes [ADR-0006](0006-three-tier-ci-split.md)) |
+| [ADR-0012](0012-busl-gpl-and-apache-integration-surface.md) | BUSL-1.1 changing to GPL-3.0-or-later, with the integration surface under Apache-2.0 | Accepted (supersedes the protocol half of ADR-0009) |
 
 ## Filing a new ADR
 

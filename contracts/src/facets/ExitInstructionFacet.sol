@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -22,6 +23,7 @@ import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {SwapToRepayFacet} from "./SwapToRepayFacet.sol";
@@ -358,12 +360,15 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///         below the level, sell the least collateral whose value less the
     ///         holder's tolerance repays the whole debt, through the first of
     ///         `adapterCalls` that delivers that floor. The caller receives
-    ///         nothing.
+    ///         nothing. A caller on the sanctions list is refused (PLT-066),
+    ///         the holder included; a flagged holder's instruction still runs
+    ///         when anyone else sends it.
     /// @param validUntil The caller's deadline, as on the manual route.
     function runExit(uint256 loanId, LibSwap.AdapterCall[] calldata adapterCalls, uint64 validUntil)
         external
         nonReentrant
     {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         (uint256 b, LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan) =
             _openForRun(loanId, LibVaipakam.EXIT_FORM_CLOSE);
         Plan memory p = _plan(b, loanId, loan, br);
@@ -382,11 +387,13 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///         smallest partial repayment, and keep the loan open. A
     ///         reduction that would retire the whole principal closes the loan
     ///         as {runExit} does. At most once per configured interval. The
-    ///         caller receives nothing.
+    ///         caller receives nothing. A caller on the sanctions list is
+    ///         refused, as on {runExit}.
     function runReduce(uint256 loanId, LibSwap.AdapterCall[] calldata adapterCalls, uint64 validUntil)
         external
         nonReentrant
     {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (uint256 b, LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan) =
             _openForRun(loanId, LibVaipakam.EXIT_FORM_REDUCE);
@@ -502,7 +509,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint64 validUntil
     ) private {
         address holder = br.owner;
-        uint256 collateralBefore = loan.collateralAmount;
+        uint256 collateralBefore = LibLoanCollateral.amount(loan);
         (uint256 sold, uint256 proceeds, uint256 debtPaid) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
@@ -553,7 +560,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         p.calm = CALM_NOT_READ;
         uint256 cap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         p.tolerance = st.toleranceBps > cap ? uint16(cap) : st.toleranceBps;
-        p.skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
+        p.skip = LibStandingInstructions.commonSkip(s, loanId, loan, holder, false);
         // A per-asset pause (lending or collateral asset) is not a skip: the
         // exit is a pre-set repayment from collateral and opens nothing, so it
         // follows the manual swap-to-repay route, which that pause leaves open
@@ -575,26 +582,26 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         }
         bool ok;
         (ok, p.hf) = _healthFactor(loanId);
-        (bool okC, uint256 pC) = LibPairCalm.price1e18(loan.collateralAsset);
+        (bool okC, uint256 pC) = LibPairCalm.price1e18(LibLoanCollateral.asset(loan));
         (bool okP, uint256 pP) = LibPairCalm.price1e18(loan.principalAsset);
         if (!ok || !okC || !okP) {
             if (p.skip == 0) p.skip = LibStandingInstructions.SKIP_PRICE_UNAVAILABLE;
             return p;
         }
         LibPairCalm.Calm calm = LibPairCalm.calmNow(
-            loan.collateralAsset, loan.principalAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
+            LibLoanCollateral.asset(loan), loan.principalAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
         );
         p.calm = uint8(calm);
         if (p.skip == 0 && !st.actInFastMarket) {
             if (calm == LibPairCalm.Calm.Moving) p.skip = LibStandingInstructions.SKIP_NOT_CALM;
             else if (calm == LibPairCalm.Calm.NoCheckpoint) p.skip = LibStandingInstructions.SKIP_NO_CHECKPOINT;
         }
-        if (p.skip == 0 && _topUpActsFirst(b, loanId, loan, p.hf, st.levelHf)) {
+        if (p.skip == 0 && _topUpActsFirst(b, loanId, st.levelHf)) {
             p.skip = LibStandingInstructions.SKIP_TOP_UP_FIRST;
         }
         if (p.skip != 0) return p;
 
-        LibFallback.Rate memory rate = LibFallback.oracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+        LibFallback.Rate memory rate = LibFallback.oracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
         // A reduction that turns into a close sizes the close itself.
         if (p.form == LibVaipakam.EXIT_FORM_REDUCE) _sizeReduce(s, loan, st, rate, p);
         else _sizeClose(loanId, loan, rate, p);
@@ -611,7 +618,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             LibSettlement.computeRepayment(loan, LibVaipakam.calculateLateFee(loanId), block.timestamp);
         p.debt = plan.lenderDue + plan.treasuryShare;
         bool covers;
-        (covers, p.sell, p.floor) = LibSaleSizing.sizeSaleAtRate(rate, p.debt, loan.collateralAmount, p.tolerance);
+        (covers, p.sell, p.floor) = LibSaleSizing.sizeSaleAtRate(rate, p.debt, LibLoanCollateral.amount(loan), p.tolerance);
         if (!covers) {
             (p.sell, p.floor) = (0, 0);
             p.skip = LibStandingInstructions.SKIP_CANNOT_COVER;
@@ -676,7 +683,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             // V' = V - u - 1, less the value of the unit `R` is rounded up by
             // when the late fee runs: the collateral's value less the
             // rounding slack.
-            uint256 value = LibFallback.toPrincipal(rate, loan.collateralAmount);
+            uint256 value = LibFallback.toPrincipal(rate, LibLoanCollateral.amount(loan));
             uint256 slack = Math.mulDiv(1, rate.den, rate.num, Math.Rounding.Ceil) + 1;
             if (g > LibVaipakam.BASIS_POINTS) slack += Math.ceilDiv(LibVaipakam.BASIS_POINTS, keep);
             // Below `h·K > L·g` selling more never reaches the health factor,
@@ -723,11 +730,11 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         uint256 repay = closeBound ? owed : interest + _grossFor(retire, g);
         uint256 safe;
         if (closeBound) {
-            (bool ok, uint256 atOwed,) = LibSaleSizing.sizeSaleAtRate(rate, owed, loan.collateralAmount, p.tolerance);
-            safe = ok ? atOwed : loan.collateralAmount;
+            (bool ok, uint256 atOwed,) = LibSaleSizing.sizeSaleAtRate(rate, owed, LibLoanCollateral.amount(loan), p.tolerance);
+            safe = ok ? atOwed : LibLoanCollateral.amount(loan);
         } else {
             bool covers;
-            (covers, safe,) = LibSaleSizing.sizeSaleAtRate(rate, repay, loan.collateralAmount, p.tolerance);
+            (covers, safe,) = LibSaleSizing.sizeSaleAtRate(rate, repay, LibLoanCollateral.amount(loan), p.tolerance);
             // The bound guarantees both checks at the floor; the second is
             // the route's own figures, kept as a guard against any drift.
             if (!covers || !_reduceReaches(loan, rate, safe, b)) {
@@ -777,9 +784,9 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ) private view returns (Reach memory b) {
         (b.tolerance, b.interest, b.minPartial, b.L, b.h, b.capBps) =
             (p.tolerance, interest, minPartial, L, p.targetUsed, capBps);
-        (b.cPrice, b.cFeedDec) = OracleFacet(address(this)).getAssetPrice(loan.collateralAsset);
+        (b.cPrice, b.cFeedDec) = OracleFacet(address(this)).getAssetPrice(LibLoanCollateral.asset(loan));
         (b.pPrice, b.pFeedDec) = OracleFacet(address(this)).getAssetPrice(loan.principalAsset);
-        b.cDec = LibNumeraireValue.tokenDecimals(loan.collateralAsset);
+        b.cDec = LibNumeraireValue.tokenDecimals(LibLoanCollateral.asset(loan));
         b.pDec = LibNumeraireValue.tokenDecimals(loan.principalAsset);
     }
 
@@ -794,7 +801,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     {
         L = uint256(loan.liquidationLtvBpsAtInit) * BPS_TO_WAD;
         capBps = LibVaipakam.effectiveLoanInitLtvCapBps(
-            loan.initLtvCapBpsAtInit, LibVaipakam.assetInitLtvCeilingBps(loan.collateralAsset)
+            loan.initLtvCapBpsAtInit, LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan))
         );
         h = target;
         if (capBps != 0) {
@@ -865,7 +872,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         if (rLo < rMin) rLo = rMin;
         if (rHi <= rLo || rHi - rLo > b.checks) return safe;
         for (uint256 r = rLo; r < rHi; ++r) {
-            (bool ok, uint256 sale,) = LibSaleSizing.sizeSaleAtRate(rate, r, loan.collateralAmount, b.tolerance);
+            (bool ok, uint256 sale,) = LibSaleSizing.sizeSaleAtRate(rate, r, LibLoanCollateral.amount(loan), b.tolerance);
             if (ok && sale < safe && _reduceReaches(loan, rate, sale, b)) return sale;
         }
         return safe;
@@ -885,7 +892,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     {
         uint256 keep = LibVaipakam.BASIS_POINTS - b.tolerance;
         uint256 g = b.gross;
-        uint256 v1 = LibFallback.toPrincipal(rate, loan.collateralAmount) + 1;
+        uint256 v1 = LibFallback.toPrincipal(rate, LibLoanCollateral.amount(loan)) + 1;
         uint256 xLo;
         {
             // x·(h·K - L·g) >= h·g·P + 10000·h·I - L·g·V1
@@ -906,7 +913,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         }
         sLo = Math.mulDiv(xLo, rate.num, rate.den);
         (, uint256 sMin,) = LibSaleSizing.sizeSaleAtRate(
-            rate, b.interest + _grossFor(b.minPartial, g), loan.collateralAmount, b.tolerance
+            rate, b.interest + _grossFor(b.minPartial, g), LibLoanCollateral.amount(loan), b.tolerance
         );
         if (sMin > sLo) sLo = sMin;
     }
@@ -935,7 +942,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         // collateral down), its health factor and loan-to-value rules.
         uint256 debtV = LibNumeraireValue.toValue(loan.principal - retired, b.pPrice, b.pFeedDec, b.pDec, true);
         uint256 collV =
-            LibNumeraireValue.toValue(loan.collateralAmount - sell, b.cPrice, b.cFeedDec, b.cDec, false);
+            LibNumeraireValue.toValue(LibLoanCollateral.amount(loan) - sell, b.cPrice, b.cFeedDec, b.cDec, false);
         if (collV == 0) return false;
         if (LibRiskMath.healthFactor(collV, loan.liquidationLtvBpsAtInit, debtV) < b.h) return false;
         return b.capBps == 0 || LibRiskMath.ltvBps(debtV, collV) <= b.capBps;
@@ -945,20 +952,10 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///      loan up now and lift its health factor to `level` or above, so
     ///      it acts first (ruling 1: the walk's own sizing read, never a
     ///      per-loan copy of it).
-    function _topUpActsFirst(uint256 b, uint256 loanId, LibVaipakam.Loan storage loan, uint256 hf, uint64 level)
-        private
-        view
-        returns (bool)
-    {
-        uint256 collateral = loan.collateralAmount;
-        if (hf == 0 || collateral == 0) return false;
+    function _topUpActsFirst(uint256 b, uint256 loanId, uint64 level) private view returns (bool) {
         (bool ok, bytes memory ret) =
-            LibPriceRead.trySelfRead(abi.encodeCall(StandingInstructionPlanFacet.topUpNowFor, (b, loanId)));
-        if (!ok || ret.length < 32) return false;
-        uint256 amount = abi.decode(ret, (uint256));
-        if (amount == 0) return false;
-        // The health factor is proportional to the collateral.
-        return Math.mulDiv(hf, collateral + amount, collateral) >= level;
+            LibPriceRead.trySelfRead(abi.encodeCall(StandingInstructionPlanFacet.topUpLiftsTo, (b, loanId, level)));
+        return ok && ret.length >= 32 && abi.decode(ret, (bool));
     }
 
 
@@ -975,9 +972,13 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
         LibVaipakam.ExitSettings memory n
     ) private view {
         LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (LibLoanCollateral.isBasket(loan)) {
+            _requireBasketCarries(loanId, loan, owner, n);
+            return;
+        }
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20
-                || loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+                || LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
                 || loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid
                 || loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
                 || (n.form == LibVaipakam.EXIT_FORM_REDUCE && !loan.allowsPartialRepay)
@@ -1006,6 +1007,33 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     }
 
 
+    /// @dev #4537 C3c — the carriage rule for a basket loan, run by
+    ///      `BasketExitFacet`: an ERC-20 lending asset that is liquid (each
+    ///      leg was admitted guard-priced at opening and each sale reads its
+    ///      own price), a reduction needs partial repayment, the owner not on
+    ///      its lender side, and the basket health factor readable and not
+    ///      already below the level. The level and the target are basket
+    ///      health factors; the reduction's size is the run's own
+    ///      (`LibBasketHolderStep.reduceNeed`), so there is no least-sale
+    ///      search to bound here.
+    function _requireBasketCarries(
+        uint256 loanId,
+        LibVaipakam.Loan storage loan,
+        address owner,
+        LibVaipakam.ExitSettings memory n
+    ) private view {
+        if (
+            loan.assetType != LibVaipakam.AssetType.ERC20
+                || loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
+                || (n.form == LibVaipakam.EXIT_FORM_REDUCE && !loan.allowsPartialRepay)
+        ) revert ExitInstructionNotOffered(loanId);
+        LibAuth.requireNotLenderSide(loan, owner);
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeCall(IBasketHealth.basketHealthFactor, (loanId)));
+        if (!ok || ret.length < 96) revert ExitHealthUnreadable(loanId);
+        (uint256 hf,,) = abi.decode(ret, (uint256, uint256, uint256));
+        if (hf < n.levelHf) revert ExitLevelAboveHealth(hf, n.levelHf);
+    }
 
     function _healthFactor(uint256 loanId) private view returns (bool ok, uint256 hf) {
         bytes memory ret;

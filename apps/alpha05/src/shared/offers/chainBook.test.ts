@@ -25,6 +25,7 @@ function offer(id: bigint, over: Partial<StoredOffer> = {}): StoredOffer {
     collateralAmountMax: 80n,
     collateralAmountFilled: 0n,
     durationDays: 30n,
+    dueBy: 0n,
     tokenId: 0n,
     collateralTokenId: 0n,
     quantity: 0n,
@@ -107,6 +108,7 @@ describe('readChainBook', () => {
     expect(book.heldBack).toBe(2);
     expect(book.unread).toBe(1);
     expect(book.notRead).toBe(0n);
+    expect(book.oldestRead).toBe(1n);
     // Every read is pinned to the one block.
     expect(asked.every((a) => a.endsWith('@42'))).toBe(true);
     expect(blocks.every((b) => b === 42n)).toBe(true);

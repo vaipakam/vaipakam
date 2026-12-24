@@ -13,16 +13,18 @@ import {
   derivedLanes,
   derivedRewardSources,
   envDisagreements,
+  governedSwitches,
   loaderValues,
   keeperFlags,
   termsVersions,
   todayAnchor,
   validate,
 } from '../../../contracts/script/deploy-plan.mjs';
+import { KEEPER_SRC, keeperLaunchList } from '../../../contracts/script/check-permissionless-steps.mjs';
 
 const DESIRED = join(CONTRACTS_DIR, 'deployments/testnets.desired.json');
 const real = () => JSON.parse(readFileSync(DESIRED, 'utf8'));
-const ctx = { flags: keeperFlags(), terms: termsVersions() };
+const ctx = { flags: keeperFlags(), terms: termsVersions(), switches: governedSwitches() };
 const goodEnv = {
   CCIP_LANE_CHAIN_IDS_BASE_SEPOLIA: '97,421614',
   CCIP_LANE_CHAIN_IDS_ARB_SEPOLIA: '84532',
@@ -72,6 +74,9 @@ test('the launch waits for the armed day read from the chain, not a fixed distan
   assert.ok(!lines.includes('clock +86400'));
 });
 
+const graceRow = (d) => d.settings.findIndex((x) => x.setter.startsWith('setGraceBuckets'));
+const refusalRow = (d) => d.settings.find((x) => x.refusal);
+
 test('validation refuses the mistakes the file invites', () => {
   const cases = [
     [(d) => { d.chains['arb-sepolia'].role = 'canonical'; }, /exactly one canonical/],
@@ -85,13 +90,35 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.settings[0].chains = ['sepolia']; }, /chains must be "all" or a list of the file's chains/],
     [(d) => { d.rewards.anchor = 1795305601; }, /00:00 UTC/],
     [(d) => { d.roles.bots.keeper.roles = ['keeper']; }, /\*_ROLE names/],
+    [(d) => { d.roles.bots.keeper.roles.push('WATCHER_ROLE'); }, /roles.bots.keeper: the account holding WATCHER_ROLE may hold no other role/],
     [(d) => { d.records.keeperAddress = 'nobody'; }, /not under roles.bots/],
     [(d) => { d.sanctionsClearance.timelocks = ['bnb-testnet']; }, /sanctionsClearance.timelocks/],
     [(d) => { delete d.settings[0].source; }, /source must say where the value comes from/],
     [(d) => { d.network = 'mainnet'; d.settings[0].source = CARRIED; }, /a carried row is refused/],
     [(d) => { d.settings[4].expect = []; }, /needs value, or args and expect/],
     [(d) => { d.settings[4].args[1] = '1,2'; }, /each value must be one plain word/],
+    [(d) => { d.settings[graceRow(d)].args[0] = []; }, /a list argument needs items/],
+    [(d) => { d.settings[graceRow(d)].args[0][1] = ['30', '1;2']; }, /each value must be one plain word/],
+    [(d) => { d.settings[graceRow(d)].reads = [{ getterArgs: ['6'] }]; }, /reads/],
+    ...[{}, [null], '6', [['6']], [{ getterArgs: '6', expect: ['1'] }]].map((reads) => [(d) => { d.settings[graceRow(d)].reads = reads; }, /reads must be a list of/]),
+    ...['args', 'expect', 'getterArgs'].map((k) => [(d) => { d.settings[4][k] = '6'; }, new RegExp(`${k} must be a list`)]),
+    [(d) => { delete refusalRow(d).refusal.answers['0xde83bbec']; }, /refusal.answers must give/],
+    [(d) => { refusalRow(d).refusal.answers['0xde83bbec'] = 'true'; }, /refusal.answers must give/],
+    [(d) => { refusalRow(d).refusal.args = ['1;2']; }, /refusal needs call/],
+    [(d) => { refusalRow(d).refusal = null; }, /refusal needs call/],
+    [(d) => { refusalRow(d).getter = 'getX()(bool)'; }, /not both/],
+    [(d) => { d.keeper.armed['arb-sepolia'].pop(); }, /arb-sepolia: differs from base-sepolia's list/],
+    [(d) => { d.keeper.confidenceExtraAssets = ['0x1;2']; }, /must list testnetMocks names/],
     [(d) => { d.priorDiamonds.openState = 'keep'; }, /priorDiamonds.openState must be "orphan"/],
+    [(d) => { delete d.switches['setKeepersPaused(bool)']; }, /setKeepersPaused\(bool\): a switch an admin sets on the Diamond that the file does not state/],
+    [(d) => { d.switches['setBasketsEnabled(bool)'] = d.switches['setKeepersPaused(bool)']; }, /switches\.setBasketsEnabled\(bool\): also a settings row on base-sepolia/],
+    [(d) => { delete d.switches['setFeeEntitlementEnabled(bool)']; }, /setFeeEntitlementEnabled\(bool\): .* does not state on arb-sepolia, bnb-testnet;/],
+    [(d) => { d.switches['setFeeEntitlementEnabled(bool)'].chains = ['mars']; }, /chains must list the file's chains it covers/],
+    [(d) => { d.switches['setNoSuch(bool)'] = d.switches['setKeepersPaused(bool)']; }, /setNoSuch\(bool\): not a switch an admin sets/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].expect = ['maybe']; }, /needs a getter and expect/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].kind = 'later'; }, /kind must be/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].reason = 'off'; }, /needs a reason/],
+    [(d) => { d.network = 'mainnet'; d.switches['setKeepersPaused(bool)'].kind = 'awaitingRuling'; }, /may hold no switch awaiting a ruling/],
     [(d) => { d.priorDiamonds._why = ' '; }, /priorDiamonds._why must record the owner decision/],
   ];
   for (const [mutate, re] of cases) {
@@ -169,6 +196,47 @@ test('a setting with several arguments is sent whole and read back by its first 
   assert.match(lines[3], /cut -d' ' -f1-4 \| tr 'A-F' 'a-f'\)" = "60000000000000000000 16666666666666667 10000000000000000000000 1000000000000000000"$/);
 });
 
+test('the grace schedule is sent as one list and read back at 1, 6 and 7 days on every testnet (#4423)', () => {
+  const lines = plan().split('\n');
+  for (const c of ['base-sepolia', 'arb-sepolia', 'bnb-testnet']) {
+    const mine = lines.filter((l) => l.startsWith(`cmd ${c} `) && /GraceBuckets|getEffectiveGraceSeconds/.test(l));
+    assert.equal(mine.length, 4, c);
+    assert.match(mine[0], /'setGraceBuckets\(\(uint256,uint256\)\[\]\)' '\[\(7,21600\),\(30,86400\),\(90,259200\),\(180,604800\),\(365,1209600\),\(0,2592000\)\]'/);
+    assert.match(mine[1], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 1 --rpc-url.*= "21600"$/);
+    assert.match(mine[2], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 6 --rpc-url.*= "21600"$/);
+    assert.match(mine[3], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 7 --rpc-url.*= "86400"$/);
+  }
+});
+
+test('claim runs, grace sales and rate auctions are stated off, set off and read back off on every testnet', () => {
+  const lines = plan().split('\n');
+  for (const [setter, getter] of [['setClaimRunEnabled(bool)', 'claimRunEnabled()'], ['setGraceSaleEnabled(bool)', 'graceSaleEnabled()'], ['setRateAuctionEnabled(bool)', 'getRateAuctionSettings()']]) {
+    assert.match(real().settings.find((s) => s.setter === setter).source, /^Off on purpose/);
+    for (const c of ['base-sepolia', 'arb-sepolia', 'bnb-testnet']) {
+      const at = lines.findIndex((l) => l.startsWith(`cmd ${c} `) && l.includes(`'${setter}' false `));
+      assert.ok(at > 0, `${c} ${setter}`);
+      assert.ok(lines[at + 1].includes(`'${getter}(`) && lines[at + 1].endsWith(`-f1-1 | tr 'A-F' 'a-f')" = "false"`), lines[at + 1]);
+    }
+  }
+});
+
+test('the switch inventory is every facet function that takes one bool and checks the admin role', () => {
+  const s = governedSwitches();
+  // A header check, a body check, and a wallet's own choice, which is neither.
+  assert.ok(s.has('setClaimRunEnabled(bool)') && s.has('setGraceSaleEnabled(bool)') && s.has('setBasketsEnabled(bool)'));
+  for (const own of ['setKeeperAccess(bool)', 'setRiskStrictMode(bool)', 'setVPFIDiscountConsent(bool)']) assert.ok(!s.has(own), own);
+});
+
+test('a switch the launch list decides is stated as the list states it', () => {
+  const list = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'script/launch/launch-list.json'), 'utf8'));
+  const row = (id) => list.rows.find((r) => r.id === id).launch.testnet;
+  const d = real();
+  const word = (v) => [String(v === 'on')];
+  assert.deepEqual(d.switches['setFlashLendingEnabled(bool)'].expect, word(row('flash-lending')));
+  assert.deepEqual(d.switches['setInternalMatchEnabled(bool)'].expect, word(row('internal-match')));
+  assert.deepEqual(Object.values(d.switches).filter((e) => e.kind === 'launchList').length, 2);
+});
+
 test('the service capacity escrow is bound and recorded before the settings switch the channel on', () => {
   const lines = plan().split('\n');
   const bind = lines.findIndex((l) => l.startsWith('cmd bnb-testnet ') && l.includes('BindServiceCapacityEscrow.s.sol --rpc-url'));
@@ -181,9 +249,22 @@ test('every setting is applied and read back on its own chains only', () => {
   const grace = lines.filter((l) => l.includes('RewardGraceSeconds'));
   assert.equal(grace.length, 2);
   assert.ok(grace.every((l) => l.startsWith('cmd base-sepolia ')));
-  const gate = lines.filter((l) => l.includes('RiskAccessGateEnabled'));
-  assert.equal(gate.length, 6);
-  assert.ok(lines.some((l) => /test "\$\(cast call "\$D" 'getRiskAccessGateEnabled\(\)\(bool\)'/.test(l)));
+  const fills = lines.filter((l) => l.includes('PartialFillEnabled'));
+  assert.equal(fills.length, 6);
+  assert.ok(lines.some((l) => /test "\$\(cast call "\$D" 'getPartialFillEnabled\(\)\(bool\)'/.test(l)));
+});
+
+test('the switches that need an earned tier start off, and no step of the deploy turns them on', () => {
+  const lines = plan().split('\n');
+  for (const [setter, getter] of [
+    ['setRiskAccessGateEnabled(bool)', 'getRiskAccessGateEnabled()(bool)'],
+    ['setDepthTieredLtvEnabled(bool)', 'getDepthTieredLtvEnabled()(bool)'],
+  ]) {
+    const e = real().switches[setter];
+    assert.equal(e.getter, getter);
+    assert.deepEqual(e.expect, ['false']);
+    assert.ok(!lines.some((l) => l.includes(`'${setter}' true`)));
+  }
 });
 
 test('hand steps sign through vk_cast_send and never carry a key or a literal RPC', () => {
@@ -212,6 +293,59 @@ test('the keeper arming list is printed per chain', () => {
   assert.match(plan(), /# {3}arb-sepolia: KEEPER_ENABLED GRACE_DEFAULT_ENABLED/);
 });
 
+test('a mainnet names its launch assets before confidence readings are armed', () => {
+  const A = `0x${'a1'.repeat(20)}`;
+  const about = (d) => validate(d, ctx).filter((x) => x.includes('launchAssets'));
+  const at = (network, keeper) => {
+    const d = real();
+    d.network = network;
+    d.keeper.armed['base-sepolia'] = ['KEEPER_ENABLED', 'CONFIDENCE_READING_ENABLED'];
+    d.keeper.armed['arb-sepolia'] = d.keeper.armed['bnb-testnet'] = [];
+    return Object.assign(d, { keeper: { ...d.keeper, ...keeper } });
+  };
+  assert.match(about(at('mainnet', {})).join(), /base-sepolia: CONFIDENCE_READING_ENABLED needs every launch asset/);
+  assert.equal(about(at('mainnet', { launchAssets: { 'arb-sepolia': [A] } })).length, 1, 'another chain\'s list does not count');
+  assert.deepEqual(about(at('mainnet', { launchAssets: { 'base-sepolia': [A] } })), []);
+  assert.deepEqual(about(at('testnet', {})), []);
+  for (const list of [[], 'x', ['0x12'], [`0x${'0'.repeat(40)}`]]) assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': list } })).join(), /must be a list of asset addresses/);
+  assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': [A, A.toUpperCase().replace('0X', '0x')] } })).join(), /listed twice/);
+  assert.match(about(at('mainnet', { launchAssets: { mars: [A] } })).join(), /mars is not one of/);
+
+});
+
+test('the keeper\'s extra assets are one setting: launch assets and test tokens together, each once, by chain', () => {
+  const [A, B, C] = ['a1', 'b2', 'c3'].map((x) => `0x${x.repeat(20)}`);
+  const settings = (keeper) => {
+    const d = real();
+    delete d.keeper.confidenceExtraAssets;
+    Object.assign(d.keeper, keeper);
+    const text = plan(d);
+    // Counted by name: a second line for the setting would replace the first
+    // in a settings file.
+    assert.ok(text.split('CONFIDENCE_EXTRA_ASSETS').length <= 2, text);
+    return { text, entries: /CONFIDENCE_EXTRA_ASSETS=(.*)/.exec(text)?.[1].split(',') };
+  };
+  const launchAssets = { 'base-sepolia': [A, B], 'arb-sepolia': [B, C] };
+  const launch = [`84532:${A}`, `84532:${B}`, `421614:${B}`, `421614:${C}`];
+  const mocks = (names) => [84532, 421614, 97].flatMap((id) => names.map((n) => `${id}:<testnetMocks.${n}>`));
+
+  // Launch assets alone: ready to paste, and every entry is one the keeper reads.
+  const alone = settings({ launchAssets });
+  assert.deepEqual(alone.entries.sort(), [...launch].sort());
+  assert.ok(alone.entries.every((e) => /^[1-9][0-9]*:0x[0-9a-fA-F]{40}$/.test(e)));
+  assert.match(alone.text, new RegExp(`base-sepolia \\(84532\\): ${A},${B}\\n`));
+  assert.doesNotMatch(alone.text, /testnetMocks\.name/);
+
+  // Test tokens alone, and a testnet with both: one line, nothing dropped,
+  // nothing twice.
+  assert.deepEqual(settings({ confidenceExtraAssets: ['liquidToken', 'mWeth'] }).entries.sort(), mocks(['liquidToken', 'mWeth']).sort());
+  const both = settings({ launchAssets, confidenceExtraAssets: ['liquidToken', 'mWeth', 'liquidToken'] });
+  assert.deepEqual(both.entries.sort(), [...launch, ...mocks(['liquidToken', 'mWeth'])].sort());
+  assert.match(both.text, /Replace each <testnetMocks\.name> below/);
+
+  assert.equal(settings({}).entries, undefined);
+});
+
 test('the plan names the desired file and its hash, so the plan digest covers it', () => {
   assert.match(plan().split('\n')[0], /^# desired x\.json sha256 f{64}$/);
 });
@@ -226,4 +360,137 @@ test('the canonical reward chain is the one Deployments.isCanonicalRewardChainId
   const ids = new Set([...body.matchAll(/chainId == (\d+)/g)].map((m) => Number(m[1])));
   assert.ok(ids.size > 0);
   for (const [slug, c] of Object.entries(CHAINS)) assert.equal(Boolean(c.canonicalReward), ids.has(c.chainId), slug);
+});
+
+test('the prepay buffer is set before its switch, and a refused call is asked only after the launch, on every chain', () => {
+  const lines = plan().split('\n');
+  const at = (re) => lines.findIndex((l) => re.test(l));
+  assert.ok(at(/setPrepayListingBufferBps/) > 0 && at(/setPrepayListingBufferBps/) < at(/setPrepayListingEnabled/));
+  const asks = lines.map((l, i) => [l, i]).filter(([l]) => l.includes('triggerLiquidationDiscounted'));
+  assert.equal(asks.length, 3);
+  const lastLaunch = lines.map((l) => / launch\b/.test(l) && l.startsWith('step ')).lastIndexOf(true);
+  assert.ok(asks.every(([l, i]) => i > lastLaunch && l.includes('*0x045f33d1*)')));
+});
+
+const launchList = {
+  required: new Map([
+    ['A_ENABLED', { reason: 'liveness', step: 'C.a()' }],
+    ['P_ENABLED', { reason: 'with-feature', feature: 'setPeriodicInterestEnabled(bool)', step: 'C.p()' }],
+  ]),
+  parents: new Map([['REWARD_ENTRY_SETTLE_ENABLED', 'REWARD_HORIZON_HEARTBEAT_ENABLED']]),
+};
+const armedProblems = (d, launch) => validate(d, { ...ctx, ...(launch ? { launch } : {}) }).filter((x) => /required on a main network|arms a step|writes nothing without/.test(x));
+
+test('a main network must arm every required keeper flag; a test network need not', () => {
+  const d = real();
+  assert.deepEqual(armedProblems(d, launchList), []);
+  d.network = 'mainnet';
+  const p = armedProblems(d, launchList);
+  assert.equal(p.length, 6);
+  assert.ok(p.includes('keeper.armed.arb-sepolia: A_ENABLED is required on a main network (liveness: C.a())'));
+  // The feature's flag is required only where the file turns the feature on.
+  d.settings.find((s) => s.setter === 'setPeriodicInterestEnabled(bool)').value = 'false';
+  assert.ok(armedProblems(d, launchList).every((x) => /A_ENABLED/.test(x)));
+});
+
+test('the committed list is what a main network is held to', () => {
+  const { required } = keeperLaunchList();
+  assert.deepEqual([...required.keys()].sort(), [
+    'AUTOMATION_NOTICE_ENABLED', 'AUTO_EXTEND_ENABLED', 'CLAIM_RUN_ENABLED', 'CONFIDENCE_READING_ENABLED', 'CROSS_CHECK_READING_ENABLED', 'EXIT_RUNNER_ENABLED', 'EXPIRED_TEARDOWN_ENABLED',
+    'FALLBACK_END_ENABLED', 'FALLBACK_FINISH_ENABLED', 'GRACE_DEFAULT_ENABLED', 'GRACE_SALE_ENABLED', 'HELD_RECOMMIT_ENABLED', 'KEEPER_ENABLED', 'PERIODIC_SETTLE_ENABLED',
+    'POSITION_UPKEEP_ENABLED', 'PREPAY_AUTO_LIST_ENABLED', 'PREPAY_SALE_SANCTIONS_SYNC_ENABLED', 'PRICE_CHECKPOINT_ENABLED', 'PROTECTED_ACCOUNT_ENABLED', 'PROTECTED_ALERTS_ENABLED',
+    'PROTECTED_LOCK_ENABLED', 'PROTOCOL_UPKEEP_ENABLED', 'RATE_REFERENCE_UPDATE_ENABLED', 'SANCTIONS_FLAG_REFRESH_ENABLED', 'SEQUENCER_RECORD_ENABLED', 'STANDING_PAYMENTS_ENABLED', 'STANDING_TOPUP_ENABLED',
+    'TERMS_ALERT_ENABLED', 'VAULT_BEACON_UPKEEP_ENABLED',
+  ]);
+  for (const { feature } of required.values()) if (feature && feature !== 'always' && !feature.startsWith('keeper.')) assert.ok(ctx.switches.has(feature), feature);
+  const d = real();
+  d.network = 'mainnet';
+  // The test networks arm the whole list: grace sales are off there, and the
+  // file says nothing of a lock by chat.
+  const missing = new Set(armedProblems(d).map((x) => x.match(/: (\w+) is required/)?.[1]));
+  assert.deepEqual([...missing], []);
+  assert.equal(required.get('PROTOCOL_UPKEEP_ENABLED').feature, 'always');
+  for (const l of Object.values(d.keeper.armed)) l.splice(l.indexOf('GRACE_DEFAULT_ENABLED'), 1);
+  assert.match(armedProblems(d).join('\n'), /base-sepolia: GRACE_DEFAULT_ENABLED is required/);
+  for (const l of Object.values(d.keeper.armed)) for (const f of required.keys()) if (!l.includes(f)) l.push(f);
+  assert.deepEqual(armedProblems(d), []);
+});
+
+test('a promised pass is required wherever what it serves is offered', () => {
+  const d = real();
+  d.network = 'mainnet';
+  const launch = { parents: new Map(), required: new Map([
+    ['LOCK_X', { reason: 'promised', feature: 'keeper.lockByChat', step: 'C.a()' }],
+    ['EXTEND_X', { reason: 'promised', feature: 'setAutoExtendEnabled(bool)', step: 'C.b()' }],
+    ['ALERT_X', { reason: 'promised', feature: 'always', step: 'C.a()' }],
+  ]) };
+  const asked = (f) => armedProblems(d, launch).filter((x) => x.includes(`${f} is required on a main network (promised`)).length;
+  const stated = () => validate(d, { ...ctx, launch }).some((x) => /keeper\.lockByChat: must be true or false/.test(x));
+  // A main network that does not say whether the lock by chat is offered is refused.
+  assert.equal(stated(), true);
+  d.keeper.lockByChat = false;
+  assert.equal(stated(), false);
+  assert.deepEqual([asked('LOCK_X'), asked('EXTEND_X'), asked('ALERT_X')], [0, 3, 3]);
+  d.keeper.lockByChat = true;
+  d.settings.find((s) => s.setter === 'setAutoExtendEnabled(bool)').value = 'false';
+  assert.deepEqual([asked('LOCK_X'), asked('EXTEND_X'), asked('ALERT_X')], [3, 0, 3]);
+});
+
+test('the watcher rule reads the account, however many entries name it', () => {
+  const d = real();
+  const { address } = d.roles.bots.keeper;
+  d.roles.bots.watcher = { address: `0x${address.slice(2).toLowerCase()}`, roles: ['WATCHER_ROLE'] };
+  assert.ok(validate(d, ctx).some((x) => /roles.bots.keeper, watcher: the account holding WATCHER_ROLE may hold no other role/.test(x)));
+  d.roles.bots.watcher.address = `0x${'12'.repeat(20)}`;
+  assert.deepEqual(validate(d, ctx), []);
+});
+
+test('every network keeps a feature off while no keeper runs a step it needs', () => {
+  const d = real();
+  const gaps = (l) => validate(d, { ...ctx, ...(l ? { launch: l } : {}) }).filter((x) => /no keeper runs/.test(x));
+  assert.deepEqual(gaps(), [], 'the committed file states its one exception');
+  const advances = d.settings.find((s) => s.setter === 'setAdvancesEnabled(bool)');
+  const stated = advances.keeperGap;
+  delete advances.keeperGap;
+  assert.equal(gaps().length, 3, 'a test network needs the statement');
+  advances.keeperGap = { '#3760': ' ' };
+  assert.equal(gaps().length, 3, 'and a reason in it');
+  advances.keeperGap = stated;
+  const baskets = d.settings.find((s) => s.setter === 'setBasketsEnabled(bool)');
+  baskets.value = 'true';
+  assert.ok(gaps().length >= 3, 'each switch needs its own');
+  baskets.value = 'false';
+  assert.ok(validate(d, { ...ctx, launch: { required: new Map(), parents: new Map(), gaps: [] } }).some((x) => /keeperGap names #3760, which is no open keeper gap/.test(x)), 'a closed gap leaves the file');
+  d.network = 'mainnet';
+  assert.equal(gaps().length, 3, 'a main network can state no exception');
+  const l = { required: new Map(), parents: new Map(), gaps: [{ step: 'C.pay()', feature: 'setAdvancesEnabled(bool)', issue: '#9' }] };
+  assert.equal(gaps(l).length, 3);
+  assert.match(gaps(l)[0], /setAdvancesEnabled\(bool\): on for \S+, and no keeper runs C\.pay\(\) yet \(#9\)/);
+  d.settings.find((s) => s.setter === 'setAdvancesEnabled(bool)').value = 'false';
+  assert.deepEqual(gaps(l), []);
+  assert.deepEqual(gaps(), [], 'baskets and rate auctions are off in the committed file');
+  for (const { feature } of keeperLaunchList().gaps) assert.ok(ctx.switches.has(feature), feature);
+});
+
+test('the asset rankings are armed only with a source they read', () => {
+  const d = real();
+  for (const l of Object.values(d.keeper.armed)) l.push('ASSET_RANKINGS_ENABLED');
+  const found = () => armedProblems(d);
+  assert.equal(found().length, 3);
+  // The liquidity readings' own source is not one the rankings read.
+  for (const l of Object.values(d.keeper.armed)) l.push('MARKET_DATA_DEFILLAMA_ENABLED');
+  assert.equal(found().length, 3);
+  for (const l of Object.values(d.keeper.armed)) l.push('MARKET_DATA_COINPAPRIKA_ENABLED');
+  assert.deepEqual(found(), []);
+  // The switches are those of the sources the pass reads in the keeper's code.
+  const src = (f) => readFileSync(join(KEEPER_SRC, f), 'utf8');
+  const map = src('assetRankings.ts').match(/RANKING_SOURCE_OF[^{]*\{([^}]*)\}/)[1];
+  const reads = [...map.matchAll(/: '(\w+)'/g)].map((m) => src('marketDataSources.ts').match(new RegExp(`${m[1]}: \\{[^}]*switchFlag: '(\\w+)'`))[1]);
+  assert.deepEqual(keeperLaunchList().needsOneOf.get('ASSET_RANKINGS_ENABLED'), reads);
+});
+
+test('a step armed without the pass it sits in is refused on any network', () => {
+  const d = real();
+  for (const l of Object.values(d.keeper.armed)) l.splice(l.indexOf('REWARD_HORIZON_HEARTBEAT_ENABLED'), 1);
+  assert.match(armedProblems(d).join('\n'), /REWARD_ENTRY_SETTLE_ENABLED arms a step of a pass that REWARD_HORIZON_HEARTBEAT_ENABLED gates/);
 });

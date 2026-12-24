@@ -31,7 +31,7 @@
 
 import type { Address, Hex } from 'viem';
 import { describeFailure, summarizeFailure } from '@vaipakam/lib/errorDescription';
-import { isDefinitiveRejection } from './submissionQueue';
+import { ALREADY_KNOWN, isDefinitiveRejection } from './sendErrors';
 import type { KeeperD1 } from './env';
 import {
   PRIVATE_ROUTE_FLOOR_TTL_MS,
@@ -197,8 +197,6 @@ export interface RebroadcastDeps {
   now(): number;
 }
 
-/** A broadcast answer that says the node already holds these bytes. */
-const ALREADY_KNOWN = /already known|known transaction/i;
 /** A broadcast answer that says the nonce is already mined. */
 const NONCE_MINED = /nonce too low/i;
 

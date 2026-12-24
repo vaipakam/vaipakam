@@ -11,6 +11,7 @@ import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {AddCollateralFacet} from "../../src/facets/AddCollateralFacet.sol";
 import {PrecloseFacet} from "../../src/facets/PrecloseFacet.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsBasicLifecycle
@@ -141,7 +142,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
         if (step == 0) {
             vm.startBroadcast(borrowerKey);
             weth.approve(diamond, COLLATERAL_AMOUNT);
-            uint256 posted = OfferCreateFacet(diamond).createOffer(_borrowerOfferStandard(), type(uint64).max);
+            uint256 posted = OfferPostCommit.post(borrowerKey, diamond, _borrowerOfferStandard(), type(uint64).max);
             vm.stopBroadcast();
             console.log("Borrower created offer:", posted);
             return _keep(OFFER, posted);
@@ -208,7 +209,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
             p.collateralAmountMax = 200e18;
             vm.startBroadcast(lenderKey);
             usdc.approve(diamond, LOAN_AMOUNT);
-            uint256 posted = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+            uint256 posted = OfferPostCommit.post(lenderKey, diamond, p, type(uint64).max);
             vm.stopBroadcast();
             console.log("Lender offer created:", posted);
             return _keep(OFFER, posted);
@@ -232,7 +233,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
             p.collateralTokenId = 110; // the borrower's
             vm.startBroadcast(borrowerKey);
             nft721.approve(diamond, 110);
-            uint256 posted = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+            uint256 posted = OfferPostCommit.post(borrowerKey, diamond, p, type(uint64).max);
             vm.stopBroadcast();
             console.log("Borrower offer with ERC-721 collateral:", posted);
             return _keep(OFFER, posted);
@@ -257,7 +258,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
             p.collateralQuantity = 10;
             vm.startBroadcast(borrowerKey);
             nft1155.setApprovalForAll(diamond, true);
-            uint256 posted = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+            uint256 posted = OfferPostCommit.post(borrowerKey, diamond, p, type(uint64).max);
             vm.stopBroadcast();
             console.log("Borrower offer with ERC-1155 collateral:", posted);
             return _keep(OFFER, posted);
@@ -304,7 +305,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
         vm.startBroadcast(newLenderKey);
         if (assetType == LibVaipakam.AssetType.ERC721) nft721.approve(diamond, tokenId);
         else nft1155.setApprovalForAll(diamond, true);
-        uint256 offerId = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+        uint256 offerId = OfferPostCommit.post(newLenderKey, diamond, p, type(uint64).max);
         vm.stopBroadcast();
         console.log("Lender rental offer:", offerId);
         _keep(OFFER, offerId);
@@ -348,7 +349,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
             p.collateralAmountMax = 1000e18;
             vm.startBroadcast(lenderKey);
             illiquidLending.approve(diamond, 500e18);
-            uint256 posted = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+            uint256 posted = OfferPostCommit.post(lenderKey, diamond, p, type(uint64).max);
             vm.stopBroadcast();
             console.log("Lender offer (both legs illiquid):", posted);
             return _keep(OFFER, posted);
@@ -375,7 +376,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
             p.prepayAsset = address(illiquidToken);
             vm.startBroadcast(lenderKey);
             illiquidToken.approve(diamond, 200e18);
-            uint256 posted = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+            uint256 posted = OfferPostCommit.post(lenderKey, diamond, p, type(uint64).max);
             vm.stopBroadcast();
             console.log("Lender offer (illiquid lending, liquid collateral):", posted);
             return _keep(OFFER, posted);

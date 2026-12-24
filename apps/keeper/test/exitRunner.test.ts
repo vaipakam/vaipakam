@@ -6,6 +6,7 @@
  * just the outcome tag; the send tests assert the executor the instruction's
  * form names, the size the preview gave, and the block every gate read used.
  */
+import { ItemTurns } from '../src/itemTurns';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { armHeldFence } from './helpers/epochFence';
 import {
@@ -84,9 +85,12 @@ interface Scene {
   unmined?: number;
   calls?: number;
   simulateRevert?: string;
+  /** What the chain shows once the quote was asked for. */
+  late?: Pick<Scene, 'preview' | 'form' | 'loan'>;
 }
 
-function harness(scene: Scene) {
+function harness(first: Scene) {
+  let scene = first;
   const writes: { functionName: string; args: readonly unknown[] }[] = [];
   const quoted: { sell: bigint; toleranceBps: number }[] = [];
   const simulations: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }[] = [];
@@ -141,6 +145,7 @@ function harness(scene: Scene) {
     readCutoff: Number.POSITIVE_INFINITY,
     buildRoute: async (_loan, sell, toleranceBps) => {
       quoted.push({ sell, toleranceBps });
+      scene = { ...first, ...first.late };
       const n = scene.calls ?? 1;
       return {
         ranked: [],
@@ -164,6 +169,78 @@ describe('pickDueByHealth — closest to liquidation first', () => {
       const r = pickDueByHealth([1n, 2n], (id) => health.get(id), round, 1);
       expect(r.picked).toEqual([2n]);
       expect(r.deferred).toEqual([1n]);
+    }
+  });
+
+  it('gives the others their turn while the lowest one stays due and unsold, then comes back to it', () => {
+    const health = new Map([[1n, hf(1.01)], [2n, hf(1.1)], [3n, hf(1.2)]]);
+    const turns = new ItemTurns();
+    const order: bigint[] = [];
+    for (let run = 0; run < 5; run += 1) {
+      const [id] = pickDueByHealth([1n, 2n, 3n], (x) => health.get(x), run, 1, turns).picked;
+      order.push(id);
+      turns.tried(String(id), Date.now() + run);
+    }
+    expect(order[0]).toBe(1n);
+    for (const id of [1n, 2n, 3n]) expect(order).toContain(id);
+    // One newly due gets its attempt within two runs, whatever is retried.
+    health.set(4n, hf(1.3));
+    const next: bigint[] = [];
+    for (let run = 5; run < 7; run += 1) {
+      const [id] = pickDueByHealth([1n, 2n, 3n, 4n], (x) => health.get(x), run, 1, turns).picked;
+      next.push(id);
+      turns.tried(String(id), Date.now() + run);
+    }
+    expect(next).toContain(4n);
+  });
+
+  it('tries a due exit however many others stay due below it, one attempt a minute', () => {
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      for (const others of [59, 60, 61, 80, 200]) {
+        // Every other exit is closer to liquidation, and none is ever filled.
+        const last = BigInt(others + 1);
+        const due = Array.from({ length: others + 1 }, (_, i) => BigInt(i + 1));
+        const turns = new ItemTurns();
+        const triedAt: number[] = [];
+        for (let run = 0; run < 4 * (others + 1); run += 1) {
+          clock.mockReturnValue(run * 60_000);
+          const [id] = pickDueByHealth(due, (x) => hf(1.01) + x, run, 1, turns).picked;
+          if (id === last) triedAt.push(run);
+          turns.tried(String(id));
+        }
+        // Once a round, whatever the number: never kept out for good.
+        const waits = triedAt.map((run, i) => run - (triedAt[i - 1] ?? 0));
+        expect(triedAt.length).toBeGreaterThanOrEqual(3);
+        expect(Math.max(...waits)).toBeLessThanOrEqual(others + 2);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('tries a due exit however many others leave the list after a try and come back as new', () => {
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      for (const others of [61, 62, 80, 200]) {
+        const last = BigInt(others + 1);
+        const backAt = new Map<bigint, number>();
+        const turns = new ItemTurns();
+        const triedAt: number[] = [];
+        for (let run = 0; run < 2000; run += 1) {
+          clock.mockReturnValue(run * 60_000);
+          const due = Array.from({ length: others + 1 }, (_, i) => BigInt(i + 1)).filter((x) => (backAt.get(x) ?? 0) <= run);
+          const [id] = pickDueByHealth(due, (x) => hf(1.01) + x, run, 1, turns).picked;
+          turns.tried(String(id));
+          if (id === last) triedAt.push(run);
+          else backAt.set(id, run + 61); // off the list for an hour: new again
+        }
+        const waits = triedAt.map((run, i) => run - (triedAt[i - 1] ?? 0));
+        expect(triedAt.length).toBeGreaterThan(5);
+        expect(Math.max(...waits)).toBeLessThanOrEqual(2 * (others + 1));
+      }
+    } finally {
+      clock.mockRestore();
     }
   });
 
@@ -254,15 +331,36 @@ describe('attemptExit', () => {
     expect(h.writes).toEqual([]);
   });
 
-  it('sends nothing when the contract would skip the run at the gate block', async () => {
+  it('asks for no quote when the contract would skip the run already', async () => {
     const h = harness({ preview: preview({ due: false, skip: 7 }) });
     await expect(attemptExit(h.deps, LOAN_ID)).resolves.toEqual({
       kind: 'skipped',
-      reason: 'gate:not-due (account-locked)',
+      reason: 'not-due (account-locked)',
     });
     expect(h.quoted).toEqual([]);
     expect(h.simulations).toEqual([]);
     expect(h.writes).toEqual([]);
+  });
+
+  it.each([
+    ['the loan recovered', { preview: preview({ due: false }) }, 'gate:not-due'],
+    ['the account was locked', { preview: preview({ due: false, skip: 7 }) }, 'gate:not-due (account-locked)'],
+    ['the instruction ended', { form: EXIT_FORM.None }, 'gate:no-instruction-in-force'],
+    ['the instruction changed form', { form: EXIT_FORM.Reduce }, 'gate:form-changed (runExit->runReduce)'],
+    ['the tolerance changed', { preview: preview({ toleranceBps: 90 }) }, 'gate:tolerance-changed (150->90)'],
+  ])('sends nothing when %s during the quote', async (_what, late, reason) => {
+    const h = harness({ late });
+    await expect(attemptExit(h.deps, LOAN_ID)).resolves.toEqual({ kind: 'skipped', reason });
+    expect(h.quoted).toHaveLength(1);
+    expect(h.simulations).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('sends the size the gate reads when the price moved during the quote', async () => {
+    const moved = 31n * 10n ** 16n;
+    const h = harness({ late: { preview: preview({ collateralToSell: moved }) } });
+    await expect(attemptExit(h.deps, LOAN_ID)).resolves.toMatchObject({ kind: 'submitted', sell: moved });
+    expect(h.quoted[0]!.sell).toBe(DUE.collateralToSell);
   });
 
   it('sends nothing when the instruction was cleared since the scan', async () => {
@@ -284,7 +382,7 @@ describe('attemptExit', () => {
     const h = harness({ form: EXIT_FORM.None });
     await expect(attemptExit(h.deps, LOAN_ID)).resolves.toEqual({
       kind: 'skipped',
-      reason: 'gate:no-instruction-in-force',
+      reason: 'no-instruction-in-force',
     });
     expect(h.quoted).toEqual([]);
     expect(h.writes).toEqual([]);

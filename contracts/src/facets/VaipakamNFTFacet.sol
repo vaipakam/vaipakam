@@ -473,6 +473,8 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
     }
 
     function _retireIfTerminal(uint256 offerId) private {
+        // #3851 — id 0 is a side built in the call, which has no token.
+        if (offerId == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage o = s.offers[offerId];
         uint256 tokenId = o.positionTokenId;

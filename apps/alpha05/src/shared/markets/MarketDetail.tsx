@@ -13,7 +13,9 @@ import { useBookLinks } from '../offers/bookLinks';
 import { worldKey } from '../reads/identityKey';
 import { assetName, tokenAmount, useTokenMeta } from '../reads/tokens';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { indexCurrent } from '../reads/world/ingestHealth';
 import { formatBps, formatUtcDate, shortAddress } from '../ui/format';
+import { IndexNote, NoneFound } from '../ui/IndexNote';
 import { useNow } from '../ui/useNow';
 import { intentMatching, intentTermDays, readLenderIntents, standingReady } from '../offers/intents';
 import { useChainRead } from '../reads/chainRead';
@@ -50,7 +52,7 @@ export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, da
     queryFn: () => readMarkets(world.indexer, chain.chainId),
     enabled: world.indexer.origin !== null, staleTime: 30000, refetchInterval: 60000, retry: 1,
   });
-  const stale = quotes.isError || quotes.data?.truncated || !!quotes.data?.unread || world.freshness.kind !== 'fresh' || world.freshness.refreshError !== null || world.freshness.halted !== null;
+  const stale = quotes.isError || quotes.data?.truncated || !!quotes.data?.unread || !indexCurrent(world.freshnessFor(chain.chainId));
   return <section className="market-panel market-detail" data-testid="market-detail">
     <div className="market-bar">
       <button type="button" className="btn" onClick={close}>{text('markets.back')}</button>
@@ -91,6 +93,7 @@ export function MarketDetail({ pair, chain, viewer, borrow, close, applyDate, da
       </div>
       <div className="market-stack" id={ticket ? 'market-rates' : undefined}>
         {stale && <p role="status">{text('markets.partial')}</p>}
+        <IndexNote chainId={chain.chainId} />
         <div className="market-columns">
           <div className="market-chart">
             <History market={pair} windowDays={windowDays} />
@@ -151,7 +154,7 @@ function History({ market, windowDays }: { market: Pair; windowDays: number | nu
     <small>{text(duration ? 'markets.durationHint' : 'markets.historyHint')}</small>
     {(isError || data.truncated) && <p role="status">{text('desk.chartTipPartial')}</p>}
     {data.excluded > 0 && <p>{format('markets.excluded', { n: String(data.excluded) })}</p>}
-    {!days.length ? <p className="market-empty">{text(data.excluded || data.truncated ? 'markets.noHistory' : 'desk.chartNone')}</p> : <>
+    {!days.length ? <p className="market-empty">{data.excluded || data.truncated ? text('markets.noHistory') : <NoneFound chainId={world.chainId}>{text('desk.chartNone')}</NoneFound>}</p> : <>
       {range && <small role="status" className="market-comparison">
         {format('markets.similar', { days: range.min === range.max ? String(range.min) : range.min + '–' + range.max })}
         {!days.some(d => d.similar) && ' ' + text('markets.noSimilar')}
@@ -208,7 +211,7 @@ function Depth({ chain, market, windowDays, borrow, viewer }: {
   const side = (steps: DeskStep[], ask: boolean) => {
     return <div className="market-side" data-ask={ask}>
       <h4>{text(ask ? 'markets.asks' : 'markets.bids')}</h4>
-      {!steps.length && windowDays === null && <p>{text(ask ? 'desk.noAsk' : 'desk.noBid')}</p>}
+      {!steps.length && windowDays === null && <p><NoneFound chainId={chain.chainId}>{text(ask ? 'desk.noAsk' : 'desk.noBid')}</NoneFound></p>}
       {!steps.length && windowDays !== null && <p>{text('markets.noWindow')}</p>}
       {steps.map((s) => <div key={String(s.rateBps)}><div className="market-level">
         <span aria-hidden="true" style={{ width: Number(s.open * 10000n / largest) / 100 + '%' }} />

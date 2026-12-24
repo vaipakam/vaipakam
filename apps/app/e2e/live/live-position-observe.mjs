@@ -102,6 +102,7 @@ import {
   forcedCloseVerdict,
   reconcileEligibility,
 } from './forcedCloseCard.mjs';
+import { forcedCloseCopyFrom } from './forcedCloseCopy.mjs';
 import { livePublicClient, requireSiteUrl, watchCspViolations } from './driver.mjs';
 import {
   expectedPostureFrom,
@@ -698,211 +699,15 @@ const REFI_POSTURE_COPY = REFI_POSTURE
  * turns that into the right exit code.
  */
 function readForcedCloseCopy() {
-  const bundle = JSON.parse(
-    fs.readFileSync(
-      path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/i18n/locales/en.json'),
-      'utf8',
+  return forcedCloseCopyFrom(
+    JSON.parse(
+      fs.readFileSync(
+        path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/i18n/locales/en.json'),
+        'utf8',
+      ),
     ),
+    PINNED_LOCALE,
   );
-  const fc = bundle?.copy?.forcedClose ?? {};
-  // The SHARED receipt labels (round 54 P2). `ReviewReceipt` renders
-  // every write flow's six rows from `copy.receipt`, so the headings
-  // live there rather than under `forcedClose` — and taking them from
-  // the same place the component does is what keeps this from becoming
-  // a second copy to drift.
-  const enCopy = bundle?.copy ?? {};
-  const need = (value, key) => {
-    if (typeof value !== 'string' || value === '') {
-      throw new Error(
-        `copy.${key.includes('(label)') ? '' : 'forcedClose.'}${key} is missing from ` +
-          'src/i18n/locales/en.json — the forced-close observation cannot judge ' +
-          'the deployed card without it.',
-      );
-    }
-    return value;
-  };
-  return {
-    locale: PINNED_LOCALE,
-    unknownCopy: need(fc.unknown, 'unknown'),
-    // ROUND 7 P2 — the READY routes, so a card rendering one of them
-    // while offering no usable action reads as the defect it is rather
-    // than as the valid withheld-but-explained state.
-    // `readyNeedsRoute` is DELIBERATELY ABSENT. It is a ready state that
-    // correctly offers no control: the spec has the app state that the
-    // position is closable and that the sale must be routed by whoever
-    // submits it, and "offers no button it cannot honour" — presenting
-    // an action certain to be refused is worse than presenting none.
-    // Including it fired on a live position within a minute of the
-    // check shipping, which is exactly the false FAIL that gets a check
-    // switched off.
-    readyCopy: [
-      need(fc.readyInKind, 'readyInKind'),
-      need(fc.readyInternalMatch, 'readyInternalMatch'),
-      need(fc.readyRental, 'readyRental'),
-    ],
-    // ROUND 8 P2 — the states that must NOT offer an enabled control.
-    // `readyNeedsRoute` belongs here rather than in `readyCopy`: it is
-    // ready AND correctly unactionable, so an enabled button on it is
-    // the defect the spec names — a fee paid for a certain refusal.
-    withheldCopy: [
-      need(fc.unknown, 'unknown'),
-      need(fc.notYet, 'notYet'),
-      need(fc.blockedPaused, 'blockedPaused'),
-      need(fc.blockedSequencer, 'blockedSequencer'),
-      need(fc.blockedNoConsent, 'blockedNoConsent'),
-      need(fc.readyNeedsRoute, 'readyNeedsRoute'),
-    ],
-    // ROUND 11 P2 — every state this card can legitimately be in. A
-    // card matching none of them has said SOMETHING without saying
-    // anything the drive can recognise, which is reported as a gap in
-    // the drive's vocabulary rather than as a product defect.
-    // ROUND 12 P2 — READINESS BODIES ONLY, no auxiliary history.
-    //
-    // I had included the `lastOutcome` notes (`outcomeReverted` and its
-    // siblings) and the submitted states. Those render BESIDE the
-    // current body, and `ForcedCloseCard`'s own comment says outright
-    // that such a note does not describe the CURRENT state — so a card
-    // whose readiness body was broken or unrecognised still satisfied
-    // recognition on the strength of a note about a previous attempt.
-    // The check would have passed while the lender was told nothing
-    // about where the position stands now.
-    //
-    // These nine are the states the body itself can be in. A watch-only
-    // drive never submits, so a submitted/outcome body is not a state
-    // this run can legitimately produce; if one appears, `blocked` is
-    // the honest answer rather than a pass.
-    recognisedCopy: [
-      need(fc.unknown, 'unknown'),
-      need(fc.notYet, 'notYet'),
-      need(fc.blockedPaused, 'blockedPaused'),
-      need(fc.blockedSequencer, 'blockedSequencer'),
-      need(fc.blockedNoConsent, 'blockedNoConsent'),
-      need(fc.readyInKind, 'readyInKind'),
-      need(fc.readyInternalMatch, 'readyInternalMatch'),
-      need(fc.readyRental, 'readyRental'),
-      need(fc.readyNeedsRoute, 'readyNeedsRoute'),
-    ],
-    // #2148 ROUND 4 P2 — THE SAME NINE, KEYED BY THE STATE THE CARD DECLARES.
-    // `data-forced-close-state` carries the resolver's name for the state,
-    // and the verdict compares that name with the copy the card paints —
-    // not merely "resolved versus still checking", which let a card declare
-    // `ready-in-kind` while painting the routed-sale sentence. Keys are
-    // `ForcedCloseReadiness` values; the card's own PRESENTATION table is
-    // the pairing being pinned.
-    stateCopy: {
-      unknown: need(fc.unknown, 'unknown'),
-      'not-yet': need(fc.notYet, 'notYet'),
-      'blocked-paused': need(fc.blockedPaused, 'blockedPaused'),
-      'blocked-kyc': need(fc.blockedKyc, 'blockedKyc'),
-      'blocked-sequencer': need(fc.blockedSequencer, 'blockedSequencer'),
-      'blocked-no-consent': need(fc.blockedNoConsent, 'blockedNoConsent'),
-      'ready-in-kind': need(fc.readyInKind, 'readyInKind'),
-      'ready-internal-match': need(fc.readyInternalMatch, 'readyInternalMatch'),
-      'ready-rental': need(fc.readyRental, 'readyRental'),
-      'ready-needs-route': need(fc.readyNeedsRoute, 'readyNeedsRoute'),
-    },
-    // ROUND 7 P2 — positive evidence that the RECEIPT rendered, not
-    // merely that its shell opened.
-    // ROUND 43 P2 — BOTH receipts. `ready-rental` renders
-    // `rentalReceipt`, whose `youReceive` is an entirely different
-    // sentence, so supplying only the ordinary lead reported a correct
-    // rental confirmation as incomplete. `need` on both, so a missing
-    // one is a loud startup failure rather than a silently narrower
-    // check.
-    receiptLeads: [
-      need(fc.receipt?.youReceive, 'receipt.youReceive'),
-      need(fc.rentalReceipt?.youReceive, 'rentalReceipt.youReceive'),
-    ],
-    // ROUND 53 P2 — THE WHOLE RECEIPT, per route, not just its lead.
-    //
-    // Six `.receipt-row` elements with non-blank leaves used to be the
-    // entire completeness test, so six copies of one row — the fees and
-    // loss disclosures gone — satisfied it, and satisfied the lead check
-    // six times over. And accepting EITHER lead let a collateral card
-    // render the rental receipt, or the reverse: a confirmation
-    // describing a different transaction from the one it confirms.
-    //
-    // `need` on every value, so a copy key that moves is a loud startup
-    // failure rather than a silently narrower check — the same rule the
-    // leads above already follow.
-    // ROUND 54 P2 — THE LABELS TOO, PAIRED WITH THEIR VALUES.
-    //
-    // Round 53 checked the value SET, so the six right values under the
-    // six wrong headings — the loss disclosure filed under "Fees", the
-    // fee disclosure under "You receive" — satisfied it: every value
-    // present, all six distinct. A receipt whose every line is true and
-    // whose every line is attached to the wrong question, certified as
-    // scanned.
-    //
-    // Ordered, because the order is part of the contract:
-    // `ReviewReceipt` states it outright — "Six fixed rows, same order
-    // everywhere" — and renders from a fixed array. Pairing by index
-    // therefore enforces both the pairing and the order with one rule.
-    //
-    // Labels come from the SHARED `copy.receipt`, which is where
-    // `ReviewReceipt` takes them from, rather than being restated here.
-    receiptRowLabels: [
-      need(enCopy.receipt?.youReceive, 'receipt.youReceive (label)'),
-      need(enCopy.receipt?.youLock, 'receipt.youLock (label)'),
-      need(enCopy.receipt?.youMayOwe, 'receipt.youMayOwe (label)'),
-      need(enCopy.receipt?.youCanLose, 'receipt.youCanLose (label)'),
-      need(enCopy.receipt?.fees, 'receipt.fees (label)'),
-      need(enCopy.receipt?.whenThisEnds, 'receipt.whenThisEnds (label)'),
-    ],
-    receiptRowSets: {
-      standard: [
-        need(fc.receipt?.youReceive, 'receipt.youReceive'),
-        need(fc.receipt?.youLock, 'receipt.youLock'),
-        need(fc.receipt?.youMayOwe, 'receipt.youMayOwe'),
-        need(fc.receipt?.youCanLose, 'receipt.youCanLose'),
-        need(fc.receipt?.fees, 'receipt.fees'),
-        need(fc.receipt?.whenThisEnds, 'receipt.whenThisEnds'),
-      ],
-      rental: [
-        need(fc.rentalReceipt?.youReceive, 'rentalReceipt.youReceive'),
-        need(fc.rentalReceipt?.youLock, 'rentalReceipt.youLock'),
-        need(fc.rentalReceipt?.youMayOwe, 'rentalReceipt.youMayOwe'),
-        need(fc.rentalReceipt?.youCanLose, 'rentalReceipt.youCanLose'),
-        need(fc.rentalReceipt?.fees, 'rentalReceipt.fees'),
-        need(fc.rentalReceipt?.whenThisEnds, 'rentalReceipt.whenThisEnds'),
-      ],
-    },
-    // Which readiness copy means the RENTAL route, so the verdict can
-    // pick the receipt the card is supposed to be showing.
-    rentalReadyCopy: need(fc.readyRental, 'readyRental'),
-    // ROUND 64 P2 — which readiness copy names WHICH SETTLEMENT, so the
-    // verdict can compare the route the card is painting against the
-    // route the protocol would actually take. Named separately rather
-    // than positionally inside `readyCopy`, because an index into that
-    // array is exactly the kind of coupling that survives a reorder and
-    // starts lying.
-    internalMatchReadyCopy: need(fc.readyInternalMatch, 'readyInternalMatch'),
-    inKindReadyCopy: need(fc.readyInKind, 'readyInKind'),
-    // ROUND 65 P2 — the copies that assert the PROTOCOL REFUSES, as
-    // distinct from the ones that assert the app does not yet know or
-    // cannot drive a settlement.
-    //
-    // Deliberately NOT every withheld sentence. `unknown` asserts
-    // nothing, and `readyNeedsRoute` is a claim about the app's ability
-    // to route rather than about the protocol's answer — a close-out
-    // that simulates with empty calldata does not make either of those
-    // a false statement. Only these five say the close-out is refused,
-    // and only they can be contradicted by the protocol accepting it.
-    // ROUND 67 P2 — the two HEADINGS, so a heading contradicting the body
-    // can be seen. `ForcedCloseCard` picks between them on `view.overdue`
-    // alone.
-    // The one body state that settles the deadline NEGATIVELY.
-    notYetCopy: need(fc.notYet, 'notYet'),
-    overdueTitleCopy: need(fc.title, 'title'),
-    pendingTitleCopy: need(fc.titlePending, 'titlePending'),
-    refusalStateCopy: [
-      need(fc.notYet, 'notYet'),
-      need(fc.blockedPaused, 'blockedPaused'),
-      need(fc.blockedKyc, 'blockedKyc'),
-      need(fc.blockedSequencer, 'blockedSequencer'),
-      need(fc.blockedNoConsent, 'blockedNoConsent'),
-    ],
-  };
 }
 /**
  * LoanStatus.FallbackPending. The lender card mounts on it DELIBERATELY
@@ -1403,10 +1208,11 @@ for (const id of ids) {
     lenderTokenId: d.lenderTokenId,
     startTime: d.startTime,
     durationDays: d.durationDays,
-    // #2133 — the asset the page's liquidity read asks about. The page
-    // takes it from the loan row; a loan's collateral asset never changes,
-    // so the discovery read is the same answer.
+    // #2133 / #4474 — the assets the page's price reads ask about. The
+    // page takes them from the loan row; a loan's assets never change, so
+    // the discovery read is the same answer.
     collateralAsset: d.collateralAsset,
+    principalAsset: d.principalAsset,
   };
   // Wrapped, because these two now propagate transport failures rather
   // than swallowing them: unwrapped, such a rejection would reach the top
@@ -4181,12 +3987,21 @@ async function forcedCloseFactsAt(loan, block) {
       why: `no Multicall3 is known for chain ${CHAIN_ID}, so the page's read plan cannot be issued`,
     };
   }
+  // #4009 — the guard the Diamond reads at this block, so a distrusted
+  // leg's close-out answer is asked as the page asks it. A failed read
+  // leaves those answers out, as on the page.
+  const priceGuard = await pub
+    .readContract({ address: DIAMOND, abi: DIAMOND_ABI_VIEM, functionName: 'getPriceGuard', blockNumber: block })
+    .then((g) => (/^0x0{40}$/i.test(g) ? undefined : g))
+    .catch(() => undefined);
   const plan = forcedCloseReadPlan({
     diamond: DIAMOND,
     diamondAbi: DIAMOND_ABI_VIEM,
     multicall3: MULTICALL3,
     loanId: loan.id,
     collateralAsset: loan.collateralAsset,
+    principalAsset: loan.principalAsset,
+    priceGuard,
   });
   const slots = await discovery(
     `reading loan ${loan.id}'s forced-close inputs at block ${block}`,

@@ -1,12 +1,15 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
+import {LibBasketSignedOffer} from "../src/libraries/LibBasketSignedOffer.sol";
+import {LibBasketAcceptTerms} from "../src/libraries/LibBasketAcceptTerms.sol";
 
-/// @dev The SignedOffer EIP-712 body is written out three times in
-///      `LibSignedOffer`: the offer typehash, the set typehash and the Permit2
-///      witness type string. A wallet signs the one body, so the three must
+/// @dev The SignedOffer EIP-712 body is written out four times: in
+///      `LibSignedOffer` the offer typehash, the set typehash and the Permit2
+///      witness type string, and in `LibBasketSignedOffer` the basket order's
+///      typehash (#4537 A3c). A wallet signs the one body, so the four must
 ///      be byte-identical. Every copy is pinned here to one body; a field
 ///      added to the struct and to one copy only fails this suite.
 contract SignedOfferTypeStringsTest is Test {
@@ -24,7 +27,8 @@ contract SignedOfferTypeStringsTest is Test {
         "uint16 maxLoanInitiationFeeBps,address allowedTaker,address coSigner,address signer,"
         "uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,"
         "bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,"
-        "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged)";
+        "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,"
+        "uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,bytes32 takerRoot,uint64 listOpenAt,uint64 openToAllAt)";
 
     function test_offerTypehashIsTheBody() public pure {
         assertEq(LibSignedOffer.SIGNED_OFFER_TYPEHASH, keccak256(bytes(BODY)));
@@ -34,6 +38,23 @@ contract SignedOfferTypeStringsTest is Test {
         assertEq(
             LibSignedOffer.SIGNED_OFFER_SET_TYPEHASH,
             keccak256(bytes(string.concat("SignedOfferSet(SignedOffer[] offers)", BODY)))
+        );
+    }
+
+    /// @dev #4537 A3c — the signed basket order: its primary type, then the
+    ///      leg type, then the same body.
+    function test_basketOrderTypehashCarriesTheBody() public pure {
+        assertEq(
+            LibBasketSignedOffer.SIGNED_BASKET_OFFER_TYPEHASH,
+            keccak256(
+                bytes(
+                    string.concat(
+                        "SignedBasketOffer(SignedOffer offer,CollateralLeg[] legs)",
+                        LibBasketAcceptTerms.COLLATERAL_LEG_TYPE,
+                        BODY
+                    )
+                )
+            )
         );
     }
 
@@ -52,6 +73,6 @@ contract SignedOfferTypeStringsTest is Test {
         bytes memory b = bytes(BODY);
         uint256 commas;
         for (uint256 i; i < b.length; ++i) if (b[i] == ",") ++commas;
-        assertEq(commas + 1, 49);
+        assertEq(commas + 1, 55); // #4734 dueBy, #4810 takerRoot, listOpenAt, openToAllAt
     }
 }

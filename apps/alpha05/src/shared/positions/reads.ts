@@ -30,7 +30,8 @@ import {
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
 import { scanAll } from '../reads/scan';
-import { ASSET_ERC20, LOAN_STATUS_ACTIVE, isLiveStatus, positionKey, type Deadlines, type EndedLoanRow, type LiveLoanRow, type LoanSummary } from './model';
+import { readOfferDueBys } from '@vaipakam/lib/offerDueByRead';
+import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_DEFAULTED, LOAN_STATUS_SETTLED, isLiveStatus, positionKey, type Deadlines, type EndedLoanRow, type LiveLoanRow, type LoanSummary } from './model';
 
 const DASHBOARD = MetricsDashboardFacetABI as Abi;
 const METRICS = MetricsFacetABI as Abi;
@@ -233,9 +234,19 @@ async function readPayouts(client: PublicClient, diamond: Hex, account: Hex, hel
     .filter((p) => heldKeys.has(positionKey({ loan: { id: p.loanId }, borrowerSide: p.side === 'borrower' })))
     .sort((a, b) => (a.loanId < b.loanId ? -1 : a.loanId > b.loanId ? 1 : 0));
   // Positions the pending view cannot cover: received from another wallet,
-  // on a loan that is no longer simply Active (ended, or in fallback).
+  // on a loan that is no longer simply Active (ended, or in fallback). Also
+  // (#4537 C4) a lender position still held on an ERC-20 loan that ended
+  // Defaulted or has settled and is not listed: the pending view drops a
+  // claimed lender, while basket shares a token refused keep the position
+  // open for the retry. Each is kept only once its own claim reads open.
+  const listed = new Set(rows.map((p) => positionKey({ loan: { id: p.loanId }, borrowerSide: p.side === 'borrower' })));
+  const basketRetry = (h: HeldPosition) =>
+    !h.borrowerSide &&
+    h.loan.assetType === ASSET_ERC20 &&
+    (h.loan.status === LOAN_STATUS_DEFAULTED || h.loan.status === LOAN_STATUS_SETTLED) &&
+    !listed.has(positionKey(h));
   const unlisted = held
-    .filter((h) => h.loan.status !== LOAN_STATUS_ACTIVE && h.recordedParty.toLowerCase() !== account.toLowerCase())
+    .filter((h) => (h.loan.status !== LOAN_STATUS_ACTIVE && h.recordedParty.toLowerCase() !== account.toLowerCase()) || basketRetry(h))
     .map((h): PayoutRow => ({ loanId: h.loan.id, side: h.borrowerSide ? 'borrower' : 'lender' }));
   return { rows, complete: inventoryComplete && lender.complete && borrower.complete, unlisted };
 }
@@ -253,6 +264,9 @@ export interface OpenOffer {
   interestRateBps: bigint;
   interestRateBpsMax: bigint;
   durationDays: bigint;
+  /** #4734 — a dated request's due date; 0 when undated. The dashboard view
+   *  does not carry it, so {@link readOpenOffers} reads it per request. */
+  dueBy: bigint;
   tokenId: bigint;
   /** An ERC-1155 rental's unit count (1 or 0 for an ERC-721). */
   quantity: bigint;
@@ -276,10 +290,18 @@ export async function readOpenOffers(client: PublicClient, diamond: Hex, account
   const views = await inBatches(
     inventory.rows.map((r) => r.id),
     async (chunk) =>
-      (await client.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [chunk] })) as readonly (OpenOffer & {
+      (await client.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [chunk] })) as readonly (Omit<OpenOffer, 'dueBy'> & {
         state: number;
       })[],
   );
-  const rows = views.filter((v) => v.id !== 0n && v.state === OFFER_STATE_OPEN);
-  return { rows: rows.sort((a, b) => (a.id > b.id ? -1 : a.id < b.id ? 1 : 0)), complete: inventory.complete };
+  const open = views.filter((v) => v.id !== 0n && v.state === OFFER_STATE_OPEN);
+  // #4734 — a request whose due date could not be read is left out and the
+  // list marked incomplete: its stored term is not its term.
+  const dueBys = await readOfferDueBys(client, diamond, open);
+  const rows: OpenOffer[] = [];
+  open.forEach((v, i) => {
+    const dueBy = dueBys[i];
+    if (dueBy !== null && dueBy !== undefined) rows.push({ ...v, dueBy });
+  });
+  return { rows: rows.sort((a, b) => (a.id > b.id ? -1 : a.id < b.id ? 1 : 0)), complete: inventory.complete && rows.length === open.length };
 }

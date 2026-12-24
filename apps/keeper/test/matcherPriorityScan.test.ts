@@ -4,6 +4,7 @@
  * unlocks (#2550), reading the same predicate the fill uses, and fails closed on
  * a Diamond without the getter.
  */
+import { SendBudget } from '../src/sendBudget';
 import { describe, expect, it, vi } from 'vitest';
 import { multicallFromReads } from './helpers/multicallFromReads';
 import { INTENT_ERR_TAKEOVER_OFFER, intentRefusalScope, priorityState, receiptSpentPriorityCredit, runIntentFillPass } from '../src/matcher';
@@ -121,7 +122,9 @@ async function run(c: ReturnType<typeof fakeCtx>, borrowers: number, capacitySpe
   const now = vi.spyOn(Date, 'now').mockReturnValue(minute * 60_000);
   try {
     const book = Array.from({ length: borrowers }, (_, i) => borrower(BigInt(i + 1)));
-    return await runIntentFillPass(c.ctx, book as never, () => false, 0, 0, new Set(), capacitySpentAtStart);
+    const budget = new SendBudget(25);
+    await runIntentFillPass(c.ctx, book as never, () => false, budget, 0, new Set(), capacitySpentAtStart);
+    return budget.used;
   } finally {
     now.mockRestore();
     log.mockRestore();
@@ -206,11 +209,11 @@ describe('runIntentFillPass — Codex #2577 r1', () => {
     try {
       // `a`'s only compatible borrower is quarantined, so it fits nobody.
       const uncertain = new Set<string>();
-      await runIntentFillPass(f.ctx, book as never, () => false, 0, 0, uncertain, true);
+      await runIntentFillPass(f.ctx, book as never, () => false, new SendBudget(25), 0, uncertain, true);
       expect(f.calls.priority).toEqual([a, b]);
       f.calls.priority.length = 0;
       uncertain.add('1');
-      await runIntentFillPass(f.ctx, book as never, () => false, 0, 0, uncertain, true);
+      await runIntentFillPass(f.ctx, book as never, () => false, new SendBudget(25), 0, uncertain, true);
       expect(f.calls.priority, 'no compatible borrower, no read').toEqual([]);
     } finally {
       now.mockRestore();

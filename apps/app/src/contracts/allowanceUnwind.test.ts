@@ -8,21 +8,21 @@
  * checker and both would silently destroy a user's standing grant:
  *
  *  1. Unwinding to ZERO destroys a pre-existing partial grant.
- *     `ensureAllowance` raises a non-zero-but-insufficient allowance, so
+ *     `raiseAllowance` raises a non-zero-but-insufficient allowance, so
  *     the unwind has to restore the observed prior figure, not revoke.
  *  2. Restoring a stale `previous` over a value another tab, flow, or
  *     spender has since written is the same class of bug pointed the
  *     other way. The `wrote` guard is what stops it.
  *
  * Plus the case that motivated reporting each mined approve rather than
- * reading `ensureAllowance`'s return value: the zero-first reset lands,
+ * reading `raiseAllowance`'s return value: the zero-first reset lands,
  * the approve after it is rejected, and the function never returns — yet
  * the allowance IS now 0 and the prior grant needs putting back.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { PublicClient, WalletClient } from 'viem';
 import {
-  ensureAllowance,
+  raiseAllowance,
   readAllowanceNotBefore,
   restoreAllowance,
   trackApproval,
@@ -73,7 +73,7 @@ function harness(opts: {
   /** Every receipt wait throws (the pending write never resolves). */
   receiptAlwaysThrows?: boolean;
   /** The first N receipt waits throw; later ones succeed. Models the real
-   *  sequence this exists for — ensureAllowance's own wait times out on a
+   *  sequence this exists for — raiseAllowance's own wait times out on a
    *  still-pending approve, and the unwind's retry then resolves it. */
   receiptThrowsFirst?: number;
   /** Receipt waits at these ZERO-BASED indices throw, others resolve.
@@ -367,7 +367,7 @@ describe('restoreAllowance — the second transaction is guarded too', () => {
   });
 });
 
-describe('ensureAllowance — a REVERT retracts the optimistic report', () => {
+describe('raiseAllowance — a REVERT retracts the optimistic report', () => {
   it('rolls the report back to the confirmed reset when the second approve reverts', async () => {
     const flow = beginFlow();
     // Zero-first: approve(0) mines, approve(1000) is SUBMITTED (so it is
@@ -378,7 +378,7 @@ describe('ensureAllowance — a REVERT retracts the optimistic report', () => {
     const h = harness({ allowance: 500n, revertApproveOf: (v) => v === 1_000n });
     const seen: (bigint | null)[] = [];
     await expect(
-      ensureAllowance({ flow, ...base(h), amount: 1_000n, onWrote: (v) => seen.push(v) }),
+      raiseAllowance({ flow, ...base(h), amount: 1_000n, onWrote: (v) => seen.push(v) }),
     ).rejects.toThrow();
     // Optimistic 1000, then corrected back to the confirmed 0.
     expect(seen).toEqual([0n, 1_000n, 0n]);
@@ -394,7 +394,7 @@ describe('ensureAllowance — a REVERT retracts the optimistic report', () => {
     const h = harness({ allowance: 0n, revertApproveOf: () => true });
     const seen: (bigint | null)[] = [];
     await expect(
-      ensureAllowance({ flow, ...base(h), amount: 1_000n, onWrote: (v) => seen.push(v) }),
+      raiseAllowance({ flow, ...base(h), amount: 1_000n, onWrote: (v) => seen.push(v) }),
     ).rejects.toThrow();
     expect(seen).toEqual([1_000n, null]);
     // null → the unwind correctly does nothing at all.
@@ -408,7 +408,7 @@ describe('restoreAllowance — a revert discovered LATE still restores', () => {
   it('falls back to the confirmed reset when the pending write turns out reverted', async () => {
     const flow = beginFlow();
     // The sequence round 8's fix did not cover: approve(0) CONFIRMS,
-    // approve(1000) is submitted, and ensureAllowance's own receipt wait
+    // approve(1000) is submitted, and raiseAllowance's own receipt wait
     // TIMES OUT — so its revert-correction never runs and `wrote` stays
     // 1000. The unwind then waits on that hash itself, sees the revert,
     // and would compare the real allowance (0) against the stale 1000,
@@ -417,7 +417,7 @@ describe('restoreAllowance — a revert discovered LATE still restores', () => {
     const h = harness({
       allowance: 500n,
       revertApproveOf: (v) => v === 1_000n,
-      // Wait 0 is the reset (confirms). Wait 1 is ensureAllowance's own
+      // Wait 0 is the reset (confirms). Wait 1 is raiseAllowance's own
       // wait on the second approve — it TIMES OUT, so the correction
       // never runs. Wait 2 is the unwind's own wait on that same hash,
       // which resolves and reveals the revert.
@@ -427,7 +427,7 @@ describe('restoreAllowance — a revert discovered LATE still restores', () => {
     let wroteTx: `0x${string}` | null = null;
     let confirmed: bigint | null = null;
     await expect(
-      ensureAllowance({ flow,
+      raiseAllowance({ flow,
         ...base(h),
         amount: 1_000n,
         onWrote: (v, hsh) => {
@@ -458,7 +458,7 @@ describe('restoreAllowance — a revert discovered LATE still restores', () => {
   });
 });
 
-describe('ensureAllowance onObserved', () => {
+describe('raiseAllowance onObserved', () => {
   it('reports the allowance it replaced, so the caller need not re-read', async () => {
     const flow = beginFlow();
     // The caller sampling separately is a second moment: anything moving
@@ -467,7 +467,7 @@ describe('ensureAllowance onObserved', () => {
     // round 3). One read, one truth.
     const h = harness({ allowance: 250n });
     let observed: bigint | null = null;
-    await ensureAllowance({ flow,
+    await raiseAllowance({ flow,
       ...base(h),
       amount: 1_000n,
       onObserved: (v) => {
@@ -481,7 +481,7 @@ describe('ensureAllowance onObserved', () => {
     const flow = beginFlow();
     const h = harness({ allowance: 5_000n });
     let observed: bigint | null = null;
-    const tx = await ensureAllowance({ flow,
+    const tx = await raiseAllowance({ flow,
       ...base(h),
       amount: 1_000n,
       onObserved: (v) => {
@@ -558,7 +558,7 @@ describe('restoreAllowance — a transaction in flight means abstain LOUDLY', ()
   });
 });
 
-describe('ensureAllowance — a lost receipt still reports the write', () => {
+describe('raiseAllowance — a lost receipt still reports the write', () => {
   it('reports a write whose receipt is never observed', async () => {
     const flow = beginFlow();
     // The approve MINED; waitForTransactionReceipt timed out before
@@ -570,7 +570,7 @@ describe('ensureAllowance — a lost receipt still reports the write', () => {
     const h = harness({ allowance: 0n, loseReceiptOf: (v) => v === 1_000n });
     let wrote: bigint | null = null;
     await expect(
-      ensureAllowance({ flow,
+      raiseAllowance({ flow,
         ...base(h),
         amount: 1_000n,
         onWrote: (v) => {
@@ -612,12 +612,12 @@ describe('restoreAllowance — our own pending write is not somebody else\'s', (
       allowance: 0n,
       // The 1000 grant is in flight; only awaiting its receipt lands it.
       pendingUntilReceipt: (v) => v === 1_000n,
-      // ensureAllowance's OWN wait times out while it is still pending.
+      // raiseAllowance's OWN wait times out while it is still pending.
       receiptThrowsFirst: 1,
     });
     let submitted: { value: bigint | null; hash: `0x${string}` | null } | null = null;
     await expect(
-      ensureAllowance({ flow,
+      raiseAllowance({ flow,
         ...base(h),
         amount: 1_000n,
         onWrote: (value, hash) => {
@@ -730,7 +730,7 @@ describe('restoreAllowance — the FINAL put-back is confirmed too (round 25)', 
    * this function put there.
    *
    * Reached with `wrote: 0n` — the real sequence behind it, and the one
-   * `ensureAllowance` produces when its zero-reset lands and the approve
+   * `raiseAllowance` produces when its zero-reset lands and the approve
    * after it is rejected. No reset is needed on top, so the restore is the
    * only write and its confirmation is the only thing standing between the
    * user and a silently erased grant.
@@ -767,12 +767,12 @@ describe('restoreAllowance — the FINAL put-back is confirmed too (round 25)', 
   });
 });
 
-describe('ensureAllowance onWrote', () => {
+describe('raiseAllowance onWrote', () => {
   it('reports nothing when the standing allowance already covers', async () => {
     const flow = beginFlow();
     const h = harness({ allowance: 1_000n });
     const wrote = vi.fn();
-    const tx = await ensureAllowance({ flow, ...base(h), amount: 500n, onWrote: wrote });
+    const tx = await raiseAllowance({ flow, ...base(h), amount: 500n, onWrote: wrote });
     expect(tx).toBeNull();
     expect(wrote).not.toHaveBeenCalled();
   });
@@ -781,7 +781,7 @@ describe('ensureAllowance onWrote', () => {
     const flow = beginFlow();
     const h = harness({ allowance: 500n });
     const seen: (bigint | null)[] = [];
-    await ensureAllowance({ flow,
+    await raiseAllowance({ flow,
       ...base(h),
       amount: 1_000n,
       onWrote: (v) => seen.push(v),
@@ -797,7 +797,7 @@ describe('ensureAllowance onWrote', () => {
     const h = harness({ allowance: 500n, rejectApproveOf: (v) => v === 1_000n });
     let wrote: bigint | null = null;
     await expect(
-      ensureAllowance({ flow,
+      raiseAllowance({ flow,
         ...base(h),
         amount: 1_000n,
         onWrote: (v) => {
@@ -824,12 +824,12 @@ describe('a REPLACED transaction is not a successful one (round 11)', () => {
   // unsound assumption in three more places. These pin the behaviour at
   // both ends of the pair, so the class cannot quietly come back.
 
-  it('ensureAllowance rejects a cancelled approve rather than reporting it granted', async () => {
+  it('raiseAllowance rejects a cancelled approve rather than reporting it granted', async () => {
     const flow = beginFlow();
     const h = harness({ allowance: 0n, replaceTxOf: (v) => v === 1_000n });
     const seen: (bigint | null)[] = [];
     await expect(
-      ensureAllowance({ flow, ...base(h), amount: 1_000n, onWrote: (v) => seen.push(v) }),
+      raiseAllowance({ flow, ...base(h), amount: 1_000n, onWrote: (v) => seen.push(v) }),
     ).rejects.toThrow();
     // The allowance never moved…
     expect(h.allowance).toBe(0n);
@@ -858,7 +858,7 @@ describe('a REPLACED transaction is not a successful one (round 11)', () => {
 
   it('restoreAllowance treats OUR replaced write like a revert, not like a stranger', async () => {
     const flow = beginFlow();
-    // `ensureAllowance` submitted 1000 and its own receipt wait timed out,
+    // `raiseAllowance` submitted 1000 and its own receipt wait timed out,
     // so `wrote` stayed at the optimistic 1000. The transaction was then
     // cancelled. The unwind waits on that hash itself: without the hash
     // check it sees `status: 'success'`, concludes 1000 really landed,
@@ -874,7 +874,7 @@ describe('a REPLACED transaction is not a successful one (round 11)', () => {
     let wroteTx: `0x${string}` | null = null;
     let confirmed: bigint | null = null;
     await expect(
-      ensureAllowance({ flow,
+      raiseAllowance({ flow,
         ...base(h),
         amount: 1_000n,
         onWrote: (v, hsh) => {
@@ -911,11 +911,11 @@ describe('a SPED UP transaction is our own (round 12)', () => {
   // had not gone through while it sat on chain — a regression introduced
   // by the previous round's fix, which is why it is pinned here.
 
-  it('ensureAllowance accepts a sped-up approve', async () => {
+  it('raiseAllowance accepts a sped-up approve', async () => {
     const flow = beginFlow();
     const h = harness({ allowance: 0n, repriceTxOf: (v) => v === 1_000n });
     const seen: (bigint | null)[] = [];
-    const tx = await ensureAllowance({ flow,
+    const tx = await raiseAllowance({ flow,
       ...base(h),
       amount: 1_000n,
       onWrote: (v) => seen.push(v),
@@ -938,7 +938,7 @@ describe('a SPED UP transaction is our own (round 12)', () => {
     const h = harness({ allowance: 0n, repriceTxOf: (v) => v === 1_000n });
     const wroteHashes: (string | null)[] = [];
     let confirmedHash: string | null = null;
-    await ensureAllowance({ flow,
+    await raiseAllowance({ flow,
       ...base(h),
       amount: 1_000n,
       onWrote: (_v, hsh) => {
@@ -980,7 +980,7 @@ describe('a lagging RPC is not evidence that nothing landed (round 12)', () => {
       pinnedReadThrows: true,
     });
     const seen: (bigint | null)[] = [];
-    const tx = await ensureAllowance({ flow,
+    const tx = await raiseAllowance({ flow,
       ...base(h),
       amount: 1_000n,
       onWrote: (v) => seen.push(v),
@@ -1002,7 +1002,7 @@ describe('a lagging RPC is not evidence that nothing landed (round 12)', () => {
       pinnedReadThrows: true,
     });
     const seen: (bigint | null)[] = [];
-    const tx = await ensureAllowance({ flow,
+    const tx = await raiseAllowance({ flow,
       ...base(h),
       amount: 1_000n,
       onWrote: (v) => seen.push(v),
@@ -1023,7 +1023,7 @@ describe('a lagging RPC is not evidence that nothing landed (round 12)', () => {
       afterWrite: (v) => (v === 1_000n ? 7n : undefined),
     });
     await expect(
-      ensureAllowance({ flow, ...base(h), amount: 1_000n }),
+      raiseAllowance({ flow, ...base(h), amount: 1_000n }),
     ).rejects.toThrow(/does not read back as approved/);
   });
 });
@@ -1164,7 +1164,7 @@ describe('history cannot clear the restore, on EITHER write (round 18)', () => {
     const flow = beginFlow();
     // The zero-first reset landed and was confirmed; the approve after it
     // returned a successful receipt whose value a node holding the block
-    // contradicts. `ensureAllowance` throws with `confirmed = 0`, leaving
+    // contradicts. `raiseAllowance` throws with `confirmed = 0`, leaving
     // the user's prior grant erased by our own reset — so this is exactly
     // the case the unwind exists for, and it was returning null (read as
     // a clean cleanup by both callers) instead of putting the grant back.
@@ -1257,7 +1257,7 @@ describe('trackApproval', () => {
     const flow = beginFlow();
     const h = harness({ allowance: 500n });
     const approval = trackApproval();
-    await ensureAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
+    await raiseAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
     expect(h.allowance).toBe(1_000n);
     expect(await approval.unwind({ ...clients(h), flow })).toBe(true);
     expect(h.allowance).toBe(500n);
@@ -1267,7 +1267,7 @@ describe('trackApproval', () => {
     const flow = beginFlow();
     const h = harness({ allowance: 2_000n });
     const approval = trackApproval();
-    await ensureAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
+    await raiseAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
     expect(await approval.unwind({ ...clients(h), flow })).toBe(true);
     expect(h.writes).toEqual([]);
     expect(h.allowance).toBe(2_000n);
@@ -1278,7 +1278,7 @@ describe('trackApproval', () => {
     const h = harness({ allowance: 0n });
     const approval = trackApproval();
     expect(await approval.unwind({ ...clients(h), flow })).toBe(true);
-    await ensureAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
+    await raiseAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
     expect(await approval.unwind({ ...clients(h), flow })).toBe(true);
     const after = [...h.writes];
     expect(await approval.unwind({ ...clients(h), flow })).toBe(true);
@@ -1291,7 +1291,7 @@ describe('trackApproval', () => {
     // The restore to 0 is rejected in the wallet: the caller must SAY so.
     const h = harness({ allowance: 0n, rejectApproveOf: (v) => v === 0n });
     const approval = trackApproval();
-    await ensureAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
+    await raiseAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
     expect(await approval.unwind({ ...clients(h), flow })).toBe(false);
     expect(h.allowance).toBe(1_000n);
   });
@@ -1309,12 +1309,12 @@ describe('trackApproval — the block its writes mined in', () => {
     const flow = beginFlow();
     const h = harness({ allowance: 2_000n });
     const approval = trackApproval();
-    await ensureAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
+    await raiseAllowance({ flow, ...base(h), amount: 1_000n, ...approval.hooks(TOKEN) });
     expect(approval.lastMinedBlock()).toBeNull();
 
     const h2 = harness({ allowance: 0n });
     const approval2 = trackApproval();
-    await ensureAllowance({ flow, ...base(h2), amount: 1_000n, ...approval2.hooks(TOKEN) });
+    await raiseAllowance({ flow, ...base(h2), amount: 1_000n, ...approval2.hooks(TOKEN) });
     expect(approval2.lastMinedBlock()).toBe(RECEIPT_BLOCK);
   });
 

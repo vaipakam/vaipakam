@@ -164,25 +164,6 @@ export default {
   },
 };
 
-/** Open-ticket count for the daily ops message. This is the DAILY
- *  backstop behind the agent Worker's instant new-ticket notify: if
- *  that Telegram send fails persistently (bad chat id, outage), the
- *  operator still sees a non-zero open count here within 24 h — a
- *  ticket can never sit in D1 unnoticed indefinitely (#1040 phase 1,
- *  Codex round-3). Read-only, same posture as the backup SELECTs. */
-async function openSupportTicketCount(env: Env): Promise<string> {
-  try {
-    const row = await env.DB_ARCHIVE
-      .prepare(`SELECT COUNT(*) AS n FROM support_tickets WHERE status = 'open'`)
-      .first<{ n: number }>();
-    return String(row?.n ?? 0);
-  } catch {
-    // Pre-migration-0028 environments have no table yet — say so
-    // rather than reporting a misleading 0.
-    return 'n/a (table missing)';
-  }
-}
-
 /**
  * One report line per archive written: tier, period, size and the full
  * SHA-256. Never the object name: the random nonce in it is what keeps a
@@ -207,7 +188,11 @@ async function handleNightlyBackup(env: Env, cfg: B2Config): Promise<void> {
     const notified = await tg(
       env,
       [
-        '✅ Nightly off-chain backup succeeded',
+        // An archive the restore would stop at is written, and is no success.
+        out.refusedRecord === null
+          ? '✅ Nightly off-chain backup succeeded'
+          : `🚨 Nightly backup WRITTEN BUT NOT RESTORABLE as it is: the restore would refuse ${out.refusedRecord}. ` +
+            'Correct that record in the database, then run the backup again. The restore script on a decrypted copy gives the reason.',
         // WHICH bucket, on every alert (#1537 r7): the bucket is what an
         // operator needs to know which deployment wrote the archives.
         `  bucket: ${cfg.bucket}`,
@@ -220,17 +205,26 @@ async function handleNightlyBackup(env: Env, cfg: B2Config): Promise<void> {
         // is here so the operator can match the two.
         `  encrypted to recipient set ${out.recipientSet}`,
         `  rows: ${out.rowsBackedUp}, R2 objects: ${out.r2ObjectsBackedUp}`,
-        `  open support tickets: ${await openSupportTicketCount(env)}`,
+        // The DAILY backstop behind the agent Worker's instant new-ticket
+        // notify: if that send fails persistently, the operator still sees a
+        // non-zero count here within 24 h (#1040 phase 1). Counted in the
+        // snapshot the archive holds, so it costs no read of its own.
+        `  open support tickets: ${out.openSupportTickets ?? 'n/a (table missing)'}`,
         `  took ${(out.durationMs / 1000).toFixed(1)} s`,
       ].join('\n'),
     );
     if (!notified) {
       console.warn(
-        `[cloud-backup] nightly SUCCEEDED but the ops notification did not send. ` +
+        `[cloud-backup] nightly written but the ops notification did not send. ` +
           out.archives.map((a) => `${a.tier} ${a.period} sha256=${a.sha256}`).join('; ') +
           ` rows=${out.rowsBackedUp} r2Objects=${out.r2ObjectsBackedUp}. ` +
           `The backup exists in B2; only the record of it is missing.`,
       );
+    }
+    if (out.refusedRecord !== null) {
+      // Told above; marked here so the invocation log does not read as a
+      // clean night either.
+      console.error(`[cloud-backup] the restore would refuse ${out.refusedRecord}`);
     }
   } catch (err) {
     const msg = (err as Error).message;

@@ -43,6 +43,9 @@
  * does, until a recorded setting turns it on). A lending balance is liened
  * for slots only, so it never backs an offer: nothing is counted twice.
  */
+import { BASKET_SLOT_COLLATERAL } from '../autoLendBook';
+import { principalStepField } from '../principalSteps';
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import {
   LENDER_OWN_SHARE_NOTICE,
   LENDER_OWN_SHARE_RULE,
@@ -272,11 +275,14 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
         return;
       }
       case 'LoanPartiallyLiquidated':
-      case 'SwapToRepayPartialExecuted': {
+      case 'SwapToRepayPartialExecuted':
+      case 'BasketReduced':
+      case 'BasketRepaySettled': {
         const id = int(a.loanId);
-        if (id === null || !acqByLoan.has(id)) return;
+        const field = principalStepField(e.kind, a);
+        if (id === null || field === null || !acqByLoan.has(id)) return;
         const s = loanOf(id);
-        const off = big(e.kind === 'LoanPartiallyLiquidated' ? a.principalRepaid : a.partialPrincipal);
+        const off = big(a[field]);
         if (s.principal === null) return;
         // Already in a match read taken at this block's end.
         if (s.readAtBlockEnd === e.block) return;
@@ -407,14 +413,21 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
         return;
       }
       case 'LenderIntentSet':
-      case 'LenderIntentCancelled': {
+      case 'LenderIntentCancelled':
+      case 'BasketSlotSet':
+      case 'BasketSlotCancelled': {
         if (lc(a.owner) !== me) return;
         const asset = lc(a.lendingAsset);
         if (!asset) return;
-        const key = `${lc(a.collateralAsset)}|${int(a.slot)}`;
+        // A basket slot names no single collateral: it is kept apart from the
+        // pair slots, and its terms sit in `terms`. Whatever its kind, a slot
+        // only says whether the one shared lending balance can fill.
+        const basket = e.kind === 'BasketSlotSet' || e.kind === 'BasketSlotCancelled';
+        const key = `${basket ? BASKET_SLOT_COLLATERAL : lc(a.collateralAsset)}|${int(a.slot)}`;
         const m = slots.get(asset) ?? new Map();
-        if (e.kind === 'LenderIntentCancelled') m.delete(key);
-        else m.set(key, { lendUntil: int(a.lendUntil) ?? 0, exposure: big(a.maxExposure) ?? 0n });
+        const terms = (e.kind === 'BasketSlotSet' ? a.terms : a) as Record<string, unknown> | undefined;
+        if (e.kind === 'LenderIntentCancelled' || e.kind === 'BasketSlotCancelled') m.delete(key);
+        else m.set(key, { lendUntil: int(terms?.lendUntil) ?? 0, exposure: big(terms?.maxExposure) ?? 0n });
         slots.set(asset, m);
         return;
       }
@@ -520,9 +533,7 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
     for (const so of input.signedOffers) {
       if (so.createdAt > t) continue;
       if (so.endedAt !== null && t >= so.endedAt) continue;
-      // The offer's expiry ends it at its second; the signature's deadline is
-      // still valid during its second (LibTiming.deadlinePassed: now > deadline).
-      if ((so.expiresAt !== 0 && t >= so.expiresAt) || (so.deadline !== 0 && t > so.deadline)) continue;
+      if (!signedOfferUnexpired(so.expiresAt, so.deadline, t)) continue;
       const asset = so.lendingAsset.toLowerCase();
       if (!so.endKnown) {
         assetOut.set(asset, 'offer-amount-unknown');

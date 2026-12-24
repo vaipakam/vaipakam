@@ -50,6 +50,7 @@ import {
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
+import { sendChecked } from './attempt';
 import { buildKeeperContext, passIsArmed } from './keeper';
 import { deadlineClient, failedOnOwnCall, PastRunDeadline, settleBy, settledChunkedRead, settledRead } from './batchRead';
 import { priorStageCutoffMs, readCutoffMs, runIndex } from './runWindow';
@@ -87,6 +88,7 @@ import {
 } from './remitRoute';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readClient } from './providers';
+import { messageFeeHeld } from './signingGuard';
 
 // #1660 r9 - quoteRemitAckFee moved to the LENS facet for EIP-170
 // headroom on the mutating facet; viem resolves functions from the
@@ -588,7 +590,7 @@ function sendLanes(plan: AckPlan | undefined, run: number): Map<number, SendCand
 /**
  * Quote each mirror's first `MAX_ACKS_PER_TICK` candidates, in one read per
  * mirror, the mirrors side by side, settled by `cutoff` (`settledRead`). Only
- * a candidate whose quote answered is returned, in its lane's order, so a
+ * a candidate whose quote answered at or under the fee ceiling is returned, in its lane's order, so a
  * slot is never held by an acknowledgement that cannot be paid for. A mirror
  * this keeper has no signer for returns nothing.
  */
@@ -617,8 +619,11 @@ async function quoteLanes(
     const ok: QuotedAck[] = [];
     head.forEach((c, i) => {
       const f = fees[i];
-      if (f?.status === 'success') ok.push({ c, fee: BigInt(f.result as bigint), ctx });
-      else console.log(`[keeper] remitAck${plan!.late ? ' late' : ''} remit=${c.remitId} mirror=${mirrorId}: fee quote unread this run — next run`);
+      if (f?.status === 'success') {
+        const fee = BigInt(f.result as bigint);
+        // Above the ceiling: it takes no slot, and stays owed.
+        if (!messageFeeHeld(mirrorId, 'sendRemitAck', fee)) ok.push({ c, fee, ctx });
+      } else console.log(`[keeper] remitAck${plan!.late ? ' late' : ''} remit=${c.remitId} mirror=${mirrorId}: fee quote unread this run — next run`);
     });
     if (ok.length > 0) out.set(mirrorId, ok);
   }));
@@ -909,15 +914,13 @@ async function broadcastAck(
   baseDiamond: Address,
 ): Promise<void> {
   const { c, fee, ctx } = q;
-  const hash = await ctx.wallet.writeContract({
+  const hash = await sendChecked(ctx, {
     address: c.mirrorCfg.diamond as Address,
     abi: REMIT_ABI,
     functionName: 'sendRemitAck',
     args: [BigInt(c.remitId), baseDiamond, ctx.wallet.account!.address],
     value: fee,
-    chain: undefined,
-    account: ctx.wallet.account ?? null,
-  } as never);
+  });
   console.log(
     `[keeper] remitAck remit=${c.remitId} mirror=${c.mirrorCfg.id} fee=${fee} tx=${hash}`,
   );

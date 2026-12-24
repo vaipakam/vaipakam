@@ -11,7 +11,7 @@ name: Add new issues to @vaipakam-labs project
 # lives under the `vaipakam` user account — same login, but the
 # default GITHUB_TOKEN can't cross the repo→user-project boundary)
 # requires a PAT with `project` scope, stored as the
-# `ADD_TO_PROJECT_PAT` repository secret.
+# secret `ADD_TO_PROJECT_PAT` of the `main-only` environment.
 
 on:
   issues:
