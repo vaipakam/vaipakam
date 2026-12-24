@@ -645,13 +645,17 @@ An amount is shown only when the index recorded one; otherwise the line says no 
 
 ### Telegram, push and warnings
 
-Under the inbox, the Alerts page sets up alerts that reach you outside the app. Each change is a free signature in your wallet, not a transaction. To link Telegram, press Link Telegram, send the one-time code to the Vaipakam bot within ten minutes, then send a test alert: the link counts as working once that message reaches your chat. Push is offered only when the alert service says it can send right now; you also subscribe to the Vaipakam channel in your push app, and unsubscribe there to stop. Health warnings are always on once Telegram or push is set up, at health 1.5, 1.2 and 1.05. Payment reminders can be switched off and on. The page shows what this browser has done; a link or setting made on another device may still exist.
+> Push alerts aren’t offered yet: nothing is sent on push, and nothing is charged for it. What this section says about push applies once they are offered. Telegram carries the same alerts, free.
+
+Under the inbox, the Alerts page sets up alerts that reach you outside the app. Each change is a free signature in your wallet, not a transaction. To link Telegram, press Link Telegram, send the one-time code to the Vaipakam bot within ten minutes, then send a test alert: the link counts as working once that message reaches your chat. Push is offered only when the alert service says it can send right now, and while push alerts are not offered yet the page says so; you also subscribe to the Vaipakam channel in your push app, and unsubscribe there to stop. Health warnings are always on once Telegram or push is set up, at health 1.5, 1.2 and 1.05. Payment reminders can be switched off and on. The page shows what this browser has done; a link or setting made on another device may still exist.
 
 <a id="alerts-paid-push"></a>
 
 ### Paid push alerts
 
-On some networks the alert service charges a small fee in VPFI for push alerts about a loan. It can charge you only if you agree first, on chain, and only up to the most you agreed to pay. The Paid push alerts section shows the fee on this network and whether the service charges here. The fee is taken from free VPFI in your vault, at most once per loan side, when the first paid push alert about that loan is sent; a fee already charged is not refunded, and Telegram alerts are free. A fee rise within your cap is charged without asking again. You can withdraw the agreement at any time.
+> Push alerts aren’t offered yet: nothing is sent on push, and nothing is charged for it. What this section says about push applies once they are offered. Telegram carries the same alerts, free.
+
+While push alerts are not offered yet, this section says so, and an agreement you made earlier can still be withdrawn. On some networks the alert service charges a small fee in VPFI for push alerts about a loan. It can charge you only if you agree first, on chain, and only up to the most you agreed to pay. The Paid push alerts section shows the fee on this network and whether the service charges here. The fee is taken from free VPFI in your vault, at most once per loan side, when the first paid push alert about that loan is sent; a fee already charged is not refunded, and Telegram alerts are free. A fee rise within your cap is charged without asking again. You can withdraw the agreement at any time.
 
 <a id="alerts.threshold-ladder"></a>
 
@@ -666,6 +670,8 @@ volatile collateral you may want to set higher thresholds.
 <a id="alerts.delivery-channels"></a>
 
 ### Delivery Channels
+
+> Push alerts aren’t offered yet: nothing is sent on push, and nothing is charged for it. What this section says about push applies once they are offered. Telegram carries the same alerts, free.
 
 Where the pings actually go. You can pick Telegram (a bot DMs
 you), or Push Protocol (notifications direct to your wallet), or
@@ -1306,6 +1312,8 @@ On a running loan, the page offers to repay it in full. Anyone may repay except 
 
 What you owe grows by the second, and the protocol takes the amount as of the moment your repayment confirms. The review shows two figures: what it costs now, and what it would cost about thirty minutes ahead. Your wallet approves exactly the second figure. If you had already approved more, even an unlimited amount, it is lowered to that figure for the repayment, since the repayment takes no maximum of its own. The approval limits the amount, not the time: a repayment that confirms later goes through only while what is owed still fits within it, and is otherwise refused with nothing moved. On a loan that charges the full term, the amount does not grow before the due date, so a later repayment can still go through. Whatever it does not use of the approval is put back afterwards. Then the borrower collects the collateral and the lender collects principal and interest on Claims.
 
+If you hold the borrower position, you can pay from your own vault instead of your wallet: choose Your vault under Pay from. There is no approval, so nothing caps the amount: a repayment that confirms later takes what is owed then, as long as your vault can pay it. Nothing leaves your wallet. The review says how much your vault can pay now: only your own balance that no loan or offer holds, and on a protected account only its Ready balance. Paying from the vault opens one withdrawal delay after the loan starts, or after you receive the borrower position if that is later, and the review says when. A locked account pays only from a wallet. While your vault cannot pay, the review says why and your wallet stays open. Paying part of a loan has the same choice.
+
 If the loan is past its due date and in its grace period, the review counts down to the end of grace by the chain's clock. After that the protocol refuses a repayment and anyone can file a default, and whichever transaction is mined first wins, so send your repayment well before then; with an hour or less left the review says to send it now. Paying part of a loan shows the same countdown.
 
 <a id="interest-schedule"></a>
@@ -1331,6 +1339,8 @@ The review shows the part, the interest, the principal left and what the approva
 The holder of the borrower position can add collateral to a running loan from its page. Adding collateral raises the loan's health factor and lowers its loan-to-value, which keeps it further from liquidation. You add more of the same token the loan already holds: the protocol takes no other. It needs no price: while the token has none, the app shows the health factor and loan-to-value as unknown and you can still add. A loan backed by an NFT cannot be added to. Type the amount; the form shows what your wallet holds.
 
 The review shows the collateral now and after, where it is held (your vault, locked to the loan until it ends), and the loan's health factor and loan-to-value now. Your wallet approves exactly the amount if your approval does not already cover it, and the app first tries the top-up as a dry run. Afterwards the app shows the protocol's own health factor and loan-to-value after the top-up, or says they could not be read. Adding collateral stays open even while the protocol is paused. A loan in fallback returns to running if the top-up restores the protocol's opening limits and both figures can be read; otherwise the collateral is added and the loan stays in fallback. Collateral you add can be lost with the rest if the loan is liquidated or defaults. If you took over the borrower position and the loan is in fallback, the top-up goes to the vault of the borrower the loan records, and moves to yours only if it returns the loan to running.
+
+You can also add from your own vault: choose Your vault under Pay from. It asks for no approval and does not wait for the withdrawal delay, but a locked account adds only from a wallet. On a loan in fallback this needs the loan's collateral to be in your own vault already.
 
 <a id="take-back-collateral"></a>
 

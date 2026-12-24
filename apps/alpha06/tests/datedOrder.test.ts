@@ -1,6 +1,8 @@
+import { createRequire } from 'node:module'
+import type { Abi } from 'viem'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {currentOrders, supportedDate, dueWindow, checkWindow} from '../src/datedOrder.ts'
+import {currentOrders, supportedDate, dueWindow, checkWindow, maxOfferDurationDays} from '../src/datedOrder.ts'
 import {assets,quote,type Listing} from '../src/model.ts'
 
 const order = {chainId:84532,offerType:1,offerId:88,lendingAsset:assets.mUSDC,collateralAsset:assets.mWETH,
@@ -30,4 +32,18 @@ test('dated posts name only the date and never extend the funding window',()=>{
  assert.equal(dueWindow('2027-02-29'),undefined)
  assert.throws(()=>checkWindow(deadline.dueBy,deadline.expiry,3,now+1n))
  assert.throws(()=>checkWindow(deadline.dueBy,deadline.expiry,1,BigInt(deadline.expiry-60),60n))
+})
+
+test('the network term limit follows the named output even when another uint is appended', () => {
+  const config = createRequire(import.meta.url)('@vaipakam/contracts/abis/ConfigFacet.json') as Abi
+  const bundle = config.find(item => item.type === 'function' && item.name === 'getProtocolConfigBundle')
+  assert.ok(bundle?.type === 'function')
+  const values = bundle.outputs.map(o => o.name === 'maxOfferDurationDays' ? 45n : 1n)
+  assert.equal(maxOfferDurationDays(config, values), 45n)
+  const extended = {...bundle, outputs:[...bundle.outputs, {name:'otherLimit',type:'uint256'}]}
+  assert.equal(maxOfferDurationDays([extended], [...values, 999n]), 45n)
+  assert.equal(maxOfferDurationDays([extended], values), undefined)
+  assert.equal(maxOfferDurationDays([], values), undefined)
+  assert.equal(maxOfferDurationDays([ {...bundle, outputs:[{name:'otherLimit',type:'uint256'}]} ], [999n]), undefined)
+  assert.equal(maxOfferDurationDays(config, values.map(String)), undefined)
 })

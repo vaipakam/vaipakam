@@ -1597,13 +1597,17 @@ The first page also carries the not-final lane (events above the safe block, wit
 
 ### Telegram, push and warnings
 
+> Push alerts aren’t offered yet: nothing is sent on push, and nothing is charged for it. What this section says about push applies once they are offered. Telegram carries the same alerts, free.
+
 Every change is an EIP-191 signature over a plain message naming the action, the wallet, the network and the time; the alert service accepts each signed request once within ten minutes, and a save carries only the setting it changes. The service stores the wallet, the network, the settings and, once linked, the Telegram chat id; it does not report them back, so each card states what this browser did. The Telegram link is proven only by a test alert reaching the chat. Unlinking with an ordinary wallet clears every network, a smart account clears the signed network only, and a network where protected mode is on keeps the chat until the protection delay passes. Push is offered only when the service's status says both senders can send on one channel; when it covers the reminder sender only, warnings may not reach push. The three health lines default to 1.5, 1.2 and 1.05 and can be changed here, each above the next and the last above 1.0. Linking Telegram and switching push on ask for the Terms first; switching anything off never does.
 
 <a id="alerts-paid-push"></a>
 
 ### Paid push alerts
 
-Your agreement is a cap stored on chain: the most VPFI you will pay per loan side. The card shows it with the contract's own word on whether it covers the fee now. Basic agrees at the fee now; Advanced lets you type a cap from the fee up to the protocol's ceiling of 50 VPFI, and agreeing to the ceiling accepts any fee governance can set. Agreeing is offered only where the alert service says it charges, never to a wallet the sanctions screen flags, and asks for the Terms first. The review and a dry run come first, and the fee is read again right before your wallet opens: if it moved, nothing is sent. Withdrawing sets the cap to zero and is offered whenever a cap is stored, even while the protocol is paused or the alert service cannot be asked. A deployment without the agreement record offers neither, and the card says whether it can still charge the fee.
+> Push alerts aren’t offered yet: nothing is sent on push, and nothing is charged for it. What this section says about push applies once they are offered. Telegram carries the same alerts, free.
+
+Your agreement is a cap stored on chain: the most VPFI you will pay per loan side. The card shows it with the contract's own word on whether it covers the fee now. Basic agrees at the fee now; Advanced lets you type a cap from the fee up to the protocol's ceiling of 50 VPFI, and agreeing to the ceiling accepts any fee governance can set. Agreeing is offered only where the alert service says it charges, never to a wallet the sanctions screen flags, and asks for the Terms first. The review and a dry run come first, and the fee is read again right before your wallet opens: if it moved, nothing is sent. Withdrawing sets the cap to zero and is offered whenever a cap is stored, even while the protocol is paused, the alert service cannot be asked or push alerts are not offered yet. A deployment without the agreement record offers neither, and the card says whether it can still charge the fee.
 
 <a id="alerts.threshold-ladder"></a>
 
@@ -1619,6 +1623,8 @@ The ladder's only job is to get you out before HF drops below
 <a id="alerts.delivery-channels"></a>
 
 ### Delivery Channels
+
+> Push alerts aren’t offered yet: nothing is sent on push, and nothing is charged for it. What this section says about push applies once they are offered. Telegram carries the same alerts, free.
 
 Two rails:
 
@@ -2654,6 +2660,8 @@ The action follows one rule: `repayLoan` is offered for an Active or FallbackPen
 
 The review reads `calculateRepaymentAmount(loanId)` at the latest block and again with the block time overridden to `min(now + 30 minutes, grace end)`; the same request reads the block time it ran under, and a connection that ignored the override is passed over. The approval is exactly the second figure, the call is simulated before the wallet opens, and after the receipt the status the repayment left the loan in is read from its `LoanRepaid` log (not at the block, where a later claim can already have settled it), the payment is measured from the `Transfer` logs, and the allowance is reset to its prior value when it reads the approval less the payment. An allowance above that figure, unlimited included, is lowered to it as well, since `repayLoan(loanId)` takes no maximum or deadline; the reset then restores the larger value.
 
+From the vault, the steps are `VaultRepayFacet.repayLoanFromVault(loanId)` and `repayPartialFromVault(loanId, amount)`: the same repayment, with the caller's vault as the source. The caller must be `ownerOf(borrowerTokenId)` and the recorded `loan.borrower` (`CollateralNotInCallersVault`). `VaultOutflowFacet.holderStepBlocker(loanId, account)` says whether the step is open: 0 open, 1 locked, 2 newly held, with the time the wait ends. What the vault can pay is the smallest of `getDepositoryHolding`, `freeHolding` and `readySpendable`. The finish card reads the amount from `RepaymentPaidFromVault`.
+
 In grace (`maturity ≤ now ≤ graceEnd` from `getLoanDeadlines`), the full and part repayment reviews count down to `graceEnd` on the chain clock, estimated as the block timestamp the review read plus the seconds since. `repayLoan` and `repayPartial` revert `RepaymentPastGracePeriod` once `block.timestamp > graceEnd`, and from then `triggerDefault` is open to anyone, so a late repayment races a default. With an hour or less left the clock says to send now. It only states: the verdict re-read before sending is the gate, and a pause moves `graceEnd` later. Block-stuffing to hold a repayment past grace is recorded as an accepted low risk in the threat model.
 
 <a id="interest-schedule"></a>
@@ -2679,6 +2687,8 @@ No view returns the partial's interest ahead of the call (#3299), so the review 
 `addCollateral(loanId, amount)` pulls exactly `amount` of the loan's own collateral token from the caller into the borrower's vault, raises `collateralAmount` and the collateral lien, and emits `CollateralAdded` with the new health factor and LTV. It refuses a swap-to-repay commit the holder placed, a caller other than `ownerOf(borrowerTokenId)`, a loan that is neither Active nor FallbackPending, a rental and a loan backed by an NFT. An order anyone posted in the grace period is taken down instead. It asks for no price and no market depth, and neither the global pause nor a pause of the collateral asset stops it. What is added goes to the vault of the recorded `loan.borrower`: an Active loan first consolidates a transferred position to the holder (`consolidateToHolder`), so that is the holder's vault, while a FallbackPending loan is not consolidated until it is cured, so the review names the recorded vault. The added tokens count in `collateralAmount`, which liquidation and default consume, and the review says so.
 
 The app reads those inputs, and the dry run is the protocol's last word. No view returns the health factor after a top-up, so the review states `calculateHealthFactor` and `calculateLTV` now and the finish card reads the new figures from the transaction's `CollateralAdded` log. A figure that cannot be read is shown as unknown; the log carries both as 0 when either could not be read. On a FallbackPending loan the top-up cures it when both figures can be read, the new health factor reaches the loan's minimum and the LTV is within its opening cap; the finish card checks for `LoanCuredFromFallback`. A standing approval at or above the amount is left as it is, since the pull is exactly the amount; a smaller one is raised to exactly the amount and put back if the top-up does not go through.
+
+`addCollateralFromVault(loanId, amount)` takes the amount from the caller's own vault balance and puts it under the loan's collateral lien; no token moves. Only the lock stops it, not the newly-held wait. An Active loan is consolidated to the holder first; a FallbackPending one is not, so there the caller must already be the recorded `loan.borrower`. The finish card reads `CollateralAddedFromVault`.
 
 <a id="take-back-collateral"></a>
 

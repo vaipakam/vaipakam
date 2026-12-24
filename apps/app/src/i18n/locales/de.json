@@ -370,6 +370,10 @@
       "pushEnabled": "Push-Zustellung ist für diese Wallet aktiv.",
       "pushButton": "Push-Kanal öffnen",
       "pushChecking": "Es wird geprüft, ob Push-Benachrichtigungen gerade gesendet werden können…",
+      "pushNotOfferedTitle": "Push-Benachrichtigungen",
+      "pushNotOffered": "Push-Benachrichtigungen werden noch nicht angeboten. Telegram liefert dieselben Benachrichtigungen kostenlos.",
+      "pushNotOfferedKept": "Deine frühere Push-Auswahl für diese Wallet bleibt erhalten, aber vorerst wird nichts per Push gesendet.",
+      "pushNotOfferedLink": "Verknüpfe Telegram, um auch außerhalb dieser App benachrichtigt zu werden: Bis dahin erreichen dich Benachrichtigungen nur hier.",
       "pushUnavailable": "Push kann gerade nicht eingeschaltet werden: Diese Bereitstellung kann im Moment keine Push-Zahlungserinnerungen senden.",
       "pushScopeAgent": "Diese Prüfung gilt für Zahlungserinnerungen. Warnungen, wenn ein Kredit riskant wird, werden separat gesendet, und diese Seite kann nicht bestätigen, dass sie Push erreichen — lass dafür einen anderen Benachrichtigungskanal eingeschaltet.",
       "pushUnknown": "Wir konnten nicht prüfen, ob Push-Benachrichtigungen gerade gesendet werden können, daher ist die Option ausgeschaltet. Bitte versuche es später erneut.",
@@ -470,7 +474,7 @@
       "linkStatusUnknown": "Ob Telegram in diesem Netzwerk verknüpft ist, ist gerade nicht bekannt. Prüfen Sie es gleich noch einmal; die eigene Aufzeichnung dieses Browsers wird nicht stattdessen angezeigt.",
       "pendingKindStatus": "Telegram-Verknüpfung prüfen",
       "markerTitle": "Marker neben der Phrase (optional)",
-      "markerBody": "Wähle ein Bild, das neben deiner Phrase in unseren Telegram-Nachrichten erscheint, damit du sie auf einen Blick erkennst. Es hilft dir nur beim Erkennen: Betrachte es nie als Beweis, dass eine Nachricht von uns stammt.",
+      "markerBody": "Wähle ein Emoji, das neben deiner Phrase in unseren Telegram-Nachrichten erscheint, damit du sie auf einen Blick erkennst. Es hilft dir nur beim Erkennen: Betrachte es nie als Beweis, dass eine Nachricht von uns stammt.",
       "markerRepick": "Beim Festlegen der Phrase wird auch der Marker festgelegt. Wähle ihn also jedes Mal, wenn du die Phrase änderst. Wir zeigen nie an, welchen Marker du gewählt hast.",
       "markerNone": "Kein Marker",
       "phraseStatusMarkerSet": "Daneben ist ein Marker festgelegt.",
@@ -852,7 +856,7 @@
         },
         "alerts": {
           "q": "Wie bekomme ich vor einer Frist oder Liquidation Warnungen?",
-          "a": "Auf der Alarmkarte können Sie Telegram verknüpfen (und Warnungen über den Push-Protocol-Kanal von Vaipakam einschalten), um gewarnt zu werden, wenn ein Kredit sich seiner Fälligkeit nähert oder die Gesundheit einer Position fällt. Die Verknüpfung ist eine einmalige Signatur; eine Testwarnung an sich selbst zeigt, ob der Warndienst eine Nachricht für Ihren Chat annimmt, bevor Sie sich darauf verlassen."
+          "a": "Auf der Alarmkarte können Sie Telegram verknüpfen, um gewarnt zu werden, wenn ein Kredit sich seiner Fälligkeit nähert oder die Gesundheit einer Position fällt. Die Verknüpfung ist eine einmalige Signatur; eine Testwarnung an sich selbst zeigt, ob der Warndienst eine Nachricht für Ihren Chat annimmt, bevor Sie sich darauf verlassen."
         },
         "claimCenter": {
           "q": "Wofür ist das Anspruchszentrum da?",

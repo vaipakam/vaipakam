@@ -83,6 +83,10 @@
       "types": "./src/cadenceTerm.d.mts",
       "default": "./src/cadenceTerm.mjs"
     },
+    "./vaultPay": {
+      "types": "./src/vaultPay.ts",
+      "default": "./src/vaultPay.ts"
+    },
     "./borrowingTarget": {
       "types": "./src/borrowingTarget.ts",
       "default": "./src/borrowingTarget.ts"
