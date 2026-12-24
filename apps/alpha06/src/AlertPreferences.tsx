@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { DisplayLanguage } from './displayContext.ts'
+import { Help } from './help/Guide.tsx'
+import { preferenceMessages } from './preferenceMessages.ts'
+import { useContext, useEffect, useRef, useState } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
 import { buildAlertSettingsMessage, newRequestKey, requestKeyHash } from '../../../packages/lib/src/alertsMessage.ts'
 import { network, networkId } from './chains.ts'
 import { clients } from './protocol.ts'
 import { agent } from './channels.ts'
 import { available, options } from './channelService.ts'
-import { alertChange, preferenceFields, type Availability, type Choice, type Outflow } from './alertPreferences.ts'
+import { alertChange, preferenceFields, preferenceResult, type Availability, type Choice, type Outflow } from './alertPreferences.ts'
 
 const labels = {unchanged: 'Keep unchanged', on: 'On', off: 'Off', default: 'Default'}
 const empty = ['', '', '']
@@ -18,6 +21,7 @@ export function AlertPreferences({wallet, provider, availability, busy, wait, si
   wait: (busy: boolean) => void
   signal: AbortSignal
 }) {
+  const language = useContext(DisplayLanguage)
   const [levels, setLevels] = useState(empty)
   const [due, setDue] = useState<Choice>('unchanged')
   const [vault, setVault] = useState<Outflow>('unchanged')
@@ -66,12 +70,11 @@ export function AlertPreferences({wallet, provider, availability, busy, wait, si
         signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         body: JSON.stringify({wallet, chain_id: networkId, issuedAt, requestKey, signature, ...preferenceFields(change)}),
       })
-      const data = await res.json()
-      if (!res.ok && data?.error === 'request-superseded') {
-        setStatus('A newer request was saved. These changes were refused.')
+      const result = preferenceResult(res.status, await res.json())
+      if (result !== 'saved') {
+        setStatus(preferenceMessages[result][language])
         return
       }
-      if (!res.ok || data?.ok !== true) throw Error()
       const detail = vault !== 'unchanged' && current === 'disabled'
         ? 'Vault outflow preference saved, not sending yet.' : 'Sending depends on service availability.'
       setStatus('Saved on ' + network.name + '. ' + summary + '. ' + detail)
@@ -80,7 +83,7 @@ export function AlertPreferences({wallet, provider, availability, busy, wait, si
       setVault('unchanged')
       setReview(false)
     } catch {
-      setStatus(submitted ? 'Save unconfirmed. The service may have received this request.' : 'Request stopped before submission. No settings sent.')
+      setStatus(submitted ? preferenceMessages.unknown[language] : 'Request stopped before submission. No settings sent.')
     } finally {
       wait(false)
     }
@@ -92,7 +95,7 @@ export function AlertPreferences({wallet, provider, availability, busy, wait, si
       <p>{network.name} · Applies to Telegram and Push where enabled. Browser alerts are separate.</p>
       <p>Saved values cannot be read here yet. Only changes you sign will be sent.</p>
       <fieldset disabled={busy}>
-        <legend ref={heading} tabIndex={-1}>{review ? 'Review changes' : 'Loan alerts'}</legend>
+        <legend ref={heading} tabIndex={-1}>{review ? 'Review changes' : 'Loan alerts'}<Help topic="settings/alert-saves" /></legend>
         {review ? <>
           <strong>{network.name}</strong>
           <small>{wallet}</small>

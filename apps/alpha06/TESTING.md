@@ -74,6 +74,13 @@ Each browser journey starts in a fresh Chromium profile on a snapshot of the sam
 
 To extend the suite, add a named visit in the fork rehearsal when its prerequisites are ready. Keep selectors tied to visible labels and scope them to the relevant order or loan. Assert an observable result after confirmation and check the expected write count. Add a branch check in scripts/verify.ts for the resulting chain state. Use a separate visit for mutually exclusive outcomes. No browser step should prepare state for a later one.
 
+## Alert save outcomes
+
+The signed settings route distinguishes a named refusal from an unanswered request. Previously Alpha06 labeled nearly every failure unconfirmed. The same signature can be recorded as used before the settings write, so a repeat cannot confirm the original result. Only an explicit success clears the form. Unknown errors, conflicting responses and lost acknowledgments keep the draft. The server's free-form reason is never displayed.
+
+- Run `npm run test:channels` for light and dark at phone and desktop widths. The isolated signer uses intercepted requests only. Verify focus, help and edit retention, an unsupported network, a repeated request, malformed and contradictory acknowledgments, success, then a network change before submission.
+- The offline cases in `tests/channels.test.ts` pin the documented response pairs to `handlePutThresholds`, `refusal` and the request limits. These checks do not establish active sending or delivery.
+
 ## Live alert checks
 
 Run npm run test:channels. A failed readiness check hides setup. Retry within Settings without signing. Simulated opt-in, status, link, phrase and unlink must pass at both widths in both themes. Malformed codes remain hidden. A valid 24-character testnet code with a null URL opens only @VaipakamBot, as does a matching service URL. The link expires and stays out of browser storage. Other destinations, including support, are refused. This does not verify live delivery.
