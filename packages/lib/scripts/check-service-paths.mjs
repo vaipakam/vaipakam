@@ -47,9 +47,11 @@ function walk(node, visit) {
   ts.forEachChild(node, (child) => walk(child, visit));
 }
 
-/** `/loans/*` as its segments; a changing part is `*`, a number too. */
-export const segments = (path) =>
-  path.split('/').slice(1).map((s) => (/^[a-zA-Z][\w.-]*$/.test(s) ? s : '*'));
+/** A written part of a path as it stands; a changing one (a template's hole, a
+ *  route's parameter) as `*`. */
+const segment = (s) => (/^[a-zA-Z\d][\w.-]*$/.test(s) ? s : '*');
+/** `/loans/*` as its segments. */
+export const segments = (path) => path.split('/').slice(1).map(segment);
 
 const isPathname = (n) => ts.isPropertyAccessExpression(n) && n.name.text === 'pathname';
 
@@ -65,7 +67,7 @@ function pathTest(n) {
     if (method === 'match' && arg?.kind === ts.SyntaxKind.RegularExpressionLiteral) {
       // `^\/loans\/(\d+)$`: a part that is not a plain word is a parameter.
       const whole = /^\/\^(\\\/.+)\$\/\w*$/.exec(arg.text);
-      if (whole) return { exact: whole[1].split('\\/').slice(1).map((s) => (/^[a-zA-Z][\w-]*$/.test(s) ? s : '*')) };
+      if (whole) return { exact: whole[1].split('\\/').slice(1).map(segment) };
     } else if (method === 'startsWith' && arg && ts.isStringLiteralLike(arg) && /^\/\w.*\/$/.test(arg.text)) {
       return { prefix: segments(arg.text.slice(0, -1)) };
     }
@@ -90,7 +92,12 @@ export function servedPaths(text) {
   return { exact, prefixes };
 }
 
-const same = (called, served) => called.length === served.length && called.every((s, i) => s === served[i]);
+/** A changing part stands for a value (a number, an address, a hash), so it
+ *  fits a written part that starts with a digit (`84532`, `1inch`) and never a
+ *  word. Two written parts must be the same. */
+const isValue = (s) => /^\d/.test(s);
+const fits = (a, b) => a === b || (a === '*' && isValue(b)) || (b === '*' && isValue(a));
+const same = (called, served) => called.length === served.length && called.every((s, i) => fits(s, served[i]));
 
 export function isServed(path, services) {
   const s = segments(path);

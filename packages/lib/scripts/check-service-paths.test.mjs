@@ -7,8 +7,9 @@ const SERVICE = servedPaths(`
   if (url.pathname.startsWith('/loans')) {}
   if (url.pathname === '/loans/recent') {}
   const id = url.pathname.match(/^\\/loans\\/(\\d+)$/);
-  if (url.pathname.startsWith('/notes/')) { const m = url.pathname.match(/^\\/notes\\/(0x[0-9a-fA-F]{40})$/); }
+  if (url.pathname.startsWith('/notes/')) { const m = url.pathname.match(/^\\/notes\\/([^/]+)$/); }
   if (url.pathname.startsWith('/refresh/84532/')) {}
+  if (url.pathname === '/priced/1inch') {}
   if (url.pathname === '/steps/status') {}
   if (url.pathname.startsWith('/steps/') && req.method === 'GET') return read(url.pathname.slice('/steps/'.length));
   function budgetFor(path) { if (path === '/quote' || path.startsWith('/priced/')) return 'QUOTE'; }
@@ -29,8 +30,15 @@ test('a prefix that answers by itself serves beside a route spelled out under it
   assert.ok(served('/steps/status') && served('/steps/*'));
 });
 
+test('a written part that starts with a digit is that part, not a parameter', () => {
+  assert.ok(served('/priced/1inch') && !served('/priced/2inch'));
+  assert.ok(served('/refresh/84532/0xabc') && !served('/refresh/1/0xabc'));
+  // A value fits a parameter, and a changing part may hold the written value.
+  assert.ok(served('/loans/12') && served('/notes/0xabc') && served('/priced/*'));
+});
+
 test('only a test on the request path is a route: a caller budget serves nothing', () => {
-  assert.ok(!served('/quote') && !served('/priced/*'));
+  assert.ok(!served('/quote') && !served('/priced/history'));
 });
 
 test('a page does not stand in for a path asked of a service', () => {
