@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { writeSync } from 'node:fs'
 import { access, constants, lstat, mkdtemp, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -13,6 +14,9 @@ export async function withAnvilState(run) {
   if (bin.includes(delimiter)) throw Error('Unsupported path separator in the rehearsal directory')
   await access(join(bin, 'anvil'), constants.X_OK)
   const root = await mkdtemp(join(await realpath(tmpdir()), 'alpha06-anvil-'))
+  // A signal can bypass catch/finally. Report the private path synchronously
+  // before handing control to the harness, without taking over its signals.
+  writeSync(2, 'Anvil state for this run: '+root+'\n')
   const original = await lstat(root)
   try {
     await run({

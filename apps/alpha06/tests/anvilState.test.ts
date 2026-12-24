@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promi
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, delimiter } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { withAnvilState } from '../scripts/anvilState.mjs'
 
 test('each local node has a private cache and successful teardown keeps other evidence',async t=>{
@@ -61,4 +61,22 @@ test('a replaced directory is never followed during cleanup',async t=>{
     t.after(()=>rm(root))
   }),/directory changed/)
   assert.equal(await readFile(join(other,'node.other'),'utf8'),'kept')
+})
+
+test('an interrupted runner reports its own retained state before the suite starts',async t=>{
+  const temp=await mkdtemp(join(tmpdir(),'alpha06-interruption-'))
+  t.after(()=>rm(temp,{recursive:true,force:true}))
+  const child=spawnSync(process.execPath,['--input-type=module','-e',`
+    import { withAnvilState } from './scripts/anvilState.mjs'
+    import { writeSync } from 'node:fs'
+    await withAnvilState(async env=>{
+      writeSync(1,env.ALPHA06_ANVIL_RUN)
+      process.kill(process.pid,'SIGTERM')
+      await new Promise(resolve=>setTimeout(resolve,5000))
+    })
+  `],{env:{PATH:process.env.PATH,TMPDIR:temp},encoding:'utf8',timeout:10000})
+  assert.equal(child.signal,'SIGTERM')
+  const root=child.stdout.trim()
+  assert.ok(root && existsSync(root))
+  assert.ok(child.stderr.includes('Anvil state for this run: '+root+'\n'))
 })
