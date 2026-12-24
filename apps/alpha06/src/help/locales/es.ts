@@ -1,3 +1,4 @@
+import { routingGuide } from '../../routeOptions.ts'
 import type { GuideCopy } from '../catalogue.ts'
 
 export default {
@@ -218,8 +219,8 @@ export default {
     ],
     "borrowing/routes": [
       "Opciones de financiación",
-      "Con fecha límite se admite financiación hasta un día antes del límite UTC. Con día exacto solo hoy. El plazo fijo empieza al abrir cada préstamo.",
-      "Buscar coincidencias compara las rutas consultadas. Cada parte muestra prestamista, APR, garantía, vencimiento, interés estimado y comisiones. En una operación conjunta un fallo revierte todo. Con firmas independientes los préstamos anteriores pueden seguir abiertos.",
+      "Cada oferta se comprueba por separado. Una ruta directa cubre el importe completo con entre uno y tres préstamos. Una oferta menor puede formar parte de la ruta aunque por sí sola sea insuficiente.",
+      routingGuide('es', "Buscar coincidencias compara las rutas consultadas. Cada parte muestra prestamista, APR, garantía, vencimiento, interés estimado y comisiones. En una operación conjunta un fallo revierte todo. Con firmas independientes los préstamos anteriores pueden seguir abiertos.\nCon fecha límite se admite financiación hasta un día antes del límite UTC. Con día exacto solo hoy. El plazo fijo empieza al abrir cada préstamo."),
     ],
     "borrowing/loan-to-value": [
       "Garantía y liquidación",

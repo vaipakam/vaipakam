@@ -1,4 +1,6 @@
 import type { MarketIntent, TermSnapshot } from './termComparison.ts'
+import { matchText, differenceLabels, preferenceNotes } from './matchText.ts'
+import { Lender } from './LoanParts.tsx'
 import { marketText } from './help/marketText.ts'
 import { DisplayLanguage, useDisplayText, useAdvancedText, useTransactionText } from './displayContext.ts'
 import {dueWindow,utcStamp} from './datedOrder.ts'
@@ -21,7 +23,7 @@ import { type Address } from 'viem'
 import { type Pair, type Quote, compactBalance, exact, number, units, parse } from './model.ts'
 import { MarketAuto } from './Auto.tsx'
 import { EndDate } from './EndDate.tsx'
-import { smallerLoan, matches, exclusion, alternatives, utcDate } from './planning.ts'
+import { smallerLoan, directSearch, alternatives, utcDate } from './planning.ts'
 import { Token, Pages } from './ui.tsx'
 import { type Trade } from './protocol.ts'
 
@@ -64,6 +66,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
   const advanced = useAdvancedText()
   const language = useContext(DisplayLanguage)
   const m = marketText(language)
+  const msg = matchText(language)
   const rule = ruleText(language)
   const t = useDisplayText()
   const timingId = useId()
@@ -150,16 +153,11 @@ export function Ticket({initialPost, compareTerm, snapshot,
     find && !lend && valid && account && a && access.data?.fee
       ? allocate(orders, query, now, access.data.fee, preference)
       : undefined
-  const list = find && valid ? matches(orders, query, now) : []
+  const {list, reasons, checked, skipped} = directSearch(find && valid ? orders : [], query, now)
+  const hasSnapshot = !!snapshot.stamp || checked > 0
+  const canEstimate = (access.data?.fee?.length ?? 0) >= 3
   const smaller = find && valid && !list.length ? smallerLoan(orders, query, now) : undefined
   const nearby = !lend && valid && find && !list.length ? alternatives(orders, query, now) : []
-  const reasons = new Map<string, number>()
-  if (find && valid)
-    for (const o of orders) {
-      if (o.lender === lend || o.pair !== pair.id) continue
-      const why = exclusion(o, query, now)
-      if (why) reasons.set(why, (reasons.get(why) ?? 0) + 1)
-    }
   return (
     <aside className="panel ticket">
       <div className="switch">
@@ -271,24 +269,20 @@ export function Ticket({initialPost, compareTerm, snapshot,
             )}
             {!lend && valid && find && !list.length && orders.length > 0 && (
               <details className="dateOffers">
-                <summary>Compare posted amounts by due date</summary>
-                <small>
-                  Direct offers if funded today (UTC). Totals can require several loans. Amount, collateral and
-                  eligibility are checked at review.{' '}
-                  Picking a date sets the minimum term.
-                </small>
+                <summary>{msg('dates')}</summary>
+                <small>{msg('dateNote')}</small>
                 {nearby.map((row) => (
                   <button type="button" key={row.days} onClick={() => setDate(utcDate(Date.now(), row.days))}>
                     <span>
-                      {utcDate(Date.now(), row.days)} · {row.days}d
+                      <bdi dir="ltr">{utcDate(Date.now(), row.days)}</bdi> · {durationLabel(language,row.days)}
                     </span>
-                    <strong>From {row.best / 100}% APR</strong>
+                    <strong>{msg('lowest')} · <bdi dir="ltr">{row.best / 100}%</bdi></strong>
                     <small>
-                      {approx(row.total)} {pair.coin} posted
+                      <bdi dir="ltr">{approx(row.total)} {pair.coin}</bdi>
                     </small>
                   </button>
                 ))}
-                {!nearby.length && <p>No direct offers match these filters.</p>}
+                {!nearby.length && <p>{msg(hasSnapshot ? 'none' : 'missing')}</p>}
               </details>
             )}
             <EndDate
@@ -371,37 +365,28 @@ export function Ticket({initialPost, compareTerm, snapshot,
             <Slider label={m('rate')} value={apr} set={rate} max={10000n} unit="%" />
             {find ? (
               <>
-                <p>
-                  Lender offers start with the lowest APR. Borrower requests start with the highest APR. Each review takes one order on its own terms.{' '}
-                  {lend
-                    ? 'A direct take can close a request at its minimum.'
-                    : 'Early repayment reduces interest only on pro-rata loans. Each loan has a due date, even when you search any term.'}
-                </p>
                 {!lend && (
                   <details className="routingOptions">
-                    <summary>Routing · {preference === 'balanced' ? 'Cost and loan count' : preference === 'fewest' ? 'Fewest loans' : 'Lowest cost'}</summary>
-                    <div className="row">
-                      {(['balanced', 'cost', 'fewest'] as const).map((value, i) => (
+                    <summary>{msg('routing')} · {msg(preference)}</summary>
+                    <div className="routeChoices" role="group" aria-label={msg('routing')}>
+                      {(['balanced', 'cost', 'fewest'] as const).map(value => (
                         <button type="button" key={value} aria-pressed={value === preference}
-                          className={value === preference ? 'primary' : ''} onClick={() => prefer(value)}>
-                          {['Cost and loan count', 'Lowest cost', 'Fewest loans'][i]}
-                        </button>
+                          onClick={() => prefer(value)}>{msg(value)}</button>
                       ))}
                     </div>
-                    <small>Applies to complete direct and instant routes. Cost and loan count favors fewer loans when each avoided loan costs up to 0.01% of principal extra. Lowest cost compares interest and opening fees. Fewer loans can save gas but may cost more in interest. Gas is estimated after signing.</small>
+                    <small>{msg('compare')}</small>
+                    <p aria-live="polite">{msg(preferenceNotes[preference])}</p>
                   </details>
                 )}
                 {!lend &&
                   valid &&
                   a > 0n &&
                   account &&
-                  (access.data?.fee ? (
+                  hasSnapshot && (canEstimate ? (
                     <Allocation pair={pair} plan={directPlan} review={review} />
                   ) : (
                     <small>
-                      {access.data || access.failed
-                        ? 'Combined estimate unavailable. Check individual offers.'
-                        : 'Checking fees for combined offers…'}
+                      {msg(access.data || access.failed ? 'noFees' : 'checking')}
                     </small>
                   ))}
                 {!lend && account && (
@@ -414,67 +399,45 @@ export function Ticket({initialPost, compareTerm, snapshot,
                     review={review}
                   />
                 )}
-                {smaller && (
-                  <div className="match">
-                    <b>
-                      {exact(smaller.direct)} {pair.coin} at {smaller.rate / 100}% APR for {smaller.days} days
-                    </b>
-                    <p>
-                      {exact(a - smaller.direct)} {pair.coin} less than requested. Requires{' '}
-                      {exact(smaller.collateral)} {pair.pledge} collateral.
-                    </p>
-                    <button type="button" onClick={() => review(direct(pair, smaller))}>
-                      Review smaller loan
-                    </button>
-                    <button type="button" onClick={() => mode(false)}>
-                      Set rate for original amount
-                    </button>
-                  </div>
-                )}
-                {reasons.size > 0 && (
-                  <details className="match">
-                    <summary>Why some orders don’t match individually</summary>
-                    <small>First difference per order in this book</small>
-                    <dl>
-                      {[...reasons].map(([label, count]) => (
-                        <div key={label}>
-                          <dt>{label}</dt>
-                          <dd>{count}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        amount('')
-                        lock('')
-                        rate('')
-                        setDate('')
-                      }}
-                    >
-                      Clear limits and date
-                    </button>
-                  </details>
-                )}
-                {!lend && valid && d > 0 && (
-                  <p>
-                    Auto-lend estimates appear in the order book. Choose Set rate to reach those lenders. A request may remain unmatched.
-                  </p>
-                )}
-                {valid && !list.length && !smaller && (
-                  <button type="button" onClick={() => mode(false)}>
-                    Set a rate with these limits
-                  </button>
-                )}
-                {!valid ? (
-                  <p role="alert">Check amounts, APR (up to 100%) and term (1–365 days).</p>
-                ) : smaller ? null : !list.length ? (
-                  <p>No single offer matches. Adjust your limits or post an order for matching.</p>
-                ) : (
-                  <>
-                    <b>
-                      {list.length} potential {list.length === 1 ? 'match' : 'matches'}
-                    </b>
+                {!valid ? <p role="alert">{msg('invalid')}</p> :
+                  !hasSnapshot ? <p role="status">{msg('missing')}</p> : (
+                  <section className="directResults">
+                    <div className="between" role="status">
+                      <strong>{msg(lend ? 'requests' : 'offers')}</strong>
+                      <bdi dir="ltr">{list.length}</bdi>
+                    </div>
+                    <small>{msg('checked')} · {checked}{snapshot.stamp && <> · <bdi dir="ltr">{snapshot.stamp}</bdi></>}</small>
+                    {list.length ? <p>{msg(lend ? 'requestNote' : 'offerNote')}</p> : <p>{msg('none')}</p>}
+                    {skipped > 0 && (
+                      <details className="orderDifferences">
+                        <summary>{msg('differences')} · {skipped}</summary>
+                        <small>{msg(lend ? 'differenceRequests' : 'differenceOffers')}</small>
+                        <dl>
+                          {[...reasons].map(([reason, count]) => (
+                            <div key={reason}><dt>{msg(differenceLabels[reason])}</dt><dd>{count}</dd></div>
+                          ))}
+                        </dl>
+                        {(principal || security || apr || date) && <button type="button" onClick={() => {
+                          amount('')
+                          lock('')
+                          rate('')
+                          setDate('')
+                        }}>{msg('clear')}</button>}
+                      </details>
+                    )}
+                    {smaller && (
+                      <div className="match">
+                        <strong><bdi dir="ltr">{exact(smaller.direct)} {pair.coin} · {smaller.rate / 100}% APR</bdi> · {durationLabel(language, smaller.days)}</strong>
+                        <small><Lender address={smaller.owner}/></small>
+                        <dl>
+                          <div><dt>{msg('shortfall')}</dt><dd><bdi dir="ltr">{exact(a - smaller.direct)} {pair.coin}</bdi></dd></div>
+                          <div><dt>{txText('Collateral')}</dt><dd><bdi dir="ltr">{exact(smaller.collateral)} {pair.pledge}</bdi></dd></div>
+                        </dl>
+                        <button type="button" onClick={() => review(direct(pair, smaller))}>{msg('smaller')}</button>
+                      </div>
+                    )}
+                    {!list.length && <button type="button" onClick={() => mode(false)}>{msg(smaller ? 'original' : 'post')}</button>}
+                    {!lend && d > 0 && <small>{msg('auto')}</small>}
                     <Pages
                       key={[principal, security, apr, date, lend].join('/')}
                       rows={list}
@@ -484,18 +447,20 @@ export function Ticket({initialPost, compareTerm, snapshot,
                           <div className="match" key={q.id}>
                             <div className="between">
                               <b>
-                                {q.rate / 100}% APR · {q.days} days{q.dueBy && <small>Due by {utcStamp(q.dueBy)}</small>}
+                                <bdi dir="ltr">{q.rate / 100}% APR</bdi> · {durationLabel(language, q.days)}
+                                {q.dueBy && <small>{txText('Due by')} <bdi dir="ltr">{utcStamp(q.dueBy)}</bdi></small>}
                               </b>
                               <button type="button" onClick={() => review(direct(pair, q))}>
-                                Review #{q.id}
+                                {msg('review')} <bdi dir="ltr">#{q.id}</bdi>
                               </button>
                             </div>
-                            {exact(q.direct)} {pair.coin} · {exact(q.collateral)} {pair.pledge} collateral
+                            {!lend && <small><Lender address={q.owner}/></small>}
+                            <bdi dir="ltr">{exact(q.direct)} {pair.coin}</bdi> · {txText('Collateral')} <bdi dir="ltr">{exact(q.collateral)} {pair.pledge}</bdi>
                           </div>
                         ))
                       }
                     />
-                  </>
+                  </section>
                 )}
               </>
             ) : (

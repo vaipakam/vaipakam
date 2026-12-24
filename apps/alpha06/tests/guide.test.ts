@@ -152,3 +152,22 @@ test('service availability and private chat status are distinct signature bounda
   assert.match(detail, /estado del vínculo con el chat sí requiere una firma de la billetera/)
   assert.match(article('settings/channels','en').detail,/Check status .*requires a wallet signature/)
 })
+
+import { matchText, preferenceNotes } from '../src/matchText.ts'
+import { tripleLimit } from '../src/routing.ts'
+
+test('borrowing help separates single offers from routes and uses the actual options and search bound',async()=>{
+  for (const language of languages) {
+    await loadGuide(language)
+    const {brief, detail}=article('borrowing/routes',language)
+    const msg=matchText(language)
+    assert.ok(detail.includes(msg('compare')))
+    assert.ok(detail.includes(msg('searchLimit')+' · '+tripleLimit))
+    for(const option of ['cost','balanced','fewest'] as const) {
+      assert.ok(detail.includes(msg(option)+' · '+msg(preferenceNotes[option])))
+      assert.ok(results(msg(option),language).includes('borrowing/routes'))
+    }
+    if(language==='en')assert.match(brief,/one to three loans.*falls short/)
+    else assert.notEqual(brief,topics['borrowing/routes'][1])
+  }
+})

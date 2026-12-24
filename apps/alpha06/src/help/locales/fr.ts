@@ -1,3 +1,4 @@
+import { routingGuide } from '../../routeOptions.ts'
 import type { GuideCopy } from '../catalogue.ts'
 
 export default {
@@ -218,8 +219,8 @@ export default {
     ],
     "borrowing/routes": [
       "Options d’emprunt",
-      "La date limite permet un financement jusqu’à un jour avant la limite UTC. La date précise ne l’accepte qu’aujourd’hui. La durée fixe commence à chaque ouverture.",
-      "La recherche compare les parcours vérifiés. Chaque part a son prêteur, taux, garantie, échéance, intérêts estimés et frais. Une opération indivisible échoue en entier. Avec confirmations séparées, les prêts précédents peuvent subsister.",
+      "Chaque offre est examinée séparément. Un parcours direct couvre le montant total en un à trois prêts. Une offre trop petite à elle seule peut faire partie du parcours.",
+      routingGuide('fr', "La recherche compare les parcours vérifiés. Chaque part a son prêteur, taux, garantie, échéance, intérêts estimés et frais. Une opération indivisible échoue en entier. Avec confirmations séparées, les prêts précédents peuvent subsister.\nLa date limite permet un financement jusqu’à un jour avant la limite UTC. La date précise ne l’accepte qu’aujourd’hui. La durée fixe commence à chaque ouverture."),
     ],
     "borrowing/loan-to-value": [
       "Garantie et liquidation",

@@ -1,3 +1,4 @@
+import { routingGuide } from '../../routeOptions.ts'
 import type { GuideCopy } from '../catalogue.ts'
 
 export default {
@@ -218,8 +219,8 @@ export default {
     ],
     "borrowing/routes": [
       "Kreditwege vergleichen",
-      "Mit Frist ist Finanzierung bis einen Tag vor der UTC-Grenze möglich, mit genauem Datum nur heute. Feste Laufzeiten beginnen je Kredit bei Eröffnung.",
-      "Die Suche vergleicht geprüfte Wege. Jeder Teil hat Kreditgeber, Zins, Sicherheit, Fälligkeit, geschätzte Zinsen und Gebühren. Bei gemeinsamer Ausführung scheitert alles zusammen. Bei Einzelbestätigungen können frühere Kredite bestehen bleiben.",
+      "Einzelne Angebote werden getrennt geprüft. Ein direkter Kreditweg deckt den gesamten Betrag mit einem bis drei Krediten. Auch ein Angebot, das allein nicht ausreicht, kann dazugehören.",
+      routingGuide('de', "Die Suche vergleicht geprüfte Wege. Jeder Teil hat Kreditgeber, Zins, Sicherheit, Fälligkeit, geschätzte Zinsen und Gebühren. Bei gemeinsamer Ausführung scheitert alles zusammen. Bei Einzelbestätigungen können frühere Kredite bestehen bleiben.\nMit Frist ist Finanzierung bis einen Tag vor der UTC-Grenze möglich, mit genauem Datum nur heute. Feste Laufzeiten beginnen je Kredit bei Eröffnung."),
     ],
     "borrowing/loan-to-value": [
       "Sicherheit und Liquidation",
