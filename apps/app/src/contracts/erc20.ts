@@ -9,14 +9,16 @@ import { useQuery } from '@tanstack/react-query';
 import { erc20Abi } from 'viem';
 import type { PublicClient, WalletClient } from 'viem';
 import { usePublicClient } from 'wagmi';
+import { cleanTokenLabel } from '@vaipakam/lib/tokenLabel';
 import { useActiveChain } from '../chain/useActiveChain';
+import { shortAddress } from '../lib/format';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
 import { ownerHasPendingTx, settled } from './ownReceipt';
 import { assertFiguresReadThroughWallet, isStaleFlow, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { flowApprovalSettled, noteFlowApproval, noteStandingApproval } from '../chainOnly/standingApprovals';
-import { holdApproval, type ApprovalFlow } from './approvalFlow';
+import { holdApproval, type ApprovalFlow, runStepCheck } from './approvalFlow';
 import { readNotBefore } from './readNotBefore';
 
 export interface TokenMeta {
@@ -51,7 +53,9 @@ export function useTokenMeta(tokenAddress: string | undefined) {
         publicClient.readContract({ address, abi: erc20Abi, functionName: 'symbol' }),
         publicClient.readContract({ address, abi: erc20Abi, functionName: 'decimals' }),
       ]);
-      return { address, symbol, decimals };
+      // The symbol is whatever the token's maker wrote: cleaned here, once,
+      // for every screen; one with nothing usable shows as its address.
+      return { address, symbol: cleanTokenLabel(symbol) || shortAddress(address), decimals };
     },
   });
 }
@@ -224,7 +228,14 @@ export async function ensureAllowance(
     putBack: () => record.unwind({ flow, publicClient, walletClient, owner, spender }),
     lastMinedBlock: record.lastMinedBlock,
   });
-  return raiseAllowance({ ...opts, ...record.hooks(token) });
+  return raiseAllowance({
+    ...opts,
+    ...record.hooks(token),
+    beforeEachApprove: async () => {
+      await runStepCheck(flow);
+      await opts.beforeEachApprove?.();
+    },
+  });
 }
 
 type RaiseAllowance = Parameters<typeof ensureAllowanceInFlow>[0];

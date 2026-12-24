@@ -165,6 +165,9 @@ describe('postReceipt', () => {
     expect(receipt.consequences).toContain('accept.loseIlliquidCollateral');
     expect(receipt.consequences).not.toContain('accept.loseLiquidation');
   });
+  it('says the classes are decided again when a token-backed loan opens', () => {
+    expect(postReceipt(review(), null, copy).consequences).toContain('request.classAtOpening');
+  });
 });
 
 /** A review of a request locking ERC-721 token #7, as the wallet stands on it. */

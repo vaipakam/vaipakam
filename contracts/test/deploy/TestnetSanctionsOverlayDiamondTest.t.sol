@@ -4,17 +4,16 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "../SetupTest.t.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
-import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
+import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {TestnetSanctionsOverlay} from "../../src/compliance/TestnetSanctionsOverlay.sol";
 import {MockSanctionsList} from "../mocks/MockSanctionsList.sol";
 
 /**
  * @title  TestnetSanctionsOverlayDiamondTest
  * @notice #2439 — a real Diamond configured with the overlay screens exactly as
- *         it would against a real oracle: either list's flag is seen, a Tier-1
- *         entry point refuses an overlay-flagged wallet, and an upstream outage
- *         reaches the fail-open screen as "not flagged" and the fail-closed
- *         registry sync as "unavailable" — the same split the real oracle gets.
+ *         it would against a real list: an overlay flag is seen by every step
+ *         and refuses a Tier-1 entry point, and an upstream's flag or outage
+ *         reaches opening steps alone (PLT-067).
  */
 contract TestnetSanctionsOverlayDiamondTest is SetupTest {
     MockSanctionsList internal upstream;
@@ -43,9 +42,12 @@ contract TestnetSanctionsOverlayDiamondTest is SetupTest {
         assertFalse(_profile().isSanctionedAddress(tester));
     }
 
-    function test_AnUpstreamFlag_IsSeenByTheDiamond() public {
+    /// @notice An upstream is a second screen (PLT-067): the Diamond asks it
+    ///         for an opening step and for nothing else.
+    function test_AnUpstreamFlag_IsSeenByAnOpeningStepOnly() public {
         upstream.setFlagged(tester, true);
-        assertTrue(_profile().isSanctionedAddress(tester));
+        assertEq(uint8(_profile().openingSanctionsStatus(tester)), uint8(LibVaipakam.SanctionsRead.Flagged));
+        assertFalse(_profile().isSanctionedAddress(tester));
     }
 
     /// @notice The live-test purpose of the overlay: a wallet the admin flags
@@ -66,19 +68,24 @@ contract TestnetSanctionsOverlayDiamondTest is SetupTest {
         assertTrue(vault != address(0));
     }
 
-    /// @notice An upstream outage reaches the Diamond's fail-open screen as
-    ///         "not flagged" for an address the overlay has not flagged.
-    function test_UpstreamOutage_FailOpenScreenReadsNotFlagged() public {
+    /// @notice An upstream outage makes an opening step's read unavailable,
+    ///         and no other step's.
+    function test_UpstreamOutage_StopsAnOpeningStepOnly() public {
         upstream.setRevertOnRead(true);
+        assertEq(uint8(_profile().openingSanctionsStatus(clean)), uint8(LibVaipakam.SanctionsRead.Unavailable));
         assertFalse(_profile().isSanctionedAddress(clean));
     }
 
-    /// @notice ...and the fail-closed registry sync as "unavailable", as it
-    ///         would against a real oracle directly.
-    function test_UpstreamOutage_FailClosedSyncReadsUnavailable() public {
+    /// @notice The registry sync asks the overlay's own flags alone, so an
+    ///         upstream's flag is never recorded and its outage never stops
+    ///         the sync.
+    function test_RegistrySync_NeverAsksTheUpstream() public {
+        upstream.setFlagged(tester, true);
+        _profile().refreshSanctionsFlag(tester);
+        assertFalse(_profile().isSanctionsConfirmedFlagged(tester));
         upstream.setRevertOnRead(true);
-        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
-        _profile().refreshSanctionsFlag(clean);
+        _profile().refreshSanctionsFlag(tester);
+        assertFalse(_profile().isSanctionsConfirmedFlagged(tester));
     }
 
     /// @notice The registry sync records an overlay flag like any other, so the

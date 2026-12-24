@@ -42,6 +42,7 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 import { classify, revertArgs } from './callErrors';
 import { resolveOpsAlert, sendOpsAlert } from './opsAlert';
 import { readClient } from './providers';
+import { messageFeeHeld } from './signingGuard';
 
 const REMIT_ABI = RewardRemittanceFacetABI as Abi;
 /** `getDayClosedByRemitId` lives on the read-only lens facet. */
@@ -816,6 +817,8 @@ export async function remitToMirror(
   // nothing is dispatched on-chain, the fee is 0, and the send just closes
   // the days + retires their commitments. If it races an admin close the
   // send reverts NothingToRemit, caught benignly below.
+  // Above the ceiling: nothing is sent and the days stay owed.
+  if (messageFeeHeld(ctx.chainId, 'remitRewardBudget', fee)) return false;
 
   const hash = await sendChecked(ctx, {
     address: diamond,

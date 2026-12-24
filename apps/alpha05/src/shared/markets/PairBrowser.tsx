@@ -8,7 +8,9 @@ import { useChainRead } from '../reads/chainRead';
 import { worldKey } from '../reads/identityKey';
 import { assetName, tokenAmount, useTokenMeta } from '../reads/tokens';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { indexCurrent } from '../reads/world/ingestHealth';
 import { formatBps, shortAddress } from '../ui/format';
+import { IndexNote } from '../ui/IndexNote';
 import { byRate, headline, pairMarkets, type PairMarket } from './pairs';
 import { MarketDetail } from './MarketDetail';
 import './pairs.css';
@@ -86,7 +88,7 @@ export function Markets({ chain, borrow, viewer, select }: Pick<Props, 'chain' |
   matches.sort((a, b) => (sort === 'count' ? count(b) - count(a) : 0) || byRate(a, b, borrow));
   const loading = (index.origin !== null && book.isPending) || (borrow && read.state === 'reading');
   const incomplete = index.origin === null || book.isError || book.data?.truncated || book.data?.unread ||
-    world.freshness.kind !== 'fresh' || world.freshness.refreshError !== null || world.freshness.halted !== null ||
+    !indexCurrent(world.freshnessFor(chain.chainId)) ||
     (borrow && (read.error !== null || read.state === 'failed' || !funding || BigInt(funding.scanned) < funding.total));
   return (
     <div className="market-panel">
@@ -94,6 +96,7 @@ export function Markets({ chain, borrow, viewer, select }: Pick<Props, 'chain' |
         <h2>{text('markets.title')}</h2><span className="badge">{chain.name}</span>
       </div>
       {!loading && incomplete && <p className="tier-a" role="status">{text('markets.partial')}</p>}
+      <IndexNote chainId={chain.chainId} />
       {loading && <p role="status">{text('markets.loading')}</p>}
       {pairs.length === 0 && !loading && <p>{text(incomplete ? 'markets.unavailable' : 'markets.empty')}</p>}
       {pairs.length > 0 && <>

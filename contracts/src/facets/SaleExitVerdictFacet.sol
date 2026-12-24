@@ -195,7 +195,7 @@ contract SaleExitVerdictFacet {
             }
         }
 
-        // Tier-1 screen of the submitting address (fail-open, as at the entry).
+        // Tier-1 screen of the submitting address (the same as at the entry).
         bool callerFlagged = LibVaipakam.isSanctionedAddress(caller);
         if (callerFlagged) {
             _add(r, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, caller), 0);
@@ -269,7 +269,7 @@ contract SaleExitVerdictFacet {
             if (_full(r)) return _trim(r);
         }
 
-        // The holder receives the proceeds. The listing screens it fail-open
+        // The holder receives the proceeds. The listing screens it by the closing rule
         // at creation; the direct sale moves the position under the fail-closed
         // move gate, which refuses a confirmed flag during an oracle outage too.
         if (

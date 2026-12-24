@@ -1150,11 +1150,15 @@ direction 出现 band crossing 时，通过配置的 channels fire 一次。
 
 ### Telegram、推送与警告
 
+> 目前尚未提供 Push 提醒：不会通过 Push 发送任何内容，也不会为此收费。本节关于 Push 的说明在其推出后适用。Telegram 免费发送相同的提醒。
+
 每项更改都是对一条明文消息的 EIP-191 签名，消息写明操作、钱包、网络和时间；提醒服务在十分钟内只接受每个已签名请求一次，保存只携带它所更改的设置。服务会保存钱包、网络、设置，以及连接后的 Telegram 聊天 ID；它不会把这些返回给应用，因此每张卡片只说明此浏览器做过的操作。只有测试提醒到达聊天，Telegram 连接才算得到证明。用普通钱包解除连接会清除所有网络，智能账户只清除已签名的网络，而开启了保护模式的网络会保留该聊天，直到保护等待期结束。只有当服务状态表明两个发送方都能通过同一频道发送时才提供推送；如果只覆盖还款提醒的发送方，警告可能无法通过推送送达。三条健康度线默认是 1.5、1.2 和 1.05，可以在这里修改，每条都要高于下一条，最后一条高于 1.0。连接 Telegram 和开启推送会先要求接受条款；关闭任何功能都不会要求。
 
 <a id="alerts-paid-push"></a>
 
 ### 付费推送提醒
+
+> 目前尚未提供 Push 提醒：不会通过 Push 发送任何内容，也不会为此收费。本节关于 Push 的说明在其推出后适用。Telegram 免费发送相同的提醒。
 
 你的同意是存储在链上的上限：每笔贷款的每一方你最多支付的 VPFI。卡片会同时显示合约自身对它是否覆盖当前费用的判断。基础模式按当前费用同意；高级模式可以输入从当前费用到协议上限 50 VPFI 之间的金额，同意上限即表示接受治理可能设定的任何费用。只有在提醒服务表示会收费的网络上才提供同意，被制裁筛查标记的钱包永远不会看到它，并且会先请求条款。先有复核和试运行，在钱包打开前会再读取一次费用：如有变动，则不发送任何内容。撤回会把上限设为零，只要存储了上限就始终提供，即使协议暂停或无法询问提醒服务。没有同意记录的部署两者都不提供，卡片会说明它是否仍可能收费。
 
@@ -1170,6 +1174,8 @@ direction 出现 band crossing 时，通过配置的 channels fire 一次。
 <a id="alerts.delivery-channels"></a>
 
 ### Delivery Channels
+
+> 目前尚未提供 Push 提醒：不会通过 Push 发送任何内容，也不会为此收费。本节关于 Push 的说明在其推出后适用。Telegram 免费发送相同的提醒。
 
 两条 rail：
 
@@ -2025,9 +2031,9 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 
 ### 追加抵押品：检查哪些内容
 
-`addCollateral(loanId, amount)` 从调用者处把贷款自身抵押代币恰好 `amount` 拉入借款人的金库，提高 `collateralAmount` 和抵押留置，并发出带有新健康因子和 LTV 的 `CollateralAdded`。它会拒绝进行中的 swap-to-repay 承诺、不是 `ownerOf(borrowerTokenId)` 的调用者、既非 Active 也非 FallbackPending 的贷款、租赁、已暂停的抵押资产（`isAssetPaused`），以及 `checkLiquidity` 未报告为 Liquid 的抵押品。它不带 `whenNotPaused`。存入的是所记录的 `loan.borrower` 的金库：Active 贷款会先把已转让的头寸合并到持有人（`consolidateToHolder`），因此是持有人的金库；FallbackPending 贷款在被治愈前不会合并，因此审核会写明所记录的金库。追加的代币计入 `collateralAmount`，清算和违约会消耗它，审核会说明这一点。
+`addCollateral(loanId, amount)` 从调用者处把贷款自身抵押代币恰好 `amount` 拉入借款人的金库，提高 `collateralAmount` 和抵押留置，并发出带有新健康因子和 LTV 的 `CollateralAdded`。它会拒绝进行中的 swap-to-repay 承诺、不是 `ownerOf(borrowerTokenId)` 的调用者、既非 Active 也非 FallbackPending 的贷款、租赁，以及抵押品为 NFT 的贷款。它不需要价格：如果追加后无法读取健康因子或 LTV，`CollateralAdded` 会把两者都记为 0，表示未知。它不带 `whenNotPaused`，也不检查 `isAssetPaused`。存入的是所记录的 `loan.borrower` 的金库：Active 贷款会先把已转让的头寸合并到持有人（`consolidateToHolder`），因此是持有人的金库；FallbackPending 贷款在被治愈前不会合并，因此审核会写明所记录的金库。追加的代币计入 `collateralAmount`，清算和违约会消耗它，审核会说明这一点。
 
-应用读取这些输入，两项资产检查都按当前状态而非贷款开仓时的类别进行，试运行是协议的最终判断。没有视图会返回追加后的健康因子，因此审核界面显示当前的 `calculateHealthFactor` 和 `calculateLTV`，完成卡片从交易的 `CollateralAdded` 日志读取新数字。对于 FallbackPending 贷款，当新的健康因子达到贷款的最低值且 LTV 在其开仓上限之内时，追加会使其恢复；完成卡片会检查 `LoanCuredFromFallback`。等于或高于该数量的现有授权保持不变，因为拉取的恰好就是这个数量；较小的授权会提高到恰好这个数量，若追加未成功则恢复原值。
+应用按当前状态读取这些输入，试运行是协议的最终判断。没有视图会返回追加后的健康因子，因此审核界面显示当前的 `calculateHealthFactor` 和 `calculateLTV`，完成卡片从交易的 `CollateralAdded` 日志读取新数字。对于 FallbackPending 贷款，当新的健康因子达到贷款的最低值且 LTV 在其开仓上限之内时，追加会使其恢复；完成卡片会检查 `LoanCuredFromFallback`。等于或高于该数量的现有授权保持不变，因为拉取的恰好就是这个数量；较小的授权会提高到恰好这个数量，若追加未成功则恢复原值。
 
 <a id="take-back-collateral"></a>
 
@@ -2093,7 +2099,7 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 
 ### 从金库提取
 
-提取调用 `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)`，其中 `account` 和 `recipient` 都是已连接的钱包。上限为 `withdrawableNow(account, kind, asset, tokenId)`（超出则 `AmountExceedsFree`），它检查 `requireManager(account)`，筛查调用方（Tier-1）和收款方；暂停期间被拒绝，除非账户受保护且 `isEscapeOpen` 为真。审阅在同一区块读取 `getUserVaultAddress`、`paused`、`isEscapeOpen`、制裁状态、`getProtectedAccount(wallet)` 和 `withdrawableNow`，然后试运行该调用。未开启保护模式时，金库路由立即付给钱包；开启后，`LibProtectedAccount.queuePayout` 将付款排队 `delaySeconds`，并拒绝 `ProtectedVaultLocked`、`RecipientNotAllowlisted` 和 `TooManyPendingRows`。完成卡读取 `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`、`PayoutQueued` 以及代币自身从金库到钱包的转账日志。存入记录未记代币 ID 的合集，通过输入代币 ID 提取；表单上限为该代币的 `withdrawableNow`，每个区块重新读取。
+提取调用 `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)`，其中 `account` 和 `recipient` 都是已连接的钱包。上限为 `withdrawableNow(account, kind, asset, tokenId)`（超出则 `AmountExceedsFree`），它检查 `requireManager(account)`，筛查调用方（Tier-1）和收款方；暂停期间被拒绝，除非账户受保护且 `isEscapeOpen` 为真。审阅在同一区块读取 `getUserVaultAddress`、`paused`、`isEscapeOpen`、制裁状态、`getProtectedAccount(wallet)` 和 `withdrawableNow`，然后试运行该调用。未开启保护模式时，金库路由立即付给钱包；开启后，`LibProtectedAccount.queuePayout` 将付款排队 `delaySeconds`，并拒绝 `ProtectedVaultLocked`、`RecipientNotAllowlisted` 和 `TooManyPendingRows`。当 `OutflowLimitFacet.wouldWait(account, kind, asset, amount)` 给出原因时，两种模式下全部金额都会排队，等待 `delaySeconds` 与限额等待时间中较长的一个。完成卡读取 `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`、`PayoutQueued` 以及代币自身从金库到钱包的转账日志。存入记录未记代币 ID 的合集，通过输入代币 ID 提取；表单上限为该代币的 `withdrawableNow`，每个区块重新读取。
 
 <a id="vault-safety"></a>
 
@@ -2105,7 +2111,7 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 
 ### 协议暂停时
 
-提示在同一区块读取 `paused`、`VaultPayoutFacet.isEscapeOpen`、`escapeOpensAt`（手动暂停的开始时间加上它开始时的逃生期限；没有生效的暂停或 Diamond 从未启动时为零）和 `getProtectedAccount(wallet)`，并按区块时间倒计时。暂停且通道关闭时，`withdrawFromVault` 以 `EnforcedPause` 回退，审阅页说明暂停阻止了它。一旦 `isEscapeOpen` 为真，受保护账户仍使用 `withdrawFromVault`，继续排队；其他钱包的提取调用 `escapeWithdraw(kind, asset, tokenId, amount)`，它拒绝受保护账户（`EscapeNotForProtected`），拒绝被禁止的收款方，受钱包自身存入余额和可自由提取数字的限制，并付款给调用者。完成卡片读取 `EscapeWithdrawal(account, asset, tokenId, amount)` 以及代币自身从金库到钱包的转账。如果暂停状态、通道或通道开启时的模式无法读取，则不会发送任何提取。
+提示在同一区块读取 `paused`、`VaultPayoutFacet.isEscapeOpen`、`escapeOpensAt`（手动暂停的开始时间加上它开始时的逃生期限；没有生效的暂停或 Diamond 从未启动时为零）和 `getProtectedAccount(wallet)`，并按区块时间倒计时。暂停且通道关闭时，`withdrawFromVault` 以 `EnforcedPause` 回退，审阅页说明暂停阻止了它。一旦 `isEscapeOpen` 为真，受保护账户仍使用 `withdrawFromVault`，它会立即支付到生效的恢复地址，没有时则拒绝（`NoPayoutQueuedInPause`）；其他钱包的提取调用 `escapeWithdraw(kind, asset, tokenId, amount)`，它拒绝受保护账户（`EscapeNotForProtected`），拒绝被禁止的收款方，受钱包自身存入余额和可自由提取数字的限制，并付款给调用者。有生效的恢复地址时，`escapeWithdraw` 同样付款到该地址，而不是调用者。完成卡片读取 `EscapeWithdrawal(account, asset, tokenId, amount)` 以及代币自身从金库到钱包的转账。如果暂停状态、通道或通道开启时的模式无法读取，则不会发送任何提取。
 
 <a id="protection-addresses"></a>
 

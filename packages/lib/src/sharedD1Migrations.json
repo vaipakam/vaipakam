@@ -136,5 +136,7 @@
   "0163_offer_due_by.sql",
   "0164_delete_pre_w9_signed_offers.sql",
   "0165_offer_min_term.sql",
-  "0166_signed_offer_ended_at.sql"
+  "0166_signed_offer_ended_at.sql",
+  "0168_slot_history_indexes.sql",
+  "0169_offer_refund_holds.sql"
 ]

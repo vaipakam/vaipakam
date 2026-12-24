@@ -120,8 +120,14 @@ sale read.
 The sale ships behind an admin switch that is off by default. The sale's price and route reads sit in a separate read facet. The shared
 order registration of the repay-with-collateral route moved into one library
 both routes use, with no change to that route's rules. The app copy for the
-term is: "Your collateral may not sell. If it has not sold when the grace
-period ends, the lender takes all of it." The keeper pass that posts the
+term is: "The collateral may not sell. If it has not sold when the grace
+period ends, the loan can be closed out as a default." At a default,
+collateral with a usable price is sold only as far as the debt and charges
+need, and the rest stays with the borrower; collateral that had no deep enough
+market when the loan opened, or is worth well below the debt, goes to the
+lender whole; and when no usable price can be read, or no exchange can sell
+it, the collateral stays in the borrower's vault for the lender's claim, which
+can cover all of it. The keeper pass that posts the
 sale anyone may post, the indexer's handling of the two new events and the app
 screens follow in their own changes.
 
@@ -175,8 +181,9 @@ posted by anyone, opt the loan out of
 (or back into) the order anyone may post, and post their own order. Inside
 the grace period anyone can post the order anyone may post, with the route,
 the collateral and the start and end prices the network reads now. The card
-states that the collateral may not sell, and that the lender takes all of it
-at the end of the grace period if it has not. Cancelling one's own order is
+states that the collateral may not sell, that the loan can then be closed out
+as a default when the grace period ends, and what happens to the collateral
+in that default. Cancelling one's own order is
 allowed without current Terms, since that order holds back a repayment.
 
 Advances #3334.

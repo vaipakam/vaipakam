@@ -37,6 +37,7 @@
  * confidence relay. The watcher's notification pass stays unconditional.
  */
 
+import { turnsOf } from './itemTurns';
 import { type Abi, type Address } from 'viem';
 import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
 import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
@@ -57,6 +58,8 @@ import { readClient } from './providers';
 const METRICS_ABI: Abi = MetricsFacetABI as Abi;
 const RISK_ABI: Abi = RiskFacetABI as Abi;
 
+/** Every tick: autonomous liquidation is protocol safety. */
+export const PASS_CADENCE_SEC = 60;
 /** Pagination size for `getActiveLoansPaginated`. */
 const SCAN_PAGE = 200n;
 /** Multicall batch size for `calculateHealthFactor` reads — keeps each
@@ -164,7 +167,7 @@ export async function runLiquidator(env: Env, tick: PassTick): Promise<void> {
   // covers the pass, so in series a slow chain would spend the window of every
   // chain after it. Each chain has its own RPC and its own nonce lane.
   const bandQueue: { chain: ChainConfig; scan: ChainScan }[] = [];
-  const run = runIndex(tick, 60_000);
+  const run = runIndex(tick, PASS_CADENCE_SEC * 1000);
   await Promise.all(
     getChainConfigs(env).map(async (chain) => {
       try {
@@ -416,8 +419,16 @@ async function liquidatePassForChain(
     return { readings, block: pinnedBlock };
   }
   // Lowest HF first — the keeper's gas budget goes to the most-at-risk
-  // loans first when the submit cap is hit.
-  atRisk.sort((a, b) => (a.hf < b.hf ? -1 : 1));
+  // loans first when the submit cap is hit. A loan tried lately and still at
+  // risk (no route sells it, or its send did not fix it) goes after those not
+  // tried yet (`itemTurns.ts`): its quotes take the run's time as well, and
+  // the loans above it would otherwise get no attempt while it stays lowest.
+  // Every second attempt goes to the loan that has waited longest.
+  const turns = turnsOf('liquidator', chain.id, diamond, { everyMs: PASS_CADENCE_SEC * 1000, windows: 1 });
+  const walk = turns.alternate(
+    atRisk.sort((a, b) => (a.hf < b.hf ? -1 : 1)),
+    (r) => r.id.toString(),
+  );
 
   const { cap: submitCap, note: capNote } = liquidationSubmitCap(env.LIQ_MAX_SUBMITS_PER_TICK);
   if (capNote) console.warn(`[keeper] liquidator chain=${chain.name} ${capNote}`);
@@ -430,7 +441,7 @@ async function liquidatePassForChain(
   const perWallet = new Map<string, number>();
   const walletFull = new Set<string>();
   let submits = 0;
-  for (const r of atRisk) {
+  for (const r of walk) {
     if (submits >= submitCap) {
       console.log(
         `[keeper] liquidator chain=${chain.name} submit cap reached (${submitCap})`,
@@ -438,11 +449,11 @@ async function liquidatePassForChain(
       break;
     }
     // #2572 — past the run's deadline, every send would be refused at its
-    // turn anyway; stop asking for quotes and leave the rest, lowest health
-    // factor first again, to the next run's fresh reads.
+    // turn anyway; stop asking for quotes and leave the rest, which keep
+    // their turn, to the next run's fresh reads.
     if (Date.now() >= deadlineMs) {
       console.log(
-        `[keeper] liquidator chain=${chain.name} run deadline reached; ${atRisk.length - atRisk.indexOf(r)} at-risk loan(s) left for the next run`,
+        `[keeper] liquidator chain=${chain.name} run deadline reached; ${walk.length - walk.indexOf(r)} at-risk loan(s) left for the next run`,
       );
       break;
     }
@@ -456,6 +467,7 @@ async function liquidatePassForChain(
       }
       continue;
     }
+    turns.tried(r.id.toString());
     const submitted = await maybeAutonomousLiquidate(env, chain, r.id, r.hf, client, deadlineMs);
     if (submitted) {
       submits += 1;

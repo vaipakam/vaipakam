@@ -63,6 +63,8 @@ const review: LoanClaimReview = {
     borrowerTokenId: 2n,
   } as unknown as LoanDetails,
   holder: ME,
+  manager: ME,
+  managed: null,
   paused: false,
   claim: null,
   call: 'claimAsLender',
@@ -132,6 +134,22 @@ describe('measureLoanClaim with a claim-time match', () => {
     expect(legs.some((l) => l.status === 'unknown')).toBe(true);
   });
 
+  it('names the managed account’s vault, and keeps the collecting wallet’s reward out of its figures', () => {
+    // VAULT stands for the managing wallet's own address: it is the matcher.
+    const logs = [matched(VAULT), claimed(99n), credit(WETH, 99n)];
+    const legs = measureLoanClaim({ ...review, manager: VAULT, managed: ME }, logs, DIAMOND, ME, MY_VAULT, t, [
+      { loanId: 7n, asset: WETH, amount: 1n },
+      { loanId: 9n, asset: TLIQ, amount: 2n },
+    ]);
+    expect(legs.every((l) => l.status === 'done')).toBe(true);
+    const labels = legs.map((l) => l.label);
+    expect(labels.some((l) => l.startsWith('payout.legCreditManaged') && l.includes('99 e1'))).toBe(true);
+    expect(labels.some((l) => l.startsWith('payout.legCredit{'))).toBe(false);
+    expect(labels.filter((l) => l.startsWith('loanClaim.legIncentive'))).toHaveLength(2);
+    // The reward's token is not missed in the account's vault.
+    expect(labels.some((l) => l.startsWith('payout.') && l.includes('e2'))).toBe(false);
+  });
+
   it('states a reward whose token could not be read as unknown', () => {
     const logs = [matched(ME), claimed(99n), credit(WETH, 99n), transfer(WETH, 1n)];
     const legs = measureLoanClaim(review, logs, DIAMOND, ME, MY_VAULT, t, [
@@ -193,6 +211,13 @@ describe('measureLoanClaim: a basket closed in kind (#4537 C4)', () => {
     const keptLeg = legs.find((l) => l.label === 'loanClaim.legSliceKept{"amount":"6 E2"}');
     expect(keptLeg?.status).toBe('not-done');
     expect(keptLeg && 'reason' in keptLeg ? keptLeg.reason : null).toBe('loanClaim.sliceKept');
+  });
+
+  it('says the loan settled when the retry was the last thing it waited for', () => {
+    const settled = log(DIAMOND, ClaimFacetABI as Abi, 'LoanSettled', { loanId: 7n });
+    const legs = measureLoanClaim(retry, [handed(WETH, 5n), handed(TLIQ, 6n), credit(WETH, 5n), credit(TLIQ, 6n), settled], DIAMOND, ME, MY_VAULT, t, []);
+    expect(legs.at(-1)).toEqual({ status: 'done', label: 'loanClaim.legSettled' });
+    expect(legs.every((l) => l.status === 'done')).toBe(true);
   });
 
   it('says the retry recorded nothing when neither event is in the transaction', () => {
