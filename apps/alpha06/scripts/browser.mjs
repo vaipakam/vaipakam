@@ -464,6 +464,8 @@ export async function visit(
         await btn('Release limits',dialog).press('Enter')
         assert.ok(await dialog.locator('[data-task=collateral] summary').evaluate(el=>el===document.activeElement))
         const field=dialog.getByLabel(/Amount to release/)
+        await field.focus()
+        assert.deepEqual(await field.evaluate(el=>[el,el.parentElement].map(n=>getComputedStyle(n).outlineStyle)),['none','solid'])
         await field.fill('1')
         assert.ok(await btn('Review collateral release').isDisabled())
         await field.fill('0.001')

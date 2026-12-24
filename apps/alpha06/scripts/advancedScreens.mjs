@@ -27,7 +27,10 @@ import { AtomicDialog } from './src/AtomicDialog.tsx'
 import { InstantReview } from './src/Instant.tsx'
 import { Review } from './src/Private.tsx'
 import { pairs } from './src/model.ts'
+import { Release } from './src/LoanPreview.tsx'
 import './src/style.css'
+import './src/accessibility.css'
+import './src/controls.css'
 const root=createRoot(document.querySelector('#root'))
 const account='0x'+'1'.repeat(40), other='0x'+'2'.repeat(40)
 const provider={request(){throw Error('Wallet access forbidden')}}
@@ -51,7 +54,8 @@ window.renderReview=(lang,side,theme)=>{
   window.quote={...window.batch,health:[1600000000000000000n,1750000000000000000n],rate:500,gate:true,unusual:true,limited:true,cost:5n*10n**16n,until:1800000100n,wallet:collateral/2n,vault:collateral/2n,ltv:6000n,direct:{review:r},fills:legs.map(({o})=>({amount:o.direct,collateral:o.collateral,rateBps:500n})),sources:[{owner:account,offerId:1},{owner:other,slot:0}]}
   root.render(<DisplayLanguage.Provider value={lang}><WalletContext.Provider value={provider}>
    <div key={lang+side+theme}>
-   {side==='withdraw'||side==='release'?<Transfer close={props.close} preview={side==='release'?amount/2n:0n}
+   {side==='releaseField'?<Dialog title={pair.id} close={props.close}><Release s={{p:{pair},loan:{collateralAmount:amount},releasable:collateral}} review={()=>{throw Error('Unexpected review')}}/></Dialog>:
+    side==='withdraw'||side==='release'?<Transfer close={props.close} preview={side==='release'?amount/2n:0n}
         funds={{coin:pair.coin,account,amount,id:side==='release'?1n:undefined}}/>:
     side==='add'||side==='take'?<Confirm data={{rules:[],coin:pair.coin}} action={{kind:side==='add'?'Add funds':'Take back',amount}} close={props.close}/>:
     side==='batch'?<AtomicDialog {...props} trade={trade}/>:
@@ -88,10 +92,24 @@ try{
   for(const lang of languages){
     for(const width of [375,1280]){
       await page.setViewportSize({width,height:900})
-      for(const theme of ['light','dark'])for(const side of ['offer','request','refinance','separate','batch','mixed','privateOffer','privateBorrow','withdraw','release','add','take']){
+      for(const theme of ['light','dark'])for(const side of ['releaseField','offer','request','refinance','separate','batch','mixed','privateOffer','privateBorrow','withdraw','release','add','take']){
         const key=[lang,width,theme,side].join('-')
         await page.evaluate(async args=>{window.renderReview(...args);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))},[lang,side,theme])
         const dialog=page.locator('dialog[open]')
+        if(side==='releaseField'){
+          await dialog.locator('summary').click()
+          const field=dialog.locator('.input input')
+          await field.focus()
+          assert.deepEqual(await field.evaluate(el=>[el,el.parentElement].map(n=>getComputedStyle(n).outlineStyle)),['none','solid'],key)
+          if(folder)await page.screenshot({path:resolve(folder,key+'.png')})
+          const review=dialog.locator('.releaseLoan > button')
+          await field.fill('1')
+          assert.ok(await review.isDisabled(),key)
+          await field.fill('0.001')
+          assert.ok(await review.isEnabled(),key)
+          assert.deepEqual(errors,[],key)
+          continue
+        }
         const auto=side==='add'||side==='take'
         const transfer=side==='withdraw'||side==='release'
         if(auto){

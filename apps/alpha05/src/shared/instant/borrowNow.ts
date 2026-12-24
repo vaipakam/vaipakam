@@ -34,6 +34,7 @@ import { balanceKey, intentTermDays, type IntentSummary } from '../offers/intent
 import { DEFAULT_INPUT, parseAmount, parseDays, parseRateBps, type ParseError, type PostInput } from '../post/postModel';
 import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 import type { OpeningStamp } from '../risk/openingStamp';
+import type { OpeningRisk } from '../risk/riskChange';
 import type { AssetClass } from '../offers/assets';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
 
@@ -629,9 +630,10 @@ export interface BorrowNowReview {
   /** The loan initiation fee's term rule, or null when it could not be read
    *  (the fee is then stated as unknown, never as zero). */
   lif: LifTerms | null;
-  /** #4546 — the grace period and the late-fee schedule a term under a week
-   *  states; null when unread, or when the term is longer and states neither. */
+  /** The grace period for the term now; null when unread. */
   graceSeconds: bigint | null;
+  /** #4546 — the late-fee schedule a term under a week states; null when
+   *  unread, or when the term is longer and does not state it. */
   lateFee: LateFeeSchedule | null;
   /** #4475 — the liquidation line and discount each loan would fix at
    *  opening, read before the plan, which the borrow signs as its bound;
@@ -643,6 +645,9 @@ export interface BorrowNowReview {
   lendingClass: AssetClass;
   /** #4475 — the collateral's class: only priced collateral records a stamp. */
   collateralClass: AssetClass;
+  /** #4531 — where the plan's riskiest loan stands when it opens; null
+   *  without a plan, for a pair with no loan-to-value, or when unread. */
+  opening: OpeningRisk | null;
   readAt: number;
 }
 
