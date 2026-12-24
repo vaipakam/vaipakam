@@ -2,15 +2,42 @@
 html:has(.app) { color-scheme: dark }
 html:has(.app.light) { color-scheme: light }
 @media (forced-colors: none) {
-  html:has(.app) { scrollbar-color: #607789 #0c131a }
-  html:has(.app.light) { scrollbar-color: #8394a6 #f4f7fa }
-  .app { scrollbar-color: color-mix(in srgb, var(--muted) 72%, var(--panel)) var(--input) }
+  html:has(.app) { --rail:#0c131a; --thumb:#578b87 }
+  html:has(.app.light) { --rail:#eef5f4; --thumb:#477873 }
+  .app { --rail:var(--input); --thumb:color-mix(in srgb,var(--muted) 68%,var(--green)) }
+  html:has(.app), .app, .app * {
+    scrollbar-color:var(--thumb) var(--rail);
+    scrollbar-width:thin;
+  }
+  /* Blink ignores its rounded thumb rules when standard colors are explicit. */
+  @supports selector(::-webkit-scrollbar) {
+    html:has(.app), .app, .app * { scrollbar-width:auto; scrollbar-color:auto }
+    :is(html:has(.app),.app,.app *)::-webkit-scrollbar { width:12px; height:12px }
+    :is(html:has(.app),.app,.app *)::-webkit-scrollbar-track,
+    :is(html:has(.app),.app,.app *)::-webkit-scrollbar-corner { background:var(--rail) }
+    :is(html:has(.app),.app,.app *)::-webkit-scrollbar-button { display:none }
+    :is(html:has(.app),.app,.app *)::-webkit-scrollbar-thumb {
+      background:var(--thumb); background-clip:padding-box;
+      border:3px solid transparent; border-radius:12px; min-height:32px;
+    }
+    :is(html:has(.app),.app,.app *)::-webkit-scrollbar-thumb:hover {
+      background-color:var(--green,var(--thumb)); border-width:2px;
+    }
+  }
+  .app select:not([multiple],[size]) {
+    min-block-size:44px; color:var(--ink); background-color:var(--input);
+    line-height:1.4; border-radius:10px;
+  }
+  .app .sort select { background:transparent }
+  .app select:not(:disabled):hover { border-color:var(--muted) }
+  .app select:disabled { color:var(--muted); cursor:not-allowed }
   .app select { max-inline-size:100%; text-overflow:ellipsis }
   .app select option { background: var(--panel); color: var(--ink) }
   @supports (appearance: base-select) {
     .app select:not([multiple],[size]), .app select:not([multiple],[size])::picker(select) {
       appearance:base-select; gap:8px;
     }
+    .app select:not([multiple],[size]) { align-items:center }
     .app select::picker(select) {
       margin-block:5px;
       border:1px solid var(--line);
@@ -19,7 +46,8 @@ html:has(.app.light) { color-scheme: light }
       background:var(--panel);
       color:var(--ink);
       box-shadow:0 12px 34px #0003;
-      min-inline-size:min(anchor-size(width), 90vw);
+      min-inline-size:min(max(14rem,anchor-size(width)),90vw);
+      position-try-fallbacks:flip-inline,flip-block,flip-block flip-inline;
       max-inline-size:min(90vw,32rem);
       max-block-size:min(48dvh,22rem);
       overscroll-behavior:contain;
@@ -33,11 +61,11 @@ html:has(.app.light) { color-scheme: light }
     }
     .app select:open::picker-icon { transform:rotate(225deg); margin-block:4px 0 }
     .app select option {
-      min-height:42px; padding:10px 12px; gap:10px; border-radius:9px;
+      min-height:44px; padding:10px 12px; gap:10px; border-radius:9px;
       font-family:inherit; font-size:14px; line-height:1.4; white-space:normal; overflow-wrap:anywhere;
     }
     .app select option:checked { background:var(--tint); color:var(--green); font-weight:600 }
-    .app select option:not(:disabled):is(:focus-visible,:hover) { box-shadow: inset 0 0 0 1px var(--green) }
+    .app select option:not(:disabled):is(:focus-visible,:hover) { outline:none; box-shadow: inset 0 0 0 2px var(--green) }
     .app select option:disabled { color:var(--muted) }
   }
 }
