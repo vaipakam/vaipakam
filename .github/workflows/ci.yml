@@ -1470,6 +1470,14 @@ jobs:
       - name: Typecheck — packages/lib (transaction explainer)
         run: pnpm --filter @vaipakam/lib typecheck
 
+      # Every path an app calls on the indexer or the agent is served by one
+      # of them in this tree (#5128). Known gaps are listed with their issue
+      # in packages/lib/scripts/service-paths.json.
+      - name: Check — every service path an app calls is served
+        run: |
+          node --test packages/lib/scripts/check-service-paths.test.mjs
+          node packages/lib/scripts/check-service-paths.mjs
+
       # The failed transaction pass (#3919). Its tests run the pass against
       # a model chain and the indexer's real /internal/failed-tx route, so a
       # drift between the writer and the route fails here.

@@ -31,3 +31,19 @@
 }
 .app dialog .icon,.app .skipNav { min-width:44px; min-height:44px; }
 .app :is(button,a,summary):focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+
+/* Keep one visible ring. Adjacent controls such as Max retain their own focus. */
+@supports selector(:has(input:focus-visible)) {
+  .app :is(.input,.search):has(> input:focus-visible:not([type=checkbox],[type=radio])),
+  .app .sort:has(> select:focus-visible) {
+    outline:2px solid var(--green);
+    outline-offset:2px;
+  }
+  .app :is(.input,.search) > input:focus-visible:not([type=checkbox],[type=radio]),
+  .app .sort > select:focus-visible { outline:none !important }
+  @media (forced-colors:active) {
+    .app :is(.input,.search,.sort):has(> :is(input,select):focus-visible:not([type=checkbox],[type=radio])) {
+      outline-color:Highlight;
+    }
+  }
+}

@@ -166,3 +166,25 @@ test('language choices distinguish borrower and lender actions and translate bot
   assert.equal(translate('fr','Rent out my NFT'),'Louer mon NFT à un tiers')
   assert.equal(translate('ta','All networks'),'எல்லா நெட்வொர்க்குகளும்')
 })
+
+import { controlLabels } from '../src/controlLabels.ts'
+test('control and position explanations resolve in each display language', () => {
+  for (const [key, values] of Object.entries(controlLabels)) {
+    assert.equal(values.length,languages.length-1,key)
+    assert.equal(translate('en',key),key)
+    languages.slice(1).forEach((language,index)=>{
+      assert.ok(values[index].trim(),key)
+      assert.equal(translate(language,key),values[index],language+' '+key)
+    })
+  }
+})
+
+test('portfolio principal, earned interest and borrowing cost stay distinct', () => {
+  const rows = ['Lent', 'Gross interest earned', 'Borrowed', 'Borrowing cost now']
+  for (const language of languages) {
+    assert.equal(new Set(rows.map(key => translate(language,key))).size, rows.length, language)
+  }
+  assert.deepEqual(rows.map(key => translate('ko',key)), [
+    '대여 원금', '수수료 차감 전 발생 이자', '차입 원금', '현재 차입 비용',
+  ])
+})

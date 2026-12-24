@@ -64,7 +64,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
               )
             })
         ) : (
-          <p>{t(feed ? 'No open orders' : 'Waiting for market data')}</p>
+          <p role="status">{t(feed ? 'No open orders' : 'Waiting for market data')}</p>
         )}
         <footer><Badge id={network.id} /><small>{t('Indicative posted rates. Availability can change before signing.')}</small></footer>
       </section>
