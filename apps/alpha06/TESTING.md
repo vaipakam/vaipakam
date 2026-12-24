@@ -574,3 +574,9 @@ The long Tamil LTV retry label must fit the ticket at 390 px before opening help
 For the price scenarios, verify that the translated headings fit, each price change has a row header and the 30% price decline shows LTV 71.42% and health 1.12 for the synthetic quote. Keep the two draft metrics separate from the three opening limits. Verify the same structure against a real local deployment in the browser rehearsal.
 
 The all-language run additionally resizes the Tamil borrowing form to 320 × 640 and 360 × 740. Date shortcuts must wrap within the form. Both help actions must remain visible and at least 44 px high. Verify dismissal by touch before returning to the standard viewport and continuing with the same draft.
+
+### Localized guide and contextual help
+
+After a build, run `npm run test:guide`. Set `ALPHA06_ALL_LANGUAGES=1` for all ten languages and `ALPHA06_CAPTURE_DIR` for viewport screenshots. The suite uses local production assets and synthetic empty market data. It checks 65 topics per language, including the eight shared market explanations. Search by a translated title or glossary definition and by an English alias. A missing topic must leave search available. An unmatched query must have no results. Opening help by keyboard, following the explanation and closing it must return focus to the initiating icon.
+
+At 390 and 1366 pixels in each theme, check the glossary definitions below their terms, right-to-left navigation, wrapping of long titles, the end of the Telegram article and access to related topics. A language chunk failure keeps the English source article labelled as English. This exercise never requests a signature.

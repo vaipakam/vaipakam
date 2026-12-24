@@ -3124,3 +3124,29 @@ html[dir="rtl"] .flowArrow {
   .guidePanel.brief > .timingRows { margin-block: .25rem; overflow-y: auto; }
   .guidePanel.brief .timingRows > div { padding-block: .5rem; }
 }
+
+/* Keep long explanations readable, with related pages alongside when space permits. */
+.userGuide { max-width: 68rem; margin-inline: auto; overflow-wrap: anywhere }
+.userGuide > h1 { margin-block: .65rem 1.25rem; width:fit-content; border-radius:.35rem }
+.userGuide > input { margin-block-end: 1rem }
+.userGuide .guideGrid h3 { margin: 0; align-items: center; font-size: 1rem; line-height: 1.5 }
+.userGuide .guideGrid a { display: grid; align-items: center; min-height: 4.5rem; padding: 1rem 1.2rem }
+.userGuide .guideGrid [aria-hidden] { color: var(--green); flex: none }
+.userGuide dl:not(.timingRows) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1rem }
+.userGuide dl:not(.timingRows) > div { display:block; min-width:0; margin:0 }
+.userGuide dl:not(.timingRows) dt { color:var(--ink) }
+.userGuide dl:not(.timingRows) dd { text-align:start; margin:.25rem 0 0; color:var(--muted); line-height:1.6 }
+.userGuide .guideArticle { margin: 0; display: grid; gap: clamp(1.25rem,3vw,2.5rem) }
+.guideArticle .guideBody > h2 { margin-top: 0; line-height:1.4 }
+.guideArticle .guideBody > p { font-size: 1rem; line-height: 1.7; margin-block: .75rem }
+.guideArticle .guideBody > h3 { margin-block: 1.5rem .5rem }
+.guideArticle .guideBody > p:last-child { margin-bottom: 0 }
+.guideArticle aside { border-block-start: 1px solid var(--line); padding-block-start: 1rem }
+.guideArticle aside h3 { margin:0 0 .5rem; font-size:1rem }
+.guideArticle .guideLinks { margin:0; display:grid; gap:0 }
+.guideArticle .guideLinks a { display:flex; gap:.5rem; justify-content:space-between; line-height:1.5 }
+.guideArticle .guideLinks a + a { border-block-start:1px solid var(--line) }
+@media(min-width: 52rem) {
+  .userGuide .guideArticle { grid-template-columns:minmax(0,2fr) minmax(0,1fr); align-items:start }
+  .guideArticle aside { padding:0; border-block-start:none; border-inline-start:1px solid var(--line); padding-inline-start:1.5rem }
+}

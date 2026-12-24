@@ -73,9 +73,43 @@ test('guide sections cover all links and search includes glossary aliases', () =
 import { article, timingRows } from '../src/help/navigation.ts'
 import { marketLabels } from '../src/help/marketText.ts'
 import { languages } from '../src/language.ts'
+import { guideCopy, loadGuide } from '../src/help/catalogue.ts'
 
-test('date modes have distinct searchable explanations in every display language', () => {
+test('all guide articles and definitions are locally searchable, including English aliases', async () => {
   for (const language of languages) {
+    await loadGuide(language)
+    const copy = guideCopy(language)
+    if (language !== 'en') {
+      assert.ok(copy)
+      assert.equal(Object.keys(copy.articles).length, 57)
+      assert.equal(Object.keys(copy.sections).length, 9)
+      assert.ok(copy.empty && copy.unavailable)
+    }
+    for (const id of topicIds) {
+      const a = article(id, language)
+      assert.equal(a.language, language, id)
+      assert.ok(a.title.trim() && (id === 'borrowing/timing' || a.brief.trim()) && a.detail.trim())
+      assert.ok(results(a.title,language).includes(id))
+      if (language !== 'en' && copy && id in copy.articles) {
+        assert.notEqual(a.brief, topics[id][1])
+        assert.notEqual(a.detail, topics[id][2])
+      }
+    }
+    const entries = terms('',language)
+    assert.equal(entries.length,9)
+    for (const [id, name, meaning] of entries) {
+      assert.ok(name.trim() && meaning.trim())
+      assert.ok(results(meaning,language).includes(id))
+    }
+    assert.ok(results('pay back',language).includes('borrowing/repayment'))
+    assert.deepEqual(terms('missing-abc',language),[])
+    assert.ok(article('settings/channels', language).detail.includes('@VaipakamBot'))
+  }
+})
+
+test('date modes have distinct searchable explanations in every display language', async () => {
+  for (const language of languages) {
+    await loadGuide(language)
     for (const label of Object.values(marketLabels)) assert.ok(label[language].trim())
     const rows = timingRows(language)
     assert.equal(new Set(rows.map(([name]) => name)).size, 3)
@@ -87,7 +121,7 @@ test('date modes have distinct searchable explanations in every display language
       assert.ok(results(topic.title,language).includes(id))
     }
     assert.notEqual(article('markets/request-terms',language).brief, article('markets/date-sources',language).brief)
-    assert.equal(article('portfolio/vault',language).language,'en')
+    assert.equal(article('portfolio/vault',language).language,language)
   }
   assert.match(article('borrowing/timing','en').detail,/3 June fill gets 5 days/)
   assert.match(article('borrowing/timing','en').detail,/10 June/)

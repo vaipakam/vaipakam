@@ -6,6 +6,7 @@ import { AccountNotices, useAccountNotices } from './AccountNotices.tsx'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
+import { prepareGuide } from './help/useGuide.ts'
 import { Guide, Help } from './help/Guide.tsx'
 import { recentLoans } from './discovery.ts'
 import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters, NetworkStatus } from './Networks.tsx'
@@ -111,6 +112,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     error: switchError,
   } = useWallet()
   const [lang, setLang] = useState(initial)
+  useEffect(() => prepareGuide(lang), [lang])
   const t = (key: string) => translate(lang, key)
   const [[path, id, payload, listLink], go] = useState(route),
     [feed, data] = useState<Feed>(),

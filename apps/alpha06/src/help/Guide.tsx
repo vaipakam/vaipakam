@@ -1,7 +1,7 @@
-import { useContext } from 'react'
+import { useGuide } from './useGuide.ts'
 import { marketText } from './marketText.ts'
 import { article, timingRows } from './navigation.ts'
-import { DisplayLanguage, useDisplayText } from '../displayContext.ts'
+import { useDisplayText } from '../displayContext.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ExternalLink, Info, X } from 'lucide-react'
@@ -9,24 +9,27 @@ import { terms, results, sections, related } from './navigation.ts'
 import { topicIds, type Topic } from './topics.ts'
 
 function Intro({ id }: { id: Topic }) {
-  const language = useContext(DisplayLanguage)
+  const { language } = useGuide()
   if (id !== 'borrowing/timing') return <p>{article(id, language).brief}</p>
   return <dl className="timingRows">{timingRows(language).map(([label, description]) =>
     <div key={label}><dt>{label}</dt><dd>{description}</dd></div>)}</dl>
 }
 
 function Article({ id, panel }: {id: Topic; panel?: boolean}) {
-  const locale = useContext(DisplayLanguage)
+  const { language: locale } = useGuide()
   const {title, detail, language} = article(id, locale)
   const m = marketText(language)
-  return <article className="guideArticle" lang={language} dir="auto">
+  return <article className="guideArticle" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
+    <div className="guideBody">
     <h2>{title}</h2><Intro id={id}/>
-    <h3>{m(id === 'borrowing/timing' ? 'example' : 'how')}</h3><p>{detail}</p>
-    {!panel && <>
+    <h3>{m(id === 'borrowing/timing' ? 'example' : 'how')}</h3>
+    {detail.split('\n').map(line => <p key={line}>{line}</p>)}
+    </div>
+    {!panel && <aside>
       <h3>{m('related')}</h3>
       <div className="guideLinks">{related(id).map(key=>
-        <a key={key} href={'#/guide/'+key} lang={article(key,locale).language} dir="auto">{article(key,locale).title}</a>)}</div>
-    </>}
+        <a key={key} href={'#/guide/'+key} lang={article(key,locale).language}>{article(key,locale).title}<span aria-hidden>{locale === 'ar' ? '←' : '→'}</span></a>)}</div>
+    </aside>}
     {panel && <a href={'#/guide/' + id} target="_blank" rel="noreferrer">{m('open')} <ExternalLink size={15} aria-hidden/></a>}
   </article>
 }
@@ -35,29 +38,30 @@ export function Guide({ path }: {path: string}) {
   const t = useDisplayText()
   const [query, search] = useState('')
   const found = topicIds.find(id => id === path)
-  const language = useContext(DisplayLanguage)
+  const { language, copy } = useGuide()
+  const rtl = language === 'ar'
   const rows = results(query, language)
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => { heading.current?.focus({preventScroll:true}) }, [path])
-  const definitions = terms(query)
+  const definitions = terms(query, language)
   return <section className="userGuide">
-    <a href={path ? '#/guide' : '#/home'}>← {t(path ? 'All topics' : 'Home')}</a>
+    <a href={path ? '#/guide' : '#/home'}>{rtl ? '→' : '←'} {t(path ? 'All topics' : 'Home')}</a>
     <h1 ref={heading} tabIndex={-1}>{t('User guide')}</h1>
     {found ? <div className="panel pad"><Article id={found}/></div> : <>
-      {path && <p role="status">Topic unavailable. Browse or search the guide.</p>}
+      {path && <p role="status">{copy?.unavailable ?? 'Topic unavailable. Browse or search the guide.'}</p>}
       <input type="search" aria-label={t('Search the guide')} placeholder={t('Search the guide')} value={query} onChange={e=>search(e.target.value)}/>
-      {!rows.length && <p role="status">No topics found. Try a different search.</p>}
-      {definitions.length > 0 && <details lang="en" dir="ltr" className="panel pad">
-        <summary>Glossary · {definitions.length}</summary>
+      {!rows.length && <p role="status">{copy?.empty ?? 'No topics found. Try a different search.'}</p>}
+      {definitions.length > 0 && <details lang={copy ? language : 'en'} dir={copy && rtl ? 'rtl' : 'ltr'} className="panel pad">
+        <summary>{t('Glossary')} · {definitions.length}</summary>
         <dl>{definitions.map(([key,name,description])=>
           <div key={key}><dt><strong>{name}</strong></dt><dd>{description}</dd></div>)}</dl>
       </details>}
-      {Object.entries(sections).map(([section,label])=>{
+      {Object.entries(copy?.sections ?? sections).map(([section,label])=>{
         const matches = rows.filter(id=>id.startsWith(section+'/'))
-        return matches.length ? <section lang="en" dir="ltr" key={section} className="section">
+        return matches.length ? <section lang={copy ? language : 'en'} dir={copy && rtl ? 'rtl' : 'ltr'} key={section} className="section">
           <h2>{label}</h2>
           <div className="guideGrid">{matches.map(id=><a className="panel pad" key={id} href={'#/guide/'+id}>
-            <h3 lang={article(id,language).language} dir="auto">{article(id,language).title}<span aria-hidden>→</span></h3>
+            <h3 lang={article(id,language).language}><span>{article(id,language).title}</span><span aria-hidden>{rtl ? '←' : '→'}</span></h3>
           </a>)}</div>
         </section> : null
       })}
@@ -69,7 +73,8 @@ export function Help({ topic }: {topic: Topic}) {
   const trigger = useRef<HTMLButtonElement>(null)
   const ref = useRef<HTMLDialogElement>(null)
   const [view, set] = useState<'brief'|'article'>()
-  const { title, language } = article(topic, useContext(DisplayLanguage))
+  const { language: selected } = useGuide()
+  const { title, language } = article(topic, selected)
   const m = marketText(language)
   const t = useDisplayText()
   useLayoutEffect(()=>{
@@ -92,7 +97,7 @@ export function Help({ topic }: {topic: Topic}) {
     position()
     window.addEventListener('resize',position)
     return ()=>{window.removeEventListener('resize',position);panel.close();anchor.focus({preventScroll:true})}
-  },[view])
+  },[view, language])
   return <>
     <button ref={trigger} type="button" className="topicInfo" aria-label={m('about')+' '+title} aria-haspopup="dialog" onClick={e=>{e.stopPropagation();set('brief')}}><Info size={17} aria-hidden/></button>
     {view && createPortal(<dialog lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'} ref={ref} className={'guidePanel '+view} aria-label={title}

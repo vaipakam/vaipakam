@@ -28,6 +28,7 @@
     "test:transaction-languages": "node --experimental-strip-types --test tests/transactionText.test.ts && node scripts/transactionScreens.mjs",
     "test:languages": "node scripts/languageScreens.mjs && LOCALE_WALLET=1 node scripts/languageScreens.mjs",
     "test:wallet-modes": "node scripts/walletModes.mjs",
+    "test:guide": "node --experimental-strip-types --test tests/guide.test.ts && node --experimental-strip-types scripts/guideScreens.mjs",
     "test:layout": "node scripts/layoutBaseline.mjs",
     "test:release": "npm test && npm run test:browser && npm run test:layout && npm run test:wallet-modes",
     "dashboard": "node --experimental-strip-types scripts/dashboard.mjs",
