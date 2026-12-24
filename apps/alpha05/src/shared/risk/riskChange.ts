@@ -47,13 +47,27 @@ function healthAt(lineBps: bigint, scaledLtv: bigint): bigint {
   return (lineBps * HF_ONE * SCALE) / scaledLtv;
 }
 
+const lower = (a: bigint, b: bigint) => (a < b ? a : b);
+
 /** The limits a running loan carries, as `getLoanDetails` returns them. */
 export interface LoanLimits {
   liquidationLtvBpsAtInit: number;
   initLtvCapBpsAtInit?: number;
+  minHealthFactorAtInit?: bigint;
 }
 
-const limitOf = (loan: LoanLimits): bigint | null => (loan.initLtvCapBpsAtInit ? BigInt(loan.initLtvCapBpsAtInit) : null);
+/** The health-factor floor of a loan whose record holds none
+ *  (`effectiveLoanMinHealthFactor`). */
+const DEFAULT_FLOOR = (HF_ONE * 3n) / 2n;
+
+/** The highest loan-to-value a running loan was held to at its opening, and
+ *  is held to when it gives collateral back: the lower of its recorded cap
+ *  and what its recorded health-factor floor allows. */
+function limitOf(loan: LoanLimits): bigint | null {
+  if (!loan.initLtvCapBpsAtInit || loan.minHealthFactorAtInit === undefined) return null;
+  const byHealth = (BigInt(loan.liquidationLtvBpsAtInit) * HF_ONE) / (loan.minHealthFactorAtInit || DEFAULT_FLOOR);
+  return lower(BigInt(loan.initLtvCapBpsAtInit), byHealth);
+}
 
 /** A collateral step: `after` units in place of `before`, debt unchanged. */
 export function collateralChange(
@@ -115,11 +129,14 @@ export function openingRisk(ltvBps: bigint | null, lineBps: bigint, openLimitBps
 }
 
 /** The highest loan-to-value a new loan on `collateral` may open at now;
- *  null when unread. */
-export async function readOpenLimit(c: PublicClient, diamond: Hex, collateral: Hex): Promise<bigint | null> {
+ *  null when unread. Opening is held to a cap and to a health-factor floor:
+ *  `regimeCapBps` holds both, `capBps` adds the cut for a concentrated
+ *  collateral, so the lower of the two is the limit. Without a price the cut
+ *  is not known, so neither is the limit. */
+export async function readOpenLimit(c: PublicClient, diamond: Hex, collateral: Hex, blockNumber?: bigint): Promise<bigint | null> {
   try {
-    const r = (await c.readContract({ address: diamond, abi: CONCENTRATION, functionName: 'newLoanInitLtvCapBps', args: [collateral] })) as readonly [bigint, ...unknown[]];
-    return BigInt(r[0]);
+    const r = (await c.readContract({ address: diamond, abi: CONCENTRATION, functionName: 'getConcentration', args: [collateral], blockNumber })) as { priced: boolean; regimeCapBps: bigint; capBps: bigint };
+    return r.priced ? lower(r.regimeCapBps, r.capBps) : null;
   } catch {
     return null;
   }

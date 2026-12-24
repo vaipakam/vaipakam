@@ -6,7 +6,7 @@ import { barMarks } from '../ui/RiskBar';
 const E18 = 10n ** 18n;
 const copy = { text: (k: string) => k, format: (k: string, v: Record<string, unknown>) => `${k} ${Object.values(v).join(' ')}` } as never;
 const ASSET = '0x00000000000000000000000000000000000000aa' as const;
-const loan = { liquidationLtvBpsAtInit: 8_000, initLtvCapBpsAtInit: 6_000, collateralAmount: 100n, principalAsset: ASSET, collateralAsset: ASSET };
+const loan = { liquidationLtvBpsAtInit: 8_000, initLtvCapBpsAtInit: 6_000, minHealthFactorAtInit: (12n * E18) / 10n, collateralAmount: 100n, principalAsset: ASSET, collateralAsset: ASSET };
 
 describe('loan-to-value and health factor before and after a step (#4531)', () => {
   it('scales the health factor with the collateral, both ways', () => {
@@ -39,6 +39,17 @@ describe('loan-to-value and health factor before and after a step (#4531)', () =
     expect(await readRepaidChange(by(refused), ASSET, loan, now, 7n)).toBeNull();
     await expect(readRepaidChange(by(new Error('offline')), ASSET, loan, now, 7n)).rejects.toThrow('offline');
     expect(await readOpenLimit(by(new Error('offline')), ASSET, ASSET)).toBeNull();
+  });
+  it('the opening limit is the lower of the cap and what the health-factor floor allows', async () => {
+    const at = (l: object) => collateralChange({ ...loan, ...l }, 2n * E18, 4_000n, 200n)!.openLimitBps;
+    expect(at({ initLtvCapBpsAtInit: 8_000, minHealthFactorAtInit: (15n * E18) / 10n })).toBe(5_333n);
+    expect(at({ initLtvCapBpsAtInit: 8_000, minHealthFactorAtInit: 0n })).toBe(5_333n);
+    expect(at({ minHealthFactorAtInit: E18 })).toBe(6_000n);
+    expect(at({ minHealthFactorAtInit: undefined })).toBeNull();
+    const by = (r: object) => ({ readContract: async () => r }) as unknown as PublicClient;
+    expect(await readOpenLimit(by({ priced: true, capBps: 8_000n, regimeCapBps: 5_333n }), ASSET, ASSET)).toBe(5_333n);
+    expect(await readOpenLimit(by({ priced: true, capBps: 5_000n, regimeCapBps: 5_333n }), ASSET, ASSET)).toBe(5_000n);
+    expect(await readOpenLimit(by({ priced: false, capBps: 8_000n, regimeCapBps: 5_333n }), ASSET, ASSET)).toBeNull();
   });
   it('an opening has no figure for now, and an unread limit is said to be unknown', () => {
     const open = openingRisk(5_000n, 8_000n, null);

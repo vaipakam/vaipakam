@@ -1,4 +1,4 @@
-import { BaseError, ContractFunctionRevertedError, type PublicClient } from 'viem';
+import { BaseError, ContractFunctionRevertedError, zeroAddress, type PublicClient } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { readPairSources, secondaryCheck } from './priceSources';
 
@@ -13,7 +13,6 @@ function client(over: Record<string, unknown> = {}): PublicClient {
     getAssetPriceStatus: [0, 200_000_000n, 8],
     crossCheckState: { feedId: FEED, readingCounts: true, diverging: false, muted: false, primaryUpdatedAt: 1_800_000_000n },
     secondaryReadings: [0, 4, 5],
-    isRatePriced: false,
     config: `0x${'0'.repeat(64)}`,
     secondaryState: 0,
     ...over,
@@ -33,6 +32,7 @@ describe('where a pair’s prices come from (#4531)', () => {
       price: { value: 200_000_000n, decimals: 8 },
       state: 'priced',
       fromRate: false,
+      marketHeld: false,
       updatedAt: 1_800_000_000n,
       checks: [
         { name: 'Pyth', says: 'agrees', onHold: null },
@@ -69,16 +69,19 @@ describe('where a pair’s prices come from (#4531)', () => {
     const asked: unknown[] = [];
     const over = {
       config: FEED,
-      rateBindingOf: { underlying: B },
+      rateBindingOf: { underlying: B, marketFeed: A },
       crossCheckState: (a: unknown) => {
         asked.push(a);
         return { feedId: FEED, readingCounts: true, diverging: false, muted: false, primaryUpdatedAt: 1n };
       },
     };
-    await readPairSources(client(over), A, A, A);
+    const r = await readPairSources(client(over), A, A, A);
+    expect(r.lending).toMatchObject({ fromRate: true, marketHeld: true });
+    const alone = await readPairSources(client({ ...over, crossCheckState: undefined, rateBindingOf: { underlying: B, marketFeed: zeroAddress } }), A, A, A);
+    expect(alone.lending).toMatchObject({ fromRate: true, marketHeld: false });
     expect(asked).toEqual([B, B]);
     const unread = await readPairSources(client({ ...over, rateBindingOf: undefined }), A, A, A);
-    expect(unread.lending).toMatchObject({ checksUnread: true, updatedAt: null });
+    expect(unread.lending).toMatchObject({ fromRate: null, checksUnread: true, updatedAt: null });
   });
   it('a source that is not set for the asset is not listed', () => {
     expect([0, 1, 2, 3, 4, 5].map(secondaryCheck)).toEqual([null, null, 'none', 'none', 'agrees', 'differs']);

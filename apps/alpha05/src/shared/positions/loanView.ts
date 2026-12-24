@@ -92,6 +92,9 @@ export interface LoanDetails extends LoanSummary {
   /** The opening limit the loan was admitted under; 0 when none was
    *  recorded. */
   initLtvCapBpsAtInit?: number;
+  /** The health-factor floor the loan was admitted under, 1e18-scaled; 0 when
+   *  none was recorded. */
+  minHealthFactorAtInit?: bigint;
   treasuryFeeBpsAtInit: number;
   loanInitiationFeeBpsAtInit: number;
   collateralQuantity: bigint;

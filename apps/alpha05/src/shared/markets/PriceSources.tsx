@@ -39,10 +39,11 @@ export function PriceSources({ chain, lending, collateral }: { chain: SupportedC
         {s.price === null || s.state !== 'priced'
           ? text(s.state === 'priced' ? 'priceSources.unread' : STATE[s.state])
           : format('priceSources.price', { price: formatFigureText(s.price.value, s.price.decimals), unit: data?.unit ?? text('priceSources.unitUnread') })}{' '}
-        {s.price !== null && (s.updatedAt === null ? text('priceSources.timeUnread') : format('priceSources.updated', { time: formatLocal(s.updatedAt) }))}
+        {s.price !== null && (s.updatedAt === null ? text('priceSources.timeUnread') : format(s.fromRate === false ? 'priceSources.updated' : 'priceSources.updatedUnder', { time: formatLocal(s.updatedAt) }))}
       </p>
       <ul>
-        {s.state !== 'unread' && <li>{text(s.fromRate === true ? 'priceSources.mainRate' : 'priceSources.main')}</li>}
+        {s.state !== 'unread' && <li>{text(s.fromRate === null ? 'priceSources.mainUnread' : s.fromRate ? 'priceSources.mainRate' : 'priceSources.main')}</li>}
+        {s.marketHeld && <li>{text('priceSources.market')}</li>}
         {s.checks.map((k) => (
           <li key={k.name}>
             {format(CHECK[k.says], { source: k.name })}

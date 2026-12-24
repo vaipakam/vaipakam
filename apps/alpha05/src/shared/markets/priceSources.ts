@@ -44,7 +44,11 @@ export interface AssetSources {
   state: 'priced' | 'unavailable' | 'distrusted' | 'unread';
   /** Worked out from another asset's price and an exchange rate. */
   fromRate: boolean | null;
-  /** When the main feed last updated, in Unix seconds. */
+  /** For a token priced from a rate: its own market price is read too, the
+   *  lower of the two is used, and there is no price while it is stale. */
+  marketHeld: boolean;
+  /** When the main feed last updated, in Unix seconds; for a token priced
+   *  from a rate, the feed of the asset under it. */
   updatedAt: bigint | null;
   checks: CheckRow[];
   /** Some of the checks could not be read, so the list may be short. */
@@ -76,21 +80,31 @@ interface CrossCheck {
 
 type Ask = <T>(functionName: string, args: readonly unknown[]) => Promise<T | null>;
 
-/** The asset whose price is cross-checked: a token priced from a rate is
- *  checked on the asset under it. Null when that cannot be read. */
-async function checkedAsset(ask: Ask, asset: Hex): Promise<Hex | null> {
+interface Priced {
+  /** The asset whose main feed and cross-check decide the price. */
+  on: Hex;
+  fromRate: boolean;
+  marketHeld: boolean;
+}
+
+/** What an asset is priced from: itself, or the asset under it and a rate,
+ *  held to a market feed where one is set. Null when it cannot be read. */
+async function pricedFrom(ask: Ask, asset: Hex): Promise<Priced | null> {
   const bound = await ask<Hex>('config', [RATE_BINDING, pad(asset)]);
   if (bound === null) return null;
-  return ZERO_ID.test(bound) ? asset : ((await ask<{ underlying: Hex }>('rateBindingOf', [bound]))?.underlying ?? null);
+  if (ZERO_ID.test(bound)) return { on: asset, fromRate: false, marketHeld: false };
+  const b = await ask<{ underlying: Hex; marketFeed: Hex }>('rateBindingOf', [bound]);
+  return b && { on: b.underlying, fromRate: true, marketHeld: BigInt(b.marketFeed) !== 0n };
 }
 
 async function readAsset(ask: Ask, asset: Hex, holds: readonly (boolean | null)[]): Promise<AssetSources> {
   const read = <T>(functionName: string) => ask<T>(functionName, [asset]);
-  const [status, cross, secondary, fromRate] = await Promise.all([
+  const from = pricedFrom(ask, asset);
+  const [status, cross, secondary, basis] = await Promise.all([
     read<readonly [number, bigint, number]>('getAssetPriceStatus'),
-    checkedAsset(ask, asset).then((a) => (a === null ? null : ask<CrossCheck>('crossCheckState', [a]))),
+    from.then((f) => (f === null ? null : ask<CrossCheck>('crossCheckState', [f.on]))),
     read<readonly number[]>('secondaryReadings'),
-    read<boolean>('isRatePriced'),
+    from,
   ]);
   const checks: AssetSources['checks'] = [];
   if (cross !== null && !ZERO_ID.test(cross.feedId)) checks.push({ name: 'Pyth', says: !cross.readingCounts ? 'none' : cross.diverging ? 'differs' : 'agrees', onHold: cross.muted ? 'cross' : null });
@@ -106,7 +120,8 @@ async function readAsset(ask: Ask, asset: Hex, holds: readonly (boolean | null)[
   return {
     price: kind === 0 ? { value: status![1], decimals: Number(status![2]) } : null,
     state: kind === 0 ? 'priced' : kind === 1 ? 'unavailable' : kind === 2 ? 'distrusted' : 'unread',
-    fromRate,
+    fromRate: basis === null ? null : basis.fromRate,
+    marketHeld: basis?.marketHeld === true,
     updatedAt: cross === null || cross.primaryUpdatedAt === 0n ? null : cross.primaryUpdatedAt,
     checks,
     checksUnread: cross === null || secondary === null || holdUnread,
