@@ -1,7 +1,7 @@
 import { useDisplayText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import type { Network } from './chains.ts'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { type Pair, type SymbolName, type Loan, number, pct, units, pairs } from './model.ts'
 
@@ -100,9 +100,10 @@ export function Pages<T>({ rows, render, size = 10 }: { rows: T[]; render: (slic
   const t = useDisplayText()
   const last = Math.max(0, Math.ceil(rows.length / size) - 1),
     current = Math.min(last, page)
+  const visible = useMemo(() => rows.slice(size * current, size * (current + 1)), [rows, size, current])
   return (
     <>
-      {render(rows.slice(size * current, size * (current + 1)))}
+      {render(visible)}
       {last > 0 && (
         <footer className="between">
           <span>{t('Results')} · {rows.length} · {t('Page')} <bdi dir="ltr">{current + 1} / {last + 1}</bdi></span>

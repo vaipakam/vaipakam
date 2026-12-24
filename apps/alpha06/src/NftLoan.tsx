@@ -3,7 +3,7 @@ import type { ItemReview } from './collectibles.ts'
 import { useDisplayText, useTransactionText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import { compactBalance, exact, fees, pct, type AssetOrder } from './model.ts'
-import { loanDraft } from './nftLoan.ts'
+import { loanDraft, nftUnits } from './nftLoan.ts'
 import { useNftLoanText } from './nftLoanCopy.ts'
 import { useRentalText } from './rentalCopy.ts'
 
@@ -19,7 +19,7 @@ export function LoanTerms({ o, mine = false }: { o: AssetOrder; mine?: boolean }
         </small>
         <strong>{l(o.offerType === 0 ? 'offer' : 'request')}</strong>
         <small>
-          {t('Quantity')} <bdi>{o.collateralQuantity}</bdi>
+          {t('Quantity')} <bdi>{String(nftUnits(o.collateralAssetType, BigInt(o.collateralQuantity)))}</bdi>
         </small>
       </div>
       <div>

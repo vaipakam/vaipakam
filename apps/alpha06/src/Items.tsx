@@ -151,6 +151,7 @@ function Editor({
             cashMaker,
             amount: parse(amount),
             quantity: contract === collections[2] ? BigInt(units) : 1n,
+            stored721: !rent && offer?.collateralAssetType === 1 ? BigInt(offer.collateralQuantity) : undefined,
             days: Number(days),
             rate,
           },
@@ -306,6 +307,11 @@ function Editor({
       {pair && !own && <ItemGate key={pair.id} pair={pair} account={account} connect={connect} />}
       {review && (
         <>
+          {review.order.stored721 !== undefined && review.order.stored721 !== 1n && (
+            <p className="nftStored">
+              {l('stored')} <bdi dir="ltr">collateralQuantity = {String(review.order.stored721)}</bdi>
+            </p>
+          )}
           {review.tokenWarning && <p role="alert">{notice(review.tokenWarning)}</p>}
           <FundFlow
             amount={

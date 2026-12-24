@@ -1,4 +1,4 @@
-import { borrowerPayout } from './nftLoan.ts'
+import { borrowerPayout, nftUnits } from './nftLoan.ts'
 import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
 import { phase } from './positionRules.ts'
 import type { Abi } from 'viem'
@@ -34,7 +34,7 @@ export function collectible(contract: Address, token: bigint, rent: boolean): Pa
     collectible: { contract, token, rent, standard: contract === collections[2] ? 2 : 1 },
   }
 }
-export type Listing = { cashMaker?: boolean; pair: Pair; quantity: bigint; amount: bigint; days: number; rate: number }
+export type Listing = { stored721?: bigint; cashMaker?: boolean; pair: Pair; quantity: bigint; amount: bigint; days: number; rate: number }
 export function parameters(order: Listing, time: bigint) {
   const { amount, rate, pair, days, quantity } = order
   const nft = pair.collectible!
@@ -79,6 +79,13 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
   await guard()
   const block = await latest()
   const params = parameters(order, block.timestamp)
+  // Only for an existing ERC-721 pledge. Compare the indexed value with chain
+  // on every review, including the rechecks before and after signing.
+  if (order.stored721 !== undefined) {
+    if (id === undefined || params.collateralAssetType !== 1 || order.stored721 < 0n || order.stored721 >= 2n ** 256n)
+      throw Error('Check the NFT, amount, rate and term.')
+    params.collateralQuantity = order.stored721
+  }
   const read = async <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({
       address: diamond,
@@ -320,7 +327,7 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
       available: available && !empty,
       empty,
       surplus,
-      nft: claimed ? '' : returnsNFT ? 'Rental NFT return' : kind ? String(units) + ' × ' + asset + ' #' + token : '',
+      nft: claimed ? '' : returnsNFT ? 'Rental NFT return' : kind ? String(nftUnits(kind, units)) + ' × ' + asset + ' #' + token : '',
     }
   }
   const claim = loan.status ? await claimPreview().catch(() => undefined) : undefined
@@ -391,7 +398,8 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     rent,
     contract,
     token: rent ? loan.tokenId : loan.collateralTokenId,
-    quantity: rent ? loan.quantity : loan.collateralQuantity,
+    quantity: rent ? loan.quantity : nftUnits(loan.collateralAssetType, loan.collateralQuantity),
+    storedQuantity: loan.collateralQuantity,
     due,
     rental: rent && !loan.status ? returnQuote(loan, block.timestamp, due) : undefined,
     cap,
@@ -416,6 +424,7 @@ export async function settle(
     s.position !== now.position ||
     s.token !== now.token ||
     s.quantity !== now.quantity ||
+    s.storedQuantity !== now.storedQuantity ||
     s.principal !== now.principal ||
     s.prepay !== now.prepay ||
     s.buffer !== now.buffer ||

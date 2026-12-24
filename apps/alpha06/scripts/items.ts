@@ -6,6 +6,7 @@ import { assets } from '../src/model.ts'
 import {
   clients,
   inventory,
+  postOffer,
   diamond,
   enableAccess,
   marketAccess,
@@ -97,14 +98,23 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
       )
     if (multi) await assert.rejects(checkItem({ ...order, quantity: 5n }, a.account, a.provider), /Not enough units/)
     else if (!cashMaker) await assert.rejects(checkItem(order, b.account, b.provider), /does not own/)
+    // Reproduce external ERC-721 encodings without adding a way to post them in Alpha06.
+    const raw = collateralOnly && !multi ? (cashMaker ? 0n : 2n) : undefined
     const run = async ({ account, provider }: Actor, id?: bigint) => {
-      const read = () => checkItem(order, account, provider, id)
+      const read = () => checkItem(id ? { ...order, stored721: raw } : order, account, provider, id)
       let review = await read()
       if (!review.approved) {
         await submitItem(review, console.log, Boolean(review.band?.outside))
         review = await read()
       }
       assert.ok(review.approved)
+      if (raw !== undefined && !id) {
+        assert.equal(review.params.collateralQuantity, 1n)
+        const fixture = { ...review.params, collateralQuantity: raw, rateFarFromAverageAcknowledged: !!review.band?.outside }
+        const hash = await postOffer(account, provider, console.log, fixture, review.time + 300n, {}, read)
+        return client.getTransactionReceipt({ hash })
+      }
+      if (raw !== undefined) assert.equal(review.params.collateralQuantity, raw)
       return client.getTransactionReceipt({
         hash: await submitItem(review, console.log, Boolean(review.band?.outside)),
       })
@@ -118,6 +128,10 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
     await assert.rejects(
       checkItem({ ...order, days: 2 }, (cashMaker ? a : b).account, (cashMaker ? a : b).provider, id),
     )
+    if (raw !== undefined) {
+      const taker = cashMaker ? a : b
+      await assert.rejects(checkItem(order, taker.account, taker.provider, id), /different terms/)
+    }
     if ((rentalsOnly || collateralOnly) && !multi) {
       const taker = cashMaker ? a : b
       await visit(rent ? (cashMaker ? 'supplyRental' : 'takeRental') : cashMaker ? 'pledgeTake' : 'lendTake', taker, {
@@ -144,6 +158,23 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
       lender = rent ? a : b
     const read = () => settlement(borrower.account, borrower.provider, loanId, true)
     await assert.rejects(settlement(lender.account, lender.provider, loanId, true))
+    if (raw !== undefined) {
+      const active = await read()
+      assert.equal(active.storedQuantity, raw)
+      assert.equal(active.quantity, 1n)
+      console.log('Verified stored ERC-721 quantity', String(raw))
+    }
+    async function pending(blockNumber: bigint, borrowerPending: boolean, lenderPending: boolean) {
+      const flags = await client.readContract({
+        address: diamond, abi: portfolioAbi, functionName: 'getClaimPendingBatch',
+        args: [[loanId, loanId], [true, false]], blockNumber,
+      })
+      assert.deepEqual(flags, [borrowerPending, lenderPending])
+    }
+    if (multi) {
+      await visit(rent ? 'multiRenter' : 'multiBorrower', borrower, { id: Number(loanId) })
+      await visit(rent ? 'multiOwner' : 'multiLender', lender, { id: Number(loanId) })
+    }
     if (rentalsOnly) {
       if (!multi) {
         const right = await client.readContract({
@@ -203,6 +234,8 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
         assert.ok(outcome.claim?.available)
         if (collateralOnly) {
           const noPayout = await read()
+          assert.equal(noPayout.block, outcome.block)
+          await pending(outcome.block, false, true)
           assert.ok(noPayout.claim?.empty)
           assert.ok(!noPayout.claim.available)
           await assert.rejects(settle(noPayout, () => {}), /Review again/)
@@ -230,6 +263,13 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
     assert.equal(claim.status, 1)
     assert.ok(claim.claim?.available)
     if (rent) assert.equal(claim.claim.amount, close.rental?.refund)
+    if (collateralOnly) {
+      const lenderClaim = await settlement(lender.account, lender.provider, loanId, false)
+      assert.equal(lenderClaim.block, claim.block)
+      assert.ok(lenderClaim.claim?.available)
+      assert.ok(claim.claim.nft.startsWith(String(order.quantity) + ' × '))
+      await pending(claim.block, true, true)
+    }
     if (collateralOnly && cashMaker) {
       assert.ok(claim.claim.nft.endsWith('#' + token))
       await visit('pledgeReturn', borrower, { id: Number(loanId) })

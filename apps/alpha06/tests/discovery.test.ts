@@ -228,7 +228,7 @@ test('renter record check follows the vault interface including its explicit ERC
   assert.equal(rentalInterface,'0x'+id.toString(16))
 })
 
-import { borrowerPayout, fixedNftLoan, loanDraft, termLoan } from '../src/nftLoan.ts'
+import { borrowerPayout, nftUnits, fixedNftLoan, loanDraft, termLoan } from '../src/nftLoan.ts'
 import type { AssetOrder } from '../src/model.ts'
 
 test('NFT loans use gross simple interest for the entire pledge, including explicit zero APR', () => {
@@ -246,6 +246,12 @@ test('NFT loans use gross simple interest for the entire pledge, including expli
   assert.equal(loanDraft('', '1', '0'), undefined)
 })
 
+test('ERC-721 units differ from stored fields, ERC-1155 quantities stay exact', () => {
+  for (const stored of [0n, 1n, 2n, 2n**256n-1n]) assert.equal(nftUnits(1,stored),1n)
+  assert.equal(nftUnits(2,4n),4n)
+  assert.equal(nftUnits(2,2n**256n-1n),2n**256n-1n)
+})
+
 test('fixed NFT loans reject ranges, missing quantities, dated orders and partial fills', () => {
   const row = {
     offerId: 42, creator: '0x'+'a'.repeat(40), amount:'12', amountMax:'12', amountFilled:'0',
@@ -253,9 +259,11 @@ test('fixed NFT loans reject ranges, missing quantities, dated orders and partia
     collateralAssetType:1, collateralTokenId:'0', collateralAmount:'0', collateralQuantity:'1',
   } as AssetOrder
   assert.equal(fixedNftLoan(row), true)
+  for (const raw of ['0', '2', String(2n**256n - 1n)])
+    assert.equal(fixedNftLoan({...row, collateralQuantity:raw}), true, 'stored ERC-721 quantity '+raw)
   assert.equal(fixedNftLoan({...row, collateralAssetType:2, collateralQuantity:'4'}), true)
   for (const change of [{amount:'1'}, {amountFilled:'1'}, {dueBy:100}, {interestRateBpsMax:550},
-    {collateralQuantity:'2'}, {collateralQuantity:'0'}, {collateralTokenId:'-1'}, {collateralTokenId:String(2n**256n)},
+    {collateralAssetType:2,collateralQuantity:'0'}, {collateralQuantity:'-1'}, {collateralQuantity:String(2n**256n)}, {collateralTokenId:'-1'}, {collateralTokenId:String(2n**256n)},
     {collateralQuantity:undefined}, {collateralLegs:[]}, {durationDays:0}, {amount:'x',amountMax:'x'}])
     assert.equal(fixedNftLoan({...row, ...change} as AssetOrder), false)
 })
@@ -267,4 +275,32 @@ test('a borrower claim requires collateral or unpaid surplus, not just an unclai
   assert.equal(borrowerPayout(false, 0, 1n, true, 4n).empty, false)
   assert.deepEqual(borrowerPayout(true, 1, 0n, false, 4n), { surplus: 4n, empty: false })
   assert.deepEqual(borrowerPayout(true, 1, 0n, true, 4n), { surplus: 0n, empty: true })
+})
+
+import { visibleUnits, currentUnits, type NftHolding, type NftDetail } from '../src/nftUnits.ts'
+test('Portfolio reads only visible ERC-1155 loan IDs once and keeps missing units unknown', async () => {
+  const contract = '0x1234'
+  const loan: NftHolding = {id:41, status:0, standard:2, rent:false, contract, itemId:5n, positionToken:13n, borrower:true}
+  const rent = {...loan,id:42,rent:true,borrower:false,positionToken:9n}
+  const one = {...loan,id:40,standard:1}
+  const detail: NftDetail = {id:41n,status:0,borrowerTokenId:13n,lenderTokenId:9n,assetType:0,
+    principalAsset:'0xabcd',tokenId:0n,quantity:1n,collateralAssetType:2,collateralAsset:contract,
+    collateralTokenId:5n,collateralQuantity:4n}
+  const other = {...detail,id:42n,principalAsset:contract,tokenId:5n,assetType:2,quantity:15n,collateralAssetType:0}
+  let calls=0
+  const run = async (ids: bigint[]) => {
+    calls++
+    assert.deepEqual(ids,[41n,42n])
+    return [detail,other]
+  }
+  assert.deepEqual(await visibleUnits([one],run),[1n])
+  assert.equal(calls,0)
+  const rows=[one,loan,rent,{...loan,borrower:false,positionToken:9n}]
+  assert.deepEqual(await visibleUnits(rows,run),[1n,4n,15n,4n])
+  assert.equal(calls,1)
+  assert.deepEqual(await visibleUnits(rows,async()=>[undefined,other]),[1n,undefined,15n,undefined])
+  assert.deepEqual(await visibleUnits(rows,async()=>{throw Error('offline')}),[1n,undefined,undefined,undefined])
+  for (const change of [{id:42n},{status:1},{borrowerTokenId:14n},{collateralAsset:'0x0000' as const},
+    {collateralAssetType:1},{collateralTokenId:6n},{collateralQuantity:0n},{collateralQuantity:2n**256n}])
+    assert.equal(currentUnits(loan,{...detail,...change}),undefined)
 })
