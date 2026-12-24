@@ -2917,7 +2917,8 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
   html:not([lang=en]) .directoryTools {grid-template-columns:repeat(2,minmax(0,1fr))}
   html:not([lang=en]) .directoryTools .scopeBar {grid-column:1/-1}
   html:not([lang=en]) .directoryTools .networks button {grid-column:1/-1;grid-row:3;justify-content:center}
-  .toolbar .tabs button { flex:1 1 25%; justify-content:center }
+  .toolbar .tabs { width:100% }
+  .toolbar .tabs button { flex:1 1 auto; justify-content:center; max-width:100% }
 }
 main > footer.between button, .bookViews button, .marketTabs button, .portfolioTabs a {
   min-width:0;
@@ -2927,7 +2928,6 @@ main > footer.between button, .bookViews button, .marketTabs button, .portfolioT
 }
 main > footer.between button { text-align:start }
 html:not([lang=en]) .marketTabs { flex-wrap:wrap }
-html:not([lang=en]) .toolbar .tabs button { flex-basis:auto }
 
 /* The wallet picker renders English and positions its slides from the left.
    Inheriting RTL moves the active desktop slide outside the viewport. */

@@ -57,6 +57,11 @@ try {
         assert.equal(await page.locator('.directoryTools [role=alert]').count(),0)
         await page.locator('footer').getByText('2/3', {exact:true}).waitFor()
         assert.equal(await page.locator('.networkFailure').count(),1)
+        assert.ok(await page.getByRole("button",{name:"Watchlist",exact:true}).evaluate(button=>{
+          const range=document.createRange()
+          range.selectNodeContents(button.lastChild)
+          return range.getClientRects().length===1
+        }),id+" watchlist label")
         if(output)await page.screenshot({path:join(output,id+'-unavailable.png')})
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
         const before = {...calls}
