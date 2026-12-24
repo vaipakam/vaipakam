@@ -46,6 +46,7 @@ const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ defa
 import type { Trade } from './protocol.ts'
 import './style.css'
 import './accessibility.css'
+import './controls.css'
 
 const tabs = [
   ['home', 'Home', House],
@@ -447,7 +448,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <button onClick={refresh}>{t('Retry')}</button>
           </p>
         )}
-        <Suspense fallback={<p role="status">Loading page…</p>}>
+        <Suspense fallback={<p role="status">{t('Loading page…')}</p>}>
         {directory && (
           <div className="directoryTools">
             <NetworkFilters data={networks} all={t('All networks')} />
@@ -520,7 +521,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               </div>
               {section !== 'networks' && <NetworkNav path={portfolioPath}/>}
               {(section === 'positions' || section === 'orders') && (
-                <a className="itemPositions" href="#/portfolio/networks">NFT loans and rentals across networks →</a>
+                <a className="itemPositions" href="#/portfolio/networks">{t('NFT loans and rentals across networks')} →</a>
               )}
               {section === 'orders' && <a
                 className="privateEntry"
@@ -638,7 +639,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <section className="panel historyPanel">
               {networks.books.length ? <History key={networks.ids.join()} loans={recentLoans(networks.books)} market={(id,pair) => (
                 <a className="loanMarket" href={marketLink(id,'markets/'+pair.id)}><Identity pair={pair}/><Badge id={id}/></a>
-              )}/> : <p className="empty">No network history loaded.</p>}
+              )}/> : <p className="empty">{t('No network history loaded.')}</p>}
             </section>
           </>
         ) : (

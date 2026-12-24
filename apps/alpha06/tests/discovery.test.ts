@@ -166,3 +166,15 @@ test('language choices distinguish borrower and lender actions and translate bot
   assert.equal(translate('fr','Rent out my NFT'),'Louer mon NFT à un tiers')
   assert.equal(translate('ta','All networks'),'எல்லா நெட்வொர்க்குகளும்')
 })
+
+import { controlLabels } from '../src/controlLabels.ts'
+test('control and position explanations resolve in each display language', () => {
+  for (const [key, values] of Object.entries(controlLabels)) {
+    assert.equal(values.length,languages.length-1,key)
+    assert.equal(translate('en',key),key)
+    languages.slice(1).forEach((language,index)=>{
+      assert.ok(values[index].trim(),key)
+      assert.equal(translate(language,key),values[index],language+' '+key)
+    })
+  }
+})

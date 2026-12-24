@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import { useField } from './managementDraft.ts'
 import { useEffect, useState } from 'react'
 import type { Intent, State } from './management.ts'
@@ -32,6 +33,7 @@ export function useEstimate<T>(state: State, key: string, read: () => Promise<T 
 }
 
 export function PartialCost({ s, n }: { s: State; n: bigint }) {
+  const t = useDisplayText()
   const { principal, collateralAmount, principalAsset, collateralAsset, liquidationLtvBpsAtInit: line } = s.loan
   const valid = n > 0n && n < principal
   const q = useEstimate(s, valid ? String(n) : '', async () => {
@@ -49,61 +51,62 @@ export function PartialCost({ s, n }: { s: State; n: bigint }) {
   })
   const coin = (a: bigint) => exact(a) + ' ' + s.p.pair.coin
   if (!valid)
-    return <small>Enter less than the outstanding principal. Interest and late fees are added separately.</small>
+    return <small>{t('Enter less than the outstanding principal. Interest and late fees are added separately.')}</small>
   if (!q)
     return (
       <small>
         {q === null
-          ? 'This payment could not be quoted. Check the amount.'
-          : 'Payment estimate pending or unavailable. Review checks again.'}
+          ? t('This payment could not be quoted. Check the amount.')
+          : t('Payment estimate pending or unavailable. Review checks again.')}
       </small>
     )
   return (
-    <section className="loanFacts draftRisk" aria-label="Payment estimate">
-      <strong>Estimated debit · {coin(q.payerTotal)}</strong>
+    <section className="loanFacts draftRisk" aria-label={t('Payment estimate')}>
+      <strong>{t('Estimated debit')} · {coin(q.payerTotal)}</strong>
       <dl>
         <div>
-          <dt>Principal payment</dt>
+          <dt>{t('Principal payment')}</dt>
           <dd>{coin(n)}</dd>
         </div>
         <div>
-          <dt>Interest</dt>
+          <dt>{t('Interest')}</dt>
           <dd>{coin(q.interestCharged - q.lateFee)}</dd>
         </div>
         <div>
-          <dt>Late fee</dt>
+          <dt>{t('Late fee')}</dt>
           <dd>{coin(q.lateFee)}</dd>
         </div>
         <div>
-          <dt>Principal left</dt>
+          <dt>{t('Principal left')}</dt>
           <dd>{coin(q.remainingAfter)}</dd>
         </div>
         <div>
-          <dt>Health · before → after</dt>
+          <dt>{t('Health · before → after')}</dt>
           <dd>
             {healthTextAtOpen(s.hf)} → {healthTextAtOpen(q.hf)}
           </dd>
         </div>
         <div>
-          <dt>LTV · before → after</dt>
+          <dt>{t('LTV · before → after')}</dt>
           <dd>
-            {s.ltv === undefined ? 'Unavailable' : pct(Number(s.ltv))} →{' '}
-            {q.ltv === undefined ? 'Unavailable' : pct(Number(q.ltv))}
+            {s.ltv === undefined ? t('Unavailable') : pct(Number(s.ltv))} →{' '}
+            {q.ltv === undefined ? t('Unavailable') : pct(Number(q.ltv))}
           </dd>
         </div>
         <div>
-          <dt>Collateral unchanged</dt>
+          <dt>{t('Collateral unchanged')}</dt>
           <dd>
             {exact(collateralAmount)} {s.p.pair.pledge}
           </dd>
         </div>
       </dl>
-      <small>Block {String(s.block)} · Interest and discounts can change at confirmation.</small>
+      <small>{t('Block')} {String(s.block)} · {t('Interest and discounts can change at confirmation.')}</small>
     </section>
   )
 }
 
 export function Release({ s, review }: { s: State; review: (i: Intent) => void }) {
+  const t = useDisplayText()
   const [amount, edit] = useField('release')
   const n = parse(amount)
   const held = s.loan.collateralAmount
@@ -111,34 +114,33 @@ export function Release({ s, review }: { s: State; review: (i: Intent) => void }
   const token = s.p.pair.pledge
   return (
     <details className="releaseLoan" data-task="collateral">
-      <summary>Release collateral to vault</summary>
-      <p>
-        Releasing collateral lowers health. The loan stays open. <Help topic="borrowing/adjust" />
+      <summary>{t('Release collateral to vault')}</summary>
+      <p className="releaseHint">
+        {t('Releasing collateral lowers health. The loan stays open.')} <Help topic="borrowing/adjust" />
       </p>
       {!s.releasable ? (
-        <small>{s.releasable === 0n ? 'No collateral available to release.' : 'Release limit unavailable.'}</small>
+        <small>{s.releasable === 0n ? t('No collateral available to release.') : t('Release limit unavailable.')}</small>
       ) : (
         <>
           <label>
-            Amount to release · {token}
+            {t('Amount to release')} · {token}
             <span className="input">
               <input inputMode="decimal" value={amount} onChange={(e) => edit(e.target.value)} />
             </span>
           </label>
           <small>
-            Calculated limit · {exact(s.releasable)} {token}. Listings, refinancing and other restrictions can block
-            release.
+            <span className="limit">{t('Calculated limit')} <bdi>{exact(s.releasable)} {token}</bdi></span>{t('Listings, refinancing and other restrictions can block release.')}
           </small>
           {left ? (
             <p>
-              Remaining · {exact(left)} {token} · Est. health{' '}
+              {t('Remaining')} · {exact(left)} {token} · {t('Est. health')}{' '}
               {healthTextAtOpen(releaseHealth(s.hf, held, left)?.after)}
             </p>
           ) : (
-            amount && <p>Enter a positive amount within the limit.</p>
+            amount && <p>{t('Enter a positive amount within the limit.')}</p>
           )}
           <button disabled={!left} onClick={() => review({ kind: 'release', amount })}>
-            Review collateral release
+            {t('Review collateral release')}
           </button>
         </>
       )}

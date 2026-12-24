@@ -102,6 +102,7 @@ export function useAccountNetworks(currentOnly = false) {
   return { ids, change: (next: Network[]) => change(next), states }
 }
 export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof useAccountNetworks> & {retry?: (id:Network)=>void}; all: string; hint?: string }) {
+  const t = useDisplayText()
   const { states, ids, change } = data
   const [open, show] = useState(false)
   const [draft, set] = useState(ids)
@@ -127,7 +128,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
         )}
       </div>
       <button className="networkTrigger"
-        aria-label={'Choose networks · ' + (ids.length === chains.length ? all : selected.map(n=>n.name).join(', '))}
+        aria-label={t('Choose networks')+' · ' + (ids.length === chains.length ? all : selected.map(n=>n.name).join(', '))}
         aria-haspopup="dialog"
         onClick={() => {
           search('')
@@ -138,26 +139,26 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
         <span className="networkMarks">{selected.slice(0, 3).map((n) => (
           <Mark key={n.id} id={n.id} />
         ))}</span>
-        <span className="scopeName">{ids.length === chains.length ? all : ids.length === 1 ? selected[0].name : ids.length + ' networks'}</span>
-        <span className="scopeCount">Filter · {ids.length}/{chains.length}</span>
+        <span className="scopeName">{ids.length === chains.length ? all : ids.length === 1 ? selected[0].name : ids.length + ' '+t('networks')}</span>
+        <span className="scopeCount">{t('Filter')} · {ids.length}/{chains.length}</span>
         <ChevronDown size={16} />
       </button>
       {selected.some((n) => n.state.includes('failed') || n.state === 'Unavailable') && (
         <small role="alert">{selected.filter(n=>n.state.includes('failed') || n.state==='Unavailable').map(n=>n.name+' · '+n.state).join(' / ')}</small>
       )}
       {data.retry && selected.filter(n=>n.state==='Unavailable').map(n=>
-        <button key={n.id} type="button" onClick={()=>data.retry?.(n.id)}>Retry {n.name}</button>
+        <button key={n.id} type="button" onClick={()=>data.retry?.(n.id)}>{t('Retry')} {n.name}</button>
       )}
-      {selected.some((n) => n.state === 'Loading…') && <small role="status">Loading network data…</small>}
+      {selected.some((n) => n.state === 'Loading…') && <small role="status">{t('Loading network data…')}</small>}
       {open && (
-        <Dialog topic="settings/networks" title="Choose networks" close={() => show(false)}>
+        <Dialog topic="settings/networks" title={t('Choose networks')} close={() => show(false)}>
           <div className="automation networkPicker">
-            <small>{hint ?? 'Filters markets and orders on this device. Your wallet stays on its current network.'}</small>
+            <small>{hint ?? t('Filters markets and orders on this device. Your wallet stays on its current network.')}</small>
             <input
               className="input"
               type="search"
-              placeholder="Search networks"
-              aria-label="Search networks"
+              placeholder={t('Search networks')}
+              aria-label={t('Search networks')}
               value={q}
               onChange={(e) => search(e.target.value)}
             />
@@ -181,13 +182,13 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
                   <Mark id={id} />
                   <span>
                     {name}
-                    <small>{state || 'Outside current filter'} · ID {id}</small>
+                    <small>{t(state || 'Outside current filter')} · ID {id}</small>
                   </span>
                 </label>
-                <button aria-label={'Only '+name} onClick={()=>{change([id]);show(false)}}>Only</button>
+                <button aria-label={t('Only')+' '+name} onClick={()=>{change([id]);show(false)}}>{t('Only')}</button>
                 </div>
               ))}
-              {!visible.length && <p>No matching networks.</p>}
+              {!visible.length && <p>{t('No matching networks.')}</p>}
             </div>
             <div className="between">
               <button
@@ -196,7 +197,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
                   search('')
                 }}
               >
-                Reset
+                {t('Reset')}
               </button>
               <button
                 className="primary"
@@ -206,7 +207,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
                   show(false)
                 }}
               >
-                Apply
+                {t('Apply')}
               </button>
             </div>
           </div>

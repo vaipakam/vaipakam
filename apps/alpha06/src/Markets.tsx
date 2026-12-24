@@ -235,7 +235,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <p className="empty">
             {tab === 'Watchlist' && !stars.length
               ? 'Use the star beside a market to save it here.'
-              : !books.length ? 'Waiting for market data. Check network availability.' : t('No matching markets.')}
+              : !books.length ? t('Waiting for market data. Check network availability.') : t('No matching markets.')}
             {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>{t('Include empty pairs')}</button>}
           </p>
         )}
@@ -313,22 +313,22 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
     <>
       <div className="row controls">
         <SearchBox q={q} set={set} placeholder="Pair, #ID or address" />
-        <select value={side} aria-label="Order side" onChange={(e) => choose(e.target.value)}>
+        <select value={side} aria-label={t('Order side')} onChange={(e) => choose(e.target.value)}>
           {['All', 'Lenders', 'Borrowers'].map((x) => (
             <option key={x} value={x}>{t(x)}</option>
           ))}
         </select>
-        <select value={term} aria-label="Loan term" onChange={(e) => days(e.target.value)}>
+        <select value={term} aria-label={t('Loan term')} onChange={(e) => days(e.target.value)}>
           <option value="">{t('All terms')}</option>
           {[...new Set(rows.map((o) => o.days))]
             .sort((a, b) => a - b)
             .map((n) => (
               <option value={n} key={n}>
-                {n} days
+                {n} {t('days')}
               </option>
             ))}
         </select>
-        <select value={sort} aria-label="Sort orders" onChange={(e) => order(e.target.value)}>
+        <select value={sort} aria-label={t('Sort orders')} onChange={(e) => order(e.target.value)}>
           {['APR by side', 'Newest', 'Shortest term'].map((x) => (
             <option key={x} value={x}>{t(x)}</option>
           ))}
@@ -348,7 +348,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                 return (
                   <div className="order" key={String(o.network ?? networkId) + ':' + o.id}>
                     <span className={o.lender ? 'mint' : 'blue'}>
-                      {o.lender ? 'Lender' : 'Borrower'} #{o.id}
+                      {t(o.lender ? 'Lender' : 'Borrower')} #{o.id}
                       <Badge id={o.network ?? networkId} />
                       <small>
                         {pair.coin} / {pair.pledge}
@@ -356,24 +356,24 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                     </span>
                     <b>
                       {pct(o.rate)}
-                      <small>{o.days} days{o.dueBy ? ' if filled now · Due by '+utcStamp(o.dueBy) : ''}</small>
+                      <small>{o.days} {t('days')}{o.dueBy ? ' '+t('if filled now')+' · '+t('Due by')+' '+utcStamp(o.dueBy) : ''}</small>
                     </b>
                     <span className="volume">
                       <i style={{ width: Number((o.open * 100n) / max) + '%' }} />
                       {number(units(o.open))} {pair.coin}
-                      <small>Listed</small>
+                      <small>{t('Listed')}</small>
                     </span>
                     <span>
                       {number(units(o.filled ? o.open : o.direct))} {pair.coin}
-                      <small>{o.filled ? 'Match only' : 'Direct take'}</small>
+                      <small>{o.filled ? t('Match only') : t('Direct take')}</small>
                     </span>
                     {o.network && o.network !== networkId ? (
                       <a href={marketLink(o.network, 'markets/' + pair.id + '/' + (o.lender ? 'borrow' : 'lend'))}>
-                        Open market →
+                        {t('Open market')} →
                       </a>
                     ) : (
                       <button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
-                        {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
+                        {t(mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend')}
                       </button>
                     )}
                   </div>
@@ -384,8 +384,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
         />
       )}
       <p className="note">
-        Direct takes use the displayed term and direct amount. A direct take can close a larger request at its minimum.
-        Matching can split some orders. APRs are posted quotes and may change.
+        {t('Direct takes use the displayed term and direct amount. A direct take can close a larger request at its minimum. Matching can split some orders. APRs are posted quotes and may change.')}
       </p>
     </>
   )

@@ -1,0 +1,87 @@
+/* Leave the native picker and contrast preferences intact where necessary. */
+html:has(.app) { color-scheme: dark }
+html:has(.app.light) { color-scheme: light }
+@media (forced-colors: none) {
+  html:has(.app) { scrollbar-color: #607789 #0c131a }
+  html:has(.app.light) { scrollbar-color: #8394a6 #f4f7fa }
+  .app { scrollbar-color: color-mix(in srgb, var(--muted) 72%, var(--panel)) var(--input) }
+  .app select { max-inline-size:100%; text-overflow:ellipsis }
+  .app select option { background: var(--panel); color: var(--ink) }
+  @supports (appearance: base-select) {
+    .app select:not([multiple],[size]), .app select:not([multiple],[size])::picker(select) {
+      appearance:base-select; gap:8px;
+    }
+    .app select::picker(select) {
+      margin-block:5px;
+      border:1px solid var(--line);
+      border-radius:14px;
+      padding:5px;
+      background:var(--panel);
+      color:var(--ink);
+      box-shadow:0 12px 34px #0003;
+      min-inline-size:min(anchor-size(width), 90vw);
+      max-inline-size:min(90vw,32rem);
+      max-block-size:min(48dvh,22rem);
+      overscroll-behavior:contain;
+    }
+    .app select::picker-icon {
+      content:'';
+      width:7px; height:7px; flex:none;
+      margin: 0 4px 4px; margin-inline-start:auto;
+      border:solid currentColor; border-width:0 1.7px 1.7px 0;
+      transform:rotate(45deg);
+    }
+    .app select:open::picker-icon { transform:rotate(225deg); margin-block:4px 0 }
+    .app select option {
+      min-height:42px; padding:10px 12px; gap:10px; border-radius:9px;
+      font-family:inherit; font-size:14px; line-height:1.4; white-space:normal; overflow-wrap:anywhere;
+    }
+    .app select option:checked { background:var(--tint); color:var(--green); font-weight:600 }
+    .app select option:not(:disabled):is(:focus-visible,:hover) { box-shadow: inset 0 0 0 1px var(--green) }
+    .app select option:disabled { color:var(--muted) }
+  }
+}
+.app .controls select { min-height:44px; flex:1 1 9rem; min-width:0; align-items:center }
+.app .controls select:last-child { flex-grow:2 }
+.app .featuredMarkets > p, .app .panel:not(.pad) > p[role=status]:only-child {
+  margin:0; padding:20px; color:var(--muted); line-height:1.6;
+}
+.app .featuredMarkets footer { border-top:1px solid var(--line) }
+.app p.empty { margin:0; padding:clamp(20px,4vw,36px) 16px; line-height:1.6 }
+.app main > p[role=status] { margin-block:16px; line-height:1.6 }
+.app .managementFrame { margin:0 0 14px }
+.app .managementFrame .management { margin-bottom:0 }
+.app .management .loanFacts dl > div { margin:0 }
+.app .management .loanClock span { border:0; border-inline-start:2px solid; padding:0; padding-inline-start:10px }
+.app .management .loanClock strong { line-height:1.45; font-weight:550 }
+.app .managementFrame > .refreshLoan { width:100%; min-height:44px; margin-top:8px; white-space:normal; color:var(--green) }
+.app .paymentPanel {
+  margin:16px 0 0; padding:16px; border:1px solid var(--line); border-radius:16px; background:var(--input);
+}
+.app .paymentPanel .loanActions { margin:12px 0 10px }
+.app .paymentPanel .loanActions button { min-height:44px; padding:8px; line-height:1.4 }
+.app .paymentPanel > small, .app .releaseLoan small { line-height:1.6; color:var(--muted); font-size:13px }
+.app .paymentPanel > p { display:flex; align-items:center; gap:6px; margin:10px 0 4px }
+.app .paymentPanel .switch { background:var(--panel); margin:0 }
+.app .paymentPanel + button { background:var(--tint); color:var(--green); border-color:var(--green); min-height:46px; margin:10px 0 18px; white-space:normal }
+.app .releaseLoan { padding:0 16px; margin:0; background:var(--input) }
+.app .releaseLoan[open] { display:block; padding-bottom:16px }
+.app .releaseLoan summary { padding:15px 0; line-height:1.5 }
+.app .releaseLoan[open] summary { border-bottom:1px solid var(--line) }
+.app .releaseLoan[open] > * + * { margin:12px 0 0 }
+.app .releaseLoan > label { display:grid; gap:7px }
+.app .releaseLoan .input { background:var(--panel); margin:0 }
+.app .releaseLoan > button { min-height:44px }
+.app .releaseLoan .releaseHint { display:flex; gap:8px; align-items:center; justify-content:space-between }
+.app .releaseHint button.topicInfo { width:36px; flex:none; margin:0 }
+.app .releaseLoan .limit { display:flex; flex-wrap:wrap; gap:2px 8px; justify-content:space-between; color:var(--ink); margin-bottom:5px }
+@media(max-width:720px) {
+  .app .featuredMarkets > p { padding:16px }
+  .app .management .loanClock { grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr)) }
+  .app .controls select { flex-basis:8rem; font-size:14px; padding-inline:10px }
+  .app .paymentPanel { padding:12px }
+  .app .releaseLoan { padding-inline:12px }
+}
+.app .rowControls button, .app .paymentPanel .switch button { white-space:normal; overflow-wrap:anywhere; min-width:0; max-width:100% }
+.app .loanJourney li { min-width:0; overflow-wrap:anywhere }
+.app .accountRow, .app .loanTasks button { overflow-wrap:anywhere }
