@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { visit } from './browser.mjs'
 import assert from 'node:assert/strict'
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
-const url = 'http://127.0.0.1:8547'
+const url = 'http://127.0.0.1:8548'
 const tmp = await mkdtemp(join(tmpdir(), 'alpha06-fresh-'))
 const node = await spawnAnvil({ url, chainId: 31337, genesisNumber: 2_000_000, gasLimit: 60_000_000 })
 const original = globalThis.fetch

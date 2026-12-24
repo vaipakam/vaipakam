@@ -11,7 +11,7 @@ console.log('Report folder', folder)
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim()
 const revision=git('rev-parse','HEAD')
 const steps=[]
-const report={revision,started:new Date().toISOString(),steps,scope:'Local Anvil only. Submitted hashes may belong to reverted snapshots. No testnet deployment, keeper or alert certification.'}
+const report={revision,started:new Date().toISOString(),steps,scope:'Local Anvil only. Submitted hashes may belong to reverted snapshots. Service evidence is local. Live deployment and delivery require separate verification.'}
 const save=()=>writeFileSync(join(folder,'results.json'),JSON.stringify(report,null,2))
 async function run(script){
   const step={script,status:'running'}
@@ -33,6 +33,11 @@ async function run(script){
 try{
   if(git('status','--porcelain','--untracked-files=normal','--',':/'))throw Error('Commit pending workspace changes before recording evidence.')
   for(const script of ['test','test:wave9','build','test:panels','test:keyboard','test:wallet-modes','test:channels','test:fresh'])await run(script)
+  if(process.argv.includes("--services")){
+    if(process.env.KEEPER_E2E_REUSE_FIXTURE==="1")throw Error("Release evidence requires a fresh service deployment")
+    await run("test:services")
+    report.services="Local indexer, periodic reminders and keeper settlement. Simulated Telegram transport."
+  }
   if(process.env.ALPHA06_NETWORK_REPORT==='1')await run('dashboard')
   report.screens=readdirSync(folder).filter(name=>/^[a-zA-Z0-9_-]+\.png$/.test(name)).sort()
   if(!report.screens.length)throw Error('Screenshots missing')
@@ -50,6 +55,6 @@ try{
   const pictures=(report.screens??[]).map(s=>'<a href="'+s+'"><img loading="lazy" alt="'+s+'" src="'+s+'">'+s+'</a>').join('')
   writeFileSync(join(folder,'index.html'),`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Alpha06 rehearsal</title>
   <style>body{background:#0b131a;color:#e4f5ff;font:16px/1.6 system-ui;margin:4vw;overflow-wrap:anywhere}a{color:#74e4c2}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}img{width:100%;height:230px;object-fit:contain;display:block;background:#172533}</style>
-  <h1>Alpha06 rehearsal · ${report.result}</h1><p>${revision} · ${report.finished}</p><p>${report.scope}</p><ul>${list}</ul>
+  <h1>Alpha06 rehearsal · ${report.result}</h1><p>${revision} · ${report.finished}</p><p>${report.scope}</p><p>${report.services??""}</p><ul>${list}</ul>
   <p><a href="results.json">Checks, browser cases and transaction references</a> ${steps.some(s=>s.script==='dashboard' && s.status==='passed')?'<a href="networks.html">Network snapshot</a>':''}</p><main>${pictures}</main></html>`)
 }
