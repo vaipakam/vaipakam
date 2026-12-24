@@ -2,6 +2,7 @@ import { useDisplayText } from './displayContext.ts'
 import {utcStamp} from './datedOrder.ts'
 import { indexed } from './indexAgreement.ts'
 import { limited } from './discovery.ts'
+import { readQueue } from './readQueue.ts'
 import { Dialog } from './ui.tsx'
 import { ChevronDown, Check, ArrowRight } from 'lucide-react'
 import { effectiveDate, heldLoans, heldOrders, omission } from './holders.ts'
@@ -9,7 +10,7 @@ import { lazy } from 'react'
 const CancelItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.CancelItem })))
 const ManageItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ManageItem })))
 import type { Address } from 'viem'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { chains, network, networkId, destination, type Network } from './chains.ts'
 import { snapshot, marketPath, type Feed } from './model.ts'
 export type Books = { id: Network; feed: Feed }[]
@@ -24,6 +25,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
     return chains.map((n) => n.id)
   })
   const ids = filterOverride?.ids ?? savedIds
+  const retry = useRef<(id: Network)=>void>(()=>{})
   const [revision, reload] = useState(0)
   const compact = scope !== 'full'
   const target = scope === 'home' ? chains.map((c) => c.id) : ids
@@ -32,27 +34,25 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
     if (scope === 'off' || !requested) return
     const controller = new AbortController()
     const { signal } = controller
-    let running = false
-    async function refresh() {
-      if (document.hidden || running) return
-      running = true
+    const ids = requested.split(',').map(Number) as Network[]
+    const load = readQueue<Network>(signal, async id => {
+      const url = marketPath(id)
+      let feed: Feed | null = null
       try {
-        await limited(requested.split(',').map(Number) as Network[], signal, async (id) => {
-          const url = marketPath(id)
-          let feed: Feed | null = null
-          try {
-            const response = await indexed(id, url + (compact ? (url.includes('?') ? '&' : '?') + 'view=directory' : ''), {
-              signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-            })
-            if (response.ok) feed = snapshot(await response.json(), id)
-          } catch {}
-          if (!signal.aborted) set((old) => ({ ...old, [id]: { feed, compact } }))
+        const response = await indexed(id, url + (compact ? (url.includes('?') ? '&' : '?') + 'view=directory' : ''), {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         })
-      } finally {
-        running = false
-      }
+        if (response.ok) feed = snapshot(await response.json(), id)
+      } catch {}
+      if (!signal.aborted) set(old => ({ ...old, [id]: { feed, compact } }))
+    })
+    retry.current = id => {
+      if (signal.aborted || !ids.includes(id)) return
+      set(old => ({...old, [id]: undefined}))
+      load([id])
     }
-    void refresh()
+    const refresh = () => { if (!document.hidden) load(ids) }
+    refresh()
     const timer = setInterval(refresh, 45000)
     document.addEventListener('visibilitychange', refresh)
     return () => {
@@ -93,7 +93,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
       localStorage.setItem('alpha06.networks', next.length === chains.length ? '' : next.join(','))
     } catch {}
   }
-  return { books: books.filter((b) => ids.includes(b.id)), all: books, states, ids, change, reload: () => reload(n => n + 1) }
+  return { books: books.filter((b) => ids.includes(b.id)), all: books, states, ids, change, retry: (id:Network) => retry.current(id), reload: () => reload(n => n + 1) }
 }
 // Account filters never write the public Markets and Orders preference.
 export function useAccountNetworks(currentOnly = false) {
@@ -101,7 +101,7 @@ export function useAccountNetworks(currentOnly = false) {
   const states = chains.map(c => ({ ...c, state: ids.includes(c.id) ? 'Selected' : '' }))
   return { ids, change: (next: Network[]) => change(next), states }
 }
-export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof useAccountNetworks>; all: string; hint?: string }) {
+export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof useAccountNetworks> & {retry?: (id:Network)=>void}; all: string; hint?: string }) {
   const { states, ids, change } = data
   const [open, show] = useState(false)
   const [draft, set] = useState(ids)
@@ -144,6 +144,9 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
       </button>
       {selected.some((n) => n.state.includes('failed') || n.state === 'Unavailable') && (
         <small role="alert">{selected.filter(n=>n.state.includes('failed') || n.state==='Unavailable').map(n=>n.name+' · '+n.state).join(' / ')}</small>
+      )}
+      {data.retry && selected.filter(n=>n.state==='Unavailable').map(n=>
+        <button key={n.id} type="button" onClick={()=>data.retry?.(n.id)}>Retry {n.name}</button>
       )}
       {selected.some((n) => n.state === 'Loading…') && <small role="status">Loading network data…</small>}
       {open && (
