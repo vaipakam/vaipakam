@@ -2,6 +2,7 @@
 import {build} from 'vite'
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
+import {automationText} from '../src/automationCopy.ts'
 import {mkdir} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {languages} from '../src/language.ts'
@@ -15,11 +16,14 @@ const result=await build({
     name:'read-only-forms',
     resolveId(id){if(id===entry)return id},
     transform(code,id){
+      if(id.endsWith('/src/Automation.tsx'))return code+'\nexport {Reserves,Protection,Renewal}'
       if(id.endsWith('/src/Advanced.tsx'))return code+'\nexport {Sale,Refinance}'
     },
     load(id){
       if(id!==entry)return
       return `
+import {Protection,Reserves,Renewal} from './src/Automation.tsx'
+import {RenewalChecks} from './src/RenewalChecks.tsx'
 import {createRoot} from 'react-dom/client'
 import {DisplayLanguage} from './src/displayContext.ts'
 import {Sale,Refinance} from './src/Advanced.tsx'
@@ -28,6 +32,20 @@ import {pairs} from './src/model.ts'
 import './src/style.css'
 import './src/accessibility.css'
 import './src/controls.css'
+window.checkSetting=(scenario)=>{
+  const cap={enabled:false,maxExtensionFee:0n,minRateBps:350,maxRateBps:500,maxNewExpiry:1809086400n}
+  const funds=[zero,unit,unit,4n*unit,5n*unit]
+  const state={pair,p:{pair},time:1800000000n,automated:false,paused:false,borrower:true,term:[7],config:{},
+    funds:[{balance:unit,allowance:0n},{balance:unit,allowance:0n}],
+    loan:{l:{interestRateBps:450},due:1800086400n,bc:cap,lc:cap,funding:funds},
+    checks:{borrower:cap,lender:cap,aboveLimit:true,funding:funds,fee:unit},
+    cushion:{target:4n*unit,gap:3n*unit}}
+  const Component={payments:Protection,reserves:Reserves,renewal:Renewal,fee:RenewalChecks}[scenario]
+  root.render(<DisplayLanguage.Provider value={document.documentElement.lang}>
+    <Dialog key={scenario} title={pair.id} close={()=>{}}><div className="automation">
+      <Component s={state} prepare={false} review={()=>{throw Error('Unexpected submission')}}/>
+    </div></Dialog></DisplayLanguage.Provider>)
+}
 const root=createRoot(document.querySelector('#root'))
 const pair=pairs.find(p=>p.id==='mUSDC-mWETH')
 const zero='0x'+'0'.repeat(40), account='0x'+'1'.repeat(40)
@@ -85,6 +103,30 @@ try{
         }
         if(directory)await page.screenshot({path:resolve(directory,key+'.png')})
         if(scenario==='convert')await page.keyboard.press('Escape')
+      }
+      for(const scenario of ['payments','reserves','renewal','fee']){
+        const key=[scenario,lang,width,theme].join('-')
+        const t=automationText(lang)
+        await page.evaluate(async scenario=>{window.checkSetting(scenario);await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)))},scenario)
+        assert.deepEqual(errors,[],key)
+        const dialog=page.locator('dialog[open]')
+        const text=await dialog.innerText()
+        if(scenario==='payments'){
+          assert.ok(text.includes(t('No periodic interest on this loan.')),key)
+          assert.equal(await dialog.locator('input:checked').count(),0,key)
+          await dialog.getByRole('checkbox').first().check()
+          await dialog.locator('input[type=number]').fill('86401')
+          assert.equal(await dialog.getByRole('alert').innerText(),t('Choose 0 to 86,400 whole seconds.'),key)
+          assert.ok(await dialog.locator('.automation > button').isDisabled(),key)
+        }
+        if(scenario==='reserves'){
+          assert.ok(text.includes(t('Remaining gap after full wallet balance')),key)
+          assert.ok(text.includes('2 mWETH'),key)
+        }
+        if(scenario==='renewal')assert.ok(text.includes(t('Automated renewals are switched off by the protocol.')),key)
+        if(scenario==='fee')assert.ok(text.includes('2 mUSDC')&&text.includes(t('The quoted fee exceeds the borrower’s limit.')),key)
+        assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1),key)
+        if(directory)await page.screenshot({path:resolve(directory,key+'.png')})
       }
     }
     console.log(lang,'passed')

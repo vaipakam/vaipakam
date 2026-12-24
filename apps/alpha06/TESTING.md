@@ -488,6 +488,9 @@ After the production build, run `npm run test:languages` with Chromium available
 
 For wallet views, check unavailable actions, pending and failed network reads, and the alert preferences loading message. The selected language should distinguish an unavailable response from a pending check. Wallet addresses and signed content stay unchanged.
 
+### Reserve and renewal conditions
+Run `npm test` and `npm run test:advanced-languages`. Verify the distinct reserve shortfall, invalid lead time, protocol switch and fee-limit states. Check both themes and sizes with `LOCALE_OUTPUT`. The local fixture must start with automatic payments off and refuse a lead over 86,400 seconds.
+
 ### Transaction language
 
 Run `npm run test:transaction-languages` with Chromium installed. Set `CHROMIUM_PATH` to select a local executable and `LOCALE_OUTPUT` to save the review screenshots. The offline fixture renders the order review with a deterministic preparation result, checks the source amount, numeric rows, overflow and initial consent, and checks that acceptance enables the button. It never submits. Cover both sides in every language at 375 and 1280 pixels in light and dark mode. Check that each movement explanation has translations and unknown messages pass through unchanged. The screenshots cover standard order reviews only. Keep signed content and wallet errors verbatim.
