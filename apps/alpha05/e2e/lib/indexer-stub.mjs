@@ -6,9 +6,11 @@
 //    freshness stamp reads a real block and a real age, and the posture
 //    control lets a spec put the index into `stale` (cursor half an hour
 //    behind), `down` (503), `other-diamond` (an index describing a
-//    protocol contract this build does not bind to) or `schema-pending`
-//    (the indexer's schema gate has stopped its scans) — the states
-//    RB-RAILS says the stamp must tell apart;
+//    protocol contract this build does not bind to), `schema-pending`
+//    (the indexer's schema gate has stopped its scans), `rebuilding` or
+//    `behind` (its records are being rebuilt, or are many blocks behind,
+//    #3733) or `replay-unsaid` (it states neither) — the states RB-RAILS
+//    says the stamp must tell apart;
 //  - the indexer's `GET /health/keeper?chainId=` (#4582): an empty report,
 //    the indexer's answer for a chain whose keeper has written no row, so
 //    every keeper pass reads unknown. Refused with 503 while the posture is
@@ -41,6 +43,10 @@
 //  - the indexer's `GET /offers/:id/nearest?chainId&limit` (#3623): the
 //    other side's open token offers on the offer's pair, ranked as the
 //    indexer ranks them. Refused while the posture is `down`;
+//  - the indexer's `GET /offers/kept-amounts/:holder?chainId` (#3744): what
+//    is set apart now for the position tokens an address holds, from the
+//    chain's `OfferRefundHeld` logs and its own reads. Refused while the
+//    posture is `down`;
 //  - the indexer's `GET /intents/nearest` (#3660): the open borrow requests
 //    closest to an Auto-lend slot's terms, ranked as the indexer ranks them.
 //    Refused while the posture is `down`;
@@ -213,6 +219,47 @@ async function offerRow(id) {
 async function offerIds() {
   const logs = await anvil('eth_getLogs', [{ address: DEPLOYMENT.diamond, fromBlock: '0x0', toBlock: 'latest', topics: [OFFER_CREATED] }]);
   return [...new Set(logs.map((l) => BigInt(l.topics[1])))].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+}
+
+const REFUND_HELD_EVENT = DIAMOND_ABI.find((e) => e.type === 'event' && e.name === 'OfferRefundHeld');
+const HOLDER_OF = [{ type: 'function', name: 'holderOf', stateMutability: 'view', inputs: [{ name: 'tokenId', type: 'uint256' }], outputs: [{ type: 'address' }] }];
+const SUPPORTS = [{ type: 'function', name: 'supportsInterface', stateMutability: 'view', inputs: [{ name: 'id', type: 'bytes4' }], outputs: [{ type: 'bool' }] }];
+
+/** 0 ERC-20, 1 ERC-721, 2 ERC-1155, by what the contract says it supports. */
+async function assetKind(asset) {
+  const says = (id) => chain.readContract({ address: asset, abi: SUPPORTS, functionName: 'supportsInterface', args: [id] }).catch(() => false);
+  return (await says('0x80ac58cd')) ? 1 : (await says('0xd9b67a26')) ? 2 : 0;
+}
+
+/** `/offers/kept-amounts/:holder` (#3744): what is set apart now for the
+ *  position tokens the address holds now, one line per token, asset and id,
+ *  newest first. The whole list fits one page here. */
+async function keptAmounts(holder) {
+  const logs = await anvil('eth_getLogs', [{ address: DEPLOYMENT.diamond, fromBlock: '0x0', toBlock: 'latest', topics: [toEventSelector(REFUND_HELD_EVENT)] }]);
+  const lines = new Map();
+  for (const l of logs) {
+    const { args } = decodeEventLog({ abi: [REFUND_HELD_EVENT], data: l.data, topics: l.topics });
+    const heldSince = Number((await chain.getBlock({ blockNumber: BigInt(l.blockNumber) })).timestamp);
+    lines.set(`${args.positionToken}-${args.asset}-${args.tokenId}`, { ...args, heldSince });
+  }
+  const kept = [];
+  for (const a of [...lines.values()].reverse()) {
+    const [now, amount] = await Promise.all([
+      chain.readContract({ address: DEPLOYMENT.positionNFT, abi: HOLDER_OF, functionName: 'holderOf', args: [a.positionToken] }),
+      chain.readContract({ address: DEPLOYMENT.diamond, abi: DIAMOND_ABI, functionName: 'getOfferRefundHeld', args: [a.positionToken, a.asset, a.tokenId] }),
+    ]);
+    if (now.toLowerCase() !== holder.toLowerCase() || amount === 0n) continue;
+    kept.push({
+      positionTokenId: a.positionToken.toString(),
+      offerId: a.offerId.toString(),
+      assetKind: await assetKind(a.asset),
+      asset: a.asset.toLowerCase(),
+      tokenId: a.tokenId.toString(),
+      amount: amount.toString(),
+      heldSince: a.heldSince,
+    });
+  }
+  return { chainId: CHAIN_ID, address: holder.toLowerCase(), kept, truncated: false, nextBefore: null };
 }
 
 /** The indexer's expiry test: 0 never expires; wall-clock time, as the
@@ -564,7 +611,7 @@ async function notifications(url, address) {
  *  confirmed; set by a spec through `/__stub/unplaced`. */
 let unplaced = { count: 0, capped: false };
 
-/** @type {'live' | 'stale' | 'down' | 'other-diamond' | 'schema-pending'} */
+/** @type {'live' | 'stale' | 'down' | 'other-diamond' | 'schema-pending' | 'rebuilding' | 'behind' | 'replay-unsaid'} */
 let posture = 'live';
 /** What `/assets/rankings` answers, per token chain id: a spec sets a
  *  stored list, or `down` for a 503. Unset, no list is stored, as on the
@@ -718,6 +765,22 @@ async function anvil(method, params = []) {
   return body.result;
 }
 
+/** How many blocks behind the `rebuilding` and `behind` postures say. */
+const LAG_BLOCKS = 48_000;
+
+function replayStatement(head, now) {
+  const lagging = posture === 'rebuilding' || posture === 'behind';
+  return {
+    replaying: posture === 'rebuilding',
+    reason: posture === 'rebuilding' ? 'deployment' : null,
+    cursorBlock: head,
+    safeHead: lagging ? head + LAG_BLOCKS : head,
+    safeHeadObservedAt: now,
+    lagBlocks: lagging ? LAG_BLOCKS : 0,
+    caughtUpWithinBlocks: 2000,
+  };
+}
+
 async function ingestHealth() {
   const head = Number(await anvil('eth_blockNumber'));
   const now = Math.floor(Date.now() / 1000);
@@ -738,6 +801,9 @@ async function ingestHealth() {
         lastBlock: head,
         scannedAt,
         ageSeconds: now - scannedAt,
+        // #3733: the real Worker states this per chain; `replay-unsaid`
+        // answers as an indexer that does not.
+        ...(posture === 'replay-unsaid' ? {} : { replay: replayStatement(head, now) }),
       },
     ],
     configured: { chains: [CHAIN_ID], basis: 'e2e stand-in: the fixture chain' },
@@ -999,6 +1065,7 @@ const server = http.createServer(async (req, res) => {
           '/activity (seller and reserve kinds)',
           '/offers/active',
           '/offers/markets',
+          '/offers/kept-amounts/:holder',
           '/offers/:id/nearest',
           '/intents/nearest',
           '/loans/recent',
@@ -1046,7 +1113,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/__stub/index-posture' && req.method === 'POST') {
       const { posture: next } = JSON.parse(await readBody(req));
-      if (!['live', 'stale', 'down', 'other-diamond', 'schema-pending'].includes(next)) {
+      if (!['live', 'stale', 'down', 'other-diamond', 'schema-pending', 'rebuilding', 'behind', 'replay-unsaid'].includes(next)) {
         json(res, 400, { error: `unknown posture ${String(next)}` });
         return;
       }
@@ -1257,7 +1324,7 @@ const server = http.createServer(async (req, res) => {
         json(res, 200, { requests: agent.requests, thresholds: Object.fromEntries(agent.thresholds), linked: [...agent.linked] });
         return;
       }
-      // { reset }, { push: 'available' | 'agent-only' | 'unavailable' | 'down' },
+      // { reset }, { push: 'available' | 'agent-only' | 'unavailable' | 'not-offered' | 'down' },
       // { billed: [chainId, ...] } (the networks push status says it bills),
       // { handshake: wallet } (the bot received that wallet's latest code),
       // { next: { path, status, body } } (the next request to that path gets it).
@@ -1273,7 +1340,7 @@ const server = http.createServer(async (req, res) => {
         agent.passkeySignup = body.passkeySignup;
       }
       if (body.push !== undefined) {
-        if (!['available', 'agent-only', 'unavailable', 'down'].includes(body.push)) {
+        if (!['available', 'agent-only', 'unavailable', 'not-offered', 'down'].includes(body.push)) {
           json(res, 400, { error: `unknown push posture ${String(body.push)}` });
           return;
         }
@@ -1317,7 +1384,9 @@ const server = http.createServer(async (req, res) => {
       json(
         res,
         200,
-        agent.push === 'unavailable'
+        agent.push === 'not-offered'
+          ? { available: false, reason: 'not-offered', scope: 'service', billedChainIds: agent.billed }
+          : agent.push === 'unavailable'
           ? { available: false, reason: 'signer-unset', rail: 'agent', scope: 'service', billedChainIds: agent.billed }
           : { available: true, channel, scope: agent.push === 'agent-only' ? 'agent' : 'service', billedChainIds: agent.billed },
       );
@@ -1622,6 +1691,15 @@ const server = http.createServer(async (req, res) => {
       }
       const r = await byParticipant(url);
       json(res, r.status, r.body);
+      return;
+    }
+    const keptFor = url.pathname.match(/^\/offers\/kept-amounts\/(0x[0-9a-fA-F]{40})$/);
+    if (keptFor && req.method === 'GET') {
+      if (posture === 'down') {
+        json(res, 503, { error: 'e2e stand-in: index posture is down' });
+        return;
+      }
+      json(res, 200, await keptAmounts(keptFor[1]));
       return;
     }
     const inbox = url.pathname.match(/^\/notifications\/([^/]+)$/);

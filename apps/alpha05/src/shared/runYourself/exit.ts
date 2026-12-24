@@ -274,10 +274,12 @@ export async function readExitReview(own: OwnStateClient, diamond: Hex, loanId: 
   return { ...base, dryRun: dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null };
 }
 
-/** What a re-read found changed, in words, or null. */
+/** What a re-read found changed, in words, or null. The amount to sell is
+ *  not compared: it moves with the price and with interest every second, the
+ *  borrower's own instruction bounds it, and the run is sent with a route
+ *  quoted for the amount read right before. */
 export function exitChanged(a: ExitReview, b: ExitReview, copy: Pick<CopyAccess, 'text'>): string | null {
   if (!exitStillDue(b.read, a.form)) return copy.text('runYourself.exitNoLongerDue');
-  if (a.quote.sell !== b.quote.sell) return copy.text('runYourself.changedQuote');
   if (a.read.preview.form !== b.read.preview.form) return copy.text('runYourself.exitFormChanged');
   return null;
 }

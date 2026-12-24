@@ -7,7 +7,7 @@
  * on its own, its claim asked of the protocol directly.
  *
  * Every row is then read from the chain as the claim reads it: the loan's
- * state, that side's holder now, and the side's claim with its payouts. A
+ * state, that side's holder now and the wallet that manages it, and the side's claim with its payouts. A
  * row whose claim could not be read is kept and said to be unread, never
  * dropped; a received position whose claim is confirmed empty is left out.
  */
@@ -15,6 +15,7 @@ import { readLiveHolderOrNull } from '../positions/positionNft';
 import type { Abi, PublicClient } from 'viem';
 import { AdminFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
 import type { LoanDetails } from '../positions/loanView';
+import { readManagerOf } from '../protection/manager';
 import type { PayoutRow, Payouts } from '../positions/reads';
 import { claimLanes, sideOpen, type ClaimLane, type ClaimSide, type SideClaim } from './loanClaim';
 import { readSideClaim } from './loanClaimReview';
@@ -33,6 +34,8 @@ export interface LoanClaimRow {
   /** Null when the loan could not be read. */
   loan: LoanDetails | null;
   holder: Hex | null;
+  /** The wallet that manages that holder now; null when unread. */
+  manager: Hex | null;
   /** Null when unread. */
   claim: SideClaim | null;
   lanes: ClaimLane[];
@@ -48,11 +51,14 @@ export interface LoanClaimRows {
 
 async function readRow(c: PublicClient, diamond: Hex, p: PayoutRow, listed: boolean, at: { blockNumber: bigint }): Promise<LoanClaimRow> {
   const loan = await answerOrNull(c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [p.loanId], ...at }) as Promise<LoanDetails>);
-  if (!loan) return { loanId: p.loanId, side: p.side, listed, loan: null, holder: null, claim: null, lanes: [] };
-  const [holder, claim] = await Promise.all([
+  if (!loan) return { loanId: p.loanId, side: p.side, listed, loan: null, holder: null, manager: null, claim: null, lanes: [] };
+  const [held, claim] = await Promise.all([
     // #3205: the side's LIVE holder through the position-NFT door; a retired
     // (or burned) token has none.
-    readLiveHolderOrNull(c, diamond, p.side === 'lender' ? loan.lenderTokenId : loan.borrowerTokenId, at.blockNumber),
+    readLiveHolderOrNull(c, diamond, p.side === 'lender' ? loan.lenderTokenId : loan.borrowerTokenId, at.blockNumber).then(async (holder) => ({
+      holder,
+      manager: holder === null ? null : await readManagerOf(c, diamond, holder, at.blockNumber),
+    })),
     // With the loan's shape, so a basket closed in kind is read with it.
     readSideClaim(c, diamond, p.loanId, p.side, at, { status: Number(loan.status), assetType: Number(loan.assetType) }),
   ]);
@@ -65,7 +71,7 @@ async function readRow(c: PublicClient, diamond: Hex, p: PayoutRow, listed: bool
         quantity: loan.quantity,
       })
     : [];
-  return { loanId: p.loanId, side: p.side, listed, loan, holder, claim, lanes };
+  return { loanId: p.loanId, side: p.side, listed, loan, ...held, claim, lanes };
 }
 
 export async function readLoanClaimRows(c: PublicClient, diamond: Hex, payouts: Payouts): Promise<LoanClaimRows> {

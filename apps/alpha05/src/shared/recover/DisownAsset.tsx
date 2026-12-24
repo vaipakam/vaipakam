@@ -69,7 +69,7 @@ export function DisownAsset({ chain, own, subject, onClose }: { chain: Supported
       };
       if (dry.kind === 'reverted') return stop(format('recover.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('recover.stepDisown') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('recover.stepDisown') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => measure(receipt.logs),
@@ -95,6 +95,8 @@ export function DisownAsset({ chain, own, subject, onClose }: { chain: Supported
     }
   };
 
+  /** The vault or what sits uncounted in it is not what was reviewed. */
+  const moved = (a: DisownReview, b: DisownReview) => (a.facts.untracked !== b.facts.untracked || a.facts.vault !== b.facts.vault ? text('recover.changedUntracked') : null);
   const onReview = tx.phase.kind === 'review' && review !== null && same(review.facts.subject, subject);
   useReviewRefresh<DisownReview>({
     chainId: chain.chainId,
@@ -102,9 +104,9 @@ export function DisownAsset({ chain, own, subject, onClose }: { chain: Supported
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => same(a.facts.subject, b.facts.subject),
-    changed: (a, b) => a.facts.untracked !== b.facts.untracked || a.facts.vault !== b.facts.vault,
+    changed: moved,
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const opened = useRef(false);
@@ -145,7 +147,7 @@ export function DisownAsset({ chain, own, subject, onClose }: { chain: Supported
       return { kind: 'unreadable', reason: refusalFromError(e).reason };
     }
     if (current()) setReview(next);
-    if (next.facts.untracked !== review.facts.untracked) return { kind: 'changed', what: text('recover.changedUntracked') };
+    if (moved(review, next) !== null) return { kind: 'changed', what: text('recover.changedUntracked') };
     const stops = disownStops(next.facts, copy);
     if (stops.length > 0) return { kind: 'refused', refusal: { code: 'DisownBlocked', reason: stops[0]!, reopensAt: null, remedy: null } };
     return { kind: 'ok' };
