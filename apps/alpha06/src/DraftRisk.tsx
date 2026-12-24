@@ -77,18 +77,23 @@ export function DraftRisk({
       <strong>
         {t(find ? 'Search amounts' : 'Draft amounts')} <Help topic="markets/ltv" />
       </strong>
-      <small>
-        {t('Opening cap')} <bdi dir="ltr">{pct(Number(upper))}</bdi> · {t('Required health')} <bdi dir="ltr">≥ {exact(required)}</bdi>
-        <br />
-        {t('Liquidation threshold')} <bdi dir="ltr">{pct(line)}</bdi>
-      </small>
+      <dl className="openingLimits">
+        <dt>{t('Opening cap')}</dt>
+        <dd><bdi dir="ltr">{pct(Number(upper))}</bdi></dd>
+        <dt>{t('Required health')}</dt>
+        <dd><bdi dir="ltr">≥ {exact(required)}</bdi></dd>
+        <dt>{t('Liquidation threshold')}</dt>
+        <dd><bdi dir="ltr">{pct(line)}</bdi></dd>
+      </dl>
       {!a && c > 0n && <small>{t('Health requires a loan amount.')}</small>}
       {metrics && (
         <>
-          <strong>
-            <bdi dir="ltr">LTV {metrics.ltv === 0n ? '<0.01%' : pct(Number(metrics.ltv))}</bdi>
-            {' · '}{t('Est. health')} <bdi dir="ltr">{healthLabel(metrics.hf)}</bdi>
-          </strong>
+          <dl className="draftMetrics">
+            <dt>LTV</dt>
+            <dd><bdi dir="ltr">{metrics.ltv === 0n ? '<0.01%' : pct(Number(metrics.ltv))}</bdi></dd>
+            <dt>{t('Est. health')}</dt>
+            <dd><bdi dir="ltr">{healthLabel(metrics.hf)}</bdi></dd>
+          </dl>
           <small role="status" aria-busy={bounds === 'Checking amounts…'}>
             {bounds && t(bounds)}
           </small>
@@ -149,22 +154,36 @@ export function DraftRisk({
               <span className="riskPair">{pair.coin} / {pair.pledge}</span>
             </bdi>
           </p>
-          {[5, 10, 20, 30].map((drop) => {
-            const m = afterFall(p, a, c, line, drop)
-            return (
-              <p key={drop}>
-                <bdi dir="ltr">−{drop}%</bdi> ·{' '}
-                {m ? (
-                  <>
-                    <bdi dir="ltr">{pct(Number(m.ltv))} LTV</bdi> · {t('Health factor')} <bdi dir="ltr">{healthLabel(m.hf)}</bdi>
-                    {m.hf < 10n ** 18n ? ' (' + t('Below 1') + ')' : ''}
-                  </>
-                ) : (
-                  t('Unavailable')
-                )}
-              </p>
-            )
-          })}
+          <table className="priceScenarios" aria-label={t('Collateral price scenarios')}>
+            <thead>
+              <tr>
+                <th scope="col">{t('Price change')}</th>
+                <th scope="col">LTV</th>
+                <th scope="col">{t('Health factor')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[5, 10, 20, 30].map((drop) => {
+                const m = afterFall(p, a, c, line, drop)
+                return (
+                  <tr key={drop}>
+                    <th scope="row"><bdi dir="ltr">−{drop}%</bdi></th>
+                    {m ? (
+                      <>
+                        <td><bdi dir="ltr">{pct(Number(m.ltv))}</bdi></td>
+                        <td>
+                          <bdi dir="ltr">{healthLabel(m.hf)}</bdi>
+                          {m.hf < 10n ** 18n && <small>{t('Below 1')}</small>}
+                        </td>
+                      </>
+                    ) : (
+                      <td colSpan={2}>{t('Unavailable')}</td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
           <small>
             {t('Only the collateral price changes here. Interest, prices and loan terms can change the result. Liquidation can occur below health 1.')}
           </small>

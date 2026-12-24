@@ -3064,3 +3064,44 @@ html[dir="rtl"] .flowArrow {
 .riskRange small { gap: .45rem; flex-wrap: wrap; }
 .riskRange small > span:last-child { text-align: end; }
 .draftRisk .riskPair { display: inline-block; }
+
+/* Long translated labels can wrap independently of the amounts they describe. */
+.openingLimits, .draftMetrics {
+  margin: 0;
+  display: grid;
+  gap: .3rem .7rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  font-size: .8125rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.openingLimits { grid-template-columns: minmax(0, 1fr) fit-content(46%); }
+.openingLimits dd { text-align: end; }
+.draftMetrics {
+  padding: .75rem;
+  border-radius: .625rem;
+  background: var(--input);
+}
+.draftMetrics dt { grid-row: 1; align-self: end; }
+.draftMetrics dd { grid-row: 2; text-align: start; font-weight: 650; font-size: 1.125rem; }
+.draftRisk details { border-block-start: 1px solid var(--line); }
+.draftRisk details summary { padding-block: .75rem; font-size: .875rem; font-weight: 600; line-height: 1.45; }
+.draftRisk details p { margin-top: 0; color: var(--muted); }
+.priceScenarios {
+  margin-block: .5rem .75rem;
+  table-layout: fixed;
+  white-space: normal;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.priceScenarios :is(td, th) {
+  text-align: end;
+  padding: .45rem .15rem;
+  text-transform: none;
+  line-height: 1.35;
+}
+.priceScenarios thead th { vertical-align: bottom; }
+.priceScenarios th:first-child { text-align: start; }
+.priceScenarios tbody th { border-block-start: 1px solid var(--line); font-weight: 500; }
+.priceScenarios :is(td:last-child, tbody th) { color: var(--ink); }
+.priceScenarios small { display: block; }
