@@ -250,7 +250,7 @@ export default {
     "nfts/collateral": [
       "NFT als Sicherheit",
       "Sammlung und Nummer kennzeichnen das NFT für den Kredit.",
-      "Der Markt zeigt Kapital, Laufzeit, Zins und Betreiberrechte. Das Portfolio nennt Fristen und Rückzahlung. Bei Ausfall nach der Nachfrist kann das ganze NFT an den Kreditgeber gehen. Auszahlung folgt dem Abruf zum Tresor.",
+      "Suche nach Sammlung, Adresse oder Token-ID. Der Kreditnehmer fragt mUSDC an, der Kreditgeber bietet sie für genau dieses NFT an. Ein Auftrag umfasst alle Einheiten bei festem Jahreszins und fester Laufzeit. Der Betrag bei Fälligkeit umfasst Kapital und Zinsen. Gebühren stehen separat.\nBeim Einstellen wird das NFT oder der mUSDC-Betrag im eigenen Tresor reserviert. Eine ERC-721-Freigabe gilt für einen Token. Eine ERC-1155-Betreiberfreigabe kann alle jetzigen und künftigen Einheiten der Sammlung umfassen. Die Freigabe allein eröffnet keinen Kredit.\nDas Portfolio zeigt die Rückzahlung aus der Wallet des Kreditnehmers, Fälligkeit und Nachfrist. Bei Ausfall nach der Nachfrist können alle Einheiten an den Kreditgeber gehen. Jeder Inhaber fordert seinen Anteil für den eigenen Tresor an. Auszahlungen sind separat."
     ],
     "portfolio/vault": [
       "Ihr Tresor",

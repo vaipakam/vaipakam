@@ -1,3 +1,4 @@
+import { useNftLoanText } from './nftLoanCopy.ts'
 import { useRentalText } from './rentalCopy.ts'
 import { repaymentLabels, windowLabels } from './advancedText.ts'
 import { DisplayLanguage, useDisplayText, useAdvancedText, useTransactionText } from './displayContext.ts'
@@ -85,6 +86,7 @@ export function Portfolio({
   )
   const recent = useSyncExternalStore(subscribe, () => confirmations(account))
   const rentalText = useRentalText()
+  const nftText = useNftLoanText()
   const [items, update] = useState<Awaited<ReturnType<typeof inventory>>>()
   const [error, fail] = useState(false),
     [nonce, reload] = useState(0)
@@ -279,12 +281,12 @@ export function Portfolio({
           </div>
           </>}
           {section==='positions' && !error && !!items?.nftPositions.length && <>
-            <div className="between section"><h2>NFT positions <Help topic={items.nftPositions.every(l=>l.rent)?'nfts/renting':'nfts/collateral'}/></h2></div>
+            <div className="between section"><h2>{nftText('positions')} <Help topic={items.nftPositions.every(l=>l.rent)?'nfts/renting':'nfts/collateral'}/></h2></div>
             <section className="panel"><Pages rows={items.nftPositions} render={rows=>rows.map(l=>
               <article key={account+l.id+String(l.borrower)} className="accountRow">
-                <strong>{l.rent?rentalText(l.borrower?'renting':'out'):l.borrower?'NFT collateral · Borrowing':'NFT collateral · Lending'}</strong>
+                <strong>{l.rent?rentalText(l.borrower?'renting':'out'):t('NFT collateral')+' · '+t(l.borrower?'Borrowing':'Lending')}</strong>
                 <div className="rowFacts"><span>#{l.id} · {t(['Active','Repaid','Defaulted','Settled'][l.status]??'Check position')}</span>
-                <small>{l.contract.slice(0,8)}…{l.contract.slice(-6)}</small></div>
+                <small>{t('Token ID')} <bdi>{String(l.itemId)}</bdi> · <bdi>{l.contract.slice(0,8)}…{l.contract.slice(-6)}</bdi></small></div>
                 <div className="rowControls"><ManageItem id={l.id} borrower={l.borrower} account={account}/></div>
               </article>)}/></section>
           </>}

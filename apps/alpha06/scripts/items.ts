@@ -27,7 +27,7 @@ import {
 } from '../src/collectibles.ts'
 import type { Visit } from './direct.ts'
 type Actor = Parameters<Visit>[1]
-export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = false) {
+export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = false, collateralOnly = false) {
   assert.equal(rentalBuffer(100n, 200), 200n)
   assert.equal(rentalBuffer(100n, 0), 100n)
   assert.ok(validNumber(String(2n ** 256n - 1n)))
@@ -42,9 +42,13 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
     await sender(account, provider, console.log)('mint', [account, parseEther('500')], assets.mUSDC, mint)
   }
   const cases = [true, false].flatMap((cashMaker) =>
-    (rentalsOnly ? [true] : [false, true]).map((rent) => ({ cashMaker, rent, multi: false })),
+    (rentalsOnly ? [true] : collateralOnly ? [false] : [false, true]).map((rent) => ({
+      cashMaker,
+      rent,
+      multi: false,
+    })),
   )
-  if (rentalsOnly) cases.unshift({ cashMaker: false, rent: true, multi: true })
+  if (rentalsOnly || collateralOnly) cases.unshift({ cashMaker: false, rent: rentalsOnly, multi: true })
   for (const { cashMaker, rent, multi } of cases) {
     const collection = collections[multi ? 2 : 0]
     const token = (rent ? 50012834n : 50012835n) + (cashMaker ? 2n : 0n)
@@ -114,9 +118,9 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
     await assert.rejects(
       checkItem({ ...order, days: 2 }, (cashMaker ? a : b).account, (cashMaker ? a : b).provider, id),
     )
-    if (rentalsOnly && !multi) {
+    if ((rentalsOnly || collateralOnly) && !multi) {
       const taker = cashMaker ? a : b
-      await visit(cashMaker ? 'supplyRental' : 'takeRental', taker, {
+      await visit(rent ? (cashMaker ? 'supplyRental' : 'takeRental') : cashMaker ? 'pledgeTake' : 'lendTake', taker, {
         id: Number(id),
         other: (cashMaker ? b : a).account,
       })
@@ -160,7 +164,7 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
       assert.equal(position.rent, rent)
       await assert.rejects(settle(position, () => {}))
       const held = await inventory(lender.account, lender.provider)
-      assert.ok(held.nftPositions.some((x) => !x.borrower && x.id === Number(loanId)))
+      assert.ok(held.nftPositions.some((x) => !x.borrower && x.id === Number(loanId) && x.itemId === token))
       await visit(rent ? 'renter' : 'pledger', borrower, { id: Number(loanId) })
       await visit(rent ? 'rentalOwner' : 'nftLender', lender, { id: Number(loanId) })
       const rpc = (method: string, params: unknown[] = []) => a.provider.request({ method, params } as never)
@@ -179,22 +183,30 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
           assert.equal((await read()).prepay, position.prepay - position.principal)
           await assert.rejects(settle(next, () => {}, 'day'))
         }
-        if (rentalsOnly) {
+        if (rentalsOnly || collateralOnly) {
           await jump(position.deadlines![2] + 1n)
           const grace = await read()
           assert.equal(grace.stage, 'In grace')
-          assert.ok(grace.rental)
-          await visit('rentalGrace', borrower, { id: Number(loanId) })
+          if (rent) assert.ok(grace.rental)
+          else assert.ok(grace.due >= position.principal)
+          await visit(rent ? 'rentalGrace' : 'pledgeGrace', borrower, { id: Number(loanId) })
         }
         await jump(position.deadlines![3] + 1n)
         const late = await read()
         await assert.rejects(settle(late, () => {}))
         assert.ok(late.canDefault)
         if (rentalsOnly) await visit('rentalLate', borrower, { id: Number(loanId) })
+        if (collateralOnly) await visit('pledgeLate', lender, { id: Number(loanId) })
         await settle(late, () => {}, 'default')
         const outcome = await settlement(lender.account, lender.provider, loanId, false)
         assert.equal(outcome.status, 2)
         assert.ok(outcome.claim?.available)
+        if (collateralOnly) {
+          assert.ok(outcome.claim.nft.endsWith('#' + token))
+          await visit('defaultClaim', lender, { id: Number(loanId) })
+          await settle(outcome, console.log)
+          assert.equal((await itemBalance(lender.account, lender.provider, collection, token)).free, order.quantity)
+        }
         console.log('Verified item default', rent ? 'rental' : 'collateral')
       } finally {
         const tip = BigInt(await a.provider.request({ method: 'eth_blockNumber' }))
@@ -213,6 +225,11 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
     assert.equal(claim.status, 1)
     assert.ok(claim.claim?.available)
     if (rent) assert.equal(claim.claim.amount, close.rental?.refund)
+    if (collateralOnly && cashMaker) {
+      assert.ok(claim.claim.nft.endsWith('#' + token))
+      await visit('pledgeReturn', borrower, { id: Number(loanId) })
+      await visit('proceeds', lender, { id: Number(loanId) })
+    }
     if (rentalsOnly && cashMaker) {
       await visit('rentalRefund', borrower, { id: Number(loanId) })
       await visit('rentalClaim', lender, { id: Number(loanId) })
@@ -239,7 +256,7 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
         }),
         4n,
       )
-      console.log('Verified four-unit ERC-1155 rental')
+      console.log('Verified four-unit ERC-1155', rent ? 'rental' : 'pledge')
     } else
       assert.equal(
         (

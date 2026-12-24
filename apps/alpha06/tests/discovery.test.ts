@@ -227,3 +227,35 @@ test('renter record check follows the vault interface including its explicit ERC
   const id=selectors.reduce((acc,f)=>acc^BigInt(toFunctionSelector(f)),0n)
   assert.equal(rentalInterface,'0x'+id.toString(16))
 })
+
+import { fixedNftLoan, loanDraft, termLoan } from '../src/nftLoan.ts'
+import type { AssetOrder } from '../src/model.ts'
+
+test('NFT loans use gross simple interest for the entire pledge, including explicit zero APR', () => {
+  const amount = 100n * 10n ** 18n
+  assert.deepEqual(loanDraft('100', '3', '5'), {
+    principal: amount, rate: 500, interest: 41095890410958904n, total: amount + 41095890410958904n,
+  })
+  assert.equal(loanDraft('100', '365', '0.00')?.total, amount)
+  assert.equal(loanDraft('100', '365', '100')?.total, 2n * amount)
+  assert.equal(loanDraft('0.000000000000000001', '1', '5.01')?.interest, 0n)
+  for (const bad of ['', '0.001', '-1', '100.01', 'abc', '1e1'])
+    assert.equal(loanDraft('100', '3', bad), undefined)
+  for (const bad of ['0', '366', '2.5', '3e1']) assert.equal(loanDraft('1',bad,'1'), undefined)
+  assert.equal(termLoan(2n ** 128n, 1, 0), undefined)
+  assert.equal(loanDraft('', '1', '0'), undefined)
+})
+
+test('fixed NFT loans reject ranges, missing quantities, dated orders and partial fills', () => {
+  const row = {
+    offerId: 42, creator: '0x'+'a'.repeat(40), amount:'12', amountMax:'12', amountFilled:'0',
+    interestRateBps:500, interestRateBpsMax:500, durationDays:3, dueBy:0,
+    collateralAssetType:1, collateralTokenId:'0', collateralAmount:'0', collateralQuantity:'1',
+  } as AssetOrder
+  assert.equal(fixedNftLoan(row), true)
+  assert.equal(fixedNftLoan({...row, collateralAssetType:2, collateralQuantity:'4'}), true)
+  for (const change of [{amount:'1'}, {amountFilled:'1'}, {dueBy:100}, {interestRateBpsMax:550},
+    {collateralQuantity:'2'}, {collateralQuantity:'0'}, {collateralTokenId:'-1'}, {collateralTokenId:String(2n**256n)},
+    {collateralQuantity:undefined}, {collateralLegs:[]}, {durationDays:0}, {amount:'x',amountMax:'x'}])
+    assert.equal(fixedNftLoan({...row, ...change} as AssetOrder), false)
+})

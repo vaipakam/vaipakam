@@ -42,7 +42,7 @@ export async function withAnvilState(run) {
 // shutdown before succeeding. An error or a signal leaves that run alone.
 async function rehearsal(mode) {
   const [executable, args] = mode !== 'services'
-    ? ['tsx', ['../../apps/alpha06/scripts/fresh.mjs', ...(mode === 'rentals' ? ['--rentals'] : [])]]
+    ? ['tsx', ['../../apps/alpha06/scripts/fresh.mjs', ...(mode === 'rentals' || mode === 'collateral' ? ['--' + mode] : [])]]
     : ['vitest', ['run', '--config', '../alpha06/scripts/services/vitest.config.mjs']]
   await withAnvilState(async env => {
     const child = spawn(executable, args, { env, stdio: 'inherit' })
@@ -53,6 +53,6 @@ async function rehearsal(mode) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const mode = process.argv[2]
-  if (mode !== 'fresh' && mode !== 'services' && mode !== 'rentals') throw Error('Expected fresh, rentals or services')
+  if (mode !== 'fresh' && mode !== 'services' && mode !== 'rentals' && mode !== 'collateral') throw Error('Expected fresh, rentals, collateral or services')
   await rehearsal(mode)
 }
