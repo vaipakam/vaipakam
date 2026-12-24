@@ -290,6 +290,11 @@ The market tests use an independent copy of the official version 1 wallet-list f
 
 ### Testnet readiness
 
+The dashboard, network readiness check, recent Anvil smoke test and fresh local deployment use the same seven Wave 9 selectors. Earlier readiness checks only inspected flags and token metadata. These can match even when the deployment cannot route a Wave 9 call. Run `node --experimental-strip-types --test tests/readinessView.test.ts` for a complete set, a missing route, an unreadable route and an ambiguous or missing ABI entry. Only a zero facet means missing. Unknown reads stay unknown and do not count as registered.
+
+Each network is checked at one block. `npm run test:readiness` must exit nonzero for a missing or unknown selector. The dashboard keeps partial results and labels them. `npm run test:fresh` must show 7/7 before both disposable wallets exercise the local deployment. A recent fork also needs all seven routes. Registration alone cannot establish the deployed implementation, feature settings, keeper state, indexing or alert delivery. Keep the pinned historical regression separate.
+
+
 Run `npm run test:readiness` with BASE_SEPOLIA_RPC_URL, ARB_SEPOLIA_RPC_URL and BNB_TESTNET_RPC_URL in the process environment. Missing endpoints use the chain's public RPC. Optional LENDER_ADDRESS and BORROWER_ADDRESS enable balance, terms and effective risk checks. This read-only check verifies the RPC chain, pause state, token identities, decimals, liquidity status and matching switches. A matching code hash does not establish token safety. Never put RPC credentials or test signing keys in Vite variables.
 
 ### Additional test markets
