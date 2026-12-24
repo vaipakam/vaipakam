@@ -405,14 +405,16 @@ export async function readMatchReview(own: OwnStateClient, diamond: Hex, pair: M
   return { ...base, dryRun: dry.kind === 'answered' ? null : dry.kind === 'reverted' ? refusalFromError(dry.error) : 'unread', readAt: Date.now() };
 }
 
-/** What a re-read found changed, in words, or null. */
-export function matchChanged(a: MatchReview, b: MatchReview, copy: Pick<CopyAccess, 'text'>): string | null {
+/** What a re-read found changed, in words, or null. The amount and collateral
+ *  the protocol would match move with prices; the open review restates them
+ *  (`figures` false) and only the check at Confirm compares them. */
+export function matchChanged(a: MatchReview, b: MatchReview, copy: Pick<CopyAccess, 'text'>, figures = true): string | null {
   const { text } = copy;
   const va = a.verdict;
   const vb = b.verdict;
   if (
     (va === null) !== (vb === null) ||
-    (va && vb && (va.code !== vb.code || va.amount !== vb.amount || va.rateBps !== vb.rateBps || va.collateral !== vb.collateral))
+    (va && vb && (va.code !== vb.code || va.rateBps !== vb.rateBps || (figures && (va.amount !== vb.amount || va.collateral !== vb.collateral))))
   )
     return text('matchBand.changedTerms');
   const sa = a.settings;

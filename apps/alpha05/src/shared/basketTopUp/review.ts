@@ -28,7 +28,7 @@
  */
 import { erc20Abi, type Abi, type Log, type PublicClient } from 'viem';
 import { BorrowingFacetABI, LoanFacetABI, StandingInstructionFacetABI } from '@vaipakam/contracts/abis';
-import { topUpBoundsRefusal, topUpInstructionInput, topUpSteps, type BoundsRefusal, type TopUpClosed, type TopUpSteps } from '@vaipakam/lib/basketTopUp';
+import { formatHealthFactor, topUpBoundsRefusal, topUpInstructionInput, topUpSteps, type BoundsRefusal, type TopUpClosed, type TopUpSteps } from '@vaipakam/lib/basketTopUp';
 import {
   collateralFunded,
   collateralWithdrawn,
@@ -285,10 +285,10 @@ const BOUNDS_KEY: Readonly<Record<BoundsRefusal, CopyKey>> = {
  *  the bound it crosses. */
 export function boundsText(why: BoundsRefusal, b: BasketTopUpRead['bounds'], copy: Copy): string {
   return copy.format(BOUNDS_KEY[why], {
-    min: formatScaled(b.triggerMinHf),
-    max: formatScaled(b.triggerMaxHf),
-    margin: formatScaled(b.minMarginHf),
-    targetMax: formatScaled(b.targetMaxHf),
+    min: formatHealthFactor(b.triggerMinHf),
+    max: formatHealthFactor(b.triggerMaxHf),
+    margin: formatHealthFactor(b.minMarginHf),
+    targetMax: formatHealthFactor(b.targetMaxHf),
   });
 }
 
@@ -428,7 +428,7 @@ export function topUpReceipt(r: TopUpReview, w: TopUpWords, copy: Copy): Receipt
           value:
             asset === null
               ? unknown
-              : { kind: 'text', text: r.approvalSteps === 0 ? format('addColl.approvalCovers', { amount: w.amount(asset, c.amount, false) }) : format('addColl.approvalNeeded', { amount: w.amount(asset, c.amount, false) }) },
+              : { kind: 'text', text: r.approvalSteps === 0 ? format('addColl.approvalCovers', { amount: w.amount(asset, c.amount, true) }) : format('addColl.approvalNeeded', { amount: w.amount(asset, c.amount, true) }) },
           binding: true,
           movesOut: r.approvalSteps > 0,
         },
@@ -438,18 +438,18 @@ export function topUpReceipt(r: TopUpReview, w: TopUpWords, copy: Copy): Receipt
       break;
     case 'arm':
       rows.push(
-        { label: text('basketTopUp.rowTrigger'), value: { kind: 'text', text: formatScaled(c.trigger) }, binding: true },
-        { label: text('basketTopUp.rowTarget'), value: { kind: 'text', text: formatScaled(c.target) }, binding: true },
+        { label: text('basketTopUp.rowTrigger'), value: { kind: 'text', text: formatHealthFactor(c.trigger) }, binding: true },
+        { label: text('basketTopUp.rowTarget'), value: { kind: 'text', text: formatHealthFactor(c.target) }, binding: true },
         { label: text('basketTopUp.rowLeg'), value: asset === null ? unknown : { kind: 'text', text: w.symbol(asset) }, binding: true },
         { label: text('basketTopUp.rowReserved'), value: asset === null || f === null ? unknown : { kind: 'amount', asset, amount: f.reserved }, binding: false },
       );
-      if (f !== null && f.triggerHf !== 0n) consequences.push(format('basketTopUp.armReplaces', { trigger: formatScaled(f.triggerHf), target: formatScaled(f.targetHf) }));
+      if (f !== null && f.triggerHf !== 0n) consequences.push(format('basketTopUp.armReplaces', { trigger: formatHealthFactor(f.triggerHf), target: formatHealthFactor(f.targetHf) }));
       consequences.push(text('basketTopUp.armRuns'), text('basketTopUp.armNoPromise'));
       break;
     case 'clear':
       rows.push({
         label: text('basketTopUp.rowLevelsNow'),
-        value: f === null ? unknown : { kind: 'text', text: format('basketTopUp.levels', { trigger: formatScaled(f.triggerHf), target: formatScaled(f.targetHf) }) },
+        value: f === null ? unknown : { kind: 'text', text: format('basketTopUp.levels', { trigger: formatHealthFactor(f.triggerHf), target: formatHealthFactor(f.targetHf) }) },
         binding: true,
       });
       consequences.push(text('basketTopUp.clearKeeps'));
@@ -496,7 +496,7 @@ export function measureTopUp(r: TopUpReview, logs: readonly Log[], diamond: Hex,
     case 'arm': {
       const set = topUpLevelsSet(logs, diamond, account);
       if (set === null) return notRecorded();
-      const l = format('basketTopUp.armDone', { trigger: formatScaled(set.trigger), target: formatScaled(set.target) });
+      const l = format('basketTopUp.armDone', { trigger: formatHealthFactor(set.trigger), target: formatHealthFactor(set.target) });
       return [set.trigger === c.trigger && set.target === c.target ? { status: 'done', label: l } : { status: 'not-done', label: l, reason: text('basketTopUp.armOther') }];
     }
     case 'clear': {

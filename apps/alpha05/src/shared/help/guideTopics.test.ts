@@ -16,7 +16,9 @@ const GUIDES = readdirSync(GUIDE_DIR)
 const anchorHref = (a: string) => `https://vaipakam.com/help/basic#${a}`;
 
 describe('#4518 guide topics', () => {
-  it('the registry passes its own build check', () => {
+  // It parses every guide in every language: seconds of work, and close to the
+  // default five-second limit on a busy CI machine. The check has no wait in it.
+  it('the registry passes its own build check', { timeout: 30_000 }, () => {
     expect(checkGuideTopics({ topics: guideTopics() }, GUIDES)).toEqual([]);
   });
 

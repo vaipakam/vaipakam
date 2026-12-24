@@ -36,6 +36,7 @@
  *       GET  /offers/by-creator/:address     GET /loans/:loanId
  *       GET  /loans/by-lender/:address   GET /loans/by-borrower/:address
  *       GET  /loans/rate-candles  GET  /loans/by-participant
+ *       GET  /loans/slot-history
  *       GET  /activity            GET  /claimables/:address
  *       GET  /rewards/claimed      GET  /terms/:address
  *       GET  /claim-candidates/:address   GET /config/:chainId
@@ -99,6 +100,7 @@ import {
 } from './lenderWaitRoutes';
 import { handleLendBook, handleLendBookPreflight } from './lendBookRoute';
 import { handleAssetDepth } from './assetDepthRoute';
+import { handleSlotHistory } from './slotHistoryRoute';
 import { handleAutoLendShare, refreshAutoLendShare, AUTO_LEND_SHARE_D1_PER_CHAIN } from './autoLendShare';
 import { handleConfigSnapshot } from './configSnapshot';
 import {
@@ -140,6 +142,7 @@ import { readBodyText } from '@vaipakam/lib/requestBody';
 import { isListedOrigin } from '@vaipakam/lib/originAllowList';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import { serveHolderLookup } from './holderLookup';
+import { handleOfferKeptAmounts } from './offerRefundHolds';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { pruneServiceErrors, serviceErrorRetentionDays, withRequestReference } from '@vaipakam/lib/serviceErrors';
 import routeWordList from './routeWords.json';
@@ -827,6 +830,10 @@ const worker = {
             handleOffersByCurrentHolder(req, resolved, byHolder[1]),
           );
         }
+        const kept = url.pathname.match(/^\/offers\/kept-amounts\/(0x[0-9a-fA-F]{40})$/);
+        if (kept) {
+          return serveHolderLookup(req, resolved, ctx, () => handleOfferKeptAmounts(req, resolved, kept[1]));
+        }
         const nearest = url.pathname.match(/^\/offers\/(\d+)\/nearest$/);
         if (nearest) return handleOfferNearest(req, resolved, nearest[1]);
         const byId = url.pathname.match(/^\/offers\/(\d+)$/);
@@ -882,6 +889,10 @@ const worker = {
         if (url.pathname === '/loans/rate-candles') {
           // Rate Desk phase 2 (#1130) — per-market executed-rate OHLC series.
           return handleLoansRateCandles(req, resolved);
+        }
+        if (url.pathname === '/loans/slot-history') {
+          // One Auto-lend slot's history card (slotHistoryRoute.ts).
+          return handleSlotHistory(req, resolved);
         }
         if (url.pathname === '/loans/by-participant') {
           // Rate Desk phase 2 (#1130) — historical-participation view (History

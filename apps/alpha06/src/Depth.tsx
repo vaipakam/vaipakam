@@ -1,3 +1,5 @@
+import {utcStamp} from './datedOrder.ts'
+import { DateSources } from './DateSources.tsx'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
@@ -100,6 +102,7 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
 }
 
 export function Depth({
+  date,
   budget,
   pair,
   rows,
@@ -109,6 +112,7 @@ export function Depth({
   viewer,
   pick,
 }: {
+  date: string
   budget: Budget
   pair: Pair
   rows: Quote[]
@@ -169,6 +173,8 @@ export function Depth({
           </Dialog>
         )}
       </div>
+      {days > 0 && <DateSources bookDays={days} pair={pair} rows={rows} date={date} account={account} viewer={viewer}
+        now={now} auto={auto ? autoTotal : undefined}/>}
       <div className="bookViews" role="group" aria-label="Order book sides">
         {['Both', 'Lend offers', 'Borrow requests'].map(label =>
           <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>{label}</button>
@@ -300,7 +306,7 @@ function BookSide({ pair, giving, orders, floors, step, pick, review, days, now 
                     <span>
                       #{o.id} · {exact(o.direct)} {pair.coin} · {o.days}d
                       <small>
-                        Due {utcDate(now, o.days)} · {exact(o.collateral)} {pair.pledge} collateral
+                        {o.dueBy ? 'Due by '+utcStamp(o.dueBy) : 'Due '+utcDate(now, o.days)} · {exact(o.collateral)} {pair.pledge} collateral
                       </small>
                       {o.direct < o.open && (
                         <small>

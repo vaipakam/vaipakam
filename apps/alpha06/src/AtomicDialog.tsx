@@ -1,3 +1,4 @@
+import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
@@ -210,7 +211,7 @@ export function AtomicDialog({
         </>
       )}
       {done && <OpenedLoans account={account} hash={hash}/>}
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status"><Notice text={message}/></p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           View transaction ↗
@@ -218,7 +219,7 @@ export function AtomicDialog({
       )}
       {error && (
         <>
-          <p role="alert">{error}</p>
+          <p role="alert"><Notice text={error}/></p>
           <button disabled={busy} onClick={recheck}>
             Recheck
           </button>

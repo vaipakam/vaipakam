@@ -1,3 +1,4 @@
+import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
@@ -66,13 +67,13 @@ function useProgress() {
   }
   const info = (
     <>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status"><Notice text={message}/></p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           View transaction ↗
         </a>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><Notice text={error}/></p>}
     </>
   )
   return { busy, error, report, run, info }

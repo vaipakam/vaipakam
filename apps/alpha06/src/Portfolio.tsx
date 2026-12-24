@@ -1,3 +1,4 @@
+import {utcStamp} from './datedOrder.ts'
 import { payoffParts } from './positionRules.ts'
 import {DraftFields} from "./managementDraft.ts"
 import { PartialCost, Release } from "./LoanPreview.tsx"
@@ -32,7 +33,7 @@ import { Auto } from './Auto.tsx'
 import { Alerts, Insights, Health } from './Insights.tsx'
 import { estimate, type Funds } from './funds.ts'
 import { Balances, Transfer } from './Balances.tsx'
-import { subscribe, confirmations } from './confirmations.ts'
+import { subscribe, confirmations, receiptRevision } from './confirmations.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { assets, type Feed, type Pair, exact, parse, pct, short } from './model.ts'
@@ -82,7 +83,7 @@ export function Portfolio({
   const [error, fail] = useState(false),
     [nonce, reload] = useState(0)
   const { signal, minimum } = positionSignal(feed?.preview?.items ?? [], account, items?.loans ?? [], items?.orders ?? [])
-  const refreshKey = nonce + (recent?.[0].hash ?? '')
+  const refreshKey = nonce + ':' + receiptRevision(recent)
   useEffect(() => {
     let live = true
     let timer: number | undefined
@@ -357,7 +358,7 @@ export function Portfolio({
                             #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
                           </strong><small>{o.expired ? 'Expired · Cancellation releases funds' : 'Unfilled balance'}</small></div>
                           <div className="rowControls">
-                          {o.term === 'dated' && <small>Due-by order · Cancellation only</small>}
+                          {o.term === 'dated' && <small>Due by {utcStamp(o.dueBy!)} · Cancellation only</small>}
                           {o.term === 'unknown' && <small>Term unavailable · Cancellation only</small>}
                           {!o.lender && o.expired && o.term === 'fixed' && (
                             <button

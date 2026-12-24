@@ -2,7 +2,7 @@ import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'
 const health=()=>Response.json({chains:[{chainId:97,deployment:{diamond:deployments[97].diamond,resetPending:false}}]})
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { detect, translate, languages } from '../src/language.ts'
+import { detect, translate, languages, missingLabels } from '../src/language.ts'
 import { chains, tokens, configuredChain, destination } from '../src/chains.ts'
 import { snapshot, pairOf, marketPath } from '../src/model.ts'
 import { amounts, counters } from '../src/overview.ts'
@@ -132,4 +132,11 @@ test('recent loans retain network identity, sort across deployments and leave so
   const rows = recentLoans([{id:97,feed:{loans}}, {id:84532,feed:{loans:[{loanId:1,startTime:2}]}}])
   assert.deepEqual(rows.map(l => [l.origin,l.loanId]), [[97,2],[84532,1],[97,1]])
   assert.equal(loans[0].loanId,1)
+})
+
+test('display translations cover all languages and preserve English fallback', () => {
+  assert.deepEqual(missingLabels(), [])
+  assert.equal(translate('ar','Settings'),'الإعدادات')
+  assert.equal(translate('ar','Loan asset'),'أصل القرض')
+  assert.equal(translate('ta','Unknown asset'),'Unknown asset')
 })

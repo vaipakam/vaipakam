@@ -22,7 +22,7 @@ import { OfferCreateFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError, revertArgs, UNRECOGNISED } from '../eligibility/refusal';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { shortfall } from '../offers/model';
 import { CONFIG, ORACLE, readGraceSeconds, readTreasuryFeeBps, readVault, readWalletFunds, tokenAcceptsApproval, type WalletFunds } from '../offers/reads';
 import { readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
@@ -359,8 +359,8 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   const leg = pair.leg;
   const stake = stakeOf(draft.side, parsed, pair);
   const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lif, vault, held, protocolShareBps] = await Promise.all([
-    r<AssetClass>((c) => readAssetClass(c, diamond, pair.lending)),
-    r<AssetClass>((c) => readAssetClass(c, diamond, pair.collateral)),
+    r<AssetClass>((c) => readOpeningClass(c, diamond, pair.lending)),
+    r<AssetClass>((c) => readOpeningClass(c, diamond, pair.collateral)),
     r<bigint>((c) => readMaxDurationDays(c, diamond)),
     r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(parsed.durationDays))),
     r<LifTerms>((c) => readLifTerms(c, diamond)),
@@ -376,7 +376,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   // #4475 — a request binds its borrower's stamp: the bound posted is the
   // stamp this review shows, so a loan never opens on worse figures.
   const stampBasis =
-    draft.side === 'borrower' && leg.kind === 'erc20' ? await r<StampBasis>((c) => readStampBasis(c, diamond, pair.lending, pair.collateral)) : null;
+    draft.side === 'borrower' && leg.kind === 'erc20' ? await r<StampBasis>((c) => readStampBasis(c, diamond, pair.lending, pair.collateral, [lendingClass, collateralClass])) : null;
   const params = createParams(parsed, pair, draft.expiresAt, draft.side, draft.integrator, boundFromStamp(stampBasis?.stamp ?? null));
   let holding: Holding;
   if (leg.kind === 'erc721') {

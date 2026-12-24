@@ -9,6 +9,7 @@ import { KNOWN_ERROR_SELECTORS, contractErrorRow, extractRevertName, extractReve
 import { decodeErrorResult, type Abi, type Hex } from 'viem';
 import { SHARED_ABI } from '@vaipakam/contracts/abis';
 import { copy } from '../../content/copy';
+import { submissionUnknown } from '../tx/submission';
 import type { Refusal } from './types';
 
 /** Every error the Diamond's facets and the Diamond itself declare, once
@@ -17,6 +18,8 @@ const ERRORS = SHARED_ABI as Abi;
 
 export const USER_REJECTED = 'UserRejected';
 export const UNRECOGNISED = 'Unrecognised';
+/** The wallet had the step and did not say whether it sent it. */
+export const SUBMISSION_UNKNOWN = 'SubmissionUnknown';
 /** #3412 — the protocol's refusal of a price-exposed transaction that landed
  *  after the deadline it carried (`LibTiming.DeadlinePassed`). */
 export const DEADLINE_PASSED = 'DeadlinePassed';
@@ -32,7 +35,7 @@ function isUserRejection(err: unknown): boolean {
   let node: unknown = err;
   for (let depth = 0; node && typeof node === 'object' && depth < 6; depth++) {
     const n = node as { code?: unknown; name?: unknown; cause?: unknown };
-    if (n.code === 4001 || n.name === 'UserRejectedRequestError') return true;
+    if (n.code === 4001 || n.code === 5000 || n.name === 'UserRejectedRequestError') return true;
     node = n.cause;
   }
   return false;
@@ -50,7 +53,23 @@ export class StatedRefusal extends Error {
   }
 }
 
+/** A flow's own stop before its call: nothing of the call was sent. What an
+ *  earlier step of the flow left standing is put back by the tracker, which
+ *  states it beside this reason (`TrackedTxOptions.unwind`). */
+export function stopped(code: string, reason: string): StatedRefusal {
+  return new StatedRefusal({ code, reason, reopensAt: null, remedy: null });
+}
+
+/** The same for an error the wallet raised on the flow's call: `words` puts
+ *  its reason into the flow's sentence. A step that may have been sent is
+ *  passed on as it is, so the tracker states it and puts nothing back. */
+export function stoppedSend(code: string, err: unknown, words: (reason: string) => string): unknown {
+  return submissionUnknown(err) ?? stopped(code, words(refusalFromError(err).reason));
+}
+
 export function refusalFromError(err: unknown, remedy: Refusal['remedy'] = null): Refusal {
+  const unknown = submissionUnknown(err);
+  if (unknown) return { code: SUBMISSION_UNKNOWN, reason: unknown.message, reopensAt: null, remedy };
   if (err instanceof StatedRefusal) return remedy ? { ...err.refusal, remedy } : err.refusal;
   if (isUserRejection(err)) {
     return { code: USER_REJECTED, reason: 'You declined in the wallet. Nothing was sent.', reopensAt: null, remedy };
@@ -70,7 +89,7 @@ export function refusalFromError(err: unknown, remedy: Refusal['remedy'] = null)
   // #4733 — the one lifecycle flag this app sends is "this term or shorter";
   // a network whose contracts predate it refuses the flag as unknown, which
   // is a fact about the network, said as one.
-  if (name === LIFECYCLE_FLEX_UNKNOWN) return { code: name, reason: copy.lendOffer.shorterTermUnavailable.text, reopensAt: null, remedy };
+  if (name === LIFECYCLE_FLEX_UNKNOWN) return { code: name, reason: copy.flow.shorterTermUnavailable.text, reopensAt: null, remedy };
   if (name) {
     // The error catalogue's text (#3916). An internal error is a fault of the
     // platform, so it is never worded as the protocol refusing the step.

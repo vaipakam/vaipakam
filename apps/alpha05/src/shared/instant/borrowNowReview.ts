@@ -216,11 +216,13 @@ export async function readBorrowPreview(
   }
 }
 
-/** What a review shows, as one key: a re-read that differs is a change. */
+/** What the reader agrees to, as one key: a re-read that differs is a change.
+ *  The collateral the fills would lock is restated, not compared: it moves
+ *  with prices, and the request sends its most (`collateralOffered`). */
 export function borrowNowKey(r: BorrowNowReview): string {
   const s = r.state;
-  const fills = (p: { total: bigint; collateralLocked: bigint; fills: readonly { amount: bigint; rateBps: bigint }[] }) =>
-    `${p.total}:${p.collateralLocked}:${p.fills.map((f) => `${f.amount}@${f.rateBps}`).join(',')}`;
+  const fills = (p: { total: bigint; fills: readonly { amount: bigint; rateBps: bigint }[] }) =>
+    `${p.total}:${p.fills.map((f) => `${f.amount}@${f.rateBps}`).join(',')}`;
   const state = s.kind === 'plan' ? `plan:${fills(s.plan)}` : s.kind === 'needs-approval' && s.preview !== null ? `needs-approval:${fills(s.preview.plan)}` : s.kind;
   const lif = r.lif === null ? 'lif?' : `lif:${r.lif.firstPeriodBps}:${r.lif.firstPeriodDays}:${r.lif.yearlyBps}`;
   return [state, r.terms.dueBy ?? '', r.terms.fullOnly ? 'full' : 'partial', r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, stampBasisKey(r)].join('|');

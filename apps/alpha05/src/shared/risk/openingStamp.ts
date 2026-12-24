@@ -74,10 +74,11 @@ export interface StampBasis {
 }
 
 /** Reads the basis for a loan lending `lending` against `collateral` opened
- *  now. A failed read rejects: the borrow signs the stamp as its bound, so
- *  a review never proceeds on a guess. */
-export async function readStampBasis(client: PublicClient, diamond: Hex, lending: Hex, collateral: Hex): Promise<StampBasis> {
-  const [lendingClass, collateralClass] = await Promise.all([readOpeningClass(client, diamond, lending), readOpeningClass(client, diamond, collateral)]);
+ *  now. A review that already read the two classes passes them, so its rows
+ *  and its stamp rest on one reading. A failed read rejects: the borrow signs
+ *  the stamp as its bound, so a review never proceeds on a guess. */
+export async function readStampBasis(client: PublicClient, diamond: Hex, lending: Hex, collateral: Hex, classes?: readonly [AssetClass, AssetClass]): Promise<StampBasis> {
+  const [lendingClass, collateralClass] = classes ?? (await Promise.all([readOpeningClass(client, diamond, lending), readOpeningClass(client, diamond, collateral)]));
   const stamp = stampApplies(collateralClass) ? await readOpeningStamp(client, diamond, collateral) : null;
   return { lendingClass, collateralClass, stamp };
 }

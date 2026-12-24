@@ -25,7 +25,7 @@ import {
   type TopUpWords,
 } from '../../shared/basketTopUp/review';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { proveReserve } from '../../shared/basketTopUp/reserveCommit';
 import { parseAmount } from '../../shared/post/postModel';
@@ -47,7 +47,7 @@ import { signTypedDataFor } from '../../shared/tx/walletGuard';
 import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/ActionFlow';
 import { FormField } from '../../shared/ui/FormField';
 import { Notice } from '../../shared/ui/Notice';
-import { formatScaled, shortAddress } from '../../shared/ui/format';
+import { shortAddress } from '../../shared/ui/format';
 
 type Hex = `0x${string}`;
 
@@ -188,7 +188,7 @@ function Facts({ data, meta }: { data: BasketTopUpRead; meta: TokenMetaMap | nul
       <dt>{text('basketTopUp.rowReserved')}</dt>
       <dd data-testid="basket-topup-reserved">{leg === null ? text('basketTopUp.nothingReserved') : w.amount(leg, f.reserved, false)}</dd>
       <dt>{text('basketTopUp.rowLevelsNow')}</dt>
-      <dd>{f.triggerHf === 0n ? text('basketTopUp.levelsOff') : format('basketTopUp.levels', { trigger: formatScaled(f.triggerHf), target: formatScaled(f.targetHf) })}</dd>
+      <dd>{f.triggerHf === 0n ? text('basketTopUp.levelsOff') : format('basketTopUp.levels', { trigger: formatHealthFactor(f.triggerHf), target: formatHealthFactor(f.targetHf) })}</dd>
       {runNow !== null && (
         <>
           <dt>{text('basketTopUp.rowRunNow')}</dt>
@@ -387,7 +387,7 @@ function TopUpFlow({
       const r = review;
       const total = topUpPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
       let approved = false;
       let since: bigint | null = null;
@@ -409,11 +409,9 @@ function TopUpFlow({
           approvalLeft.current = { token: asset, prior, amount, since };
         }
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved || !asset) throw new StatedRefusal({ code: 'BasketTopUpStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(asset, prior, (r.choice as { amount: bigint }).amount, since);
-        throw new StatedRefusal({ code: 'BasketTopUpStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('BasketTopUpStopped', reason);
       };
       // The step acts on the borrowing the review names, so the loan's place
       // in it is asked again before the wallet signs or sends anything on it.
@@ -460,10 +458,11 @@ function TopUpFlow({
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account } as never);
       } catch (e) {
-        return stop(format('basketTopUp.notSent', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('BasketTopUpStopped', e, (reason) => format('basketTopUp.notSent', { reason }));
       }
     },
     // A sent step that did not take effect used none of the approval.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
@@ -499,9 +498,9 @@ function TopUpFlow({
     review,
     read: (before) => readTopUpReview(own, diamond, before.loanId, before.choice, before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId && JSON.stringify(a.choice, big) === JSON.stringify(b.choice, big),
-    changed: (before, next) => topUpChanged(before, next, copy) !== null,
+    changed: (before, next) => topUpChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

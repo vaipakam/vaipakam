@@ -52,10 +52,6 @@ export const VAULT_FACTORY = VaultFactoryFacetABI as Abi;
 export const OFFER_STATES = ['open', 'accepted', 'cancelled', 'sale-consumed', 'expired'] as const;
 export type OfferState = (typeof OFFER_STATES)[number];
 
-/** `LibVaipakam.LiquidityStatus`, by enum position. */
-export const LIQUIDITY = ['liquid', 'illiquid'] as const;
-export type Liquidity = (typeof LIQUIDITY)[number];
-
 // The acceptance refusal codes live in their own module, free of any ABI
 // import, so a test that runs outside the bundler can read them too.
 export { ACCEPT_ERRORS, acceptErrorName, type AcceptErrorName };
@@ -329,21 +325,6 @@ export async function readRiskTermsHash(client: PublicClient, diamond: Hex): Pro
     abi: RISK_ACCESS,
     functionName: 'getCurrentRiskTermsHash',
   })) as Hex;
-}
-
-/** A leg's liquidity on this network, as the protocol classifies it now. A
- *  price the protocol distrusts reverts; the caller reports that, never a
- *  guessed class. */
-export async function readLiquidity(client: PublicClient, diamond: Hex, asset: Hex): Promise<Liquidity> {
-  const s = Number(
-    await client.readContract({
-      address: diamond,
-      abi: ORACLE,
-      functionName: 'checkLiquidityOnActiveNetwork',
-      args: [asset],
-    }),
-  );
-  return LIQUIDITY[s] ?? 'illiquid';
 }
 
 /** The ratio of the borrowed value to the collateral value, in basis
