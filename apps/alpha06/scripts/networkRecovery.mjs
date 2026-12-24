@@ -53,12 +53,12 @@ try {
         })
         const retry=page.getByRole('button',{name:/Retry BNB/})
         await retry.waitFor()
-        await page.getByText(/2 of 3 snapshots loaded/).waitFor()
+        await page.locator('footer').getByText('2/3', {exact:true}).waitFor()
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
         const before = {...calls}
         recover=true
         await retry.click()
-        await page.getByText(/3 of 3 snapshots loaded/).waitFor()
+        await page.locator('footer').getByText('3/3', {exact:true}).waitFor()
         assert.deepEqual(calls,{...before,97:before[97]+1})
         const timing = await page.evaluate(()=>({
           domMs:Math.round(performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd),
