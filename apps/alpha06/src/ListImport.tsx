@@ -86,7 +86,7 @@ export function ListImport({ book, owner, p, save, run, fragment }: ListProps) {
             </p>
           )}
           <p>
-            {after.length} wallets · {after.filter(w => !before.some(b => b.wallet === w.wallet)).length} added
+            {after.length} {after.length === 1 ? 'wallet' : 'wallets'} · {after.filter(w => !before.some(b => b.wallet === w.wallet)).length} added
             {' · '}{removed.length} removed
             {' · '}{after.filter(w => before.some(b => b.wallet === w.wallet && b.nickname !== w.nickname)).length} renamed
           </p>
