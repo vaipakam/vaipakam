@@ -4,7 +4,7 @@ import {fillTerm,utcStamp} from './datedOrder.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
-import { stampText } from './openingStamp.ts'
+import { useLiquidationText, useTokenNotice } from './displayContext.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
@@ -52,6 +52,8 @@ export function ReviewDialog({
   close: () => void
   refresh: () => void
 }) {
+  const tokenNotice = useTokenNotice()
+  const stampText = useLiquidationText()
   const a = useAdvancedText()
   const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
@@ -284,7 +286,7 @@ export function ReviewDialog({
               </p>
             ))}
           </details>
-          {data.tokenWarning && <p role="alert">Token risks · {data.tokenWarning}</p>}
+          {data.tokenWarning && <p role="alert">{tokenNotice(data.tokenWarning)}</p>}
           {data.warning && <p role="alert">{data.warning}</p>}
           {data.stop ? (
             <p role="alert">

@@ -2,7 +2,7 @@ import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
-import { stampText } from './openingStamp.ts'
+import { useLiquidationText, useTokenNotice } from './displayContext.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
@@ -38,6 +38,8 @@ export function AtomicDialog({
   close: () => void
   refresh: () => void
 }) {
+  const tokenNotice = useTokenNotice()
+  const stampText = useLiquidationText()
   const a = useAdvancedText()
   const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
@@ -172,7 +174,7 @@ export function AtomicDialog({
                   ? a('average') + ' ' + pct(Number(r.band.termAverage1e18) / 1e14)
                   : txText('No term average available for comparison.')}
               </small>
-              {r.tokenWarning && <p role="alert">Token risks · {r.tokenWarning}</p>}
+              {r.tokenWarning && <p role="alert">{tokenNotice(r.tokenWarning)}</p>}
               {r.warning && <p role="alert">{r.warning}</p>}
               {!r.gate && <GateNotice />}
             </section>
