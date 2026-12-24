@@ -37,6 +37,7 @@ export function offer(over: Partial<StoredOffer> = {}): StoredOffer {
     allowsPrepayListing: false,
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
+    positionTokenId: 0n,
     parallelSaleOrderHash: `0x${'00'.repeat(32)}`,
     periodicInterestCadence: 0,
     fillMode: FILL_PARTIAL,
