@@ -537,3 +537,9 @@ Run `npm run test:advanced-languages` with an optional `LOCALE_OUTPUT` directory
 
 ### Compound field focus and scrollbars
 Run the keyboard suite on the production build with both color schemes. A focused market search input has one outline across the field and wrapper combined. Check the same behavior in the collateral release amount. Tab to any adjacent button and check its own indicator. Open the sort picker and dismiss with Escape. Scroll the settings and position dialogs. Forced colors keep the system scrollbar and a visible focus indicator.
+
+### Fixed-rate market discovery
+
+Run `npm run test:markets`, `npm run build` and `npm run test:date-sources`. Set `ALPHA06_CAPTURE_DIR` for screenshots. The clock-controlled market uses an indexed fixture on both sides at 390 and 1366 pixels in light and dark. Compare the time-based postings at 6, 7 and 10 days. Verify the ticket and the book agree, unknown Auto-lend is separate, full-term consent stays unchecked, and changes preserve draft fields and keyboard focus. Switch between Due by, Due on, Fixed term, direct search and one-time lending. At midnight a dated request moves while a fixed request retains its duration. Test range and full-size counts separately, including missing minima, APR boundaries, self orders, duplicates and unrelated networks.
+
+In the fresh local Anvil run, the comparison uses a controlled feed with a locally created offer. Verify neither role requests a wallet write during comparison and that the date field receives focus on return. Actual post, accept and confirmation checks remain separate from discovery. These local checks say nothing about live service readiness.

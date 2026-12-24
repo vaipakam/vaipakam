@@ -29,6 +29,8 @@ Use one read-only comparison in termComparison.ts, hosted in Depth. Retain the c
 - LibOfferMatch compares the two minimums and remaining amounts before choosing a fill. Show the number of time-based orders whose size ranges and posted APR limits overlap the draft. Count each independently. Never infer a complete route. All-or-nothing, rate links, current prices, collateral, fee bounds, age and account checks still apply.
 - OfferMatchIntentFacet and LibOfferMatch check individual Auto-lend rules, including duration and lend-until. A later estimate can change and may include the viewer. The rules for one lender per loan and factual selection in docs/CanonicalSpec/platform.md govern presentation. There is no guaranteed combined APR or repayment date.
 
+The duration and amount rules are also described in docs/FunctionalSpecs/ProjectDetailsREADME.md under Duration Compatibility and Match Amount and Rate. That duration paragraph describes the exact full-term case. The contract also admits the explicit shorter-term permission. Keep that exception visible only when verified and outside this form’s time-based amounts.
+
 ## Screen sequence
 
 1. Before date selection show up to three distinct posted time-based terms, shortest first. With a date, show the selection and nearby posted terms in chronological order. The calendar stays available for every other permitted date. Reuse the same snapshot across alternatives. Each number is independent.

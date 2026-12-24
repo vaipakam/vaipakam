@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { comparisonTerm, postedLenders, forTerm, shorterConsent } from '../src/termComparison.ts'
+import {
+  comparisonTerm,
+  termSnapshot,
+  postedSide,
+  termChoices,
+  timeBased,
+  postedLenders,
+  forTerm,
+  shorterConsent,
+} from '../src/termComparison.ts'
 import type { Quote } from '../src/model.ts'
 
 const owner = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
@@ -107,4 +116,86 @@ test('only a matching live lender detail can confirm the shorter-term flag', () 
   assert.equal(check({ id: 2n }), undefined)
   assert.equal(check({ accepted: true }), undefined)
   assert.equal(check({ lifecycleFlex: undefined }), undefined)
+})
+
+test('one time-based snapshot exposes changes without adding alternative dates', () => {
+  const rows = [
+    base,
+    { ...base, days: 10, open: 20n },
+    { ...base, days: 6, open: 50n },
+    { ...base, days: 8, pro: false },
+  ]
+  assert.deepEqual(termChoices(rows, 0), [6, 7, 10])
+  assert.deepEqual(termChoices(rows, 8), [7, 8, 10])
+  assert.deepEqual(termChoices(rows, 1), [1, 6])
+  assert.deepEqual(termChoices(rows, 365), [10, 365])
+  assert.deepEqual(
+    termChoices(rows, 7).map((d) => timeBased(rows, d).total),
+    [80n, 30n, 20n],
+  )
+})
+
+test('dated and fixed requests share one lender view and reprice no direct terms at midnight', () => {
+  const now = Date.parse('2026-12-23T23:59:59Z') / 1000
+  const request = { ...base, lender: false, minimumFill: 4n }
+  const dated = { ...request, id: 2, days: 59, dueBy: now + 7 * 86400, expiry: now + 6 * 86400 }
+  const orders = [
+    request,
+    dated,
+    dated,
+    base,
+    { ...request, id: 3, network: 97 },
+    { ...request, id: 4, minimumFill: 11n },
+  ]
+  const at = (t: number) => postedSide(orders, base.pair, t, false)
+  assert.equal(timeBased(at(now), 6).total, 0n)
+  assert.equal(timeBased(at(now + 1), 6).total, 10n)
+  assert.equal(timeBased(at(now + 1), 7).total, 20n)
+  assert.equal(timeBased(at(dated.expiry), 7).total, 10n)
+  assert.equal(dated.days, 59)
+  assert.deepEqual(postedSide(orders, base.pair, now, false, owner), [])
+})
+
+test('range overlap is per order and respects posted APR direction, minimum and missing data', () => {
+  const draft = { amount: 10n, minimum: 4n, rate: 510 }
+  const row = { ...base, minimumFill: 4n }
+  const rows = [
+    row,
+    { ...row, open: 3n },
+    { ...row, minimumFill: 11n, open: 15n },
+    { ...row, rate: 511 },
+    base,
+  ]
+  assert.equal(timeBased(rows, 7, draft).fits, 1)
+  assert.equal(timeBased(rows, 7, draft).unchecked, 1)
+  assert.equal(
+    timeBased(
+      rows.map((o) => ({ ...o, lender: false })),
+      7,
+      draft,
+    ).fits,
+    2,
+  )
+  assert.equal(timeBased([{ ...row, open: 5n }], 7, { ...draft, minimum: 10n }).fits, 0)
+})
+
+test('the ticket and book share registered amounts, without guessing a missing snapshot time', () => {
+  const now = Date.UTC(2026, 11, 23)
+  const draft = { amount: 12n, minimum: 3n, rate: 510 }
+  const order = { ...base, minimumFill: 5n }
+  const view = termSnapshot(
+    [order, order, { ...order, id: 2, open: 12n }],
+    base.pair,
+    now,
+    undefined,
+    false,
+    7,
+    draft,
+    now,
+  )
+  assert.equal(view.total, 22n)
+  assert.equal(view.fits, 2)
+  assert.equal(view.whole, 1)
+  assert.equal(view.stamp, '2026-12-23 00:00:00 UTC')
+  assert.equal(termSnapshot([], base.pair, now, undefined, false, 7, draft, 0).stamp, undefined)
 })

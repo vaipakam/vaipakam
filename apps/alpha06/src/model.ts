@@ -29,6 +29,7 @@ export function exact(n: bigint) {
   return String(n / 10n ** 18n) + ('.' + String(n % 10n ** 18n).padStart(18, '0')).replace(/0+$/, '').replace(/\.$/, '')
 }
 export type Quote = {
+  minimumFill?: bigint
   dueBy?: number
   network?: Network
   id: number
@@ -139,6 +140,7 @@ export function quote(o: Listing, now: number, id: Network = networkId): Quote |
     lender,
     filled: BigInt(o.amountFilled) > 0n,
     open,
+    minimumFill: /^\d+$/.test(o.amount) ? BigInt(o.amount) : undefined,
     direct: BigInt(lender ? o.amountMax : o.amount),
     collateral: BigInt(o.collateralAmount),
     rate: lender ? o.interestRateBps : o.interestRateBpsMax,
