@@ -16,20 +16,14 @@ import {
 } from '../../../packages/lib/src/alertsMessage.ts'
 import { clients } from './protocol.ts'
 import { network, networkId } from './chains.ts'
-import { agent, validFields, configured, paths, answer, markerChoice, type Action, type events } from './channels.ts'
+import { agent, configured, paths, answer, markerChoice, type Action, type events } from './channels.ts'
 import { useWalletProvider } from './walletContext.ts'
+import { AlertPreferences } from './AlertPreferences.tsx'
+import { available, options } from './channelService.ts'
+import { type Availability } from './alertPreferences.ts'
 import { Help } from './help/Guide.tsx'
 
 const allowed = configured(import.meta.env.VITE_ALERT_PREFERENCES, import.meta.env.VITE_AGENT_ORIGIN, networkId)
-const options = { redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' } as const
-async function available(signal: AbortSignal) {
-  const res = await fetch(agent + '/thresholds/fields', {
-    ...options,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
-  })
-  if (!res.ok || !validFields(await res.json())) throw Error()
-}
-
 const key = (wallet: string) => 'alpha06:events:' + networkId + ':' + wallet.toLowerCase()
 const changed = 'alpha06:notification-settings'
 function usePreferences(wallet: string) {
@@ -126,15 +120,15 @@ function DisableLocal({ wallet }: { wallet: string }) {
 
 export function ChannelSettings({ account }: { account?: string }) {
   const provider = useWalletProvider()
-  const [check, set] = useState<{ wallet: string; provider: EIP1193Provider; ok: boolean }>()
+  const [check, set] = useState<{ wallet: string; provider: EIP1193Provider; ok: boolean; availability?: Availability }>()
   const [attempt, retry] = useState(0)
   const result = check && check.wallet === account && check.provider === provider ? check : undefined
   useEffect(() => {
     if (!allowed || !account || !provider) return
     const c = new AbortController()
     available(c.signal)
-      .then(() => {
-        if (!c.signal.aborted) set({wallet: account, provider, ok: true})
+      .then(availability => {
+        if (!c.signal.aborted) set({wallet: account, provider, ok: true, availability})
       })
       .catch(() => { if (!c.signal.aborted) set({wallet: account, provider, ok: false}) })
     return () => c.abort()
@@ -147,7 +141,7 @@ export function ChannelSettings({ account }: { account?: string }) {
       </strong>
       <small>{network.name} · Wallet actions and account changes stay visible in Alerts.</small>
       {allowed && result?.ok && account && provider ? (
-        <Controls key={account} wallet={account as Address} provider={provider} />
+        <Controls availability={result.availability ?? 'absent'} key={account} wallet={account as Address} provider={provider} />
       ) : (
         <>
           <small role="status">
@@ -179,7 +173,7 @@ export function ChannelSettings({ account }: { account?: string }) {
 
 const markerIds = ALERT_MARKERS.map((m) => m.id)
 
-function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Provider }) {
+function Controls({ wallet, provider, availability }: { availability: Availability; wallet: Address; provider: EIP1193Provider }) {
   const { history, browser } = usePreferences(wallet)
   const [busy, wait] = useState(false)
   const [phrase, edit] = useState('')
@@ -339,6 +333,8 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
           Open Telegram
         </a>
       )}
+      <AlertPreferences wallet={wallet} provider={provider} availability={availability}
+        busy={busy} wait={wait} signal={signal} />
     </>
   )
 }

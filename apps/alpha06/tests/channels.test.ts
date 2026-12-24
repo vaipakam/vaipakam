@@ -152,3 +152,27 @@ test('an opening at the cap also satisfies the separately rounded health floor',
   assert.equal(targetAmount(p, false, 2n, 6000n, bounds), undefined)
   assert.equal(targetAmount(p, false, 3n, 6000n, bounds), 1n)
 })
+
+import { alertChange, preferenceFields, vaultAvailability } from '../src/alertPreferences.ts'
+
+test('alert edits preserve omitted settings, including explicit false and the protected default', () => {
+  assert.deepEqual(preferenceFields(alertChange([], 'unchanged', 'unchanged')!), {})
+  assert.deepEqual(preferenceFields(alertChange([], 'off', 'unchanged')!), {notify_maturity_approaching: false})
+  assert.deepEqual(preferenceFields(alertChange([], 'unchanged', 'off')!), {notify_vault_outflow: false})
+  assert.deepEqual(preferenceFields(alertChange([], 'on', 'default')!), {notify_maturity_approaching: true, notify_vault_outflow: null})
+  assert.deepEqual(preferenceFields(alertChange(['2.0','1.5','1.01'], 'unchanged', 'on')!), {
+    warn_hf: 2, alert_hf: 1.5, critical_hf: 1.01, notify_vault_outflow: true,
+  })
+})
+test('invalid or partial health levels block the entire edit', () => {
+  for (const levels of [['2','',''], ['1.5','1.5','1.1'], ['3','2','1'], ['3','2','1.9999999999999999999'],
+    ['3','2','1.0000000000000001'], ['1e3','2','1.1'], ['Infinity','2','1.1'], ['2','1.5','1.6']])
+    assert.equal(alertChange(levels, 'on', 'default'), undefined)
+})
+test('vault sending status is separate from storage support', () => {
+  const fields = ['vault-outflow']
+  assert.equal(vaultAvailability({fields: []}), 'absent')
+  assert.equal(vaultAvailability({fields}), 'unknown')
+  assert.equal(vaultAvailability({fields, sending: {'vault-outflow': false}}), 'disabled')
+  assert.equal(vaultAvailability({fields, sending: {'vault-outflow': true}}), 'enabled')
+})
