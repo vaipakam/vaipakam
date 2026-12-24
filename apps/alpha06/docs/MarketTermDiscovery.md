@@ -58,3 +58,7 @@ The order comparison, calendar and review use the same help controls. Opening he
 The date selector was translated but its next step used a separate English summary. The cutoff is exclusive and measured in UTC. A local timestamp can fall on another date. Keep both visible, show the selected repayment date separately and derive the approximate remaining time from the same instant used by the form. The selected date and cutoff sent for review stay unchanged.
 
 A disabled partial-fill checkbox can mean the network setting is unknown. Wait for the setting before describing a full fill, unless the user has explicitly chosen one. When available, the pre-selected option explains that each part becomes its own loan. Borrowers also see that funding the minimum can close the request. The linked guide distinguishes partial fills from later repayments.
+
+### What the risk control changes
+
+The order form translated its amount labels but kept its retry control, status messages, slider names and explanations in English. Apply the display language to the draft panel and the shared Auto-lend slider. Store the check result independently of the language and translate it on render. Keep the opening cap, liquidation threshold and required health distinct. The left-to-right display of amounts and symbols keeps comparisons readable in Arabic. No changes to the block, formulas, rounding, consent or signed fields.

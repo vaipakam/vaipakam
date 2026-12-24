@@ -1,3 +1,4 @@
+import { checkRisk } from './riskPreview.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
@@ -195,6 +196,7 @@ try {
       await activate(modes.first())
       await activate(ticket.locator('.endDate .between button'))
       assert.equal(await ticket.locator('input[inputmode=decimal]').first().inputValue(),'15')
+      await checkRisk({ page: p, ticket, coin: m.liquidToken2, now, capture, activate, language })
       await ticket.locator('input[inputmode=decimal]').first().fill('')
       if (language !== 'en') {
         await terms.first().click()

@@ -3059,3 +3059,8 @@ html[dir="rtl"] .flowArrow {
 .ticket .summary { gap: .5rem; flex-wrap: wrap; overflow-wrap: anywhere; }
 .ticket .summary bdi { margin-inline-start: auto; }
 .ticket .fillChoice .check small { margin-inline-start: 1.45rem; }
+.riskModes button, .draftRisk, .riskRange small { overflow-wrap: anywhere; }
+.riskModes button { min-height: 44px; white-space: normal; line-height: 1.35; }
+.riskRange small { gap: .45rem; flex-wrap: wrap; }
+.riskRange small > span:last-child { text-align: end; }
+.draftRisk .riskPair { display: inline-block; }
