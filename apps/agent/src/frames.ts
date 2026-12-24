@@ -14,7 +14,7 @@
  * Frame spec: https://docs.farcaster.xyz/learn/what-is-farcaster/frames
  *
  * Reference UX: paste a wallet address → see "X active loans, lowest
- * HF: Y" + a deep-link to the Vaipakam dApp's NFT Verifier (which is
+ * HF: Y", with every network that could not be read named, + a deep-link to the Vaipakam dApp's NFT Verifier (which is
  * the existing per-token verification surface this Frame complements
  * with a per-wallet aggregate view).
  */
@@ -22,7 +22,7 @@
 import { createPublicClient, http, type Address } from 'viem';
 import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import type { Env } from './env';
-import { getChainConfigs } from './env';
+import { getDeployedNetworks } from './env';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
@@ -41,6 +41,16 @@ const MAX_FRAME_POST_BYTES = 16 * 1024;
 const DIAMOND_FRAME_LOANS_ABI = MetricsFacetABI;
 const DIAMOND_FRAME_RISK_ABI = RiskFacetABI;
 
+/** What an error card can say. Its picture is drawn from its address, which
+ *  anyone can write, so the address carries a name from this list and never
+ *  the words. */
+const FRAME_ERRORS = {
+  payload: 'Invalid Frame payload.',
+  address: 'Address must be a 0x-prefixed 40-character hex string.',
+  outdated: 'This card is out of date.',
+} as const;
+type FrameError = keyof typeof FRAME_ERRORS;
+
 const HEX_ADDR = /^0x[0-9a-fA-F]{40}$/;
 
 interface FramePostBody {
@@ -49,6 +59,67 @@ interface FramePostBody {
     buttonIndex?: number;
     fid?: number;
   };
+}
+
+/** What one network said about the wallet. */
+export type NetworkLoans =
+  /** It answered: how many active loans, the lowest Health Factor read,
+   *  and how many of the loans gave none. */
+  | { chain: string; read: true; count: number; lowestHf: number | null; withoutHf: number }
+  /** It could not be read, so it says nothing about the wallet. */
+  | { chain: string; read: false };
+
+/** What the card may say, over every network Vaipakam is on. A network
+ *  that was not read is never counted as one with no loans. */
+export interface LoansSummary {
+  count: number;
+  lowestHf: string | null;
+  withoutHf: number;
+  breakdown: { chain: string; count: number }[];
+  /** Names of the networks that could not be read. */
+  unread: string[];
+  /** No network was read, so there is no figure at all. */
+  nothingRead: boolean;
+}
+
+export function summariseLoans(networks: readonly NetworkLoans[]): LoansSummary {
+  const read = networks.filter((n) => n.read);
+  const hfs = read.flatMap((n) => (n.lowestHf === null ? [] : [n.lowestHf]));
+  return {
+    count: read.reduce((sum, n) => sum + n.count, 0),
+    lowestHf: hfs.length === 0 ? null : Math.min(...hfs).toFixed(2),
+    withoutHf: read.reduce((sum, n) => sum + n.withoutHf, 0),
+    breakdown: read.flatMap((n) => (n.count > 0 ? [{ chain: n.chain, count: n.count }] : [])),
+    unread: networks.flatMap((n) => (n.read ? [] : [n.chain])),
+    nothingRead: read.length === 0,
+  };
+}
+
+/** The card's own sentences: the headline and the lines under it. The
+ *  description and the image both use them, so the two cannot differ. */
+export function loansWords(s: LoansSummary): { headline: string; notes: string[] } {
+  if (s.nothingRead) {
+    return {
+      headline: "Couldn't check this wallet",
+      notes: [
+        'No network could be read just now. Try again shortly.',
+        ...(s.unread.length > 0 ? [`Not read: ${s.unread.join(', ')}.`] : []),
+      ],
+    };
+  }
+  const loans = `active loan${s.count === 1 ? '' : 's'}`;
+  const partial = s.unread.length > 0;
+  const notes: string[] = [];
+  if (s.count > 0 && s.withoutHf > 0) {
+    notes.push(`${s.withoutHf} of them gave no Health Factor`);
+  }
+  if (partial) notes.push(`Not read: ${s.unread.join(', ')}. There may be more loans there.`);
+  if (s.count === 0) {
+    return partial
+      ? { headline: 'No active loans on the networks read', notes }
+      : { headline: 'No active loans', notes: ['This wallet has no open Vaipakam positions.'] };
+  }
+  return { headline: partial ? `At least ${s.count} ${loans}` : `${s.count} ${loans}`, notes };
 }
 
 /**
@@ -86,85 +157,41 @@ export async function handleActiveLoansFramePost(
 ): Promise<Response> {
   const baseUrl = _baseUrl(req);
   const read = await readJsonBody(req, MAX_FRAME_POST_BYTES);
-  if (!read.ok) return _errorFrame(baseUrl, env, 'Invalid Frame payload.');
+  if (!read.ok) return _errorFrame(baseUrl, env, 'payload');
   const body = read.value as FramePostBody;
   const inputText = (body.untrustedData?.inputText ?? '').trim();
   if (!HEX_ADDR.test(inputText)) {
-    return _errorFrame(
-      baseUrl,
-      env,
-      'Address must be a 0x-prefixed 40-character hex string.',
-    );
+    return _errorFrame(baseUrl, env, 'address');
   }
   const wallet = inputText as Address;
 
-  // Read across every configured chain in parallel. Bounded by the
-  // worker's CPU time budget (~50ms / chain on a paid RPC).
-  const chains = getChainConfigs(env);
-  const summaries = await Promise.all(
-    chains.map(async (chain) => {
-      const client = createPublicClient({ transport: http(chain.rpc) });
-      try {
-        const loanIds = (await client.readContract({
-          address: chain.diamond as Address,
-          abi: DIAMOND_FRAME_LOANS_ABI,
-          functionName: 'getUserActiveLoans',
-          args: [wallet],
-        })) as readonly bigint[];
-        if (loanIds.length === 0) {
-          return { chain: chain.name, count: 0, lowestHf: null as number | null };
-        }
-        // HF reads are individual calls — for typical wallets this
-        // is small; for whales we'd want multicall.
-        let lowestHf: number | null = null;
-        for (const id of loanIds) {
-          try {
-            const hfRaw = (await client.readContract({
-              address: chain.diamond as Address,
-              abi: DIAMOND_FRAME_RISK_ABI,
-              functionName: 'calculateHealthFactor',
-              args: [id],
-            })) as bigint;
-            const hf = Number(hfRaw) / 1e18;
-            if (lowestHf === null || hf < lowestHf) lowestHf = hf;
-          } catch {
-            // Loan with illiquid collateral reverts on HF calc —
-            // skip for this aggregate but still count it as an
-            // active loan.
-          }
-        }
-        return { chain: chain.name, count: loanIds.length, lowestHf };
-      } catch (err) {
-        console.error(`[frames] chain=${chain.name}`, redactedError(err));
-        return { chain: chain.name, count: 0, lowestHf: null as number | null };
-      }
-    }),
+  // Every network Vaipakam is on, in parallel: one this service has no
+  // way to read is named as not read, like one that failed to answer.
+  const summary = summariseLoans(
+    await Promise.all(getDeployedNetworks(env).map((n) => readNetworkLoans(n, wallet))),
   );
-
-  const totalLoans = summaries.reduce((acc, s) => acc + s.count, 0);
-  const lowestHfs = summaries
-    .map((s) => s.lowestHf)
-    .filter((x): x is number => x !== null);
-  const minHf = lowestHfs.length === 0 ? null : Math.min(...lowestHfs);
+  const { headline, notes } = loansWords(summary);
 
   const imageQs = new URLSearchParams({
     state: 'result',
     addr: wallet,
-    count: String(totalLoans),
+    count: String(summary.count),
+    withoutHf: String(summary.withoutHf),
+    nothingRead: summary.nothingRead ? '1' : '0',
+    // `name|name`, the networks not read; always present, so an image
+    // address without it is not one of these cards.
+    unread: summary.unread.join('|'),
+    // `name:count|name:count`, for the image renderer.
+    breakdown: summary.breakdown.map((b) => `${b.chain}:${b.count}`).join('|'),
   });
-  if (minHf !== null) imageQs.set('hf', minHf.toFixed(2));
-  // Encode chain breakdown as `chain:count|chain:count|...` for the
-  // image renderer.
-  const breakdown = summaries
-    .filter((s) => s.count > 0)
-    .map((s) => `${s.chain}:${s.count}`)
-    .join('|');
-  if (breakdown) imageQs.set('breakdown', breakdown);
+  if (summary.lowestHf !== null) imageQs.set('hf', summary.lowestHf);
 
   const frontendOrigin =
     env.FRONTEND_ORIGIN.split(',')[0] ?? 'https://vaipakam.com';
 
-  const buttons = totalLoans === 0
+  // The positions page reads each network again, so it is also the next
+  // step when some of them could not be read here.
+  const buttons = summary.count === 0 && summary.unread.length === 0
     ? [
         { label: 'Check another wallet' },
         { label: 'Open Vaipakam', action: `${frontendOrigin}/` },
@@ -185,9 +212,14 @@ export async function handleActiveLoansFramePost(
 
   const html = _frameHtml({
     title: 'Vaipakam — Active Loans Result',
-    description: `Wallet ${wallet.slice(0, 6)}…${wallet.slice(-4)} has ${totalLoans} active loan${totalLoans === 1 ? '' : 's'}${
-      minHf !== null ? `; lowest HF: ${minHf.toFixed(2)}` : ''
-    }.`,
+    description: [
+      `Wallet ${wallet.slice(0, 6)}…${wallet.slice(-4)}: ${headline}`,
+      ...(summary.lowestHf !== null ? [`Lowest Health Factor read: ${summary.lowestHf}`] : []),
+      ...notes,
+    ]
+      .map((line) => line.replace(/\.$/, ''))
+      .join('. ')
+      .concat('.'),
     image: `${baseUrl}/frames/active-loans/image?${imageQs.toString()}`,
     // Keep the input visible so users can paste another address
     // without restarting from the initial Frame.
@@ -202,32 +234,110 @@ export async function handleActiveLoansFramePost(
   });
 }
 
+/** Read one network's active loans for `wallet`. Never throws. */
+async function readNetworkLoans(
+  chain: { name: string; rpc: string | undefined; diamond: string },
+  wallet: Address,
+): Promise<NetworkLoans> {
+  if (!chain.rpc) return { chain: chain.name, read: false };
+  const client = createPublicClient({ transport: http(chain.rpc) });
+  let loanIds: readonly bigint[];
+  try {
+    loanIds = (await client.readContract({
+      address: chain.diamond as Address,
+      abi: DIAMOND_FRAME_LOANS_ABI,
+      functionName: 'getUserActiveLoans',
+      args: [wallet],
+    })) as readonly bigint[];
+  } catch (err) {
+    console.error(`[frames] chain=${chain.name}`, redactedError(err));
+    return { chain: chain.name, read: false };
+  }
+  // HF reads are individual calls — for typical wallets this is small;
+  // for whales we'd want multicall.
+  let lowestHf: number | null = null;
+  let withoutHf = 0;
+  for (const id of loanIds) {
+    try {
+      const hfRaw = (await client.readContract({
+        address: chain.diamond as Address,
+        abi: DIAMOND_FRAME_RISK_ABI,
+        functionName: 'calculateHealthFactor',
+        args: [id],
+      })) as bigint;
+      const hf = Number(hfRaw) / 1e18;
+      if (lowestHf === null || hf < lowestHf) lowestHf = hf;
+    } catch {
+      // A loan whose collateral has no price reverts here, and a failed
+      // read lands here too. Either way the loan counts, and the card
+      // says how many gave no Health Factor.
+      withoutHf += 1;
+    }
+  }
+  return { chain: chain.name, read: true, count: loanIds.length, lowestHf, withoutHf };
+}
+
+/** The wallet and summary back out of an image address, or `null` when it is
+ *  not one a result card writes. Every word drawn is ours: a network is one
+ *  of `networks`, named at most once, and the wallet is an address. */
+function resultFromQuery(
+  q: URLSearchParams,
+  networks: readonly string[],
+): { wallet: string; summary: LoansSummary } | null {
+  const wallet = q.get('addr') ?? '';
+  if (!HEX_ADDR.test(wallet)) return null;
+  const whole = (name: string): number | null => {
+    const v = q.get(name);
+    return v !== null && /^\d{1,9}$/.test(v) ? Number(v) : null;
+  };
+  const count = whole('count');
+  const withoutHf = whole('withoutHf');
+  const nothingRead = q.get('nothingRead');
+  const unread = q.get('unread');
+  if (count === null || withoutHf === null || unread === null) return null;
+  if (nothingRead !== '0' && nothingRead !== '1') return null;
+  const hf = q.get('hf');
+  const names = (list: string) => list.split('|').filter((n) => n !== '');
+  const unreadNames = names(unread);
+  const breakdown = names(q.get('breakdown') ?? '').map((part) => {
+    const at = part.lastIndexOf(':');
+    const n = part.slice(at + 1);
+    return { chain: part.slice(0, Math.max(at, 0)), count: /^\d{1,9}$/.test(n) ? Number(n) : NaN };
+  });
+  const named = [...unreadNames, ...breakdown.map((b) => b.chain)];
+  if (named.some((n) => !networks.includes(n)) || new Set(named).size !== named.length) return null;
+  if (breakdown.some((b) => Number.isNaN(b.count))) return null;
+  return {
+    wallet,
+    summary: {
+      count,
+      withoutHf,
+      nothingRead: nothingRead === '1',
+      lowestHf: hf !== null && /^\d{1,21}(\.\d{1,2})?$/.test(hf) ? hf : null,
+      unread: unreadNames,
+      breakdown,
+    },
+  };
+}
+
 /**
  * GET /frames/active-loans/image — SVG image for the Frame card.
  * Stateless: renders from the query string passed by the Frame's
  * own metadata. Most Farcaster clients accept image/svg+xml.
  */
-export function handleActiveLoansFrameImage(req: Request): Response {
+export function handleActiveLoansFrameImage(req: Request, env: Env): Response {
   const url = new URL(req.url);
   const state = url.searchParams.get('state') ?? 'initial';
-  const addr = url.searchParams.get('addr') ?? '';
-  const count = parseInt(url.searchParams.get('count') ?? '0', 10);
-  const hf = url.searchParams.get('hf');
-  const breakdown = url.searchParams.get('breakdown') ?? '';
-  const errMsg = url.searchParams.get('err') ?? '';
+  const err = url.searchParams.get('err') ?? '';
 
   let svg: string;
   if (state === 'error') {
-    svg = _errorSvg(errMsg);
+    svg = _errorSvg(Object.hasOwn(FRAME_ERRORS, err) ? (err as FrameError) : 'outdated');
   } else if (state === 'initial') {
     svg = _initialSvg();
   } else {
-    svg = _resultSvg({
-      address: addr,
-      count,
-      lowestHf: hf,
-      breakdown,
-    });
+    const result = resultFromQuery(url.searchParams, getDeployedNetworks(env).map((n) => n.name));
+    svg = result ? _resultSvg(result.wallet, result.summary) : _errorSvg('outdated');
   }
 
   return new Response(svg, {
@@ -303,77 +413,58 @@ function _initialSvg(): string {
   ]);
 }
 
-function _errorSvg(msg: string): string {
+function _errorSvg(err: FrameError): string {
   return _svgFrame([
     { y: 140, size: 32, weight: 700, text: 'Vaipakam — Error', color: '#ef4444' },
-    { y: 280, size: 22, weight: 400, text: _truncate(msg, 60), color: '#e5e7eb' },
+    { y: 280, size: 22, weight: 400, text: FRAME_ERRORS[err], color: '#e5e7eb' },
     { y: 350, size: 20, weight: 400, text: 'Try again with a 0x-prefixed wallet address.', color: '#9ca3af' },
   ]);
 }
 
-interface ResultSvgInput {
-  address: string;
-  count: number;
-  lowestHf: string | null;
-  breakdown: string;
-}
-
-function _resultSvg(input: ResultSvgInput): string {
-  const short = `${input.address.slice(0, 6)}…${input.address.slice(-4)}`;
+function _resultSvg(address: string, summary: LoansSummary): string {
+  const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
+  const { headline, notes } = loansWords(summary);
+  const complete = !summary.nothingRead && summary.unread.length === 0;
   const lines: SvgLine[] = [
     { y: 90, size: 28, weight: 700, text: 'Vaipakam — Active Loans', color: '#ffffff' },
     { y: 145, size: 20, weight: 500, text: short, color: '#a5b4fc' },
+    {
+      y: 230,
+      size: summary.count > 0 ? 52 : 30,
+      weight: 800,
+      text: headline,
+      // Green only when every network was read and none has a loan.
+      color: summary.count > 0 ? '#ffffff' : complete ? '#10b981' : '#f59e0b',
+    },
   ];
-  if (input.count === 0) {
+  let y = 300;
+  if (summary.lowestHf !== null) {
+    const hfNum = parseFloat(summary.lowestHf);
+    const color = hfNum < 1 ? '#ef4444' : hfNum < 1.5 ? '#f59e0b' : '#10b981';
+    lines.push({ y, size: 24, weight: 600, text: `Lowest Health Factor read: ${summary.lowestHf}`, color });
+    y += 45;
+  }
+  for (const note of notes) {
+    // Wrapped, never cut: a note can name every network not read.
+    for (const text of _wrap(note, 90)) {
+      lines.push({ y, size: 18, weight: 400, text, color: '#e5e7eb' });
+      y += 26;
+    }
+  }
+  y += 15;
+  for (const { chain, count } of summary.breakdown.slice(0, 4)) {
     lines.push({
-      y: 280,
-      size: 30,
-      weight: 700,
-      text: 'No active loans',
-      color: '#10b981',
-    });
-    lines.push({
-      y: 340,
+      y,
       size: 18,
       weight: 400,
-      text: 'This wallet has no open Vaipakam positions.',
-      color: '#e5e7eb',
+      text: `${chain}: ${count} loan${count === 1 ? '' : 's'}`,
+      color: '#9ca3af',
     });
-  } else {
-    lines.push({
-      y: 230,
-      size: 56,
-      weight: 800,
-      text: `${input.count} active loan${input.count === 1 ? '' : 's'}`,
-      color: '#ffffff',
-    });
-    if (input.lowestHf) {
-      const hfNum = parseFloat(input.lowestHf);
-      const color = hfNum < 1 ? '#ef4444' : hfNum < 1.5 ? '#f59e0b' : '#10b981';
-      lines.push({
-        y: 310,
-        size: 24,
-        weight: 600,
-        text: `Lowest Health Factor: ${input.lowestHf}`,
-        color,
-      });
-    }
-    if (input.breakdown) {
-      const parts = input.breakdown.split('|').slice(0, 4);
-      let y = 380;
-      for (const p of parts) {
-        const [chain, count] = p.split(':');
-        if (!chain || !count) continue;
-        lines.push({
-          y,
-          size: 18,
-          weight: 400,
-          text: `${chain}: ${count} loan${count === '1' ? '' : 's'}`,
-          color: '#9ca3af',
-        });
-        y += 28;
-      }
-    }
+    y += 28;
+  }
+  const unlisted = summary.breakdown.length - 4;
+  if (unlisted > 0) {
+    lines.push({ y, size: 18, weight: 400, text: `and on ${unlisted} more network${unlisted === 1 ? '' : 's'}`, color: '#9ca3af' });
   }
   lines.push({
     y: 565,
@@ -423,11 +514,11 @@ function _baseUrl(req: Request): string {
   return `${url.protocol}//${url.host}`;
 }
 
-function _errorFrame(baseUrl: string, env: Env, msg: string): Response {
+function _errorFrame(baseUrl: string, env: Env, err: FrameError): Response {
   const html = _frameHtml({
     title: 'Vaipakam — Error',
-    description: msg,
-    image: `${baseUrl}/frames/active-loans/image?state=error&err=${encodeURIComponent(msg)}`,
+    description: FRAME_ERRORS[err],
+    image: `${baseUrl}/frames/active-loans/image?state=error&err=${err}`,
     inputPlaceholder: 'Try again — 0x address',
     buttons: [{ label: 'Retry' }],
     postUrl: `${baseUrl}/frames/active-loans`,
@@ -448,6 +539,13 @@ function _esc(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function _truncate(s: string, max: number): string {
-  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+/** Break `s` into lines of at most `max` characters, at spaces. */
+function _wrap(s: string, max: number): string[] {
+  const out: string[] = [];
+  for (const word of s.split(' ')) {
+    const last = out[out.length - 1];
+    if (last !== undefined && last.length + 1 + word.length <= max) out[out.length - 1] = `${last} ${word}`;
+    else out.push(word);
+  }
+  return out;
 }

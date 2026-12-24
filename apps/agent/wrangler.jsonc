@@ -163,7 +163,7 @@
   },
 
   // R2 bucket — T-075 — private store for the legal documents
-  // uploaded when a protocol admin places a diagnostics legal hold
+  // uploaded when an operator places a diagnostics legal hold
   // (the e-signed order / scanned letter). Private by default; the
   // object key is the document's own SHA-256 (content-addressed).
   // The operator provisions the bucket before the legal-hold
@@ -218,6 +218,15 @@
         "type": "ratelimit",
         "namespace_id": "1004",
         "simple": { "limit": 60, "period": 60 },
+      },
+      {
+        // The signed diagnostics requests: erasure, its status, and
+        // legal holds. A person makes one or two; it bounds the body
+        // reads and signature work a caller spraying bodies can cause.
+        "name": "DIAG_SIGNED_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1018",
+        "simple": { "limit": 10, "period": 60 },
       },
       {
         // #2754 — the signed alert writes: PUT /thresholds, link,
@@ -418,8 +427,8 @@
   // rebalance moved KEEPER_PRIVATE_KEY + runDailyOracleSnapshot to
   // apps/keeper so the only Worker that holds an ON-CHAIN signing key is the
   // keeper; staging plan §2 least-privilege contract). The
-  // `/diag/legal-hold` endpoint also has no secret — it checks the
-  // caller's on-chain ADMIN_ROLE instead.
+  // `/diag/legal-hold` endpoint also has no secret — it accepts the
+  // operators in the dashboard var LEGAL_HOLD_OPERATORS (see `vars`).
   // #1722 — the agent's Telegram state: which chat receives a wallet's
   // alerts, the handshake codes, the protected-mode waits on removing a chat
   // (#3246) and the Telegram LOCK requests (#3088). A SQLite Durable Object
@@ -577,12 +586,17 @@
   //                                (#4891, src/originGate.ts).
   //   - DIAG_SAMPLE_RATE         — 0.0–1.0; default 1.0.
   //   - DIAG_RETENTION_DAYS      — int days; default 90.
-  // Dashboard-only var, deliberately NOT in `vars` (keep_vars keeps it;
+  // Dashboard-only vars, deliberately NOT in `vars` (keep_vars keeps it;
   // a value here would overwrite the dashboard's on every deploy):
   //   - PASSKEY_SIGNUP_ENABLED   — whether alpha05 offers NEW passkey
   //                                accounts (`GET /passkey/signup`).
   //                                Unset/"true" open, "false" closed,
   //                                anything else closed (misconfigured).
+  //   - LEGAL_HOLD_OPERATORS     — the wallets that may place, lift or
+  //                                change a diagnostics legal hold,
+  //                                separated by commas. Unset, or with an
+  //                                entry that is not a wallet address,
+  //                                nobody may (503 by name).
   //   - GRACE_SALE_RELAY_ENABLED — "true" arms the grace-period sale relay
   //                                pass (#3334, src/graceSaleRelay.ts).
   //                                Separate from the keeper's

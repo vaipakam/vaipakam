@@ -2,7 +2,7 @@
  * 2026-05-17 — T-075: legal-document handling for the diagnostics
  * legal-hold flow.
  *
- * When a protocol admin places a hold they upload the authorising
+ * When an operator places a hold they upload the authorising
  * legal document (the e-signed order / scanned letter) through the
  * protocol console. This module is the Worker-side receiver: it
  * validates the upload, computes its SHA-256, and stores it in a
@@ -13,7 +13,7 @@
  *  - **The hash is computed here, server-side, over the exact bytes
  *    received** — so the `legal_doc_sha256` recorded on the hold
  *    provably matches the stored object. The browser also computes
- *    the hash (to put it in the message the admin signs), but that
+ *    the hash (to put it in the message the operator signs), but that
  *    client value is only ever *compared* against this one, never
  *    trusted as the stored value.
  *  - **The R2 object is content-addressed** — keyed by its own
