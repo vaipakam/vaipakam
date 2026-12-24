@@ -1,3 +1,4 @@
+import { useDisplayText } from '../displayContext.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Info, X } from 'lucide-react'
@@ -13,17 +14,18 @@ function Article({ id, panel }: {id: Topic; panel?: boolean}) {
 }
 
 export function Guide({ path }: {path: string}) {
+  const t = useDisplayText()
   const [query, search] = useState('')
   const found = topicIds.find(id => id === path)
   const rows = searchTopics(query)
-  return <section lang="en" dir="ltr" className="userGuide">
-    <a href={path ? '#/guide' : '#/home'}>← {path ? 'All topics' : 'Home'}</a>
-    <h1>User guide</h1>
+  return <section className="userGuide">
+    <a href={path ? '#/guide' : '#/home'}>← {t(path ? 'All topics' : 'Home')}</a>
+    <h1>{t('User guide')}</h1>
     {found ? <div className="panel pad"><Article id={found}/></div> : <>
       {path && <p role="status">Topic unavailable. Browse or search the guide.</p>}
-      <input type="search" aria-label="Search guide" placeholder="Search the guide" value={query} onChange={e=>search(e.target.value)}/>
+      <input type="search" aria-label={t('Search the guide')} placeholder={t('Search the guide')} value={query} onChange={e=>search(e.target.value)}/>
       {!rows.length && <p role="status">No topics found. Try a different search.</p>}
-      <div className="guideGrid">{rows.map(id=><a className="panel pad" key={id} href={'#/guide/'+id}>
+      <div className="guideGrid" lang="en" dir="ltr">{rows.map(id=><a className="panel pad" key={id} href={'#/guide/'+id}>
         <small>{id.split('/')[0]}</small><h3>{topics[id][0]}<span aria-hidden>→</span></h3>
       </a>)}</div>
     </>}
