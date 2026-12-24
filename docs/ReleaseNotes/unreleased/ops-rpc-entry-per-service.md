@@ -1,4 +1,4 @@
-## Thread — A network key of its own for each service (PR #TBD)
+## Thread — A network key of its own for each service (PR #5165)
 
 The indexer, the agent and the mesh watcher used to read each network through
 the same stored address, so their use could not be told apart at the network
