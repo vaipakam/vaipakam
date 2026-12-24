@@ -750,6 +750,13 @@ dd {
   padding: 12px;
   border-radius: 10px;
 }
+.walletLoadNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
 .light .risk,
 .light [role='alert'] {
   color: #8f3b03;

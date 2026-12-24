@@ -180,7 +180,7 @@ export default {
     "start/wallet": [
       "Billetera y red",
       "Conectar identifica posiciones sin autorizar gastos.",
-      "Mercados y Órdenes comparten filtro local. Selecciona una red o aplica varias. Abrir un mercado elige su red. Portafolio opera en una red. Redes y Actividad tienen filtros independientes. Filtrar no cambia la billetera. Su dirección permite cambiar o desconectar. Para operar se verifica red y cuenta. Ajustes incluye acceso, idioma y tema. Cada red tiene saldos propios.",
+      "El menú de la cartera se carga al abrirlo. Abrirlo no solicita una firma. Mercados y Órdenes comparten filtro local. Selecciona una red o aplica varias. Abrir un mercado elige su red. Portafolio opera en una red. Redes y Actividad tienen filtros independientes. Filtrar no cambia la billetera. Su dirección permite cambiar o desconectar. Para operar se verifica red y cuenta. Ajustes incluye acceso, idioma y tema. Cada red tiene saldos propios.",
     ],
     "markets/explore": [
       "Explorar mercados",
