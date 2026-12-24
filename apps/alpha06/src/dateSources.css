@@ -153,6 +153,9 @@
 }
 .ticket button.compareTerm {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  white-space: normal;
   justify-items: start;
   width: 100%;
   gap: .2rem;

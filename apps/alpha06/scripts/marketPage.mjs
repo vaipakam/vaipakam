@@ -2,9 +2,9 @@ import {now, offers, requests} from './orderFixture.mjs'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 
 export const origin = 'https://alpha06.test'
-export async function marketPage(browser, language, width, theme, height=844) {
+export async function marketPage(browser, language, width, theme, height=844,{desktop=false}={}) {
   const page = await browser.newPage({
-    locale:language,viewport:{width,height},hasTouch:width<=390,isMobile:width<=390,
+    locale:language,viewport:{width,height},hasTouch:!desktop && width<=390,isMobile:!desktop && width<=390,
     serviceWorkers:'block', reducedMotion:'reduce',
   })
   page.setDefaultTimeout(10000)

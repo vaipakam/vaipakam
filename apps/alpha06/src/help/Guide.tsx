@@ -4,7 +4,7 @@ import { article, timingRows } from './navigation.ts'
 import { useDisplayText } from '../displayContext.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ExternalLink, Info, X } from 'lucide-react'
+import { ExternalLink, Info, Search, X } from 'lucide-react'
 import { terms, results, sections, related } from './navigation.ts'
 import { topicIds, type Topic } from './topics.ts'
 
@@ -50,7 +50,10 @@ export function Guide({ path }: {path: string}) {
     <h1 ref={heading} tabIndex={-1}>{t('User guide')}</h1>
     {found ? <div className="panel pad"><Article id={found}/></div> : <>
       {path && <p role="status">{copy?.unavailable ?? 'Topic unavailable. Browse or search the guide.'}</p>}
-      <input type="search" aria-label={t('Search the guide')} placeholder={t('Search the guide')} value={query} onChange={e=>search(e.target.value)}/>
+      <label className="guideQuery">
+        <span><Search aria-hidden />{t('Search the guide')}</span>
+        <input type="search" value={query} onChange={e=>search(e.target.value)}/>
+      </label>
       {!rows.length && <p role="status">{copy?.empty ?? 'No topics found. Try a different search.'}</p>}
       {definitions.length > 0 && <details lang={copy ? language : 'en'} dir={copy && rtl ? 'rtl' : 'ltr'} className="panel pad">
         <summary>{t('Glossary')} · {definitions.length}</summary>
@@ -82,7 +85,9 @@ export function Help({ topic }: {topic: Topic}) {
     if (!view) return
     const panel = ref.current!
     const anchor = trigger.current!
+    const rows = panel.querySelector<HTMLElement>(':scope > .timingRows')
     const position = () => {
+      if (rows) rows.tabIndex = rows.scrollHeight > rows.clientHeight ? 0 : -1
       if (view === 'article' || window.innerWidth < 700) {
         panel.style.removeProperty('left')
         panel.style.removeProperty('top')
@@ -91,13 +96,18 @@ export function Help({ topic }: {topic: Topic}) {
       const rect = anchor.getBoundingClientRect()
       const below = rect.bottom + 8
       panel.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - panel.offsetWidth - 12)) + 'px'
-      panel.style.top = Math.max(8, below + panel.offsetHeight < window.innerHeight - 8 ? below : rect.top - panel.offsetHeight - 8) + 'px'
+      const maxTop = window.innerHeight - panel.offsetHeight - 8
+      const preferred = below <= maxTop ? below : rect.top - panel.offsetHeight - 8
+      panel.style.top = Math.max(8, Math.min(maxTop, preferred)) + 'px'
     }
     panel.showModal()
     panel.scrollTop = 0
     position()
+    const resize = new ResizeObserver(position)
+    resize.observe(panel)
+    if (rows) resize.observe(rows)
     window.addEventListener('resize',position)
-    return ()=>{window.removeEventListener('resize',position);panel.close();anchor.focus({preventScroll:true})}
+    return ()=>{resize.disconnect();window.removeEventListener('resize',position);panel.close();anchor.focus({preventScroll:true})}
   },[view, language])
   return <>
     <button ref={trigger} type="button" className="topicInfo" aria-label={m('about')+' '+title} aria-haspopup="dialog" onClick={e=>{e.stopPropagation();set('brief')}}><Info size={17} aria-hidden/></button>
