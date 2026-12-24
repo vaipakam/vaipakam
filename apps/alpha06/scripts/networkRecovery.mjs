@@ -14,6 +14,7 @@ try {
   for (const theme of ['dark', 'light']) {
     const page = await browser.newPage({ serviceWorkers: 'block', colorScheme: theme, locale: 'en-US' })
     page.setDefaultTimeout(8000)
+    let offline=false
     let recover=false
     let calls={}
     const errors = []
@@ -33,7 +34,7 @@ try {
       if (pathname === '/api/market') {
         const id = new URL(route.request().url()).searchParams.get('network') || '84532'
         calls[id]=(calls[id]||0)+1
-        if (id==='97' && !recover) return route.fulfill({status:503})
+        if (offline || (id==='97' && !recover)) return route.fulfill({status:503})
         return route.fulfill({json:{time:Date.now(),offers:[],loans:[]}})
       }
       if (!/^\/(?:assets\/[\w.-]+\.(js|css)|[\w-]+\.svg)?$/.test(pathname)) return route.abort()
@@ -53,7 +54,10 @@ try {
         })
         const retry=page.getByRole('button',{name:/Retry BNB/})
         await retry.waitFor()
+        assert.equal(await page.locator('.directoryTools [role=alert]').count(),0)
         await page.locator('footer').getByText('2/3', {exact:true}).waitFor()
+        assert.equal(await page.locator('.networkFailure').count(),1)
+        if(output)await page.screenshot({path:join(output,id+'-unavailable.png')})
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
         const before = {...calls}
         recover=true
@@ -69,6 +73,18 @@ try {
         if (output) await page.screenshot({path:join(output,id+'.png'),fullPage:true,animations:'disabled'})
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1), id+' overflow')
         assert.deepEqual(errors,[],id)
+        // All three reads fail, then only the current network recovers.
+        offline=true
+        await page.reload()
+        await page.waitForFunction(()=>document.querySelectorAll('.networkFailure').length===3)
+        assert.deepEqual(await page.locator('.hero .metrics strong').allTextContents(),['—','—','—'])
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+        if(output)await page.screenshot({path:join(output,id+'-offline.png')})
+        const offlineCalls={...calls}
+        offline=false
+        await page.getByRole('button',{name:'Retry Base Sepolia'}).click()
+        await page.waitForFunction(()=>document.querySelectorAll('.networkFailure').length===2)
+        assert.deepEqual(calls,{...offlineCalls,84532:offlineCalls[84532]+1})
         if(width===390) {
           calls={}
           recover=false
