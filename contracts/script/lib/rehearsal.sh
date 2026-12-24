@@ -234,12 +234,15 @@ rehearsal_copy_contracts_pkg() {
     echo "Error: $from/node_modules missing — run \`pnpm install\` at the monorepo root first." >&2
     return 1
   fi
-  rm -rf "$to"
-  mkdir -p "$to"
+  # Each step names its own failure: a caller's `|| return` turns `set -e` off
+  # in here.
+  rm -rf "$to" || return 1
+  mkdir -p "$to" || return 1
   for entry in "$from"/*; do
-    [ "$(basename "$entry")" = node_modules ] || cp -R "$entry" "$to/"
+    [ "$(basename "$entry")" = node_modules ] && continue
+    cp -R "$entry" "$to/" || return 1
   done
-  ln -s "$from/node_modules" "$to/node_modules"
+  ln -s "$from/node_modules" "$to/node_modules" || return 1
 }
 
 # forge — shadows the binary for the deploy scripts that source this file. In
