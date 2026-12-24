@@ -1324,7 +1324,7 @@ const server = http.createServer(async (req, res) => {
         json(res, 200, { requests: agent.requests, thresholds: Object.fromEntries(agent.thresholds), linked: [...agent.linked] });
         return;
       }
-      // { reset }, { push: 'available' | 'agent-only' | 'unavailable' | 'down' },
+      // { reset }, { push: 'available' | 'agent-only' | 'unavailable' | 'not-offered' | 'down' },
       // { billed: [chainId, ...] } (the networks push status says it bills),
       // { handshake: wallet } (the bot received that wallet's latest code),
       // { next: { path, status, body } } (the next request to that path gets it).
@@ -1340,7 +1340,7 @@ const server = http.createServer(async (req, res) => {
         agent.passkeySignup = body.passkeySignup;
       }
       if (body.push !== undefined) {
-        if (!['available', 'agent-only', 'unavailable', 'down'].includes(body.push)) {
+        if (!['available', 'agent-only', 'unavailable', 'not-offered', 'down'].includes(body.push)) {
           json(res, 400, { error: `unknown push posture ${String(body.push)}` });
           return;
         }
@@ -1384,7 +1384,9 @@ const server = http.createServer(async (req, res) => {
       json(
         res,
         200,
-        agent.push === 'unavailable'
+        agent.push === 'not-offered'
+          ? { available: false, reason: 'not-offered', scope: 'service', billedChainIds: agent.billed }
+          : agent.push === 'unavailable'
           ? { available: false, reason: 'signer-unset', rail: 'agent', scope: 'service', billedChainIds: agent.billed }
           : { available: true, channel, scope: agent.push === 'agent-only' ? 'agent' : 'service', billedChainIds: agent.billed },
       );

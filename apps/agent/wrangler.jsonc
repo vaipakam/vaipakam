@@ -103,10 +103,6 @@
   //                          began and when it finished, #2230; written only
   //                          when a pass begins or finishes. Created by
   //                          migration 0073.)
-  //   - `push_rail_status`  (READ ONLY, #2667 — the keeper's published Push
-  //                          rail readiness; `GET /push/status` and the
-  //                          `PUT /thresholds` opt-in check combine it with
-  //                          this Worker's own rail. The keeper writes it.)
   //   - `loans`             (cross-Worker READ AND WRITE of the indexer's
   //                          loan rows: the periodic-pre-notify scan reads
   //                          them, then stamps `period_pre_notified_at` back
@@ -396,7 +392,8 @@
   //                            RPC_POLYGON is agent-only; apps/indexer
   //                            binds RPC_POLYGON_AMOY as well.
   //   - TG_BOT_TOKEN         — Telegram bot (handshake + notifications).
-  //   - PUSH_CHANNEL_PK      — Push channel signer.
+  //   - PUSH_CHANNEL_PK      — Push channel signer, bound only while
+  //                            Push alerts are offered (see `vars`).
   //   - ONEINCH_API_KEY      — 1inch key for /quote/1inch and
   //                            /intent/fusion/post. (No 0x key: #2755
   //                            removed /quote/0x, which had no caller.)
@@ -493,11 +490,14 @@
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
       "secret_name": "TG_BOT_TOKEN",
     },
-    {
-      "binding": "PUSH_CHANNEL_PK",
-      "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
-      "secret_name": "PUSH_CHANNEL_PK",
-    },
+    // PUSH_CHANNEL_PK is deliberately not bound while `vars` says Push
+    // alerts are not offered (`PUSH_ALERTS_OFFERED`): the Worker does not
+    // hold a key it does not use, and publishing does not depend on that
+    // secret existing in the store. Turning Push on adds this entry in the
+    // same commit; `test/pushConfig.test.ts` holds the two together.
+    //   { "binding": "PUSH_CHANNEL_PK",
+    //     "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
+    //     "secret_name": "PUSH_CHANNEL_PK" },
     {
       "binding": "ONEINCH_API_KEY",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
@@ -587,6 +587,13 @@
   //   - VAULT_CODE_ALERTS_ENABLED — "true" arms the vault code change
   //                                alerts (#3422). Ships unset.
   "vars": {
+    // Push alerts are not offered yet: Telegram and the in-app inbox carry
+    // every alert. "true" turns the one Push rail on for all senders (the
+    // keeper reads the same name from its own env file); it also needs
+    // the PUSH_CHANNEL_PK binding above and, for a delegate, PUSH_CHANNEL_ADDRESS. Anything
+    // else is off: no send, no new opt-in, and the apps say Push alerts are
+    // not offered yet.
+    "PUSH_ALERTS_OFFERED": "false",
     "TG_BOT_USERNAME": "VaipakamBot",
     // ORDER IS LOAD-BEARING: frames.ts derives its link host from
     // `FRONTEND_ORIGIN.split(',')[0]`, and periodicPreNotify.ts builds

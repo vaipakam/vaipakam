@@ -484,7 +484,7 @@
       "phraseMismatch": "That phrase and marker are not the pair this request was signed for. Type the same phrase and pick the same marker, or discard the request and start again.",
       "phraseRetype": "Type the phrase and pick the marker again to finish this request: this browser keeps neither.",
       "markerTitle": "Marker beside the phrase (optional)",
-      "markerBody": "Pick a picture to show beside your phrase on our Telegram messages, so you can spot them at a glance. It only helps you recognise them: never treat it as proof that a message is from us.",
+      "markerBody": "Pick an emoji to show beside your phrase on our Telegram messages, so you can spot them at a glance. It only helps you recognise them: never treat it as proof that a message is from us.",
       "markerRepick": "Setting the phrase sets the marker too, so pick it each time you change the phrase. We never show which marker you picked.",
       "markerNone": "No marker",
       "phraseStatusMarkerSet": "A marker is set beside it.",
@@ -502,6 +502,10 @@
       "pushEnabled": "Push delivery is on for this wallet.",
       "pushButton": "Open the Push channel",
       "pushChecking": "Checking whether Push alerts can be sent right now…",
+      "pushNotOfferedTitle": "Push alerts",
+      "pushNotOffered": "Push alerts aren’t offered yet. Telegram carries the same alerts, free.",
+      "pushNotOfferedKept": "The Push choice you made earlier for this wallet is kept, but nothing is sent on Push for now.",
+      "pushNotOfferedLink": "Link Telegram to be told outside this app: until then, alerts reach you only here.",
       "pushUnavailable": "Push can’t be switched on right now: this deployment can’t send Push payment reminders at the moment.",
       "pushScopeAgent": "This check covers payment reminders. Warnings when a loan gets risky are sent separately, and this page can’t confirm those reach Push — keep another alert channel on for them.",
       "pushUnknown": "We couldn’t check whether Push alerts can be sent right now, so the option is switched off. Please try again later.",
@@ -938,7 +942,7 @@
         },
         "alerts": {
           "q": "How do I get alerts before a deadline or liquidation?",
-          "a": "On the alerts card you can link Telegram (and turn on alerts from Vaipakam’s Push Protocol channel) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it."
+          "a": "On the alerts card you can link Telegram to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it."
         },
         "claimCenter": {
           "q": "What is the Claim Center for?",

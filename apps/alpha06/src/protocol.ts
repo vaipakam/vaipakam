@@ -1,4 +1,4 @@
-import {checkWindow} from './datedOrder.ts'
+import {checkWindow, maxOfferDurationDays} from './datedOrder.ts'
 import { submitted } from './receiptRecovery.ts'
 import { networkId as submissionNetwork } from './chains.ts'
 import {openingHealth} from "./ltv.ts"
@@ -239,10 +239,10 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       ? 'This wallet cannot open a position.' : 'Opening eligibility unavailable on this network.')
   }
   if (trade.deadline) {
-    const [age,config] = await Promise.all([
+    const [age,values] = await Promise.all([
       read<bigint>('getMinTermsAgeSec'),read<unknown[]>('getProtocolConfigBundle')
     ])
-    const max = config.at(-1)
+    const max = maxOfferDurationDays(config as Abi, values)
     if (typeof max !== 'bigint' || BigInt(days) > max)
       throw Error('The requested term exceeds the network limit or the limit is unavailable.')
     checkWindow(trade.deadline.dueBy,trade.deadline.expiry,days,block.timestamp,age)

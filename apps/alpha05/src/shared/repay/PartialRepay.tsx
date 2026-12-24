@@ -1,8 +1,9 @@
+import type { PaySource } from '@vaipakam/lib/vaultPay';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatUnits, type Abi, type Log } from 'viem';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
-import { LoanFacetABI, RepayFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
+import { LoanFacetABI, RepayFacetABI, RepayPeriodicFacetABI, VaultRepayFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
@@ -17,7 +18,7 @@ import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
 import type { LegOutcome } from '../tx/outcome';
-import { askAfter } from '../tx/simulate';
+import { askAfter, askThrough } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
@@ -30,11 +31,15 @@ import { allowanceFigure } from './approvalCap';
 import { partialReceipt } from './partialReceipt';
 import { partialPrincipalAfter } from './repaidLog';
 import type { LoanDetails } from '../positions/loanView';
-import { amountSentence, partialBlockers, partialChanged, partialPromptCount, readPartialFloor, readPartialReview, type PartialReview } from './partialReview';
+import { amountSentence, partialBlockers, partialChanged, partialPromptCount, partialVaultAvailability, partialVaultNeed, readPartialFloor, readPartialReview, type PartialReview } from './partialReview';
+import { PaySourceChoice } from '../vault/PaySourceChoice';
+import { readVaultPayLive, vaultPayNote } from '../vault/vaultPay';
+import { repaidFromVaultLeg } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;
 
 const REPAY_ABI = RepayFacetABI as Abi;
+const VAULT_REPAY_ABI = VaultRepayFacetABI as Abi;
 const PERIODIC_ABI = RepayPeriodicFacetABI as Abi;
 const LOAN_ABI = LoanFacetABI as Abi;
 
@@ -68,6 +73,10 @@ interface PartialRepayProps {
  * from the transaction's own logs (the principal the payment left, what
  * left the wallet) and from the chain at its block (where the interest
  * period stands afterwards).
+ *
+ * #4211: the borrower side's holder may pay the part from their own vault
+ * instead (`repayPartialFromVault`): no approval, the same figures, opened
+ * by the outflow policy's guard, read again right before the prompt.
  */
 export function PartialRepay(props: PartialRepayProps) {
   const key = partialKey(props.loanId);
@@ -229,6 +238,8 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
       approvalLeft.current = null;
       leftover.current = null;
 
+      if (r.source === 'vault') return sendFromVault(r, say);
+
       const io = allowanceIo(asset, (v, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('partial.stepApprove', { amount: exact(asset, v) })));
       const prior = await readAllowance(asset);
       // Exactly the reviewed maximum, lowered too: the allowance is the only
@@ -280,8 +291,59 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     },
   });
 
+  /** Where the interest period stands at the receipt's block, for a loan
+   *  with a schedule: moved on, or what has been paid toward it. */
+  const periodLegs = async (r: PartialReview, at: AnchoredReader): Promise<LegOutcome[]> => {
+    const asset = r.loan.principalAsset;
+    const out: LegOutcome[] = [];
+    if (r.period) {
+      try {
+        const [p, after] = await at.read(
+          (c, b) =>
+            Promise.all([
+              c.readContract({ address: diamond, abi: PERIODIC_ABI, functionName: 'previewPeriodicSettle', args: [loanId], ...b }),
+              c.readContract({ address: diamond, abi: LOAN_ABI, functionName: 'getLoanDetails', args: [loanId], ...b }),
+            ]) as Promise<[readonly [number, bigint, bigint, bigint, bigint, bigint, boolean], LoanDetails]>,
+        );
+        const [, periodEndAt, , , paidToward] = p;
+        out.push(
+          // By the record, not the end date: a pause moves that later too.
+          after.lastPeriodicInterestSettledAt > r.loan.lastPeriodicInterestSettledAt
+            ? { status: 'done', label: format('partial.legPeriodMoved', { time: formatUtc(Number(periodEndAt)) }) }
+            : {
+                status: 'done',
+                label: format('partial.legPeriodPaid', { amount: tokenAmount(paidToward, asset, meta, format), time: formatUtc(Number(periodEndAt)) }),
+              },
+        );
+      } catch {
+        out.push({ status: 'unknown', label: text('partial.changedPeriod'), reason: text('partial.periodAfterUnread') });
+      }
+    }
+    return out;
+  };
+
+  /** #4211 — the part paid from the vault: the vault's side read again now
+   *  and judged by the one rule, then the dry run, then the one prompt. */
+  const sendFromVault = async (r: PartialReview, say: (what: string) => void): Promise<Hex> => {
+    const refuse = (reason: string): never => {
+      throw stopped('PartialStopped', reason);
+    };
+    const live = await askThrough(own, (c) => readVaultPayLive(c, diamond, 'repay', loanId, account, partialVaultNeed(r)));
+    if (live.kind === 'unreadable') return refuse(format('flow.unreadable', { reason: live.reason }));
+    if (live.kind === 'reverted') return refuse(format('flow.unreadable', { reason: refusalFromError(live.error).reason }));
+    const note = vaultPayNote(live.value, copy, amountText(r.loan.principalAsset));
+    if (note !== null) return refuse(note);
+    const args = [loanId, r.amount] as const;
+    const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: VAULT_REPAY_ABI, functionName: 'repayPartialFromVault', args, account }));
+    if (dry.kind === 'reverted') return refuse(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
+    if (dry.kind === 'unreadable') return refuse(format('flow.unreadable', { reason: dry.reason }));
+    say(text('partial.stepSend'));
+    return sendWrite(config, { address: diamond, abi: VAULT_REPAY_ABI, functionName: 'repayPartialFromVault', args, chainId: chain.chainId, account });
+  };
+
   /** The principal the part payment left (its own log), what left the
-   *  wallet, and where the interest period stands at the receipt's block. */
+   *  wallet (or, #4211, the vault), and where the interest period stands at
+   *  the receipt's block. */
   const measure = async (r: PartialReview, logs: readonly Log[], at: AnchoredReader): Promise<LegOutcome[]> => {
     const asset = r.loan.principalAsset;
     const legs: LegOutcome[] = [];
@@ -298,13 +360,24 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
           : { status: 'not-done', label, reason: format('partial.principalOther', { amount: exact(asset, principal), expected: exact(asset, expected) }) },
       );
     }
+    const low = r.amount + (r.interestExact ? r.interestNow : 0n);
+    if (r.source === 'vault') {
+      legs.push(
+        await repaidFromVaultLeg(
+          { logs, diamond, loanId, payer: account, repaid: principal !== null, low, high: r.totalBy, by: r.payoff.by },
+          at,
+          { amount: (v) => tokenAmount(v, asset, meta, format), exact: (v) => exact(asset, v) },
+          copy,
+        ),
+      );
+      return [...legs, ...(await periodLegs(r, at))];
+    }
     // What left the wallet: the part, and the interest as of this block,
     // which is at most the review's upper figure.
     const paid = moved(logs, asset, account, null);
     const left = approvalLeft.current;
     approvalLeft.current = null;
     if (left && paid <= left.amount) leftover.current = { token: left.token, prior: left.prior, expect: left.amount - paid, since: at.blockNumber };
-    const low = r.amount + (r.interestExact ? r.interestNow : 0n);
     const paidLabel = format('repay.legPaid', { amount: tokenAmount(paid, asset, meta, format) });
     if (paid >= low && paid <= r.totalBy) legs.push({ status: 'done', label: paidLabel });
     else
@@ -313,36 +386,13 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
         label: paidLabel,
         reason: format('partial.paidOther', { amount: exact(asset, paid), part: exact(asset, r.amount), interest: exact(asset, r.interestBy) }),
       });
-    if (r.period) {
-      try {
-        const [p, after] = await at.read(
-          (c, b) =>
-            Promise.all([
-              c.readContract({ address: diamond, abi: PERIODIC_ABI, functionName: 'previewPeriodicSettle', args: [loanId], ...b }),
-              c.readContract({ address: diamond, abi: LOAN_ABI, functionName: 'getLoanDetails', args: [loanId], ...b }),
-            ]) as Promise<[readonly [number, bigint, bigint, bigint, bigint, bigint, boolean], LoanDetails]>,
-        );
-        const [, periodEndAt, , , paidToward] = p;
-        legs.push(
-          // By the record, not the end date: a pause moves that later too.
-          after.lastPeriodicInterestSettledAt > r.loan.lastPeriodicInterestSettledAt
-            ? { status: 'done', label: format('partial.legPeriodMoved', { time: formatUtc(Number(periodEndAt)) }) }
-            : {
-                status: 'done',
-                label: format('partial.legPeriodPaid', { amount: tokenAmount(paidToward, asset, meta, format), time: formatUtc(Number(periodEndAt)) }),
-              },
-        );
-      } catch {
-        legs.push({ status: 'unknown', label: text('partial.changedPeriod'), reason: text('partial.periodAfterUnread') });
-      }
-    }
-    return legs;
+    return [...legs, ...(await periodLegs(r, at))];
   };
 
   const mounted = useMounted();
   const load = async () => {
     try {
-      const next = await readPartialReview(own, diamond, loanId, amount, identity, copy);
+      const next = await readPartialReview(own, diamond, loanId, amount, identity, copy, null, review?.source ?? 'wallet');
       if (!mounted.current) return;
       setLoadError(null);
       setReview(next);
@@ -359,8 +409,8 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     chainId: chain.chainId,
     active: onReview,
     review,
-    read: (before) => readPartialReview(own, diamond, before.loanId, before.amount, before.identity, copy, keepOf(before)),
-    sameSubject: (a, b) => a.loanId === b.loanId && a.amount === b.amount,
+    read: (before) => readPartialReview(own, diamond, before.loanId, before.amount, before.identity, copy, keepOf(before), before.source),
+    sameSubject: (a, b) => a.loanId === b.loanId && a.amount === b.amount && a.source === b.source,
     changed: (before, next) => partialChanged(before, next, copy),
     setReview,
     tx,
@@ -402,14 +452,14 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
     let next: PartialReview;
     try {
-      next = await readPartialReview(own, diamond, loanId, review.amount, review.identity, copy, keepOf(review));
+      next = await readPartialReview(own, diamond, loanId, review.amount, review.identity, copy, keepOf(review), review.source);
     } catch (e) {
       return { kind: 'unreadable', reason: refusalFromError(e).reason };
     }
     const what = partialChanged(review, next, copy);
     if (current()) setReview(next);
     if (what !== null) return { kind: 'changed', what };
-    const blockers = partialBlockers(next, copy, amountText(next.loan.principalAsset));
+    const blockers = partialBlockers(next, account, copy, amountText(next.loan.principalAsset));
     if (blockers.length > 0) return { kind: 'refused', refusal: { code: next.verdict.refusals[0]?.code ?? 'PartialBlocked', reason: blockers[0]!, reopensAt: null, remedy: null } };
     return { kind: 'ok' };
   };
@@ -421,12 +471,24 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     onChangeAmount();
   };
 
-  const blockers = review ? partialBlockers(review, copy, amountText(review.loan.principalAsset)) : [];
+  const blockers = review ? partialBlockers(review, account, copy, amountText(review.loan.principalAsset)) : [];
+  /** #4211 — the payer's choice of source, kept on the review. */
+  const choose = (source: PaySource) => {
+    if (review && review.source !== source) setReview({ ...review, source });
+  };
   const gate = review
     ? {
         ready: blockers.length === 0,
         node: (
           <div className="repay-gate">
+            <PaySourceChoice
+              name={flowKey}
+              source={review.source}
+              onChange={choose}
+              availability={partialVaultAvailability(review, account)}
+              spendableText={review.vault?.spendable != null ? amountText(review.loan.principalAsset)(review.vault.spendable) : null}
+              amountText={amountText(review.loan.principalAsset)}
+            />
             {blockers.map((b) => (
               <Notice key={b} tone="danger" tier="A">
                 {b}

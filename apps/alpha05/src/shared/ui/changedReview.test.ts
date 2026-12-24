@@ -14,6 +14,7 @@ import { TxStoreProvider, useStoredValue, useTxEntry, useTxStore, type TxStore }
 import type { TrackedTx } from '../tx/useTrackedTx';
 import { useReviewRefresh } from '../tx/useReviewRefresh';
 import { ActionFlow, type Recheck } from './ActionFlow';
+import { HeldFieldset } from './ReviewHeld';
 
 const chain = vi.hoisted(() => ({ head: 1n }));
 vi.mock('wagmi', () => ({ useBlockNumber: () => ({ data: chain.head }) }));
@@ -53,6 +54,7 @@ function Flow() {
     reviewedFor: ID,
     receipt: review && { title: 'Pay', rows: [{ label: 'To', value: textValue(review.payee), binding: true }], consequences: [], prompts: 1, readAt: review.readAt },
     recheck: () => recheck(),
+    gate: { ready: true, node: createElement(HeldFieldset, { className: 'choices' }) },
     describeAsset: () => null,
     explorer: 'https://example.org',
     next: null,
@@ -128,6 +130,21 @@ describe('a review that changes while it is open', () => {
     await act(async () => answer({ kind: 'ok' }));
     expect(run).not.toHaveBeenCalled();
     expect(moved()).toContain('The payee');
+  });
+
+  it('holds the review’s choices from Confirm until the check ends', async () => {
+    const held = () => (box.querySelector('.choices') as HTMLFieldSetElement).disabled;
+    let answer: (r: Recheck) => void = () => undefined;
+    recheck = () => new Promise((resolve) => (answer = resolve));
+    expect(held()).toBe(false);
+    await press();
+    expect(held()).toBe(true);
+    // A check that passes but does not reach the wallet frees them too.
+    await block({ payee: NEW, readAt: 2 });
+    expect(held()).toBe(true);
+    await act(async () => answer({ kind: 'ok' }));
+    expect(run).not.toHaveBeenCalled();
+    expect(held()).toBe(false);
   });
 
   it('asks nothing for a change that was taken back', async () => {

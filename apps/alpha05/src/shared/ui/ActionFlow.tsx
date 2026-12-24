@@ -15,6 +15,7 @@ import { FinishCard } from './FinishCard';
 import { Icon } from './Icon';
 import { Notice } from './Notice';
 import { Receipt, type AssetInfo } from './Receipt';
+import { ReviewHeld } from './ReviewHeld';
 import { shortAddress } from './format';
 import { useNow } from './useNow';
 
@@ -320,7 +321,7 @@ export function ActionFlow({
               <WhyLink summaryKey="flow.publicQueueWhySummary" detailKey="flow.publicQueueWhy" />
             </div>
           )}
-          {receipt !== null && gate?.node}
+          {receipt !== null && gate !== undefined && <ReviewHeld.Provider value={checking}>{gate.node}</ReviewHeld.Provider>}
           {checking && (
             <p className="tier-b" role="status">
               {text('flow.checking')}
