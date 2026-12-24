@@ -54,7 +54,7 @@
   color: var(--green);
   padding: 0.55rem 0;
 }
-.dateSources button:not(.help),
+.dateSources button:not(.topicInfo),
 .ticket button.compareTerm {
   font-size: 0.875rem;
 }
@@ -177,4 +177,12 @@
 }
 @media (forced-colors: active) {
   .termChoices button[aria-pressed=true] { text-decoration: underline }
+}
+.dateSources .between { flex-wrap:wrap; gap:.35rem; }
+.dateSources .between strong, .dateSources .between > button { max-width:100%; white-space:normal; }
+.dateSources .termChoices button { white-space:normal; }
+.dateSources dt:has(.topicInfo) { display:flex; align-items:center; }
+.dateSources dt .topicInfo { flex:none; }
+@media (min-width:701px) {
+  .dateSources dt { min-height:44px; display:flex; align-items:center; }
 }

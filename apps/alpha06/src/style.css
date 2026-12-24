@@ -2992,3 +2992,46 @@ html[dir="rtl"] .flowArrow {
   .networkFailure { padding:10px; gap:8px }
   .networkFailure button { font-size:13px; padding:8px 10px; max-inline-size:30vw }
 }
+
+/* Market timing stays legible before a date is selected and in narrow tickets. */
+.timingChoice { margin-block: .45rem .85rem; }
+.timingChoice strong { font-size: .93rem; }
+.ticket .timingChoice .switch { display: flex; flex-wrap: wrap; gap: .2rem; }
+.ticket .timingChoice .switch button {
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap:anywhere;
+  line-height: 1.35;
+  padding-inline: .3rem;
+}
+.ticket .timingChoice:where(:lang(ta),:lang(fr),:lang(es),:lang(hi),:lang(de),:lang(ar)) .switch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ticket .timingChoice small { display:block; line-height:1.5; margin: .6rem 0; }
+.ticket .rateLimit label { display:inline; }
+.ticket .rateLimit .input { margin-top:0; }
+.timingRows { display: block; margin-block: .5rem 1rem; }
+.timingRows > div { display:block; padding-block:.65rem; margin:0; }
+.timingRows > div + div { border-block-start: 1px solid var(--line); }
+.timingRows dt { color:var(--ink); font-weight:650; }
+.timingRows dd { text-align:start; margin:.35rem 0 0; color:var(--muted); font-size:.92rem; line-height:1.5; }
+.guidePanel :is(.between, .guideArticle) { overflow-wrap:anywhere; }
+.guidePanel .between .icon { flex:none; }
+.controls .termFilter { display:inline-flex; align-items:center; max-width:100%; }
+.termFilter select { min-width:0; }
+.termFilter button.topicInfo { flex:none; }
+.ticket > .switch button, .ticket .marketAccess button { white-space:normal; overflow-wrap:anywhere; min-width:0; }
+.ticket button.compareTerm:dir(rtl) svg { transform:scaleX(-1); }
+
+/* Keep help beside its subject when a label needs more than one line. */
+.pairHeading, .fundFlow > small:has(> .topicInfo), .reviewFigures dt:has(> .topicInfo) {
+  display:flex;
+  align-items:center;
+  gap:.2rem;
+}
+.pairHeading .identity { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.pairHeading .coins { flex:none; }
+:is(.pairHeading,.fundFlow,.reviewFigures) button.topicInfo { flex:none; }
+.reviewFigures > div:has(> dt .topicInfo) { align-items:center; }

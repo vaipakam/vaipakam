@@ -160,7 +160,7 @@ export function Depth({
           <ChevronDown aria-hidden />
         </button>
         {choosing && (
-          <Dialog topic="markets/order-book" title={text('Group APR')} close={() => choose(false)}>
+          <Dialog topic="markets/apr-groups" title={text('Group APR')} close={() => choose(false)}>
             <p>Combine nearby rates in the order book. This only changes how offers are displayed.</p>
             <div className="aprChoices">
               {[1, 10, 25, 50, 100].map((n) => (

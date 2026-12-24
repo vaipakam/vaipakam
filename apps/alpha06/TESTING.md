@@ -545,3 +545,9 @@ Run `npm run test:markets`, `npm run build` and `npm run test:date-sources`. Set
 In the fresh local Anvil run, the comparison uses a controlled feed with a locally created offer. Verify neither role requests a wallet write during comparison and that the date field receives focus on return. Actual post, accept and confirmation checks remain separate from discovery. These local checks say nothing about live service readiness.
 
 For a single posted term check the adjacent day on either side, within 1–365 days. The fresh borrower fixture serves a separate simulated 25-token three-day Auto-lend estimate alongside a confirmed 100-token offer. The two-day query deliberately returns the three-day estimate. Verify it is refused and the time-based offer is still shown, then restore the original term without wallet writes.
+
+### Market timing and help
+
+- The guide tests cover the three distinct timing modes, topic links, translated search, and the English fallback. Borrower and lender comparisons use separate explanations. The order list filters exact durations, while Find matches uses a minimum or maximum.
+- Run `ALPHA06_ALL_LANGUAGES=1 ALPHA06_CAPTURE_DIR=/tmp/market-help npm run test:date-sources` after creating the capture directory and building. The controlled index covers English and nine translations in light and dark at 390 and 1366 pixels. Check focus return, the nested calendar, consecutive timing changes, stable guide links, right-to-left text, unknown estimates and UTC rollover. The default run covers English and Arabic.
+- Fresh Anvil checks the lender and borrower help before review and asserts that reading the guide preserves the amount and date without requesting wallet writes. The controlled index and local deployment cannot confirm live availability.

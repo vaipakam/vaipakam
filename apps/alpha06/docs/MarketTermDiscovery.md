@@ -42,3 +42,13 @@ The duration and amount rules are also described in docs/FunctionalSpecs/Project
 ## Alternatives considered
 
 An exact-day-only book conceals longer offers. A date-only contract flow removes useful fixed terms. Sending duplicate requests can lock extra collateral. A single total across alternative dates, still-unchecked orders and Auto-lend can count funds twice. Sorting by the largest amount can look like an endorsement. Keep chronological examples, with the selection rule visible.
+
+## How the screen explains dates
+
+The term selector and the calendar previously sent people to a general explanation of partial fills. The lending comparison used borrower copy. A displayed date alone could mean a deadline, an expected repayment date, a search limit or a duration. The signed fields and matching rules already distinguish these cases.
+
+1. Show the consequence of the selected timing immediately, beside the controls. Keep the funding cutoff and actual term visible in the review.
+2. Use the existing information button for a comparison of all three modes. The calendar reuses that explanation for borrowing, and describes the upper or lower bound in search. The order list explains its exact duration filter. The APR grouping dialog describes its effect on the display.
+3. The guide adds a worked UTC example. A request posted on June 1 for June 8 has five whole days left when filled on June 3 under Due by. Due on has stopped accepting funds by then. A fixed seven-day term funded on June 3 runs to June 10. Each loan has its own time. The link carries only the public topic slug.
+
+The order comparison, calendar and review use the same help controls. Opening help does not update orders, grant permission, request a wallet connection or change the selected date. A loan's current recorded deadline governs after it opens.

@@ -289,6 +289,18 @@ export async function visit(
         await captureFresh('-form')
       }
       const writesBeforeComparison = walletWrites
+      const timing = btn(lend ? 'About Maximum loan term' : 'About Repayment timing', ticket)
+      const dateBeforeHelp = await ticket.locator('.dateTrigger').innerText()
+      await timing.press('Enter')
+      await page.locator('.guidePanel.brief').waitFor()
+      await captureFresh('-term-help')
+      await click('How it works →')
+      await page.locator('.guidePanel.article').waitFor()
+      await page.keyboard.press('Escape')
+      await page.locator('.guidePanel').waitFor({state:'hidden'})
+      assert.equal(await ticket.locator('.dateTrigger').innerText(),dateBeforeHelp)
+      assert.equal(await ticket.locator('input[inputmode=decimal]').first().inputValue(),'100')
+      assert.equal(walletWrites,writesBeforeComparison)
       await ticket.locator('.compareTerm').click()
       const sources = page.locator('#date-sources')
       if (lend) {
@@ -360,6 +372,12 @@ export async function visit(
       assert.equal(await dialog.getByText(/Minimum liquidation threshold/).count(),lend?0:1)
       await width()
       await captureFresh()
+      const explanations = dialog.locator('.fundFlow small > .topicInfo, .reviewFigures dt > .topicInfo')
+      assert.ok(await explanations.count() >= 4)
+      assert.ok(await explanations.evaluateAll(icons => icons.every(icon => {
+        const box = icon.getBoundingClientRect()
+        return box.width >= 44 && getComputedStyle(icon.parentElement).display === 'flex'
+      })))
       const disclosure=dialog.getByText(lend?/One wallet signature/:/Minimum liquidation threshold/)
       await disclosure.evaluate(element=>element.scrollIntoView({block:'center'}))
       await captureFresh('-terms')

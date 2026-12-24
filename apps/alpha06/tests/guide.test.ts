@@ -69,3 +69,27 @@ test('guide sections cover all links and search includes glossary aliases', () =
   assert.deepEqual(terms('missing-abc'), [])
   assert.equal(results('').length, topicIds.length)
 })
+
+import { article, timingRows } from '../src/help/navigation.ts'
+import { marketLabels } from '../src/help/marketText.ts'
+import { languages } from '../src/language.ts'
+
+test('date modes have distinct searchable explanations in every display language', () => {
+  for (const language of languages) {
+    for (const label of Object.values(marketLabels)) assert.ok(label[language].trim())
+    const rows = timingRows(language)
+    assert.equal(new Set(rows.map(([name]) => name)).size, 3)
+    assert.equal(new Set(rows.map(([,detail]) => detail)).size, 3)
+    for (const [name] of rows) assert.ok(results(name,language).includes('borrowing/timing'))
+    for (const id of ['markets/search-term','markets/date-sources','markets/request-terms','lending/loan-term','borrowing/timing'] as const) {
+      const topic = article(id,language)
+      assert.equal(topic.language,language)
+      assert.ok(results(topic.title,language).includes(id))
+    }
+    assert.notEqual(article('markets/request-terms',language).brief, article('markets/date-sources',language).brief)
+    assert.equal(article('portfolio/vault',language).language,'en')
+  }
+  assert.match(article('borrowing/timing','en').detail,/3 June fill gets 5 days/)
+  assert.match(article('borrowing/timing','en').detail,/10 June/)
+  assert.deepEqual(results('not-a-real-topic','ar'),[])
+})

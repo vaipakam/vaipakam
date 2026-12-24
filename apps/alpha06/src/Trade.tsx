@@ -1,5 +1,6 @@
 import type { MarketIntent, TermSnapshot } from './termComparison.ts'
-import { useAdvancedText, useTransactionText } from './displayContext.ts'
+import { marketText } from './help/marketText.ts'
+import { DisplayLanguage, useDisplayText, useAdvancedText, useTransactionText } from './displayContext.ts'
 import {dueWindow,utcStamp} from './datedOrder.ts'
 import { DraftRisk } from './DraftRisk.tsx'
 import { WalletAction } from './walletContext.ts'
@@ -13,7 +14,7 @@ import { allocate, type Preference } from './routing.ts'
 import { suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
-import { useState, useEffect, useLayoutEffect } from 'react'
+import { useContext, useId, useState, useEffect, useLayoutEffect } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { type Address } from 'viem'
 import { type Pair, type Quote, compactBalance, exact, number, units, parse } from './model.ts'
@@ -60,6 +61,11 @@ export function Ticket({initialPost, compareTerm, snapshot,
 }) {
   const txText = useTransactionText()
   const advanced = useAdvancedText()
+  const language = useContext(DisplayLanguage)
+  const m = marketText(language)
+  const t = useDisplayText()
+  const timingId = useId()
+  const aprId = useId()
   const access = useAccess(pair, account)
   const [preference, prefer] = useState<Preference>('balanced')
   const [find, mode] = useState(!draft&&!initialPost)
@@ -170,7 +176,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
               }
             }}
           >
-            {l ? 'Lend' : 'Borrow'}
+            {t(l ? 'Lend' : 'Borrow')}
           </button>
         ))}
       </div>
@@ -186,7 +192,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
               mode(x)
             }}
           >
-            {x ? 'Find matches' : lend ? 'One-time' : 'Set rate'}
+            {m(x ? 'find' : lend ? 'once' : 'set')}
           </button>
         ))}
         {lend && (
@@ -216,7 +222,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
       ) : (
         <>
           <h2>
-            {find ? 'Find a ' + (lend ? 'borrower' : 'lender') : lend ? 'New lending offer' : 'New borrow request'}<Help topic={lend ? 'lending/offers' : 'borrowing/routes'}/>
+            {m(find ? (lend ? 'findBorrower' : 'findLender') : lend ? 'newLend' : 'newBorrow')}<Help topic={lend ? 'lending/offers' : 'borrowing/routes'}/>
           </h2>
           {(pair.pledge === 'WETH' || pair.coin === 'WETH') && (
             <small>WETH is the configured wrapped asset on {network.name}. Mock mWETH is a separate token.</small>
@@ -248,10 +254,16 @@ export function Ticket({initialPost, compareTerm, snapshot,
             }}
           >
             {!lend && !find && (
-              <div className="switch">
+              <div className="timingChoice">
+                <strong>{m('timing')}<Help topic="borrowing/timing" /></strong>
+                <div className="switch" role="group" aria-label={m('timing')} aria-describedby={timingId}>
                 {['Due by','Due on','Fixed term'].map(label=>
                   <button key={label} type="button" aria-pressed={termMode===label}
                     onClick={()=>setTermMode(label)}>{txText(label)}</button>)}
+                </div>
+                <small id={timingId} aria-live="polite">
+                  {m(by ? 'by' : dated ? 'on' : 'fixed')}
+                </small>
               </div>
             )}
             {!lend && valid && find && !list.length && orders.length > 0 && (
@@ -278,24 +290,26 @@ export function Ticket({initialPost, compareTerm, snapshot,
             )}
             <EndDate
               optional={find}
+              topic={find ? 'markets/search-term' : lend ? 'lending/loan-term' : 'borrowing/timing'}
+              showHelp={find || lend}
               date={date}
               setDate={setDate}
               label={
                 find
                   ? lend
-                    ? 'Funds due by'
-                    : 'Borrow until at least'
+                    ? m('due')
+                    : m('until')
                   : dated
                     ? txText(termMode)
-                    : lend ? 'Maximum term · due if funded today' : 'Target repayment date'
+                    : m(lend ? 'maxTerm' : 'target')
               }
             />
             {Number.isInteger(d) && <button type="button" className="compareTerm" onClick={compareTerm}>
-              <span>Compare {lend ? 'requests' : 'funding'}{d > 0 ? ' for '+d+'d' : ' by term'} <ArrowRight aria-hidden /></span>
-              {d > 0 && snapshot.stamp && <small>{compactBalance(snapshot.total)} {pair.coin} · time-based, by term only</small>}
+              <span>{m(lend ? 'compareRequests' : 'compareFunding')}{d > 0 && ' · '+d+(language === 'en' ? 'd' : ' '+txText('days'))} <ArrowRight aria-hidden /></span>
+              {d > 0 && snapshot.stamp && <small>{compactBalance(snapshot.total)} {pair.coin} · {m('termOnly')}</small>}
             </button>}
             <label>
-              {find && lend ? 'Up to · ' : ''}Amount to {lend ? 'lend' : 'borrow'}
+              {m(lend ? find ? 'upTo' : 'toLend' : 'toBorrow')}
               <span className="input">
                 <input
                   inputMode="decimal"
@@ -322,8 +336,8 @@ export function Ticket({initialPost, compareTerm, snapshot,
               />
             )}
             <label>
-              {find ? (lend ? 'Minimum collateral' : 'Maximum collateral') : 'Collateral'}{' '}
-              {!find && (lend ? 'required' : 'to lock')}
+              {find ? m(lend ? 'minCollateral' : 'maxCollateral')
+                : lend ? m('required') : txText('Collateral to lock')}
               <span className="input">
                 <input
                   inputMode="decimal"
@@ -344,13 +358,13 @@ export function Ticket({initialPost, compareTerm, snapshot,
               />
             )}
             {!pair.collectible && <DraftRisk key={[account,pair.id,lend,find].join(":")} account={account} pair={pair} lend={lend} a={a} c={c} find={find} setLoan={amount} setPledge={lock}/>}
-            <label>
-              {lend ? 'Minimum APR' : 'Maximum APR'}
+            <div className="rateLimit">
+              <label htmlFor={aprId}>{lend ? m('minRate') : txText('Maximum APR')}</label><Help topic="markets/interest" />
               <span className="input">
-                <input inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />
+                <input id={aprId} inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />
                 %
               </span>
-            </label>
+            </div>
             <Slider label="Annual rate" value={apr} set={rate} max={10000n} unit="%" />
             {find ? (
               <>
@@ -485,7 +499,6 @@ export function Ticket({initialPost, compareTerm, snapshot,
               <>
                 {by ? (
                   <div className="dueWindow">
-                    <p>{txText('Each fill uses the whole days left. Loans can fall due earlier and at different times.')}</p>
                     {deadline && openWindow && d > 0 ? <small>
                       {txText('Funding closes')} <bdi dir="ltr">{utcStamp(deadline.expiry)}</bdi> · {txText('Term now')} {d} {txText('days')}
                       {d > 1 && ' · '+txText('After midnight UTC')+' '+(d-1)+' '+txText('days')}
@@ -571,9 +584,9 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   )}
                   {partial && validMinimum && valid && a >= floor && r > 0 && d > 0 && snapshot.stamp && (
                     <small className="fillOverlap">
-                      Orders within posted size and APR limits · {snapshot.whole} at full size, {snapshot.fits} including smaller fills.
-                      {snapshot.unchecked > 0 && ' Unchecked · '+snapshot.unchecked}
-                      {' '}Other matching rules still apply.
+                      {m('fit')} · {m('wholeSize')} {snapshot.whole} · {m('smaller')} {snapshot.fits}.
+                      {snapshot.unchecked > 0 && ' '+m('unchecked')+' · '+snapshot.unchecked}
+                      {' '}{m('limits')}
                     </small>
                   )}
                   {!split && (

@@ -40,11 +40,14 @@ const b = await chromium.launch({
     process.env.CHROMIUM_PATH || (existsSync(chromium.executablePath()) ? undefined : '/usr/bin/chromium'),
 })
 try {
+  const languages = process.env.ALPHA06_ALL_LANGUAGES
+    ? ['en','es','fr','de','hi','ta','zh','ja','ko','ar'] : ['en','ar']
+  for (const language of languages)
   for (const width of [390, 1366])
     for (const theme of ['dark', 'light']) {
       const p = await b.newPage({
         viewport: { width, height: 900 },
-        locale: 'en-US',
+        locale: language === 'en' ? 'en-US' : language,
         timezoneId: 'UTC',
         reducedMotion: 'reduce',
         serviceWorkers: 'block',
@@ -93,6 +96,10 @@ try {
             fullPage: true,
           })
       }
+      const capture = async (name) => {
+        const dir = process.env.ALPHA06_CAPTURE_DIR
+        if (dir) await p.screenshot({path: dir + '/' + language + '-' + name + '-' + width + '-' + theme + '.png'})
+      }
       const choose = async (days) => {
         const btn = terms.filter({ hasText: new RegExp('· ' + days + 'd') })
         await btn.press('Enter')
@@ -108,8 +115,62 @@ try {
       const amounts = () => terms.locator(':scope > bdi').allTextContents()
       await terms.first().waitFor()
       assert.deepEqual(await amounts(), ['80', '30', '20'])
+      assert.equal(await p.locator('html').getAttribute('lang'), language)
+      assert.ok(await p.locator('.pairHeading').evaluate(el => {
+        const pair = el.querySelector('.identity').getBoundingClientRect()
+        const info = el.querySelector('.topicInfo').getBoundingClientRect()
+        return info.top < pair.bottom && pair.top < info.bottom
+      }))
+      const choice = ticket.locator('.timingChoice')
+      const tip = choice.locator('.topicInfo')
+      const modes = choice.locator('.switch button')
+      const descriptions = new Set()
+      for (const i of [1,2,0]) {
+        await modes.nth(i).click()
+        descriptions.add(await choice.locator('small').innerText())
+      }
+      assert.equal(descriptions.size,3)
+      await ticket.locator('input[inputmode=decimal]').first().fill('15')
+      await choice.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await capture('selector')
+      await tip.press('Enter')
+      const help = p.locator('.guidePanel[open]')
+      await help.waitFor()
+      assert.equal(await help.getAttribute('lang'), language)
+      assert.equal(await help.getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr')
+      assert.deepEqual(await help.locator('dt').allTextContents(),await modes.allTextContents())
+      assert.ok(await help.evaluate(el=>el.scrollWidth<=el.clientWidth))
+      await capture('brief')
+      await help.locator(':scope > button').click()
+      const article = help.locator('article')
+      await article.waitFor()
+      assert.equal(await article.locator('a').getAttribute('href'),'#/guide/borrowing/timing')
+      assert.ok(await help.evaluate(el=>el.scrollWidth<=el.clientWidth))
+      await capture('example')
+      await p.keyboard.press('Escape')
+      await help.waitFor({state:'hidden'})
+      assert.ok(await tip.evaluate(el => document.activeElement === el))
+      assert.equal(await ticket.locator('input[inputmode=decimal]').first().inputValue(),'15')
+      await ticket.locator('input[inputmode=decimal]').first().fill('')
+      if (language !== 'en') {
+        await terms.first().click()
+        await panel.locator('summary').click()
+        await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await capture('comparison')
+        assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth))
+        assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
+        assert.deepEqual(errors, [])
+        console.log('Localized market help passed',language,width,theme)
+        await p.close()
+        continue
+      }
       await shot('borrow-browse')
       await ticket.locator('.dateTrigger').click()
+      const calendar = p.getByRole('dialog', {name: 'End date · UTC'})
+      await calendar.getByRole('button',{name:'About Repayment timing'}).click()
+      await help.waitFor()
+      await p.keyboard.press('Escape')
+      await calendar.waitFor()
       await p.getByRole('button', { name: '2026-12-30', exact: true }).click()
       const inputs = ticket.locator('input[inputmode=decimal]')
       await inputs.first().fill('15')
@@ -158,6 +219,10 @@ try {
       assert.deepEqual(await amounts(), ['10', '30', '60'])
       assert.deepEqual(await panel.locator('dd').allTextContents(), ['20', '10'])
       await shot('lend')
+      await panel.getByRole('button',{name:'About Requests by term'}).click()
+      await help.getByText(/Your time-based offer sets/).waitFor()
+      await capture('lend-help')
+      await p.keyboard.press('Escape')
       await button('Find matches').click()
       await panel.getByText(/Search uses a maximum term/).waitFor()
       await shot('lend-search')
