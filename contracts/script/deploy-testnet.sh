@@ -2076,10 +2076,7 @@ phase_abi_sync() {
   # indexer, keeper and app read that copy.
   if [ "$REHEARSE" = 1 ]; then
     local pkg="$RECORDS_ROOT/.bundle/contracts-pkg"
-    rm -rf "$pkg"
-    mkdir -p "$pkg"
-    cp -R "$REPO_ROOT/packages/contracts/src" "$REPO_ROOT/packages/contracts/scripts" \
-      "$REPO_ROOT/packages/contracts/package.json" "$pkg/"
+    rehearsal_copy_contracts_pkg "$REPO_ROOT/packages/contracts" "$pkg" || return 1
     CONTRACTS_PKG_DIR="$pkg" bash "$SCRIPT_DIR/exportFrontendAbis.sh"
     CONTRACTS_PKG_DIR="$pkg" bash "$SCRIPT_DIR/exportFrontendDeployments.sh"
     echo "  · rehearsal: bundle built at ${pkg#"$CONTRACTS_DIR/"}; the keeper-bot and tenderly exports are skipped"
