@@ -1,3 +1,4 @@
+import { useDisplayText, useTransactionText } from './displayContext.ts'
 import {utcStamp} from './datedOrder.ts'
 import { payoffParts } from './positionRules.ts'
 import {DraftFields} from "./managementDraft.ts"
@@ -73,6 +74,7 @@ export function Portfolio({
   feed?: Feed
   account: Address
 }) {
+  const t = useDisplayText()
   const selectedProvider = useWalletProvider()
   const own = (a: string) => !!a && a.toLowerCase() === account.toLowerCase()
   const loans = (feed?.loans ?? []).filter((l) =>
@@ -156,14 +158,14 @@ export function Portfolio({
     <>
       {badge &&
         createPortal(
-          <span className="bellBadge" title="Wallet alerts unavailable">
+          <span className="bellBadge" title={t('Wallet alerts unavailable')}>
             !
           </span>,
           badge,
         )}
       {view !== 'background' && (
         <p role="status">
-          Cannot check wallet actions. <button onClick={() => reload((x) => x + 1)}>Retry</button>
+          {t('Cannot check wallet actions.')} <button onClick={() => reload((x) => x + 1)}>{t('Retry')}</button>
         </p>
       )}
     </>
@@ -446,6 +448,7 @@ function Manage({
   account: Address
   close: () => void
 }) {
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const [credits, credit] = useState<ReturnType<typeof claimedFunds>>([])
   const [withdraw, choose] = useState<{ funds: Funds; preview: bigint }>()
@@ -869,7 +872,7 @@ function Manage({
                     {source} balance · {r.available === undefined ? "Unavailable" : exact(r.available)} {token}
                   </p>
                   <FundFlow from={source} to={purpose === 'Add collateral' ? 'Pledged collateral' : 'Loan settlement'}
-                    amount={exact(r.due)+' '+token+' at review'}
+                    caption="At review" amount={exact(r.due)+' '+token}
                     effect={purpose === 'Add collateral' ? 'Added collateral is reserved for this loan.' : 'Interest and fees can change before confirmation. Any claim is separate.'}/>
                   {purpose === 'Add collateral' && (
                     <div className="access">
@@ -907,7 +910,7 @@ function Manage({
                     <p role="alert">Insufficient balance. Change the amount or source.</p>
                   ) : (
                     <button className="primary" disabled={busy} onClick={() => run('confirm')}>
-                      {source === 'Vault' ? 'Confirm from vault' : 'Approve and confirm'}
+                      {txText(source === 'Vault' ? 'Confirm from vault' : 'Approve and confirm')}
                     </button>
                   )}
                   <button
@@ -925,7 +928,7 @@ function Manage({
           )}
         </>
       )}
-      {msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{txText(msg)}</p>}
       {done &&
         r?.l.status === 1 &&
         credits.map((item) => (
@@ -954,7 +957,7 @@ function Manage({
       )}
       {hash && (
         <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
-          View transaction
+          {txText('View transaction')}
         </a>
       )}
       {r?.source === 'Wallet' && r.p.borrower && (r.l.status === 0 || r.l.status === 4) && !busy && (
@@ -965,6 +968,7 @@ function Manage({
 }
 
 function Approvals({ account }: { account: Address }) {
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const [rows, set] = useState<Awaited<ReturnType<typeof allowances>>>()
   const [busy, pending] = useState(false),
@@ -1026,10 +1030,10 @@ function Approvals({ account }: { account: Address }) {
           </button>
         </p>
       ))}
-      <span role="status">{message}</span>{' '}
+      <span role="status">{txText(message)}</span>{' '}
       {hash && (
         <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </details>

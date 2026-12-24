@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import { indexed } from './indexAgreement.ts'
 import { useEffect, useState } from 'react'
 import { ShieldAlert, RefreshCw } from 'lucide-react'
@@ -58,18 +59,19 @@ export function AccountNotices({ state, review }: {
   state: ReturnType<typeof useAccountNotices>
   review?: () => void
 }) {
+  const t = useDisplayText()
   const { page, failed, refresh } = state
   const [all, expand] = useState(false)
-  return <section className="panel pad accountNotices" aria-label="Account changes">
+  return <section className="panel pad accountNotices" aria-label={t('Account changes')}>
     <div className="between">
-      <h2>Account changes<Help topic="settings/changes"/></h2>
-      <button className="icon" aria-label="Refresh account changes" onClick={refresh}><RefreshCw aria-hidden /></button>
+      <h2>{t('Account changes')}<Help topic="settings/changes"/></h2>
+      <button className="icon" aria-label={t('Refresh account changes')} onClick={refresh}><RefreshCw aria-hidden /></button>
     </div>
-    <small>{network.name} · Up to 50 latest notifications checked for access changes.
+    <small>{network.name} · {t('Up to 50 latest notifications checked for access changes.')}
       {page && ' Last fetched ' + new Date(page.checked).toLocaleTimeString() + '.'}</small>
-    {failed ? <p role="status">Account updates unavailable.{page && ' Showing the previous snapshot.'}</p>
-      : !page ? <p role="status">Checking account changes…</p>
-      : !page.rows.length && <p>No account changes in this sample.</p>}
+    {failed ? <p role="status">{t('Account updates unavailable.')}{page && ' ' + t('Showing the previous snapshot.')}</p>
+      : !page ? <p role="status">{t('Checking account changes…')}</p>
+      : !page.rows.length && <p>{t('No account changes in this sample.')}</p>}
     {page?.rows.slice(0, all ? undefined : 1).map(row => <article key={row.id}>
       <ShieldAlert aria-hidden />
       <div>
@@ -82,7 +84,7 @@ export function AccountNotices({ state, review }: {
     </article>)}
     {page?.more && <small>Older notifications are outside this sample.</small>}
     <div className="between">
-      {review && <button onClick={review}>Account controls</button>}
+      {review && <button onClick={review}>{t('Account controls')}</button>}
       {page && page.rows.length > 1 && <button aria-expanded={all} onClick={() => expand(!all)}>
         {all ? 'Show fewer changes' : 'View all ' + page.rows.length + ' changes'}
       </button>}

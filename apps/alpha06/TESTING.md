@@ -76,9 +76,15 @@ To extend the suite, add a named visit in the fork rehearsal when its prerequisi
 
 ## Live alert checks
 
+Run npm run test:channels. A failed readiness check hides setup. Retry within Settings without signing. Simulated opt-in, status, link, phrase and unlink must pass at both widths in both themes. Malformed codes remain hidden. A valid 24-character testnet code with a null URL opens only @VaipakamBot, as does a matching service URL. The link expires and stays out of browser storage. Other destinations, including support, are refused. This does not verify live delivery.
+
+
 Compare the bell to Needs attention on both sides. Grant browser permission in an isolated profile, verify one generic notification for outstanding actions and none for an empty inbox. Compare My activity receipt blocks to the wallet RPC, including a terms-only wallet. Check /health/ingest and /keeper/steps on the indexer. Only a recent owner alert ledger scan indicates coverage. Browser notifications, subscription and actual remote delivery are separate checks.
 
 ## Additional device and deployment checks
+
+After building, run `npm run test:layout` with Playwright Chromium (or CHROMIUM_PATH). Set LAYOUT_OUTPUT to a new directory for screenshots. The offline empty feed must render Home, Markets and the guide at eight widths from 320 to 1920 in both themes without page errors or horizontal overflow.
+
 
 Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.
 
@@ -203,6 +209,9 @@ Open Orders sorted by newest in a borrower tab and Markets and Portfolio in inde
 While the index still shows an active loan after repayment, replace the pending window. The affected history row shows Updating… during verification and Unverified on a failed or missing wallet result. Other rows retain their status.
 
 ## Private offers and contacts
+
+Search by address and by nickname. Removing a contact shows the full wallet address. Keep contact cancels. A stale removal after a rename in a second tab must fail.
+
 
 Run `npm run test:markets` for contacts and signed list boundaries, then `npm run test:release` for the private loan. On the isolated fork verify the vault shortfall deposit, mobile contact entry, invalid address, zero-transaction signature, wrong wallet, cancellation, acceptance, replay refusal and both positions. Check the public offer book receives no signed link payload.
 
@@ -336,6 +345,9 @@ In Market activity check descending opening times and network-specific links. In
 
 ### Vault activity and contextual help
 
+From the guide, search for pay back, open a glossary definition and its matching article, follow a related link and return to results. Check an unknown search and direct links.
+
+
 For each test network, check Portfolio → Vault and My activity at 375 and 1280 pixels. A confirmed addition updates the available balance and shows one “Vault funded” receipt in this tab. Filter out the network and restore it. Once indexed, the same hash must appear once, including after reload. Only Base Sepolia accepts an explicit index refresh hint. Record the receipt and index timestamps separately. Use the local fork for repeat runs.
 
 In Settings check all three appearance choices and change language in both directions. Open the Explore markets info icon. The brief keeps the page readable, “How it works” opens the matching guide article, and Escape returns focus.
@@ -464,3 +476,14 @@ Run npm test for datedOrder and openings. Check rollover, missing dates, expiry 
 Run npm run test:fresh with a new ALPHA06_CAPTURE_DIR. In freshBorrow inspect the UTC deadline, last funding time and estimated maturity before posting. In the separate cross-day scenario, post a four-day request, read it back from the borrower's vault inventory, advance Anvil and refuse the stale four-day review. In freshDated the lender must see three days in Orders, review, sign and confirm a loan with the actual scheduled maturity from the same receipt. Capture the book, review and receipt at 390 and 1366 in both themes. Revert each browser snapshot, cross another term boundary inside the lender signature prompt and verify only the token approval was sent. Then expire the original request and verify cancellation from the borrower's inventory. This tests local contracts with controlled feed data. Verify public indexing and live deployment support separately.
 
 The dated order tests resolve maxOfferDurationDays by name from the exported ConfigFacet ABI. An appended limit must leave the date check unchanged. Missing names, incomplete responses and incorrectly typed values must leave the limit unavailable and stop review before signing.
+### Language review
+
+After the production build, run `npm run test:languages` with Chromium available. Set `CHROMIUM_PATH` for a system installation and `LOCALE_OUTPUT` to save screenshots and visible text outside the repository. Each of the ten locales runs at 375 and 1280 pixels in both light and dark modes. The public and wallet passes use an empty market snapshot and an offline wallet that cannot sign. This checks navigation, failure states and visible controls, without verifying live balances or transaction text. Check the screenshots for correct lending and borrowing roles, the distinction between renting and renting out, wrapped controls, and Arabic reading direction. Detailed transaction content and guide articles remain in English.
+
+For wallet views, check unavailable actions, pending and failed network reads, and the alert preferences loading message. The selected language should distinguish an unavailable response from a pending check. Wallet addresses and signed content stay unchanged.
+
+### Transaction language
+
+Run `npm run test:transaction-languages` with Chromium installed. Set `CHROMIUM_PATH` to select a local executable and `LOCALE_OUTPUT` to save the review screenshots. The offline fixture renders the order review with a deterministic preparation result, checks the source amount, numeric rows, overflow and initial consent, and checks that acceptance enables the button. It never submits. Cover both sides in every language at 375 and 1280 pixels in light and dark mode. Check that each movement explanation has translations and unknown messages pass through unchanged. The screenshots cover standard order reviews only. Keep signed content and wallet errors verbatim.
+
+Test each language at 375 and 1280 in both themes for fixed-term reviews, borrower Due by requests and lender fills. Compare all four UTC timestamp rows, token amounts, the initially unchecked consent and the enabled state after agreement. A translated review leaves the signed terms unchanged.

@@ -1,3 +1,4 @@
+import { DisplayLanguage } from './displayContext.ts'
 import {useOrderClock} from './useOrderClock.ts'
 import {currentOrders} from './datedOrder.ts'
 import { NoticeLanguage } from './Notice.tsx'
@@ -281,11 +282,11 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <a
               className="icon alertBell"
               href="#/activity/alerts"
-              title="Needs attention"
+              title={t('Needs attention')}
               aria-current={inbox ? 'page' : undefined}
             >
               <Bell aria-hidden />
-              <span className="bellLabel">Needs attention</span>
+              <span className="bellLabel">{t('Needs attention')}</span>
               {notices.recent && <span className="changeDot" title="Account changes recorded in the last 24 hours">
                 <span className="bellLabel">Account changes recorded in the last 24 hours</span>
               </span>}
@@ -342,7 +343,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   ))}
                 </div>
               </details>
-              {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+              {lang !== 'en' && <small>{t('Some transaction details and signing requests remain in English.')}</small>}
               {account && (
                 <>
                   <button
@@ -369,20 +370,20 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   showHelp(true)
                 }}
               >
-                <CircleHelp aria-hidden /> How it works
+                <CircleHelp aria-hidden /> {t('How it works')}
               </button>
               <a href="#/guide" onClick={() => settings(false)}><BookOpen aria-hidden />{t('User guide')}</a>
               <a href="#/insights" onClick={() => settings(false)}><ChartNoAxesCombined aria-hidden />{t('Insights')}</a>
               <details>
-                <summary>Glossary</summary>
+                <summary>{t('Glossary')}</summary>
                 <p>
                   APR is the annual interest rate. Collateral is the asset pledged for a loan. A vault holds your
                   available or reserved assets on one network.
                 </p>
               </details>
-              <Suspense fallback={<p role="status">Loading alert preferences…</p>}><ChannelSettings key={account} account={account} /></Suspense>
+              <Suspense fallback={<p role="status">{t('Loading alert preferences…')}</p>}><ChannelSettings key={account} account={account} /></Suspense>
               <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
-                <ArrowUpRight aria-hidden /> Terms and risks
+                <ArrowUpRight aria-hidden /> {t('Terms and risks')}
               </a>
             </div>
           </Dialog>
@@ -398,7 +399,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             }}
           />
         )}
-        {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+        {lang !== 'en' && <small>{t('Some transaction details and signing requests remain in English.')}</small>}
         {cancelPairing && (
           <div className="between risk" role="status">
             Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
@@ -412,14 +413,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {status === 'failed' && (
           <div role="alert" className="alertNote">
             Could not verify this wallet.
-            <button onClick={connect} disabled={isPending}>Retry</button>
+            <button onClick={connect} disabled={isPending}>{t('Retry')}</button>
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
         {showCurrent && feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
           <p className="muted" role="status">
-            {network.name} · {feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag.
-            Verify terms before signing.
+            {network.name} · {t(feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.')} {t('Indexed orders can lag. Verify terms before signing.')}
           </p>
         )}
         {showCurrent && feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
@@ -443,8 +443,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
         {showCurrent && error && (
           <p role="alert">
-            {network.name} · Market data could not refresh. The index may be catching up with this deployment. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
-            <button onClick={refresh}>Retry</button>
+            {network.name} · {t('Market data could not refresh. The index may be catching up with this deployment.')} {feed ? t('Showing an older snapshot. Verify orders before signing.') : ''}{' '}
+            <button onClick={refresh}>{t('Retry')}</button>
           </p>
         )}
         <Suspense fallback={<p role="status">Loading page…</p>}>
@@ -464,13 +464,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <h1>{t('Activity')}<Help topic="settings/activity"/></h1>
             <div className="activityLinks">
               <a href="#/activity" aria-current={!inbox && !personal ? 'page' : undefined}>
-                Market activity
+                {t('Market activity')}
               </a>
               <a href="#/activity/mine" aria-current={personal ? 'page' : undefined}>
-                My activity
+                {t('My activity')}
               </a>
               <a href="#/activity/alerts" aria-current={inbox ? 'page' : undefined}>
-                Needs attention
+                {t('Needs attention')}
               </a>
             </div>
             {marketLog && <NetworkFilters data={networks} all={t('All networks')} hint="Filter market activity. Your wallet network stays unchanged."/>}
@@ -482,7 +482,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             {inbox && viewing && <AccountNotices key={viewing} state={notices}
               review={account ? () => protect('account') : undefined} />}
             {inbox && account && (
-              <p>Open actions for {short(account)} on {network.name}. Each clears when the underlying condition resolves.</p>
+              <p>{t('Open actions for')} <bdi>{short(account)}</bdi> · <bdi>{network.name}</bdi>. {t('Each clears when the underlying condition resolves.')}</p>
             )}
           </>
         )}
@@ -514,7 +514,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 {sections.map(([key, title, Icon]) => (
                   <a key={key} href={key === 'positions' ? '#/portfolio' : '#/portfolio/' + key}
                     aria-current={key === section ? 'page' : undefined}>
-                    <Icon aria-hidden />{title}
+                    <Icon aria-hidden />{t(title)}
                   </a>
                 ))}
               </div>
@@ -526,7 +526,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 className="privateEntry"
                 href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
               >
-                Private offers &amp; contacts {networkId !== 84532 && 'on Base Sepolia '}→
+                {t('Private offers and contacts')} {networkId !== 84532 && 'on Base Sepolia '}→
               </a>}
             </>
           ))}
@@ -549,7 +549,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
         {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
           <div className="networkSummary">
-            <h2>{inbox ? 'Indexed deadlines' : 'Positions and orders'}<Help topic="settings/networks"/></h2>
+            <h2>{t(inbox ? 'Indexed deadlines' : 'Positions and orders')}<Help topic="settings/networks"/></h2>
             <NetworkFilters data={positionNetworks} all={t('All networks')} hint="Filter indexed positions and deadlines. Wallet actions stay on the current network."/>
             <NetworkPositions data={networks} ids={positionNetworks.ids} owner={viewing} verified={!!account} alerts={inbox}/>
           </div>
@@ -564,13 +564,12 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           ) : (
             <section className="panel empty">
               <Bell />
-              <h2>{personal ? 'See your activity' : 'Check your wallet'}</h2>
+              <h2>{t(personal ? 'See your activity' : 'Check your wallet')}</h2>
               <p>
-                Connect your wallet to see{' '}
-                {personal ? 'your transaction history' : 'loan reminders, expired orders and available claims'}.
+                {t(personal ? 'Connect your wallet to see your transaction history.' : 'Connect your wallet to see loan reminders, expired orders and available claims.')}
               </p>
               <button className="primary" onClick={connect}>
-                Connect wallet
+                {t('Connect wallet')}
               </button>
             </section>
           )
@@ -583,7 +582,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>
           </>
         ) : page === 'guide' ? (
-          <Guide key={id} path={[id,payload].filter(Boolean).join('/')} />
+          <Guide path={[id,payload].filter(Boolean).join('/')} />
         ) : page === 'insights' ? (
           <><a href="#/home">← {t('Home')}</a><h1>{t('Insights')}<Help topic="markets/insights"/></h1>
           <Overview books={networks.all} title={t('Protocol overview')} /></>
@@ -624,7 +623,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         ) : page === 'orders' ? (
           <>
             <div className="headingHelp"><h1>{t('Orders')}</h1><Help topic="markets/orders"/></div>
-            <p>Compare posted offers and requests across token pairs.</p>
+            <p>{t('Compare posted offers and requests across token pairs.')}</p>
             <section className="panel">
               <Book
                 rows={books.flatMap((b) => currentOrders(b.feed.orders))}
@@ -648,10 +647,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
 
             <section className="panel empty">
               <BriefcaseBusiness />
-              <h2>See your orders and loans</h2>
-              <p>Connect your {network.name} wallet to view your activity.</p>
+              <h2>{t('See your orders and loans')}</h2>
+              <p>{network.name} · {t('Connect your wallet to view your activity.')}</p>
               <button className="primary" onClick={connect}>
-                Connect wallet
+                {t('Connect wallet')}
               </button>
             </section>
           </>
@@ -662,17 +661,17 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               if (showCurrent) void refresh()
               networks.reload()
             }}>
-              <RefreshCw size={16}/> Refresh selected networks
+              <RefreshCw size={16}/> {t('Refresh selected networks')}
             </button>
-            <span>{books.length} of {networks.ids.length} snapshots loaded · Indexing can lag</span>
+            <span>{t('Snapshots loaded')} <bdi dir="ltr">{books.length}/{networks.ids.length}</bdi> · {t('Indexing can lag')}</span>
           </footer>
         ) : feed && (
           <footer className="between">
             <button className="icon" onClick={refresh} disabled={loading}>
-              <RefreshCw className={loading ? 'spin' : ''} /> Index snapshot fetched{' '}
+              <RefreshCw className={loading ? 'spin' : ''} /> {t('Index snapshot fetched')}{' '}
               {new Date(feed.time).toLocaleTimeString()}
             </button>
-            <span>{network.name} · Four test tokens · Indexing can lag</span>
+            <span>{network.name} · {t('Four test tokens · Indexing can lag')}</span>
           </footer>
         )}
         </Suspense>
@@ -707,7 +706,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         </Dialog>
       )}
       {help && (
-        <Dialog title="How it works" close={() => showHelp(false)}>
+        <Dialog title={t('How it works')} close={() => showHelp(false)}>
           <h3>1. Choose a market<Help topic="start/overview"/></h3>
           <p>The first token is lent. The second secures the loan. You are browsing {network.name}.</p>
           <h3>2. Compare annual rates<Help topic="markets/interest"/></h3>
@@ -727,7 +726,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       )}
     </div>
   )
-  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}><NoticeLanguage.Provider value={lang}>{layout}</NoticeLanguage.Provider></SwitchTarget.Provider></TermsContext.Provider>
+  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}><NoticeLanguage.Provider value={lang}><DisplayLanguage.Provider value={lang}>{layout}</DisplayLanguage.Provider></NoticeLanguage.Provider></SwitchTarget.Provider></TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
   !supportedNetwork ? (

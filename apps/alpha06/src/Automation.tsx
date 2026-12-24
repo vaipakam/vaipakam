@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import {extensionReason} from './extensionChecks.ts'
 import { refusal } from './waveRefusal.ts'
@@ -46,6 +47,7 @@ export function ReserveLookup({ account, refresh }: { account: Address; refresh:
   )
 }
 export function Automation({ source, close }: { source: Source; close: () => void }) {
+  const txText = useTransactionText()
   const [s, set] = useState<State>(),
     [error, fail] = useState(false),
     [busy, lock] = useState(false),
@@ -102,10 +104,10 @@ export function Automation({ source, close }: { source: Source; close: () => voi
       <div className="automation">
         {status && (
           <p role="status">
-            <Notice text={status}/>{' '}
+            <Notice text={txText(status)}/>{' '}
             {hash && (
               <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
-                View receipt ↗
+                {txText('View receipt')} ↗
               </a>
             )}
           </p>
@@ -156,7 +158,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                     Back
                   </button>
                   <button className="primary" disabled={busy} onClick={confirm}>
-                    Confirm in wallet
+                    {txText('Confirm in wallet')}
                   </button>
                 </div>
               </section>

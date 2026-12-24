@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -30,6 +31,7 @@ export function Workflow({
   close: () => void
   children: (review: (t: Task) => void) => ReactNode
 }) {
+  const txText = useTransactionText()
   const [ack, accept] = useState(false),
     [task, set] = useState<Task>(),
     [busy, lock] = useState(false),
@@ -60,10 +62,10 @@ export function Workflow({
       <div className="automation">
         {msg && (
           <p role="status">
-            {msg}{' '}
+            {txText(msg)}{' '}
             {hash && (
               <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-                View receipt ↗
+                {txText('View receipt')} ↗
               </a>
             )}
           </p>
@@ -78,7 +80,7 @@ export function Workflow({
               </label>
             )}
             <button className="primary" disabled={busy || (!!task.warning && !ack)} onClick={confirm}>
-              Confirm in wallet
+              {txText('Confirm in wallet')}
             </button>
             <button disabled={busy} onClick={() => set(undefined)}>
               Back
@@ -100,6 +102,7 @@ export function Workflow({
   )
 }
 export function RefinanceLookup({ account, refresh }: { account: Address; refresh: () => void }) {
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const [id, set] = useState(''),
     [trade, open] = useState<Trade>(),
@@ -124,7 +127,7 @@ export function RefinanceLookup({ account, refresh }: { account: Address; refres
       submit={check}
       action="Check request"
     >
-      {msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{txText(msg)}</p>}
       {trade && (
         <ReviewDialog
           account={account}

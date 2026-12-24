@@ -166,6 +166,22 @@ describe('public reads on an earlier schema', () => {
     }
   }, 60_000);
 
+  it("states the chain's replay state on every answer that reads one chain's records (#3733)", async () => {
+    // These answer for no one chain, state the replay under their own key, or
+    // (the config) serve one whole read of the chain rather than built-up rows.
+    const OUTSIDE = ['/health/ingest', '/assets/rankings', '/config/'];
+    const now = await answersOn(FILES);
+    for (const [path, a] of now) {
+      if (a.status !== 200) continue;
+      if (OUTSIDE.some((p) => path.startsWith(p))) expect(a.body, path).not.toHaveProperty('ingest');
+      // No deployment is recorded here, so the state is unknown, never "not replaying".
+      else expect(a.body.ingest, path).toMatchObject({ chainId: CHAIN, replaying: null, lagBlocks: null });
+    }
+    // Before the columns exist the reads still answer, and say the same.
+    const path = `/offers/active?chainId=${CHAIN}`;
+    expect((await answersOn(BEFORE)).get(path)!.body.ingest).toMatchObject({ chainId: CHAIN, replaying: null });
+  }, 60_000);
+
   it('serves a loan before the grace-sale tables, with the sale order not known', async () => {
     const path = `/loans/1?chainId=${CHAIN}`;
     const before = (await answersOn(BEFORE)).get(path)!;

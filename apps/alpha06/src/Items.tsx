@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
@@ -39,7 +40,7 @@ export function Items({
   const current = active.find(({ id, o }) => id === networkId && String(o.offerId) === selected)?.o
   return (
     <>
-      <a href="#/markets">← Token markets</a>
+      <a href="#/markets">← {t('Token markets')}</a>
       <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}<Help topic={rent ? 'nfts/renting' : 'nfts/collateral'}/></h1>
       <p>
         {rent
@@ -66,7 +67,7 @@ export function Items({
               {t(rent ? 'Rent out my NFT' : 'Request a loan')}
             </a>
             <a href={marketLink(available, path + (rent ? '/request' : '/lend'))}>
-              {rent ? 'Request a rental' : 'Lend against an NFT'}
+              {t(rent ? 'Request a rental' : 'Lend against an NFT')}
             </a>
           </>
         )}
@@ -90,7 +91,7 @@ export function Items({
       ) : (
         <section className="overview panel pad">
           {books.length < ids.length && <p>Some network data is missing. Check the network filter for details.</p>}
-          {books.length > 0 && active.length === 0 && <p>No matching public orders in the loaded markets.</p>}
+          {books.length > 0 && active.length === 0 && <p>{t('No matching public orders in the loaded markets.')}</p>}
           <p>
             Orders apply to a specific token number. Only supported fixed orders are shown. Verify the collection
             address and assess its value independently.
@@ -153,6 +154,7 @@ function Editor({
   connect,
   refresh,
 }: User & { candidates: AssetOrder[]; rent: boolean; cashMaker: boolean; offer?: AssetOrder }) {
+  const txText = useTransactionText()
   const [address, choose] = useState(offer ? (rent ? offer.lendingAsset : offer.collateralAsset) : collections[0])
   const contract = collections.find((a) => a.toLowerCase() === address.toLowerCase())
   const [id, setId] = useState(offer ? (rent ? offer.tokenId : offer.collateralTokenId) : '')
@@ -413,10 +415,10 @@ function Editor({
                 : 'Post order'}
         </button>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{txText(message)}</p>
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </section>
@@ -468,6 +470,7 @@ export function CancelItem({ account, id }: { account: Address; id: number }) {
 
 import { itemBalance, withdrawItem, type ItemBalance } from './itemVault.ts'
 export function ItemVault({ account }: { account: Address }) {
+  const txText = useTransactionText()
   const provider = useWalletProvider()
   const [asset, choose] = useState(collections[0])
   const [token, type] = useState('')
@@ -566,10 +569,10 @@ export function ItemVault({ account }: { account: Address }) {
           ))}
         </>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{txText(message)}</p>
       {hash && (
         <a href={explorer + '/tx/' + hash} rel="noreferrer" target="_blank">
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </details>
