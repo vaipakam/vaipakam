@@ -188,3 +188,18 @@ test('portfolio principal, earned interest and borrowing cost stay distinct', ()
     '대여 원금', '수수료 차감 전 발생 이자', '차입 원금', '현재 차입 비용',
   ])
 })
+
+test('opening bounds and slider labels keep unknown, at-cap and over-cap states separate', () => {
+  for (const lang of languages) {
+    for (const group of [
+      ['Target LTV', 'Target Health factor', 'Adjust LTV', 'Adjust health'],
+      ['Above cap', 'At cap', 'Within 10 points of cap', 'Below cap', 'Unset'],
+      ['Checking amounts…', 'Outside opening limits', 'Amount bounds checked', 'Amount bounds unavailable'],
+      ['LTV limits unavailable', 'Checking opening limits…', 'Prices unavailable', 'Opening unavailable'],
+    ]) {
+      const labels = group.map(key => translate(lang, key))
+      assert.equal(new Set(labels).size, group.length, lang)
+      if (lang !== 'en') labels.forEach((label,i) => assert.notEqual(label,group[i],lang+' '+label))
+    }
+  }
+})

@@ -1098,23 +1098,29 @@ summary svg {
 }
 .milestones {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   margin-top: 10px;
 }
 .milestones:has(> :nth-child(4):last-child) {
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .milestones small {
   font-size: 10px;
   display: block;
 }
 .milestones button {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   display: block;
   min-height: 44px;
   padding: 3px;
   font-size: 12px;
   background: var(--input);
+}
+@media (max-width: 380px) {
+  .milestones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .milestones [aria-pressed='true'] {
   background: var(--tint);
@@ -2832,7 +2838,7 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .channelSettings input:not([type=checkbox]) { border:1px solid var(--line); padding:10px; border-radius:10px; width:100% }
 .draftRisk { display:grid; gap:8px; padding:12px; border-radius:12px; border:1px solid var(--line); overflow-wrap:anywhere }
 .draftRisk input { width:100%; accent-color:var(--green) }
-.draftRisk button { white-space:normal; overflow-wrap:anywhere }
+.draftRisk button, .riskRetry { white-space:normal; overflow-wrap:anywhere; max-width:100% }
 
 .management, .management section, .management label { display:grid; gap:10px; min-width:0; overflow-wrap:anywhere }
 .management { margin-block:16px; padding:16px; background:var(--panel); border-radius:16px; border:1px solid var(--line) }
@@ -3059,3 +3065,62 @@ html[dir="rtl"] .flowArrow {
 .ticket .summary { gap: .5rem; flex-wrap: wrap; overflow-wrap: anywhere; }
 .ticket .summary bdi { margin-inline-start: auto; }
 .ticket .fillChoice .check small { margin-inline-start: 1.45rem; }
+.riskModes button, .draftRisk, .riskRange small { overflow-wrap: anywhere; }
+.riskModes button { min-height: 44px; white-space: normal; line-height: 1.35; }
+.riskRange small { gap: .45rem; flex-wrap: wrap; }
+.riskRange small > span:last-child { text-align: end; }
+.draftRisk .riskPair { display: inline-block; }
+
+/* Long translated labels can wrap independently of the amounts they describe. */
+.openingLimits, .draftMetrics {
+  margin: 0;
+  display: grid;
+  gap: .3rem .7rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  font-size: .8125rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.openingLimits { grid-template-columns: minmax(0, 1fr) fit-content(46%); }
+.openingLimits dd { text-align: end; }
+.draftMetrics {
+  padding: .75rem;
+  border-radius: .625rem;
+  background: var(--input);
+}
+.draftMetrics dt { grid-row: 1; align-self: end; }
+.draftMetrics dd { grid-row: 2; text-align: start; font-weight: 650; font-size: 1.125rem; }
+.draftRisk details { border-block-start: 1px solid var(--line); }
+.draftRisk details summary { padding-block: .75rem; font-size: .875rem; font-weight: 600; line-height: 1.45; }
+.draftRisk details p { margin-top: 0; color: var(--muted); }
+.priceScenarios {
+  margin-block: .5rem .75rem;
+  table-layout: fixed;
+  white-space: normal;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.priceScenarios :is(td, th) {
+  text-align: end;
+  padding: .45rem .15rem;
+  text-transform: none;
+  line-height: 1.35;
+}
+.priceScenarios thead th { vertical-align: bottom; }
+.priceScenarios th:first-child { text-align: start; }
+.priceScenarios tbody th { border-block-start: 1px solid var(--line); font-weight: 500; }
+.priceScenarios :is(td:last-child, tbody th) { color: var(--ink); }
+.priceScenarios small { display: block; }
+
+@media (max-width:699px) and (max-height:760px) {
+  .guidePanel.brief[open] {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 12px);
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+  .guidePanel.brief > .between, .guidePanel.brief > button { flex: none; }
+  .guidePanel.brief > button { min-height: 44px; margin-block-start: .5rem; white-space: normal; }
+  .guidePanel.brief > .timingRows { margin-block: .25rem; overflow-y: auto; }
+  .guidePanel.brief .timingRows > div { padding-block: .5rem; }
+}

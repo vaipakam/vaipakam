@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
+import { useState, useEffect, useContext } from 'react'
 import type { Address } from 'viem'
 import { exact, pct, type Pair } from './model.ts'
 import { usePairRisk } from './usePairRisk.ts'
@@ -24,6 +25,8 @@ export function DraftRisk({
   setLoan: (s: string) => void
   setPledge: (s: string) => void
 }) {
+  const t = useDisplayText()
+  const language = useContext(DisplayLanguage)
   const { result: r, refresh } = usePairRisk(pair, account)
   const [fixedLoan, fix] = useState(lend)
   const [check, set] = useState<{ source: typeof r; a: bigint; c: bigint; text: string }>()
@@ -50,11 +53,11 @@ export function DraftRisk({
     return (
       <small>
         {r === null ? (
-          <button type="button" onClick={refresh}>
-            LTV limits unavailable · Retry
+          <button className="riskRetry" type="button" onClick={refresh}>
+            {t('LTV limits unavailable')} · {t('Retry')}
           </button>
         ) : (
-          'Checking opening limits…'
+          t('Checking opening limits…')
         )}
       </small>
     )
@@ -63,57 +66,64 @@ export function DraftRisk({
   const minimum = find ? 0n : r.minimum
   const lower = p && !fixedLoan && minimum ? orderLower(p, minimum, c) : 1n
   const metrics = p && draftMetrics(p, a, c, line)
+  const bounds = metrics && (metrics.hf < required || metrics.target > upper
+    ? 'Outside opening limits'
+    : check?.source === r && check.a === a && check.c === c
+      ? check.text
+      : 'Checking amounts…')
   const limit = p && targetAmount(p, fixedLoan, fixed, upper, r)
   return (
     <section className="draftRisk">
       <strong>
-        {find ? 'Search amounts' : 'Draft amounts'} <Help topic="markets/ltv" />
+        {t(find ? 'Search amounts' : 'Draft amounts')} <Help topic="markets/ltv" />
       </strong>
-      <small>
-        Opening cap {pct(Number(upper))} · Required health ≥ {exact(required)}
-        <br />
-        Liquidation threshold {pct(line)}
-      </small>
-      {!a && c > 0n && <small>Health requires a loan amount.</small>}
+      <dl className="openingLimits">
+        <dt>{t('Opening cap')}</dt>
+        <dd><bdi dir="ltr">{pct(Number(upper))}</bdi></dd>
+        <dt>{t('Required health')}</dt>
+        <dd><bdi dir="ltr">≥ {exact(required)}</bdi></dd>
+        <dt>{t('Liquidation threshold')}</dt>
+        <dd><bdi dir="ltr">{pct(line)}</bdi></dd>
+      </dl>
+      {!a && c > 0n && <small>{t('Health requires a loan amount.')}</small>}
       {metrics && (
         <>
-          <strong>
-            LTV {metrics.ltv === 0n ? '<0.01%' : pct(Number(metrics.ltv))} · Est. health {healthLabel(metrics.hf)}
-          </strong>
-          <small role="status">
-            {metrics.hf < required || metrics.target > upper
-              ? 'Outside opening limits'
-              : check?.source === r && check.a === a && check.c === c
-                ? check.text
-                : 'Checking amounts…'}
+          <dl className="draftMetrics">
+            <dt>LTV</dt>
+            <dd><bdi dir="ltr">{metrics.ltv === 0n ? '<0.01%' : pct(Number(metrics.ltv))}</bdi></dd>
+            <dt>{t('Est. health')}</dt>
+            <dd><bdi dir="ltr">{healthLabel(metrics.hf)}</bdi></dd>
+          </dl>
+          <small role="status" aria-busy={bounds === 'Checking amounts…'}>
+            {bounds && t(bounds)}
           </small>
         </>
       )}
       {!upper ? (
-        <small>Opening unavailable</small>
+        <small>{t('Opening unavailable')}</small>
       ) : !p ? (
-        <small>Prices unavailable</small>
+        <small>{t('Prices unavailable')}</small>
       ) : (
         <>
-          {minimum === undefined && <small>Order minimum unavailable. The slider uses price limits only.</small>}
-          <small>Keep fixed</small>
+          {minimum === undefined && <small>{t('Order minimum unavailable. The slider uses price limits only.')}</small>}
+          <small>{t('Keep fixed')}</small>
           <div className="riskModes">
             {['Loan', 'Collateral'].map((s, i) => (
               <button key={s} type="button" aria-pressed={fixedLoan === !i} onClick={() => fix(!i)}>
-                {s}
+                {t(s)}
               </button>
             ))}
           </div>
           {!fixed ? (
-            <small>Enter {fixedLoan ? 'a loan amount' : 'collateral'} to adjust the other amount.</small>
+            <small>{t(fixedLoan ? 'Enter the loan amount to adjust collateral.' : 'Enter collateral to adjust the loan amount.')}</small>
           ) : !limit || lower > upper || (!!minimum && fixedLoan && a < minimum) ? (
-            <small>No slider range for this amount. Check the order minimum and opening cap.</small>
+            <small>{t('No slider range for this amount under the order minimum and opening cap.')}</small>
           ) : (
             <>
               <small>
-                {fixedLoan ? 'Collateral at cap ' : 'Loan at cap '}
-                {exact(limit)} {fixedLoan ? pair.pledge : pair.coin}
-                {lower > 1n ? ' · First step by order size ' + pct(Number(lower)) + ' LTV' : ''}
+                {t(fixedLoan ? 'Collateral at cap' : 'Loan at cap')}{' '}
+                <bdi dir="ltr">{exact(limit)} {fixedLoan ? pair.pledge : pair.coin}</bdi>
+                {lower > 1n && <> · {t('First step by order size')} <bdi dir="ltr">{pct(Number(lower))} LTV</bdi></>}
               </small>
               <RiskRange
                 lower={Number(lower)}
@@ -127,8 +137,8 @@ export function DraftRisk({
                 }}
               />
               <small>
-                Adjusts {fixedLoan ? 'collateral' : 'loan amount'} in 0.01% LTV steps.{' '}
-                {find ? 'Each match can have different amounts. ' : ''}Prices can change before filling.
+                {t(fixedLoan ? 'Adjusts collateral in 0.01% LTV steps.' : 'Adjusts the loan amount in 0.01% LTV steps.')}{' '}
+                {find && t('Each match can have different amounts.')+' '}{t('Prices can change before filling.')}
               </small>
             </>
           )}
@@ -136,36 +146,51 @@ export function DraftRisk({
       )}
       {metrics && p && (
         <details>
-          <summary>Collateral price scenarios</summary>
+          <summary>{t('Collateral price scenarios')}</summary>
           <p>
-            Est. price at health 1 ·{' '}
-            {Number(exact(thresholdPrice(a, c, line)!)).toLocaleString('en-US', { maximumSignificantDigits: 6 })}{' '}
-            {pair.coin} per {pair.pledge}
+            {t('Est. price at health 1')} ·{' '}
+            <bdi dir="ltr">
+              {Number(exact(thresholdPrice(a, c, line)!)).toLocaleString(language, { maximumSignificantDigits: 6 })}{' '}
+              <span className="riskPair">{pair.coin} / {pair.pledge}</span>
+            </bdi>
           </p>
-          {[5, 10, 20, 30].map((drop) => {
-            const m = afterFall(p, a, c, line, drop)
-            return (
-              <p key={drop}>
-                −{drop}% ·{' '}
-                {m ? (
-                  <>
-                    {pct(Number(m.ltv))} LTV · Health {healthLabel(m.hf)}
-                    {m.hf < 10n ** 18n ? ' (below 1)' : ''}
-                  </>
-                ) : (
-                  'Unavailable'
-                )}
-              </p>
-            )
-          })}
+          <table className="priceScenarios" aria-label={t('Collateral price scenarios')}>
+            <thead>
+              <tr>
+                <th scope="col">{t('Price change')}</th>
+                <th scope="col">LTV</th>
+                <th scope="col">{t('Health factor')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[5, 10, 20, 30].map((drop) => {
+                const m = afterFall(p, a, c, line, drop)
+                return (
+                  <tr key={drop}>
+                    <th scope="row"><bdi dir="ltr">−{drop}%</bdi></th>
+                    {m ? (
+                      <>
+                        <td><bdi dir="ltr">{pct(Number(m.ltv))}</bdi></td>
+                        <td>
+                          <bdi dir="ltr">{healthLabel(m.hf)}</bdi>
+                          {m.hf < 10n ** 18n && <small>{t('Below 1')}</small>}
+                        </td>
+                      </>
+                    ) : (
+                      <td colSpan={2}>{t('Unavailable')}</td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
           <small>
-            Only the collateral price changes. Interest, prices and fill terms can change the result. Liquidation can
-            occur below health 1.
+            {t('Only the collateral price changes here. Interest, prices and loan terms can change the result. Liquidation can occur below health 1.')}
           </small>
         </details>
       )}
       <button type="button" onClick={refresh}>
-        Refresh · Block {String(r.blockNumber)} · {new Date(Number(r.timestamp) * 1000).toLocaleTimeString()}
+        {t('Refresh')} · {t('Block')} {String(r.blockNumber)} · {new Date(Number(r.timestamp) * 1000).toLocaleTimeString(language)}
       </button>
     </section>
   )

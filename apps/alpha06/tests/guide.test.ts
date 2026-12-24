@@ -81,7 +81,7 @@ test('date modes have distinct searchable explanations in every display language
     assert.equal(new Set(rows.map(([name]) => name)).size, 3)
     assert.equal(new Set(rows.map(([,detail]) => detail)).size, 3)
     for (const [name] of rows) assert.ok(results(name,language).includes('borrowing/timing'))
-    for (const id of ['markets/search-term','markets/date-sources','markets/request-terms','lending/loan-term','borrowing/timing'] as const) {
+    for (const id of ['markets/ltv','markets/search-term','markets/date-sources','markets/request-terms','lending/loan-term','borrowing/timing'] as const) {
       const topic = article(id,language)
       assert.equal(topic.language,language)
       assert.ok(results(topic.title,language).includes(id))
