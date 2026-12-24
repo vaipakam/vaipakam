@@ -1,3 +1,5 @@
+import { createPublicClient, http } from 'viem'
+import { registeredActions, registrationReport } from './deploymentActions.mjs'
 import { verifyCases } from './rehearsalMatrix.mjs'
 import { ScenarioChain } from '@vaipakam/anvil-harness/scenarioChain'
 import { termsHash } from '../src/terms.ts'
@@ -30,6 +32,11 @@ try {
   }
   await node.control.rpc('anvil_mine', ['0x400'])
   const { diamond, artifact, adminKey } = await deployFromSource(url)
+  const client = createPublicClient({ transport: http(url, { retryCount: 0 }) })
+  const blockNumber = await client.getBlockNumber()
+  const routes = registrationReport(await registeredActions(client, diamond, blockNumber))
+  console.log('Local Anvil', blockNumber, routes.summary)
+  assert.ok(routes.complete, routes.summary)
   const tokens = await proveFixtureCollateral(url, diamond, artifact)
   const sc = new ScenarioChain(node, { diamond, artifact, adminKey, confident: tokens }, 84532)
   await sc.diamondWrite('admin', 'publishTos', [1, termsHash])
