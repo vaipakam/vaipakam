@@ -8,7 +8,7 @@ import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
 import { Guide, Help } from './help/Guide.tsx'
 import { recentLoans } from './discovery.ts'
-import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
+import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters, NetworkStatus } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
 import { network } from './chains.ts'
 import { initial, remember, languages, translate, label } from './language.ts'
@@ -442,7 +442,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </p>
         )}
         {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
-        {showCurrent && error && (
+        {showCurrent && error && !directory && !marketLog && (
           <p role="alert">
             {network.name} · {t('Market data could not refresh. The index may be catching up with this deployment.')} {feed ? t('Showing an older snapshot. Verify orders before signing.') : ''}{' '}
             <button onClick={refresh}>{t('Retry')}</button>
@@ -459,6 +459,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>}
           </div>
         )}
+        {directory && <NetworkStatus data={networks} refresh={refresh} stale={!!feed}/>}
             {account && notices.page && <Suspense fallback={null}><RecentEvents key={account} wallet={account} rows={notices.page.events} visible={inbox}/></Suspense>}
         {page === 'activity' && (
           <>
@@ -474,6 +475,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 {t('Needs attention')}
               </a>
             </div>
+            {marketLog && <NetworkStatus data={networks} refresh={refresh} stale={!!feed}/>}
             {marketLog && <NetworkFilters data={networks} all={t('All networks')} hint="Filter market activity. Your wallet network stays unchanged."/>}
             {personal && viewing && <>
               <NetworkFilters data={historyNetworks} all={t('All networks')} hint="The indexer checks this address on each selected network."/>

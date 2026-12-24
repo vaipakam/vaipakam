@@ -1415,7 +1415,8 @@ export async function visit(
       if (stage === 'welcome') {
         await see('Market data could not refresh.')
         offline = false
-        await click('Retry')
+        await click('Retry Base Sepolia')
+        await page.locator('.networkFailure').filter({hasText:'Base Sepolia'}).waitFor({state:'detached'})
         await page.getByRole('link',{name:'Home',exact:true}).click()
         await see('What would you like to do?')
         await click('Settings')

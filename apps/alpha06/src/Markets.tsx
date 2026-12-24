@@ -133,7 +133,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                 <Icon />
                 {t(label)}
               </span>
-              <strong>{n}</strong>
+              <strong>{books.length ? n : '—'}</strong>
             </div>
           ))}
         </div>
