@@ -750,6 +750,24 @@ dd {
   padding: 12px;
   border-radius: 10px;
 }
+.languageNotice { display: block; line-height: 1.5; margin-block-end: 14px; }
+.walletWaiting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block-end: 16px;
+  overflow-wrap: anywhere;
+}
+.walletWaiting span { flex: 1 1 22rem; }
+.walletWaiting button { margin-inline-start: auto; }
+header .primary:has(.cancelMenuLoad) {
+  background: var(--tint);
+  color: var(--green);
+  border-color: currentColor;
+  min-height: 44px;
+}
+header button.primary svg.cancelMenuLoad { display: block; flex: none; width: 17px; height: 17px; }
 .walletLoadNotice {
   display: flex;
   align-items: center;
@@ -2582,7 +2600,8 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
 .walletRoute > svg { width:28px; height:28px; flex:none }
 .walletRoute > div { flex:1 1 190px }
 .walletRoute small { display:block; margin-top:2px }
-.walletRoute button { background:var(--tint); color:var(--green); border-color:transparent }
+.walletRoute small[role="alert"] { margin-top: 10px; padding: 9px 12px; }
+.walletRoute button { min-height: 44px; white-space: normal; overflow-wrap: anywhere; background:var(--tint); color:var(--green); border-color:transparent }
 .walletRoute button:hover { border-color:currentColor }
 .walletAddress { overflow-wrap:anywhere }
 .portfolioTabs {

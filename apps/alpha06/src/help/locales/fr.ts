@@ -180,7 +180,7 @@ export default {
     "start/wallet": [
       "Portefeuille et réseau",
       "La connexion identifie les positions sans autoriser de dépenses.",
-      "Le menu du portefeuille se charge à l’ouverture. Aucune signature n’est demandée à ce stade. Marchés et Ordres partagent un filtre local. Ouvrir un marché choisit son réseau. Les positions se gèrent sur un seul réseau. Réseaux et Activité ont des filtres indépendants. Filtrer ne change pas le portefeuille. Son adresse permet de changer de réseau ou de se déconnecter. Les opérations exigent le bon réseau et compte. Les réglages incluent accès, thème et langue. Chaque réseau a ses soldes.",
+      "Le menu du portefeuille se charge à l’ouverture. Aucune signature n’est demandée à ce stade. Marchés et Ordres partagent un filtre local. Ouvrir un marché choisit son réseau. Les positions se gèrent sur un seul réseau. Réseaux et Activité ont des filtres indépendants. Filtrer ne change pas le portefeuille. Son adresse permet de changer de réseau ou de se déconnecter. Les opérations exigent le bon réseau et compte. Les réglages incluent accès, thème et langue. Chaque réseau a ses soldes. Pendant le chargement, la croix × en haut de page ou la touche Échap empêche l’ouverture du menu et conserve vos modifications. Les demandes déjà transmises au portefeuille se gèrent dans celui-ci.",
     ],
     "markets/explore": [
       "Explorer les marchés",
