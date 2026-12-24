@@ -97,6 +97,7 @@ export function Dialog({ title, close, children, topic }: { topic?: import('./he
 }
 export function Pages<T>({ rows, render, size = 10 }: { rows: T[]; render: (slice: T[]) => ReactNode; size?: number }) {
   const [page, set] = useState(0)
+  const t = useDisplayText()
   const last = Math.max(0, Math.ceil(rows.length / size) - 1),
     current = Math.min(last, page)
   return (
@@ -104,12 +105,12 @@ export function Pages<T>({ rows, render, size = 10 }: { rows: T[]; render: (slic
       {render(rows.slice(size * current, size * (current + 1)))}
       {last > 0 && (
         <footer className="between">
-          {rows.length} results · Page {current + 1} of {last + 1}
+          <span>{t('Results')} · {rows.length} · {t('Page')} <bdi dir="ltr">{current + 1} / {last + 1}</bdi></span>
           <div className="row">
-            <button aria-label="Previous" disabled={!current} onClick={() => set(current - 1)}>
+            <button type="button" aria-label={t('Previous')} disabled={!current} onClick={() => set(current - 1)}>
               <ChevronLeft />
             </button>
-            <button aria-label="Next" disabled={current === last} onClick={() => set(current + 1)}>
+            <button type="button" aria-label={t('Next')} disabled={current === last} onClick={() => set(current + 1)}>
               <ChevronRight />
             </button>
           </div>

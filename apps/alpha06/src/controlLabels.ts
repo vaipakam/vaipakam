@@ -1,5 +1,9 @@
 // Display only. Order follows the locales in language.ts.
 export const controlLabels = {
+  "Previous": ["Anterior", "Précédent", "Zurück", "முந்தையது", "पिछला", "上一页", "前へ", "이전", "السابق"],
+  "Next": ["Siguiente", "Suivant", "Weiter", "அடுத்தது", "अगला", "下一页", "次へ", "다음", "التالي"],
+  "Page": ["Página", "Page", "Seite", "பக்கம்", "पृष्ठ", "页", "ページ", "페이지", "صفحة"],
+  "Results": ["Resultados", "Résultats", "Ergebnisse", "முடிவுகள்", "परिणाम", "结果", "結果", "결과", "النتائج"],
   "Active loan": ["Préstamo activo","Prêt actif","Aktiver Kredit","செயலில் உள்ள கடன்","सक्रिय ऋण","进行中的贷款","実行中のローン","진행 중인 대출","قرض نشط"],
   "day": ["día","jour","Tag","நாள்","दिन","天","日","일","يوم"],
   "Loan principal": ["Capital del préstamo","Capital du prêt","Kreditbetrag","அசல்","मूल ऋण राशि","本金","元本","대출 원금","أصل القرض"],
