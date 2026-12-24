@@ -17,7 +17,7 @@ import {
 } from '../../../packages/lib/src/alertsMessage.ts'
 import { clients } from './protocol.ts'
 import { network, networkId } from './chains.ts'
-import { agent, validFields, configured, paths, answer, markerChoice, type Action, type events } from './channels.ts'
+import { agent, configured, paths, answer, markerChoice, type Action, type events } from './channels.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { AlertPreferences } from './AlertPreferences.tsx'
 import { available, options } from './channelService.ts'
