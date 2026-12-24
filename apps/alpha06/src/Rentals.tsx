@@ -18,6 +18,51 @@ import './rentals.css'
 
 type Collection = ReturnType<typeof supportedCollections>[number]
 type Entry = { id: Network; c: Collection; o: AssetOrder }
+const rentalPath = 'markets/rent'
+
+// Use the same quantity, daily price and term subtotal in the book and in the editor.
+function RentalTerms({ o, mine = false }: { o: AssetOrder; mine?: boolean }) {
+  const t = useDisplayText(),
+    r = useRentalText()
+  return (
+    <>
+      <div>
+        <small>
+          {mine ? r('mine') : r('order')} #{o.offerId}
+        </small>
+        <strong>
+          {o.offerType === 0 ? r('listing') : r('bid')} · {t('Quantity')} {o.quantity}
+        </strong>
+      </div>
+      <div>
+        <small>{t('Daily rent')}</small>
+        <bdi dir="ltr">{exact(BigInt(o.amount))} mUSDC</bdi>
+      </div>
+      <div>
+        <small>{t('Term in days')}</small>
+        <bdi>{o.durationDays}</bdi>
+      </div>
+      <div>
+        <small>{r('summary')}</small>
+        <strong>
+          <bdi dir="ltr">{exact(BigInt(o.amount) * BigInt(o.durationDays))} mUSDC</bdi>
+        </strong>
+      </div>
+      <span>
+        {t('Check terms')} <ArrowRight size={17} />
+      </span>
+    </>
+  )
+}
+
+export function RentalAlternative({ o }: { o: AssetOrder }) {
+  return (
+    <a className="rentRow rentAlternative" href={marketLink(networkId, rentalPath + '/' + o.offerId)}>
+      <RentalTerms o={o} />
+    </a>
+  )
+}
+
 export function RentalMarket({
   rows,
   ids,
@@ -63,11 +108,11 @@ export function RentalMarket({
         </label>
         {available && (
           <>
-            <a className="rentAction" href={marketLink(available, 'markets/rent/new')}>
+            <a className="rentAction" href={marketLink(available, rentalPath + '/new')}>
               <Box size={18} />
               {t('Rent out my NFT')}
             </a>
-            <a className="rentAction" href={marketLink(available, 'markets/rent/request')}>
+            <a className="rentAction" href={marketLink(available, rentalPath + '/request')}>
               <KeyRound size={18} />
               {r('request')}
             </a>
@@ -104,7 +149,7 @@ export function RentalMarket({
               const Icon = c.standard === 2 ? Layers : c.name === 'Art NFT' ? Art : Box
               const mine = o.creator?.toLowerCase() === account?.toLowerCase() && !!account
               return (
-                <a key={id + '-' + o.offerId} className="rentRow" href={marketLink(id, 'markets/rent/' + o.offerId)}>
+                <a key={id + '-' + o.offerId} className="rentRow" href={marketLink(id, rentalPath + '/' + o.offerId)}>
                   <div className="rentToken">
                     <i>
                       <Icon size={23} />
@@ -116,31 +161,7 @@ export function RentalMarket({
                       <Badge id={id} />
                     </div>
                   </div>
-                  <div>
-                    <small>
-                      {mine ? r('mine') : r('order')} #{o.offerId}
-                    </small>
-                    <strong>
-                      {o.offerType === 0 ? r('listing') : r('bid')} · {t('Quantity')} {o.quantity}
-                    </strong>
-                  </div>
-                  <div>
-                    <small>{t('Daily rent')}</small>
-                    <bdi dir="ltr">{exact(BigInt(o.amount))} mUSDC</bdi>
-                  </div>
-                  <div>
-                    <small>{t('Term in days')}</small>
-                    <bdi>{o.durationDays}</bdi>
-                  </div>
-                  <div>
-                    <small>{r('summary')}</small>
-                    <strong>
-                      <bdi dir="ltr">{exact(BigInt(o.amount) * BigInt(o.durationDays))} mUSDC</bdi>
-                    </strong>
-                  </div>
-                  <span>
-                    {t('Check terms')} <ArrowRight size={17} />
-                  </span>
+                  <RentalTerms o={o} mine={mine} />
                 </a>
               )
             })

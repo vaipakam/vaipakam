@@ -5,23 +5,21 @@ import { marketPage, origin } from './marketPage.mjs'
 import { now, offers, m } from './orderFixture.mjs'
 
 const amount = '2000000000000000000'
-const rows = offers
-  .slice(0, 3)
-  .map((o, i) => ({
-    ...o,
-    allowsPartialRepay: false,
-    useFullTermInterest: false,
-    assetType: i === 2 ? 2 : 1,
-    offerType: i === 1 ? 1 : 0,
-    lendingAsset: [m.rentalNft, m.rentalNft2, m.multiToken][i],
-    amount,
-    amountMax: amount,
-    prepayAsset: m.liquidToken2,
-    tokenId: String(117 + i),
-    quantity: i === 2 ? '4' : '1',
-    interestRateBps: 0,
-    interestRateBpsMax: 0,
-  }))
+const rows = offers.slice(0, 3).map((o, i) => ({
+  ...o,
+  allowsPartialRepay: false,
+  useFullTermInterest: false,
+  assetType: i === 2 ? 2 : 1,
+  offerType: i === 1 ? 1 : 0,
+  lendingAsset: [m.rentalNft, m.rentalNft2, m.multiToken][i],
+  amount,
+  amountMax: amount,
+  prepayAsset: m.liquidToken2,
+  tokenId: String(117 + i),
+  quantity: i === 2 ? '4' : '1',
+  interestRateBps: 0,
+  interestRateBpsMax: 0,
+}))
 const browser = await chromium.launch({
   executablePath:
     process.env.CHROMIUM_PATH || (!existsSync(chromium.executablePath()) ? '/usr/bin/chromium' : undefined),
@@ -81,7 +79,14 @@ try {
           const editing = ['new', 'request'].includes(route)
           const inputs = page.locator('.rentEditor input[inputmode]')
           if (editing) {
-            await inputs.nth(0).fill(route === 'new' ? '117' : '118')
+            if (route === 'new') await page.locator('.rentFields select').selectOption({ index: 1 })
+            await inputs.nth(0).fill(route === 'new' ? '118' : '117')
+            const other = page.locator('.rentEditor a[href="#/markets/rent/' + (route === 'new' ? '2' : '1') + '"]')
+            const terms = await other.innerText({ timeout: 4000 })
+            assert.doesNotMatch(terms, /APR/)
+            assert.match(terms, /2 mUSDC/)
+            assert.ok(terms.includes(route === 'new' ? '20 mUSDC' : '14 mUSDC'))
+            if (language === 'en') assert.match(terms, /Daily rent/)
             await inputs.nth(1).fill('2.125')
             await inputs.nth(2).fill('366')
             assert.doesNotMatch(await page.locator('.rentFigures').innerText(), /mUSDC/)

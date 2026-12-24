@@ -1,5 +1,5 @@
 import { fixedRental } from './rental.ts'
-import { RentalMarket, RentSummary } from './Rentals.tsx'
+import { RentalMarket, RentSummary, RentalAlternative } from './Rentals.tsx'
 import { useRentalText } from './rentalCopy.ts'
 import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
@@ -376,14 +376,18 @@ function Editor({
       {alternatives.length > 0 && (
         <div className="panel pad">
           <strong>{r('opposite')}</strong>
-          {alternatives.slice(0, 4).map((o) => (
-            <p key={o.offerId}>
-              <a href={'#/markets/' + (rent ? 'rent' : 'nft') + '/' + o.offerId}>
-                Review #{o.offerId} · {exact(BigInt(o.amount))} mUSDC {pct(o.interestRateBps) + ' APR'} ·{' '}
-                {o.durationDays} days
-              </a>
-            </p>
-          ))}
+          {alternatives.slice(0, 4).map((o) =>
+            rent ? (
+              <RentalAlternative key={o.offerId} o={o} />
+            ) : (
+              <p key={o.offerId}>
+                <a href={'#/markets/nft/' + o.offerId}>
+                  Review #{o.offerId} · {exact(BigInt(o.amount))} mUSDC {pct(o.interestRateBps) + ' APR'} ·{' '}
+                  {o.durationDays} days
+                </a>
+              </p>
+            ),
+          )}
           {!rent && <small>Check quantity and terms before accepting.</small>}
         </div>
       )}
