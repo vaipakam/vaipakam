@@ -1,5 +1,5 @@
 {
-  "": "76fd6c1003093250",
+  "": "74aa6f52decb5631",
   "chapter.dashboard": "8de9546c442587ff",
   "dashboard.your-vault": "a3b76d9de19ffedf",
   "dashboard.your-loans": "52a347d604a0862e",
@@ -41,7 +41,7 @@
   "chapter.loan-details": "c092305523ea4c34",
   "loan-details.overview": "0aa1065538bca7c2",
   "loan-details.terms": "94a14d81773c581d",
-  "loan-details.collateral-risk": "b2ea1bd6d0062891",
+  "loan-details.collateral-risk": "b2c31d518a492b4a",
   "loan-details.collateral-risk:lender": "323462da2f05c31b",
   "loan-details.collateral-risk:borrower": "3037356b64d605c1",
   "loan-details.parties": "ea561cbb2796db6d",

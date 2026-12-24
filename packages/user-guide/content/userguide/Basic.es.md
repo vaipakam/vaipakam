@@ -1,19 +1,3 @@
-# Vaipakam — Guía del usuario (Modo básico)
-
-Explicaciones cercanas y en lenguaje sencillo de cada tarjeta de la
-aplicación. Cada sección corresponde a un icono de información `(i)`
-junto al título de una tarjeta.
-
-> **Estás leyendo la versión Básica.** Corresponde al modo **Básico**
-> de la app (la vista más sencilla, con menos controles y valores
-> predeterminados más seguros). Para un recorrido más técnico y
-> detallado, cambia la app al modo **Avanzado** — abre Configuración
-> (icono del engranaje en la esquina superior derecha) → **Modo** →
-> **Avanzado**. Los enlaces "Aprender más" (i) dentro de la app
-> abrirán entonces la guía Avanzada.
-
----
-
 <a id="chapter.dashboard"></a>
 
 ## Dashboard
@@ -521,22 +505,6 @@ de interés, la duración y cuánto interés se ha acumulado hasta
 ahora. Nada de esto cambia una vez que el préstamo está abierto. (Si
 hacen falta términos distintos, refinancia —la app crea un préstamo
 nuevo y paga éste en la misma transacción.)
-
-<a id="loan-details.collateral-risk"></a>
-
-### Colateral y riesgo
-
-El colateral en este préstamo, además de los números de riesgo en
-vivo —Health Factor y LTV. **Health Factor** es una única puntuación
-de seguridad: por encima de 1 significa que el colateral cubre
-cómodamente el préstamo; cerca de 1 significa que es arriesgado y el
-préstamo podría liquidarse. **LTV** es "cuánto se pidió prestado vs.
-el valor de lo que se aportó". Los umbrales en los que la posición
-se vuelve insegura están en la misma tarjeta.
-
-Si el colateral es ilíquido (un NFT o un token sin feed de precio en
-vivo), estos números no pueden calcularse. Ambas partes aceptaron
-ese resultado al crear la oferta.
 
 <a id="loan-details.collateral-risk:lender"></a>
 

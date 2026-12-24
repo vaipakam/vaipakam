@@ -1,19 +1,3 @@
-# Vaipakam — Guide utilisateur (Mode Basique)
-
-Explications claires et accessibles de chaque carte de l'application.
-Chaque section correspond à une icône d'information `(i)` à côté du
-titre d'une carte.
-
-> **Vous lisez la version Basique.** Elle correspond au mode
-> **Basique** de l'app (la vue plus simple, avec moins de contrôles
-> et des valeurs par défaut plus sûres). Pour une présentation plus
-> technique et détaillée, basculez l'app en mode **Avancé** —
-> ouvrez les Paramètres (icône d'engrenage en haut à droite) →
-> **Mode** → **Avancé**. Les liens « En savoir plus » (i) dans l'app
-> ouvriront alors le guide Avancé.
-
----
-
 <a id="chapter.dashboard"></a>
 
 ## Tableau de bord
@@ -530,23 +514,6 @@ jusqu'à présent. Aucun de ces éléments ne change une fois le prêt
 ouvert. (Si des conditions différentes sont nécessaires, refinance
 — l'application crée un nouveau prêt et règle celui-ci dans la même
 transaction.)
-
-<a id="loan-details.collateral-risk"></a>
-
-### Collatéral & Risque
-
-Le collatéral sur ce prêt, plus les chiffres de risque en direct —
-Health Factor et LTV. Le **Health Factor** est un score de sécurité
-unique : au-dessus de 1, le collatéral couvre confortablement le
-prêt ; proche de 1, c'est risqué et le prêt pourrait être liquidé.
-Le **LTV** mesure "combien a été emprunté par rapport à la valeur
-de ce qui a été déposé". Les seuils où la position devient
-dangereuse figurent sur la même carte.
-
-Si le collatéral est illiquide (un NFT ou un token sans flux de
-prix en direct), ces chiffres ne peuvent pas être calculés. Les
-deux parties ont accepté ce résultat lors de la création de
-l'offre.
 
 <a id="loan-details.collateral-risk:lender"></a>
 

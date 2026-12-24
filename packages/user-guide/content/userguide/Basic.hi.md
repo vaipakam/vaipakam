@@ -1,18 +1,3 @@
-# Vaipakam — उपयोगकर्ता मार्गदर्शिका (Basic Mode)
-
-ऐप के हर कार्ड की सरल, साफ़ और व्यवहारिक व्याख्या। हर सेक्शन
-किसी कार्ड के शीर्षक के पास दिखने वाले `(i)` info icon से जुड़ा
-हुआ है।
-
-> **आप Basic वर्ज़न पढ़ रहे हैं।** यह ऐप के **Basic** मोड से
-> मेल खाता है — यानी कम नियंत्रणों वाला सरल दृश्य और सुरक्षित
-> डिफ़ॉल्ट। ज़्यादा तकनीकी और विस्तृत walkthrough चाहिए तो ऐप को
-> **Advanced** मोड में बदलें — Settings खोलें (ऊपर-दाएँ कोने
-> में gear icon) → **Mode** → **Advanced**। इसके बाद ऐप के भीतर
-> मौजूद (i) "Learn more" लिंक Advanced गाइड खोलेंगे।
-
----
-
 <a id="chapter.dashboard"></a>
 
 ## Dashboard
@@ -508,21 +493,6 @@ interest rate, duration, और अब तक कितना ब्याज ac
 loan open होने के बाद ये terms नहीं बदलते। (यदि अलग terms चाहिए,
 तो refinance करें — ऐप नया loan बनाता है और इसी transaction में
 पुराने loan को चुका देता है।)
-
-<a id="loan-details.collateral-risk"></a>
-
-### Collateral & Risk
-
-इस loan का collateral और live risk numbers — Health Factor और
-LTV। **Health Factor** एक safety score है: 1 से ऊपर मतलब
-collateral loan को आराम से cover कर रहा है; 1 के पास मतलब risk
-बढ़ रहा है और loan liquidate हो सकता है। **LTV** बताता है:
-"कितना उधार लिया गया बनाम रखे गए collateral की कीमत"। position
-कब unsafe होती है, उसके thresholds इसी card पर दिखते हैं।
-
-यदि collateral illiquid है (NFT या बिना live price feed
-वाली token), तो ये संख्याएँ निकाली नहीं जा सकतीं। दोनों पक्ष
-offer बनाते समय इस परिणाम पर सहमत हुए थे।
 
 <a id="loan-details.collateral-risk:lender"></a>
 

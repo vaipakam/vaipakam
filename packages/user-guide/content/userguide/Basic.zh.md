@@ -1,16 +1,3 @@
-# Vaipakam — 用户指南 (Basic Mode)
-
-这是 App 中每张 card 的友好、清晰说明。每个章节都对应 card 标题
-旁边的 `(i)` info icon。
-
-> **您正在阅读 Basic 版本。** 它对应 App 的 **Basic** 模式
-> (界面更简单、控件更少、默认设置更稳妥)。如果想看更技术化、
-> 更详细的 walkthrough，请将 App 切换到 **Advanced** 模式 —
-> 打开 Settings (右上角的齿轮图标) → **Mode** → **Advanced**。
-> 之后 App 内的 (i) "Learn more" 链接会开始打开 Advanced 指南。
-
----
-
 <a id="chapter.dashboard"></a>
 
 ## Dashboard
@@ -439,19 +426,6 @@ loan 的固定部分：出借的 asset、金额、interest rate、duration，
 以及到目前为止累计的 interest。loan 开启后这些都不会改变。(如果
 需要不同的 terms，可以 refinance — App 会创建一笔新 loan，并在同一
 transaction 中偿还旧 loan。)
-
-<a id="loan-details.collateral-risk"></a>
-
-### Collateral & Risk
-
-这笔 loan 的 collateral，以及 live risk 指标 — Health Factor 和
-LTV。**Health Factor** 是一个安全分数：高于 1 表示 collateral 能
-比较从容地覆盖 loan；接近 1 则说明风险升高，loan 可能被 liquidate。
-**LTV** 表示 "借了多少 vs. 放入的 collateral 价值"。position 变得
-unsafe 的 thresholds 也会显示在同一张 card 上。
-
-如果 collateral 是 illiquid (NFT，或没有 live price feed 的 token)，
-这些数字无法计算。双方在创建 offer 时已经同意了这种结果。
 
 <a id="loan-details.collateral-risk:lender"></a>
 

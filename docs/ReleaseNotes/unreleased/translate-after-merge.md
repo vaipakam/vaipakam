@@ -6,7 +6,7 @@ One rule covers every surface: a text that is not translated yet is simply absen
 
 When an English text changes, its old translations are taken out by a command, so nobody reads a translation of something the English no longer says. A check refuses a guide or site change where that command was not run. The other checks still refuse a translation that is present and wrong: a text the English no longer has, a lost placeholder, a damaged marker, an empty value.
 
-Twenty-five guide sections and one app sentence had changed in English without their translations following. They now show the English in the other nine languages.
+Twenty-seven guide sections and one app sentence had changed in English without their translations following. They now show the English in the other nine languages.
 
 What is waiting for translation is listed in the summary of the checks on every change, and one command prints the list. The same command can refuse any gap; that is the gate to run before mainnet.
 

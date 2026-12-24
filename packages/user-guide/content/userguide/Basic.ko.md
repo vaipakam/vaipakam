@@ -1,17 +1,3 @@
-# Vaipakam — 사용자 가이드 (Basic Mode)
-
-앱의 각 카드를 친절하고 쉬운 한국어로 설명합니다. 각 섹션은
-카드 제목 옆의 `(i)` info icon과 연결되어 있습니다.
-
-> **Basic 버전을 읽고 있습니다.** 앱의 **Basic** 모드(컨트롤을
-> 줄이고 안전한 기본값을 둔 단순한 화면)에 맞춘 안내입니다. 더
-> 기술적이고 자세한 walkthrough가 필요하다면 앱을 **Advanced**
-> 모드로 전환하세요 — Settings 열기(우측 상단 톱니바퀴 아이콘)
-> → **Mode** → **Advanced**. 그 뒤 앱 안의 (i) "Learn more"
-> 링크는 Advanced 가이드를 열게 됩니다.
-
----
-
 <a id="chapter.dashboard"></a>
 
 ## Dashboard
@@ -474,21 +460,6 @@ rate, duration, 그리고 지금까지 accrued된 interest. loan이 open된
 이후로는 이 중 어떤 것도 바뀌지 않습니다. (다른 terms가 필요하면
 refinance합니다 — 앱이 새 loan을 만들고 같은 transaction에서 이 loan을
 갚습니다.)
-
-<a id="loan-details.collateral-risk"></a>
-
-### Collateral & Risk
-
-이 loan의 collateral과 live risk numbers — Health Factor와 LTV입니다.
-**Health Factor**는 하나의 safety score입니다: 1을 넘으면 collateral이
-loan을 충분히 cover한다는 뜻이고, 1에 가까울수록 위험해져 loan이
-liquidate될 수 있습니다. **LTV**는 "빌린 amount vs. 맡긴 것의 value"
-입니다. position이 unsafe해지는 thresholds도 같은 카드에서 확인할 수
-있습니다.
-
-collateral이 illiquid(NFT 또는 live price feed가 없는 token)라면 이
-numbers는 계산할 수 없습니다. 양쪽 모두 offer creation 시 그 outcome에
-동의한 상태입니다.
 
 <a id="loan-details.collateral-risk:lender"></a>
 

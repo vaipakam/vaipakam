@@ -1,19 +1,3 @@
-# Vaipakam — Benutzerhandbuch (Basic-Modus)
-
-Verständliche, alltagssprachliche Erklärungen zu jeder Karte in der
-App. Jeder Abschnitt entspricht einem `(i)`-Info-Symbol neben einem
-Karten-Titel.
-
-> **Sie lesen die Basic-Version.** Sie entspricht dem **Basic**-Modus
-> der App (die einfachere Ansicht mit weniger Steuerelementen und
-> sichereren Voreinstellungen). Für eine technischere, detailliertere
-> Anleitung wechseln Sie die App in den **Advanced**-Modus — öffnen
-> Sie Einstellungen (Zahnrad-Symbol oben rechts) → **Modus** →
-> **Advanced**. Die "Mehr erfahren"-Links (i) in der App öffnen dann
-> das Advanced-Handbuch.
-
----
-
 <a id="chapter.dashboard"></a>
 
 ## Dashboard
@@ -530,22 +514,6 @@ angesammelt haben. Nichts davon ändert sich, sobald der Loan
 eröffnet ist. (Wenn andere Konditionen gebraucht werden,
 refinanzieren — die App erstellt einen frischen Loan und zahlt
 diesen in derselben Transaktion ab.)
-
-<a id="loan-details.collateral-risk"></a>
-
-### Collateral & Risiko
-
-Das Collateral auf diesem Loan, plus die Live-Risikozahlen —
-Health Factor und LTV. **Health Factor** ist ein einziger
-Sicherheitsscore: über 1 bedeutet, dass das Collateral den Loan
-bequem deckt; nahe 1 bedeutet, dass es riskant ist und der Loan
-liquidiert werden könnte. **LTV** ist "wie viel wurde geliehen vs.
-dem Wert dessen, was hinterlegt wurde". Die Schwellen, an denen
-die Position unsicher wird, stehen auf derselben Karte.
-
-Wenn das Collateral illiquid ist (ein NFT oder ein Token ohne
-Live-Preisfeed), können diese Zahlen nicht berechnet werden. Beide
-Seiten haben diesem Ergebnis bei der Offer-Erstellung zugestimmt.
 
 <a id="loan-details.collateral-risk:lender"></a>
 
