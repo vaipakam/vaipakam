@@ -1,7 +1,8 @@
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import { useNftLoanText } from './nftLoanCopy.ts'
 import { NftRows } from './NftRows.tsx'
 import { repaymentLabels, windowLabels } from './advancedText.ts'
-import { DisplayLanguage, useDisplayText, useAdvancedText, useTransactionText } from './displayContext.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import {utcStamp} from './datedOrder.ts'
 import { payoffParts } from './positionRules.ts'
 import {DraftFields} from "./managementDraft.ts"

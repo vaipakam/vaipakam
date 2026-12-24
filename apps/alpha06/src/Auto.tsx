@@ -1,7 +1,7 @@
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import {useContext} from 'react'
 import {ruleText} from './ruleCopy.ts'
 import {DisplayLanguage} from './displayContext.ts'
-import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import {RiskRange} from "./RiskRange.tsx"
 import { refusal } from './waveRefusal.ts'

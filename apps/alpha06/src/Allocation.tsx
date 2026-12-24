@@ -1,5 +1,6 @@
+import { useTransactionText } from './transactionContext.ts'
 import { useContext } from 'react'
-import { DisplayLanguage, useTransactionText } from './displayContext.ts'
+import { DisplayLanguage } from './displayContext.ts'
 import { matchText } from './matchText.ts'
 import { durationLabel } from './calendar.ts'
 import { Help } from './help/Guide.tsx'

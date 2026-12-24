@@ -1,5 +1,6 @@
+import { useTransactionText } from './transactionContext.ts'
 import { marketText } from './help/marketText.ts'
-import { DisplayLanguage, useTransactionText } from './displayContext.ts'
+import { DisplayLanguage } from './displayContext.ts'
 import { WalletAction } from './walletContext.ts'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'

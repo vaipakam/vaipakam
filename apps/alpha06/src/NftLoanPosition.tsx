@@ -1,5 +1,6 @@
+import { useTransactionText } from './transactionContext.ts'
 import { useContext } from 'react'
-import { DisplayLanguage, useDisplayText, useTransactionText } from './displayContext.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { diamond } from './protocol.ts'
 import { network, networkId } from './chains.ts'
 import { supportedCollections } from './discovery.ts'

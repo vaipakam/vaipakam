@@ -1,4 +1,5 @@
-import { DisplayLanguage, useTransactionText } from './displayContext.ts'
+import { useTransactionText } from './transactionContext.ts'
+import { DisplayLanguage } from './displayContext.ts'
 import { ruleText } from './ruleCopy.ts'
 import { marketText } from './help/marketText.ts'
 import { useContext, useState } from 'react'

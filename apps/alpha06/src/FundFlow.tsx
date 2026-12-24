@@ -1,4 +1,4 @@
-import { useTransactionText } from './displayContext.ts'
+import { useTransactionText } from './transactionContext.ts'
 import { Help } from './help/Guide.tsx'
 import { network } from './chains.ts'
 

@@ -1,6 +1,7 @@
+import { useTransactionText } from './transactionContext.ts'
 import type { Address, EIP1193Provider } from 'viem'
 import { useEffect, useState } from 'react'
-import { useDisplayText, useTransactionText } from './displayContext.ts'
+import { useDisplayText } from './displayContext.ts'
 import { ManageItem } from './ItemPosition.tsx'
 import { useRentalText } from './rentalCopy.ts'
 import { useWalletProvider } from './walletContext.ts'
