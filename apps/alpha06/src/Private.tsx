@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
@@ -316,6 +317,7 @@ export default function Private({
   fragment?: string
   payload?: string
 }) {
+  const txText = useTransactionText()
   const p = useWalletProvider()
   const [book, set] = useState<Book | undefined>(() => {
     try {
@@ -482,7 +484,7 @@ export default function Private({
       )}
       {message && (
         <p role="status" className="privStatus">
-          <Notice text={message}/>
+          <Notice text={txText(message)}/>
         </p>
       )}
       {incoming && !received && message === unavailable && (

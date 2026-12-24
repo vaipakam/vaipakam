@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import {utcStamp} from './datedOrder.ts'
 import { indexed } from './indexAgreement.ts'
 import { limited } from './discovery.ts'
@@ -295,6 +296,7 @@ export function NetworkPositions({
   alerts?: boolean
   ids: Network[]
 }) {
+  const t = useDisplayText()
   const address = owner.toLowerCase()
   const [records, save] = useState<
     Partial<
@@ -332,8 +334,7 @@ export function NetworkPositions({
     <section className="panel pad overview">
 
       <p>
-        The indexer checks your public wallet address on the selected networks. Open a network to verify your current positions
-        and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.
+        {t('The indexer checks your public wallet address on the selected networks. Open a network to verify your current positions and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.')}
       </p>
       {data.states.filter(n => ids.includes(n.id)).map((n) => {
         const record = records[n.id]?.address === address ? records[n.id] : undefined
@@ -352,17 +353,17 @@ export function NetworkPositions({
                 <Badge id={n.id} />
                 <b>
                   {record?.loans
-                    ? owned.length + ' positions'
+                    ? t('Positions') + ' · ' + owned.length
                     : record
-                      ? 'Positions unavailable'
-                      : 'Checking positions…'}{' '}
-                  · {record?.orders ? orders.length + ' orders' : record ? 'Orders unavailable' : 'Checking orders…'}
+                      ? t('Positions unavailable')
+                      : t('Checking positions…')}{' '}
+                  · {record?.orders ? t('Orders') + ' · ' + orders.length : record ? t('Orders unavailable') : t('Checking orders…')}
                 </b>{' '}
                 <small>{n.state}</small>
               </div>
               {n.id !== networkId ? <a href={marketLink(n.id, alerts ? 'activity/alerts' : 'portfolio/networks')}>
-                Open →
-              </a> : <small>Selected</small>}
+                {t('Open')} →
+              </a> : <small>{t('Selected')}</small>}
             </div>
             {!!record?.orders?.hidden && <p>{omission(record.orders.hidden, 'order')} This overview excludes unverified terms and multiple collateral assets.</p>}
             {!!record?.loans?.hidden && <p>{omission(record.loans.hidden, 'position')} This overview excludes loans with multiple collateral assets.</p>}
