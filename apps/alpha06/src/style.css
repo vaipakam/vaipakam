@@ -2897,6 +2897,17 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .management .loanTasks button:hover { border-color:var(--green) }
 .managementFrame :is([data-task],summary) { scroll-margin-top:16px }
 .managementFrame [data-task]:focus-visible { outline:2px solid var(--green); outline-offset:3px }
+.channelSettings .alertPreferences fieldset { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
+.alertPreferences .alertLevels { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.channelSettings .alertPreferences label { min-width:0 }
+.channelSettings .alertPreferences :is(select,input) { width:100%; min-width:0; min-height:44px; font-size:16px; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px }
+.alertPreferences [role=alert] { color:var(--ink); font-weight:600 }
+.alertPreferences [role=status]:empty { display:none }
+.channelSettings .alertPreferences button.primary { justify-content:center; background:var(--accent); color:#081a17; font-weight:600 }
+.channelSettings .alertPreferences button:disabled { opacity:.5; cursor:default }
+.alertPreferences [role=status]:not(:empty) { padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--wash) }
+.alertPreferences > summary::after { content:'+'; margin-left:auto }
+.alertPreferences[open] > summary::after { content:'−' }
 /* Allow long labels to use another line without moving actions off the screen. */
 .toolbar .tabs, .activityLinks { min-width:0; flex-wrap:wrap }
 .toolbar .tabs button, .directoryTools .networks button, .directoryTools .networks a,
