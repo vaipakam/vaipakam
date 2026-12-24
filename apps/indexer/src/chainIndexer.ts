@@ -63,6 +63,7 @@ import { ORPHAN_MOVE_COST, orphanMoveAffords, withdrawOrphanLoan } from './loanO
 // see the module for why the copy it replaced was a defect (#2190 round 3).
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { recordLoanLifecycle } from './loanLifecycleGuard';
+import { recordOfferRefundHolds } from './offerRefundHolds';
 import {
   RENTAL_SEED_CURSOR_KIND,
   RENTAL_SEED_PASS_COST,
@@ -178,6 +179,7 @@ import {
   describeReplacedAnchor,
   readAnchorCandidate,
 } from './reorgGuard';
+import { chainHeadStatement, recordChainHead } from './replayState';
 import { activityRefs } from '@vaipakam/lib/activityRefs';
 import { activityActor } from '@vaipakam/lib/activityActor';
 import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
@@ -390,10 +392,19 @@ async function readNotifiedCursor(env: Env, chainId: number, kind: string): Prom
 /** The highest block whose inbox rows are PROVEN written: the keeper-facing
  *  stamp or the written frontier, whichever is higher ({@link notifiedFrontier}). */
 async function readNotifiedWatermark(env: Env, chainId: number): Promise<bigint | null> {
-  const [stamp, written] = await Promise.all([
-    readNotifiedCursor(env, chainId, NOTIFIED_CURSOR_KIND),
-    readNotifiedCursor(env, chainId, NOTIFIED_WRITTEN_CURSOR_KIND),
-  ]);
+  // Both cursors in ONE read: the pass has a fixed number of D1 statements, and
+  // the one saved here is what the safe-head record costs it (#3733).
+  const { results } = await env.DB.prepare(
+    `SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?)`,
+  )
+    .bind(chainId, NOTIFIED_CURSOR_KIND, NOTIFIED_WRITTEN_CURSOR_KIND)
+    .all<{ kind: string; last_block: number }>();
+  const at = (kind: string): bigint | null => {
+    const row = (results ?? []).find((r) => r.kind === kind);
+    return row ? BigInt(row.last_block) : null;
+  };
+  const stamp = at(NOTIFIED_CURSOR_KIND);
+  const written = at(NOTIFIED_WRITTEN_CURSOR_KIND);
   return notifiedFrontier(stamp, written);
 }
 
@@ -2512,6 +2523,9 @@ async function runChainPass(
   // must see. The one step kept is the market-summary sweep, which removes
   // markets whose only order expired BY CLOCK.
   if (heldOnGuess) {
+    // #3733 — the head is unknown this tick, and is recorded as unknown
+    // (replayState.ts), so no lag is stated from an older reading.
+    await recordChainHead(env.DB, { chainId, safeHead: null });
     await sweepMarketSummaries(env, chainId, Math.floor(Date.now() / 1000));
     return {
       ...emptyResult('settled-head-unavailable'),
@@ -2608,6 +2622,9 @@ async function runChainPass(
   }
 
   if (scanFrom > head) {
+    // #3733 — record the safe head, which ends a replay whose cursor has
+    // reached it (replayState.ts).
+    await recordChainHead(env.DB, { chainId, safeHead: head });
     // #1415 second guard: a head MATERIALLY below our own cursor is
     // never healthy on these chains (the safe-tag reorg horizon is far
     // smaller) — likelier a lagging replica or a mis-pointed RPC that
@@ -3062,6 +3079,9 @@ async function runChainPass(
     // comings-into-force and each wallet's acceptances. Its own two tables
     // only; the book's marks are folded from them at read time.
     await recordTermsLogs(env.DB, chainId, logs, blockTimestamps);
+    // #3744 — offer amounts kept for an offer token's holder, their
+    // collections, and the holder as the token moves. Its own table only.
+    await recordOfferRefundHolds(env.DB, chainId, logs, blockTimestamps);
     // #3882 — the rental rights table, folded from VaultRentalUpdated alone.
     // Its own table only; a later update replaces a row, an older one never.
     await recordRentalRights(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
@@ -3320,6 +3340,10 @@ async function runChainPass(
         ? [anchorUpsert(env.DB, { chainId, block: nextAnchor.block, hash: nextAnchor.hash, nowSec: now })]
         : []),
       ...(scanTo >= scanFrom ? releaseReplayedRows(env.DB, { chainId, through: scanTo, nowSec: now }) : []),
+      // #3733 — the safe head this pass scanned against, and the end of a
+      // replay this cursor write catches up (replayState.ts). Last, so it
+      // reads the cursor just written.
+      chainHeadStatement(env.DB, { chainId, safeHead: head, nowSec: now }),
     ]);
   }
 
@@ -3634,6 +3658,47 @@ export interface DecodedLog {
   logIndex: number;
 }
 
+interface CreatedFields {
+  assetType: number | bigint;
+  collateralAssetType: number | bigint;
+  amount: bigint;
+  tokenId: bigint;
+  collateralAsset: Address;
+  collateralAmount: bigint;
+  interestRateBps: bigint;
+  durationDays: bigint;
+  amountMax: bigint;
+  interestRateBpsMax: bigint;
+  expiresAt: bigint;
+  fillMode: number | bigint;
+  linkKind: number | bigint;
+}
+
+/** What `OfferCreatedDetails` states of a new offer, for the row written
+ *  without the offer's own read: that read may never be possible (a cancelled
+ *  unfilled offer is deleted on chain), and then this is all the row will ever
+ *  hold. Without the event the figures are placeholders, asset `'0x'`. */
+function createdTermColumns(terms: { lendingAsset: Address; fields: CreatedFields } | undefined) {
+  if (!terms) return ['0x', '0x', 0, 0, '0', '0', '0', 0, 0, '0', 0, 0, 0] as const;
+  const f = terms.fields;
+  return [
+    terms.lendingAsset.toLowerCase(),
+    f.collateralAsset.toLowerCase(),
+    Number(f.assetType),
+    Number(f.collateralAssetType),
+    f.tokenId.toString(),
+    f.amount.toString(),
+    f.amountMax.toString(),
+    Number(f.interestRateBps),
+    Number(f.interestRateBpsMax),
+    f.collateralAmount.toString(),
+    // stored-term: written as stored, never read here as the term.
+    Number(f.durationDays),
+    Number(f.expiresAt),
+    Number(f.fillMode),
+  ] as const;
+}
+
 export async function processOfferLogs(
   logs: DecodedLog[],
   env: Env,
@@ -3732,6 +3797,9 @@ export async function processOfferLogs(
   // companion (same transaction as OfferCreated). Written with the row; a
   // later OfferModified in the batch replays over it in log order.
   const createdLink = new Map<bigint, number>();
+  // …and the terms that companion states, for an offer the chain can no longer
+  // answer for (cancelled unfilled before it was indexed).
+  const createdTerms = new Map<bigint, { lendingAsset: Address; fields: CreatedFields }>();
   // #4537 — a basket offer's legs, from BasketLegsOffered (same step as
   // OfferCreated, whose companions name no collateral). An offer leg's
   // opening cap is always zero (it is stamped only when a loan opens), so the
@@ -3759,7 +3827,9 @@ export async function processOfferLogs(
         })),
       });
     } else if (log.eventName === 'OfferCreatedDetails') {
-      createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));
+      const fields = a.fields as CreatedFields;
+      createdLink.set(a.offerId as bigint, Number(fields.linkKind));
+      createdTerms.set(a.offerId as bigint, { lendingAsset: a.lendingAsset as Address, fields });
     } else if (log.eventName === 'OfferCreated') {
       created.push({
         offerId: a.offerId as bigint,
@@ -4036,7 +4106,8 @@ export async function processOfferLogs(
       continue;
     }
 
-    // Fallback: RPC failed during the inline fetch. Record the offer
+    // Fallback: RPC failed during the inline fetch, or the offer is already
+    // deleted. Record what its creation event states, and the offer
     // as a stub (`is_stub = 1`) so `refreshStubOffers` heals
     // it on a later tick. The targeted predicate selects on this
     // boolean, not on `lending_asset` content — once
@@ -4044,22 +4115,24 @@ export async function processOfferLogs(
     // to 0, the row drops out of the refresh queue forever.
     const result = await env.DB.prepare(
       `INSERT OR IGNORE INTO offers
-        (chain_id, offer_id, status, creator, offer_type, lending_asset,
-         collateral_asset, asset_type, collateral_asset_type,
+        (chain_id, offer_id, status, creator, offer_type,
+         lending_asset, collateral_asset, asset_type, collateral_asset_type,
+         token_id, amount, amount_max, interest_rate_bps, interest_rate_bps_max,
+         collateral_amount, duration_days, expires_at, fill_mode,
          principal_liquidity, collateral_liquidity,
-         amount, interest_rate_bps, collateral_amount, duration_days,
          creator_current_owner,
          is_stub, link_kind,
          first_seen_block, created_log_index, first_seen_at, updated_at,
          last_event_block, last_event_tx_index, last_event_log_index)
        VALUES
-        (?, ?, 'active', ?, ?, '0x', '0x', 0, 0, 1, 1, '0', 0, '0', 0, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,
         Number(o.offerId),
         o.creator.toLowerCase(),
         o.offerType,
+        ...createdTermColumns(createdTerms.get(o.offerId)),
         // Seed current-owner = creator. Heal path doesn't touch this
         // column; subsequent Transfer events overwrite as needed.
         o.creator.toLowerCase(),

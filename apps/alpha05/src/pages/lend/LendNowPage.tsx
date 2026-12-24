@@ -22,6 +22,8 @@ import { inFlight, useStoredValue, useTxEntries, useTxEntry, useTxStore } from '
 import { transition } from '../../shared/tx/track';
 import type { LegOutcome, TxPhase } from '../../shared/tx/outcome';
 import { Notice } from '../../shared/ui/Notice';
+import { IndexNote, NoneFound } from '../../shared/ui/IndexNote';
+import { indexMayMiss } from '../../shared/reads/world/ingestHealth';
 import { reviewIdentity } from '../../shared/ui/ActionFlow';
 import { formatBps, shortAddress } from '../../shared/ui/format';
 import {
@@ -171,7 +173,8 @@ export function LendNowPage() {
 
   const base = connected && chain !== null && own !== null;
   const ready = base && asset !== null;
-  const ids = useOwnRead(['lendNow', 'ids', asset?.toLowerCase()], (c) => readRequestIds(world.indexerFor(chain!.chainId), chain!.chainId, c, diamond, asset!), {
+  const mayMiss = chain !== null && indexMayMiss(world.freshnessFor(chain.chainId));
+  const ids = useOwnRead(['lendNow', 'ids', asset?.toLowerCase(), mayMiss], (c) => readRequestIds(world.indexerFor(chain!.chainId), chain!.chainId, c, diamond, asset!, mayMiss), {
     enabled: ready,
   });
   const batch = ids.data?.ids.slice(0, shown) ?? [];
@@ -408,7 +411,9 @@ export function LendNowPage() {
               {format('lendNow.fromChain', { reason: ids.data.indexError ?? '' })}
             </Notice>
           )}
-          {ids.data?.source === 'index' && ids.data.partial && (
+          {ids.data !== null && ids.data.source !== 'chain' && chain !== null && <IndexNote chainId={chain.chainId} />}
+          {ids.data?.source === 'both' && <p className="tier-b">{text('lendNow.alsoChain')}</p>}
+          {ids.data !== null && ids.data.source !== 'chain' && ids.data.partial && (
             <Notice tone="warn" tier="A">
               {text('lendNow.indexPartial')}
             </Notice>
@@ -432,7 +437,11 @@ export function LendNowPage() {
               })}
             </p>
           )}
-          {data && data.rows.length === 0 && <p className="tier-b">{text('lendNow.none')}</p>}
+          {data && data.rows.length === 0 && chain !== null && (
+            <p className="tier-b">
+              {ids.data?.source === 'index' ? <NoneFound chainId={chain.chainId}>{text('lendNow.none')}</NoneFound> : text('lendNow.none')}
+            </p>
+          )}
           {data && (
             <ul className="lend-now-list">
               {listed.map((r) => (
@@ -651,7 +660,20 @@ function PickResult({ pick, last, onOpen }: { pick: LendPick; last: TxPhase | nu
       </li>
     );
   }
-  return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultNotSent', { id, why: phase.kind === 'failed' ? text('lendNow.resultFailed') : text('lendNow.resultNone') })}</li>;
+  if (phase.kind === 'failed') {
+    // As above: what was put back, or left because the step may still land,
+    // is stated here for the last time.
+    const unwound = phase.unwound ?? [];
+    return (
+      <li data-testid={`lend-now-result-${id}`}>
+        {phase.maybeSent
+          ? `${format('lendNow.resultMaybeSent', { id, why: phase.message })}${phase.approvalLeft ? ` ${text('flow.approvalLeft')}` : ''}`
+          : format('lendNow.resultNotSent', { id, why: text('lendNow.resultFailed') })}
+        {unwound.length > 0 && <ResultLegs legs={unwound} />}
+      </li>
+    );
+  }
+  return <li data-testid={`lend-now-result-${id}`}>{format('lendNow.resultNotSent', { id, why: text('lendNow.resultNone') })}</li>;
 }
 
 /** One pick's legs as its result states them: each done, or why not. */

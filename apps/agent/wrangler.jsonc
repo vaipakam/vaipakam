@@ -103,10 +103,6 @@
   //                          began and when it finished, #2230; written only
   //                          when a pass begins or finishes. Created by
   //                          migration 0073.)
-  //   - `push_rail_status`  (READ ONLY, #2667 — the keeper's published Push
-  //                          rail readiness; `GET /push/status` and the
-  //                          `PUT /thresholds` opt-in check combine it with
-  //                          this Worker's own rail. The keeper writes it.)
   //   - `loans`             (cross-Worker READ AND WRITE of the indexer's
   //                          loan rows: the periodic-pre-notify scan reads
   //                          them, then stamps `period_pre_notified_at` back
@@ -167,7 +163,7 @@
   },
 
   // R2 bucket — T-075 — private store for the legal documents
-  // uploaded when a protocol admin places a diagnostics legal hold
+  // uploaded when an operator places a diagnostics legal hold
   // (the e-signed order / scanned letter). Private by default; the
   // object key is the document's own SHA-256 (content-addressed).
   // The operator provisions the bucket before the legal-hold
@@ -222,6 +218,15 @@
         "type": "ratelimit",
         "namespace_id": "1004",
         "simple": { "limit": 60, "period": 60 },
+      },
+      {
+        // The signed diagnostics requests: erasure, its status, and
+        // legal holds. A person makes one or two; it bounds the body
+        // reads and signature work a caller spraying bodies can cause.
+        "name": "DIAG_SIGNED_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1018",
+        "simple": { "limit": 10, "period": 60 },
       },
       {
         // #2754 — the signed alert writes: PUT /thresholds, link,
@@ -379,6 +384,14 @@
   //
   // Agent carries the broadest secret surface of the three Workers:
   //   - RPC_*                — per-chain RPC URLs (carry API keys).
+  //                            Each network with a deployment reads the
+  //                            agent's OWN store entry
+  //                            (`RPC_AGENT_<NETWORK>`), so its use shows
+  //                            apart at the provider and one service's key
+  //                            is replaced without touching another's.
+  //                            Create the entry before the first publish
+  //                            that names it: wrangler refuses a binding
+  //                            to an entry the store does not hold.
   //                            Consumers: every caller of
   //                            `getChainConfigs` (env.ts) plus
   //                            `intentFusionPost.rpcForChain`. Read
@@ -396,7 +409,8 @@
   //                            RPC_POLYGON is agent-only; apps/indexer
   //                            binds RPC_POLYGON_AMOY as well.
   //   - TG_BOT_TOKEN         — Telegram bot (handshake + notifications).
-  //   - PUSH_CHANNEL_PK      — Push channel signer.
+  //   - PUSH_CHANNEL_PK      — Push channel signer, bound only while
+  //                            Push alerts are offered (see `vars`).
   //   - ONEINCH_API_KEY      — 1inch key for /quote/1inch and
   //                            /intent/fusion/post. (No 0x key: #2755
   //                            removed /quote/0x, which had no caller.)
@@ -413,8 +427,8 @@
   // rebalance moved KEEPER_PRIVATE_KEY + runDailyOracleSnapshot to
   // apps/keeper so the only Worker that holds an ON-CHAIN signing key is the
   // keeper; staging plan §2 least-privilege contract). The
-  // `/diag/legal-hold` endpoint also has no secret — it checks the
-  // caller's on-chain ADMIN_ROLE instead.
+  // `/diag/legal-hold` endpoint also has no secret — it accepts the
+  // operators in the dashboard var LEGAL_HOLD_OPERATORS (see `vars`).
   // #1722 — the agent's Telegram state: which chat receives a wallet's
   // alerts, the handshake codes, the protected-mode waits on removing a chat
   // (#3246) and the Telegram LOCK requests (#3088). A SQLite Durable Object
@@ -466,12 +480,12 @@
     {
       "binding": "RPC_BASE_SEPOLIA",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
-      "secret_name": "RPC_BASE_SEPOLIA",
+      "secret_name": "RPC_AGENT_BASE_SEPOLIA",
     },
     {
       "binding": "RPC_ARB_SEPOLIA",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
-      "secret_name": "RPC_ARB_SEPOLIA",
+      "secret_name": "RPC_AGENT_ARB_SEPOLIA",
     },
     {
       "binding": "RPC_OP_SEPOLIA",
@@ -486,18 +500,21 @@
     {
       "binding": "RPC_BNB_TESTNET",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
-      "secret_name": "RPC_BNB_TESTNET",
+      "secret_name": "RPC_AGENT_BNB_TESTNET",
     },
     {
       "binding": "TG_BOT_TOKEN",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
       "secret_name": "TG_BOT_TOKEN",
     },
-    {
-      "binding": "PUSH_CHANNEL_PK",
-      "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
-      "secret_name": "PUSH_CHANNEL_PK",
-    },
+    // PUSH_CHANNEL_PK is deliberately not bound while `vars` says Push
+    // alerts are not offered (`PUSH_ALERTS_OFFERED`): the Worker does not
+    // hold a key it does not use, and publishing does not depend on that
+    // secret existing in the store. Turning Push on adds this entry in the
+    // same commit; `test/pushConfig.test.ts` holds the two together.
+    //   { "binding": "PUSH_CHANNEL_PK",
+    //     "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
+    //     "secret_name": "PUSH_CHANNEL_PK" },
     {
       "binding": "ONEINCH_API_KEY",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
@@ -569,12 +586,17 @@
   //                                (#4891, src/originGate.ts).
   //   - DIAG_SAMPLE_RATE         — 0.0–1.0; default 1.0.
   //   - DIAG_RETENTION_DAYS      — int days; default 90.
-  // Dashboard-only var, deliberately NOT in `vars` (keep_vars keeps it;
+  // Dashboard-only vars, deliberately NOT in `vars` (keep_vars keeps it;
   // a value here would overwrite the dashboard's on every deploy):
   //   - PASSKEY_SIGNUP_ENABLED   — whether alpha05 offers NEW passkey
   //                                accounts (`GET /passkey/signup`).
   //                                Unset/"true" open, "false" closed,
   //                                anything else closed (misconfigured).
+  //   - LEGAL_HOLD_OPERATORS     — the wallets that may place, lift or
+  //                                change a diagnostics legal hold,
+  //                                separated by commas. Unset, or with an
+  //                                entry that is not a wallet address,
+  //                                nobody may (503 by name).
   //   - GRACE_SALE_RELAY_ENABLED — "true" arms the grace-period sale relay
   //                                pass (#3334, src/graceSaleRelay.ts).
   //                                Separate from the keeper's
@@ -587,6 +609,13 @@
   //   - VAULT_CODE_ALERTS_ENABLED — "true" arms the vault code change
   //                                alerts (#3422). Ships unset.
   "vars": {
+    // Push alerts are not offered yet: Telegram and the in-app inbox carry
+    // every alert. "true" turns the one Push rail on for all senders (the
+    // keeper reads the same name from its own env file); it also needs
+    // the PUSH_CHANNEL_PK binding above and, for a delegate, PUSH_CHANNEL_ADDRESS. Anything
+    // else is off: no send, no new opt-in, and the apps say Push alerts are
+    // not offered yet.
+    "PUSH_ALERTS_OFFERED": "false",
     "TG_BOT_USERNAME": "VaipakamBot",
     // #3771 / #3769 — a wallet's own lists: how many goals and watched loans
     // it may keep, and how many changes to each it may make in a day.

@@ -84,7 +84,17 @@ export interface LoanDetails extends LoanSummary {
   allowsPartialRepay: boolean;
   allowsPrepayListing: boolean;
   periodicInterestCadence: number;
+  /** Where the current interest period starts on the record, before any
+   *  pause credit: it moves only when a period is settled, so it tells two
+   *  periods apart. 0 with no schedule. */
+  lastPeriodicInterestSettledAt: bigint;
   liquidationLtvBpsAtInit: number;
+  /** The opening limit the loan was admitted under; 0 when none was
+   *  recorded. */
+  initLtvCapBpsAtInit?: number;
+  /** The health-factor floor the loan was admitted under, 1e18-scaled; 0 when
+   *  none was recorded. */
+  minHealthFactorAtInit?: bigint;
   treasuryFeeBpsAtInit: number;
   loanInitiationFeeBpsAtInit: number;
   collateralQuantity: bigint;

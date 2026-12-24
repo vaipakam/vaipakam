@@ -48,7 +48,7 @@ import { askThrough } from '../tx/simulate';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { putBackPrompts } from './approvalCap';
 import { PAYOFF_WINDOW_SECONDS, readPayoffAt } from './payoff';
-import { PAYOFF_MIN_LEAD_SECONDS, readLoanFacts, STATED_LOAN_FIELDS } from './repayReview';
+import { dateSooner, PAYOFF_MIN_LEAD_SECONDS, readLoanFacts, STATED_LOAN_FIELDS } from './repayReview';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -382,7 +382,7 @@ export function repayAllBlockers(r: RepayAllReview, account: Hex, copy: Copy, sh
 }
 
 /** What a re-read found changed, in words, or null when nothing the review
- *  states moved. The figures now are not compared: they grow by the second. */
+ *  states moved. The rules are the one repayment's (`changedBetween`). */
 export function repayAllChanged(a: RepayAllReview, b: RepayAllReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
   const ids = (r: RepayAllReview) => [...r.parts.map((p) => p.loanId.toString()), '|', ...r.unread.map((x) => x.toString())].join(',');
@@ -392,21 +392,20 @@ export function repayAllChanged(a: RepayAllReview, b: RepayAllReview, copy: Pick
     const y = b.parts[i]!;
     if (STATED_LOAN_FIELDS.some((k) => x.loan[k] !== y.loan[k])) return text('repay.changedLoan');
     if (
-      x.lenderHolder !== y.lenderHolder ||
       x.borrowerHolder !== y.borrowerHolder ||
       x.borrowerLock !== y.borrowerLock ||
       x.swapOrderDead !== y.swapOrderDead ||
       x.orderByAnyone !== y.orderByAnyone ||
-      x.graceEnd !== y.graceEnd ||
-      x.maturity !== y.maturity ||
+      dateSooner(x.graceEnd, y.graceEnd) ||
+      dateSooner(x.maturity, y.maturity) ||
       x.refinance?.offerId !== y.refinance?.offerId ||
       x.refinance?.live !== y.refinance?.live
     )
       return text('repay.changedHolders');
-    if (x.atBy !== y.atBy) return text('repay.changedPayoff');
+    if (y.atBy > x.atBy) return text('repay.changedPayoff');
     if (x.verdict.state !== y.verdict.state || x.verdict.refusals[0]?.code !== y.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   }
-  if (a.by !== b.by || a.totalBy !== b.totalBy) return text('repay.changedPayoff');
+  if (b.by < a.by || b.totalBy > a.totalBy) return text('repay.changedPayoff');
   if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.balance < a.totalNow !== b.balance < b.totalNow) return text('repay.changedFunds');
   const stop = (r: RepayAllReview) => (r.dryRun.kind === 'asked' ? refusedParts(r.dryRun).map((x) => `${x.loanId}:${x.refusal.code}`).join(',') : r.dryRun.kind);
   if (stop(a) !== stop(b)) return text('repay.changedVerdict');

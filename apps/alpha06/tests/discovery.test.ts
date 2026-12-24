@@ -2,7 +2,7 @@ import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'
 const health=()=>Response.json({chains:[{chainId:97,deployment:{diamond:deployments[97].diamond,resetPending:false}}]})
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { detect, translate, languages } from '../src/language.ts'
+import { detect, translate, languages, missingLabels } from '../src/language.ts'
 import { chains, tokens, configuredChain, destination } from '../src/chains.ts'
 import { snapshot, pairOf, marketPath } from '../src/model.ts'
 import { amounts, counters } from '../src/overview.ts'
@@ -132,4 +132,59 @@ test('recent loans retain network identity, sort across deployments and leave so
   const rows = recentLoans([{id:97,feed:{loans}}, {id:84532,feed:{loans:[{loanId:1,startTime:2}]}}])
   assert.deepEqual(rows.map(l => [l.origin,l.loanId]), [[97,2],[84532,1],[97,1]])
   assert.equal(loans[0].loanId,1)
+})
+
+test('display translations cover all languages and preserve English fallback', () => {
+  assert.deepEqual(missingLabels(), [])
+  for (const lang of languages.filter(l => l !== 'en')) {
+    for (const key of ['Indexed deadlines','Loading alert preferences…','Cannot check wallet actions.', 'Retry','Positions unavailable','Orders unavailable']) {
+      assert.notEqual(translate(lang,key),key)
+    }
+    assert.notEqual(translate(lang,'Positions unavailable'),translate(lang,'Checking positions…'))
+  }
+  assert.equal(translate('ar','Settings'),'الإعدادات')
+  assert.equal(translate('ar','Loan asset'),'أصل القرض')
+  assert.equal(translate('ta','Unknown asset'),'Unknown asset')
+})
+
+test('language choices distinguish borrower and lender actions and translate both order filters', () => {
+  for (const language of languages) {
+    for (const [a,b] of [['Lend','Borrow'],['Rent out my NFT','Request a rental'],['Borrow against an NFT','Lend against an NFT'],['Lenders','Borrowers'],['Lend offers','Borrow requests']]) {
+      assert.notEqual(translate(language,a), translate(language,b))
+      if (language !== 'en') {
+        assert.notEqual(translate(language,a),a)
+        assert.notEqual(translate(language,b),b)
+      }
+    }
+    for (const key of ['Create order','See your orders and loans','View order book','Notification settings']) {
+      const value = translate(language,key)
+      if (language === 'en') assert.equal(value,key)
+      else assert.notEqual(value,key)
+    }
+  }
+  assert.equal(translate('ar','Rent'),'استئجار')
+  assert.equal(translate('fr','Rent out my NFT'),'Louer mon NFT à un tiers')
+  assert.equal(translate('ta','All networks'),'எல்லா நெட்வொர்க்குகளும்')
+})
+
+import { controlLabels } from '../src/controlLabels.ts'
+test('control and position explanations resolve in each display language', () => {
+  for (const [key, values] of Object.entries(controlLabels)) {
+    assert.equal(values.length,languages.length-1,key)
+    assert.equal(translate('en',key),key)
+    languages.slice(1).forEach((language,index)=>{
+      assert.ok(values[index].trim(),key)
+      assert.equal(translate(language,key),values[index],language+' '+key)
+    })
+  }
+})
+
+test('portfolio principal, earned interest and borrowing cost stay distinct', () => {
+  const rows = ['Lent', 'Gross interest earned', 'Borrowed', 'Borrowing cost now']
+  for (const language of languages) {
+    assert.equal(new Set(rows.map(key => translate(language,key))).size, rows.length, language)
+  }
+  assert.deepEqual(rows.map(key => translate('ko',key)), [
+    '대여 원금', '수수료 차감 전 발생 이자', '차입 원금', '현재 차입 비용',
+  ])
 })

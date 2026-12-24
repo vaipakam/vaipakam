@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import { MarketAccess } from './MarketAccess.tsx'
 import { network } from './chains.ts'
@@ -12,16 +13,17 @@ import { stamp } from './rules.ts'
 import { security, setting, signProof, createVault, register, recoverTask, type Security } from './protection.ts'
 type Review = (task: Task) => void
 export function ProtectionCenter({ account, refresh,start }: { start?:'access'|'account';account: Address; refresh: () => void }) {
+  const t = useDisplayText()
   const [access, manage] = useState(start==='access')
   const [open, show] = useState(!!start)
   return (
     <>
       {!start&&<button onClick={() => show(true)}>
-        <ShieldCheck size={16} /> Account controls
+        <ShieldCheck size={16} /> {t('Account controls')}
       </button>}
       {open && (
         <Workflow
-          title="Account controls"
+          title={t('Account controls')}
           close={() => {
             manage(false)
             show(false)

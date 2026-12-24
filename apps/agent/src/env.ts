@@ -100,8 +100,11 @@ export const WORKER_NAME = 'vaipakam-agent';
  *                            deletion hash. Secrets Store binding
  *                            (T-078). The `/diag/legal-hold`
  *                            endpoint has no secret of its own — it
- *                            authenticates the caller by an on-chain
- *                            `ADMIN_ROLE` check (see `diagAdminAuth.ts`).
+ *                            accepts the operators the owner lists
+ *                            (see `legalHoldOperators.ts`).
+ *   - `LEGAL_HOLD_OPERATORS` — the wallets that may place, lift or
+ *                            change a legal hold, separated by commas.
+ *                            A plain `var`, set in the dashboard.
  *   - (no ON-CHAIN TRANSACTION signer here any more —
  *      `KEEPER_PRIVATE_KEY` moved to apps/keeper alongside
  *      `runDailyOracleSnapshot` in the Stage 3
@@ -164,6 +167,10 @@ interface BaseEnv {
   // Telegram (public bot handle — used to build the `t.me` deep
   // link; the bot TOKEN is the separate Secrets Store binding).
   TG_BOT_USERNAME?: string;
+  /** Whether Push alerts are offered. Only `"true"` offers them; the value is
+   *  set in `wrangler.jsonc`, so a change is a reviewed commit. Read by the
+   *  shared rail in `packages/push`, before any other Push setting. */
+  PUSH_ALERTS_OFFERED?: string;
   /** #1456 — the Push channel posted as; unset = the signer's own address.
    *  Read by the shared rail in `packages/push`. */
   PUSH_CHANNEL_ADDRESS?: string;
@@ -212,6 +219,9 @@ interface BaseEnv {
   ONEINCH_UPSTREAM_RATELIMIT?: RateLimitBinding;
   OPENSEA_UPSTREAM_RATELIMIT?: RateLimitBinding;
   DIAG_RECORD_RATELIMIT?: RateLimitBinding;
+  /** The signed diagnostics requests (erasure, its status, legal
+   *  holds), per caller, taken before any signature work. */
+  DIAG_SIGNED_RATELIMIT?: RateLimitBinding;
   // #2754 — per-IP gate on the signed alert writes (`PUT /thresholds`,
   // link, unlink, test alert), taken before any signature work.
   /** #4207 — the owner's signed read-only link requests (create, list,
@@ -301,11 +311,16 @@ interface BaseEnv {
   DIAG_RETENTION_DAYS?: string;
 
   // T-075 — private R2 bucket holding the legal documents uploaded
-  // when a protocol admin places a hold (the e-signed order /
+  // when an operator places a hold (the e-signed order /
   // scanned letter). Content-addressed by SHA-256. Optional: when
   // the binding is absent the legal-hold endpoint returns 503 for
   // any action that carries a document.
   DIAG_LEGAL_DOCS?: R2Bucket;
+
+  // The wallets that may place, lift or change a legal hold, separated
+  // by commas: read only through `legalHoldOperators.ts`. A dashboard
+  // var, not in wrangler.jsonc. Unset, nobody may.
+  LEGAL_HOLD_OPERATORS?: string;
 
   // CSV of allowed CORS origins for the frontend-facing endpoints
   // (`/thresholds`, `/link/telegram`, `/diag/record`). Set in
@@ -446,13 +461,6 @@ export interface Env extends BaseEnv {
   // (No signing-key field — Stage 3 architectural-rebalance moved
   // `KEEPER_PRIVATE_KEY` + `runDailyOracleSnapshot` to apps/keeper
   // so the only Worker that holds the signer is the keeper.)
-
-  // (T-075 — the `POST /diag/legal-hold` endpoint has NO env secret.
-  // It authenticates the caller by recovering the request signature
-  // and checking the signer holds the on-chain `ADMIN_ROLE` on the
-  // Diamond — see `diagAdminAuth.ts`. The contract's access-control
-  // state is the source of truth; there is no admin list or shared
-  // token in this Worker's env.)
 }
 
 /**
@@ -524,9 +532,10 @@ export interface RpcChain {
   rpc: string;
 }
 
-/** Every chain with an RPC binding set, deployment or not. */
-export function getRpcChains(env: Env): RpcChain[] {
-  const meta: { id: number; name: string; rpc: string | undefined }[] = [
+/** Every network this Worker can be given an RPC for, with the one it
+ *  has, if any. */
+function knownChains(env: Env): { id: number; name: string; rpc: string | undefined }[] {
+  return [
     // Mainnets — included once both the deployment artifact and the
     // matching RPC secret land.
     { id: 8453, name: 'Base', rpc: env.RPC_BASE },
@@ -544,8 +553,12 @@ export function getRpcChains(env: Env): RpcChain[] {
     { id: 80002, name: 'Polygon Amoy', rpc: env.RPC_POLYGON_AMOY },
     { id: 97, name: 'BNB Testnet', rpc: env.RPC_BNB_TESTNET },
   ];
+}
+
+/** Every chain with an RPC binding set, deployment or not. */
+export function getRpcChains(env: Env): RpcChain[] {
   const out: RpcChain[] = [];
-  for (const m of meta) {
+  for (const m of knownChains(env)) {
     if (!m.rpc) continue;
     out.push({ id: m.id, name: m.name, rpc: m.rpc });
   }
@@ -574,6 +587,16 @@ export function getChainConfigs(env: Env): ChainConfig[] {
     out.push({ ...c, diamond: dep.diamond });
   }
   return out;
+}
+
+/** Every network with a Vaipakam deployment, including one this Worker
+ *  has no RPC for (`rpc` undefined). For a reader that answers for all
+ *  of them and must name the ones it could not read. */
+export function getDeployedNetworks(env: Env): (Omit<ChainConfig, 'rpc'> & { rpc: string | undefined })[] {
+  return knownChains(env).flatMap((c) => {
+    const dep = getDeployment(c.id);
+    return dep ? [{ ...c, diamond: dep.diamond }] : [];
+  });
 }
 
 /** #3434 — whether a dashboard arming var is set to exactly `"true"`. Unset,

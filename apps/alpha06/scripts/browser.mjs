@@ -11,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureDiamond=deployments[84532].diamond } = {},
+  { orders = [], id, other, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -88,8 +88,8 @@ export async function visit(
         if (offline) return route.fulfill({ status: 503 })
         const assets = {
           chainId: 84532,
-          lendingAsset: '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
-          collateralAsset: '0x4200000000000000000000000000000000000006',
+          lendingAsset: fixtureTokens?.liquidToken2 ?? '0x757e1Bc32f82fBd172a7ACC800dC0f6A2a4f7B14',
+          collateralAsset: fixtureTokens?.mWeth ?? '0x4200000000000000000000000000000000000006',
           assetType: 0,
           collateralAssetType: 0,
         }
@@ -99,7 +99,8 @@ export async function visit(
           creator: o.owner,
           status: 'active',
           makerTerms: { state: 'current' },
-          offerType: 0,
+          offerType: o.lender === false ? 1 : 0,
+          dueBy: o.dueBy ?? 0,
           amount: String(o.direct),
           amountMax: String(o.direct),
           amountFilled: '0',
@@ -268,6 +269,23 @@ export async function visit(
       await click(lend?'One-time':'Set rate',ticket)
       await ticket.locator('.draftRisk').getByText(/Opening cap/).waitFor()
       await fill('100','0.08','5')
+      if (!lend) {
+        await btn('Due by',ticket).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-form')
+      }
+      const writesBeforeComparison = walletWrites
+      if (!lend) await ticket.locator('.compareTerm').click()
+      const sources = page.locator('#date-sources')
+      assert.equal(await sources.locator('dd').first().textContent(),lend?'0':'100')
+      await sources.locator('summary').click()
+      if (!lend) await sources.getByRole('columnheader',{name:'2d'}).waitFor()
+      else await sources.getByText('No other lender offers in this snapshot.').waitFor()
+      await sources.evaluate(el=>el.scrollIntoView({block:'center'}))
+      await width()
+      await captureFresh('-date-sources')
+      await sources.getByRole('button',{name:'Edit date'}).click()
+      assert.equal(await ticket.getByPlaceholder('0.00').first().inputValue(),'100')
+      assert.equal(walletWrites,writesBeforeComparison)
       const risk=ticket.locator('.draftRisk')
       const boxes=ticket.getByPlaceholder('0.00')
       const slider=risk.getByRole('slider',{name:'Target LTV'})
@@ -318,6 +336,11 @@ export async function visit(
       const disclosure=dialog.getByText(lend?/One wallet signature/:/Minimum liquidation threshold/)
       await disclosure.evaluate(element=>element.scrollIntoView({block:'center'}))
       await captureFresh('-terms')
+      if (!lend) {
+        const closes=dialog.getByText('Funding closes',{exact:true})
+        await closes.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-due-by')
+      }
       await agree('Confirm order')
       await page.getByText(/Order posted\./).first().waitFor()
       assert.equal(tx.length,2)
@@ -332,8 +355,14 @@ export async function visit(
         await entry.getByRole('button',{name:'Check receipt'}).click()
         await entry.getByText(/Transaction confirmed/).waitFor({timeout:10000})
         assert.ok((await entry.locator('a').getAttribute('href')).endsWith('/tx/'+tx[1]))
+        const activityReceipt = page.locator('.alertRow a[href$="/tx/'+tx[1]+'"]')
+        await activityReceipt.waitFor({timeout:10000})
+        await entry.getByRole('button',{name:'Check receipt'}).click()
+        await entry.getByText(/Transaction confirmed/).waitFor()
+        assert.equal(await activityReceipt.count(),1)
         await history.getByRole('button',{name:'Clear this tab’s list'}).click()
         await history.waitFor({state:'hidden'})
+        assert.equal(await activityReceipt.count(),1)
         assert.equal(walletWrites,writes)
       }
     }
@@ -435,6 +464,8 @@ export async function visit(
         await btn('Release limits',dialog).press('Enter')
         assert.ok(await dialog.locator('[data-task=collateral] summary').evaluate(el=>el===document.activeElement))
         const field=dialog.getByLabel(/Amount to release/)
+        await field.focus()
+        assert.deepEqual(await field.evaluate(el=>[el,el.parentElement].map(n=>getComputedStyle(n).outlineStyle)),['none','solid'])
         await field.fill('1')
         assert.ok(await btn('Review collateral release').isDisabled())
         await field.fill('0.001')
@@ -500,7 +531,7 @@ export async function visit(
         await fill('100', '0.08')
         await click('Check instant rate')
         await see(/Auto-lend · Rule/, dialog)
-        assert.match(await dialog.innerText(),/Est. health [0-9]/)
+        assert.match(await dialog.innerText(),/Estimated opening health \d+\.\d+/)
         await see('5.50%', dialog)
         await width()
         await dialog.getByText(/Minimum liquidation threshold/).evaluate(el=>el.scrollIntoView({block:'center'}))
@@ -509,6 +540,28 @@ export async function visit(
         await see(/Loan #\d+ opened at/)
         assert.equal(tx.length,2)
         await width()
+      },
+      async freshDated(){
+        await link('orders')
+        await page.getByPlaceholder('Pair, #ID or address').fill('#'+orders[0].id)
+        const row=page.locator('.order').filter({hasText:'Borrower #'+orders[0].id})
+        await row.getByText(/3 days if filled now/).waitFor({timeout:15000})
+        await row.scrollIntoViewIfNeeded()
+        await width()
+        await captureFresh('-book')
+        await click('Lend',row)
+        await btn('Confirm loan',dialog).or(btn('Recheck',dialog)).first().waitFor()
+        assert.ok(await btn('Confirm loan',dialog).isVisible(),await dialog.innerText())
+        await dialog.getByText('Funding closes',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-review')
+        await agree('Confirm loan')
+        await dialog.getByText(/Loan transaction confirmed|Check receipts before retrying/).first().waitFor({timeout:30000})
+        assert.match(await dialog.innerText(),/Loan #\d+ · 3 days · Due /)
+        await width()
+        await dialog.getByText(/3 days · Due /).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-receipt')
+        assert.equal(tx.length,2)
       },
       freshBorrow:()=>freshReview(false),
       freshLend:()=>freshReview(true),
@@ -533,9 +586,44 @@ export async function visit(
         await page.getByText('Enter a valid wallet address.').waitFor()
         await field.fill(other)
         await click('Save contact')
+        const slot = 'alpha06.private.1.' + account.toLowerCase()
+        const savedName = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)).contacts[0]?.name, slot)
+        for (const size of [1280,375]) {
+          await page.setViewportSize({width:size,height:812})
+          for (const light of [true,false]) {
+            if (!!(await page.locator('.app.light').count()) !== light) await switchTheme()
+            await page.locator(light ? '.app.light' : '.app:not(.light)').waitFor()
+            await click('Remove')
+            await dialog.getByText('Remove this contact?').waitFor()
+            assert.ok((await dialog.innerText()).toLowerCase().includes(other.toLowerCase()))
+            assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth + 1))
+            if (process.env.ALPHA06_SCREENSHOTS) await page.screenshot({
+              path: process.env.ALPHA06_SCREENSHOTS+'/contact-review-'+size+'-'+(light?'light':'dark')+'.png',
+            })
+            await click('Keep contact', dialog)
+            assert.equal(await savedName(), 'Test borrower')
+          }
+        }
+        await click('Remove')
+        await page.evaluate(key => {
+          const book = JSON.parse(localStorage.getItem(key))
+          book.contacts[0].name = 'Renamed'
+          localStorage.setItem(key, JSON.stringify(book))
+          window.dispatchEvent(new StorageEvent('storage',{key}))
+        }, slot)
+        await click('Remove contact', dialog)
+        await page.getByText(/contact changed in another tab/).waitFor()
+        assert.equal(await savedName(), 'Renamed')
+        await click('Remove')
+        await dialog.getByText('Renamed', {exact:true}).waitFor()
+        await click('Remove contact', dialog)
+        await page.getByText(/Contact removed/).waitFor()
+        assert.equal(await savedName(), undefined)
+        await page.getByLabel('Nickname',{exact:true}).fill('Test borrower')
+        await field.fill(other)
+        await click('Save contact')
         await click('Edit nickname')
         await page.getByLabel('Nickname',{exact:true}).fill('Unsaved edit')
-        const slot = 'alpha06.private.1.' + account.toLowerCase()
         await page.evaluate(key => {
           const book = JSON.parse(localStorage.getItem(key))
           book.contacts[0].name = 'Other tab'
@@ -555,6 +643,7 @@ export async function visit(
         await page.getByLabel('Import signed list').setInputFiles({
           name:'list.json', mimeType:'application/json', buffer:Buffer.from(listFileText(file)),
         })
+        await see('1 wallet · 1 added · 0 removed · 0 renamed')
         await see('Keep Other tab')
         await click('Save list and new contacts')
         await see('Visitors · v1')
@@ -571,6 +660,7 @@ export async function visit(
             await page.locator(light ? '.app.light' : '.app:not(.light)').waitFor()
             await btn('Save list and new contacts').scrollIntoViewIfNeeded()
             await width()
+            await see('1 wallet · 1 added · 1 removed · 0 renamed')
             await see('Removed · Suggested')
           }
         }

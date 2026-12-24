@@ -1,3 +1,4 @@
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { network } from './chains.ts'
 import { useState } from 'react'
@@ -15,6 +16,8 @@ function amounts(rows: Credit[]) {
   return rows.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')
 }
 export function Claims({ loans, first, close }: { loans: Holding[]; first?: Holding; close: () => void }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   // Freeze the selection while the portfolio polls. Simulate again before signing.
   const [all] = useState(loans)
   const options = all.filter(eligible)
@@ -161,7 +164,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                         status('')
                       }}
                     >
-                      {{ vault: 'Keep in vault', wallet: 'Withdraw later', add: 'Add collateral' }[x]}
+                      {{ vault: 'Keep in vault', wallet: a('withdrawLater'), add: 'Add collateral' }[x]}
                     </button>
                   ),
                 )}
@@ -226,12 +229,12 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           {!!selected.length && (
             <dl>
               <div>
-                <dt>Estimated claim</dt>
+                <dt>{txText('Estimated claim')}</dt>
                 <dd>{amounts(credits)}</dd>
               </div>
               {(review || !first) && (
                 <div>
-                  <dt>Positions</dt>
+                  <dt>{txText('Positions')}</dt>
                   <dd>{selected.map((l) => '#' + l.id + (l.borrower ? ' borrower' : ' lender')).join(', ')}</dd>
                 </div>
               )}
@@ -259,15 +262,13 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           )}
           <p>
             {mode === 'wallet'
-              ? 'The claim goes to your vault. After confirmation, you can review a separate withdrawal per asset. A refused withdrawal leaves the claim in your vault.'
-              : mode === 'add'
-                ? 'This locks a fixed amount from your available vault funds as collateral. It can use existing funds if your claim delivers less. Collateral can be liquidated.'
-                : 'Funds stay in your vault. Withdraw later from Your funds.'}
+              ? a('separateWithdrawal')
+              : mode === 'add' ? a('claimLock') : a('stay')}
           </p>
           {review && (
             <FundFlow
               from="Selected positions"
-              amount={selected.length + ' selected'}
+              caption="Selected" amount={String(selected.length)}
               to={mode === 'add' ? 'Your vault and pledged collateral' : 'Your vault'}
               effect="The claim settles the selected positions. Withdrawal limits apply separately."
             />
@@ -286,23 +287,23 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                 status('')
               }}
             >
-              Back
+              {a('back')}
             </button>
           )}
           <button className="primary" disabled={invalid || busy} onClick={run}>
-            {!review ? 'Review transaction' : mode === 'add' ? 'Claim and add collateral' : 'Claim to vault'}
+            {txText(!review ? 'Review transaction' : mode === 'add' ? 'Claim and add collateral' : 'Claim to vault')}
           </button>
         </>
       )}
-      {msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{txText(msg)}</p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction
+          {txText('View transaction')}
         </a>
       )}
       {received.map((item) => (
         <button key={item.coin} className="primary claimWithdrawal" disabled={busy} onClick={() => reviewWithdrawal(item)}>
-          <span>Review withdrawal</span> <span>{exact(item.amount)} {item.coin}</span>
+          <span>{a('reviewWithdrawal')}</span> <span>{exact(item.amount)} {item.coin}</span>
         </button>
       ))}
       {hash && !busy && (

@@ -1749,6 +1749,7 @@ DELETE FROM basket_leg_stamps; \
 DELETE FROM lender_pair_wait_daily; \
 DELETE FROM auto_lend_share_daily; \
 DELETE FROM loan_principal_at_match; \
+DELETE FROM offer_refund_holds; \
 DELETE FROM offer_position_token; \
 DELETE FROM auto_lend_slot; \
 DELETE FROM lending_balance; \
@@ -1833,9 +1834,8 @@ reset of tables the replay is already filling).
 
 `push_rail_status` (#2667) is not chain data either: it is the keeper's
 Push rail readiness, which the keeper republishes on every watcher run.
-Clearing it costs at most a minute of the agent's `GET /push/status`
-answering for its own rail alone. Keeping it would let a restored row vouch for a
-configuration the keeper may no longer have.
+Nothing reads it any more, and a restored row would describe a
+configuration the keeper may no longer have, so clear it.
 
 `signed_request_use` (#2753) is the agent's record of which signed alert
 requests it has already accepted, each row kept about eleven minutes. An

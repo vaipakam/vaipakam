@@ -1,31 +1,53 @@
+import { useDisplayText } from '../displayContext.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Info, X } from 'lucide-react'
-import { searchTopics, topics, topicIds, type Topic } from './topics.ts'
+import { terms, results, sections, related } from './navigation.ts'
+import { topics, topicIds, type Topic } from './topics.ts'
 
 function Article({ id, panel }: {id: Topic; panel?: boolean}) {
   const [title, brief, instructions] = topics[id]
   return <article className="guideArticle" lang="en" dir="ltr">
     <h2>{title}</h2><p>{brief}</p>
     <h3>How it works</h3><p>{instructions}</p>
+    {!panel && <>
+      <h3>Related topics</h3>
+      <div className="guideLinks">{related(id).map(key=>
+        <a key={key} href={'#/guide/'+key}>{topics[key][0]}</a>)}</div>
+    </>}
     {panel && <a href={'#/guide/' + id} target="_blank" rel="noreferrer">Open topic in a new tab →</a>}
   </article>
 }
 
 export function Guide({ path }: {path: string}) {
+  const t = useDisplayText()
   const [query, search] = useState('')
   const found = topicIds.find(id => id === path)
-  const rows = searchTopics(query)
-  return <section lang="en" dir="ltr" className="userGuide">
-    <a href={path ? '#/guide' : '#/home'}>← {path ? 'All topics' : 'Home'}</a>
-    <h1>User guide</h1>
+  const rows = results(query)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => { heading.current?.focus({preventScroll:true}) }, [path])
+  const definitions = terms(query)
+  return <section className="userGuide">
+    <a href={path ? '#/guide' : '#/home'}>← {t(path ? 'All topics' : 'Home')}</a>
+    <h1 ref={heading} tabIndex={-1}>{t('User guide')}</h1>
     {found ? <div className="panel pad"><Article id={found}/></div> : <>
       {path && <p role="status">Topic unavailable. Browse or search the guide.</p>}
-      <input type="search" aria-label="Search guide" placeholder="Search the guide" value={query} onChange={e=>search(e.target.value)}/>
+      <input type="search" aria-label={t('Search the guide')} placeholder={t('Search the guide')} value={query} onChange={e=>search(e.target.value)}/>
       {!rows.length && <p role="status">No topics found. Try a different search.</p>}
-      <div className="guideGrid">{rows.map(id=><a className="panel pad" key={id} href={'#/guide/'+id}>
-        <small>{id.split('/')[0]}</small><h3>{topics[id][0]}<span aria-hidden>→</span></h3>
-      </a>)}</div>
+      {definitions.length > 0 && <details lang="en" dir="ltr" className="panel pad">
+        <summary>Glossary · {definitions.length}</summary>
+        <dl>{definitions.map(([key,name,description])=>
+          <div key={key}><dt><strong>{name}</strong></dt><dd>{description}</dd></div>)}</dl>
+      </details>}
+      {Object.entries(sections).map(([section,label])=>{
+        const matches = rows.filter(id=>id.startsWith(section+'/'))
+        return matches.length ? <section lang="en" dir="ltr" key={section} className="section">
+          <h2>{label}</h2>
+          <div className="guideGrid">{matches.map(id=><a className="panel pad" key={id} href={'#/guide/'+id}>
+            <h3>{topics[id][0]}<span aria-hidden>→</span></h3>
+          </a>)}</div>
+        </section> : null
+      })}
     </>}
   </section>
 }

@@ -1,10 +1,12 @@
-import { ChannelSettings, RecentEvents } from './Channels.tsx'
+import { DisplayLanguage } from './displayContext.ts'
+import {useOrderClock} from './useOrderClock.ts'
+import {currentOrders} from './datedOrder.ts'
+import { NoticeLanguage } from './Notice.tsx'
 import { AccountNotices, useAccountNotices } from './AccountNotices.tsx'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
 import { Guide, Help } from './help/Guide.tsx'
-import { CreateOrder } from './CreateOrder.tsx'
 import { recentLoans } from './discovery.ts'
 import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
@@ -26,8 +28,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity, Bell, BriefcaseBusiness, Settings, LayoutGrid, RefreshCw, Wallet, Layers3 } from 'lucide-react'
 import { load, pairs, short, type Feed } from './model.ts'
-import { Book, Market, Markets } from './Markets.tsx'
 import { Dialog, History, Identity } from './ui.tsx'
+const ChannelSettings = lazy(() => import('./Channels.tsx').then(m => ({ default: m.ChannelSettings })))
+const RecentEvents = lazy(() => import('./Channels.tsx').then(m => ({ default: m.RecentEvents })))
+const CreateOrder = lazy(() => import('./CreateOrder.tsx').then(m => ({ default: m.CreateOrder })))
+const Book = lazy(() => import('./Markets.tsx').then(m => ({ default: m.Book })))
+const Market = lazy(() => import('./Markets.tsx').then(m => ({ default: m.Market })))
+const Markets = lazy(() => import('./Markets.tsx').then(m => ({ default: m.Markets })))
 const SettingsCenter = lazy(() => import('./Security.tsx').then((m) => ({ default: m.ProtectionCenter })))
 const ItemVault = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ItemVault })))
 const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
@@ -38,6 +45,8 @@ const AtomicDialog = lazy(() => import('./AtomicDialog.tsx').then((m) => ({ defa
 const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ default: m.ReviewDialog })))
 import type { Trade } from './protocol.ts'
 import './style.css'
+import './accessibility.css'
+import './controls.css'
 
 const tabs = [
   ['home', 'Home', House],
@@ -177,7 +186,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     personal = page === 'activity' && id === 'mine'
   const notices = useAccountNotices(viewing, inbox)
   const { market, note } = useWalletMarket(account, feed)
-  const orders = market?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
+  const orders = currentOrders(market?.orders ?? [])
   const pendingOrder = useRef<{ order: Trade; path: string; until: number } | undefined>(undefined)
   const start = (t: Trade) => {
     if (account) return review(t)
@@ -225,6 +234,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     } catch {}
   }, [pair, itemPage, payload])
   const books = networks.books
+  useOrderClock([...(market?.orders ?? []), ...books.flatMap(b=>b.feed.orders)])
   const directory = browse && !(itemPage && payload)
   const showCurrent = (!directory && !marketLog) || networks.ids.includes(networkId)
   const needsWallet = (page === 'portfolio' && section !== 'networks') || inbox || pair || (itemPage && payload)
@@ -242,6 +252,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const portfolioPath = section === 'positions' ? 'portfolio' : 'portfolio/' + section
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
+      <button className="skipNav" type="button" onClick={() => {
+        const content = document.getElementById('alpha06-content')
+        content?.focus({preventScroll:true})
+        content?.scrollIntoView({block:'start'})
+      }}>
+        {t('Skip to content')}
+      </button>
       <header>
         <div className="wrap between">
           <div className="row navigation">
@@ -251,10 +268,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 <img className="wordmark" src={light ? '/logo-light.svg' : '/logo-dark.svg'} alt="" />
               </a>
             </div>
-            <nav>
+            <nav aria-label={t('Main navigation')}>
               {tabs.map(([key, title, Icon]) => (
                 <a key={key} href={'#/' + key} aria-current={page === key ? 'page' : undefined}>
-                  <Icon />
+                  <Icon aria-hidden />
                   {t(title)}
                 </a>
               ))}
@@ -266,17 +283,17 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <a
               className="icon alertBell"
               href="#/activity/alerts"
-              title="Needs attention"
+              title={t('Needs attention')}
               aria-current={inbox ? 'page' : undefined}
             >
               <Bell aria-hidden />
-              <span className="bellLabel">Needs attention</span>
+              <span className="bellLabel">{t('Needs attention')}</span>
               {notices.recent && <span className="changeDot" title="Account changes recorded in the last 24 hours">
                 <span className="bellLabel">Account changes recorded in the last 24 hours</span>
               </span>}
               <span ref={slot} />
             </a>
-            <button className="icon" aria-label="Settings" aria-haspopup="dialog" onClick={() => settings(true)}>
+            <button className="icon" aria-label={t('Settings')} aria-haspopup="dialog" onClick={() => settings(true)}>
               <Settings />
             </button>
             <button
@@ -299,15 +316,15 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </div>
         </div>
       </header>
-      <main className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
+      <main id="alpha06-content" tabIndex={-1} className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
         {prefs && (
-          <Dialog topic="settings/preferences" title="Settings" close={() => settings(false)}>
+          <Dialog topic="settings/preferences" title={t('Settings')} close={() => settings(false)}>
             <div className="automation preferences">
-              <div role="group" aria-label="Appearance" className="appearance">
+              <div role="group" aria-label={t('Appearance')} className="appearance">
                 {([['system', 'System', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]] as const)
                   .map(([mode, name, Icon]) => (
                     <button key={mode} data-theme={mode} aria-pressed={appearance === mode} onClick={() => theme(mode)}>
-                      <Icon aria-hidden /> {name}
+                      <Icon aria-hidden /> {t(name)}
                     </button>
                   ))}
               </div>
@@ -327,7 +344,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   ))}
                 </div>
               </details>
-              {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+              {lang !== 'en' && <small>{t('Some transaction details and signing requests remain in English.')}</small>}
               {account && (
                 <>
                   <button
@@ -336,7 +353,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('account')
                     }}
                   >
-                    <ShieldCheck aria-hidden /> Account controls
+                    <ShieldCheck aria-hidden /> {t('Account controls')}
                   </button>
                   <button
                     onClick={() => {
@@ -344,7 +361,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('access')
                     }}
                   >
-                    <KeyRound aria-hidden /> Market access
+                    <KeyRound aria-hidden /> {t('Market access')}
                   </button>
                 </>
               )}
@@ -354,20 +371,20 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   showHelp(true)
                 }}
               >
-                <CircleHelp aria-hidden /> How it works
+                <CircleHelp aria-hidden /> {t('How it works')}
               </button>
               <a href="#/guide" onClick={() => settings(false)}><BookOpen aria-hidden />{t('User guide')}</a>
               <a href="#/insights" onClick={() => settings(false)}><ChartNoAxesCombined aria-hidden />{t('Insights')}</a>
               <details>
-                <summary>Glossary</summary>
+                <summary>{t('Glossary')}</summary>
                 <p>
                   APR is the annual interest rate. Collateral is the asset pledged for a loan. A vault holds your
                   available or reserved assets on one network.
                 </p>
               </details>
-              <ChannelSettings key={account} account={account} />
+              <Suspense fallback={<p role="status">{t('Loading alert preferences…')}</p>}><ChannelSettings key={account} account={account} /></Suspense>
               <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
-                <ArrowUpRight aria-hidden /> Terms and risks
+                <ArrowUpRight aria-hidden /> {t('Terms and risks')}
               </a>
             </div>
           </Dialog>
@@ -383,7 +400,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             }}
           />
         )}
-        {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+        {lang !== 'en' && <small>{t('Some transaction details and signing requests remain in English.')}</small>}
         {cancelPairing && (
           <div className="between risk" role="status">
             Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
@@ -397,14 +414,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {status === 'failed' && (
           <div role="alert" className="alertNote">
             Could not verify this wallet.
-            <button onClick={connect} disabled={isPending}>Retry</button>
+            <button onClick={connect} disabled={isPending}>{t('Retry')}</button>
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
         {showCurrent && feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
           <p className="muted" role="status">
-            {network.name} · {feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag.
-            Verify terms before signing.
+            {network.name} · {t(feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.')} {t('Indexed orders can lag. Verify terms before signing.')}
           </p>
         )}
         {showCurrent && feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
@@ -428,10 +444,11 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
         {showCurrent && error && (
           <p role="alert">
-            {network.name} · Market data could not refresh. The index may be catching up with this deployment. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
-            <button onClick={refresh}>Retry</button>
+            {network.name} · {t('Market data could not refresh. The index may be catching up with this deployment.')} {feed ? t('Showing an older snapshot. Verify orders before signing.') : ''}{' '}
+            <button onClick={refresh}>{t('Retry')}</button>
           </p>
         )}
+        <Suspense fallback={<p role="status">{t('Loading page…')}</p>}>
         {directory && (
           <div className="directoryTools">
             <NetworkFilters data={networks} all={t('All networks')} />
@@ -442,19 +459,19 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>}
           </div>
         )}
-            {account && notices.page && <RecentEvents key={account} wallet={account} rows={notices.page.events} visible={inbox}/>}
+            {account && notices.page && <Suspense fallback={null}><RecentEvents key={account} wallet={account} rows={notices.page.events} visible={inbox}/></Suspense>}
         {page === 'activity' && (
           <>
             <h1>{t('Activity')}<Help topic="settings/activity"/></h1>
             <div className="activityLinks">
               <a href="#/activity" aria-current={!inbox && !personal ? 'page' : undefined}>
-                Market activity
+                {t('Market activity')}
               </a>
               <a href="#/activity/mine" aria-current={personal ? 'page' : undefined}>
-                My activity
+                {t('My activity')}
               </a>
               <a href="#/activity/alerts" aria-current={inbox ? 'page' : undefined}>
-                Needs attention
+                {t('Needs attention')}
               </a>
             </div>
             {marketLog && <NetworkFilters data={networks} all={t('All networks')} hint="Filter market activity. Your wallet network stays unchanged."/>}
@@ -466,7 +483,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             {inbox && viewing && <AccountNotices key={viewing} state={notices}
               review={account ? () => protect('account') : undefined} />}
             {inbox && account && (
-              <p>Open actions for {short(account)} on {network.name}. Each clears when the underlying condition resolves.</p>
+              <p>{t('Open actions for')} <bdi>{short(account)}</bdi> · <bdi>{network.name}</bdi>. {t('Each clears when the underlying condition resolves.')}</p>
             )}
           </>
         )}
@@ -498,19 +515,19 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 {sections.map(([key, title, Icon]) => (
                   <a key={key} href={key === 'positions' ? '#/portfolio' : '#/portfolio/' + key}
                     aria-current={key === section ? 'page' : undefined}>
-                    <Icon aria-hidden />{title}
+                    <Icon aria-hidden />{t(title)}
                   </a>
                 ))}
               </div>
               {section !== 'networks' && <NetworkNav path={portfolioPath}/>}
               {(section === 'positions' || section === 'orders') && (
-                <a className="itemPositions" href="#/portfolio/networks">NFT loans and rentals across networks →</a>
+                <a className="itemPositions" href="#/portfolio/networks">{t('NFT loans and rentals across networks')} →</a>
               )}
               {section === 'orders' && <a
                 className="privateEntry"
                 href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
               >
-                Private offers &amp; contacts {networkId !== 84532 && 'on Base Sepolia '}→
+                {t('Private offers and contacts')} {networkId !== 84532 && 'on Base Sepolia '}→
               </a>}
             </>
           ))}
@@ -533,7 +550,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
         {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
           <div className="networkSummary">
-            <h2>{inbox ? 'Indexed deadlines' : 'Positions and orders'}<Help topic="settings/networks"/></h2>
+            <h2>{t(inbox ? 'Indexed deadlines' : 'Positions and orders')}<Help topic="settings/networks"/></h2>
             <NetworkFilters data={positionNetworks} all={t('All networks')} hint="Filter indexed positions and deadlines. Wallet actions stay on the current network."/>
             <NetworkPositions data={networks} ids={positionNetworks.ids} owner={viewing} verified={!!account} alerts={inbox}/>
           </div>
@@ -548,13 +565,12 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           ) : (
             <section className="panel empty">
               <Bell />
-              <h2>{personal ? 'See your activity' : 'Check your wallet'}</h2>
+              <h2>{t(personal ? 'See your activity' : 'Check your wallet')}</h2>
               <p>
-                Connect your wallet to see{' '}
-                {personal ? 'your transaction history' : 'loan reminders, expired orders and available claims'}.
+                {t(personal ? 'Connect your wallet to see your transaction history.' : 'Connect your wallet to see loan reminders, expired orders and available claims.')}
               </p>
               <button className="primary" onClick={connect}>
-                Connect wallet
+                {t('Connect wallet')}
               </button>
             </section>
           )
@@ -567,7 +583,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>
           </>
         ) : page === 'guide' ? (
-          <Guide key={id} path={[id,payload].filter(Boolean).join('/')} />
+          <Guide path={[id,payload].filter(Boolean).join('/')} />
         ) : page === 'insights' ? (
           <><a href="#/home">← {t('Home')}</a><h1>{t('Insights')}<Help topic="markets/insights"/></h1>
           <Overview books={networks.all} title={t('Protocol overview')} /></>
@@ -608,10 +624,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         ) : page === 'orders' ? (
           <>
             <div className="headingHelp"><h1>{t('Orders')}</h1><Help topic="markets/orders"/></div>
-            <p>Compare posted offers and requests across token pairs.</p>
+            <p>{t('Compare posted offers and requests across token pairs.')}</p>
             <section className="panel">
               <Book
-                rows={books.flatMap((b) => b.feed.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000))}
+                rows={books.flatMap((b) => currentOrders(b.feed.orders))}
                 account={account}
                 review={start}
               />
@@ -623,7 +639,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <section className="panel historyPanel">
               {networks.books.length ? <History key={networks.ids.join()} loans={recentLoans(networks.books)} market={(id,pair) => (
                 <a className="loanMarket" href={marketLink(id,'markets/'+pair.id)}><Identity pair={pair}/><Badge id={id}/></a>
-              )}/> : <p className="empty">No network history loaded.</p>}
+              )}/> : <p className="empty">{t('No network history loaded.')}</p>}
             </section>
           </>
         ) : (
@@ -632,10 +648,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
 
             <section className="panel empty">
               <BriefcaseBusiness />
-              <h2>See your orders and loans</h2>
-              <p>Connect your {network.name} wallet to view your activity.</p>
+              <h2>{t('See your orders and loans')}</h2>
+              <p>{network.name} · {t('Connect your wallet to view your activity.')}</p>
               <button className="primary" onClick={connect}>
-                Connect wallet
+                {t('Connect wallet')}
               </button>
             </section>
           </>
@@ -646,19 +662,20 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               if (showCurrent) void refresh()
               networks.reload()
             }}>
-              <RefreshCw size={16}/> Refresh selected networks
+              <RefreshCw size={16}/> {t('Refresh selected networks')}
             </button>
-            <span>{books.length} of {networks.ids.length} snapshots loaded · Indexing can lag</span>
+            <span>{t('Snapshots loaded')} <bdi dir="ltr">{books.length}/{networks.ids.length}</bdi> · {t('Indexing can lag')}</span>
           </footer>
         ) : feed && (
           <footer className="between">
             <button className="icon" onClick={refresh} disabled={loading}>
-              <RefreshCw className={loading ? 'spin' : ''} /> Index snapshot fetched{' '}
+              <RefreshCw className={loading ? 'spin' : ''} /> {t('Index snapshot fetched')}{' '}
               {new Date(feed.time).toLocaleTimeString()}
             </button>
-            <span>{network.name} · Four test tokens · Indexing can lag</span>
+            <span>{network.name} · {t('Four test tokens · Indexing can lag')}</span>
           </footer>
         )}
+        </Suspense>
       </main>
       {trade && account && trade.route?.atomic ? (
         <AtomicDialog key={account} trade={trade} account={account} close={() => review(undefined)} refresh={refresh} />
@@ -690,7 +707,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         </Dialog>
       )}
       {help && (
-        <Dialog title="How it works" close={() => showHelp(false)}>
+        <Dialog title={t('How it works')} close={() => showHelp(false)}>
           <h3>1. Choose a market<Help topic="start/overview"/></h3>
           <p>The first token is lent. The second secures the loan. You are browsing {network.name}.</p>
           <h3>2. Compare annual rates<Help topic="markets/interest"/></h3>
@@ -710,7 +727,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       )}
     </div>
   )
-  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}>{layout}</SwitchTarget.Provider></TermsContext.Provider>
+  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}><NoticeLanguage.Provider value={lang}><DisplayLanguage.Provider value={lang}>{layout}</DisplayLanguage.Provider></NoticeLanguage.Provider></SwitchTarget.Provider></TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
   !supportedNetwork ? (

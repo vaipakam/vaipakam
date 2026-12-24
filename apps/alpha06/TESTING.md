@@ -32,7 +32,7 @@ For every regression, add the smallest failing example under tests, then fix it.
 
 The recent check is on demand. No background polling runs. The six hours start when the runner selects a finalized block. A changed block hash or a backwards clock causes a new selection. If the endpoint cannot provide a recent finalized block, investigate the provider instead of substituting latest state. Historical browser scenarios depend on specific positions and balances and stay pinned. When deliberately changing that fixture, review the height and hash together with the rehearsal assertions and release workflow.
 
-Each invocation starts a clean local chain with a temporary home and fresh test accounts. The relay stores only successful, exact-height code, balance, nonce and storage reads after rechecking the chain and block. Cache keys include the network, height, hash, method and parameters. Replies reuse the caller's current request ID. Credentials, signatures, mutable tags, local writes, snapshots and transaction receipts are never saved. The two counters report individual requests and hits, not billable units. A working archive is still required for identity checks and uncached data.
+Each invocation starts a clean local chain with a temporary home and fresh test accounts. The relay stores only successful, exact-height code, balance, nonce and storage reads after rechecking the chain and block. Anvil 1.8 requests that specify only the verified block hash reuse the same entries as exact block numbers. Other selectors bypass reuse. Cache keys include the network, height, hash, method and parameters. Replies reuse the caller's current request ID. Credentials, signatures, mutable tags, local writes, snapshots and transaction receipts are never saved. The two counters report individual requests and hits, not billable units. A working archive is still required for identity checks and uncached data.
 
 By default the private cache is under `~/.cache/vaipakam/alpha06`. On restricted machines set `ALPHA06_FORK_CACHE_DIR` to a persistent writable directory outside the checkout, for example `/workspace/scratch/alpha06-fork-cache` in Cloud. Use only a trusted private directory. Never commit, publish or restore this database from an untrusted build. Fresh hosted runners do not share it. To force a cold run, select a new empty directory. Discard an unreadable database only after all runners have exited. A new recent selection drops older recent entries but retains the pinned block.
 
@@ -76,9 +76,15 @@ To extend the suite, add a named visit in the fork rehearsal when its prerequisi
 
 ## Live alert checks
 
+Run npm run test:channels. A failed readiness check hides setup. Retry within Settings without signing. Simulated opt-in, status, link, phrase and unlink must pass at both widths in both themes. Malformed codes remain hidden. A valid 24-character testnet code with a null URL opens only @VaipakamBot, as does a matching service URL. The link expires and stays out of browser storage. Other destinations, including support, are refused. This does not verify live delivery.
+
+
 Compare the bell to Needs attention on both sides. Grant browser permission in an isolated profile, verify one generic notification for outstanding actions and none for an empty inbox. Compare My activity receipt blocks to the wallet RPC, including a terms-only wallet. Check /health/ingest and /keeper/steps on the indexer. Only a recent owner alert ledger scan indicates coverage. Browser notifications, subscription and actual remote delivery are separate checks.
 
 ## Additional device and deployment checks
+
+After building, run `npm run test:layout` with Playwright Chromium (or CHROMIUM_PATH). Set LAYOUT_OUTPUT to a new directory for screenshots. The offline empty feed must render Home, Markets and the guide at eight widths from 320 to 1920 in both themes without page errors or horizontal overflow.
+
 
 Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.
 
@@ -186,6 +192,9 @@ In Alerts, verify that one borrowing reminder lists both loan numbers and their 
 
 ## Live market updates
 
+After building, run `npm run test:recovery` for an offline browser report of script bytes, DOM timing and requests. Simulate a failed secondary network. Retry that network alone and check that successful networks stay visible. Duplicate polling must share pending reads and changing selection must cancel queued reads.
+
+
 Run `npm run test:markets` and `npm run test:access`. Verify a Base Sepolia change requests a fresh snapshot and an unrelated or malformed frame does nothing. In a browser check refresh after hiding and reopening the tab and continued polling without push.
 
 ## Operator verification
@@ -203,6 +212,9 @@ Open Orders sorted by newest in a borrower tab and Markets and Portfolio in inde
 While the index still shows an active loan after repayment, replace the pending window. The affected history row shows Updating… during verification and Unverified on a failed or missing wallet result. Other rows retain their status.
 
 ## Private offers and contacts
+
+Search by address and by nickname. Removing a contact shows the full wallet address. Keep contact cancels. A stale removal after a rename in a second tab must fail.
+
 
 Run `npm run test:markets` for contacts and signed list boundaries, then `npm run test:release` for the private loan. On the isolated fork verify the vault shortfall deposit, mobile contact entry, invalid address, zero-transaction signature, wrong wallet, cancellation, acceptance, replay refusal and both positions. Check the public offer book receives no signed link payload.
 
@@ -222,6 +234,9 @@ Refuse a protected Ready limit below principal for either side before approvals.
 - Scheduled listing and wider access remain unavailable. Before enabling, exercise the approved publication and withdrawal messages, a replay, a cancellation race and release-time checks. Never record status hashes, signatures, links or contact files in logs.
 
 ## Discovery, networks and NFT positions
+
+Filter both assets, search by network and symbol, then star a pair. Verify network-specific recent links and the storage failure notice. Search for a missing pair and clear filters.
+
 
 - Run test:markets and test:access for deployment selection, watch and order identity, filter boundaries, wrong-network holder data, counters, cache separation and language fallback.
 - The welcome browser journey visits Home, changes direction and checks the rental and NFT collateral entry points. Confirm a negative token ID blocks review. Check translations and header sizing on a phone in both themes.
@@ -297,6 +312,9 @@ The rules journey rechecks the lending balance before editing a rule. Offline ca
 
 ### Guide, language and reviews
 
+Check all ten locales in Settings and market filters. Changing the language must retain the sort value. Check Arabic direction and English fallback for unknown labels.
+
+
 Run `npm run test:portfolio` for link coverage, terminology, owner-specific returns and refusal freshness. Browser branches verify a draft survives guide use without a transaction, disabled consent and transfer destinations. The multi-network visual suite opens brief help, expands the guide, checks Escape and focus restoration, searches with and without results and visits Insights in both themes at phone and desktop widths. Check actual headings for clipping and ensure fees and warnings remain outside help.
 
 For the live lifecycle use a dedicated testnet rule, record initial available funds and confirm an independent match. Verify partial repayment, held return, full repayment and roll from receipts. Without adding lender funds, request more than the available balance before the roll. Verify a second match. Compare My activity with the receipts and check the missing-token fallback when the opening event is outside the loaded pages. A fork cannot verify the live service.
@@ -333,6 +351,9 @@ In Market activity check descending opening times and network-specific links. In
 
 ### Vault activity and contextual help
 
+From the guide, search for pay back, open a glossary definition and its matching article, follow a related link and return to results. Check an unknown search and direct links.
+
+
 For each test network, check Portfolio → Vault and My activity at 375 and 1280 pixels. A confirmed addition updates the available balance and shows one “Vault funded” receipt in this tab. Filter out the network and restore it. Once indexed, the same hash must appear once, including after reload. Only Base Sepolia accepts an explicit index refresh hint. Record the receipt and index timestamps separately. Use the local fork for repeat runs.
 
 In Settings check all three appearance choices and change language in both directions. Open the Explore markets info icon. The brief keeps the page readable, “How it works” opens the matching guide article, and Escape returns focus.
@@ -345,7 +366,7 @@ Test the signed-in network with a recovery-address change, a stale or wrong-netw
 
 ### Notification preferences and position reviews
 
-- Run `npm run test:channels` for an isolated enabled build at desktop and phone widths. A disposable signer and intercepted service routes cover access refusal, browser permission, link, check, test, phrase with its marker and removal. No live subscriptions or messages are created. Use the standard visual suite for the disabled build on both themes.
+- Run `npm run test:channels` for an isolated enabled build at desktop and phone widths. A disposable signer and intercepted service routes cover access refusal, browser permission, link, check, test, phrase with its marker and removal. Verify a due-only update omits all other fields, invalid health levels block review, a superseded save preserves edits, and a signed default outflow choice sends null. When outflow sending is off, a successful save must say “saved, not sending yet”. Use ALPHA06_CHANNEL_SHOTS with an existing directory to capture the preference editor and review. No live subscriptions or messages are created. Use the standard visual suite for the disabled build on both themes.
 - Leave VITE_ALERT_PREFERENCES unset until #4891 is deployed. Verify browser preflight and service responses from the Alpha06 testnet origin for each preference path. Only then build with VITE_ALERT_PREFERENCES=true and VITE_AGENT_ORIGIN=https://agent.vaipakam.com. Verify a private test chat separately. Browser settings are device-local. Turning off the build flag does not revoke service subscriptions.
 - Run `npm run test:markets` for target rounding and missing bounds and `npm run test:portfolio` for effective grace boundaries and notification scope. In Set rate check both sides, change either amount and verify the previous block quote disappears. Check Manage on each side against the effective clock and held payments. See [Position management](docs/PositionManagement.md).
 
@@ -410,7 +431,7 @@ Do not publish until the final event definitions, fresh addresses, token identit
 
 ### Combined Wave 9 rehearsal
 
-Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 48 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
+Run npm run test:fresh with ALPHA06_CAPTURE_DIR set to an empty directory. Require 52 completed cases across both themes at 390 and 1366 pixels. The lender also reviews a separate withdrawal after claiming. Both roles must cover grace and post-grace. Each case counts only after restoring the local snapshot. A missing role or a repeated run fails the check. Use temporary local accounts only.
 
 ### Deployment dashboard
 
@@ -419,3 +440,78 @@ Run npm run --silent dashboard > /tmp/alpha06.html. Each network uses a separate
 ### Interrupted transactions
 
 Activity → My activity → Submitted in this tab. Reload after submission. Check the original receipt on the matching wallet and chain. A rejection before submission saves nothing. Missing, mismatched or replaced receipts must stay unverified. Clearing this tab's list must not affect the wallet or remove existing duplicate-submission guards. No automatic signing or retry.
+
+### Receipt consistency
+
+Confirm two transactions in the same block. The balance view and first Activity page must refresh again even with the same leading block. Rechecking a confirmed platform receipt after reload must update local views without duplicating the indexed row. Other networks and older paginated results stay separate.
+
+### Initial page cost
+
+After npm run build, run npm run test:panels. Check that the market, order creator and alert settings modules have separate chunks. Load Home with a clean cache, then visit Markets and open Settings. The header stays usable while the route loads.
+
+### Keyboard and reduced motion
+
+Run npm run test:keyboard after building. Check the skip button with Tab and Enter, Settings with Escape and focus return, the dialog close target, and guide width in both themes and viewport sizes.
+
+### Conditional translations
+
+Check all vault authorization and extension refusals in English and nine translations. No translation changes the selector, the input to a review, or a transaction. Wallet-supplied strings without an exact catalogue match stay unchanged. Check receipt status and amounts in right-to-left mode.
+
+### Funding by term
+
+Run npm run test:markets and npm run test:date-sources after building. Check the seven-day comparison at 390 and 1366 pixels, light and dark. Verify that Edit date returns focus without clearing the amount and that the help topic opens without a wallet. The same order must count once per term. Own, expired and cross-network rows are excluded. A stale or mismatched read cannot certify a lender's permission. A direct take still uses the posted term. Posted amounts can change before a fill.
+
+### Release evidence
+
+Run npm run rehearse in a clean Alpha06 checkout after installing the locked workspace dependencies and Foundry. Use ALPHA06_REPORT_DIR outside the checkout for persistent evidence. Open index.html in the new folder. The default rehearsal uses local accounts, mocked services and Anvil. ALPHA06_NETWORK_REPORT=1 adds an optional read-only testnet snapshot. A passing local report cannot authorise deployment. Missing checkpoints, a changed checkout or a failed command prevent a passing report.
+
+### Missing liquidation threshold
+
+A zero or missing threshold for pledged ERC-20 collateral stops review before signing, even if the discount is zero. Recheck the bounds during construction. A positive threshold with zero discount remains valid. NFT collateral and rental exceptions are unchanged.
+
+### Due by orders
+
+Run npm run test:markets for deadline validation, remaining whole days on an unchanged snapshot, expiry and unknown data. Portfolio uses one ownership block for open and expired requests. A dated or unverified request cannot seed a replacement.
+
+In a fresh Anvil deployment, post a Due by request through the browser. Confirm the cutoff, exact approved amount and positive liquidation line. At the last permitted second before expiry a fill still needs a whole day. An expiry inside the waiting period blocks review. Due on retains its same-day window and Fixed term retains its original day count.
+
+### Public Due by orders
+
+Run npm test for datedOrder and openings. Check rollover, missing dates, expiry equality, unsupported roles, offer age, and receipt association against exported event definitions. Run npm run test:date-sources for the read-only calendar comparison.
+
+Run npm run test:fresh with a new ALPHA06_CAPTURE_DIR. In freshBorrow inspect the UTC deadline, last funding time and estimated maturity before posting. In the separate cross-day scenario, post a four-day request, read it back from the borrower's vault inventory, advance Anvil and refuse the stale four-day review. In freshDated the lender must see three days in Orders, review, sign and confirm a loan with the actual scheduled maturity from the same receipt. Capture the book, review and receipt at 390 and 1366 in both themes. Revert each browser snapshot, cross another term boundary inside the lender signature prompt and verify only the token approval was sent. Then expire the original request and verify cancellation from the borrower's inventory. This tests local contracts with controlled feed data. Verify public indexing and live deployment support separately.
+
+The dated order tests resolve maxOfferDurationDays by name from the exported ConfigFacet ABI. An appended limit must leave the date check unchanged. Missing names, incomplete responses and incorrectly typed values must leave the limit unavailable and stop review before signing.
+### Language review
+
+After the production build, run `npm run test:languages` with Chromium available. Set `CHROMIUM_PATH` for a system installation and `LOCALE_OUTPUT` to save screenshots and visible text outside the repository. Each of the ten locales runs at 375 and 1280 pixels in both light and dark modes. The public and wallet passes use an empty market snapshot and an offline wallet that cannot sign. This checks navigation, failure states and visible controls, without verifying live balances or transaction text. Check the screenshots for correct lending and borrowing roles, the distinction between renting and renting out, wrapped controls, and Arabic reading direction. Detailed transaction content and guide articles remain in English.
+
+For wallet views, check unavailable actions, pending and failed network reads, and the alert preferences loading message. The selected language should distinguish an unavailable response from a pending check. Wallet addresses and signed content stay unchanged.
+
+### Transaction language
+
+Run `npm run test:transaction-languages` with Chromium installed. Set `CHROMIUM_PATH` to select a local executable and `LOCALE_OUTPUT` to save the review screenshots. The offline fixture renders the order review with a deterministic preparation result, checks the source amount, numeric rows, overflow and initial consent, and checks that acceptance enables the button. It never submits. Cover both sides in every language at 375 and 1280 pixels in light and dark mode. Check that each movement explanation has translations and unknown messages pass through unchanged. The screenshots cover standard order reviews only. Keep signed content and wallet errors verbatim.
+
+Test each language at 375 and 1280 in both themes for fixed-term reviews, borrower Due by requests and lender fills. Compare all four UTC timestamp rows, token amounts, the initially unchecked consent and the enabled state after agreement. A translated review leaves the signed terms unchanged.
+### Advanced transaction language
+
+Run `npm run test:advanced-languages` in Alpha06 with Chromium available. Use `CHROMIUM_PATH` for a local executable and `LOCALE_OUTPUT` for screenshots. Local in-memory fixtures exercise lender and borrower limits, partial fills, scheduled funding, refinancing, separate and atomic opening, mixed routing, private offers from either side, withdrawal queues and releases, and adding or reclaiming lending funds. All ten languages run in light and dark themes at 375 and 1280 pixels. Check that unsupported external calls stay blocked, an unusual rate still requires a second acknowledgement, figures match English and every screen fits horizontally. The test stops before submission. Continue running the fork suite for execution checks.
+
+Review translations of a whole-collection permission separately from a single NFT permission. When changing reserve instructions verify the trigger and target, source and destination, automatic spending, and the effect of a release. Compare partial payments and spending limits against their actual reviewed token amounts. Tests must fail for missing values or omitted placeholders.
+
+Check that collateral release shows the vault destination and lower health separately from releasing a reserve. The reserve review must retain its separate signature notice. Mixed lender reviews show the opening health of each loan and keep the per-loan amounts intact. A claim with later withdrawal preserves the confirmed claim if withdrawal is refused.
+
+## Local services and release verification
+
+Use the full workspace install, Node 24, Foundry and an isolated temporary directory outside any Git checkout. Run fixture deployments serially in a checkout. The browser rehearsal uses loopback port 8548 so an interactive sandbox on 8547 can stay open. The keeper harness uses 8645 and 8646 by default.
+
+1. Run `npm run rehearse` for the browser, transaction and offline checks. This deploys the current sources locally. It needs no provider or testnet wallet. Browser fixtures can simulate services.
+2. Run `npm run test:services` for a local periodic-interest loan. The real indexer processes Anvil events into a temporary database. Alpha06 decodes the opening receipt. The agent reads the same database with two local subscriptions and a simulated Telegram endpoint. Expect no early reminder, one message per party within the reminder window, and no repeat on a second scan. The keeper must wait through the payment grace period, settle once and advance the indexed checkpoint. The loan must still be in term. This exercises individual service passes, with local clocks and storage, without Cloudflare scheduling or external delivery.
+3. Run `npm run rehearse:services` from a clean commit for both stages and the combined HTML and JSON report. Leave KEEPER_E2E_REUSE_FIXTURE unset. Keep the harness state directory private and out of reports.
+4. Run `npm run --silent dashboard > /tmp/alpha06-networks.html` separately for live read-only checks. These reads use network quota. Unknown results or missing deployment routes leave the affected journeys unverified. After deployment confirmation and authorization, record each network's transaction and indexed block, keeper action and receipt, service acceptance and independent notification receipt separately. Local results alone cannot certify a deployment.
+
+### Display controls and position explanations
+Run `npm test` for the control dictionary across all display languages. After `npm run build`, run `npm run test:keyboard` with `ALPHA06_CAPTURE_DIR` set to a temporary folder. Verify the home status inset, open market sort picker in supporting browsers, Escape without selection changes and stable sort values through language changes. For a borrowing position check both themes at phone and desktop widths. Expand collateral release and verify that help stays beside the explanation, the exact token limit wraps, and the payment source and review control remain reachable.
+
+### Compound field focus and scrollbars
+Run the keyboard suite on the production build with both color schemes. A focused market search input has one outline across the field and wrapper combined. Check the same behavior in the collateral release amount. Tab to any adjacent button and check its own indicator. Open the sort picker and dismiss with Escape. Scroll the settings and position dialogs. Forced colors keep the system scrollbar and a visible focus indicator.

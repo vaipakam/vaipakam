@@ -14,6 +14,7 @@ import { linkStanding } from '../../shared/desk/linkStanding';
 import { readSignedStandings } from '../../shared/desk/mySignedOrders';
 import { openToAllTime, opensToAll } from '../../shared/desk/signNew';
 import { stageFor } from '../../shared/desk/takerStages';
+import { takerRows } from '../../shared/desk/takerText';
 import { SIGNED_LENDER } from '../../shared/desk/signedOrder';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
@@ -205,23 +206,29 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
     setSlot({ orderHash: offer.orderHash, awaitingTerms: false });
   };
 
-  const rows: { label: CopyKey; value: string; testId: string }[] = [
-    { label: 'privateLink.rowNetwork', value: chainName, testId: 'private-network' },
-    { label: signature === 'valid' ? 'privateLink.rowMaker' : 'privateLink.rowMakerNamed', value: maker, testId: 'private-maker' },
-    { label: list || closed ? 'privateLink.rowLinkFor' : opens ? 'privateLink.rowTakerUntil' : 'privateLink.rowTaker', value: forWallet, testId: 'private-taker' },
-    ...(list && !closed ? [{ label: 'privateLink.rowWhen' as CopyKey, value: whenText(offer, copy), testId: 'private-when' }] : []),
-    ...(opens && !closed
-      ? [{ label: 'privateLink.rowOpensToAll' as CopyKey, value: format(openNow ? 'privateLink.openedToAll' : 'privateLink.opensToAllAt', { at: formatUtc(opensAt) }), testId: 'private-opens' }]
-      : []),
-    { label: 'privateLink.rowOrder', value: orderSentence(o, amount, copy, true), testId: 'private-terms' },
-    { label: 'privateLink.rowLapses', value: lapseText(o, copy), testId: 'private-lapses' },
+  const rows: { label: string; value: string; testId: string }[] = [
+    { label: text('privateLink.rowNetwork'), value: chainName, testId: 'private-network' },
+    { label: text(signature === 'valid' ? 'privateLink.rowMaker' : 'privateLink.rowMakerNamed'), value: maker, testId: 'private-maker' },
+    ...(list || closed ? [{ label: text('privateLink.rowLinkFor'), value: forWallet, testId: 'private-taker' }] : []),
+    ...(list && !closed ? [{ label: text('privateLink.rowWhen'), value: whenText(offer, copy), testId: 'private-when' }] : []),
+    // The order's own stages, as every surface states them; the page of a
+    // listed wallet names no other, so only the open-to-all stage is drawn.
+    ...(closed ? [] : takerRows(o, copy))
+      .filter((r) => !list || r.id === 'opens')
+      .map((r) => ({
+        label: r.label,
+        value: r.id === 'opens' && openNow ? format('privateLink.openedToAll', { at: formatUtc(opensAt) }) : r.text,
+        testId: `private-${r.id}`,
+      })),
+    { label: text('privateLink.rowOrder'), value: orderSentence(o, amount, copy, true), testId: 'private-terms' },
+    { label: text('privateLink.rowLapses'), value: lapseText(o, copy), testId: 'private-lapses' },
     {
-      label: 'privateLink.rowFees',
+      label: text('privateLink.rowFees'),
       value: format('privateLink.feesLend', { start: formatBps(BigInt(o.maxLoanInitiationFeeBps)), interest: formatBps(BigInt(o.maxTreasuryFeeBps)) }),
       testId: 'private-fees',
     },
-    { label: 'privateLink.rowDefault', value: text('privateLink.defaultText'), testId: 'private-default' },
-    { label: 'privateLink.rowVouch', value: text('privateLink.vouch'), testId: 'private-vouch' },
+    { label: text('privateLink.rowDefault'), value: text('privateLink.defaultText'), testId: 'private-default' },
+    { label: text('privateLink.rowVouch'), value: text('privateLink.vouch'), testId: 'private-vouch' },
   ];
 
   return (
@@ -273,12 +280,12 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
       <dl className="facts" data-testid="private-facts">
         {rows.map((r) => (
           <Fragment key={r.testId}>
-            <dt>{text(r.label)}</dt>
+            <dt>{r.label}</dt>
             <dd data-testid={r.testId}>{r.value}</dd>
           </Fragment>
         ))}
       </dl>
-      {!connected && !closed && <p className="tier-a" data-testid="private-connect">{text(list ? 'privateLink.connectList' : 'privateLink.connect')}</p>}
+      {!connected && !closed && <p className="tier-a" data-testid="private-connect">{text(openNow ? 'privateLink.connectAny' : list ? 'privateLink.connectList' : 'privateLink.connect')}</p>}
       {connected && !onNetwork && !closed && (
         <div data-testid="private-other-network">
           <Notice tone="warn" tier="A">

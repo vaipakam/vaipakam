@@ -397,15 +397,16 @@ export interface HistoryClaims {
 
 /**
  * The one rule for those two claims. The final history is whole only when
- * every page is loaded, the index's participant record is complete
+ * the index holds all of the network's records (`indexWhole`), every page is
+ * loaded, the index's participant record is complete
  * (`walletComplete === true`) and every page's loan endings were read; while
  * any of that is unknown or partial, neither claim is made, and the page's
  * own notices say what may be missing.
  */
-export function historyClaims(pages: readonly ActivityPage[] | undefined, hasNextPage: boolean, lineCount: number): HistoryClaims {
+export function historyClaims(pages: readonly ActivityPage[] | undefined, hasNextPage: boolean, lineCount: number, indexWhole: boolean): HistoryClaims {
   if (pages === undefined || pages.length === 0 || hasNextPage) return { empty: false, end: false };
   const first = pages[0]!;
-  const whole = first.walletComplete === true && pages.every((p) => p.repairsKnown);
+  const whole = indexWhole && first.walletComplete === true && pages.every((p) => p.repairsKnown);
   if (!whole) return { empty: false, end: false };
   const unreadable = pages.reduce((n, p) => n + p.unreadable, 0);
   const pendingEmpty = first.pending !== null && first.pending !== undefined && first.pending.complete && first.pending.events.length === 0;

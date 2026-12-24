@@ -407,7 +407,7 @@ export async function visuals(url, chain, block) {
           await button('Settings').click()
           await page.getByLabel('Appearance').waitFor()
           const channel = page.locator('.preferences .channelSettings')
-          await channel.getByText(/Setup unavailable in Alpha06/).waitFor()
+          await channel.getByText(/Notification setup is off/).waitFor()
           assert.equal(await channel.locator('a').count(), 0)
           await channel.locator('summary').click()
           await capture('channel-details')

@@ -1,3 +1,4 @@
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
@@ -39,7 +40,7 @@ export function Items({
   const current = active.find(({ id, o }) => id === networkId && String(o.offerId) === selected)?.o
   return (
     <>
-      <a href="#/markets">← Token markets</a>
+      <a href="#/markets">← {t('Token markets')}</a>
       <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}<Help topic={rent ? 'nfts/renting' : 'nfts/collateral'}/></h1>
       <p>
         {rent
@@ -66,7 +67,7 @@ export function Items({
               {t(rent ? 'Rent out my NFT' : 'Request a loan')}
             </a>
             <a href={marketLink(available, path + (rent ? '/request' : '/lend'))}>
-              {rent ? 'Request a rental' : 'Lend against an NFT'}
+              {t(rent ? 'Request a rental' : 'Lend against an NFT')}
             </a>
           </>
         )}
@@ -90,7 +91,7 @@ export function Items({
       ) : (
         <section className="overview panel pad">
           {books.length < ids.length && <p>Some network data is missing. Check the network filter for details.</p>}
-          {books.length > 0 && active.length === 0 && <p>No matching public orders in the loaded markets.</p>}
+          {books.length > 0 && active.length === 0 && <p>{t('No matching public orders in the loaded markets.')}</p>}
           <p>
             Orders apply to a specific token number. Only supported fixed orders are shown. Verify the collection
             address and assess its value independently.
@@ -153,6 +154,8 @@ function Editor({
   connect,
   refresh,
 }: User & { candidates: AssetOrder[]; rent: boolean; cashMaker: boolean; offer?: AssetOrder }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const [address, choose] = useState(offer ? (rent ? offer.lendingAsset : offer.collateralAsset) : collections[0])
   const contract = collections.find((a) => a.toLowerCase() === address.toLowerCase())
   const [id, setId] = useState(offer ? (rent ? offer.tokenId : offer.collateralTokenId) : '')
@@ -329,57 +332,50 @@ function Editor({
             from="Your wallet" to={!offer ? 'Reserved in your vault' : rent ? (review.paysCash?'Rental prepayment':'Rental listing') : review.paysCash?'Loan funding':'Pledged collateral'}
             effect={review.approved ? 'The transaction uses an existing permission. A separate vault signature authorizes these terms.' : 'Approval grants permission. Completing the order requires a separate confirmation.'}/>
           <p>
-            Verified at block {String(review.block)} ·{' '}
+            {a('block')} {String(review.block)} ·{' '}
             {offer
-              ? 'Maker ' + review.offer?.creator
-              : 'Order expires ' + new Date(Number(review.params.expiresAt) * 1000).toLocaleString()}
+              ? a('maker') + ' · ' + review.offer?.creator
+              : a('until') + ' · ' + new Date(Number(review.params.expiresAt) * 1000).toLocaleString()}
           </p>
           {rent ? (
             <p>
-              Prepayment {exact(review.total)} mUSDC including a {pct(Number(review.buffer))} buffer. Late charges can
-              consume the buffer. Early returns settle accrued fees in whole days.
+              {a('buffer',{amount:exact(review.total)+' mUSDC', rate:pct(Number(review.buffer))})}
             </p>
           ) : (
             <p>
-              Opening fee ≈ {exact(fees(review.order.amount, review.order.days, review.fee))} mUSDC before discounts.
-              Interest at maturity ≈{' '}
-              {exact((review.order.amount * BigInt(review.order.rate * review.order.days)) / 3650000n)} mUSDC. Early
-              repayment reduces interest.
+              {txText('Opening fee')} ≈ {exact(fees(review.order.amount, review.order.days, review.fee))} mUSDC · {a('fees')}
+              {txText('Interest at maturity')} ≈{' '}
+              {exact((review.order.amount * BigInt(review.order.rate * review.order.days)) / 3650000n)} mUSDC. {txText('Early repayment reduces interest.')}
             </p>
           )}
           <p>
-            Protocol share of earnings · {pct(Number(review.share))}. Fees may change. Returns depend on settlement. You may
-            lose all funds.
+            {a('share',{rate:pct(Number(review.share))})}
           </p>
           <p>
             {review.approved
               ? offer
                 ? review.paysCash
                   ? rent
-                    ? 'Prepay rent to start usage.'
-                    : 'Fund the loan against an unpriced NFT.'
+                    ? a('prepay')
+                    : a('unpriced')
                   : rent
-                    ? 'Lock your NFT and grant usage for the agreed term.'
-                    : 'Lock this NFT as collateral. You can lose it if you default.'
-                : 'Posting reserves ' +
-                  (review.paysCash ? exact(review.total) + ' mUSDC' : 'your NFT') +
-                  ' in your vault. The order may remain open. Cancel an unfilled order to release the reserve, even after expiry.'
+                    ? a('rentOut')
+                    : a('lockNFT')
+                : a('postReserve',{amount:review.paysCash ? exact(review.total)+' mUSDC' : txText('Selected NFT')})
               : review.paysCash
-                ? 'Approve ' + exact(review.total) + ' mUSDC. Approval remains if the next step fails.'
+                ? a('cashApprove',{amount:exact(review.total)+' mUSDC'})
                 : contract === collections[2]
-                  ? 'Grant access to ALL current and future units of this collection until revoked in your wallet.'
-                  : 'Approve transfer of this NFT. Approval can remain if posting fails.'}
+                  ? a('allNFT')
+                  : a('oneNFT')}
           </p>
           {review.band?.outside && (
             <label className="check risk">
-              <input type="checkbox" checked={warning} disabled={busy} onChange={(e) => ack(e.target.checked)} />I
-              understand this APR is unusually {review.band.above ? 'high' : 'low'} compared with the term average.
+              <input type="checkbox" checked={warning} disabled={busy} onChange={(e) => ack(e.target.checked)} />{a('unusual')} · {a(review.band.above ? 'above' : 'below')}
             </label>
           )}
           <p>Protocol · {diamond}</p>
           <label className="check">
-            <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => agree(e.target.checked)} />I accept
-            the terms and risks of this step.
+            <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => agree(e.target.checked)} />{a('step')}
           </label>
           <button
             disabled={busy}
@@ -388,7 +384,7 @@ function Editor({
               agree(false)
             }}
           >
-            Back
+            {a('back')}
           </button>
         </>
       )}
@@ -401,22 +397,22 @@ function Editor({
           {!review
             ? t('Review terms')
             : !review.approved
-              ? 'Confirm approval'
+              ? a('permission')
               : offer
                 ? cash
                   ? rent
-                    ? 'Start rental'
-                    : 'Fund loan'
+                    ? a('start')
+                    : a('fund')
                   : rent
-                    ? 'Rent out NFT'
-                    : 'Borrow now'
-                : 'Post order'}
+                    ? t('Rent out my NFT')
+                    : a('borrowNow')
+                : a('post')}
         </button>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{txText(message)}</p>
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </section>
@@ -468,6 +464,7 @@ export function CancelItem({ account, id }: { account: Address; id: number }) {
 
 import { itemBalance, withdrawItem, type ItemBalance } from './itemVault.ts'
 export function ItemVault({ account }: { account: Address }) {
+  const txText = useTransactionText()
   const provider = useWalletProvider()
   const [asset, choose] = useState(collections[0])
   const [token, type] = useState('')
@@ -566,10 +563,10 @@ export function ItemVault({ account }: { account: Address }) {
           ))}
         </>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{txText(message)}</p>
       {hash && (
         <a href={explorer + '/tx/' + hash} rel="noreferrer" target="_blank">
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </details>
