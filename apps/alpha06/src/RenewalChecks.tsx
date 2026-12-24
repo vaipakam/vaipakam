@@ -1,9 +1,15 @@
+import {useContext} from 'react'
+import {DisplayLanguage,useAdvancedText} from './displayContext.ts'
+import {automationText} from './automationCopy.ts'
 import { Notice } from './Notice.tsx'
 import { exact, pct } from './model.ts'
 import type { State } from './management.ts'
-import { localTime } from './waitTime.ts'
+import { stamp } from './rules.ts'
 
 export function RenewalChecks({ s }: { s: State }) {
+  const locale=useContext(DisplayLanguage)
+  const tr=automationText(locale)
+  const a=useAdvancedText()
   const c = s.checks
   if (!c) return null
   const coin = (n: bigint) => exact(n) + ' ' + s.p.pair.coin
@@ -19,57 +25,57 @@ export function RenewalChecks({ s }: { s: State }) {
           ] as const
         ).map(([label, cap]) => (
           <div key={label}>
-            <dt>{label} permission</dt>
+            <dt>{tr(label+' permission')}</dt>
             <dd>
               {!cap
-                ? 'Unavailable'
+                ? tr('Unavailable')
                 : !cap.enabled
-                  ? 'Inactive'
-                  : pct(cap.minRateBps) + ' – ' + pct(cap.maxRateBps) + ' · until ' + localTime(cap.maxNewExpiry)}
+                  ? tr('Inactive')
+                  : pct(cap.minRateBps) + ' – ' + pct(cap.maxRateBps) + ' · '+a('end')+' '+stamp(cap.maxNewExpiry)}
             </dd>
           </div>
         ))}
         {c.until !== 0n && (
           <div>
-            <dt>Offer end limit</dt>
-            <dd>{c.until === undefined ? 'Unavailable' : localTime(c.until)}</dd>
+            <dt>{tr('Offer end limit')}</dt>
+            <dd>{c.until === undefined ? tr('Unavailable') : stamp(c.until)}</dd>
           </div>
         )}
         {c.fee !== undefined && (
           <div>
-            <dt>Extension fee</dt>
+            <dt>{tr('Extension fee')}</dt>
             <dd>{coin(c.fee)}</dd>
           </div>
         )}
         {c.borrower?.enabled && (
           <div>
-            <dt>Fee limit</dt>
+            <dt>{tr('Fee limit')}</dt>
             <dd>{coin(c.borrower.maxExtensionFee)}</dd>
           </div>
         )}
         {f && (
           <>
             <div>
-              <dt>Reserve</dt>
+              <dt>{tr('Reserve')}</dt>
               <dd>{coin(f[1])}</dd>
             </div>
             <div>
-              <dt>Usable vault funds</dt>
+              <dt>{tr('Usable vault funds')}</dt>
               <dd>{coin(f[2])}</dd>
             </div>
             <div>
-              <dt>Current charge limit</dt>
+              <dt>{tr('Current charge limit')}</dt>
               <dd>{coin(f[3])}</dd>
             </div>
           </>
         )}
       </dl>
-      {c.aboveLimit && <p>The quoted fee exceeds the borrower’s limit.</p>}
+      {c.aboveLimit && <p>{tr('The quoted fee exceeds the borrower’s limit.')}</p>}
       {f && f[1] + f[2] < f[3] && (
-        <p>Available funds are {coin(f[3] - f[1] - f[2])} below the upper estimate. The actual charge can be lower.</p>
+        <p>{coin(f[3] - f[1] - f[2])} · {tr('Gap to upper estimate. Actual charge may be lower.')}</p>
       )}
       <small>
-        The preview reports the first refusal. Funding, fees and network pauses are checked again at review.
+        {tr('The preview reports the first refusal. Funding, fees and network pauses are checked again at review.')}
       </small>
     </section>
   )
