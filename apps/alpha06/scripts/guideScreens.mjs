@@ -83,6 +83,9 @@ async function screen(language, width, theme) {
       assert.equal(await panel.getAttribute('lang'),language,key+' '+id)
       assert.deepEqual(await panel.locator('.guideBody > h3 ~ p').allTextContents(),expected.detail.split('\n'))
       assert.equal(await panel.locator('.guideLinks a').count(),Math.min(3,topicIds.filter(k=>k!==id && k.split('/')[0]===id.split('/')[0]).length))
+      if (id === 'settings/channels') {
+        assert.equal(await panel.locator('bdi[dir=ltr]').textContent(), '@VaipakamBot')
+      }
       await capture(id)
     }
     await page.evaluate(()=>{location.hash='#/guide/unknown-topic'})

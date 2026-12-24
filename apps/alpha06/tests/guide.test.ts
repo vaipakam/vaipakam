@@ -144,3 +144,11 @@ test('partial fill explanations distinguish lending, borrowing, and a single ful
   }
   assert.match(article('markets/terms', 'en').detail, /fund just the minimum and close a request/)
 })
+
+test('service availability and private chat status are distinct signature boundaries', async () => {
+  await loadGuide('es')
+  const detail = article('settings/channels', 'es').detail
+  assert.match(detail, /disponibilidad, sin firma/)
+  assert.match(detail, /estado del vínculo con el chat sí requiere una firma de la billetera/)
+  assert.match(article('settings/channels','en').detail,/Check status .*requires a wallet signature/)
+})

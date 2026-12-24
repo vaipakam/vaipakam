@@ -23,7 +23,8 @@ function Article({ id, panel }: {id: Topic; panel?: boolean}) {
     <div className="guideBody">
     <h2>{title}</h2><Intro id={id}/>
     <h3>{m(id === 'borrowing/timing' ? 'example' : 'how')}</h3>
-    {detail.split('\n').map(line => <p key={line}>{line}</p>)}
+    {detail.split('\n').map(line => <p key={line}>{line.split(/(@[A-Za-z0-9_]+)/).map((part, i) =>
+      part.startsWith('@') ? <bdi key={i} dir="ltr">{part}</bdi> : part)}</p>)}
     </div>
     {!panel && <aside>
       <h3>{m('related')}</h3>
