@@ -32,10 +32,10 @@ export function moveReceipt(r: MoveReview, copy: Pick<CopyAccess, 'text' | 'form
     : [];
   const toRows: ReceiptRow[] =
     r.kind === 'add'
-      ? [amount(text('addColl.rowBefore'), token, to.loan.collateralAmount, false), amount(text('addColl.rowAfter'), token, to.loan.collateralAmount + draft.amount, true), ...changeRows(to.change, to, copy)]
+      ? [amount(text('addColl.rowBefore'), token, to.loan.collateralAmount, false), amount(text('addColl.rowAfter'), token, to.loan.collateralAmount + draft.amount, true), ...changeRows(to.change, to, to.loan, copy)]
       : sale?.share?.full
         ? [{ label: text('move.rowAfterFull'), value: { kind: 'text', text: text('move.closed') }, binding: true }]
-        : changeRows(to.change, to, copy);
+        : changeRows(to.change, to, to.loan, copy);
 
   return {
     title: format('move.title', { from: draft.from.toString(), to: draft.to.toString() }),
@@ -45,7 +45,7 @@ export function moveReceipt(r: MoveReview, copy: Pick<CopyAccess, 'text' | 'form
         amount(text('addColl.rowBefore'), token, from.loan.collateralAmount, false),
         amount(text('addColl.rowAfter'), token, left, true),
         amount(text('takeBack.rowMax'), token, from.maxWithdrawable, false),
-        ...changeRows(fromChange, from, copy),
+        ...changeRows(fromChange, from, from.loan, copy),
       ]),
       ...of(draft.to, toRows),
     ],
