@@ -160,6 +160,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     allowsPrepayListing: Boolean(raw.allowsPrepayListing),
     allowsParallelSale: Boolean(raw.allowsParallelSale),
     refinanceTargetLoanId: raw.refinanceTargetLoanId as bigint,
+    positionTokenId: raw.positionTokenId as bigint,
     parallelSaleOrderHash: raw.parallelSaleOrderHash as Hex,
     periodicInterestCadence: Number(raw.periodicInterestCadence),
     fillMode: Number(raw.fillMode),

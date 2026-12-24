@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { configured, agent, answer, events, markerChoice } from '../src/channels.ts'
+import { validFields, configured, agent, answer, events, markerChoice } from '../src/channels.ts'
 
 test('alert controls require explicit opt-in, trusted endpoint and supported testnet', () => {
   for (const id of [84532, 97, 421614]) assert.equal(configured('true', agent, id), true)
@@ -9,10 +9,11 @@ test('alert controls require explicit opt-in, trusted endpoint and supported tes
   assert.equal(configured('true', agent, 1), false)
 })
 test('link, status, pending changes and phrase scope are never inferred from transport success', () => {
-  const link = 'https://t.me/ExampleBot?start=abc'
-  assert.equal(answer('link', 97, { ok: true, bot_url: link, code: 'abc' }).link, link)
-  for (const bot_url of [link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), null])
-    assert.throws(() => answer('link', 97, { ok: true, bot_url, code: 'abc' }))
+  const code = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const link = 'https://t.me/VaipakamBot?start=' + code
+  assert.equal(answer('link', 97, { ok: true, bot_url: link, code }).link, link)
+  for (const bot_url of [link.replace('VaipakamBot', 'VaipakamLabsBot'), link.replace('VaipakamBot', 'OtherBot'), link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), undefined])
+    assert.throws(() => answer('link', 97, { ok: true, bot_url, code }))
   const status = { ok: true, chain_id: 97, linked: true, pending: { kind: 'replace', effective_at: null } }
   assert.match(answer('status', 97, status).text, /replacement.*unknown/)
   assert.throws(() => answer('status', 84532, status))
@@ -36,6 +37,27 @@ test('a marker choice is an id on the shared list or none, never another value (
   assert.equal(markerChoice('2', ids), 2)
   assert.equal(markerChoice('16', ids), 16)
   for (const v of ['0', '', '17', '-1', '2.0', '02', ' 2', '1e1', 'fox']) assert.equal(markerChoice(v, ids), 0, v)
+})
+
+test('service readiness rejects malformed field lists before showing controls', () => {
+  assert.ok(validFields({fields:['vault-outflow']}))
+  for (const value of [null, {}, {fields:[null]}, {fields:'unknown'}]) assert.equal(validFields(value), false)
+})
+
+test('only a valid testnet handshake with a null URL can use the pinned bot fallback', () => {
+  const code = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const valid = { ok: true, bot_url: null, code }
+  for (const id of [84532, 97, 421614]) {
+    const result = answer('link', id, valid)
+    assert.equal(result.link, 'https://t.me/VaipakamBot?start=' + code)
+    assert.match(result.text, /Link pending/)
+    assert.ok(!result.text.includes(code))
+  }
+  for (const invalid of [undefined, null, '0'.repeat(24), code + 'A', code.slice(1), code + '&x=1'])
+    assert.equal(answer('link', 84532, { ...valid, code: invalid }).link, undefined)
+  assert.equal(answer('link', 1, valid).link, undefined)
+  assert.throws(() => answer('link', 84532, { ...valid, ok: false }))
+  assert.throws(() => answer('link', 84532, { ...valid, bot_url: 'https://t.me/VaipakamBot?start='+'A'.repeat(24) }))
 })
 
 import {
@@ -129,4 +151,28 @@ test('an opening at the cap also satisfies the separately rounded health floor',
   assert.equal(targetAmount(p, true, 1n, 6000n, bounds), 3n)
   assert.equal(targetAmount(p, false, 2n, 6000n, bounds), undefined)
   assert.equal(targetAmount(p, false, 3n, 6000n, bounds), 1n)
+})
+
+import { alertChange, preferenceFields, vaultAvailability } from '../src/alertPreferences.ts'
+
+test('alert edits preserve omitted settings, including explicit false and the protected default', () => {
+  assert.deepEqual(preferenceFields(alertChange([], 'unchanged', 'unchanged')!), {})
+  assert.deepEqual(preferenceFields(alertChange([], 'off', 'unchanged')!), {notify_maturity_approaching: false})
+  assert.deepEqual(preferenceFields(alertChange([], 'unchanged', 'off')!), {notify_vault_outflow: false})
+  assert.deepEqual(preferenceFields(alertChange([], 'on', 'default')!), {notify_maturity_approaching: true, notify_vault_outflow: null})
+  assert.deepEqual(preferenceFields(alertChange(['2.0','1.5','1.01'], 'unchanged', 'on')!), {
+    warn_hf: 2, alert_hf: 1.5, critical_hf: 1.01, notify_vault_outflow: true,
+  })
+})
+test('invalid or partial health levels block the entire edit', () => {
+  for (const levels of [['2','',''], ['1.5','1.5','1.1'], ['3','2','1'], ['3','2','1.9999999999999999999'],
+    ['3','2','1.0000000000000001'], ['1e3','2','1.1'], ['Infinity','2','1.1'], ['2','1.5','1.6']])
+    assert.equal(alertChange(levels, 'on', 'default'), undefined)
+})
+test('vault sending status is separate from storage support', () => {
+  const fields = ['vault-outflow']
+  assert.equal(vaultAvailability({fields: []}), 'absent')
+  assert.equal(vaultAvailability({fields}), 'unknown')
+  assert.equal(vaultAvailability({fields, sending: {'vault-outflow': false}}), 'disabled')
+  assert.equal(vaultAvailability({fields, sending: {'vault-outflow': true}}), 'enabled')
 })

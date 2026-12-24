@@ -1,0 +1,11 @@
+.marketFilters { margin-block: 12px; }
+.marketFilters summary { cursor: pointer; font-weight: 600; }
+.marketFilters .privGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(128px,100%),1fr));
+  gap: 12px;
+  margin-block: 16px;
+}
+.marketFilters label { display: grid; gap: 6px; color: var(--muted); font-size: 14px; }
+.marketFilters select { width: 100%; min-height: 44px; color: var(--ink); }
+.marketFilters a { padding-block: 10px; border-top: 1px solid var(--line); flex-wrap: wrap; }

@@ -18,6 +18,8 @@ const review = (over: Partial<BorrowNowReview>): BorrowNowReview =>
     identity: 'x',
     risk: null,
     lif: null,
+    graceSeconds: null,
+    lateFee: null,
     stamp: { lineBps: 8_000, discountBps: 350 },
     lendingClass: 'liquid',
     collateralClass: 'liquid',
@@ -97,4 +99,18 @@ it('binds the full amount and repayment deadline to review and shows no prompts 
   expect(borrowNowKey(initial)).not.toBe(borrowNowKey(dated));
   expect(borrowNowKey(dated)).not.toBe(borrowNowKey(strict));
   expect(borrowNowReceipt(strict, A, null, copy).prompts).toBe(0);
+});
+
+describe('borrow now, a term under a week (#4546)', () => {
+  const short = (over: Partial<BorrowNowReview> = {}) => review({ terms: { ...review({}).terms, termDays: 3 }, ...over });
+  it('adds what a short term changes, and only for a short term', () => {
+    const titles = (r: BorrowNowReview) => (borrowNowReceipt(r, A, null, copy).sections ?? []).map((s) => s.title);
+    expect(titles(short())).toContain('shortTerm.title');
+    expect(titles(review({}))).not.toContain('shortTerm.title');
+  });
+  it('asks again when the grace period or the late fee it stated moves', () => {
+    const fee = { firstDayBps: 100n, perDayBps: 50n, capBps: 500n };
+    expect(borrowNowKey(short({ graceSeconds: 21_600n }))).not.toBe(borrowNowKey(short({ graceSeconds: 3_600n })));
+    expect(borrowNowKey(short({ lateFee: fee }))).not.toBe(borrowNowKey(short({ lateFee: { ...fee, capBps: 600n } })));
+  });
 });

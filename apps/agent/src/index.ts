@@ -60,7 +60,7 @@
  *   ANY  /diag/record                       — diagnostics record capture
  *   POST /diag/erasure                      — frontend → erase own records
  *   POST /diag/erasure/status               — frontend → erasure status check
- *   POST /diag/legal-hold                   — protocol admin → place/lift hold
+ *   POST /diag/legal-hold                   — operator → place/lift hold
  *   PUT  /thresholds                        — frontend → upsert HF bands
  *   POST /link/telegram                     — frontend → issue handshake code
  *                                             (EIP-191 wallet signature
@@ -110,8 +110,8 @@
  * preflight and the request from another origin are refused. `/diag/legal-hold`
  * is driven from the protocol console — still on the legacy
  * `apps/defi` deployment, not ported in #1854 (see #1959) — so it is a
- * browser-facing endpoint; its authorization is the signer's
- * on-chain `ADMIN_ROLE`, checked inside the handler. The Telegram
+ * browser-facing endpoint; its authorization is the owner's
+ * operator list (`legalHoldOperators.ts`), checked inside the handler. The Telegram
  * webhook and Frames have their own posture (no origin gate — Telegram
  * and Farcaster post from arbitrary infrastructure). Every route that
  * spends an operator-held API key (`/quote/1inch`,
@@ -541,7 +541,7 @@ const worker = {
       return handleActiveLoansFramePost(req, resolved);
     }
     if (url.pathname === '/frames/active-loans/image' && req.method === 'GET') {
-      return handleActiveLoansFrameImage(req);
+      return handleActiveLoansFrameImage(req, resolved);
     }
 
     // Every route below is a page-facing route, and the one origin rule in
@@ -694,11 +694,11 @@ const worker = {
       );
     }
 
-    // Legal hold (T-075) — protocol admin places / lifts a hold from
+    // Legal hold (T-075) — an operator places / lifts a hold from
     // the protocol console, which is still on the legacy `apps/defi`
     // deployment (not ported in #1854; see #1959). Browser-facing, so Origin-gated
     // like the endpoints above; the request itself is signed and the
-    // handler verifies the signer holds the on-chain ADMIN_ROLE.
+    // handler accepts only the operators the owner lists.
     if (url.pathname === '/diag/legal-hold' && req.method === 'POST') {
       return handleDiagLegalHold(
         req,
@@ -825,7 +825,8 @@ type CallerBudget =
   | 'OPENSEA_COLLECTION_RATELIMIT'
   | 'OPENSEA_OFFERS_RATELIMIT'
   | 'OPENSEA_SIGNED_OFFER_RATELIMIT'
-  | 'SAFETY_STEP_RATELIMIT';
+  | 'SAFETY_STEP_RATELIMIT'
+  | 'DIAG_SIGNED_RATELIMIT';
 
 /**
  * The caller budget that meters a route behind the Origin gate, or `null`
@@ -835,6 +836,8 @@ type CallerBudget =
  *   - The four signed alert writes share `ALERT_WRITE_RATELIMIT`. The
  *     signature is the real gate; this bounds the cost of bodies that
  *     fail it.
+ *   - The three signed diagnostics requests (erasure, its status, legal
+ *     holds) share `DIAG_SIGNED_RATELIMIT`, for the same reason.
  *   - Every route that spends an operator-held API key has its own
  *     budget. The Origin gate before it stops another site's page; for a
  *     scripted caller, which can forge an Origin, these budgets and the
@@ -866,6 +869,9 @@ export function callerBudgetFor(method: string, path: string): CallerBudget | nu
     return 'VIEW_LINK_WRITE_RATELIMIT';
   }
   if (method === 'POST' && path === '/view-links/open') return 'VIEW_LINK_OPEN_RATELIMIT';
+  if (method === 'POST' && (path === '/diag/erasure' || path === '/diag/erasure/status' || path === '/diag/legal-hold')) {
+    return 'DIAG_SIGNED_RATELIMIT';
+  }
   if (method === 'POST' && path === '/quote/1inch') return 'QUOTE_1INCH_RATELIMIT';
   if (method === 'POST' && path === '/intent/fusion/post') return 'INTENT_FUSION_POST_RATELIMIT';
   if (method === 'POST' && path === '/opensea/listing') return 'OPENSEA_LISTING_RATELIMIT';

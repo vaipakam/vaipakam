@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { WalletAction } from './walletContext.ts'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -69,6 +70,7 @@ export function PairAccess({
   account?: Address
   connect?: () => void
 }) {
+  const txText = useTransactionText()
   const terms = useContext(TermsContext)
   const { data, ready, failed, refresh } = state
   const [review, select] = useState<AccessSnapshot>()
@@ -151,7 +153,7 @@ export function PairAccess({
       {!review && result && !ready && <small role="status">{result}</small>}
       {!review && (a?.pending || hash) && (
         <a href={explorer + '/tx/' + (a?.pending || hash)} target="_blank" rel="noreferrer">
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
       {review && (
@@ -184,7 +186,7 @@ export function PairAccess({
             these risks and this access change.
           </label>
           <button className="primary" disabled={!agree || busy} onClick={submit}>
-            Confirm in wallet
+            {txText('Confirm in wallet')}
           </button>
           <p role="status">{result}</p>
         </Dialog>
