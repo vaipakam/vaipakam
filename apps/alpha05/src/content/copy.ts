@@ -13,7 +13,10 @@ import { A, B, C } from '../shared/copy/tiers';
 // offer. `offerReturns.test.ts` refuses a second one.
 const OWN_VAULT = 'your own vault, free to use or withdraw';
 const OFFER_RETURNS =
-  'What an offer returns goes to the vault of whoever holds the offer’s position token, which is you unless you send it on. Taking it to a wallet is a separate step, Withdraw, under your account’s own rules.';
+  'What this offer returns goes to the vault of whoever holds the offer’s position token, which is you unless you send it on. Taking it to a wallet is a separate step, Withdraw, under your account’s own rules.';
+// Whose vault that is, where an offer of any kind is meant: a refinance
+// request's token carries nothing, so it stays with the wallet that posted it.
+const OFFER_OWNER_VAULT = 'the vault of whoever holds the offer’s position token; for a refinance request, the vault of the wallet that posted it';
 const lapses = (what: string, closes: string) => `${what} in your vault until you, or anyone, closes ${closes}, then goes back to ${OWN_VAULT}`;
 
 export const copy = {
@@ -4197,7 +4200,7 @@ export const copy = {
     termsCleared: A('The protocol cleared this offer’s terms when it was cancelled, so only its number and state remain.'),
     createdNotHeld: A('You posted this offer, and another wallet holds its position token now. Only that wallet can cancel it before it expires, and what it returns goes to that wallet’s vault.'),
     heldNotCreated: A('Another wallet posted this offer, and you hold its position token now. You can cancel it, and what it returns goes to your own vault.'),
-    expiredHolds: A('This offer expired, but what it locked stays in the vault until someone cleans it up. Anyone may; it then goes to the vault of whoever holds the offer’s position token.'),
+    expiredHolds: A(`This offer expired, but what it locked stays in the vault until someone cleans it up. Anyone may. It then goes to ${OFFER_OWNER_VAULT}.`),
     filledNote: B('A filled offer became a loan; find it on Positions.'),
     soldNote: A(
       'Its collateral was sold through its marketplace listing before anyone accepted it, so no loan opened. The protocol credited the sale’s proceeds to the creator’s vault.',
@@ -5194,7 +5197,7 @@ export const copy = {
     tagYouNotCurrent: B('Cannot be taken now: accept the Terms here to reopen it'),
     whySummary: B('Where the book comes from'),
     why: C(
-      'The book lists the open offers the protocol’s index has recorded on this network, newest first. The index can lag the chain by a few minutes and only suggests what to look at: an offer’s page reads it from the chain before anything is offered, so its state and terms there are the protocol’s. An offer whose expiry has passed can no longer be accepted, but what it locked stays in its creator’s vault until someone cleans it up; anyone may, and it then goes to the vault of whoever holds the offer’s position token. The filters apply to the offers read so far.',
+      'The book lists the open offers the protocol’s index has recorded on this network, newest first. The index can lag the chain by a few minutes and only suggests what to look at: an offer’s page reads it from the chain before anything is offered, so its state and terms there are the protocol’s. An offer whose expiry has passed can no longer be accepted, but what it locked stays in its creator’s vault until someone cleans it up; anyone may. It then goes to ' + OFFER_OWNER_VAULT + '. The filters apply to the offers read so far.',
       'offer-book',
     ),
   },
@@ -6395,7 +6398,7 @@ export const copy = {
     holderUnread: A('Who holds this offer’s token could not be read, so this review does not say whether the return reaches your vault. It goes to the vault of whoever holds the token.'),
     cleanupExpired: A('This offer expired, so cancelling it only returns what it still locks; nobody can accept it now.'),
     partFilled: A('Part of this offer was already filled. Those loans stay as they are; only the unfilled rest is cancelled and returned.'),
-    fromVault: A('What returns was locked in the creator’s vault for the offer; it becomes free balance there, or in the vault of whoever now holds the offer’s token.'),
+    fromVault: A(`What returns was locked in the creator’s vault for the offer. It becomes free balance in ${OFFER_OWNER_VAULT}.`),
     positionRetired: A('The offer’s position token is retired, and the offer can no longer be accepted.'),
     race: A('If someone accepts the offer before this cancel lands, the accept wins and this cancel is refused; nothing is lost either way.'),
     noApproval: B('Nothing leaves your wallet, and no approval is asked.'),
@@ -6427,7 +6430,7 @@ export const copy = {
     heldOther: A('The protocol recorded {{amount}} returned or held, not the {{expected}} reviewed.'),
     whySummary: B('What cancelling does'),
     why: C(
-      'Cancelling takes an offer off the book and returns what it still locks in the creator’s vault: a lending offer’s unlent amount or its NFT, a request’s unused collateral, a rental request’s prepaid fee and buffer. The creator may cancel at any time, except in the first five minutes of an offer nothing has filled, so a cancel never races an accept. Once an offer expires anyone may clean it up. What it returns becomes free balance in the vault of whoever holds the offer’s token, usually the creator; it reaches a wallet only through that owner’s own withdrawal. Part of an offer already filled stays filled. Cancelling is closed while the protocol is paused. Nothing leaves your wallet and no approval is asked.',
+      'Cancelling takes an offer off the book and returns what it still locks in the creator’s vault: a lending offer’s unlent amount or its NFT, a request’s unused collateral, a rental request’s prepaid fee and buffer. Whoever holds the offer’s position token may cancel it at any time; a refinance request is cancelled by the wallet that posted it. An offer nothing has filled cannot be cancelled in its first five minutes, so a cancel never races an accept. Once an offer expires anyone may clean it up. What it returns becomes free balance in ' + OFFER_OWNER_VAULT + '. It reaches a wallet only through that owner’s own withdrawal. Part of an offer already filled stays filled. Cancelling is closed while the protocol is paused. Nothing leaves your wallet and no approval is asked.',
       'offer-cancel',
     ),
   },

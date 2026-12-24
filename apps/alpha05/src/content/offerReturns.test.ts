@@ -26,4 +26,11 @@ describe('where an offer’s money goes back to (#5042)', () => {
       expect(all.some((t) => t.includes('Taking it to a wallet is a separate step, Withdraw')), b).toBe(true);
     }
   });
+  it('names the refinance request, which stays with its poster, wherever any kind of offer is meant', () => {
+    // Said only while the holder of a plain offer's token is unread.
+    const plainOnly = ['offerCancel.toHolderVault', 'offerCancel.holderUnread'];
+    const about = (['offers', 'offerPage', 'offerCancel', 'offerBook'] as const).flatMap((b) => texts(copy[b], b)).filter(([, t]) => /whoever holds/i.test(t));
+    expect(about.length).toBeGreaterThan(3);
+    expect(about.filter(([k, t]) => !plainOnly.includes(k) && !/refinance request/.test(t))).toEqual([]);
+  });
 });
