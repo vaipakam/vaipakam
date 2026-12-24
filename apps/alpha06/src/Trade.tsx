@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import {dueWindow,utcStamp} from './datedOrder.ts'
 import { DraftRisk } from './DraftRisk.tsx'
 import { WalletAction } from './walletContext.ts'
@@ -55,6 +56,7 @@ export function Ticket({initialPost, compareTerm,
   connect: () => void
   review: (trade: Trade) => void
 }) {
+  const txText = useTransactionText()
   const access = useAccess(pair, account)
   const [preference, prefer] = useState<Preference>('balanced')
   const [find, mode] = useState(!draft&&!initialPost)
@@ -241,7 +243,7 @@ export function Ticket({initialPost, compareTerm,
               <div className="switch">
                 {['Due by','Due on','Fixed term'].map(label=>
                   <button key={label} type="button" aria-pressed={termMode===label}
-                    onClick={()=>setTermMode(label)}>{label}</button>)}
+                    onClick={()=>setTermMode(label)}>{txText(label)}</button>)}
               </div>
             )}
             {!lend && valid && (dated || (find && !list.length)) && orders.length > 0 && (
@@ -276,7 +278,7 @@ export function Ticket({initialPost, compareTerm,
                     ? 'Funds due by'
                     : 'Borrow until at least'
                   : dated
-                    ? termMode
+                    ? txText(termMode)
                     : 'Target repayment date'
               }
             />
@@ -474,11 +476,11 @@ export function Ticket({initialPost, compareTerm,
               <>
                 {by ? (
                   <div className="dueWindow">
-                    <p>Each fill uses the whole days left. Loans can fall due earlier and at different times.</p>
+                    <p>{txText('Each fill uses the whole days left. Loans can fall due earlier and at different times.')}</p>
                     {deadline && openWindow && d > 0 ? <small>
-                      Funding closes {utcStamp(deadline.expiry)}. A fill now runs for {d} days.
-                      {d > 1 && ' After midnight UTC it runs for '+(d-1)+' days.'}
-                    </small> : <small role="status">Choose a date with at least one whole day left.</small>}
+                      {txText('Funding closes')} <bdi dir="ltr">{utcStamp(deadline.expiry)}</bdi> · {txText('Term now')} {d} {txText('days')}
+                      {d > 1 && ' · '+txText('After midnight UTC')+' '+(d-1)+' '+txText('days')}
+                    </small> : <small role="status">{txText('Choose a date with at least one whole day left.')}</small>}
                   </div>
                 ) : dated ? (
                   <div>
@@ -568,12 +570,11 @@ export function Ticket({initialPost, compareTerm,
                     </small>
                   )}
                   <small>
-                    {by ? 'Funding ends one day before the deadline' : dated ? 'Funding today only' : 'Open for 7 days'} · Partial repayments · Interest for time
-                    borrowed
+                    {txText(by ? 'Funding ends one day before the deadline' : dated ? 'Funding today only' : 'Open for 7 days')} · {txText('Partial repayments')} · {txText('Interest for time used')}
                   </small>
                 </div>
                 <button className="primary" disabled={!!account && (!access.ready || !ok)}>
-                  {!account ? <WalletAction /> : lend ? 'Review offer' : 'Review request'}
+                  {!account ? <WalletAction /> : txText(lend ? 'Review offer' : 'Review request')}
                   <ArrowRight />
                 </button>
               </>

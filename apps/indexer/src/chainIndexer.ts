@@ -179,6 +179,7 @@ import {
   describeReplacedAnchor,
   readAnchorCandidate,
 } from './reorgGuard';
+import { chainHeadStatement, recordChainHead } from './replayState';
 import { activityRefs } from '@vaipakam/lib/activityRefs';
 import { activityActor } from '@vaipakam/lib/activityActor';
 import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
@@ -391,10 +392,19 @@ async function readNotifiedCursor(env: Env, chainId: number, kind: string): Prom
 /** The highest block whose inbox rows are PROVEN written: the keeper-facing
  *  stamp or the written frontier, whichever is higher ({@link notifiedFrontier}). */
 async function readNotifiedWatermark(env: Env, chainId: number): Promise<bigint | null> {
-  const [stamp, written] = await Promise.all([
-    readNotifiedCursor(env, chainId, NOTIFIED_CURSOR_KIND),
-    readNotifiedCursor(env, chainId, NOTIFIED_WRITTEN_CURSOR_KIND),
-  ]);
+  // Both cursors in ONE read: the pass has a fixed number of D1 statements, and
+  // the one saved here is what the safe-head record costs it (#3733).
+  const { results } = await env.DB.prepare(
+    `SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?)`,
+  )
+    .bind(chainId, NOTIFIED_CURSOR_KIND, NOTIFIED_WRITTEN_CURSOR_KIND)
+    .all<{ kind: string; last_block: number }>();
+  const at = (kind: string): bigint | null => {
+    const row = (results ?? []).find((r) => r.kind === kind);
+    return row ? BigInt(row.last_block) : null;
+  };
+  const stamp = at(NOTIFIED_CURSOR_KIND);
+  const written = at(NOTIFIED_WRITTEN_CURSOR_KIND);
   return notifiedFrontier(stamp, written);
 }
 
@@ -2513,6 +2523,9 @@ async function runChainPass(
   // must see. The one step kept is the market-summary sweep, which removes
   // markets whose only order expired BY CLOCK.
   if (heldOnGuess) {
+    // #3733 — the head is unknown this tick, and is recorded as unknown
+    // (replayState.ts), so no lag is stated from an older reading.
+    await recordChainHead(env.DB, { chainId, safeHead: null });
     await sweepMarketSummaries(env, chainId, Math.floor(Date.now() / 1000));
     return {
       ...emptyResult('settled-head-unavailable'),
@@ -2609,6 +2622,9 @@ async function runChainPass(
   }
 
   if (scanFrom > head) {
+    // #3733 — record the safe head, which ends a replay whose cursor has
+    // reached it (replayState.ts).
+    await recordChainHead(env.DB, { chainId, safeHead: head });
     // #1415 second guard: a head MATERIALLY below our own cursor is
     // never healthy on these chains (the safe-tag reorg horizon is far
     // smaller) — likelier a lagging replica or a mis-pointed RPC that
@@ -3324,6 +3340,10 @@ async function runChainPass(
         ? [anchorUpsert(env.DB, { chainId, block: nextAnchor.block, hash: nextAnchor.hash, nowSec: now })]
         : []),
       ...(scanTo >= scanFrom ? releaseReplayedRows(env.DB, { chainId, through: scanTo, nowSec: now }) : []),
+      // #3733 — the safe head this pass scanned against, and the end of a
+      // replay this cursor write catches up (replayState.ts). Last, so it
+      // reads the cursor just written.
+      chainHeadStatement(env.DB, { chainId, safeHead: head, nowSec: now }),
     ]);
   }
 
@@ -3649,6 +3669,8 @@ interface CreatedFields {
   durationDays: bigint;
   amountMax: bigint;
   interestRateBpsMax: bigint;
+  expiresAt: bigint;
+  fillMode: number | bigint;
   linkKind: number | bigint;
 }
 
@@ -3657,7 +3679,7 @@ interface CreatedFields {
  *  unfilled offer is deleted on chain), and then this is all the row will ever
  *  hold. Without the event the figures are placeholders, asset `'0x'`. */
 function createdTermColumns(terms: { lendingAsset: Address; fields: CreatedFields } | undefined) {
-  if (!terms) return ['0x', '0x', 0, 0, '0', '0', '0', 0, 0, '0', 0] as const;
+  if (!terms) return ['0x', '0x', 0, 0, '0', '0', '0', 0, 0, '0', 0, 0, 0] as const;
   const f = terms.fields;
   return [
     terms.lendingAsset.toLowerCase(),
@@ -3672,6 +3694,8 @@ function createdTermColumns(terms: { lendingAsset: Address; fields: CreatedField
     f.collateralAmount.toString(),
     // stored-term: written as stored, never read here as the term.
     Number(f.durationDays),
+    Number(f.expiresAt),
+    Number(f.fillMode),
   ] as const;
 }
 
@@ -4094,14 +4118,14 @@ export async function processOfferLogs(
         (chain_id, offer_id, status, creator, offer_type,
          lending_asset, collateral_asset, asset_type, collateral_asset_type,
          token_id, amount, amount_max, interest_rate_bps, interest_rate_bps_max,
-         collateral_amount, duration_days,
+         collateral_amount, duration_days, expires_at, fill_mode,
          principal_liquidity, collateral_liquidity,
          creator_current_owner,
          is_stub, link_kind,
          first_seen_block, created_log_index, first_seen_at, updated_at,
          last_event_block, last_event_tx_index, last_event_log_index)
        VALUES
-        (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,

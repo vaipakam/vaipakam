@@ -1,7 +1,8 @@
 import { Help } from './help/Guide.tsx'
 import { useState, useEffect } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
-import { address, editContact, type EditBook, listId, verifyList, type Book, type SignedList } from './contacts.ts'
+import { Dialog } from "./ui.tsx"
+import { findContacts, address, editContact, type EditBook, listId, verifyList, type Book, type SignedList } from './contacts.ts'
 import { WalletLists } from './WalletLists.tsx'
 import { short } from './model.ts'
 
@@ -33,6 +34,9 @@ export function ContactBook({
   const [name, nick] = useState(''),
     [wallet, edit] = useState('')
   // Keep the edit baseline even when a storage event replaces the live book.
+  const [query, search] = useState('')
+  const [removal, review] = useState<{ book: Book; wallet: Address; name: string }>()
+  const matches = findContacts(book.contacts, query)
   const [original, begin] = useState<Book>()
 
   function resetContact() {
@@ -67,6 +71,7 @@ export function ContactBook({
               throw Error('This address is already saved. Choose Edit nickname to rename it.')
             await save(editContact(original ?? { contacts: [], lists: [], sent: [] }, wallet, name))
             resetContact()
+            search('')
             return 'Contact saved.'
           })
         }
@@ -74,9 +79,13 @@ export function ContactBook({
         Save contact
       </button>
       {original && <button onClick={resetContact}>Discard edit</button>}
-      {book.contacts.map((c) => (
+      {book.contacts.length > 0 && <label>Find contacts
+        <input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="Nickname or address" />
+      </label>}
+      {book.contacts.length > 0 && !matches.length && <p role="status">No contacts match.</p>}
+      {matches.map((c) => (
         <div key={c.wallet} className="privRow">
-          <strong>{c.name}</strong> {c.wallet}
+          <strong><bdi>{c.name}</bdi></strong> <bdi dir="ltr">{c.wallet}</bdi>
           <div className="privActions">
             <button onClick={() => choose(c.wallet)}>Use address</button>
             <button
@@ -88,19 +97,27 @@ export function ContactBook({
             >
               Edit nickname
             </button>
-            <button
-              onClick={() =>
-                run(async () => {
-                  await save(editContact(book, c.wallet))
-                  return 'Contact removed. Existing offers and exported lists are unchanged.'
-                })
-              }
-            >
-              Remove
-            </button>
+            <button onClick={() => review({book, ...c})}>Remove</button>
           </div>
         </div>
       ))}
+      {removal && <Dialog title="Remove this contact?" close={()=>review(undefined)}>
+        <p><strong><bdi>{removal.name}</bdi></strong></p>
+        <p style={{overflowWrap:'anywhere'}} dir="ltr">{removal.wallet}</p>
+        <p>This removes the nickname from this browser. Existing offers and signed wallet lists stay unchanged.</p>
+        <div className="privActions">
+          <button onClick={()=>review(undefined)}>Keep contact</button>
+          <button onClick={()=>{
+            review(undefined)
+            run(async () => {
+              await save(editContact(removal.book, removal.wallet))
+              if (wallet.toLowerCase() === removal.wallet.toLowerCase()) resetContact()
+              search('')
+              return 'Contact removed. Existing offers and exported lists are unchanged.'
+            })
+          }}>Remove contact</button>
+        </div>
+      </Dialog>}
       <WalletLists
         fragment={fragment}
         owner={owner}

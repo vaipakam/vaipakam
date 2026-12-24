@@ -126,6 +126,8 @@ export interface StoredOffer {
   allowsPrepayListing: boolean;
   allowsParallelSale: boolean;
   refinanceTargetLoanId: bigint;
+  /** The offer's position token; 0 where none was minted. */
+  positionTokenId: bigint;
   parallelSaleOrderHash: Hex;
   periodicInterestCadence: number;
   /** How the offer may be filled: {@link FILL_PARTIAL}, {@link FILL_AON}
