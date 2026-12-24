@@ -1,3 +1,4 @@
+import type { MarketIntent, TermSnapshot } from './termComparison.ts'
 import { useTransactionText } from './displayContext.ts'
 import {dueWindow,utcStamp} from './datedOrder.ts'
 import { DraftRisk } from './DraftRisk.tsx'
@@ -12,10 +13,10 @@ import { allocate, type Preference } from './routing.ts'
 import { suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { type Address } from 'viem'
-import { type Pair, type Quote, exact, number, units, parse } from './model.ts'
+import { type Pair, type Quote, compactBalance, exact, number, units, parse } from './model.ts'
 import { MarketAuto } from './Auto.tsx'
 import { EndDate } from './EndDate.tsx'
 import { smallerLoan, matches, exclusion, alternatives, utcDate } from './planning.ts'
@@ -26,7 +27,7 @@ function approx(n: bigint) {
   const text = number(units(n))
   return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
 }
-export function Ticket({initialPost, compareTerm,
+export function Ticket({initialPost, compareTerm, snapshot,
   draft,
   picked,
   setBudget,
@@ -41,10 +42,11 @@ export function Ticket({initialPost, compareTerm,
   connect,
   review,
 }: {
+  snapshot: TermSnapshot
   compareTerm: () => void
   initialPost:boolean; draft?: Renewal
   picked?: PickRate
-  setBudget: (x: { apr: number; amount: bigint }) => void
+  setBudget: (x: MarketIntent) => void
   pair: Pair
   lend: boolean
   set: (value: boolean) => void
@@ -116,9 +118,14 @@ export function Ticket({initialPost, compareTerm,
     Number.isInteger(d) &&
     d >= 0 &&
     d <= 365
-  useEffect(() => {
-    setBudget({ apr: valid && !lend ? r : 0, amount: valid && !lend ? a : 0n })
-  }, [r, a, valid, lend, setBudget])
+  useLayoutEffect(() => {
+    const posting = !find && !auto && valid && a > 0n && r > 0 && validMinimum && a >= floor
+    setBudget({
+      apr: valid && !lend ? r : 0, amount: valid && !lend ? a : 0n,
+      mode: auto ? 'auto' : find ? 'find' : 'post',
+      draft: posting ? {amount: a, minimum: partial ? minimum : a, rate: r} : undefined,
+    })
+  }, [r, a, valid, lend, setBudget, auto, find, validMinimum, floor, minimum, partial])
   const query = {
     lend,
     pair: pair.id,
@@ -135,7 +142,7 @@ export function Ticket({initialPost, compareTerm,
       : undefined
   const list = find && valid ? matches(orders, query, now) : []
   const smaller = find && valid && !list.length ? smallerLoan(orders, query, now) : undefined
-  const nearby = !lend && valid && (dated || (find && !list.length)) ? alternatives(orders, query, now) : []
+  const nearby = !lend && valid && find && !list.length ? alternatives(orders, query, now) : []
   const reasons = new Map<string, number>()
   if (find && valid)
     for (const o of orders) {
@@ -246,13 +253,13 @@ export function Ticket({initialPost, compareTerm,
                     onClick={()=>setTermMode(label)}>{txText(label)}</button>)}
               </div>
             )}
-            {!lend && valid && (dated || (find && !list.length)) && orders.length > 0 && (
+            {!lend && valid && find && !list.length && orders.length > 0 && (
               <details className="dateOffers">
                 <summary>Compare posted amounts by due date</summary>
                 <small>
                   Direct offers if funded today (UTC). Totals can require several loans. Amount, collateral and
                   eligibility are checked at review.{' '}
-                  {find ? 'Picking a date sets the minimum term.' : 'Picking a date sets the requested due day.'}
+                  Picking a date sets the minimum term.
                 </small>
                 {nearby.map((row) => (
                   <button type="button" key={row.days} onClick={() => setDate(utcDate(Date.now(), row.days))}>
@@ -265,7 +272,7 @@ export function Ticket({initialPost, compareTerm,
                     </small>
                   </button>
                 ))}
-                {!nearby.length && <p>No compatible direct offers. Try adjusting your rate or collateral.</p>}
+                {!nearby.length && <p>No direct offers match these filters.</p>}
               </details>
             )}
             <EndDate
@@ -282,8 +289,9 @@ export function Ticket({initialPost, compareTerm,
                     : 'Target repayment date'
               }
             />
-            {!find && !lend && d > 0 && <button type="button" className="compareTerm" onClick={compareTerm}>
-              Compare funding for {d}d ↓
+            {Number.isInteger(d) && <button type="button" className="compareTerm" onClick={compareTerm}>
+              <span>Compare {lend ? 'requests' : 'funding'}{d > 0 ? ' for '+d+'d' : ' by term'} <ArrowRight aria-hidden /></span>
+              {d > 0 && snapshot.stamp && <small>{compactBalance(snapshot.total)} {pair.coin} · time-based, by term only</small>}
             </button>}
             <label>
               {find && lend ? 'Up to · ' : ''}Amount to {lend ? 'lend' : 'borrow'}
@@ -558,6 +566,13 @@ export function Ticket({initialPost, compareTerm,
                         <small>Minimum equals the full amount. Only a full fill can match.</small>
                       )}
                     </>
+                  )}
+                  {partial && validMinimum && valid && a >= floor && r > 0 && d > 0 && snapshot.stamp && (
+                    <small className="fillOverlap">
+                      Orders within posted size and APR limits · {snapshot.whole} at full size, {snapshot.fits} including smaller fills.
+                      {snapshot.unchecked > 0 && ' Unchecked · '+snapshot.unchecked}
+                      {' '}Other matching rules still apply.
+                    </small>
                   )}
                   {!split && (
                     <small>

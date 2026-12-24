@@ -107,3 +107,74 @@
   width: 42%;
   text-align: start;
 }
+
+.dateSources .termChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(5.4rem, 100%), 1fr));
+  gap: .45rem;
+  margin-block: .8rem;
+}
+.termChoices button {
+  display: grid;
+  align-content: center;
+  gap: .3rem;
+  padding: .65rem .25rem;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.termChoices span {
+  font-size: .8rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.termChoices button:hover, .termChoices button[aria-pressed=true] {
+  border-color: var(--green);
+}
+.termChoices button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--green) 11%, var(--input));
+  color: var(--green);
+}
+.termChoices button[aria-pressed=true] span { color: inherit }
+.termChoices button > bdi { font-weight: 700; font-size: 1.1rem }
+.dateSources dl:has(> div:nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dateSources .termFit, .dateSources .termScope {
+  padding-block-start: .55rem;
+  border-top: 1px solid var(--line);
+  margin-top: .6rem;
+}
+@media (max-width: 700px) {
+  .dateSources dl:has(> div:nth-child(2):last-child) { grid-template-columns: 1fr }
+  .dateSources .termChoices { gap: .25rem }
+}
+.ticket button.compareTerm {
+  display: grid;
+  justify-items: start;
+  width: 100%;
+  gap: .2rem;
+  margin-block: .6rem 1.1rem;
+  padding: .65rem .8rem;
+  text-align: start;
+  background: var(--input);
+}
+.ticket button.compareTerm span {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  justify-content: space-between;
+}
+.ticket button.compareTerm svg { width: 1rem; height: 1rem }
+.ticket button.compareTerm small { color: var(--muted); font-weight: 400; margin: 0 }
+.ticket .fillOverlap { border-inline-start: 2px solid var(--blue); padding-inline-start: .6rem }
+.termChoices button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  border-color: transparent;
+}
+@media (forced-colors: active) {
+  .termChoices button[aria-pressed=true] { text-decoration: underline }
+}

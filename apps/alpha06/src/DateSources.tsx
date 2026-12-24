@@ -1,38 +1,154 @@
 import { useState } from 'react'
 import type { Address } from 'viem'
 import { compactBalance, assets, type Pair, type Quote } from './model.ts'
-import { comparisonTerm, forTerm, postedLenders, shorterConsent } from './termComparison.ts'
+import {
+  comparisonTerm,
+  forTerm,
+  type TermSnapshot,
+  shorterConsent,
+  termChoices,
+  timeBased,
+  type MarketIntent,
+} from './termComparison.ts'
 import { Help } from './help/Guide.tsx'
 import { useWalletProvider } from './walletContext.ts'
+import { utcDate } from './planning.ts'
 import './dateSources.css'
 
 type Props = {
+  snapshot: TermSnapshot
+  lend: boolean
+  setDate: (date: string) => void
+  intent: MarketIntent
   date: string
   bookDays: number
-  now: number
-  rows: Quote[]
   pair: Pair
   viewer?: Address
   account?: Address
   auto?: bigint
 }
 export function DateSources(props: Props) {
-  const { date, now, rows, pair, viewer, account } = props
-  const term = comparisonTerm(date, now / 1000, props.bookDays)
-  if (!term) return null
-  const offers = postedLenders(rows, pair.id, now / 1000, viewer ?? account)
+  const { date, pair, viewer, account, lend, bookDays: days, intent } = props
+  const { offers, now, exact, flexible, fits, unchecked, stamp } = props.snapshot
+  if (date && !comparisonTerm(date, now / 1000, days)) return null
+  const choices = termChoices(offers, days)
+  const topic = 'markets/date-sources'
   const key = [
     pair.id,
     account,
     viewer,
     date,
-    term.termDays,
+    days,
     ...offers.map((o) => [o.id, o.owner, o.days, o.expiry, o.open, o.pro].join(':')),
   ].join('/')
-  return <Comparison key={key} {...props} offers={offers} days={term.termDays} />
+  const dayLabel = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const amount = (v: bigint) => (!stamp && !v ? '—' : compactBalance(v))
+  return (
+    <section
+      id="date-sources"
+      className="dateSources"
+      tabIndex={-1}
+      aria-label={lend ? 'Requests by term' : 'Funding by term'}
+    >
+      <div className="between">
+        <strong>
+          {lend ? 'Requests by term' : 'Funding by term'}
+          <Help topic={topic} />
+        </strong>
+        <button
+          type="button"
+          onClick={() => document.querySelector<HTMLButtonElement>('.ticket .dateTrigger')?.focus()}
+        >
+          {days ? 'Edit date' : 'Choose date'}
+        </button>
+      </div>
+      <small>
+        {lend ? 'Time-based requests' : 'Time-based offers'} · {pair.coin} · if funded today (UTC)
+      </small>
+      {!!choices.length && (
+        <div className="termChoices" role="group" aria-label="Compare posted terms">
+          {choices.map((d) => {
+            const day = utcDate(now, d)
+            return (
+              <button
+                type="button"
+                key={day}
+                aria-pressed={d === days}
+                onClick={() => {
+                  if (d === days) return
+                  props.setDate(day)
+                  // The book remounts on term changes to clear stale Auto-lend data.
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLButtonElement>('#date-sources .termChoices [aria-pressed=true]')
+                      ?.focus({ preventScroll: true }),
+                  )
+                }}
+              >
+                <span>
+                  <bdi>{dayLabel.format(new Date(day))}</bdi> · {d}d
+                </span>
+                <bdi>{amount(timeBased(offers, d).total)}</bdi>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {!days ? (
+        <small>
+          {choices.length
+            ? 'Up to three shortest posted terms.'
+            : stamp
+              ? 'No time-based orders on this side in the snapshot.'
+              : 'Waiting for market data.'}
+        </small>
+      ) : (
+        <>
+          <dl>
+            <div>
+              <dt>Exact · {days}d</dt>
+              <dd>{amount(exact)}</dd>
+            </div>
+            <div>
+              <dt>{lend ? 'Shorter requests' : 'Longer offers'}</dt>
+              <dd>{amount(flexible)}</dd>
+            </div>
+            {!lend && (
+              <div>
+                <dt>Auto-lend estimate</dt>
+                <dd>{props.auto === undefined ? 'Unavailable' : compactBalance(props.auto)}</dd>
+              </div>
+            )}
+          </dl>
+          {intent.draft && stamp && (
+            <small className="termFit" role="status">
+              {fits} {fits === 1 ? 'order overlaps' : 'orders overlap'} your fill range and posted APR limit.
+              {unchecked > 0 && ' Unchecked · ' + unchecked} Collateral and other rules still apply.
+            </small>
+          )}
+          {lend ? (
+            <small>A matched loan uses the request’s term. Each direct take keeps its own terms.</small>
+          ) : !stamp && !offers.length ? (
+            <small>Waiting for market data.</small>
+          ) : (
+            <Comparison key={key} {...props} offers={offers} days={days} />
+          )}
+        </>
+      )}
+      <small className="termScope">
+        {intent.mode === 'find' && (lend ? 'Search uses a maximum term. ' : 'Search uses a minimum term. ')}
+        Amounts by term only. The same order can appear on several dates.{' '}
+        {stamp && (
+          <>
+            Index fetched <bdi>{stamp}</bdi>.
+          </>
+        )}
+      </small>
+    </section>
+  )
 }
 
-function Comparison({ offers, days, pair, account, auto, date }: Props & { offers: Quote[]; days: number }) {
+function Comparison({ offers, days, pair, account }: Props & { offers: Quote[]; days: number }) {
   const provider = useWalletProvider()
   const [result, set] = useState<{ checked: Map<number, boolean>; block: bigint; at: number }>()
   const [status, change] = useState<'idle' | 'checking' | 'failed'>('idle')
@@ -86,106 +202,71 @@ function Comparison({ offers, days, pair, account, auto, date }: Props & { offer
   const posted = current.full + current.flexible
   const empty = !offers.length
   return (
-    <section id="date-sources" className="dateSources" tabIndex={-1} aria-label="Funding by term">
-      <div className="between">
-        <strong>
-          Funding by term
-          <Help topic="markets/date-sources" />
-        </strong>
-        <button
-          type="button"
-          onClick={() => document.querySelector<HTMLButtonElement>('.ticket .dateTrigger')?.focus()}
-        >
-          Edit date
-        </button>
-      </div>
-      <small>
-        {date} UTC · {days}d today · {pair.coin}
-      </small>
-      <dl>
-        <div>
-          <dt>Time-based interest</dt>
-          <dd>{amount(current.exact + current.shorter)}</dd>
-        </div>
-        <div>
-          <dt>Full-term interest</dt>
-          <dd>
-            {current.unknown && !posted ? 'Unknown' : amount(posted)}
-            {current.unknown > 0 && <small> {current.unknown} unchecked</small>}
-          </dd>
-        </div>
-        <div>
-          <dt>Auto-lend estimate</dt>
-          <dd>{auto === undefined ? 'Unavailable' : amount(auto)}</dd>
-        </div>
-      </dl>
-      <details>
-        <summary>How the term changes</summary>
-        {empty ? (
-          <p>No other lender offers in this snapshot.</p>
-        ) : (
-          <table>
-            <caption>Same posted offers · {pair.coin}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Interest</th>
-                <th scope="col">{days}d</th>
-                {next && <th scope="col">{days - 1}d</th>}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Time-based</th>
-                <td>{amount(current.exact + current.shorter)}</td>
-                {next && <td>{amount(next.exact + next.shorter)}</td>}
-              </tr>
-              <tr>
-                <th scope="row">Full term</th>
-                <td>{current.unknown && !posted ? 'Unknown' : amount(posted)}</td>
-                {next && (
-                  <td>
-                    {next.unknown && !next.full && !next.flexible
-                      ? 'Unknown'
-                      : amount(next.full + next.flexible)}
-                  </td>
-                )}
-              </tr>
-            </tbody>
-          </table>
-        )}
-        {!empty && (
-          <p>
-            Longer offers included at {days}d · {amount(current.shorter)} time-based and{' '}
-            {amount(current.flexible)} full-term with verified permission. A direct take keeps the posted term.
-          </p>
-        )}
+    <details>
+      <summary>Other interest terms and limits</summary>
+      {empty ? (
+        <p>No other lender offers in this snapshot.</p>
+      ) : (
+        <table>
+          <caption>Same posted offers · {pair.coin}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Interest</th>
+              <th scope="col">{days}d</th>
+              {next && <th scope="col">{days - 1}d</th>}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Time-based</th>
+              <td>{amount(current.exact + current.shorter)}</td>
+              {next && <td>{amount(next.exact + next.shorter)}</td>}
+            </tr>
+            <tr>
+              <th scope="row">Full term</th>
+              <td>{current.unknown && !posted ? 'Unknown' : amount(posted)}</td>
+              {next && (
+                <td>
+                  {next.unknown && !next.full && !next.flexible
+                    ? 'Unknown'
+                    : amount(next.full + next.flexible)}
+                </td>
+              )}
+            </tr>
+          </tbody>
+        </table>
+      )}
+      {!empty && (
         <p>
-          {next
-            ? 'A different term needs a new Auto-lend estimate.'
-            : 'A dated request needs at least one whole day.'}{' '}
-          This form uses time-based interest.
+          Longer offers included at {days}d · {amount(current.shorter)} time-based and{' '}
+          {amount(current.flexible)} full-term with verified permission. A direct take keeps the posted term.
         </p>
-        {unchecked > 0 && (
-          <p>
-            Offers with unchecked shorter terms · {unchecked}.{' '}
-            {account && provider
-              ? (!fresh || permissions.size < Math.min(32, longer.length)) && (
-                  <button type="button" disabled={status === 'checking'} onClick={check}>
-                    {status === 'checking' ? 'Checking…' : 'Check lender terms'}
-                  </button>
-                )
-              : 'A connected wallet can check lender terms without signing.'}
-          </p>
-        )}
-        {fresh && (
-          <p>
-            Checked {fresh.checked.size} offers at block {String(fresh.block)}. Up to 32 offers per check.
-          </p>
-        )}
-        {status === 'failed' && <p role="status">Could not verify shorter terms.</p>}
-        <p>These amounts overlap with the order book. Auto-lend may include your own rules.</p>
-      </details>
-      <small>Posted amounts by term. Rates, collateral and other limits still apply.</small>
-    </section>
+      )}
+      <p>
+        {next
+          ? 'A different term needs a new Auto-lend estimate.'
+          : 'A dated request needs at least one whole day.'}{' '}
+        This form uses time-based interest.
+      </p>
+      {unchecked > 0 && (
+        <p>
+          Offers with unchecked shorter terms · {unchecked}.{' '}
+          {account && provider
+            ? (!fresh || permissions.size < Math.min(32, longer.length)) && (
+                <button type="button" disabled={status === 'checking'} onClick={check}>
+                  {status === 'checking' ? 'Checking…' : 'Check lender terms'}
+                </button>
+              )
+            : 'A connected wallet can check lender terms without signing.'}
+        </p>
+      )}
+      {fresh && (
+        <p>
+          Checked {fresh.checked.size} offers at block {String(fresh.block)}. Up to 32 offers per check.
+        </p>
+      )}
+      {status === 'failed' && <p role="status">Could not verify shorter terms.</p>}
+      <p>These amounts overlap with the order book. Auto-lend may include your own rules.</p>
+    </details>
   )
 }

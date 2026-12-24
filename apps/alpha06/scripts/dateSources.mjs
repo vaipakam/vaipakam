@@ -27,6 +27,14 @@ const offers = [7, 10, 7, 14, 6].map((days, i) => ({
   useFullTermInterest: i === 2 || i === 3,
   dueBy: 0,
 }))
+const requests = [6, 7, 10].map((days, i) => ({
+  ...offers[0],
+  offerType: 1,
+  offerId: 10 + i,
+  durationDays: i === 0 ? 30 : days,
+  dueBy: i === 0 ? Date.parse('2026-12-29T23:59:59Z') / 1000 : 0,
+  amountMax: String(BigInt(i + 1) * 10000000000000000000n),
+}))
 const b = await chromium.launch({
   executablePath:
     process.env.CHROMIUM_PATH || (existsSync(chromium.executablePath()) ? undefined : '/usr/bin/chromium'),
@@ -41,7 +49,7 @@ try {
         reducedMotion: 'reduce',
         serviceWorkers: 'block',
       })
-      p.setDefaultTimeout(6000)
+      p.setDefaultTimeout(15000)
       await p.clock.setFixedTime(new Date(now))
       await p.addInitScript((t) => (localStorage.theme = t), theme)
       await p.routeWebSocket('**/*', (w) => w.close())
@@ -59,7 +67,11 @@ try {
         if (u.origin !== 'https://alpha06.test') return r.abort()
         if (u.pathname === '/api/market')
           return r.fulfill({
-            json: { offers: u.searchParams.has('network') ? [] : offers, loans: [], time: now },
+            json: {
+              offers: u.searchParams.has('network') ? [] : [...offers, ...requests],
+              loans: [],
+              time: now,
+            },
           })
         if (u.pathname === '/' || /^\/assets\/[\w.-]+\.(js|css)$|^\/[\w-]+\.svg$/.test(u.pathname))
           return r.fulfill({ path: 'dist' + (u.pathname === '/' ? '/index.html' : u.pathname) })
@@ -68,29 +80,91 @@ try {
       const errors = []
       p.on('pageerror', (e) => errors.push(e.name))
       await p.goto('https://alpha06.test/#/markets/mUSDC-mWETH/post-borrow')
-      await p.locator('.dateTrigger').first().click()
-      await p.getByRole('button', { name: '2026-12-30', exact: true }).click()
-      const principal = p.locator('.ticket input[inputmode=decimal]').first()
-      await principal.fill('25')
-      await p.getByRole('button', { name: 'Compare funding for 7d' }).click()
+      const ticket = p.locator('.ticket')
       const panel = p.locator('#date-sources')
-      await panel.waitFor()
-      assert.ok(await panel.evaluate((el) => el === document.activeElement))
-      assert.deepEqual(await panel.locator('dd').allTextContents(), ['30', '30 1 unchecked', 'Unavailable'])
-      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
-      const folder = process.env.ALPHA06_CAPTURE_DIR
-      if (folder)
-        await p.screenshot({ path: folder + '/after-' + width + '-' + theme + '.png', fullPage: true })
+      const terms = panel.locator('.termChoices button')
+      const shot = async (name) => {
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
+        assert.equal(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true)
+        const folder = process.env.ALPHA06_CAPTURE_DIR
+        if (folder)
+          await p.screenshot({
+            path: folder + '/' + name + '-' + width + '-' + theme + '.png',
+            fullPage: true,
+          })
+      }
+      const choose = async (days) => {
+        const btn = terms.filter({ hasText: new RegExp('· ' + days + 'd') })
+        await btn.press('Enter')
+        await p.waitForFunction(() => document.activeElement?.matches('.termChoices [aria-pressed=true]'))
+        assert.ok(
+          await ticket
+            .locator('.dateTrigger')
+            .innerText()
+            .then((s) => s.includes(days + 'd')),
+        )
+      }
+      const button = (name) => ticket.getByRole('button', { name, exact: true })
+      const amounts = () => terms.locator(':scope > bdi').allTextContents()
+      await terms.first().waitFor()
+      assert.deepEqual(await amounts(), ['80', '30', '20'])
+      await shot('borrow-browse')
+      await ticket.locator('.dateTrigger').click()
+      await p.getByRole('button', { name: '2026-12-30', exact: true }).click()
+      const inputs = ticket.locator('input[inputmode=decimal]')
+      await inputs.first().fill('15')
+      await inputs.nth(1).fill('0.01')
+      await inputs.nth(2).fill('5.3')
+      await ticket.locator('.compareTerm').click()
+      await p.waitForFunction(() => document.activeElement?.id === 'date-sources')
+      assert.deepEqual(await panel.locator('dd').allTextContents(), ['10', '20', 'Unavailable'])
+      assert.match(await panel.locator('.termFit').innerText(), /^1 /)
+      assert.match(await ticket.locator('.compareTerm').innerText(), /30 mUSDC/)
+      await shot('due-by')
       await panel.locator('summary').press('Enter')
       assert.deepEqual(await panel.locator('tbody td').allTextContents(), ['30', '80', '30', 'Unknown'])
-      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width)
-      if (folder)
-        await p.screenshot({ path: folder + '/details-' + width + '-' + theme + '.png', fullPage: true })
+      await shot('interest-modes')
       await panel.getByRole('button', { name: 'About Funding by term' }).click()
+      const folder = process.env.ALPHA06_CAPTURE_DIR
+      if (folder) await p.screenshot({ path: folder + '/help-' + width + '-' + theme + '.png' })
       await p.getByRole('button', { name: 'Close help' }).click()
+      await choose(6)
+      assert.deepEqual(await panel.locator('dd').allTextContents(), ['50', '30', 'Unavailable'])
+      assert.match(await ticket.locator('.compareTerm').innerText(), /80 mUSDC/)
+      await shot('earlier-date')
+      await choose(7)
+      await choose(10)
+      assert.deepEqual(await panel.locator('dd').allTextContents(), ['20', '0', 'Unavailable'])
       await panel.getByRole('button', { name: 'Edit date' }).click()
-      assert.ok(await p.locator('.ticket .dateTrigger').evaluate((el) => el === document.activeElement))
-      assert.equal(await principal.inputValue(), '25')
+      assert.ok(await ticket.locator('.dateTrigger').evaluate((el) => el === document.activeElement))
+      assert.deepEqual(await inputs.evaluateAll((nodes) => nodes.map((el) => el.value)), [
+        '15',
+        '0.01',
+        '5.3',
+      ])
+      await button('Due on').click()
+      await shot('due-on')
+      await button('Fixed term').click()
+      await shot('fixed')
+      await button('Find matches').click()
+      await panel.getByText(/Search uses a minimum term/).waitFor()
+      await shot('borrow-search')
+      await button('Lend').click()
+      await panel.waitFor({ state: 'hidden' })
+      await button('One-time').click()
+      await panel.getByText('Shorter requests').waitFor()
+      await choose(7)
+      assert.deepEqual(await amounts(), ['10', '30', '60'])
+      assert.deepEqual(await panel.locator('dd').allTextContents(), ['20', '10'])
+      await shot('lend')
+      await button('Find matches').click()
+      await panel.getByText(/Search uses a maximum term/).waitFor()
+      await shot('lend-search')
+      await p.clock.setFixedTime(new Date('2026-12-24T00:00:00Z'))
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await panel.getByText('Exact · 6d').waitFor()
+      assert.deepEqual(await panel.locator('dd').allTextContents(), ['0', '10'])
+      await shot('utc-rollover')
       assert.deepEqual(errors, [])
       console.log('Funding comparison passed', width, theme)
       await p.close()

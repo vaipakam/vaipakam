@@ -274,12 +274,15 @@ export async function visit(
         await captureFresh('-form')
       }
       const writesBeforeComparison = walletWrites
-      if (!lend) await ticket.locator('.compareTerm').click()
+      await ticket.locator('.compareTerm').click()
       const sources = page.locator('#date-sources')
-      assert.equal(await sources.locator('dd').first().textContent(),lend?'0':'100')
-      await sources.locator('summary').click()
-      if (!lend) await sources.getByRole('columnheader',{name:'2d'}).waitFor()
-      else await sources.getByText('No other lender offers in this snapshot.').waitFor()
+      if (lend) {
+        await sources.getByText('Shorter requests').waitFor()
+      } else {
+        assert.equal(await sources.locator('.termChoices [aria-pressed=true] > bdi').textContent(),'100')
+        await sources.locator('summary').click()
+        await sources.getByRole('columnheader',{name:'2d'}).waitFor()
+      }
       await sources.evaluate(el=>el.scrollIntoView({block:'center'}))
       await width()
       await captureFresh('-date-sources')
