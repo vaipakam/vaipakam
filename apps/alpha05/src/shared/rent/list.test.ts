@@ -64,7 +64,7 @@ describe('listBlockers', () => {
   it('opens nothing when the wallet holds the NFT and only the approval stands between', () => {
     expect(listBlockers(review(), null, copy)).toEqual([]);
     expect(listApprovalPrompts(review())).toBe(1);
-    expect(listPromptCount(review())).toBe(2);
+    expect(listPromptCount(review())).toBe(3);
   });
   it('says when the token does not exist or another wallet holds it', () => {
     expect(listBlockers(review({ holding: { kind: 'erc721', state: { owner: null, approved: null, approvedForAll: false, blockNumber: 1n } } }), null, copy)).toEqual(['rentList.blockNoToken']);
@@ -102,7 +102,7 @@ describe('listReceipt', () => {
     expect(receipt.rows.find((x) => x.label === 'rentList.rowEarn')?.value).toMatchObject({ text: 'rentList.earn' });
     expect(receipt.rows.find((x) => x.label === 'rent.rowRule')?.value).toMatchObject({ text: 'rentList.ruleProRata' });
     expect(receipt.consequences).toContain('rentList.loseOpen');
-    expect(receipt.prompts).toBe(2);
+    expect(receipt.prompts).toBe(3);
   });
   it('says when the protocol share could not be read, and names the take-back for an ERC-1155 approval', () => {
     const r = review({
@@ -114,6 +114,6 @@ describe('listReceipt', () => {
     expect(receipt.rows.find((x) => x.label === 'rentList.rowEarn')?.value).toMatchObject({ text: 'rentList.earnUnread' });
     expect(receipt.consequences).toContain('rentList.loseLapse');
     expect(receipt.consequences).toContain('rentList.loseOperator');
-    expect(receipt.prompts).toBe(3);
+    expect(receipt.prompts).toBe(4);
   });
 });

@@ -1,0 +1,226 @@
+[
+  {
+    "type": "function",
+    "name": "previewSwapToRepayBasket",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "repayAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "tuple",
+        "internalType": "struct BasketHolderStepFacet.HolderPreview",
+        "components": [
+          {
+            "name": "need",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "plan",
+            "type": "tuple",
+            "internalType": "struct LibBasketSale.Plan",
+            "components": [
+              {
+                "name": "debt",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "need",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "bonusCapBps",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "covered",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "legs",
+                "type": "tuple[]",
+                "internalType": "struct LibBasketSale.LegPlan[]",
+                "components": [
+                  {
+                    "name": "index",
+                    "type": "uint8",
+                    "internalType": "uint8"
+                  },
+                  {
+                    "name": "asset",
+                    "type": "address",
+                    "internalType": "address"
+                  },
+                  {
+                    "name": "pledged",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "tier",
+                    "type": "uint8",
+                    "internalType": "uint8"
+                  },
+                  {
+                    "name": "floorBps",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "sell",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "maxSell",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "floor",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "unpriced",
+                    "type": "bool",
+                    "internalType": "bool"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "hfBefore",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "hfAfter",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "swapToRepayBasketFull",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "q",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
+        "components": [
+          {
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "swapToRepayBasketPartial",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "repayAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "q",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
+        "components": [
+          {
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  }
+]

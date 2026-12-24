@@ -12,6 +12,7 @@ import { indexReason } from '../offers/OfferBook';
 import { worldKey } from '../reads/identityKey';
 import { useOwnRead } from '../reads/useOwnRead';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { IndexNote, NoneFound } from '../ui/IndexNote';
 import { formatBps } from '../ui/format';
 import {
   intentRefusalText,
@@ -25,6 +26,7 @@ import {
   type SlotRequest,
   type WhyIntent,
 } from './whyIntent';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -73,6 +75,7 @@ export function WhyIntentPanel({ intent, chain, own }: { intent: IntentSummary; 
       {open && (
         <div>
           <p className="tier-b">{text('whyIntent.lead')}</p>
+          <IndexNote chainId={chain.chainId} />
           {keeper === null && <p className="tier-a">{text('whyIntent.noService')}</p>}
           {indexFailed ? (
             <p className="tier-a notice-warn" data-testid="autolend-why-index-failed">
@@ -87,7 +90,7 @@ export function WhyIntentPanel({ intent, chain, own }: { intent: IntentSummary; 
           ) : (
             <>
               <p className="tier-a" data-testid="autolend-why-verdict" data-why={why.kind}>
-                <WhyLine why={why} />
+                {why.kind === 'none' ? <NoneFound chainId={chain.chainId}>{text('whyIntent.none')}</NoneFound> : <WhyLine why={why} />}
               </p>
               {why.kind === 'gap' && why.closerUnknown > 0 && <p className="tier-a notice-warn">{format('whyIntent.closerUnknown', { count: String(why.closerUnknown) })}</p>}
               {index.data !== undefined && index.data.oppositeOpen > 0 && (
@@ -103,7 +106,7 @@ export function WhyIntentPanel({ intent, chain, own }: { intent: IntentSummary; 
                       <li key={r.offer.id.toString()}>
                         <Link to={`/offers/${r.offer.id.toString()}`}>{format('offerPage.title', { id: r.offer.id.toString() })}</Link>
                         {': '}
-                        {rangeOf(r.offer)}% · {format('offerPage.days', { days: r.offer.durationDays.toString() })} · <RowVerdict r={r} intent={i} />
+                        {rangeOf(r.offer)}% · {format('offerPage.days', { days: BigInt(offerTermNow(r.offer)).toString() })} · <RowVerdict r={r} intent={i} />
                       </li>
                     ))}
                   </ul>
@@ -131,11 +134,9 @@ function RowVerdict({ r, intent }: { r: SlotRequest; intent: IntentSummary }) {
   return <GapText gap={intentGapOf(intent, r.offer, r.verdict)} id={r.offer.id} bare />;
 }
 
-function WhyLine({ why }: { why: WhyIntent }) {
+function WhyLine({ why }: { why: Exclude<WhyIntent, { kind: 'none' }> }) {
   const { text, format } = useCopy();
   switch (why.kind) {
-    case 'none':
-      return <>{text('whyIntent.none')}</>;
     case 'unread':
       return <>{text('whyIntent.unread')}</>;
     case 'fillable':

@@ -70,7 +70,8 @@ const LIQUID: GraceLoan = {
 /** A viem-shaped revert, matched structurally the way the probe reads it. */
 function revertWith(errorName: string): Error {
   const inner = { name: 'ContractFunctionRevertedError', data: { errorName } };
-  const err = new Error('reverted') as Error & { walk: (fn: (x: unknown) => boolean) => unknown };
+  // As viem nests it: the reverted error is the cause.
+  const err = new Error('reverted', { cause: inner }) as Error & { walk: (fn: (x: unknown) => boolean) => unknown };
   err.walk = (fn) => (fn(inner) ? inner : null);
   return err;
 }
@@ -547,18 +548,40 @@ describe('the liquidator boundary', () => {
     expect(h.writes).toHaveLength(0);
   });
 
-  it('proceeds when the HF read REVERTS — illiquid collateral has no HF, and the liquidator skips it too', async () => {
+  it.each(['IlliquidLoanNoRiskMath', 'InvalidLoan'])('proceeds when the loan has no health factor (%s): the liquidator cannot take it', async (name) => {
     const nft: GraceLoan = { ...LIQUID, collateralAssetType: 1 };
     const h = harness({
       loans: [nft],
       hf: () => {
-        throw revertWith('IlliquidCollateral');
+        throw revertWith(name);
       },
       ending: 'other',
     });
     const out = await attemptGraceDefault(h.deps, LOAN_ID);
     expect(out.kind).toBe('submitted');
   });
+
+  it.each(['StalePriceData', 'OraclePriceDivergence', 'CrossCheckReadingNeeded', 'SequencerDown', 'NoPriceFeed'])(
+    'does not take a price the contract refuses (%s) as a healthy loan',
+    async (name) => {
+      const refuse = () => {
+        throw revertWith(name);
+      };
+      for (const role of ['grace', 'in-kind'] as const) {
+        const h = harness({ hf: refuse, ending: role === 'grace' ? 'sale' : 'other', defaulted: true });
+        // eslint-disable-next-line no-await-in-loop
+        const out = await attemptCloseOut(h.deps, LOAN_ID, role);
+        expect((out as { reason: string }).reason).toMatch(/^hf-unread:/);
+        expect(h.routes).toHaveLength(0);
+        expect(h.writes).toHaveLength(0);
+      }
+      // The same at the final gate, after a first read above the line.
+      let reads = 0;
+      const h = harness({ hf: () => (reads++ === 0 ? 2n * 10n ** 18n : refuse()), ending: 'sale' });
+      expect(((await attemptGraceDefault(h.deps, LOAN_ID)) as { reason: string }).reason).toMatch(/^gate:hf-unread:/);
+      expect(h.writes).toHaveLength(0);
+    },
+  );
 
   it('does not proceed when the HF read never got an answer', async () => {
     const h = harness({

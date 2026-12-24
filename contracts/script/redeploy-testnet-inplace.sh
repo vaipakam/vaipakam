@@ -6,6 +6,11 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 # redeploy-testnet-inplace.sh — one-command in-place testnet redeploy orchestrator
 # ==============================================================================
 #
+# LOCAL FORKS ONLY. A live network, main or test, takes new contract code by a
+# fresh deploy (deploy-testnet.sh --fresh), so this script refuses one before it
+# does anything else (script/lib/InPlaceChange.sol is the rule). It is kept to
+# try an in-place refresh against a local fork carrying the local-node marker.
+#
 # Sequences the EXISTING deploy tools in the required order for an in-place
 # (NON-fresh) testnet redeploy — facet diamond-cuts + the UUPS vault-template
 # upgrade — behind a single fail-fast gate. It does NOT reimplement any of them;
@@ -166,7 +171,7 @@ RUN_EXPORT=0
 CHAINS="base-sepolia arb-sepolia"
 NICE=(ionice -c 2 -n 0)
 
-usage() { sed -n '5,64p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '5,69p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -341,6 +346,21 @@ chainid_for() {
     *) return 1 ;;
   esac
 }
+
+# ── A live network takes new contract code only by a fresh deploy ─────────────
+# The rule is script/lib/InPlaceChange.sol, and the forge scripts below ask it
+# too. It is asked here first, before a build, a key or a regression run, so a
+# run against a live network stops at once. A node that carries the local-node
+# marker is a local fork (script/lib/rehearsal.sh), and only that goes on.
+# shellcheck source=lib/rehearsal.sh
+source "$SCRIPT_DIR/lib/rehearsal.sh"
+command -v cast >/dev/null 2>&1 || fail "'cast' is required: it reads whether each selected chain is a local fork"
+for slug in $CHAINS; do
+  var="$(rpc_var_for "$slug")" || fail "unknown chain slug '$slug' (no RPC-var mapping)"
+  [ -n "${!var:-}" ] || fail "chain '$slug' selected but \$$var is empty — set it in .env"
+  rehearsal_node_has_marker "${!var}" \
+    || fail "$slug is a live network (or its RPC did not answer). A live network takes new contract code only by a fresh deploy (deploy-testnet.sh --fresh); this script changes deployed code in place, so it runs only against a local fork. Nothing was sent"
+done
 
 # ── Pre-flight: every requested chain must have an RPC URL + the right keys ───
 banner "Pre-flight: env + chain RPCs"

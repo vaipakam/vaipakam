@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
@@ -19,7 +20,7 @@ import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
@@ -27,9 +28,11 @@ import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {RiskMatchLiquidationFacet} from "./RiskMatchLiquidationFacet.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {FallbackCustodyFacet} from "./FallbackCustodyFacet.sol";
 import {SellerClaimFacet} from "./SellerClaimFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
 
 /**
  * @title ClaimFacet
@@ -179,7 +182,7 @@ contract ClaimFacet is
         // distributed as recorded by the original liquidation. Phase
         // 7a default behaviour for lenders who don't bring quotes.
         LibSwap.AdapterCall[] memory empty = new LibSwap.AdapterCall[](0);
-        _claimAsLenderImpl(loanId, empty);
+        _claimAsLenderImpl(loanId, empty, msg.sender);
     }
 
     /**
@@ -218,7 +221,7 @@ contract ClaimFacet is
                 data: retryCalls[i].data
             });
         }
-        _claimAsLenderImpl(loanId, copied);
+        _claimAsLenderImpl(loanId, copied, msg.sender);
     }
 
     // ─── #3629 — mid-loan claims of held payments ────────────────────────────
@@ -290,14 +293,18 @@ contract ClaimFacet is
 
     function _claimAsLenderImpl(
         uint256 loanId,
-        LibSwap.AdapterCall[] memory retryCalls
+        LibSwap.AdapterCall[] memory retryCalls,
+        address claimant
     ) internal {
+        // `claimant` is the caller on the holder's own claim, and the
+        // holder's manager on a collection run by another (#4736,
+        // {runClaim}), whose allowance was checked before this runs.
         // Tier-1 sanctions gate. Funds flow OUT to msg.sender on
         // claim — bright-line OFAC violation if the recipient is
         // sanctioned. See `LibVaipakam.isSanctionedAddress` policy
         // block for the full Tier-1/Tier-2 split. No-op when the
         // oracle is unset.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam._assertNotSanctioned(claimant);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
@@ -383,7 +390,7 @@ contract ClaimFacet is
         // trigger the match and skim the matcher incentive. (Without
         // this, the `fullyResolved` early-return path below would
         // bypass the post-resolution ownership check entirely.)
-        LibAuth.requireLenderNftOwner(loan);
+        LibAuth.requirePositionManager(loan.lenderTokenId, claimant);
 
         // README §7 lines 147–151: if this loan fell back to the claim-time
         // settlement path, attempt one more liquidation before paying the
@@ -472,9 +479,9 @@ contract ClaimFacet is
                 uint256 owedCollateral = lienRow.released ? 0 : lienRow.amount;
                 if (
                     owedCollateral > 0 &&
-                    (bClaim.amount == 0 || bClaim.asset == loan.collateralAsset)
+                    (bClaim.amount == 0 || bClaim.asset == LibLoanCollateral.asset(loan))
                 ) {
-                    bClaim.asset = loan.collateralAsset;
+                    bClaim.asset = LibLoanCollateral.asset(loan);
                     bClaim.amount = owedCollateral;
                     bClaim.assetType = LibVaipakam.AssetType.ERC20;
                     bClaim.tokenId = 0;
@@ -484,23 +491,10 @@ contract ClaimFacet is
             }
         }
 
-        // Codex #1122-rework r2 P1 — `_resolveFallbackIfActive` above may have run a
-        // claim-time internal match / retry that stamped a FRESH lender frozen
-        // marker: the holder was clean at the top-of-function gate (which cleared
-        // any prior marker), but a match/retry re-observed them as flagged (or,
-        // during an outage, they were previously confirmed). The top gate can't see
-        // that later stamp, so re-check here before the lender payout, mirroring it —
-        // a flagged/unverifiable recorded party fail-closes the whole claim (the
-        // objective match is permissionless and can be re-driven by anyone once the
-        // holder de-lists).
-        {
-            address frozenAfterResolve = LibSanctionedLock.frozenClaimant(s, loanId, true);
-            if (frozenAfterResolve != address(0)) {
-                LibVaipakam.assertNotSanctionedFailClosed(frozenAfterResolve);
-                LibSanctionedLock.clearConfirmedFlag(s, frozenAfterResolve);
-                LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
-            }
-        }
+        // The resolution above can record a claimant the check at the top did
+        // not see (a claim-time match or retry re-reads the holder). It is
+        // checked again below, by the one final taker
+        // ({LibLenderSide.markFinalClaimed}), before anything is paid.
 
         // #3669 — a lender leg the token refused at settlement waits, liened,
         // in the payer's vault. Move it to the lender side's vault before the
@@ -513,6 +507,21 @@ contract ClaimFacet is
             abi.encodeWithSelector(SettlementLegFacet.releaseParkedLeg.selector, loanId),
             InvalidLoanStatus.selector
         );
+
+        // #4537 C4 - a basket closed in kind keeps the lender's slice of each
+        // leg under the lien as the claim's in-kind part. The same claim moves
+        // every slice to the lender side's vault; a leg whose token refuses
+        // stays recorded (BasketSliceKept) and the lender token is kept for a
+        // later {BasketInKindFacet.claimBasketSlices}.
+        bool slicesLeft;
+        if (s.loanBasketLien[loanId].split && !s.loanBasketLien[loanId].released) {
+            bytes memory ret = LibFacet.crossFacetCallReturn(
+                abi.encodeCall(IBasketInKindHost.handOverLenderSlices, (loanId)),
+                InvalidLoanStatus.selector
+            );
+            (, uint256 left) = abi.decode(ret, (uint256, uint256));
+            slicesLeft = left != 0;
+        }
 
         // Claimable if a close-out recorded a claim, or heldForLender funds, or an NFT rental to
         // return, or an NFT collateral claim (for ERC-20 loans defaulting into NFT collateral).
@@ -567,21 +576,6 @@ contract ClaimFacet is
             );
         }
 
-        // #585/#592 — release any VPFI lender-proceeds reservation BEFORE the
-        // withdraw, so the vault-withdraw guard sees the proceeds as free
-        // (the reservation exists precisely to block the stored lender's
-        // unstake front-run until this gated claim runs). No-op for every
-        // loan that never reserved (non-VPFI, or paths not yet wired) —
-        // keyed off `s.lenderProceedsEncumbered[loanId]`.
-        //
-        // #592 (LenderProceedsReservationV2 §4.1) — the reservation records the
-        // asset it was ticked under (the asset actually deposited into the
-        // lender vault: `principalAsset` for cash closes, `collateralAsset` for
-        // an in-kind/illiquid default — VPFI is collateral-eligible).
-        // `releaseLenderProceeds` releases under that RECORDED asset, so the
-        // caller passes no asset: the decrement always hits the same aggregate
-        // the reserve ticked, even when the claim record's asset differs.
-        LibEncumbrance.releaseLenderProceeds(loanId, loan.lender);
         // #998 S10 Class B — release any active-loan held reservation (dedicated
         // ledger) before the held withdraw folds `heldForLender` into this claim,
         // so the vault-withdraw guard sees the parked funds as free. Idempotent
@@ -642,11 +636,14 @@ contract ClaimFacet is
             NFTStatusUpdateFailed.selector
         );
 
-        // Burn the lender's NFT
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, loan.lenderTokenId),
-            NFTBurnFailed.selector
-        );
+        // Burn the lender's NFT, unless a basket slice is still recorded for
+        // it (#4537 C4): the token is what a later slice claim is asked by.
+        if (!slicesLeft) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, loan.lenderTokenId),
+                NFTBurnFailed.selector
+            );
+        }
 
         // If borrower already claimed or has nothing to claim, settle the loan.
         LibVaipakam.ClaimInfo storage borrowerClaim = s.borrowerClaims[loanId];
@@ -662,7 +659,11 @@ contract ClaimFacet is
         // a collateral row a terminal wrote claimed (nothing left of the
         // collateral) no longer settles the loan over a surplus row held
         // earlier in the loan (a periodic forced sale's extra).
-        bool willSettle = !LibCloseoutFreeze.borrowerSideOpen(s, loanId);
+        // #4537 C4 (Codex #4861 r1) - a basket slice the token refused stays
+        // recorded for the lender (`BasketInKindFacet.claimBasketSlices`), so
+        // the lender side is not done and the loan does not settle over it;
+        // the last slice's move settles it.
+        bool willSettle = !slicesLeft && !LibCloseoutFreeze.borrowerSideOpen(s, loanId);
         // The borrower never ran a claim and never will: no collateral row
         // with an amount or an NFT, and no surplus row paid out by a claim.
         // (A claim that paid only a surplus lane leaves `amount == 0` but
@@ -674,7 +675,7 @@ contract ClaimFacet is
 
         emit LenderFundsClaimed(
             loanId,
-            msg.sender,
+            claimant,
             claim.asset,
             claim.amount,
             // §3.11 — newBothClaimed signals "loan is about to settle and
@@ -726,9 +727,15 @@ contract ClaimFacet is
     function claimAsBorrower(
         uint256 loanId
     ) external nonReentrant whenNotPaused {
+        _claimAsBorrowerImpl(loanId, msg.sender);
+    }
+
+    /// @dev The borrower's claim for `claimant`: the caller on the holder's
+    ///      own claim, the holder's manager on a run by another (#4736).
+    function _claimAsBorrowerImpl(uint256 loanId, address claimant) private {
         // Tier-1 sanctions gate. Same reasoning as claimAsLender —
         // funds flow OUT to msg.sender; sanctioned recipient blocked.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam._assertNotSanctioned(claimant);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
@@ -802,7 +809,7 @@ contract ClaimFacet is
         uint256 surplusAmt = surplusClaim.claimed ? 0 : surplusClaim.amount;
 
         // Verify caller owns the borrower's Vaipakam position NFT
-        LibAuth.requireBorrowerNftOwner(loan);
+        LibAuth.requirePositionManager(loan.borrowerTokenId, claimant);
 
         // Mark claimed before transfer to prevent re-entrancy
         claim.claimed = true;
@@ -908,11 +915,19 @@ contract ClaimFacet is
             // from the collateral `BorrowerFundsClaimed` below (a claim can owe
             // BOTH lanes in different assets).
             emit BorrowerSurplusClaimed(
-                loanId, msg.sender, surplusClaim.asset, surplusAmt
+                loanId, claimant, surplusClaim.asset, surplusAmt
             );
         }
 
         LibSanctionedLock.endMoveOut(s);
+
+        // #4537 C4 (Codex #4824 r3) - a basket's borrower rest held at an
+        // in-kind close-out goes with this claim, before the token retires.
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibFacet.crossFacetCall(
+                abi.encodeCall(IBasketInKindHost.releaseHeldRest, (loanId)), InvalidLoanStatus.selector
+            );
+        }
 
         // Update borrower's NFT to "Loan Closed" before burning (per README)
         LibFacet.crossFacetCall(
@@ -936,7 +951,10 @@ contract ClaimFacet is
         // #2440 — "has nothing" is {LibCloseoutFreeze.lenderSideOpen}'s rule, the one the
         // lender's own claim reads: a written claim of zero (a forced close-out
         // that received nothing) still has to run, so it keeps the loan open.
-        bool willSettle = s.lenderClaims[loanId].claimed || !LibCloseoutFreeze.lenderSideOpen(s, loanId, loan);
+        // #4537 C4 (Codex #4861 r1) - nor while a basket lender slice is still
+        // recorded: the last slice's move settles the loan.
+        bool willSettle = (s.lenderClaims[loanId].claimed || !LibCloseoutFreeze.lenderSideOpen(s, loanId, loan))
+            && !LibCloseoutFreeze.basketSlicesOpen(s, loanId);
         // #585 — for an InternalMatched loan the lender side is now closed
         // through the standard lender claim path: the match records the
         // matched proceeds as a `lenderClaims` row owed to the current
@@ -950,7 +968,7 @@ contract ClaimFacet is
         // in InternalMatched.
         emit BorrowerFundsClaimed(
             loanId,
-            msg.sender,
+            claimant,
             claim.asset,
             payCollateral ? claim.amount : 0,
             // §3.11 — newBothClaimed signals "loan is about to settle"
@@ -1181,5 +1199,157 @@ contract ClaimFacet is
             ),
             RewardHookCallFailed.selector
         );
+    }
+
+    // ─── #4736 — a side's collection run by another, into the holder's vault ──
+
+    /// @notice A holder allowed, or withdrew its allowance, that anyone run
+    ///         one side's collection once the loan is repaid.
+    /// @param loanId The loan.
+    /// @param borrowerSide True for the borrower's side, false for the lender's.
+    /// @param holder The side's holder the allowance names.
+    /// @param by The wallet that made the change (the holder or its manager).
+    /// @param allowed True when granted, false when withdrawn.
+    /// @custom:event-category state-change/claim-mutation
+    event ClaimRunConsentSet(
+        uint256 indexed loanId,
+        bool indexed borrowerSide,
+        address indexed holder,
+        address by,
+        bool allowed
+    );
+
+    /// @notice A side's collection was run by another under the holder's
+    ///         allowance. The payout itself is the side's ordinary claim event
+    ///         ({LenderFundsClaimed} / {BorrowerFundsClaimed}), paid into the
+    ///         holder's own vault; the runner is paid nothing.
+    /// @param loanId The loan.
+    /// @param borrowerSide True for the borrower's side.
+    /// @param holder The holder whose vault was paid.
+    /// @param runner The wallet that ran it.
+    /// @custom:event-category state-change/claim-mutation
+    event ClaimRunFor(
+        uint256 indexed loanId,
+        bool indexed borrowerSide,
+        address indexed holder,
+        address runner
+    );
+
+    /// @notice The switch for collections run by others changed.
+    /// @custom:event-category informational/config
+    event ClaimRunEnabledSet(bool enabled);
+
+    /// @notice No allowance in force for that side of that loan (VLT-046):
+    ///         none given, lapsed, the switch off, or the loan not repaid.
+    error ClaimRunNotAllowed(uint256 loanId, bool borrowerSide);
+    /// @notice Collections run by others are switched off (a new allowance).
+    error ClaimRunDisabled();
+
+    /// @notice ADMIN: switch collections run by others on or off (off at
+    ///         deploy). Off refuses granting and running, never a withdrawal
+    ///         and never the holder's own claim.
+    /// @custom:preview claimRunEnabled
+    function setClaimRunEnabled(bool enabled) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        LibVaipakam.storageSlot().cfgClaimRunEnabled = enabled;
+        emit ClaimRunEnabledSet(enabled);
+    }
+
+    /// @notice Whether collections run by others are on.
+    function claimRunEnabled() external view returns (bool) {
+        return LibVaipakam.storageSlot().cfgClaimRunEnabled;
+    }
+
+    /// @notice Allow, or withdraw the allowance, that anyone run one side's
+    ///         collection once the loan is repaid. It pays exactly what the
+    ///         holder's own claim pays, into the holder's own vault. Granting
+    ///         needs the switch on and no pause, and is the manager of the
+    ///         side's current holder's step; the allowance names that holder
+    ///         and the token's transfer count, so it lapses when the token
+    ///         moves. Withdrawing is open at any time to the manager of the
+    ///         holder it names.
+    /// @param loanId The loan.
+    /// @param borrowerSide True for the borrower's side.
+    /// @param allowed True to grant, false to withdraw.
+    /// @custom:preview getClaimRunConsent
+    function setClaimRunConsent(uint256 loanId, bool borrowerSide, bool allowed) external nonReentrant {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.ClaimRunConsent storage c = s.claimRunConsent[loanId][borrowerSide];
+        address holder;
+        if (allowed) {
+            if (!s.cfgClaimRunEnabled) revert ClaimRunDisabled();
+            LibPausable.requireNotPaused();
+            LibVaipakam.Loan storage loan = s.loans[loanId];
+            uint256 token = borrowerSide ? loan.borrowerTokenId : loan.lenderTokenId;
+            LibAuth.requirePositionManager(token);
+            holder = LibPositionNFT.ownerOf(token);
+            c.holder = holder;
+            c.transferCount = uint96(LibPositionNFT.transferCountOf(token));
+        } else {
+            holder = c.holder;
+            if (holder == address(0) || msg.sender != LibProtectedAccount.manager(holder)) {
+                revert ClaimRunNotAllowed(loanId, borrowerSide);
+            }
+            delete s.claimRunConsent[loanId][borrowerSide];
+        }
+        emit ClaimRunConsentSet(loanId, borrowerSide, holder, msg.sender, allowed);
+    }
+
+    /// @notice The allowance for one side: the holder it names (0 = none)
+    ///         and whether it is still in force (that holder still holds the
+    ///         token and it has not moved since). A run also needs the switch
+    ///         on, no pause and the loan repaid ({claimRunEnabled},
+    ///         `getLoanDetails`).
+    function getClaimRunConsent(uint256 loanId, bool borrowerSide)
+        external
+        view
+        returns (address holder, bool inForce)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        holder = s.claimRunConsent[loanId][borrowerSide].holder;
+        inForce = _consentInForce(s, loanId, borrowerSide);
+    }
+
+    /// @notice Anyone runs a repaid loan's side collection that its holder
+    ///         allowed ({setClaimRunConsent}; VLT-036, VLT-046). It is the holder's own claim,
+    ///         run for the holder's manager: the payout goes into the holder's
+    ///         own vault as on every claim, and the caller names no recipient,
+    ///         swap or route and is paid nothing. Uses the allowance up.
+    /// @param loanId The loan.
+    /// @param borrowerSide True for the borrower's side.
+    /// @custom:preview getClaimRunConsent
+    function runClaim(uint256 loanId, bool borrowerSide) external nonReentrant whenNotPaused {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // VLT-046: one refusal for a switch that is off, a loan not repaid
+        // (a default, a liquidation and a fallback, whose claim-time match
+        // pays its caller, stay the holder's own claim) and no allowance.
+        if (
+            !s.cfgClaimRunEnabled
+            || s.loans[loanId].status != LibVaipakam.LoanStatus.Repaid
+            || s.fallbackSnapshot[loanId].active
+            || !_consentInForce(s, loanId, borrowerSide)
+        ) revert ClaimRunNotAllowed(loanId, borrowerSide);
+        address holder = s.claimRunConsent[loanId][borrowerSide].holder;
+        delete s.claimRunConsent[loanId][borrowerSide];
+        // PLT-060: the caller and the holder are each screened; the claim
+        // screens the holder's manager it runs for.
+        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam._assertNotSanctioned(holder);
+        address claimant = LibProtectedAccount.manager(holder);
+        if (borrowerSide) _claimAsBorrowerImpl(loanId, claimant);
+        else _claimAsLenderImpl(loanId, new LibSwap.AdapterCall[](0), claimant);
+        emit ClaimRunFor(loanId, borrowerSide, holder, msg.sender);
+    }
+
+    function _consentInForce(LibVaipakam.Storage storage s, uint256 loanId, bool borrowerSide)
+        private
+        view
+        returns (bool)
+    {
+        LibVaipakam.ClaimRunConsent storage c = s.claimRunConsent[loanId][borrowerSide];
+        if (c.holder == address(0)) return false;
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        uint256 token = borrowerSide ? loan.borrowerTokenId : loan.lenderTokenId;
+        return LibPositionNFT.holderOrZero(token) == c.holder
+            && LibPositionNFT.transferCountOf(token) == c.transferCount;
     }
 }

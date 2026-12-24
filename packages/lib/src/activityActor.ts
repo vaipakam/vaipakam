@@ -166,6 +166,9 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // T-034 PR2 — settler / advancer is the meaningful actor.
   ['PeriodicInterestSettled', arg('settler')],
   ['PeriodicInterestAutoLiquidated', arg('settler')],
+  // #4537 C3a — a basket loan's periodic-interest sale: the settler ran it
+  // (and received the reward); the loan stays open.
+  ['BasketPeriodicInterestSettled', arg('settler')],
   // #2795 — the forced-sale breakdown is filed under whoever submitted the
   // sale (and received the bonus); a held extra paid on a handover under
   // the exiting holder it was paid to.
@@ -194,6 +197,8 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   ['InterestPaidFromWallet', arg('payer')],
   ['DueRepaymentRun', arg('holder')],
   ['CollateralTopUpRun', arg('holder')],
+  // #4537 A4 — the basket form: the reserve's holder, as CollateralTopUpRun.
+  ['BasketLegTopUpRun', arg('holder')],
   ['ExtendChargeDrawn', arg('holder')],
   ['RepayPartialPeriodAdvanced', arg('advancedBy')],
   ['VPFIDepositedToVault', arg('user')],

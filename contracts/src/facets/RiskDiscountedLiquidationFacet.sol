@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
@@ -255,7 +256,7 @@ contract RiskDiscountedLiquidationFacet is
         }
         // Tier-1 sanctions gate — `msg.sender` authored the trade and
         // earns the discount-net-of-execution-cost profit.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
 
         // Master kill-switch — discount path off by default.
         if (!LibVaipakam.cfgDiscountPathEnabled()) revert DiscountPathDisabled();
@@ -310,7 +311,7 @@ contract RiskDiscountedLiquidationFacet is
         // illiquid one.
         // #2697 — one rule with the preview ({LibDiscountedLiquidation}).
         (uint8 tier, uint16 discountBps) = LibDiscountedLiquidation.discountFor(loan);
-        if (tier == 0) revert UntierableCollateral(loan.collateralAsset);
+        if (tier == 0) revert UntierableCollateral(LibLoanCollateral.asset(loan));
 
         _settleDiscountedLiquidation(loanId, loan, msg.sender, tier, discountBps);
     }
@@ -363,9 +364,9 @@ contract RiskDiscountedLiquidationFacet is
         (bool priced, uint256 collateralSeized) =
             LibDiscountedLiquidation.seizure(loan, totalDebt, discountBps);
         if (!priced) {
-            revert OracleStaleForDiscount(loan.principalAsset, loan.collateralAsset);
+            revert OracleStaleForDiscount(loan.principalAsset, LibLoanCollateral.asset(loan));
         }
-        uint256 borrowerSurplus = loan.collateralAmount - collateralSeized;
+        uint256 borrowerSurplus = LibLoanCollateral.amount(loan) - collateralSeized;
 
         // Treasury cut on the interest portion of the debt — identical
         // share as the atomic path. NO handling fee — the discount IS
@@ -419,7 +420,7 @@ contract RiskDiscountedLiquidationFacet is
         // recorded centrally at the `Defaulted` transition (terminalize).
 
         // Record lender claim metadata for NFT-state tracking.
-        uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
             asset: loan.principalAsset,
             amount: lenderProceeds,
             assetType: LibVaipakam.AssetType.ERC20,
@@ -427,13 +428,6 @@ contract RiskDiscountedLiquidationFacet is
             quantity: 0,
             claimed: false
         }));
-        // #592 — reserve VPFI lender proceeds against the unstake path until
-        // the current holder claims; ClaimFacet releases. No-op for non-VPFI.
-        if (!parked && loan.principalAsset == s.vpfiToken) {
-            LibEncumbrance.encumberLenderProceeds(
-                loanId, loan.lender, loan.principalAsset, lenderKept
-            );
-        }
 
         // #569 Codex #572 round-5 P2 — decrement the lien by exactly
         // `collateralSeized` (what leaves the vault for the liquidator).
@@ -461,7 +455,7 @@ contract RiskDiscountedLiquidationFacet is
             LibVaultOutflow.toLiquidationBuyer(
                 loan.borrower,
                 LibVaultOutflow.ERC20,
-                loan.collateralAsset,
+                LibLoanCollateral.asset(loan),
                 0,
                 collateralSeized,
                 recipient,
@@ -476,7 +470,7 @@ contract RiskDiscountedLiquidationFacet is
         // `claimAsBorrower`. `claimed` is set true when the surplus is
         // zero (nothing to claim).
         s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-            asset: loan.collateralAsset,
+            asset: LibLoanCollateral.asset(loan),
             amount: borrowerSurplus,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,

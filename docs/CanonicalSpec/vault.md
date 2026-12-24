@@ -316,14 +316,33 @@ paid nothing. The record names the loan, the side, the holder paid and who ran i
 - **Tests owed:** the defaults for a rule, for each side, with the token moved away and back,
   an allowance withdrawn in a pause and with the switch off, and a flagged caller and holder.
 
+### VLT-048 · rule
+
+**Who:** anyone.
+**When:** a loan has ended, and a recovered account (VLT-630) holds one of its position tokens.
+
+Anyone may run that side's collection, with no allowance and no switch (VLT-036).
+It pays exactly what the holder's own would, into the account's own vault (VLT-033), and the
+sweep moves it on to the recovery address (VLT-632).
+The caller names no recipient, sale or route, and is paid nothing.
+A loan in the fallback state has not ended: its own end comes first.
+The caller, the account and its owner on record are each screened (PLT-060).
+The record names the loan, the side, the account paid and who ran it.
+
+- **Tests owed:** the defaults for a rule, for each side, with a loan repaid, defaulted, and matched
+  out of the fallback state; with one still in that state, refused, and collected after its end;
+  with an account that is only locked, refused; with one replaced and then recovered; with the
+  switch off; and with the sweep after it.
+
 ### VLT-046 · refusal
 
 **Who:** anyone but the holder.
 **When:** they run a position's collection with no allowance in force (VLT-036), while its switch
-is off, or on a loan that was not repaid.
+is off, or on a loan that was not repaid, and the holder's account is not recovered (VLT-048).
 
 The collection is refused, and nothing moves.
-A loan ended by a default, a liquidation or the fallback is collected only by its holder.
+A loan ended by a default, a liquidation or the fallback is collected only by its holder, a
+recovered account apart (VLT-048).
 
 - **Refused as:** no allowance in force, naming the loan and the side.
 - **Refused for:** anyone but holder.
@@ -951,7 +970,7 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | The release of a queued payout | VLT-090, then VLT-091 | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) | Needs none, but a held withdrawal of an asset that has a price is released only on a price vouched for (VLT-057) | Open |
 | A release by the holder's own step | PLT-040 | Stated with the step, in its own domain | PLT-060 | The holder is the caller | PLT-065 | Open (PLT-071) | Stated with the step | Stated with the step |
 | A collection | PLT-040 | Open (PLT-051) | PLT-060 | The holder is the caller | PLT-065 | Open (PLT-071) | Needs no price | Open |
-| A collection run by another (VLT-036) | PLT-040 | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) | Needs no price | Open |
+| A collection run by another (VLT-036, VLT-048) | PLT-040 | Open (PLT-051) | PLT-060 | PLT-060 | PLT-065 | Open (PLT-071) | Needs no price | Open |
 | A payment for the other side, on a repayment | Open (PLT-041) | Open (PLT-051) | Open (PLT-061) | Held (PLT-062) | Never asks | Open (PLT-071) | Needs no price | Open (PLT-090) |
 | A payment for the other side, at a close-out by force | PLT-040 | Open (PLT-051) | Refused for a liquidation it starts (PLT-060). Open with no reward for a step of PLT-063 | Held (PLT-062) | Never asks | Open (PLT-071) | Not vouched for: refused (PLT-080). No price: handed over whole (VLT-018) | PLT-090 |
 | Any sale of an asset under a lien | PLT-040 | Open (PLT-051) | As its step | Held (PLT-062) | As its step | Open (PLT-071) | Not vouched for: refused (PLT-080). No price: nothing is sold (VLT-018) | Waits (PLT-090, PLT-080) |
@@ -1833,15 +1852,17 @@ Every rule in force can be read, with the time it was signed.
 ### VLT-169 · rule
 
 **Who:** the holder of a borrower position, or the holder's manager.
-**When:** loans for that holder are opened in one transaction, by any route.
+**When:** their own steps open loans for that holder in one transaction, by any route.
 
-Those loans may join one group (VLT-129) in that same transaction: the group the transaction
-opened for the holder, or else a fresh group.
+Those loans may join one group (VLT-129) in that same transaction: the group their own steps
+opened in it for the holder, or else a fresh group.
 They never join a group opened before that transaction, and the group copies no settings,
 reserve or funds from another.
-If any of them cannot join, none joins and the step is refused, with its reason.
+A loan or a group that anyone else's step opens for the holder in that transaction stays out.
+If any of the holder's own loans cannot join, none joins and the step is refused, with its reason.
 
-- **Tests owed:** the defaults for a rule, with an accept and an instant fill in one transaction.
+- **Tests owed:** the defaults for a rule, with an accept and an instant fill in one transaction,
+  and another party's fill of the holder's offer in the same transaction, which stays out.
 
 ### VLT-177 · refusal
 

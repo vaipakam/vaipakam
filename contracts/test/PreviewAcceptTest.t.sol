@@ -10,8 +10,9 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
-import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title PreviewAcceptTest
@@ -78,7 +79,7 @@ contract PreviewAcceptTest is SetupTest {
         uint256 collateralRequired
     ) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -110,7 +111,10 @@ contract PreviewAcceptTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -127,7 +131,7 @@ contract PreviewAcceptTest is SetupTest {
         uint256 collateralAmountMax
     ) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -159,7 +163,10 @@ contract PreviewAcceptTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -426,28 +433,11 @@ contract PreviewAcceptTest is SetupTest {
 
         // Wire up a sanctions oracle that flags the borrower. SetupTest
         // leaves the oracle unset (address(0) → fail-open per CLAUDE.md);
-        // we plant a mock at a known address and tell it to flag the
-        // borrower only.
-        address sanctionsOracle = makeAddr("sanctions-oracle");
-        // #3929: the setter probes the screen, so it needs code and an answer.
-        vm.etch(sanctionsOracle, hex"00");
-        vm.mockCall(
-            sanctionsOracle,
-            abi.encodeWithSelector(ISanctionsList.isSanctioned.selector),
-            abi.encode(false)
-        );
-        vm.mockCall(
-            sanctionsOracle,
-            abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, borrower),
-            abi.encode(true)
-        );
-        vm.mockCall(
-            sanctionsOracle,
-            abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, lender),
-            abi.encode(false)
-        );
+        // this list flags the borrower only.
+        MockSanctionsList list = new MockSanctionsList();
+        list.setFlagged(borrower, true);
         vm.prank(owner);
-        ProfileFacet(address(diamond)).setSanctionsOracle(sanctionsOracle);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
 
         OfferAcceptFacet.AcceptPreview memory p =
             OfferPreviewFacet(address(diamond)).previewAccept(offerId, borrower);
@@ -468,26 +458,10 @@ contract PreviewAcceptTest is SetupTest {
             collateralRequired: 200
         });
 
-        address sanctionsOracle = makeAddr("sanctions-oracle");
-        // #3929: the setter probes the screen, so it needs code and an answer.
-        vm.etch(sanctionsOracle, hex"00");
-        vm.mockCall(
-            sanctionsOracle,
-            abi.encodeWithSelector(ISanctionsList.isSanctioned.selector),
-            abi.encode(false)
-        );
-        vm.mockCall(
-            sanctionsOracle,
-            abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, lender),
-            abi.encode(true)
-        );
-        vm.mockCall(
-            sanctionsOracle,
-            abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, borrower),
-            abi.encode(false)
-        );
+        MockSanctionsList list = new MockSanctionsList();
+        list.setFlagged(lender, true);
         vm.prank(owner);
-        ProfileFacet(address(diamond)).setSanctionsOracle(sanctionsOracle);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
 
         OfferAcceptFacet.AcceptPreview memory p =
             OfferPreviewFacet(address(diamond)).previewAccept(offerId, borrower);

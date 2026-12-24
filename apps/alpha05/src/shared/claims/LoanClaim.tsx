@@ -21,7 +21,7 @@ import { creditedPlan, loanClaimKnown, type ClaimMode, type ClaimWithdrawPlan } 
 import { measureLoanClaim, readClaimantVault, type OutcomeText } from './claimOutcome';
 import type { ClaimSide } from './loanClaim';
 import { loanClaimReceipt } from './loanClaimReceipt';
-import { CLAIM, claimFunction, loanClaimBlockers, loanClaimChanged, readLoanClaimReview, readPaidIncentives, type LoanClaimReview } from './loanClaimReview';
+import { claimAbi, loanClaimBlockers, loanClaimChanged, readLoanClaimReview, readPaidIncentives, type LoanClaimReview } from './loanClaimReview';
 
 type Hex = `0x${string}`;
 
@@ -70,12 +70,17 @@ interface LoanClaimProps {
 
 /**
  * LN-48 / LN-49 — collect one side of a loan's claim, by that side's
- * position holder. The review states every payout the claim makes, what past
+ * position holder or the wallet that manages it. The review states every
+ * payout the claim makes, what past
  * sellers take first, where the payment lands, and every consequence; it is
  * sent only after the protocol's dry run passes, and its outcome is measured
  * from the transaction's own logs: the claim record, what reached the wallet
  * (or the protected account's queue or vault), and whether the loan settled.
  * No approval is asked: nothing leaves the wallet.
+ *
+ * The wallet that replaced a position's holder collects through the same flow:
+ * the review names the account it is for, everything is measured against that
+ * account's vault, and no withdrawal follows.
  */
 export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaimProps) {
   const copy = useCopy();
@@ -93,7 +98,10 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
   // kept in the vault), and the withdrawals the claim left to make: what it
   // credited to the vault, measured from its logs.
   const [modeStored, setMode] = useStoredValue<ClaimMode>(`${flowKey}:mode`);
-  const mode: ClaimMode = modeStored ?? 'withdraw';
+  // Collected for an account the reader manages, the payout stays in that
+  // account's vault: the withdrawal step is the reader's own vault's only.
+  const managed = review?.managed ?? null;
+  const mode: ClaimMode = managed !== null ? 'keep' : (modeStored ?? 'withdraw');
   const [plan, setPlan] = useStoredValue<ClaimWithdrawPlan>(`${flowKey}:plan`);
   const withdrawing = useClaimWithdrawBusy(flowKey);
   const clearWithdraw = useClearClaimWithdraw(flowKey);
@@ -120,17 +128,22 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
       };
       // The dry run again, at send: the protocol's own verdict on this claim
       // now, which also screens the wallet.
-      const functionName = claimFunction(side);
-      const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: CLAIM, functionName, args: [loanId], account }));
+      // The call the review chose: the side's claim, or the lender's retry of
+      // basket shares a token refused (#4537 C4).
+      const functionName = review.call;
+      const abi = claimAbi(functionName);
+      const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi, functionName, args: [loanId], account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: mode === 'withdraw' ? '2' : '1', what: text('loanClaim.stepSend') }));
-      return sendWrite(config, { address: diamond, abi: CLAIM, functionName, args: [loanId], chainId: chain.chainId, account });
+      setStep(format('flow.stepOf', { n: '1', total: mode === 'withdraw' ? '2' : '1', what: text('loanClaim.stepSend') }));
+      return sendWrite(config, { address: diamond, abi, functionName, args: [loanId], chainId: chain.chainId, account });
     },
     measure: async (receipt, at) => {
       if (!review) return [];
-      const vault = await readClaimantVault(at, diamond, account);
-      const legs = measureLoanClaim(review, receipt.logs, diamond, account, vault, words, await readPaidIncentives(own, diamond, review, receipt.logs));
+      const payee = review.managed ?? account;
+      const vault = await readClaimantVault(at, diamond, payee);
+      const legs = measureLoanClaim(review, receipt.logs, diamond, payee, vault, words, await readPaidIncentives(own, diamond, review, receipt.logs));
+      if (review.managed !== null) return legs;
       setCredited(vault !== null && creditedTo(receipt.logs, diamond, vault));
       setPlan(vault === null ? null : creditedPlan(loanClaimKnown(review), receipt.logs, diamond, vault, [review.loanId], review.identity));
       return legs;
@@ -158,9 +171,9 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
     review,
     read: (before) => readLoanClaimReview(own, diamond, before.loanId, before.side, before.identity, copy),
     sameSubject: (a, b) => a.loanId === b.loanId && a.side === b.side,
-    changed: (before, next) => loanClaimChanged(before, next, copy) !== null,
+    changed: (before, next) => loanClaimChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);
@@ -230,7 +243,9 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
               </Notice>
             ))}
             <Notice tone="info" tier="A">
-              {text(mode === 'withdraw' ? 'claimWithdraw.reviewWithdraw' : 'claimWithdraw.reviewKeep')}
+              {managed !== null
+                ? format('claimWithdraw.reviewManaged', { address: shortAddress(managed) })
+                : text(mode === 'withdraw' ? 'claimWithdraw.reviewWithdraw' : 'claimWithdraw.reviewKeep')}
             </Notice>
             <WhyLink summaryKey="loanClaim.whySummary" detailKey="loanClaim.why" />
           </div>

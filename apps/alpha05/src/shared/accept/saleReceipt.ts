@@ -146,7 +146,7 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
           interest: interestToDue,
           interestText: (a) => tokenAmount(a, lending, meta, format),
           fullTermInterest: o.useFullTermInterest,
-          graceSeconds: saleGraceSeconds(sale),
+          graceSeconds: sale.graceSeconds,
           lateFee: r.lateFee,
           earlyLine: saleEarlyLine(sale, o.useFullTermInterest, interestToDue, now, (a) => tokenAmount(a, lending, meta, format), copy),
         },
@@ -156,13 +156,6 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     prompts: promptCount(r),
     readAt: r.readAt,
   };
-}
-
-/** The running loan's own grace, as its clock reads it (`graceEnd` less
- *  `dueAt`, from `positionWorth`): grace is chosen by the loan's original
- *  term, never by the listing's remaining days. */
-export function saleGraceSeconds(sale: Pick<SaleFacts, 'dueAt' | 'graceEnd'>): bigint {
-  return BigInt(Math.max(0, sale.graceEnd - sale.dueAt));
 }
 
 /** The early-repayment illustration for a buyer: measured from now, not

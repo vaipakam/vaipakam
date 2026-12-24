@@ -2,7 +2,7 @@ import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { useOwnRead } from '../reads/useOwnRead';
 import { Notice } from '../ui/Notice';
-import { frozenState, readSanctionsPosture, type FrozenState } from './posture';
+import { frozenState, readOpeningState, readSanctionsPosture, type FrozenState, type OpeningState } from './posture';
 
 type Hex = `0x${string}`;
 
@@ -16,6 +16,17 @@ export function useFrozenState(diamond: Hex, wallet: Hex | null): FrozenState | 
   if (posture.error !== null || posture.state === 'failed') return 'unknown';
   if (posture.data === null) return undefined;
   return frozenState(posture.data);
+}
+
+/** Whether the sanctions screen lets the connected wallet open something now
+ *  (a deposit, an adoption). Undefined until first read; a latest read that
+ *  failed makes it unknown, as above. */
+export function useOpeningState(diamond: Hex, wallet: Hex | null): OpeningState | undefined {
+  const opening = useOwnRead(['sanctions-opening', diamond, wallet ?? ''], async (c) => ({ state: await readOpeningState(c, diamond, wallet!) }), {
+    enabled: wallet !== null,
+  });
+  if (opening.error !== null || opening.state === 'failed') return 'unknown';
+  return opening.data === null ? undefined : opening.data.state;
 }
 
 /** LN-53 — "Frozen, awaiting de-listing" on Claims: shown only when the

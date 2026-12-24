@@ -14,6 +14,7 @@
  * vault (`OfferCreateFacet._creatorPullAmount`).
  */
 import { hashStruct } from 'viem';
+import { signedOfferEndsAt } from '@vaipakam/lib/signedOfferEnd';
 import { SIGNED_OFFER_FIELDS, type SignedOrderWire } from '@vaipakam/lib/signedOfferWire';
 import { signedOfferMessage, type SignedOfferMessage } from '@vaipakam/lib/signedOfferSet';
 
@@ -84,13 +85,12 @@ export function signedStake(o: SignedOrderWire): { asset: Hex; amount: bigint } 
   return { asset: o.collateralAsset as Hex, amount: max === 0n ? BigInt(o.collateralAmount) : max };
 }
 
-/** When the order stops being fillable, in chain seconds: the earlier of its
- *  expiry and its signature's deadline; null when neither is set (it stays
- *  fillable until cancelled on the chain). */
+/** When the order stops being fillable, in chain seconds: the first second at
+ *  which nobody can take it, by the shared rule (its expiry ends it at that
+ *  second, its signature's deadline after its own); null when neither is set
+ *  (it stays fillable until cancelled on the chain). */
 export function lapsesAt(o: SignedOrderWire): number | null {
-  const times = [BigInt(o.expiresAt), BigInt(o.deadline)].filter((t) => t !== 0n);
-  if (times.length === 0) return null;
-  return Number(times.reduce((a, b) => (a < b ? a : b)));
+  return signedOfferEndsAt(Number(o.expiresAt), Number(o.deadline));
 }
 
 /** What the rest of a partly filled order could still draw from the

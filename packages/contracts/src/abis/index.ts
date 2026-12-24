@@ -43,6 +43,10 @@ import IntentDispatchFacetABI from './facet/IntentDispatchFacet';
 import AutoLifecycleFacetABI from './facet/AutoLifecycleFacet';
 import AutoLifecycleSettingsFacetABI from './facet/AutoLifecycleSettingsFacet';
 import AutoExtendChargeFacetABI from './facet/AutoExtendChargeFacet';
+import RateAuctionFacetABI from './facet/RateAuctionFacet';
+import RateAuctionSettleFacetABI from './facet/RateAuctionSettleFacet';
+import GraceSaleFacetABI from './facet/GraceSaleFacet';
+import GraceSaleQuoteFacetABI from './facet/GraceSaleQuoteFacet';
 import EncumbranceMutateFacetABI from './facet/EncumbranceMutateFacet';
 import IntentConfigFacetABI from './facet/IntentConfigFacet';
 import DefaultedFacetABI from './facet/DefaultedFacet';
@@ -109,6 +113,7 @@ import TreasuryParkFacetABI from './facet/TreasuryParkFacet';
 import CollateralSwapFacetABI from './facet/CollateralSwapFacet';
 import CollateralSwapCheckFacetABI from './facet/CollateralSwapCheckFacet';
 import ConfidenceTierFacetABI from './facet/ConfidenceTierFacet';
+import ConfidenceReadingFacetABI from './facet/ConfidenceReadingFacet';
 import LenderAdvanceFacetABI from './facet/LenderAdvanceFacet';
 import LenderSideFacetABI from './facet/LenderSideFacet';
 import RateLinkFacetABI from './facet/RateLinkFacet';
@@ -217,6 +222,27 @@ import OwnershipFacetABI from './facet/OwnershipFacet';
 import ReceiverFacetABI from './facet/ReceiverFacet';
 import OfferAcceptFeeFacetABI from './facet/OfferAcceptFeeFacet';
 import OfferAcceptTermsFacetABI from './facet/OfferAcceptTermsFacet';
+import LoanOpenRecordFacetABI from './facet/LoanOpenRecordFacet';
+import CadenceAdmissionFacetABI from './facet/CadenceAdmissionFacet';
+import BasketFacetABI from './facet/BasketFacet';
+import BasketOfferFacetABI from './facet/BasketOfferFacet';
+import BasketLoanFacetABI from './facet/BasketLoanFacet';
+import BasketAcceptFacetABI from './facet/BasketAcceptFacet';
+import BasketSignedOfferFacetABI from './facet/BasketSignedOfferFacet';
+import BasketSlotFacetABI from './facet/BasketSlotFacet';
+import BasketSaleFacetABI from './facet/BasketSaleFacet';
+import BasketLiquidationFacetABI from './facet/BasketLiquidationFacet';
+import BasketReduceFacetABI from './facet/BasketReduceFacet';
+import BasketOpenSaleFacetABI from './facet/BasketOpenSaleFacet';
+import BasketOpenStepFacetABI from './facet/BasketOpenStepFacet';
+import BasketHolderStepFacetABI from './facet/BasketHolderStepFacet';
+import BasketExitFacetABI from './facet/BasketExitFacet';
+import BasketExitPlanFacetABI from './facet/BasketExitPlanFacet';
+import BasketInKindFacetABI from './facet/BasketInKindFacet';
+import SignedCollectionOfferFacetABI from './facet/SignedCollectionOfferFacet';
+import MatchPreviewFacetABI from './facet/MatchPreviewFacet';
+import BasketMatchFacetABI from './facet/BasketMatchFacet';
+import BasketSlotMatchFacetABI from './facet/BasketSlotMatchFacet';
 import RewardClaimWalkFacetABI from './facet/RewardClaimWalkFacet';
 // #2399 — the Diamond PROXY contract. Its errors and events (notably
 // `FunctionDoesNotExist`, the fallback's revert for an unrouted selector) are
@@ -265,12 +291,15 @@ import VaultBeaconABI from './VaultBeacon.json';
 import PositionNFTABI from './PositionNFT.json';
 import ProtocolRegistryABI from './ProtocolRegistry.json';
 import PriceGuardABI from './PriceGuard.json';
+// #4455 — the sequencer outage record (standalone).
+import SequencerOutageRecordABI from './SequencerOutageRecord.json';
 // #3337 part 1 — the RateReference (standalone).
 import RateReferenceABI from './RateReference.json';
 import RateReferenceReadsABI from './RateReferenceReads.json';
 // #3379 B2 — the vault code and its protected-mode rules (standalone).
 import VaipakamVaultImplementationABI from './VaipakamVaultImplementation.json';
 import VaultProtectionABI from './VaultProtection.json';
+import VaultCommitmentsABI from './VaultCommitments.json';
 import VaultRecoveryABI from './VaultRecovery.json';
 
 
@@ -310,6 +339,10 @@ export {
   AutoLifecycleFacetABI,
   AutoLifecycleSettingsFacetABI,
   AutoExtendChargeFacetABI,
+  RateAuctionFacetABI,
+  RateAuctionSettleFacetABI,
+  GraceSaleFacetABI,
+  GraceSaleQuoteFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,
@@ -363,6 +396,7 @@ export {
   CollateralSwapFacetABI,
   CollateralSwapCheckFacetABI,
   ConfidenceTierFacetABI,
+  ConfidenceReadingFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,
@@ -446,6 +480,27 @@ export {
   ReceiverFacetABI,
   OfferAcceptFeeFacetABI,
   OfferAcceptTermsFacetABI,
+  LoanOpenRecordFacetABI,
+  CadenceAdmissionFacetABI,
+  BasketFacetABI,
+  BasketOfferFacetABI,
+  BasketLoanFacetABI,
+  BasketAcceptFacetABI,
+  BasketSignedOfferFacetABI,
+  BasketSlotFacetABI,
+  BasketSaleFacetABI,
+  BasketLiquidationFacetABI,
+  BasketReduceFacetABI,
+  BasketOpenSaleFacetABI,
+  BasketOpenStepFacetABI,
+  BasketHolderStepFacetABI,
+  BasketExitFacetABI,
+  BasketExitPlanFacetABI,
+  BasketInKindFacetABI,
+  SignedCollectionOfferFacetABI,
+  MatchPreviewFacetABI,
+  BasketMatchFacetABI,
+  BasketSlotMatchFacetABI,
   RewardClaimWalkFacetABI,
   VaipakamDiamondABI,
   RewardForfeitWalkFacetABI,
@@ -468,10 +523,12 @@ export {
   PositionNFTABI,
   ProtocolRegistryABI,
   PriceGuardABI,
+  SequencerOutageRecordABI,
   RateReferenceABI,
   RateReferenceReadsABI,
   VaipakamVaultImplementationABI,
   VaultProtectionABI,
+  VaultCommitmentsABI,
   VaultRecoveryABI,
 };
 

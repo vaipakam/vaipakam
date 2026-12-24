@@ -101,13 +101,20 @@ const NEUTRAL_FLAGS: Readonly<Record<string, string>> = {
   AutoExtendBorrowerCapsChanged: 'says the limits changed, not which way',
   AutoExtendLenderCapsChanged: 'says the limits changed, not which way',
   AutoRefinanceCapsChanged: 'says the limits changed, not which way',
+  BasketLiquidated: 'the flag is whether the call began as a reduction; the loan closed either way',
+  BasketExitRun: 'the flags are run details: the calm wait setting and the calm reading; its settlement row states the amounts',
+  BasketInKindSplit: 'the flag is whether the priced legs covered the lender side, stated with the split; its leg rows state the amounts',
+  BasketLegSplit: 'the flag is whether the leg had a price when the split was recorded, stated with the split',
   BorrowerFundsClaimed: 'the flag is whether both sides have now claimed',
+  ClaimRunConsentSet: 'the line says the allowance was given or withdrawn, either way; the other flag names the side',
+  ClaimRunFor: 'the flag names the side',
   CollateralConsolidated: 'the flag names the side',
   CollateralSaleProceedsSplit: 'the flag is whether part is held for the borrower',
   DefaultAutoRefinanceCapsChanged: 'says the limits changed, not which way',
   ExitInstructionRun: 'the flag is whether the holder had switched the calm wait off, a detail of the run',
   ExitReductionRun: 'the flags are run details: the calm wait setting and which target sized the sale',
   ForcedSaleSettled: 'the flags are what the sale held and covered, shown with its rows',
+  GraceSaleOrderPosted: 'the flag is whether anyone or a party posted the order, a detail of the posting',
   InstantSlotSet: 'says the slot’s settings changed; the flags are its three consents, not one switch',
   IntegratorShareSettled: 'the flag is whether the share reached the integrator, a detail of the settlement',
   MatcherSliceSettled: 'the flag is whether the slice reached the matcher, a detail of the settlement',
@@ -294,20 +301,23 @@ describe('historyClaims', () => {
   });
 
   it('says the history is empty only when all of it is known and nothing is pending', () => {
-    expect(historyClaims([page()], false, 0)).toEqual({ empty: true, end: false });
-    expect(historyClaims([page()], false, 3)).toEqual({ empty: false, end: true });
+    expect(historyClaims([page()], false, 0, true)).toEqual({ empty: true, end: false });
+    expect(historyClaims([page()], false, 3, true)).toEqual({ empty: false, end: true });
   });
 
   it('claims neither while older history, loan endings or the newest blocks may be missing', () => {
     const none = { empty: false, end: false };
-    expect(historyClaims([page({ walletComplete: false })], false, 0)).toEqual(none);
-    expect(historyClaims([page({ walletComplete: null })], false, 2)).toEqual(none);
-    expect(historyClaims([page({ repairsKnown: false })], false, 2)).toEqual(none);
-    expect(historyClaims([page()], true, 2)).toEqual(none);
-    expect(historyClaims(undefined, false, 0)).toEqual(none);
-    expect(historyClaims([page({ pending: null })], false, 0).empty).toBe(false);
-    expect(historyClaims([page({ pending: { ...lane, complete: false } })], false, 0).empty).toBe(false);
-    expect(historyClaims([page({ pending: { ...lane, events: [ev({ final: false })] } })], false, 0).empty).toBe(false);
-    expect(historyClaims([page({ unreadable: 1 })], false, 0).empty).toBe(false);
+    // The index cannot say that it holds all of the network's records.
+    expect(historyClaims([page()], false, 0, false)).toEqual(none);
+    expect(historyClaims([page()], false, 3, false)).toEqual(none);
+    expect(historyClaims([page({ walletComplete: false })], false, 0, true)).toEqual(none);
+    expect(historyClaims([page({ walletComplete: null })], false, 2, true)).toEqual(none);
+    expect(historyClaims([page({ repairsKnown: false })], false, 2, true)).toEqual(none);
+    expect(historyClaims([page()], true, 2, true)).toEqual(none);
+    expect(historyClaims(undefined, false, 0, true)).toEqual(none);
+    expect(historyClaims([page({ pending: null })], false, 0, true).empty).toBe(false);
+    expect(historyClaims([page({ pending: { ...lane, complete: false } })], false, 0, true).empty).toBe(false);
+    expect(historyClaims([page({ pending: { ...lane, events: [ev({ final: false })] } })], false, 0, true).empty).toBe(false);
+    expect(historyClaims([page({ unreadable: 1 })], false, 0, true).empty).toBe(false);
   });
 });

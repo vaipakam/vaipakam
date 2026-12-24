@@ -164,6 +164,10 @@ interface BaseEnv {
   // Telegram (public bot handle — used to build the `t.me` deep
   // link; the bot TOKEN is the separate Secrets Store binding).
   TG_BOT_USERNAME?: string;
+  /** Whether Push alerts are offered. Only `"true"` offers them; the value is
+   *  set in `wrangler.jsonc`, so a change is a reviewed commit. Read by the
+   *  shared rail in `packages/push`, before any other Push setting. */
+  PUSH_ALERTS_OFFERED?: string;
   /** #1456 — the Push channel posted as; unset = the signer's own address.
    *  Read by the shared rail in `packages/push`. */
   PUSH_CHANNEL_ADDRESS?: string;
@@ -186,6 +190,11 @@ interface BaseEnv {
   /** #3422 — the vault code change alerts (`vaultCodeAlerts.ts`). Ships
    *  unset; armed only by `"true"`. */
   VAULT_CODE_ALERTS_ENABLED?: string;
+  /** #3334 — the grace-period sale relay pass (`graceSaleRelay.ts`): hands
+   *  every open grace order to 1inch's order book until acknowledged or
+   *  ended. Ships unset; armed only by `"true"`. The keeper's fast path
+   *  (`POST /keeper/intent/posted`) does not read it. */
+  GRACE_SALE_RELAY_ENABLED?: string;
 
   // Cloudflare built-in rate-limit bindings, configured in
   // wrangler.jsonc. Optional in the type because a deployment can lack

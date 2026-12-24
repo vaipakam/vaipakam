@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import { useEffect, useState } from 'react'
 import { ShieldAlert, RefreshCw } from 'lucide-react'
 import { network, networkId } from './chains.ts'
@@ -23,7 +24,7 @@ export function useAccountNotices(wallet: string | undefined, visible: boolean) 
       busy = true
       window.clearTimeout(timer)
       try {
-        const res = await fetch(indexer + '/notifications/' + wallet.toLowerCase() + '?chainId=' + networkId + '&limit=50', {
+        const res = await indexed(networkId, indexer + '/notifications/' + wallet.toLowerCase() + '?chainId=' + networkId + '&limit=50', {
           cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
         })

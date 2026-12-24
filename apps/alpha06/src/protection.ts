@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
 import { observation } from './keeperScans.ts'
@@ -22,7 +23,7 @@ import type { Task } from './replaceLoan.ts'
 const abi = [...protection, ...factory, ...clawback] as Abi
 const inventory = names.map((name) => ({ kind: 0, asset: assets[name], tokenId: 0n }))
 async function alertCoverage() {
-  const result = await fetch(indexer + '/keeper/steps?chainId=' + networkId, {
+  const result = await indexed(networkId, indexer + '/keeper/steps?chainId=' + networkId, {
     cache: 'no-store',
     signal: AbortSignal.timeout(3500),
   }).catch(() => undefined)

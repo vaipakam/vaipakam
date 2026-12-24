@@ -40,7 +40,7 @@ import {NumeraireValueFacet} from "../facets/NumeraireValueFacet.sol";
  */
 library LibOfferAdmission {
     /// @notice How a creation reaches offer creation.
-    /// @dev `UserPosted`: `createOffer` / `createOfferWithPermit`, a wallet
+    /// @dev `UserPosted`: `createOffer`, a wallet
     ///      posting its own offer. `OnBehalf`: `createOfferInternal`, the
     ///      protocol creating a sale or offset offer for an existing position.
     ///      `SignedMaterialize`: a signed off-chain offer turned into an
@@ -65,6 +65,11 @@ library LibOfferAdmission {
     error LifecycleFlexNotAllowed();
     /// @notice #3621 — `flex` sets a bit outside the defined "either" marks.
     error LifecycleFlexUnknownBits(uint8 flex);
+    /// @notice The "this term or shorter" mark
+    ///         ({LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM}) was set on an offer
+    ///         that owes interest pro rata, which already takes any shorter
+    ///         term; the mark belongs only on a full-term-interest offer.
+    error ShorterTermNeedsFullTermInterest();
 
     /// @notice Reverts with the first bound `offer`, just written by a
     ///         creation through `route`, breaks; returns when it is admitted.
@@ -98,6 +103,9 @@ library LibOfferAdmission {
                 || offer.offerType != LibVaipakam.OfferType.Lender
                 || offer.assetType != LibVaipakam.AssetType.ERC20
         ) revert LifecycleFlexNotAllowed();
+        if (flex & LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM != 0 && !offer.useFullTermInterest) {
+            revert ShorterTermNeedsFullTermInterest();
+        }
     }
 
     /// @notice Reverts {OfferBelowMinimumValue} when a liquid ERC-20

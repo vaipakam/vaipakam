@@ -60,6 +60,12 @@ Environment:
 | `FORK_RPC_URL` | `http://127.0.0.1:8545` | the fork node |
 | `FORK_CHAIN_SLUG` | `base-sepolia` | which `contracts/deployments/<slug>/addresses.json` to read. The scenarios drive the deployment's **testnet fixtures** (faucet tokens, owner-gated feeds, a mock v3 pool and swap venue), and today only `base-sepolia`'s artifact carries them; any other slug stops before running, naming the missing fixtures |
 
+A deploy rehearsal runs this driver on its own forks, before a deploy, when
+`script/rehearse.sh` is given `RH_FORK_SCENARIOS=1` (run `npm ci` here first).
+It then reads the rehearsal's records and writes its ledger to the run's
+`reports/` folder. The result is a line of the rehearsal's report and does not
+decide its verdict.
+
 Nothing is hard-coded: the Diamond and faucet-mock addresses come from the
 deployment artifact for the selected slug, so the driver follows a redeploy
 without an edit; the treasury and the admin, both mutable, are read from the

@@ -139,4 +139,10 @@ describe('reads after the approval mined', () => {
     expect(client.getBlockNumber).toHaveBeenCalledWith({ cacheTime: 0 });
     expect(sent).toEqual([{ to: DIAMOND }, { to: NO_ADDRESS_HEX }]);
   });
+  it('is unknown when the wallet does not say whether it sent the reset', async () => {
+    states = [at(WALLET, DIAMOND)];
+    const { writeContract } = await import('wagmi/actions');
+    vi.mocked(writeContract).mockRejectedValueOnce(new Error('connection lost'));
+    expect(await make().putBack(null, 20n)).toEqual({ status: 'unknown', sentence: 'nftApproval.restoreMaybeSent' });
+  });
 });
