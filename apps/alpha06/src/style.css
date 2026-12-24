@@ -2636,7 +2636,7 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
 .accountRow > div:first-child > small {display:block;margin-top:5px}
 .rowFacts,.rowControls {display:grid; gap:7px;min-width:0}
 .rowControls {justify-items:end}
-.rowControls button:last-child,.accountView .alertRow a {color:var(--green)}
+.rowControls > button:last-child:not(.primary),.accountView .alertRow a {color:var(--green)}
 .accountRow .loanInfo {max-width:none; font-size:13px}
 .accountView .networkSummary {margin-top:26px}
 .accountView .netRow {padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--input);margin:12px 0 0}

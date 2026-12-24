@@ -2,7 +2,7 @@ import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
 import { phase } from './positionRules.ts'
 import type { Abi } from 'viem'
 import { requireTokens, legs } from './tokenChecks.ts'
-import { returnQuote, type Rental } from './rental.ts'
+import { returnQuote, type Rental, validNumber } from './rental.ts'
 import { erc721Abi, erc1155Abi, erc20Abi, zeroAddress, type Address, type EIP1193Provider } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 import { networkId } from './chains.ts'
@@ -23,9 +23,7 @@ import {
 
 const mocks = deployments[networkId].testnetMocks
 export const collections = [mocks.rentalNft, mocks.rentalNft2, mocks.multiToken] as Address[]
-export function validNumber(id: string) {
-  return /^\d{1,78}$/.test(id) && BigInt(id) < 2n ** 256n
-}
+export { validNumber }
 export function collectible(contract: Address, token: bigint, rent: boolean): Pair {
   if (!collections.includes(contract) || token < 0n || token >= 2n ** 256n) throw Error('Invalid collection or token')
   return {
@@ -378,6 +376,8 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     rate: loan.interestRateBps,
     prepay: loan.prepayAmount,
     buffer: loan.bufferAmount,
+    usageEnd: loan.startTime + loan.durationDays * 86400n,
+    fullTerm: loan.useFullTermInterest,
     last: loan.lastDeductTime,
     block: block.number,
     position: borrower ? loan.borrowerTokenId : loan.lenderTokenId,

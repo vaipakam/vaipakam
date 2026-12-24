@@ -1,3 +1,5 @@
+import type { AssetOrder } from './model.ts'
+
 // Mirrors remainingRentalDays / accruedUnpaidRentalDays and the repayment pool.
 // The deployment's repayment quote already includes the late charge.
 export type Rental = {
@@ -19,4 +21,38 @@ export function returnQuote(r: Rental, at: bigint, late: bigint) {
   const refund = r.prepayAmount + r.bufferAmount - rent - late
   if (rent > r.prepayAmount || refund < 0n) return
   return { rent, refund }
+}
+
+// An ERC-1155 price already covers the complete ordered quantity.
+export function termRent(daily: bigint, days: string) {
+  if (daily <= 0n || daily >= 2n ** 128n || !/^\d{1,3}$/.test(days) || +days < 1 || +days > 365) return
+  return daily * BigInt(days)
+}
+
+// This deployment's IERC4907 explicitly includes supportsInterface(bytes4).
+// Mirror VaipakamVaultImplementation._supports4907, including that selector.
+export const rentalInterface = '0xacf6e2fb'
+
+export function validNumber(id: string) {
+  return typeof id === 'string' && /^\d{1,78}$/.test(id) && BigInt(id) < 2n ** 256n
+}
+
+// Used only after knownItem has established the deployment and standard.
+export function fixedRental(o: AssetOrder) {
+  return (
+    Number.isSafeInteger(o.offerId) &&
+    o.offerId > 0 &&
+    /^0x[0-9a-f]{40}$/i.test(o.creator) &&
+    validNumber(o.amount) &&
+    o.amountMax === o.amount &&
+    o.amountFilled === '0' &&
+    !!termRent(BigInt(o.amount), String(o.durationDays)) &&
+    validNumber(o.tokenId) &&
+    validNumber(o.quantity) &&
+    BigInt(o.quantity) > 0n &&
+    (o.assetType === 2 || BigInt(o.quantity) === 1n) &&
+    o.interestRateBps === 0 &&
+    o.interestRateBpsMax === 0 &&
+    o.dueBy === 0
+  )
 }

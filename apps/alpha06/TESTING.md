@@ -598,3 +598,10 @@ The borrowing help shares the visible comparison labels, preference explanations
 ### Zoom and large text
 
 After building, run `npm run test:reflow`. Chromium checks a 1280 × 1024 window's equivalent CSS viewports at 200% and 400% zoom and separately doubles computed text sizes on desktop and touch mobile. This tests layout, not OS magnification. The guide, glossary, order differences, nearby dates and timing help must fit the requested width even when Chromium expands the layout viewport. Verify help actions are reachable, Escape restores focus and a scrollable explanation can exceed its container vertically. Both themes run in English, Tamil and Arabic. Set `ALPHA06_ALL_LANGUAGES=1` for all ten and `ALPHA06_CAPTURE_DIR` for screenshots. The market book is a local fixture.
+
+## NFT rental market and settlement
+
+- `npm run test:markets` checks bounded token IDs, positive whole quantities, fixed terms, exact daily arithmetic, unsupported ranges, previous deductions, late charges and the interface ID used by the vault.
+- After `npm run build`, run `npm run test:rental-screens`. The offline market checks cover both sides, exact search, empty results, multi-unit pricing, a 366-day refusal, help preserving the draft and immutable orders. Chromium runs at 1366 and 390 pixels in light and dark across all ten display languages.
+- `npm run test:rentals` deploys the current contracts to an isolated local Anvil. It uses disposable wallets for owner listings and renter requests, checks both acceptances, collection user, daily debit, early return, default after grace, separate claims and final NFT ownership. The market feed for browser acceptance is a fixture. Contract reads, approvals, signatures and receipts use Anvil. The run asserts both holder views, action contrast and role restrictions. A snapshot isolates each browser case. Run local deployments serially.
+- Set `ALPHA06_CAPTURE_DIR` to an existing directory for PNG evidence. The tests do not establish live keeper, notification or indexer operation.
