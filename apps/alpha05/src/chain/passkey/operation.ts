@@ -75,6 +75,32 @@ export function callGasLimitFor(callGas: bigint | undefined): bigint {
   return need > DEFAULT_GAS.call ? need : DEFAULT_GAS.call;
 }
 
+/**
+ * The execution limit when a relay estimated it: the larger of its margined
+ * figure and the step's own need, never this app's flat default. A relay may
+ * refuse an operation whose limit is far above what it uses, which the
+ * default would be for a small step.
+ */
+export function relayedCallGasLimit(relayEstimate: bigint, callGas: bigint | undefined): bigint {
+  const relayed = withMargin(relayEstimate);
+  const own = (callGas ?? 0n) + CALL_OVERHEAD;
+  return relayed > own ? relayed : own;
+}
+
+/**
+ * The fee caps for an operation a relay sends: a quarter more than the
+ * network's own suggested tip, and half again the latest base fee. A relay
+ * refuses a cap close to the current fee, because the fee can rise before
+ * its transaction lands. It is a ceiling: the account pays the fee of the
+ * block the step lands in.
+ */
+export function relayedFeeCaps(fees: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }, baseFeePerGas: bigint | null): { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint } {
+  const tip = fees.maxPriorityFeePerGas + fees.maxPriorityFeePerGas / 4n;
+  const suggested = fees.maxFeePerGas - fees.maxPriorityFeePerGas + tip;
+  const fromBase = ((baseFeePerGas ?? 0n) * 3n) / 2n + tip;
+  return { maxFeePerGas: fromBase > suggested ? fromBase : suggested, maxPriorityFeePerGas: tip };
+}
+
 /** A margin on a relay's estimate, in percent. */
 const GAS_MARGIN_PCT = 20n;
 const withMargin = (g: bigint) => g + (g * GAS_MARGIN_PCT) / 100n;
@@ -132,6 +158,7 @@ export async function prepareOperation(
   const kind: OperationDraft['kind'] = args.ownerChange === undefined ? 'calls' : 'owner-change';
   const callData = args.ownerChange === undefined ? operationCallData(args.calls) : ownerChangeCallData(args.account, args.ownerChange);
   const decoded = draftCalls(kind, callData, args.account);
+  const caps = args.routes.length > 0 ? relayedFeeCaps(fees, block.baseFeePerGas ?? null) : fees;
   const op: UserOperation = {
     sender: args.account,
     nonce,
@@ -141,16 +168,15 @@ export async function prepareOperation(
     callGasLimit: callGasLimitFor(args.callGas),
     verificationGasLimit: args.deploy ? DEFAULT_GAS.verificationWithDeploy : DEFAULT_GAS.verification,
     preVerificationGas: DEFAULT_GAS.preVerification,
-    maxFeePerGas: fees.maxFeePerGas,
-    maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+    maxFeePerGas: caps.maxFeePerGas,
+    maxPriorityFeePerGas: caps.maxPriorityFeePerGas,
     signature: operationSignature(validity, stubOwners(args.cosigner === undefined ? args.plan.second : args.cosigner)),
   };
   let gasSource: OperationDraft['gasSource'] = 'default';
   if (args.routes.length > 0) {
     try {
       const g = await estimateOperation(args.routes, op);
-      const relayCall = withMargin(g.callGasLimit);
-      op.callGasLimit = relayCall > op.callGasLimit ? relayCall : op.callGasLimit;
+      op.callGasLimit = relayedCallGasLimit(g.callGasLimit, args.callGas);
       op.verificationGasLimit = withMargin(g.verificationGasLimit);
       op.preVerificationGas = withMargin(g.preVerificationGas);
       gasSource = 'relay';

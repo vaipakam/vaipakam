@@ -1,4 +1,4 @@
-# apps/rpc-proxy — read-only RPC proxy for the connected app (#1724)
+# apps/rpc-proxy — RPC proxy for the connected apps (#1724, #4216)
 
 The connected app reads chain state from the browser. Until this Worker, a
 build that wanted a keyed provider endpoint put its URL in a `VITE_*_RPC_URL`
@@ -7,6 +7,11 @@ bundle, so the key was readable by anyone who opened the page. This Worker
 holds each chain's provider URL as a secret and forwards only the reads the
 app makes. A build that sets `VITE_RPC_PROXY_ORIGIN` ships this Worker's
 origin and no key.
+
+It has two routes. `/rpc/<chainId>` forwards chain reads and is what most of
+this page is about. `/bundler/<route>/<chainId>` hands a passkey account's
+signed step to a relay service; it is off until its secret is bound (see
+"The passkey relay route").
 
 **On for the testnets since 2026-11-04.** A merge to `main` that touches
 `apps/rpc-proxy/` or `packages/lib/` deploys this Worker through its own
@@ -79,6 +84,48 @@ than stopping them.
 - **No WebSocket.** A proxied build polls for new blocks instead of
   subscribing, so on-page updates after a transaction arrive on the next
   poll rather than at once.
+
+## The passkey relay route
+
+A passkey can't send a transaction itself. The account signs its step, and a
+relay service puts it on chain and is repaid from the account's own balance.
+`POST /bundler/<route>/<chainId>` keeps that service's key on the server and
+its view of the caller to this Worker's address. Its rules are one module,
+[`packages/lib/src/passkeyRelayPolicy.ts`](../../packages/lib/src/passkeyRelayPolicy.ts):
+
+- **Two methods.** `eth_estimateUserOperationGas` and `eth_sendUserOperation`,
+  one call at a time, to the one EntryPoint the app is pinned to.
+- **A closed shape.** Exactly the fields of an operation the account pays for
+  itself. A paymaster (sponsorship) field is refused, because the service
+  would bill it to our key.
+- **Its own origins and budget.** `PASSKEY_RELAY_ORIGIN` lists only the app
+  with passkey accounts; `PASSKEY_RELAY_RATELIMIT` allows 20 calls a minute
+  from one address, about ten steps.
+- **Routes `one` and `two`.** The secret `PASSKEY_RELAY_<ROUTE>_<CHAIN>`
+  holds the service's whole URL, so any service that speaks ERC-4337 for
+  EntryPoint v0.7 fits, and changing it needs no app build. With no secret
+  bound the route answers `503 relay-not-configured`.
+- **No retry and no log of a step.** A failed send goes back to the app, which
+  tries its next relay and then offers the signed step for any ordinary
+  wallet to send. The signature covers the calls, the fee caps and the time
+  limit, so neither this Worker nor the service can change them.
+
+### Turning on the passkey relay
+
+Each step needs the owner's go-ahead.
+
+1. Choose the service and create a key used only here. If the key can be
+   limited to methods, allow the two above and `eth_chainId`, which the proxy
+   asks once to confirm the network. Give the plan a spending cap.
+2. Create `PASSKEY_RELAY_ONE_BASE_SEPOLIA` (and `_ARB_SEPOLIA`,
+   `_BNB_TESTNET`) in the Secrets Store, each the service's full URL for that
+   network. `PASSKEY_RELAY_TWO_*` is the second service.
+3. Add each as a `secrets_store_secrets` entry in `wrangler.jsonc`, binding
+   and secret under the same name, and merge.
+4. Build the app with `VITE_PASSKEY_BUNDLERS=one` (or `one,two`). They are
+   tried in order.
+5. Run `apps/alpha05/e2e/live/passkey-relay-watch.cjs`: it checks the route
+   without sending anything.
 
 ## Why it waits for Workers Paid
 

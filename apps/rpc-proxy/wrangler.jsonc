@@ -1,5 +1,6 @@
 {
-  // Vaipakam read-only RPC proxy (#1724).
+  // Vaipakam RPC proxy: chain reads (#1724), and the passkey relay route
+  // (#4216), which is off until a PASSKEY_RELAY_* secret is bound.
   //
   // The connected app's per-chain RPC URLs used to ship in the browser
   // bundle, key and all. This Worker holds each chain's provider URL as a
@@ -54,6 +55,15 @@
         "namespace_id": "3002",
         "simple": { "limit": 200, "period": 60 },
       },
+      // The passkey relay route's own budget (#4216), one slot per call. A
+      // step is one estimate and one send, so this is about ten steps a
+      // minute from one address; the relay service's plan is the outer bound.
+      {
+        "name": "PASSKEY_RELAY_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "3003",
+        "simple": { "limit": 20, "period": 60 },
+      },
     ],
   },
 
@@ -87,6 +97,12 @@
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
       "secret_name": "RPC_PROXY_BNB_TESTNET",
     },
+    // Passkey relay services (#4216): PASSKEY_RELAY_<ROUTE>_<CHAIN>, the
+    // whole URL with its key, for the routes in
+    // packages/lib/src/passkeyRelayPolicy.ts. None is bound yet, so the route
+    // answers 503 relay-not-configured. Bind each once its secret exists in
+    // the store (wrangler refuses a deploy that names a missing one); steps
+    // in the README, "Turning on the passkey relay".
   ],
 
   // The proxy's hostname, declared here so a deploy keeps it bound (the
@@ -100,6 +116,11 @@
   ],
 
   "vars": {
+    // Exact origins whose pages may send a passkey step through the relay
+    // route (#4216). Its own list, because each send spends the relay plan:
+    // only the app that has passkey accounts, and only builds we deploy.
+    "PASSKEY_RELAY_ORIGIN": "https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev",
+
     // Exact origins whose pages may call this proxy (CSV). The connected
     // app's production and workers.dev hosts, and the same pair for the next
     // connected app, apps/alpha05 (#3180), which reads through this proxy
