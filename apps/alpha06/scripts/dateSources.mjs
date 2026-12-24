@@ -130,6 +130,7 @@ try {
       await p.getByRole('button', { name: 'Close help' }).click()
       await choose(6)
       assert.deepEqual(await panel.locator('dd').allTextContents(), ['50', '30', 'Unavailable'])
+      assert.deepEqual(await amounts(), ['80', '80', '30'])
       assert.match(await ticket.locator('.compareTerm').innerText(), /80 mUSDC/)
       await shot('earlier-date')
       await choose(7)

@@ -1,5 +1,5 @@
 import type { MarketIntent, TermSnapshot } from './termComparison.ts'
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import {dueWindow,utcStamp} from './datedOrder.ts'
 import { DraftRisk } from './DraftRisk.tsx'
 import { WalletAction } from './walletContext.ts'
@@ -59,6 +59,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
   review: (trade: Trade) => void
 }) {
   const txText = useTransactionText()
+  const advanced = useAdvancedText()
   const access = useAccess(pair, account)
   const [preference, prefer] = useState<Preference>('balanced')
   const [find, mode] = useState(!draft&&!initialPost)
@@ -286,7 +287,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                     : 'Borrow until at least'
                   : dated
                     ? txText(termMode)
-                    : 'Target repayment date'
+                    : lend ? 'Maximum term · due if funded today' : 'Target repayment date'
               }
             />
             {Number.isInteger(d) && <button type="button" className="compareTerm" onClick={compareTerm}>
@@ -514,7 +515,8 @@ export function Ticket({initialPost, compareTerm, snapshot,
                       ? 'The ' +
                         d +
                         '-day term starts at funding. A later fill can move repayment past your target.'
-                      : 'Choose a date in the next 365 days.'}
+                      : 'Choose a date in the next 365 days.'}{' '}
+                    {lend && advanced('shorter')}
                   </p>
                 )}
                 <div className="summary between">

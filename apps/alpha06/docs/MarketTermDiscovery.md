@@ -33,7 +33,7 @@ The duration and amount rules are also described in docs/FunctionalSpecs/Project
 
 ## Screen sequence
 
-1. Before date selection show up to three distinct posted time-based terms, shortest first. With a date, show the selection and nearby posted terms in chronological order. The calendar stays available for every other permitted date. Reuse the same snapshot across alternatives. Each number is independent.
+1. Before date selection show up to three distinct posted time-based terms, shortest first. With a date, show the selection and nearby posted terms in chronological order. If there is no posting on one side, use the adjacent day within the calendar so even a single offer can be compared. The calendar stays available for every other permitted date. Reuse the same snapshot across alternatives. Each number is independent.
 2. Borrowing shows remaining time-based offers at that term or longer. Break the amount into exact and longer contributions. Keep the separate Auto-lend estimate and reveal full-term information on demand. Example with 10 at seven days, 20 at ten and 50 at six gives 30 at seven, 80 at six and 20 at ten. Never add the three.
 3. Lending shows time-based requests at or below the chosen term. Split exact and shorter demand. Keep dated and fixed requests in the same view. A seven-day offer can match a six-day request. Direct acceptance still takes the request on its terms.
 4. On narrow screens jump from the calendar to the same panel and return to the date field. Keep visible focus after changing a term. Make each date a single keyboard-operable control. Use text as well as colour. Show unavailability separately from zero in a known snapshot.

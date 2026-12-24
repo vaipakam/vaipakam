@@ -125,6 +125,10 @@ test('one time-based snapshot exposes changes without adding alternative dates',
     { ...base, days: 6, open: 50n },
     { ...base, days: 8, pro: false },
   ]
+  assert.deepEqual(termChoices([base], 7), [6, 7, 8])
+  assert.deepEqual(termChoices([], 0), [])
+  assert.deepEqual(termChoices([], 365), [364, 365])
+  assert.deepEqual(termChoices([], 1), [1, 2])
   assert.deepEqual(termChoices(rows, 0), [6, 7, 10])
   assert.deepEqual(termChoices(rows, 8), [7, 8, 10])
   assert.deepEqual(termChoices(rows, 1), [1, 6])

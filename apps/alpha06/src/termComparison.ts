@@ -80,8 +80,9 @@ export function timeBased(rows: Quote[], days: number, draft?: TermDraft) {
 export function termChoices(rows: Quote[], days: number) {
   const terms = [...new Set(rows.filter((o) => o.pro).map((o) => o.days))].sort((a, b) => a - b)
   if (!days) return terms.slice(0, 3)
-  const earlier = terms.filter((d) => d < days).at(-1)
-  const later = terms.find((d) => d > days)
+  // With a single posted term the user can still inspect either boundary.
+  const earlier = terms.filter((d) => d < days).at(-1) ?? (days > 1 ? days - 1 : undefined)
+  const later = terms.find((d) => d > days) ?? (days < 365 ? days + 1 : undefined)
   return [earlier, days, later].filter((d): d is number => d !== undefined)
 }
 

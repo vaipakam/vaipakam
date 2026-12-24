@@ -120,6 +120,7 @@ export function DateSources(props: Props) {
               </div>
             )}
           </dl>
+          {!lend && props.auto !== undefined && <small>Auto-lend is separate and may include your own rules.</small>}
           {intent.draft && stamp && (
             <small className="termFit" role="status">
               {fits} {fits === 1 ? 'order overlaps' : 'orders overlap'} your fill range and posted APR limit.
