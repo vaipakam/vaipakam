@@ -4,10 +4,14 @@
  * untranslated).
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { GUIDE_DIR } from '@vaipakam/user-guide/paths';
+import { requiredLiteralProblems } from '../src/bundleOps.ts';
 import { followEnglish } from '../src/followEnglish.ts';
 import { lockDrift, lockOf } from '../scripts/sync-english.ts';
-import { bundleGaps, guideGaps, report } from '../scripts/untranslated.ts';
+import { bundleGaps, guideGaps, readGaps, report } from '../scripts/untranslated.ts';
 
 test('a changed or removed string leaves the translation; the rest stays', () => {
   const before = { a: { kept: 'Keep', changed: 'Old', gone: 'Gone' }, list: ['x', 'y'] };
@@ -35,4 +39,24 @@ test('the list names each missing piece and its languages', () => {
   assert.match(text, /\| App \| 2 \| fr, de \|/);
   assert.match(text, /- `a\.x`: fr\n- `a\.y`: all/);
   assert.match(text, /\| Basic guide \| 0 \| none \|/);
+});
+
+test('a language whose guide file is gone lacks every section', () => {
+  const real = fs.existsSync;
+  const gone = path.join(GUIDE_DIR, 'Basic.fr.md');
+  fs.existsSync = (f) => f !== gone && real(f);
+  try {
+    const basic = readGaps().find((g) => g.name === 'Basic guide')!;
+    assert.ok(basic.missing.size > 100);
+    assert.ok([...basic.missing.values()].every((codes) => codes.includes('fr')));
+  } finally {
+    fs.existsSync = real;
+  }
+});
+
+test('a typed literal is owed by a string that is present, and by a bundle that must be complete', () => {
+  const required = { 'a.prompt': ['CONFIRM'] };
+  assert.deepEqual(requiredLiteralProblems({}, required), []);
+  assert.equal(requiredLiteralProblems({}, required, { complete: true }).length, 1);
+  assert.equal(requiredLiteralProblems({ a: { prompt: 'Tapez OUI' } }, required).length, 1);
 });

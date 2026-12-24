@@ -1086,9 +1086,7 @@ if (ackTextHash !== ACK_TEXT_TRANSLATED_AGAINST && ackTranslated) {
  * bundles are COMPLETE here, so no `partial` exemption applies.
  */
 function checkRequiredLiterals(code: string, bundle: Bundle): void {
-  // A translation without the string shows the English, which is checked too.
-  const partial = code !== 'en';
-  for (const line of requiredLiteralProblems(bundle, REQUIRED_LITERALS, { partial })) {
+  for (const line of requiredLiteralProblems(bundle, REQUIRED_LITERALS, { complete: code === 'en' })) {
     problems.push(`${code}: ${line}`);
   }
 }

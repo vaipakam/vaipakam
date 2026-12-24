@@ -11,7 +11,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { guideFileName } from '@vaipakam/user-guide/sections';
 import { segments, untranslatedKeys } from '@vaipakam/user-guide/segments';
 import { GUIDE_DIR, PACKAGE_ROOT } from '@vaipakam/user-guide/paths';
 import { leafPaths, missingSubtree, type Bundle } from '../src/bundleOps.ts';
@@ -71,33 +70,26 @@ export function report(all: readonly Gaps[]): string {
   return lines.join('\n') + '\n';
 }
 
-function readGaps(): Gaps[] {
+export function readGaps(): Gaps[] {
   const root = path.resolve(PACKAGE_ROOT, '../..');
   const json = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
-  const strings = (name: string, app: string, listFile?: string): Gaps => {
-    const dir = path.join(root, 'apps', app, 'src/i18n/locales');
-    // The languages the app offers as translated; else every bundle.
-    const codes: string[] = listFile
-      ? json(path.join(root, 'apps', app, listFile)).filter((c: string) => c !== 'en')
-      : fs.readdirSync(dir).map((f) => f.replace(/\.json$/, '')).filter((c) => c !== 'en');
-    return bundleGaps(
-      name,
-      json(path.join(dir, 'en.json')),
-      Object.fromEntries(codes.map((c) => [c, json(path.join(dir, `${c}.json`))])),
-    );
+  // The languages offered to readers, from the one list, never from the
+  // files found: a language whose file is gone lacks everything.
+  const codes: string[] = json(path.join(root, 'apps/app/src/i18n/translatedLocales.json')).filter(
+    (c: string) => c !== 'en',
+  );
+  const perLanguage = <T>(read: (file: string) => T, name: (code: string) => string, empty: T) =>
+    Object.fromEntries(codes.map((c) => [c, fs.existsSync(name(c)) ? read(name(c)) : empty]));
+  const strings = (name: string, app: string): Gaps => {
+    const file = (c: string) => path.join(root, 'apps', app, 'src/i18n/locales', `${c}.json`);
+    return bundleGaps(name, json(file('en')), perLanguage<Bundle>(json, file, {}));
   };
   const guide = (mode: string): Gaps => {
-    const read = (f: string) => fs.readFileSync(path.join(GUIDE_DIR, f), 'utf8');
-    const files = fs.readdirSync(GUIDE_DIR).filter((f) => guideFileName(f)?.mode === mode);
-    return guideGaps(
-      `${mode} guide`,
-      read(`${mode}.en.md`),
-      Object.fromEntries(
-        files.map((f) => [guideFileName(f)!.locale, f] as const).filter(([c]) => c !== 'en').map(([c, f]) => [c, read(f)]),
-      ),
-    );
+    const file = (c: string) => path.join(GUIDE_DIR, `${mode}.${c}.md`);
+    const text = (f: string) => fs.readFileSync(f, 'utf8');
+    return guideGaps(`${mode} guide`, text(file('en')), perLanguage<string>(text, file, ''));
   };
-  return [strings('App', 'app', 'src/i18n/translatedLocales.json'), strings('Site', 'www'), guide('Basic'), guide('Advanced')];
+  return [strings('App', 'app'), strings('Site', 'www'), guide('Basic'), guide('Advanced')];
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {

@@ -59,8 +59,6 @@ try {
       (error as Error).message,
   );
 }
-fs.writeFileSync(OUT_PATH, JSON.stringify(template, null, 2) + '\n');
-console.log(`[i18n:template] wrote ${OUT_PATH}`);
 
 const changed = new Set(leafPaths(changedLeaves(before, template)));
 for (const code of TRANSLATED_LOCALES) {
@@ -85,3 +83,9 @@ const kept = Object.fromEntries(
 if (Object.keys(kept).length < Object.keys(record).length) {
   fs.writeFileSync(RECORD, JSON.stringify(kept, null, 2) + '\n');
 }
+
+// LAST: this file is the record of the English the bundles were made from.
+// Written first, a run that stopped at a broken bundle would leave the next
+// run nothing to compare, and the old translations would stay.
+fs.writeFileSync(OUT_PATH, JSON.stringify(template, null, 2) + '\n');
+console.log(`[i18n:template] wrote ${OUT_PATH}`);
