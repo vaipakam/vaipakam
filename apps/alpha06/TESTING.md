@@ -568,3 +568,5 @@ Run `npm run build` and `ALPHA06_ALL_LANGUAGES=1 npm run test:date-sources` with
 ### Loan to value and health in the chosen language
 
 After building, run `ALPHA06_ALL_LANGUAGES=1 npm run test:date-sources`. In the risk panel an unavailable read shows Retry. The test then serves a synthetic snapshot at block 291 through the configured contract interfaces. A loan of 15 against 0.01 collateral at 2,000 exceeds the 70% opening cap. Changing collateral to 0.015 puts it below the cap. Check local labels, the two slider names, price scenarios, and guide without changing either draft amount. No external RPC is used. In `npm test`, the discovery and guide cases keep pending, unknown, refused, at-cap and above-cap labels distinct and the LTV topic searchable. The fresh Anvil rehearsal separately exercises the adjustments for both roles with current contracts.
+
+The long Tamil LTV retry label must fit the ticket at 390 px before opening help. A wider layout can shift the touch target for the guide button below the visible viewport. Assert the ticket and document widths before opening the brief, then activate the actual guide button without forcing it.
