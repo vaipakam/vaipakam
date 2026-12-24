@@ -384,6 +384,14 @@
   //
   // Agent carries the broadest secret surface of the three Workers:
   //   - RPC_*                — per-chain RPC URLs (carry API keys).
+  //                            Each network with a deployment reads the
+  //                            agent's OWN store entry
+  //                            (`RPC_AGENT_<NETWORK>`), so its use shows
+  //                            apart at the provider and one service's key
+  //                            is replaced without touching another's.
+  //                            Create the entry before the first publish
+  //                            that names it: wrangler refuses a binding
+  //                            to an entry the store does not hold.
   //                            Consumers: every caller of
   //                            `getChainConfigs` (env.ts) plus
   //                            `intentFusionPost.rpcForChain`. Read
@@ -472,12 +480,12 @@
     {
       "binding": "RPC_BASE_SEPOLIA",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
-      "secret_name": "RPC_BASE_SEPOLIA",
+      "secret_name": "RPC_AGENT_BASE_SEPOLIA",
     },
     {
       "binding": "RPC_ARB_SEPOLIA",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
-      "secret_name": "RPC_ARB_SEPOLIA",
+      "secret_name": "RPC_AGENT_ARB_SEPOLIA",
     },
     {
       "binding": "RPC_OP_SEPOLIA",
@@ -492,7 +500,7 @@
     {
       "binding": "RPC_BNB_TESTNET",
       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e",
-      "secret_name": "RPC_BNB_TESTNET",
+      "secret_name": "RPC_AGENT_BNB_TESTNET",
     },
     {
       "binding": "TG_BOT_TOKEN",

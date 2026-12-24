@@ -142,3 +142,15 @@ test('an earlier signed file survives without re-signing and upgrades only under
   assert.equal(saved.lists.length, 1)
   assert.throws(() => importList(saved, earlier))
 })
+
+import { findContacts, editContact as removeContact } from '../src/contacts.ts'
+test('contact search preserves storage order and removal checks the reviewed nickname', () => {
+  const saved = contact(contact(empty,'Alice',owner.address),'Zoe',other.address)
+  assert.deepEqual(findContacts(saved.contacts,'').map(c=>c.name),['Alice','Zoe'])
+  assert.equal(saved.contacts[0].name,'Zoe')
+  assert.equal(findContacts(saved.contacts,owner.address.toLowerCase())[0].name,'Alice')
+  assert.equal(findContacts(saved.contacts,' MISSING ').length,0)
+  const remove = removeContact(saved,owner.address)
+  assert.equal(remove(saved).contacts.length,1)
+  assert.throws(()=>remove(contact(saved,'Changed',owner.address)),/another tab/)
+})

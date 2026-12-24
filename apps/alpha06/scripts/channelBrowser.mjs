@@ -25,7 +25,7 @@ try {
     },
     build: { outDir: dir, emptyOutDir: true },
   })
-  for (const width of [375, 1280]) {
+  for (const light of [true, false]) for (const width of [375, 1280]) {
     const page = await browser.newPage({
       serviceWorkers: 'block',
       viewport: { width, height: 850 },
@@ -35,8 +35,10 @@ try {
     const signer = privateKeyToAccount(generatePrivateKey())
     const errors = [],
       paths = []
+    let saves = 0, changeChain = false, wrongChain = false
     let message = '',
-      ready = false
+      ready = false,
+      linkAttempt = 0
     page.on('pageerror', (e) => errors.push(e.name))
     await page.routeWebSocket('**/*', (ws) => ws.close())
     await page.route('**/*', async (route) => {
@@ -46,11 +48,11 @@ try {
         const headers = {
           'Access-Control-Allow-Origin': origin,
           'Access-Control-Allow-Headers': 'content-type',
-          'Access-Control-Allow-Methods': 'POST,GET,OPTIONS',
+          'Access-Control-Allow-Methods': 'POST,PUT,GET,OPTIONS',
         }
         if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 })
         if (u.pathname === '/thresholds/fields')
-          return route.fulfill({ headers, status: ready ? 200 : 403, json: { fields: [] } })
+          return route.fulfill({ headers, status: ready ? 200 : 403, json: { fields: ['vault-outflow'], sending: {'vault-outflow': false} } })
         const data = req.postDataJSON()
         assert.equal(data.chain_id, 84532)
         assert.equal(data.wallet.toLowerCase(), signer.address.toLowerCase())
@@ -62,7 +64,24 @@ try {
           assert.equal(data.marker, 2)
           assert.ok(!message.includes('\u{1F98A}'))
         }
+        if (u.pathname === '/thresholds') {
+          assert.equal(req.method(), 'PUT')
+          const {wallet, chain_id, issuedAt, signature, requestKey, ...changes} = data
+          assert.match(message, /Vaipakam — Save alert settings/)
+          if (++saves === 1) {
+            assert.deepEqual(changes, { notify_maturity_approaching: false })
+            assert.match(message, /Due-date payment reminders: off/)
+            assert.match(message, /Health-factor alerts: unchanged/)
+            return route.fulfill({headers, status: 409, json: {error: 'request-superseded'}})
+          }
+          assert.deepEqual(changes, {warn_hf: 2, alert_hf: 1.5, critical_hf: 1.1, notify_vault_outflow: null})
+          assert.match(message, /warn at 2, alert at 1.5, critical at 1.1/)
+          assert.match(message, /Due-date payment reminders: unchanged/)
+          assert.match(message, /Vault outflow alerts: on while protected/)
+          return route.fulfill({headers, json: {ok: true}})
+        }
         paths.push(u.pathname)
+        if (u.pathname === '/link/telegram') linkAttempt++
         return route.fulfill({
           headers,
           json: {
@@ -70,8 +89,8 @@ try {
             scope: 'network',
             linked: false,
             chain_id: 84532,
-            code: 'abc',
-            bot_url: 'https://t.me/ExampleBot?start=abc',
+            code: linkAttempt > 1 ? 'ABCDEFGHJKLMNPQRSTUVWXYZ' : 'PRIVATEHIDDEN',
+            bot_url: linkAttempt > 2 ? 'https://t.me/VaipakamBot?start=ABCDEFGHJKLMNPQRSTUVWXYZ' : null,
           },
         })
       }
@@ -82,9 +101,10 @@ try {
     })
     await page.exposeFunction('rpc', async ({ method, params }) => {
       if (['eth_accounts', 'eth_requestAccounts'].includes(method)) return [signer.address]
-      if (method === 'eth_chainId') return '0x14a34'
+      if (method === 'eth_chainId') return wrongChain ? '0x61' : '0x14a34'
       if (method === 'personal_sign') {
         message = hexToString(params[0])
+        if (changeChain) wrongChain = true
         return signer.signMessage({ message })
       }
       if (method.startsWith('eth_send')) errors.push(method)
@@ -93,7 +113,7 @@ try {
     await page.addInitScript((light) => {
       localStorage.theme = light ? 'light' : 'dark'
       window.ethereum = { on() {}, removeListener() {}, request: (p) => window.rpc(p) }
-    }, width === 375)
+    }, light)
     await page.goto(origin + '/?network=84532#/home')
     const button = (name) => page.getByRole('button', { name, exact: true }).first()
     await button('Connect wallet').click()
@@ -107,16 +127,27 @@ try {
     await card.getByText(/Setup unavailable/).waitFor()
     assert.equal(await card.locator('fieldset').count(), 0)
     assert.equal(message, '')
-    await page.keyboard.press('Escape')
     ready = true
-    await button('Settings').click()
+    await button('Retry service check').click()
     const toggles = card.getByRole('checkbox')
+    await toggles.first().waitFor()
+    assert.equal(message, '')
+    assert.equal(await toggles.first().isChecked(), false)
     await toggles.first().check()
     await toggles.last().click()
     await card.locator('input[type=checkbox]:checked').nth(1).waitFor()
     await card.getByText('Device settings saved.').waitFor()
     await button('Check status').click()
     await card.getByText('No linked chat on this network.').waitFor()
+    await button('Link chat').click()
+    await card.getByText(/did not provide a valid code/).waitFor()
+    assert.equal(await card.locator('a').count(), 0)
+    assert.ok(!(await card.innerHTML()).includes('PRIVATEHIDDEN'))
+    await button('Link chat').click()
+    const link = card.getByText('Open Telegram')
+    await link.waitFor()
+    assert.equal(await link.getAttribute('href'), 'https://t.me/VaipakamBot?start=ABCDEFGHJKLMNPQRSTUVWXYZ')
+    assert.ok(!JSON.stringify(await page.evaluate(()=>[localStorage, sessionStorage])).includes('ABCDEFGHJKLMNPQRSTUVWXYZ'))
     await button('Link chat').click()
     await card.getByText('Open Telegram').waitFor()
     await button('Send test').click()
@@ -138,11 +169,56 @@ try {
     assert.deepEqual(paths, [
       '/telegram/status',
       '/link/telegram',
+      '/link/telegram',
+      '/link/telegram',
       '/telegram/test',
       '/telegram/phrase',
       '/telegram/phrase/clear',
       '/unlink/telegram',
     ])
+    const editor = card.locator('.alertPreferences')
+    await editor.locator('summary').press('Enter')
+    const due = editor.getByLabel('Due-date reminders')
+    const vault = editor.getByLabel('Vault outflows')
+    const review = editor.getByRole('button', {name: 'Review changes'})
+    assert.equal(await due.inputValue(), 'unchanged')
+    assert.ok(await review.isDisabled())
+    await due.selectOption('off')
+    await review.click()
+    assert.equal(saves, 0)
+    await button('Sign and save').click()
+    await editor.getByText(/newer request was saved/).waitFor()
+    await editor.getByRole('button', {name: 'Edit'}).click()
+    assert.equal(await due.inputValue(), 'off')
+    await due.selectOption('unchanged')
+    await editor.getByLabel('Warning', {exact:true}).fill('2')
+    assert.ok(await review.isDisabled())
+    await editor.getByLabel('Alert', {exact:true}).fill('1.5')
+    await editor.getByLabel('Critical').fill('1.1')
+    await vault.selectOption('default')
+    const capture = async name => {
+      assert.ok(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1))
+      if (!process.env.ALPHA06_CHANNEL_SHOTS) return
+      await editor.evaluate(e => e.scrollIntoView({block:'start'}))
+      await page.screenshot({path: join(process.env.ALPHA06_CHANNEL_SHOTS, name + '-' + width + (light ? '-light' : '-dark') + '.png')})
+    }
+    await capture('editor')
+    await review.click()
+    await capture('review')
+    await button('Sign and save').click()
+    await editor.getByText(/saved, not sending yet/).waitFor()
+    await page.waitForFunction(() => document.activeElement?.matches('.alertPreferences [role=status]'))
+    assert.equal(await vault.inputValue(), 'unchanged')
+    if (process.env.ALPHA06_CHANNEL_SHOTS) {
+      await page.screenshot({path: join(process.env.ALPHA06_CHANNEL_SHOTS, 'saved-' + width + (light ? '-light' : '-dark') + '.png')})
+    }
+    await due.selectOption('on')
+    await review.click()
+    changeChain = true
+    await button('Sign and save').click()
+    await editor.getByText(/stopped before submission/).waitFor()
+    assert.ok(wrongChain)
+    assert.equal(saves, 2)
     assert.deepEqual(errors, [])
     assert.ok(await card.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
     await page.close()

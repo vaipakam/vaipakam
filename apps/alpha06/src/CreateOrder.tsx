@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { chains, networkId, type Network, tokens } from './chains.ts'
@@ -16,6 +17,7 @@ export function CreateOrder({
   ids: Network[]
   initial?: string
 }) {
+  const t = useDisplayText()
   const [open, set] = useState(false)
   const [id, choose] = useState<Network>(networkId)
   const [action, act] = useState('lend')
@@ -51,10 +53,10 @@ export function CreateOrder({
         }}
       >
         <Plus size={17} />
-        Create order
+        {t('Create order')}
       </button>
       {open && (
-        <Dialog topic="markets/orders" title="Create order" close={() => set(false)}>
+        <Dialog topic="markets/orders" title={t('Create order')} close={() => set(false)}>
           <div className="automation orderCreator">
             <label>
               Network
