@@ -5,7 +5,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
 import { useCopy } from '../copy/useCopy';
 import { formatBps } from '../ui/format';
-import { refusalFromData, refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromData, refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { erc20Pair, type RiskNeed } from '../risk/riskAccess';
@@ -28,6 +28,7 @@ import { borrowNowCall, borrowNowLogs, coverage, instantRequest, planFrom, planO
 import { borrowNowBlocker, borrowNowReceipt } from './borrowNowReceipt';
 import { borrowNowKey, readBorrowNowReview } from './borrowNowReview';
 import { BORROW_NOW_KEY } from './BorrowNowForm';
+import { boundFromStamp } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -88,6 +89,10 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
   const [approving, setApproving] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
   const approvalLeft = useRef<{ token: Hex; prior: bigint; amount: bigint; since: bigint | null } | null>(null);
+  /** The approval made on its own ahead of the review, with what it replaced:
+   *  the borrow that uses it puts that back if it does not go through. */
+  const [ahead, setAhead] = useStoredValue<{ by: string; token: Hex; prior: bigint; amount: bigint; since: bigint | null }>(`${flowKey}:ahead`);
+  const aheadOf = (token: Hex) => (ahead !== null && ahead.by === identity && ahead.token.toLowerCase() === token.toLowerCase() ? ahead : null);
   /** After a borrow that took effect: the approval it did not use (a
    *  partial borrow pulls only the collateral of its fills), to put back. */
   const leftover = useRef<{ token: Hex; prior: bigint; expect: bigint; since: bigint } | null>(null);
@@ -108,32 +113,33 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       const t = r.terms;
       const token = t.collateral;
       counter.current = { n: 0, total: r.approvalSteps + 1 };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
 
       // 1. The approval of exactly the wallet's part, when needed, judged by
       //    the allowance each step leaves; read again first.
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       let approvedAt: bigint | null = null;
       if (r.walletPart > 0n) {
         const io = allowanceIo(token, (amount, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('borrowNow.stepApprove', { amount: exact(token, amount) })));
         const prior = await readAllowance(token);
         const steps = prior < r.walletPart ? await allowanceSteps(io, prior, r.walletPart) : [];
         if (steps.length !== r.approvalSteps) throw allowanceMoved(copy);
+        const made = aheadOf(token);
+        const mine = made?.amount === prior ? made : null;
         if (steps.length > 0) {
           const since = await approveExactly(io, token, r.walletPart, prior);
           approvedAt = since;
-          approvalLeft.current = { token, prior, amount: r.walletPart, since };
-          putItBack = () => putBack(token, prior, r.walletPart, since);
+          approvalLeft.current = { token, prior: mine?.prior ?? prior, amount: r.walletPart, since };
+        } else if (mine !== null) {
+          approvedAt = mine.since;
+          approvalLeft.current = mine;
         }
       } else if (r.approvalSteps !== 0) {
         throw allowanceMoved(copy);
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'BorrowStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'BorrowStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('BorrowStopped', reason);
       };
 
       // 2. Asked again right before signing, with the approval in place and
@@ -142,7 +148,8 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       let dry: Awaited<ReturnType<typeof askAfter>>;
       try {
         const deadline = await readValidUntil(own, 'borrowInstant');
-        call = borrowNowCall(instantRequest(t, plan.total, deadline), r.sources);
+        // #4475 — the stamp the receipt showed, signed as the bound.
+        call = borrowNowCall(instantRequest(t, plan.total, deadline, boundFromStamp(r.stamp)), r.sources);
         dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
       } catch (e) {
         return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
@@ -157,13 +164,15 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('borrowNow.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('BorrowStopped', e, (reason) => format('borrowNow.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
       if (!left) return null;
+      setAhead(null);
       const after = await putBack(left.token, left.prior, left.amount, left.since);
       return cleanUpLeg(after, format('approval.legBack', { amount: exact(left.token, left.prior) }));
     },
@@ -177,6 +186,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       // the wallet is the transaction's own figure, and the rest is put back.
       const left = approvalLeft.current;
       approvalLeft.current = null;
+      setAhead(null);
       if (left && logs !== null && logs.fromWallet <= left.amount) leftover.current = { token: left.token, prior: left.prior, expect: left.amount - logs.fromWallet, since: at.blockNumber };
       if (logs === null) {
         legs.push({ status: 'unknown', label: text('borrowNow.legNotBorrowed'), reason: text('borrowNow.legUnread') });
@@ -312,7 +322,12 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
         clear();
         return;
       }
-      if (prior < review.walletPart) await approveExactly(io, token, review.walletPart, prior);
+      if (prior < review.walletPart) {
+        const since = await approveExactly(io, token, review.walletPart, prior);
+        const made = aheadOf(token);
+        const before = made?.amount === prior ? made.prior : prior;
+        setAhead({ by: reviewedFor, token, prior: before, amount: review.walletPart, since });
+      }
       setApproving(null);
       await load();
     } catch (e) {
@@ -390,6 +405,11 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
                   {format('borrowNow.stepApprove', { amount: exact(review.terms.collateral, review.walletPart) })}
                 </button>
                 {approving !== null && <span className="tier-b"> {approving}</span>}
+              </p>
+            )}
+            {(review.state.kind === 'needs-approval' || (review.walletPart > 0n && review.approvalSteps === 0 && aheadOf(terms.collateral) !== null)) && (
+              <p className="tier-a" data-testid="borrownow-approval-stands">
+                {text('borrowNow.approvalStands')}
               </p>
             )}
             {plan !== null && (

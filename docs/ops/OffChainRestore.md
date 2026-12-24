@@ -521,6 +521,26 @@ then deploy.
         wrangler secret put TG_OPS_CHAT_ID )
       ```
 
+      The agent's own switches are plain dashboard vars, so they are in no
+      binding list and no committed config either. Record each one's value
+      before a planned move; after a lockout, take them from that record.
+      All five can be read back while the account is reachable. They go
+      back at two points:
+
+      - `PASSKEY_SIGNUP_ENABLED` in step 9, right after the agent's first
+        deploy and before the frontends are built. It is open while unset,
+        and an HTTP route answers from it with no schedule running.
+      - the other four in §7a step 2, once the agent's first tick is clean:
+        they send real user messages or post orders.
+
+      | Switch | While unset | Arms (`"true"` exactly) |
+      |---|---|---|
+      | `GRACE_SALE_RELAY_ENABLED` | the relay pass skips — a grace-period sale order the keeper did not hand over, or that 1inch did not accept at first, is not sent to its order book again, so it can stay unseen by buyers until it ends | sending every open grace-period sale order, whoever posted it, until 1inch accepts it or it ends (#3334). A separate switch from the keeper's `GRACE_SALE_ENABLED`, which posts the orders on chain; arm both, and it needs `ONEINCH_API_KEY` |
+      | `VAULT_OUTFLOW_ALERTS_ENABLED` | an owner is not told when value leaves their vault | the owner vault-outflow alerts (#3434) |
+      | `DELEGATION_WATCH_ENABLED` | an owner is not told when their wallet's EIP-7702 delegation changes | the delegation watch (#3434) |
+      | `VAULT_CODE_ALERTS_ENABLED` | an owner is not told of a vault code change | the vault code change alerts (#3422) |
+      | `PASSKEY_SIGNUP_ENABLED` | new passkey accounts may be created (this one is OPEN while unset) | nothing: `"false"` closes new passkey accounts, any other value but `"true"` closes them and reads as misconfigured |
+
       The general rule: a Worker's `secrets_store_secrets` array is the
       authoritative list of its STORE bindings, NOT of its secrets. Check
       each Worker's README for plain `wrangler secret put` values too.
@@ -548,6 +568,11 @@ then deploy.
       | `REWARD_REMIT_ENABLED` | the remit pass skips | reward-budget remittance |
       | `REWARD_REMIT_ACK_ENABLED` | the remit-ACK pass skips — a remittance already sent stays Pending on Base until it is acknowledged by hand | delivered-backing acknowledgement (#3100) |
       | `REWARD_COMMIT_ENABLED` | commitment-report pass skips | mirror→canonical commitment reporting |
+      | `MATCH_BUNDLE_ENABLED` | the matcher sends every match as its own transaction; nothing is left unmatched for this reason | sending several matches in one transaction (#4540); needs `KEEPER_ENABLED` too |
+      | `BASKET_MATCH_ENABLED` | the matcher's basket match step skips — a lender's and a borrower's basket offer that fit are not matched unless someone calls the permissionless `matchBasketOffers` by hand | matching basket offers (#4537); needs `KEEPER_ENABLED` too |
+      | `BASKET_SLOT_FILL_ENABLED` | the matcher's basket slot fill step skips — a borrower's basket offer is not filled from a lender's basket Auto-lend slot | filling basket offers from Auto-lend slots (#4537); needs `KEEPER_ENABLED` too |
+      | `HELD_RECOMMIT_ENABLED` | the matcher's roll pass does not re-commit held payments — a payment held for a lender whose slot lends again what comes back stays held, and unlent, until someone moves it | moving held lender payments back behind the owner's own Auto-lend slot (#3629); needs `KEEPER_ENABLED` too |
+      | `SENDER_POOL_ENABLED` | every send uses `KEEPER_PRIVATE_KEY`, liquidations included, one after another | sending liquidations from the pool wallets in `KEEPER_SENDER_KEYS` (#4783); capture that secret with it, and leave it off until those keys are back and their wallets funded |
       | `GRACE_DEFAULT_ENABLED` | grace-default pass skips — past-grace loans stay Active until someone else closes them | autonomous `triggerDefault` on past-grace loans (#2483) |
       | `PERIODIC_SETTLE_ENABLED` | periodic settler skips — an overdue periodic-interest period stays open until someone else settles it, so its lender is not paid the period's interest | autonomous `settlePeriodicInterest` on periods past grace, selling only the collateral the contract sizes to the shortfall (#2795) |
       | `AUTO_EXTEND_ENABLED` | loan-extension pass skips — a loan whose borrower turned on automatic extension is not extended unless someone else (or the borrower) runs the extension, so it runs to its due date | autonomous `extendLoanInPlace` at the rule's rate and term (#3934 K3) |
@@ -568,24 +593,41 @@ then deploy.
       | `SANCTIONS_FLAG_REFRESH_ENABLED` | the upkeep pass's sanctions-flag refresh step skips — an address the oracle flags that no other path has registered stays unregistered, so during an oracle outage it can still move a position or receive a payout, and a registered address the oracle has since cleared stays registered, so during an outage it is still refused; loan parties are still re-screened by `rewardSanctionsHold` when that pass is armed | keeping the fail-closed sanctions registry in step with the oracle for vault owners, position recipients, payout recipients, rewarded keepers and refreshed addresses (#3097); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `PLEDGE_SHORT_ALERT_ENABLED` | the upkeep pass sends no alert for an asset whose pledged total is short; the stop on new loans in that asset still holds and is still stated in the app and the readings | telling operators an asset's new loans are stopped by a short pledged total (#4399); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `PLEDGE_COUNT_ENABLED` | the upkeep pass makes no count of the live liens, so a short asset stays stopped until someone runs `countPledged` by hand or governance sets the total | correcting a short pledged total so new loans in the asset can open again (#4399); needs `PROTOCOL_UPKEEP_ENABLED` too |
-      | `MATCH_AVAILABILITY_ENABLED` | the liquidator's internal match availability record skips — no window episode is recorded and no weekly report is posted; read-only, so nothing on chain waits on it, and the weeks it missed stay unmeasured |
+      | `CLAIM_RUN_ENABLED` | the upkeep pass's collection run step skips — a holder who allowed anyone to collect a repaid loan's claim for them must collect it themselves unless someone calls the permissionless `runClaim` by hand | collecting allowed claims into the holder's own vault (#4738); needs `PROTOCOL_UPKEEP_ENABLED` too |
+      | `MATCH_AVAILABILITY_ENABLED` | the liquidator's internal match availability record skips — no window episode is recorded and no weekly report is posted; read-only, so nothing on chain waits on it, and the weeks it missed stay unmeasured | the internal match availability record and its weekly report (#4142) |
       | `PREPAY_AUTO_LIST_ENABLED` | grace auto-list pass skips — an NFT-collateral loan in its grace window is not put up for sale at the protocol floor, so the grace window can pass unsold and the lender takes the NFT in kind at default, unless someone makes the permissionless `autoListAtFloorOnGrace` call by hand | listing NFT collateral at the floor during grace (#2984) |
+      | `GRACE_SALE_ENABLED` | grace-period sale pass skips — an ERC-20 loan on ERC-20 collateral in its grace period gets no sale order unless someone makes the permissionless `postGraceSaleByAnyone` call by hand, so the default at the grace end sells or moves the collateral without the earlier market attempt | posting the grace-period sale order of ERC-20 collateral (#3334) |
       | `PROTECTED_ACCOUNT_ENABLED` | protected account pass skips — a protected payout or position transfer past its delay stays queued, and a matured protected-mode change (an unlock, a lowered delay, an allowlist or signer addition, a signer removal, a scheduled replacement) stays pending, until the owner, a signer or someone else makes the permissionless release or finalize call by hand (since #3379 Stage B2 a protected-mode change is finalized on the account's vault, whose finalizer applies the Diamond's side in the same transaction) | releasing protected payouts and applying matured protected-mode changes (#3088) |
       | `PROTECTED_LOCK_ENABLED` | the protected account pass's Telegram LOCK step skips — a `LOCK` an owner sends to the user bot is recorded by the agent but no lock is made, and the request expires unanswered after an hour, so the owner must lock from the app (or have a signer do it) | locking a protected vault from Telegram (#3088) |
-      | `PROTECTED_ALERTS_ENABLED` | the protected account pass's owner alerts skip — an owner hears nothing on Telegram or Push when their vault is locked, a payout is queued or a replacement is proposed, and learns of it only from the app (note: since #3379 Stage B2 the lock and proposed-replacement alerts stay silent even when armed, until the indexer reads the vault's events in Stage B4) | protected-mode owner alerts (#3088) |
+      | `PROTECTED_ALERTS_ENABLED` | the protected account pass's owner alerts skip — an owner hears nothing on Telegram or Push when their vault is locked, a payout is queued or a replacement is proposed, and learns of it only from the app (note: the lock and replacement alerts need the vaults' own events, which the indexer records; `/health/ingest` says under `vaultEvents` when a node refuses that read) | protected-mode owner alerts (#3088) |
       | `STANDIN_REFRESH_ENABLED` | the sanctions stand-in refresh pass skips — the testnet stand-in the clearance attestor reads is not re-published, so once it is older than the delisting timelocks' `oracleMaxAge` (7 days) their automated delisting route closes, until the admin calls `markUpdated()` by hand | keeping the testnet sanctions stand-in fresh (#3113) |
       | `POSITION_UPKEEP_ENABLED` | the position upkeep pass skips — no NFT rental's elapsed day is deducted, so a lender is paid the rent only when the renter repays, and a rental whose agreed days are all used is not closed until someone calls `autoDeductDaily` by hand | the daily NFT-rental deduction (#3097) |
       | `EXPIRED_TEARDOWN_ENABLED` | expired-teardown pass skips — a prepay listing past its loan's grace keeps the borrower position locked and its conduit approval live, a lender-sale listing past its expiry (or on a closed loan) keeps holding the borrower's partial repayment and collateral withdrawal, a swap-to-repay intent past its cancel grace keeps the position locked and the loan out of internal matching, and a listing, intent or vehicle offer (offset, sale, refinance request) whose position moved stays in place until cleared (#3336), unless someone makes the permissionless `cancelExpiredPrepayListing` / `teardownStaleSaleListing` / `cancelExpiredIntent` / `cancelOffer` call by hand (a closing path also clears a prepay listing or an intent) | tearing down expired listings and intents (#3097), and moved-position listings and vehicles (#3336) |
       | `VAULT_BEACON_UPKEEP_ENABLED` | vault-beacon upkeep pass skips — a Timelock current-version or revoke proposal past its delay, a vault owner's signed pin or unpin past its pin delay, and a signed pin-delay lowering past the current delay all stay pending (nothing lapses: each waits for whoever applies it), unless someone makes the permissionless `executeCurrentVersion` / `executeRevoke` / `executePin` / `executePinDelay` call by hand | applying VaultBeacon changes once their delay has passed (#3282) |
       | `PRICE_CHECKPOINT_ENABLED` | price checkpoint pass skips — no hourly price checkpoint is written unless someone calls the permissionless `checkpointHourlyPrices` by hand, so the #3359 forced-sale floor reads no checkpoint and every forced sale uses the full liquidation slippage cap (the behaviour before #3359; nothing is lost, sales just keep the wider floor) | the hourly checkpoints the forced-sale floor's calm test reads (#3384) |
+      | `CONFIDENCE_READING_ENABLED` | the confidence-tier pass sends no reading — readings and steps are recorded only by whoever calls the permissionless `recordReading` / `callStep` by hand, so no asset earns a step and a proven one can lapse | the hourly readings and the steps an asset's confidence tier is proven from (#4083); needs `KEEPER_ENABLED` too. Capture `CONFIDENCE_EXTRA_ASSETS` with it |
+      | `LIQUIDITY_TIER_ENABLED` | the confidence-tier pass sends no hold — an asset keeps the tier the chain has proven even when the keeper's own check of the sale routes no longer supports it | `holdTier`, which can only lower a proven tier; needs `KEEPER_ENABLED` too |
+      | `LIQUIDITY_TIER_ALERT_ENABLED` | operators are not told when an asset's confidence cap changes, or when a hold or a release has not landed | the confidence-tier ops alert (#4075); read-only, and it does not need `KEEPER_ENABLED` |
+      | `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` | operators are not told when a held step has gone hours with no verdict | the ops alert for hours with no verdict on a held step (#4450); read-only |
       | `RATE_REFERENCE_UPDATE_ENABLED` | rate reference update pass skips — no series is written unless someone calls the permissionless `RateReference.update` by hand, so each series goes stale three intervals after its last update and every read reports the reference unavailable: a market-linked rate limit cannot be used and no band is offered (never a wrong figure) | nothing (the pass keeps no state; the reference's own series are on-chain) (#3337) |
+      | `SEQUENCER_RECORD_ENABLED` | sequencer record pass skips — on a network with a sequencer feed, a time the feed could not be read is recorded only by a default or liquidation that meets it, or by someone calling the permissionless `recordSequencerState` by hand, so the loan clock can miss it | recording when the sequencer feed stops and starts reading (#4003); needs `KEEPER_ENABLED` too |
+      | `CROSS_CHECK_READING_ENABLED` | cross-check reading pass skips — a silent cross-check price source is announced only by someone calling the permissionless `noteCrossCheckWait` by hand, so a close-out that needs a counting reading waits for one | announcing a silent cross-check source and recording a divergence (#4009); needs `KEEPER_ENABLED` too |
       | `EXIT_RUNNER_ENABLED` | exit runner skips — a borrower's exit instruction runs only if someone calls the permissionless `runExit` / `runReduce` by hand, so a loan whose health factor fell below the holder's level drifts on to an HF liquidation instead (never a wrong sale: the contract sizes it) | nothing (the pass keeps no state; the instructions are on-chain) (#3752) |
-      | `STANDING_TOPUP_ENABLED` / `STANDING_PAYMENTS_ENABLED` | standing-instructions steps skip — a borrower's top-up walk and payment walk run only if someone calls the permissionless `runCollateralTopUp` / `runPayments` by hand, so a loan under its trigger is not topped up and a due repayment or interest payment is not made from the reserve (the loan goes late or defaults as without the instruction; never a wrong amount: the contract plans each walk) | the keeper-private cursor rows of the pass (its ledger rotation and its 30-minute holds); with them lost, the rotation starts again at the first row and a walk that moved nothing may land once more (#3681) |
+      | `STANDING_TOPUP_ENABLED` | the standing-instructions pass's top-up walk skips — a borrower's top-up walk runs only if someone calls the permissionless `runCollateralTopUp` by hand, so a loan under its trigger is not topped up (never a wrong amount: the contract plans each walk) | the top-up walk from the owner's reserve, and the pass's keeper-private cursor rows (its ledger rotation and its 30-minute holds); with them lost, the rotation starts again at the first row and a walk that moved nothing may land once more (#3681) |
+      | `STANDING_PAYMENTS_ENABLED` | the same pass's payment walk skips — a due repayment or interest payment is not made from the reserve unless someone calls the permissionless `runPayments` by hand, so the loan goes late or defaults as without the instruction | the payment walk from the owner's reserve, with the same cursor rows (#3681) |
       | `FALLBACK_END_ENABLED` | fallback-end pass skips — no holder of a loan left in the fallback state is told its end date, a week before it or a day before it; the dated end itself still applies on-chain, and the loan can still be cured, claimed or finished by hand until and after it | the keeper-private `keeper_fallback_alert` record of which notices went (#3865); with it lost, holders may be told the current stage again |
       | `FALLBACK_FINISH_ENABLED` | the fallback-end pass reads and notifies but sends no `finishFallbackInKind`, so a fallback loan past its end stays FallbackPending (its collateral liened, its parts unclaimed as claims) until someone calls the permissionless finish by hand; nothing is lost | nothing of its own |
+      | `AUTOMATION_NOTICE_ENABLED` | a borrower is not told when an automatic step they set has not run by the time the repayment steps open, or by the due date | the automatic-step notices of the pre-grace watcher (#4425); read-only on chain, but it sends real user messages |
+      | `TERMS_ALERT_ENABLED` | a wallet with open offers, slots or instructions is not told that a new version of the Terms is announced and not yet accepted | the Terms announcement alert (#3734); it sends real user messages; needs `KEEPER_ENABLED` too |
       | `ASSET_RANKINGS_ENABLED` | asset rankings pass skips — no new market-cap ranking is written, so the app keeps showing each asset's tier from the last list written, with that list's date; nothing on-chain reads the rankings | the daily `asset_ranking` rows the app's asset trust tiers read (#3446) |
+      | `MARKET_DATA_COINGECKO_ENABLED` | no pass reads CoinGecko — the rankings write nothing for it and the confidence tier's market-size check is not asked | reading CoinGecko (#4077), with `COINGECKO_API_KEY` where a plan is held; not behind `KEEPER_ENABLED` |
+      | `MARKET_DATA_COINPAPRIKA_ENABLED` | no pass reads CoinPaprika — the rankings write nothing for it | reading CoinPaprika (#4077), with `COINPAPRIKA_API_KEY` where a plan is held; not behind `KEEPER_ENABLED` |
+      | `MARKET_DATA_DEFILLAMA_ENABLED` | no pass reads DeFiLlama — the confidence tier's collateral-listing check is not asked | reading DeFiLlama (#4077), with `DEFILLAMA_API_KEY` where a plan is held; not behind `KEEPER_ENABLED` |
       | `REWARD_STAGING_UPKEEP_ENABLED` | reward staging upkeep pass skips — a reward claim day held in a staging record waits for whoever calls the permissionless staging entries by hand: a record or claim domain is not prepared, reserved or resolved, a resolving record (which has no deadline) never pays out, a legacy slice is not stepped, and a released batch's priority window lapses with nobody registered | moving held reward claim days on to payment (#3097) |
       | `REWARD_STAGING_UNWIND_ENABLED` | the reward staging upkeep pass's unwind step skips — a staging record or claim domain past its deadline that cannot be covered, or one the contract finds stale, keeps holding what it reserved until someone calls `unwindStagedDayPage` / `unwindDomainPage` by hand; the pass names each one it left | releasing stuck staging records (#3097) |
+      | `KEEPER_FEE_BALANCE_ALERT_ENABLED` | operators are not told when the keeper wallet can no longer pay for its liquidation reserve | the keeper fee balance alert (#3365); read-only; needs `KEEPER_ENABLED` too |
+      | `SANCTIONS_FRESHNESS_ALERT_ENABLED` | operators are not told when the sanctions list was last built from an old publication, or an update is only part applied | the sanctions freshness alert (#4319); read-only; needs `KEEPER_ENABLED` too |
+      | `OPS_STATUS_ENABLED` | no machine records its status row, so operators are not told when the standby is not ready or an updater has stopped | the private machine status and its alerts (#4795); read-only on chain, set on each machine of its own, and not behind `KEEPER_ENABLED` |
 
       The keeper's ops alert channel, `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID`, is
       captured the same way: while unset the observer's operator alerts reach
@@ -596,7 +638,7 @@ then deploy.
       Any optional tuning knobs actually in use (`REWARD_REMIT_LOOKBACK_DAYS`,
       `REWARD_REMIT_LANE_CAP`, `REWARD_COMMIT_LOOKBACK_DAYS`, the `LIQ_*` /
       `SPLIT_*` / `PARTIAL_LIQ_*` set) belong in that record too; unlike the
-      four above, those have safe defaults, so an omission degrades tuning
+      switches above, those have safe defaults, so an omission degrades tuning
       rather than turning a duty off.
 
       `DISCOUNT_PATH_CHAIN_IDS` is a plain var, not a secret, so it can be
@@ -880,6 +922,11 @@ then deploy.
    - set `VITE_INDEXER_ORIGIN` / `VITE_AGENT_ORIGIN` in
      `apps/app/.env.local`.
 
+   Now set `PASSKEY_SIGNUP_ENABLED` on the agent to its recorded value (§1
+   step 6e), and confirm it: `GET /passkey/signup` on the agent's
+   `*.workers.dev` origin answers `open` as recorded. Left unset, it lets
+   new passkey accounts be created.
+
    ONLY THEN build and deploy the frontends. Vite embeds those origins at
    BUILD time, so a bundle produced before this point calls the lost
    account's hosts and editing the env afterwards changes nothing:
@@ -937,6 +984,29 @@ then deploy.
 >   Telegram links, tickets, diagnostics, erasure and legal holds
 >   unreachable in production while every checklist reads green
 >   (#1450 r32).
+> - **Save what the archive does not have, before the first import**
+>   (#4810). The import replaces whole tables, so a withdrawal of a signed
+>   offer, or a legal hold placed or lifted, after the backup ran is deleted
+>   with the live row that recorded it. With the writers stopped, save the
+>   live rows first:
+>
+>   ```bash
+>   for t in signed_offer_withdrawals diag_legal_holds diag_legal_hold_audit; do
+>     ( cd apps/indexer && wrangler d1 execute vaipakam-warm --remote --json \
+>       --command "SELECT * FROM $t" ) > "/path/to/restore/live-$t.json"
+>   done
+>   ```
+>
+>   Keep the files owner-only, with the decrypted archive. After the import,
+>   compare them with it and review every newer row: on a tampering recovery
+>   a live row is not proof that the maker or the operator made it.
+>   Re-apply the ones that stand. For a withdrawal, insert its row back into
+>   `signed_offer_withdrawals` and delete the order with the same `chain_id`
+>   and `order_hash` from `signed_offers`, both before the indexer serves the
+>   book again. For a hold placed or lifted since, do it again through the
+>   agent's `POST /diag/legal-hold` once its HTTP origin is back and before
+>   its schedules are re-armed (its retention pass deletes what no hold
+>   protects), so the audit entry is written with it.
 > - **Restoring the indexer's derived tables goes through §6's
 >   clear-before-replay, not through §4.** Only born-off-chain tables
 >   are imported from the archive; the derived set is re-derived into
@@ -1351,8 +1421,10 @@ For each table:
      too: after a compromise, `archive.json` is attacker-influenced;
    - per-table row counts printed, for step 4's verification — and
      because the import is replace-not-merge, the post-import `SELECT
-     COUNT(*)` must EQUAL the manifest count, with no allowance for
-     pre-existing rows.
+     COUNT(*)` must EQUAL the count the converter prints, with no
+     allowance for pre-existing rows. That is the manifest count less any
+     rows the converter names as left out on purpose (`signed_offers`
+     below).
 
 3. Apply via wrangler — targeting the matching D1 binding:
 
@@ -1365,7 +1437,23 @@ For each table:
    and `failed_tx_range` (absent from pre-#3918 archives),
    `service_build_history` (absent from pre-#3921 archives), and
    `service_errors` and `service_error_hours` (absent from pre-#3922
-   archives).
+   archives), and `signed_offer_withdrawals` (absent from pre-#4810
+   archives, and then left as it is, never cleared).
+
+   > **An archive states the migrations that had run** (`d1.migrations`, since
+   > #4944), so the converter can tell a table the archive predates from one
+   > that is missing. A table absent although its migration had run refuses the
+   > archive. The one exception is `support_tickets`, which the monthly and
+   > yearly archives leave out by design. An older archive states nothing, and
+   > its absent tables are only warned about.
+   >
+   > **Four checks come before any other**, for the nightly and the converter
+   > alike: each table's columns are named exactly as the database names them,
+   > each once; every row's key is in its column's own type (a chain id is a
+   > number, never text); a stated migration list is migration names, each
+   > once; and every table whose migration ran is there. An archive that fails
+   > one is refused before a file is written. A single row's key is reported by
+   > the nightly as the record to repair, like any other row.
 
    > **The failed transaction record is restored, not replayed** (#3918).
    > `failed_tx` holds each failed transaction with its error and the
@@ -1403,11 +1491,62 @@ For each table:
    >   converter re-admits a row only in the form the indexer's own route
    >   writes it: the order is the canonical serialization of a well-formed
    >   order, and every market column the book filters on is that order's
-   >   field (both writers read one rule, `packages/lib/src/signedOfferWire.mjs`).
+   >   field, its signature has a shape the route stores (a contract account's
+   >   may be any length, `0x` included), and the maker's consent to list is
+   >   there exactly when the order names who may take it first (both writers
+   >   read one rule, `packages/lib/src/signedOfferWire.mjs`).
    >   It does NOT re-verify signatures. A forged row cannot be filled,
    >   because the Diamond checks the signature at fill, but it would be
    >   listed in the book until it expires (#2899 tracks re-verifying at
    >   restore).
+   >
+   > Two kinds of archived order are left out on purpose, and the converter
+   > prints how many of each. One is an order the same archive says its maker
+   > withdrew: a withdrawal is final, so the order must not come back as live
+   > (archives written before #4944 read the two tables one after the other and
+   > can hold both). **Apply the `signed_offers` and `signed_offer_withdrawals`
+   > batches together, never one alone.** The other is an order in the format
+   > of the release before the due-by date and taker rules (#4734, #4810): the
+   > maker signed terms the contract no longer accepts, so nobody could take
+   > it. Any other row the converter does not recognise still refuses the
+   > archive.
+   >
+   > **A backup from before the #4810 upgrade** (migration 0161) is restored
+   > too. It is the only one there is if the database is lost between the
+   > upgrade and the first nightly after it. Every order in it is in an earlier
+   > format, so all are left out and counted, and every other table is imported
+   > as usual; their makers have to sign again. It carries no
+   > `signed_offer_withdrawals`, so the converter writes nothing to that table
+   > and any withdrawal the database holds stays in force. The converter
+   > recognises such a backup by all of these together, never by the missing
+   > table alone: the table and all three columns the upgrade added are absent,
+   > the archive does not say migration 0161 ran, and no order is in the current
+   > format. Anything short of that is refused as truncated.
+   >
+   > **A backup taken part-way through the upgrade is refused**: the new
+   > columns with no withdrawal table, which is what a backup Worker from
+   > before the upgrade writes once the migrations have run. Publish the
+   > backup Worker with the release and check that its first nightly
+   > completes.
+   >
+   > **The backup judges the archive by the converter's own rules**
+   > (`ops/offchain-data-warm/src/archiveRules.mjs`, one copy for both). So a
+   > nightly has three outcomes in the ops chat:
+   > - *Failed, "not in a state a restore accepts"*: the database was between
+   >   migrations. Nothing was written and the last archive stands. Finish the
+   >   migrations and check the next nightly.
+   > - *"WRITTEN BUT NOT RESTORABLE as it is"*: the archive is complete, but
+   >   the converter would refuse it over the record the alert names. Repair
+   >   that record in the live database before the next nightly, and until
+   >   then treat the archive before it as the last good one.
+   > - *Completed*: the converter accepts it.
+   >
+   > **What a restore cannot bring back.** After a total loss, anything since
+   > the last nightly is gone. An order withdrawn after it can be listed again
+   > until it expires or its maker cancels it on chain, and a legal hold
+   > placed after it must be placed again. On a restore into a live database,
+   > save those rows first ("Save what the archive does not have", in §1's
+   > selective-restore preconditions).
    >
    > The converter prints the imported count, which is the figure step 4
    > checks. An archive written before #1481 carries no `signed_offers`; the
@@ -1566,6 +1705,7 @@ DELETE FROM keeper_horizon_cursor; \
 DELETE FROM keeper_sanctions_screen; \
 DELETE FROM keeper_sanctions_watch; \
 DELETE FROM keeper_ops_alert; \
+DELETE FROM keeper_due_notice; \
 DELETE FROM keeper_private_nonce; \
 DELETE FROM keeper_private_send; \
 DELETE FROM safety_relayer_send; \
@@ -1603,12 +1743,17 @@ DELETE FROM facet_history; \
 DELETE FROM activity_participants; \
 DELETE FROM activity_participants_state; \
 DELETE FROM rate_curve_daily; \
+DELETE FROM collateral_legs; \
+DELETE FROM collateral_leg_reads; \
+DELETE FROM basket_leg_stamps; \
 DELETE FROM lender_pair_wait_daily; \
 DELETE FROM auto_lend_share_daily; \
 DELETE FROM loan_principal_at_match; \
+DELETE FROM offer_refund_holds; \
 DELETE FROM offer_position_token; \
 DELETE FROM auto_lend_slot; \
 DELETE FROM lending_balance; \
+DELETE FROM basket_slot_assets; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \
@@ -1618,6 +1763,8 @@ DELETE FROM rental_rights; \
 DELETE FROM user_vaults; \
 DELETE FROM notifications; \
 DELETE FROM swap_to_repay_intents; \
+DELETE FROM grace_sale_orders; \
+DELETE FROM grace_sale_relay; \
 DELETE FROM position_side_moves; \
 DELETE FROM loan_reconcile_quarantine; \
 DELETE FROM loans; \
@@ -1647,6 +1794,7 @@ DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
 DELETE FROM safety_step_queue; \
 DELETE FROM safety_relayer_status; \
+DELETE FROM keeper_pass_posture; \
 DELETE FROM view_links; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
@@ -1705,6 +1853,11 @@ is always expired, and the relayer rewrites its display copy on every run.
 Clearing them has one stated cost: a message queued in the hour before the
 clear and not yet sent is dropped, and the app reads it back as not queued.
 The holder can sign it again or send the step directly.
+
+`keeper_pass_posture` (#4584) holds whether each keeper pass judged its
+switch on, rewritten by the keeper on every run of the pass. Clearing it has
+one stated cost: the app reads each runner as unknown until that pass next
+runs.
 
 `safety_relayer_send`, the relayer's spend ledger in the keeper's private
 database, is cleared with the queue it settles, so no send is left without its
@@ -2006,6 +2159,9 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    this moment — if the restore is long enough that state has gone stale,
    expect a burst.
 
+   Then set back the agent's four arming switches that were on per the
+   record from §1 step 6e, one at a time.
+
 3. **Only then restore the keeper — on the machine, disarmed first, armed
    last**, from the offline record captured in §1 step 6f.
 
@@ -2067,13 +2223,41 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    still holds the keeper's secrets, RPC URLs, knobs and flags. If it was
    rebuilt, install it per `KeeperMachine.md` §3 and fill the env file per §4
    from the offline record. Either way, BEFORE starting, set
-   `KEEPER_ENABLED=false` and every per-pass flag (`REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`,
-   `REWARD_COMMIT_ENABLED`,
-   `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `AUTO_EXTEND_ENABLED`,
-   `REWARD_SANCTIONS_KEEPER_ENABLED`,
-   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-   `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `ASSET_RANKINGS_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
-   file (`sudo -e /etc/vaipakam/keeper.env`), never by assuming what it held.
+   `KEEPER_ENABLED=false` and every per-pass flag (`REWARD_REMIT_ENABLED`,
+   `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
+   `REWARD_SANCTIONS_KEEPER_ENABLED`, `REWARD_HORIZON_HEARTBEAT_ENABLED`,
+   `REWARD_DAY_CLOSE_ENABLED`, `GRACE_DEFAULT_ENABLED`,
+   `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`,
+   `BASKET_MATCH_ENABLED`, `BASKET_SLOT_FILL_ENABLED`,
+   `MATCH_BUNDLE_ENABLED`, `AUTO_EXTEND_ENABLED`,
+   `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`,
+   `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`,
+   `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`,
+   `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`,
+   `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`,
+   `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`,
+   `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`,
+   `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`,
+   `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`,
+   `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `OPS_STATUS_ENABLED`,
+   `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `PRICE_CHECKPOINT_ENABLED`,
+   `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`,
+   `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`,
+   `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`,
+   `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`,
+   `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`,
+   `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`,
+   `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED`,
+   `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`,
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED`,
+   `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`,
+   `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`,
+   `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`,
+   `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`,
+   `MATCH_AVAILABILITY_ENABLED`, `CONFIDENCE_READING_ENABLED`,
+   `SENDER_POOL_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
+   file (`sudo -e /etc/vaipakam/keeper.env`), never by assuming what it
+   held.
    Never paste a value from that file anywhere.
 
    The machine reaches BOTH databases over the D1 HTTP API, and a fresh
@@ -2260,7 +2444,7 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    | | accepts | rejects |
    |---|---|---|
    | `KEEPER_ENABLED` (`isKeeperEnabled`) | `true` / `1`, **case-insensitive** — `True` and `TRUE` are on | anything else, **and** it returns false whenever `KEEPER_PRIVATE_KEY` is unset, regardless of the flag |
-   | `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED` (`passIsArmed`) | exactly `true` or `1`, **case-SENSITIVE** | `True`, `TRUE`, and anything with surrounding whitespace |
+   | every per-pass flag (`passIsArmed`) | exactly `true` or `1`, **case-SENSITIVE** | `True`, `TRUE`, and anything with surrounding whitespace |
 
    So `KEEPER_ENABLED=True` works while `REWARD_REMIT_ENABLED=True` is off —
    **off but reported**, not silently so. That is the whole point of the

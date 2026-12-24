@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ADMIN, CHAIN_SLUG, DIAMOND, MOCKS, POSTURE, RPC_URL, TREASURY, VENUE_ROUTE, VENUE_UNAVAILABLE, WETH, fundActors, pub, resolveLive, rpc } from './lib/chain.mjs';
+import { ADMIN, CHAIN_SLUG, DIAMOND, LEDGER_FILE, MOCKS, POSTURE, RPC_URL, TREASURY, VENUE_ROUTE, VENUE_UNAVAILABLE, WETH, fundActors, pub, resolveLive, rpc } from './lib/chain.mjs';
 import { ledger, mark, summarise, takeSince } from './lib/report.mjs';
 import { sendAs } from './lib/impersonate.mjs';
 
@@ -163,7 +163,8 @@ if (skipped.length) {
   console.log(`\n${skipped.length} scenario file(s) DID NOT RUN — this deployment's configuration is outside what they were written for:`);
   for (const a of skipped) console.log(`  ${a.file} — ${a.why}`);
 }
-const out = path.join(HERE, 'last-run.json');
+const out = LEDGER_FILE;
+fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, JSON.stringify({ chain: CHAIN_SLUG, diamond: DIAMOND, forkBlock, counts, aborted, rows: ledger() }, null, 1));
 console.log(`ledger -> ${out}`);
 if (counts.FAIL || aborted.length) process.exitCode = 1;

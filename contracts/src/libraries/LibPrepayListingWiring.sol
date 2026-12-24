@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibListingEscrow} from "./LibListingEscrow.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
@@ -76,13 +77,13 @@ library LibPrepayListingWiring {
         // #3205 part 2 — an ERC-721 is approved only inside its fill; an
         // ERC-1155 lot moves into the vault's escrow for this listing, which
         // is the order's offerer and the only holder of the conduit approval.
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC1155) {
+        if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155) {
             LibListingEscrow.open(
                 loan.borrower,
                 vaultAddr,
-                loan.collateralAsset,
-                loan.collateralTokenId,
-                loan.collateralQuantity,
+                LibLoanCollateral.asset(loan),
+                LibLoanCollateral.tokenId(loan),
+                LibLoanCollateral.quantity(loan),
                 conduit,
                 LibListingEscrow.key(false, loan.id),
                 loan.id
@@ -117,8 +118,8 @@ library LibPrepayListingWiring {
         VaipakamVaultImplementation vault = VaipakamVaultImplementation(vaultAddr);
         // #3205 part 2 — an ERC-721 listing holds no approval between
         // transactions; an ERC-1155 lot comes back from its escrow.
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC1155) {
-            LibListingEscrow.close(vaultAddr, loan.collateralAsset, loan.collateralTokenId, LibListingEscrow.key(false, loan.id));
+        if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155) {
+            LibListingEscrow.close(vaultAddr, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), LibListingEscrow.key(false, loan.id));
         }
         // Both asset types: invalidate the vault's ERC-1271 binding
         // for `orderHash`. After this the vault's `isValidSignature`

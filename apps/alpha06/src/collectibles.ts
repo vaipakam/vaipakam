@@ -13,6 +13,7 @@ import {
   marketAccess,
   post,
   portfolioAbi,
+  postOffer,
   sender,
   signAcceptance,
   type Offer,
@@ -137,6 +138,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       row.amountFilled ||
       row.periodicInterestCadence ||
       row.linkKind ||
+      row.dueBy ||
       row.allowsPrepayListing ||
       row.allowsParallelSale ||
       row.refinanceTargetLoanId ||
@@ -226,7 +228,15 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
     return send('approve', [diamond, nft.token], nft.contract, erc721Abi)
   }
   if (!offer)
-    return send('createOffer', [{ ...review.params, rateFarFromAverageAcknowledged: acknowledge }, time + 300n])
+    return postOffer(
+      account,
+      provider,
+      progress,
+      { ...review.params, rateFarFromAverageAcknowledged: acknowledge },
+      time + 300n,
+      { rentalBufferBps: review.buffer },
+      recheck,
+    )
   const args = await signAcceptance(
     {
       account,

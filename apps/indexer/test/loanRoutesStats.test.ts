@@ -271,6 +271,32 @@ describe('GET /loans/stats — distinct liquidators (#3366)', () => {
     expect(l.caveats.join(' ')).toMatch(/sells nothing/);
     expect(l.caveats.join(' ')).toMatch(/not independent operators/);
   });
+
+  it('counts a basket loan\'s periodic sale on the periodic route, one caller for both forms (#4537)', async () => {
+    const h = fresh();
+    liq(h, 'BasketPeriodicInterestSettled', { loanId: '1', settler: A, proceeds: '5' }, 1);
+    liq(h, 'PeriodicInterestAutoLiquidated', { loanId: '2', settler: A }, 2);
+    const { liquidators: l } = await stats(h);
+    for (const w of ['7d', '30d'] as const) {
+      expect(l.windows[w].primary.events).toBe(0);
+      expect(l.windows[w].otherRoutes).toMatchObject({ thirdParty: 1, events: 2 });
+      expect(l.windows[w].otherRoutes.byRoute.periodicAutoLiquidation).toMatchObject({ thirdParty: 1, events: 2 });
+    }
+  });
+
+  it('counts a basket close only when it sold a leg, whatever the size of its proceeds', async () => {
+    const h = fresh();
+    const big = '123456789012345678901234567890';
+    liq(h, 'BasketLiquidated', { loanId: '1', liquidator: A, proceeds: big }, 1);
+    liq(h, 'BasketLiquidated', { loanId: '2', liquidator: B, proceeds: '0' }, 1);
+    liq(h, 'BasketReduced', { loanId: '3', liquidator: A, proceeds: '5' }, 1);
+    liq(h, 'BasketDefaulted', { loanId: '4', caller: B, proceeds: big }, 1);
+    liq(h, 'BasketDefaulted', { loanId: '5', caller: A, proceeds: '0' }, 1);
+    const { liquidators: l } = await stats(h);
+    expect(l.windows['7d'].primary).toMatchObject({ thirdParty: 1, events: 2 });
+    expect(l.windows['7d'].primary.byRoute.basketHf).toMatchObject({ thirdParty: 1, events: 1 });
+    expect(l.windows['7d'].otherRoutes.byRoute.basketTimeBasedDefault).toMatchObject({ thirdParty: 1, events: 1 });
+  });
 });
 
 /** The opening event's parties (`init_*`) and, optionally, today's sides. */

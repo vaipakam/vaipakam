@@ -28,7 +28,7 @@ import { txlistExplorer } from '../src/explorer';
 import { indexerClient } from '../src/indexer';
 import { alertMessages, delivered, dueAlerts, parseAlertState } from '../src/alerts';
 import { defaultSettings, runChain, type Finding, type RunResult } from '../src/pass';
-import { jsonRpc } from '../src/rpc';
+import { jsonRpc, StatedFailure, statedText } from '@vaipakam/lib/nodeRpc';
 
 const env = (k: string): string | undefined => {
   const v = process.env[k]?.trim();
@@ -36,7 +36,7 @@ const env = (k: string): string | undefined => {
 };
 const need = (k: string): string => {
   const v = env(k);
-  if (!v) throw new Error(`${k} is not set`);
+  if (!v) throw new StatedFailure(`${k} is not set`);
   return v;
 };
 
@@ -110,7 +110,7 @@ async function main(): Promise<number> {
     .split(',')
     .map((s) => Number(s.trim()))
     .filter((n) => Number.isSafeInteger(n) && n > 0);
-  if (!chains.length) throw new Error('FAILED_TX_CHAINS names no chain');
+  if (!chains.length) throw new StatedFailure('FAILED_TX_CHAINS names no chain');
 
   const now = () => Math.floor(Date.now() / 1000);
   const findings: Finding[] = [];
@@ -119,13 +119,13 @@ async function main(): Promise<number> {
   const runs = await Promise.allSettled(
     chains.map(async (chainId) => {
       const dep = getDeployment(chainId);
-      if (!dep) throw new Error(`chain ${chainId} has no deployment record`);
+      if (!dep) throw new StatedFailure(`chain ${chainId} has no deployment record`);
       const slug = String((dep as unknown as { chainSlug?: string }).chainSlug ?? chainId);
       const cap = JSON.parse(readFileSync(join(resultsDir, `${slug}.json`), 'utf8')) as CapabilityResult;
-      if (cap.chainId !== chainId) throw new Error(`${slug}.json is for chain ${cap.chainId}, not ${chainId}`);
+      if (cap.chainId !== chainId) throw new StatedFailure(`${slug}.json is for chain ${cap.chainId}, not ${chainId}`);
       const plan = planFor(cap, apiKey !== undefined);
       const rpcVar = `RPC_${slug.toUpperCase().replace(/-/g, '_')}`;
-      const rpc = jsonRpc(need(rpcVar));
+      const rpc = jsonRpc(need(rpcVar), { timeoutMs: 30_000 });
       const explorer = plan.mode === 'list-and-audit' && apiKey ? txlistExplorer({ apiBase, apiKey, chainId }) : undefined;
       return runChain({
         plan,
@@ -146,7 +146,7 @@ async function main(): Promise<number> {
       findings.push(...r.value.findings);
     } else {
       failed++;
-      const msg = r.reason instanceof Error ? r.reason.message : 'unknown failure';
+      const msg = statedText(r.reason);
       process.stdout.write(`chain ${chains[i]}: FAILED: ${msg}\n`);
       findings.push({ chainId: chains[i]!, level: 'alert', key: 'run-failed', text: `Chain ${chains[i]}: the failed transaction pass failed (${msg}).` });
     }
@@ -158,7 +158,7 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (e) => {
-    process.stderr.write(`failed-tx-pass: ${e instanceof Error ? e.message : 'unknown failure'}\n`);
+    process.stderr.write(`failed-tx-pass: ${statedText(e)}\n`);
     process.exit(1);
   },
 );

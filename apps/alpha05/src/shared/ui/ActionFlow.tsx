@@ -4,8 +4,8 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain } from '../../chain/chains';
 import { hasPublicQueue } from '../../chain/publicQueue';
 import { WhyLink } from '../help/WhyLink';
-import { useTxStore } from '../tx/txStore';
-import { useCopy, type CopyKey } from '../copy/useCopy';
+import { takeMoved, useTxStore } from '../tx/txStore';
+import { useCopy, type CopyAccess, type CopyKey } from '../copy/useCopy';
 import type { Refusal } from '../eligibility/types';
 import type { FinishCard as FinishCardModel, Receipt as ReceiptModel } from '../receipt/types';
 import { useReceiptAddendum, withAddendum } from '../receipt/addendum';
@@ -35,6 +35,12 @@ export type Recheck = { kind: 'ok' } | { kind: 'changed'; what: string } | { kin
 /** The wallet and network a review is built under (`chainId:account`). */
 export function reviewIdentity(own: Pick<OwnStateClient, 'chainId' | 'account'>): string {
   return `${own.chainId}:${own.account.toLowerCase()}`;
+}
+
+/** What changed in a review, and what the reader does about it. A flow names
+ *  the thing that changed, or says it in a whole sentence of its own. */
+export function changedText(what: string, then: 'flow.changedCheck' | 'flow.changedSeen', copy: Pick<CopyAccess, 'text' | 'format'>): string {
+  return `${what.endsWith('.') ? what : copy.format('flow.changed', { what })} ${copy.text(then)}`;
 }
 
 export interface ActionFlowProps {
@@ -199,6 +205,15 @@ export function ActionFlow({
   };
 
   const confirm = async () => {
+    // A refresh changed the review while it was on screen: this press only
+    // says the change was seen, so the wallet never opens on a figure or an
+    // address that took the place of the one being read.
+    const seen = takeMoved(store, tx.key);
+    if (seen !== null) {
+      setConsentCleared(false);
+      setFound({ kind: 'changed', what: seen });
+      return;
+    }
     const mine = attempt.current;
     const current = () => attempt.current === mine;
     setChecking(true);
@@ -218,9 +233,14 @@ export function ActionFlow({
     // re-check that found new figures clears the consent itself, and the
     // reader is told why, never left at a review that quietly reset.
     if (result.kind !== 'ok') {
+      // The re-check's own words cover a change a refresh found meanwhile.
+      if (result.kind === 'changed') takeMoved(store, tx.key);
       setFound(result);
       return;
     }
+    // A refresh changed the review while the re-check ran: shown above
+    // Confirm, which has to be pressed again.
+    if (store.get(tx.key).moved !== null) return;
     // The gate was withdrawn while the re-check ran: the render now holds
     // Confirm until it is given again, and says why the wallet did not open.
     if (!gateReady.current) {
@@ -260,9 +280,16 @@ export function ActionFlow({
         <div className="action-flow" data-phase="review">
           {receipt !== null && gate?.blockers}
           {receipt === null ? <p className="tier-b">{text('flow.reading')}</p> : <Receipt receipt={receipt} describeAsset={describeAsset} nowMs={nowMs} />}
-          {found?.kind === 'changed' && (
+          {tx.moved !== null && (
+            <div data-testid="flow-moved">
+              <Notice tone="warn" tier="A">
+                {changedText(tx.moved, 'flow.changedSeen', { text, format })}
+              </Notice>
+            </div>
+          )}
+          {tx.moved === null && found?.kind === 'changed' && (
             <Notice tone="warn" tier="A">
-              {format('flow.changed', { what: found.what })}
+              {changedText(found.what, 'flow.changedCheck', { text, format })}
             </Notice>
           )}
           {found?.kind === 'refused' && (
@@ -422,9 +449,21 @@ export function ActionFlow({
       return (
         <div className="action-flow" data-phase="failed">
           {senderNote}
-          <Notice tone="danger" tier="A">
-            {format('flow.notSent', { reason: phase.message })}
-          </Notice>
+          {phase.maybeSent ? (
+            <Notice tone="warn" tier="A">
+              {phase.message}
+              {phase.approvalLeft ? ` ${text('flow.approvalLeft')}` : null}
+            </Notice>
+          ) : (
+            <Notice tone="danger" tier="A">
+              {format('flow.notSent', { reason: phase.message })}
+            </Notice>
+          )}
+          {(phase.unwound ?? []).map((leg) => (
+            <Notice key={leg.label} tone={leg.status === 'done' ? 'ok' : 'warn'} tier="A">
+              {leg.status === 'done' ? leg.label : `${leg.label}: ${leg.reason}`}
+            </Notice>
+          ))}
           {recover}
           <p className="actions">
             <button type="button" className="btn" onClick={close}>

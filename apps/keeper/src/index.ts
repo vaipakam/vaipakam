@@ -53,9 +53,10 @@
  *   4. `runLiquidityConfidence(env)` — the confidence-tier pass
  *      (liquidityConfidence.ts, decisions in tierEvidence.ts, #4083). The
  *      tier is proven on chain (`ConfidenceTierFacet`). Per chain, for each
- *      ERC-20 asset on a loan or an open offer: record the hour's reading at
- *      a minute drawn at random and call a step the chain says is due
- *      (`CONFIDENCE_READING_ENABLED`); ask the 0x / 1inch routes what a sale
+ *      ERC-20 asset on a loan or an open offer: record the hour's two
+ *      readings at minutes drawn at random (only by a private route where
+ *      pending transactions are public) and call a step the chain says is
+ *      due (`CONFIDENCE_READING_ENABLED`); ask the 0x / 1inch routes what a sale
  *      of each tier's test size would net and hold the asset below its tier
  *      where they clear less, or where outside market data answers against
  *      it at the top (`LIQUIDITY_TIER_ENABLED`). A hold only lowers, and

@@ -30,6 +30,7 @@ describe('createVaultBlockers', () => {
   it('an existing vault, a flagged wallet, an unread or refused dry run each stop it', () => {
     expect(createVaultBlockers(review({ existing: VAULT }), copy)).toEqual(['vault.alreadyExists']);
     expect(createVaultBlockers(review({ frozen: 'flagged' }), copy)).toEqual(['vault.createFlagged']);
+    expect(createVaultBlockers(review({ frozen: 'outage' }), copy)).toEqual(['vault.createFlaggedBefore']);
     expect(createVaultBlockers(review({ dryRun: 'unread' }), copy)).toEqual(['vault.dryRunUnread']);
     expect(createVaultBlockers(review({ dryRun: { code: 'SanctionsOracleUnavailable', reason: 'x', reopensAt: null, remedy: null } }), copy)).toEqual(['vault.createOutage']);
     expect(createVaultBlockers(review({ dryRun: { code: 'Other', reason: 'r', reopensAt: null, remedy: null } }), copy)).toEqual(['repay.dryRunRefused:{"reason":"r"}']);

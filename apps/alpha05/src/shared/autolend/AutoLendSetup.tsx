@@ -5,7 +5,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
 import { useCapabilities } from '../capability/CapabilityContext';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { legVerdict, moved } from '../offers/acceptOutcome';
@@ -30,6 +30,9 @@ import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { pageHandoff } from '../../routes/pageMap';
 import { fundingMeasured, setupCall, setupLogs, type AutoLendDraft } from './autoLend';
+import { proveLendingBalance } from './balanceCommit';
+import { readCommitVault, type VaultProof } from '../post/vaultCommit';
+import { signTypedDataFor } from '../tx/walletGuard';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { autoLendReceipt, presetLegs, readAutoLendReview, reviewBlockers, reviewKey, type AutoLendReview } from './autoLendReview';
 import { AUTOLEND_KEY } from './AutoLendForm';
@@ -103,14 +106,14 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       // Only the wallet's part is approved: the vault's spendable money pays
       // first (#3811).
       const fund = addSplit(r.draft.parsed.fund, r.facts.vaultSpendable).fromWallet;
-      counter.current = { n: 0, total: r.approvalSteps + 1 };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      // The approvals, the commitment's signature when money is added, the send.
+      counter.current = { n: 0, total: r.approvalSteps + (r.draft.parsed.fund > 0n ? 2 : 1) };
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
 
       // 1. The approval, when needed: exactly the wallet's part, judged by
       //    the allowance each step leaves. Read again first, so a change
       //    since the review stops before any prompt.
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run is asked at or after it.
       let approvedAt: bigint | null = null;
       const io = allowanceIo(token, (amount, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('approval.step', { amount: exact(token, amount) })));
@@ -121,23 +124,49 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
         const since = await approveExactly(io, token, fund, prior);
         approvedAt = since;
         approvalLeft.current = { token, prior, amount: fund, since };
-        putItBack = () => putBack(token, prior, fund, since);
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'SetupStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'SetupStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('SetupStopped', reason);
       };
 
-      // 2. The dry run of the whole setup with the approval in place, with
-      //    the deadline the write carries.
-      //    A read that fails here still puts the approval back.
+      // 2. The deadline the commitment and the write carry, read from the
+      //    chain's clock now. A read that fails here still puts the approval
+      //    back.
+      let deadline: bigint;
+      try {
+        deadline = await readValidUntil(own, 'autoLendSetup', approvalWindow.choice);
+      } catch (e) {
+        return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
+      }
+
+      // 3. The vault commitment (#3379 B3 part 2c-3a): the wallet signs
+      //    exactly the money added and the renewal terms it stands under, in
+      //    its vault's own domain, good until the deadline and once. It moves
+      //    nothing. A change that adds nothing signs nothing.
+      let proof: VaultProof | null = null;
+      if (r.draft.parsed.fund > 0n) {
+        const proved = await proveLendingBalance(
+          {
+            chainId: chain.chainId,
+            readVault: async () => (await own.read((c) => readCommitVault(c, diamond, account))).value,
+            say: () => say(text('vaultCommit.stepSign')),
+            sign: (typed) => signTypedDataFor(config, chain.chainId, { account, ...typed }),
+          },
+          { lendingAsset: r.draft.lending, amount: r.draft.parsed.fund, renewal: r.draft.parsed.renewal },
+          deadline,
+        );
+        if (proved.kind === 'no-vault') return stop(format('vaultCommit.noVault', { reason: refusalFromError(proved.error).reason }));
+        if (proved.kind === 'not-signed') return stop(format('autoLend.stoppedAfterApproval', { reason: refusalFromError(proved.error).reason }));
+        proof = proved.proof;
+      }
+
+      // 4. The dry run of the whole setup with the approval and the
+      //    signature in place, with the deadline the write carries.
       let call: ReturnType<typeof setupCall>;
       let dry: Awaited<ReturnType<typeof askAfter>>;
       try {
-        const deadline = await readValidUntil(own, 'autoLendSetup', approvalWindow.choice);
-        call = setupCall(r.draft, minFill, deadline, r.base, false, r.effective);
+        call = setupCall(r.draft, minFill, deadline, r.base, false, r.effective, proof);
         dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
       } catch (e) {
         return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
@@ -145,14 +174,15 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       if (dry.kind === 'reverted') return stop(format('autoLend.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
 
-      // 3. The setup, one transaction.
+      // 5. The setup, one transaction.
       say(text(r.draft.change ? 'autoLend.stepSendChange' : 'autoLend.stepSend'));
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('autoLend.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('SetupStopped', e, (reason) => format('autoLend.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

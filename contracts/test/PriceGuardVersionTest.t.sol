@@ -242,7 +242,7 @@ contract PriceGuardVersionTest is Test {
         PriceGuardState.Identity memory other = _identity();
         other.numeraireSymbol = bytes32("eur");
         address reader = ArtifactDeploy.deploy(
-            type(PriceGuardReader).name, abi.encode(other, ArtifactDeploy.deploy(type(SequencerOutageClock).name, ""))
+            type(PriceGuardReader).name, abi.encode(other, ArtifactDeploy.deploy(type(SequencerOutageClock).name, abi.encode(address(0))))
         );
         vm.expectRevert(abi.encodeWithSelector(PriceGuard.ReaderMismatch.selector, reader));
         ArtifactDeploy.deploy(

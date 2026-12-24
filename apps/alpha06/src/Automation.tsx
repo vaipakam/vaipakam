@@ -1,4 +1,8 @@
 import { useAdvancedText, useTransactionText } from './displayContext.ts'
+import { Notice } from './Notice.tsx'
+import {extensionReason} from './extensionChecks.ts'
+import { refusal } from './waveRefusal.ts'
+import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
@@ -84,9 +88,9 @@ export function Automation({ source, close }: { source: Source; close: () => voi
         if (h) link(h)
       })
       say('Transaction confirmed. Check the updated settings below.')
-    } catch {
+    } catch (error) {
       say(
-        'Could not confirm. Check receipts and approvals before retrying. The wallet, loan or permitted action may have changed.',
+        refusal(error) ?? 'Could not confirm. Check receipts and approvals before retrying. The wallet, loan or permitted action may have changed.',
       )
     } finally {
       lock(false)
@@ -101,7 +105,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
       <div className="automation">
         {status && (
           <p role="status">
-            {txText(status)}{' '}
+            <Notice text={txText(status)}/>{' '}
             {hash && (
               <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
                 {txText('View receipt')} ↗
@@ -314,16 +318,15 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
                     name: 'withdrawBorrowingReserve',
                     args: [s.source.account, s.b, kind, amount],
                     label:
-                      a('release',{amount:exact(amount)+' '+unit}),
+                      a('releaseReserve',{amount:exact(amount)+' '+unit}),
                   }
                 : {
                     name: 'fundBorrowingReserve',
-                    args: [...scope(s), kind, amount],
                     deposit: { kind, amount },
                     label:
                       [
                         allowance ? txText('The transaction uses an existing permission.') : a('second',{amount:exact(amount)+' '+unit}),
-                        txText('Your wallet'), exact(amount)+' '+unit, a(kind ? 'collReserve' : 'payReserve'), a('active')
+                        txText('Your wallet'), exact(amount)+' '+unit, a(kind ? 'collReserve' : 'payReserve'), a('reserveSignature'), a('active')
                       ].join(' · '),
                   },
             )
@@ -540,7 +543,7 @@ function Renewal({ s, review }: Props) {
               preview[1] +
               ' days'
             : preview
-              ? 'Your wallet cannot renew right now.'
+              ? <Notice text={extensionReason(preview[2]) ?? 'Renewal terms unavailable.'}/>
               : 'Eligibility unavailable.'}
       </p>
       {funding && (
@@ -625,7 +628,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
     async function read() {
       let data: unknown
       try {
-        const response = await fetch(indexer + '/keeper/steps?chainId=' + networkId, {
+        const response = await indexed(networkId, indexer + '/keeper/steps?chainId=' + networkId, {
           cache: 'no-store',
           credentials: 'omit',
           referrerPolicy: 'no-referrer',

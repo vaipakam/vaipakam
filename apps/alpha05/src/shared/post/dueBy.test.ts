@@ -72,10 +72,21 @@ describe('dueByPlan', () => {
 });
 
 describe('latestDue and postedDueDate', () => {
+  it('reads the date a request carries itself, whatever its stored term and expiry say', () => {
+    const own = dueByEnd('2027-03-10')!;
+    for (const stored of [
+      { expiresAt: 0n, durationDays: 30n, dueBy: own },
+      { expiresAt: own - 2n * DAY, durationDays: 30n, dueBy: own },
+    ]) {
+      expect(latestDue(stored)).toBe(own);
+      expect(postedDueDate(stored)).toEqual({ date: '2027-03-10', cutoff: own, shifted: false });
+    }
+  });
+
   it('reads the date back from a request posted by date', () => {
     const p = dueByPlan('2027-03-10', at(2027, 3, 1, 10), 365);
     if (!p.ok) throw new Error('expected a plan');
-    const stored = { expiresAt: p.expiresAt, durationDays: BigInt(p.durationDays) };
+    const stored = { expiresAt: p.expiresAt, durationDays: BigInt(p.durationDays), dueBy: 0n };
     expect(latestDue(stored)).toBe(p.dueBy);
     expect(postedDueDate(stored)).toEqual({ date: '2027-03-10', cutoff: p.dueBy, shifted: false });
   });
@@ -84,25 +95,25 @@ describe('latestDue and postedDueDate', () => {
     // Posted where the day ends five hours before the reader's: its cutoff
     // falls at 18:59:59 on the 10th here, so the 10th here would run past it.
     const cutoff = at(2027, 3, 10, 23, 59, 59) - 5n * 3600n;
-    const stored = { expiresAt: cutoff - 9n * DAY, durationDays: 9n };
+    const stored = { expiresAt: cutoff - 9n * DAY, durationDays: 9n, dueBy: 0n };
     expect(postedDueDate(stored)).toEqual({ date: '2027-03-09', cutoff, shifted: true });
     // Five hours later than the reader's: the 10th here ends before it.
     const later = at(2027, 3, 10, 23, 59, 59) + 5n * 3600n;
-    expect(postedDueDate({ expiresAt: later - 9n * DAY, durationDays: 9n })).toEqual({ date: '2027-03-10', cutoff: later, shifted: true });
+    expect(postedDueDate({ expiresAt: later - 9n * DAY, durationDays: 9n, dueBy: 0n })).toEqual({ date: '2027-03-10', cutoff: later, shifted: true });
   });
 
   it('steps back a calendar day, not 24 hours, on a day with a clock change', () => {
     // 2027-11-07 is a 25-hour day where clocks fall back (run under
     // TZ=America/New_York to see it); the day before must still be the 6th.
     const cutoff = dueByEnd('2027-11-07')! - 5n * 3600n;
-    const stored = { expiresAt: cutoff - 9n * DAY, durationDays: 9n };
+    const stored = { expiresAt: cutoff - 9n * DAY, durationDays: 9n, dueBy: 0n };
     expect(postedDueDate(stored)).toEqual({ date: '2027-11-06', cutoff, shifted: true });
   });
 
   it('reads no date from a request with its own term and expiry, or one that never lapses', () => {
-    expect(postedDueDate({ expiresAt: at(2027, 3, 8, 10, 30), durationDays: 30n })).toBeNull();
-    expect(postedDueDate({ expiresAt: 0n, durationDays: 30n })).toBeNull();
-    expect(latestDue({ expiresAt: 0n, durationDays: 30n })).toBeNull();
+    expect(postedDueDate({ expiresAt: at(2027, 3, 8, 10, 30), durationDays: 30n, dueBy: 0n })).toBeNull();
+    expect(postedDueDate({ expiresAt: 0n, durationDays: 30n, dueBy: 0n })).toBeNull();
+    expect(latestDue({ expiresAt: 0n, durationDays: 30n, dueBy: 0n })).toBeNull();
   });
 });
 

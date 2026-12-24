@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
+import { signTypedDataFor } from '../tx/walletGuard';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { useMode } from '../../app/ModeContext';
@@ -32,6 +33,7 @@ import { pageHandoff } from '../../routes/pageMap';
 import { tariffStoreKeys, type ArmContext } from './ArmTariff';
 import { createdOffer } from './postOutcome';
 import { guardPostLeg, postCall } from './guardPost';
+import { proveOfferPost, readCommitVault } from './vaultCommit';
 import { erc20Pair, nftCollateralPair, type RiskNeed } from '../risk/riskAccess';
 import { nftApproval } from '../tx/nftApproval';
 import { operatorApproval } from '../tx/operatorApproval';
@@ -169,7 +171,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       if (!review) throw new Error('no request under review');
       const r = review;
       counter.current = { n: 0, total: promptCount(r) };
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       const collateral = r.draft.pair.collateral;
       const stake = stakeOfDraft(r.draft);
       const h = r.holding;
@@ -184,7 +186,6 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       //    ending (shared/tx/operatorApproval). Each is read again first, so
       //    a change since the review stops before any prompt, and a stop
       //    puts back exactly what the wallet had right before.
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run below is asked at or
       // after it, so a node that has not seen it cannot refuse the post.
       let approvedAt: bigint | null = null;
@@ -198,7 +199,6 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
           const since = await ap.approve(now.approved);
           approvedAt = since;
           approvalLeft.current = { kind: 'erc721', token: collateral, tokenId: h.tokenId, prior: now.approved, since };
-          putItBack = () => ap.putBack(now.approved, since);
         }
       } else if (h.kind === 'erc1155') {
         const ap = operator(collateral, h.tokenId, say);
@@ -209,10 +209,6 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
           const since = await ap.grant();
           approvedAt = since;
           holdGrant({ token: collateral, tokenId: h.tokenId, since });
-          putItBack = () => {
-            holdGrant(null);
-            return ap.revoke(since);
-          };
         }
       } else {
         // An ERC-20 stake: the collateral for a request, the amount for an offer.
@@ -226,37 +222,57 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
           const since = await approveExactly(io, token, lock, prior);
           approvedAt = since;
           approvalLeft.current = { kind: 'erc20', token, prior, amount: lock, since };
-          putItBack = () => putBack(token, prior, lock, since);
         }
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'RequestStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'RequestStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('RequestStopped', reason);
       };
 
-      // 2. The dry run with the approval in place: the protocol's verdict
-      //    on the whole request, collateral pull included.
-      //    With a guard, the post is the batch that arms it (guardPost).
-      //    The deadline (#3412) is read from the chain's clock now, so the
-      //    dry run and the write carry the same one.
+      // The deadline (#3412) is read from the chain's clock now, so the
+      // signature, the dry run and the write carry the same one.
       // #3715: the acknowledgement is sent only when the rate is outside
       // the band and the creator confirmed it on this review.
-      const call = postCall(CREATE_ABI, sentParams(r, farFor === r.readAt), r.draft.parsed.guardBps, await readValidUntil(own, 'postOffer', approvalWindow.choice));
+      const validUntil = await readValidUntil(own, 'postOffer', approvalWindow.choice);
+      const sent = sentParams(r, farFor === r.readAt);
+
+      // 2. The vault commitment (#3379): the wallet signs exactly this
+      //    request or offer and what it sets aside, in its vault's own
+      //    domain, good until the deadline and once. It moves nothing; the
+      //    vault holds the set-aside only under it.
+      const proved = await proveOfferPost(
+        {
+          chainId: chain.chainId,
+          readVault: async () => (await own.read((c) => readCommitVault(c, diamond, account))).value,
+          say: () => say(text('vaultCommit.stepSign')),
+          sign: (typed) => signTypedDataFor(config, chain.chainId, { account, ...typed }),
+        },
+        sent,
+        0n,
+        validUntil,
+      );
+      if (proved.kind === 'no-vault') return stop(format('vaultCommit.noVault', { reason: refusalFromError(proved.error).reason }));
+      if (proved.kind === 'not-signed') return stop(format(k.stoppedAfterApproval, { reason: refusalFromError(proved.error).reason }));
+
+      // 3. The dry run with the approval and the signature in place: the
+      //    protocol's verdict on the whole request, collateral pull and
+      //    commitment included. With a guard, the post is the batch that
+      //    arms it (guardPost).
+      const call = postCall(CREATE_ABI, sent, r.draft.parsed.guardBps, validUntil, proved.proof);
       const dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
       if (dry.kind === 'reverted') return stop(format(k.dryRunRefused, { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
 
-      // 3. The request or offer.
+      // 4. The request or offer.
       say(text(k.stepSend));
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format(k.stoppedAfterApproval, { reason: refusalFromError(e).reason }));
+        throw stoppedSend('RequestStopped', e, (reason) => format(k.stoppedAfterApproval, { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
@@ -272,7 +288,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       const left = grantLeft.current;
       holdGrant(null);
       if (!left) return null;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       const after = await operator(left.token, left.tokenId, say).revoke(left.since);
       return cleanUpLeg(after, format('operatorApproval.leg', { collection: assetName(left.token, meta) }));
     },

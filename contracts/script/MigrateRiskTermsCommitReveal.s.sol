@@ -9,6 +9,7 @@ import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
+import {InPlaceChange} from "./lib/InPlaceChange.sol";
 import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
 
 /**
@@ -58,6 +59,8 @@ import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
  */
 contract MigrateRiskTermsCommitReveal is Script {
     function run() external {
+        // A live network takes new code only by a fresh deploy; see InPlaceChange.
+        InPlaceChange.requireLocal("MigrateRiskTermsCommitReveal");
         Signer memory deployerSigner = Signers.role("DEPLOYER");
         address diamond = Deployments.readDiamond();
         console.log("Diamond:", diamond);

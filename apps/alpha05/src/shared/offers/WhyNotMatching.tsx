@@ -8,12 +8,14 @@ import { OFFER_TYPE_LENDER } from '../positions/model';
 import { worldKey } from '../reads/identityKey';
 import { useOwnRead } from '../reads/useOwnRead';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { IndexNote, NoneFound } from '../ui/IndexNote';
 import { formatAge, formatBps } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import type { StoredOffer } from './acceptTerms';
 import { useEditOfferHeld, type EditInput } from './EditOffer';
 import { indexReason } from './OfferBook';
 import { MATCH_CODE, readNearestIndex, readWhy, whyOf, type Counterparty, type Gap, type OptionGap, type Why } from './whyNotMatching';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -56,7 +58,7 @@ export function WhyNotMatching({ offer, chain, own }: { offer: StoredOffer; chai
   const ids = ranked?.ids ?? [];
   // The verdict reads the reader's own offer at its own block; the terms in
   // the key make a change to them (seen by the page's offer read) ask again.
-  const terms = [offer.interestRateBps, offer.interestRateBpsMax, offer.durationDays, offer.amount, offer.amountMax, offer.collateralAmount, offer.collateralAmountMax]
+  const terms = [offer.interestRateBps, offer.interestRateBpsMax, BigInt(offerTermNow(offer)), offer.amount, offer.amountMax, offer.collateralAmount, offer.collateralAmountMax]
     .map(String)
     .join(',');
   const chainRead = useOwnRead(['whyMatch', diamond, offer.id.toString(), terms, ids.map(String).join(',')], (c) => readWhy(c, diamond, offer.id, ids, own.account), {
@@ -74,6 +76,7 @@ export function WhyNotMatching({ offer, chain, own }: { offer: StoredOffer; chai
     <section className="home-section" aria-labelledby="why-match-title" data-testid="why-match" id="why-match">
       <h2 id="why-match-title">{text('whyMatch.title')}</h2>
       <p className="tier-b">{text('whyMatch.lead')}</p>
+      <IndexNote chainId={chain.chainId} />
       {indexFailed ? (
         <p className="tier-a notice-warn" data-testid="why-match-index-failed">
           {format('whyMatch.indexFailed', { reason: !sameChain || world.indexer.origin === null ? text('offerBook.noIndex') : indexReason(index.error, text) })}
@@ -91,7 +94,7 @@ export function WhyNotMatching({ offer, chain, own }: { offer: StoredOffer; chai
       ) : (
         <>
           <p className="tier-a" data-testid="why-match-verdict" data-why={why.kind}>
-            <WhyLine why={why} mine={chainRead.data?.mine ?? offer} />
+            {why.kind === 'none' ? <NoneFound chainId={chain.chainId}>{text('whyMatch.none')}</NoneFound> : <WhyLine why={why} mine={chainRead.data?.mine ?? offer} />}
           </p>
           {why.kind === 'gap' && why.closerUnknown > 0 && (
             <p className="tier-a notice-warn" data-testid="why-match-closer-unknown">
@@ -116,7 +119,7 @@ export function WhyNotMatching({ offer, chain, own }: { offer: StoredOffer; chai
                   <li key={c.offer.id.toString()} data-testid={`why-match-row-${c.offer.id.toString()}`}>
                     <Link to={`/offers/${c.offer.id.toString()}`}>{format('offerPage.title', { id: c.offer.id.toString() })}</Link>
                     {': '}
-                    {rangeOf(c.offer)}% · {format('offerPage.days', { days: c.offer.durationDays.toString() })} · <RowVerdict c={c} />
+                    {rangeOf(c.offer)}% · {format('offerPage.days', { days: BigInt(offerTermNow(c.offer)).toString() })} · <RowVerdict c={c} />
                   </li>
                 ))}
               </ul>
@@ -142,12 +145,10 @@ function RowVerdict({ c }: { c: Counterparty }) {
   return <>{refusalText(c.code, copy)}</>;
 }
 
-function WhyLine({ why, mine }: { why: Why; mine: StoredOffer }) {
+function WhyLine({ why, mine }: { why: Exclude<Why, { kind: 'none' }>; mine: StoredOffer }) {
   const copy = useCopy();
   const { text, format } = copy;
   switch (why.kind) {
-    case 'none':
-      return <>{text('whyMatch.none')}</>;
     case 'switch-off':
       return <>{text('whyMatch.switchOff')}</>;
     case 'switch-unread':

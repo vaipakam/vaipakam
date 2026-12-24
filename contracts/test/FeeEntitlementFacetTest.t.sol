@@ -49,6 +49,7 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  FeeEntitlementFacetTest
@@ -128,7 +129,7 @@ contract FeeEntitlementFacetTest is SetupTest {
     function _createLenderErc20Offer() internal returns (uint256) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -160,7 +161,10 @@ contract FeeEntitlementFacetTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -355,7 +359,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         vm.prank(lender);
         IERC721(mockNft721).setApprovalForAll(address(diamond), true);
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -387,7 +391,10 @@ contract FeeEntitlementFacetTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -842,7 +849,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         p.prepayAsset = mockERC20;
         p.fillMode = LibVaipakam.FillMode.Partial;
         vm.prank(lender);
-        oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        oid_ = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), oid_);
     }
 
@@ -1098,7 +1105,7 @@ contract FeeEntitlementFacetTest is SetupTest {
     function _createBorrowerErc20OfferTargeting(uint256 target) internal returns (uint256) {
         ERC20Mock(mockCollateralERC20).mint(borrower, PRINCIPAL * 2);
         vm.prank(borrower);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1130,7 +1137,10 @@ contract FeeEntitlementFacetTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1784,8 +1794,6 @@ contract FeeEntitlementFacetTest is SetupTest {
         // restores chain state but NOT mocks, so setting them here keeps both
         // replays on identical plumbing without a `clearMockedCalls` (which is
         // GLOBAL and would take out the shared oracle mocks with it).
-        deal(mockERC20, address(diamond), 5_000 ether);
-        MockVaultWithdraw.deliversAll(address(diamond));
         vm.mockCall(address(diamond),
             abi.encodeWithSelector(VaultFactoryFacet.vaultSetRentalUser.selector),
             abi.encode(true));
@@ -1851,13 +1859,8 @@ contract FeeEntitlementFacetTest is SetupTest {
         assertEq(baseTreasury - heldTreasury, heldClaim - baseClaim,
             "every wei the treasury gave up reached the lender's prepay claim");
 
-        // FUNDED, not merely recorded (Codex #1957 r9 P2). Everything above
-        // compares CLAIM ROWS and treasury balances, so omitting or underfunding
-        // `LibSanctionedLock.depositLocked` leaves them all green while the
-        // prepay stays at the Diamond and `claimAsLender` cannot withdraw
-        // `heldClaim` later. The fixture's selector-wide `vaultWithdrawERC20`
-        // mock does NOT hide this: `depositLocked` moves the tokens with a
-        // direct `safeTransfer`, so the vault delta is real and observable.
+        // FUNDED, not merely recorded: the rent moves from the renter's vault
+        // to the stored lender's, and nothing in this fixture stubs that move.
         //
         // Keyed on the STORED lender: the rental leg pays `loan.lender` (the
         // deposit has a `lenderClaims` row behind it, unlike the partial path),

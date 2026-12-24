@@ -14,20 +14,30 @@ import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
+import { RESERVE_PAYMENT, type ReserveKind } from './reserve';
 import { measureReserve, readReserveReview, reserveBlockers, reserveCall, reserveChanged, reserveReceipt, type ReserveReview, type ReserveWords } from './reserveReview';
 
 type Hex = `0x${string}`;
 
-/** The store key a reserve withdrawal for one borrowing keeps its state under. */
+/** The store key a reserve withdrawal for one borrowing's reserve of one
+ *  kind keeps its state under (the payment reserve keeps its earlier key). */
 export const RESERVE_KEY_PREFIX = 'claim.borrowingReserve.';
-export function reserveKey(borrowingId: bigint): string {
-  return `${RESERVE_KEY_PREFIX}${borrowingId.toString()}`;
+export function reserveKey(borrowingId: bigint, kind: ReserveKind, managed: Hex | null = null): string {
+  return `${RESERVE_KEY_PREFIX}${reserveSuffix(borrowingId, kind, managed)}`;
 }
 
-/** Whether the withdrawal for a borrowing is open or in flight, so a page keeps
- *  its panel on screen until the reader closes the finish card. */
-export function useReserveHeld(borrowingId: bigint): { held: boolean; setOpen: (v: boolean | null) => void } {
-  const key = reserveKey(borrowingId);
+/** The borrowing and kind as one id, for keys and test ids: the borrowing
+ *  alone for the payment reserve, `<id>-collateral` for the collateral one; led by the
+ *  account when it is one the reader manages, not their own. */
+export function reserveSuffix(borrowingId: bigint, kind: ReserveKind, managed: Hex | null = null): string {
+  const base = kind === RESERVE_PAYMENT ? borrowingId.toString() : `${borrowingId.toString()}-collateral`;
+  return managed === null ? base : `${managed.toLowerCase()}-${base}`;
+}
+
+/** Whether the withdrawal for a borrowing's reserve is open or in flight, so
+ *  a page keeps its panel on screen until the reader closes the finish card. */
+export function useReserveHeld(borrowingId: bigint, kind: ReserveKind, managed: Hex | null = null): { held: boolean; setOpen: (v: boolean | null) => void } {
+  const key = reserveKey(borrowingId, kind, managed);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   return { held: open === true || holdsFlow(entry.phase), setOpen };
@@ -40,6 +50,9 @@ export function reserveWords(meta: TokenMetaMap | null, format: ReturnType<typeo
 
 interface ReserveWithdrawProps {
   borrowingId: bigint;
+  kind: ReserveKind;
+  /** The account the reserve belongs to when the reader manages it. */
+  managed?: Hex | null;
   chain: SupportedChain;
   own: OwnStateClient;
   meta: TokenMetaMap | null;
@@ -47,20 +60,24 @@ interface ReserveWithdrawProps {
 }
 
 /**
- * LN-62 — take back an unused extension reserve. The review states what is
- * reserved, whether an extension could still draw on it, and where it lands;
+ * LN-62 — take back an unused borrowing reserve of either kind. The review
+ * states what is reserved, whether a step could still draw on it, and where
+ * it lands;
  * the whole reserve is withdrawn, sent only after the protocol's dry run
  * passes, and its outcome is measured from the transaction's own record.
- * Nothing leaves the wallet and no approval is asked.
+ * Nothing leaves the wallet and no approval is asked. For an account the
+ * reader manages, the reserve is that account's and lands in its vault.
  */
-export function ReserveWithdraw({ borrowingId, chain, own, meta, onClose }: ReserveWithdrawProps) {
+export function ReserveWithdraw({ borrowingId, kind, managed = null, chain, own, meta, onClose }: ReserveWithdrawProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
   const diamond = chain.diamondAddress;
   const account = own.account;
+  /** Whose reserve it is. */
+  const holder = managed ?? account;
   const identity = reviewIdentity(own);
-  const flowKey = reserveKey(borrowingId);
+  const flowKey = reserveKey(borrowingId, kind, managed);
   const [review, setReview] = useStoredValue<ReserveReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
@@ -77,19 +94,19 @@ export function ReserveWithdraw({ borrowingId, chain, own, meta, onClose }: Rese
         throw new StatedRefusal({ code: 'ReserveWithdrawStopped', reason, reopensAt: null, remedy: null });
       };
       // The amount is the reserve the review read and the reader confirmed.
-      const call = reserveCall(borrowingId, account, review.row.reserve.reserved);
+      const call = reserveCall(borrowingId, holder, kind, review.row.reserve.reserved);
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('reserve.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('reserve.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
-    measure: async (receipt) => (review ? measureReserve(review, receipt.logs, diamond, account, words, copy) : []),
+    measure: async (receipt) => (review ? measureReserve(review, receipt.logs, diamond, words, copy) : []),
     release: async () => null,
   });
 
   const mounted = useMounted();
-  const read = (who: string) => readReserveReview(own, diamond, borrowingId, who, copy);
+  const read = (who: string) => readReserveReview(own, diamond, borrowingId, kind, holder, who, copy);
   const load = async () => {
     try {
       const next = await read(identity);
@@ -102,16 +119,16 @@ export function ReserveWithdraw({ borrowingId, chain, own, meta, onClose }: Rese
   };
 
   // RB-RAILS: read again each block while the review is on screen.
-  const onReview = tx.phase.kind === 'review' && review !== null && review.borrowingId === borrowingId;
+  const onReview = tx.phase.kind === 'review' && review !== null && review.borrowingId === borrowingId && review.kind === kind;
   useReviewRefresh<ReserveReview>({
     chainId: chain.chainId,
     active: onReview,
     review,
     read: (before) => read(before.identity),
-    sameSubject: (a, b) => a.borrowingId === b.borrowingId,
-    changed: (before, next) => reserveChanged(before, next, copy) !== null,
+    sameSubject: (a, b) => a.borrowingId === b.borrowingId && a.kind === b.kind,
+    changed: (before, next) => reserveChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);
@@ -122,7 +139,7 @@ export function ReserveWithdraw({ borrowingId, chain, own, meta, onClose }: Rese
       reviewOpened.current = true;
       tx.review();
     }
-    if (review === null || review.borrowingId !== borrowingId || review.identity !== identity) {
+    if (review === null || review.borrowingId !== borrowingId || review.kind !== kind || review.identity !== identity) {
       setReview(null);
       let live = true;
       read(identity).then(
@@ -139,9 +156,9 @@ export function ReserveWithdraw({ borrowingId, chain, own, meta, onClose }: Rese
         live = false;
       };
     }
-    // Opened once per borrowing; the tracker and the stored review carry the rest.
+    // Opened once per reserve; the tracker and the stored review carry the rest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [borrowingId]);
+  }, [borrowingId, kind, managed]);
 
   const recheck = async (current: () => boolean): Promise<Recheck> => {
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
@@ -198,7 +215,7 @@ export function ReserveWithdraw({ borrowingId, chain, own, meta, onClose }: Rese
   };
 
   return (
-    <div className="repay-loan" data-testid={`reserve-panel-${borrowingId.toString()}`}>
+    <div className="repay-loan" data-testid={`reserve-panel-${reserveSuffix(borrowingId, kind, managed)}`}>
       {loadError !== null && (
         <Notice tone="warn" tier="A">
           {format('flow.unreadable', { reason: loadError })}{' '}
@@ -211,7 +228,7 @@ export function ReserveWithdraw({ borrowingId, chain, own, meta, onClose }: Rese
         tx={tx}
         identity={identity}
         reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}
-        receipt={review ? reserveReceipt(review, account, copy) : null}
+        receipt={review ? reserveReceipt(review, copy) : null}
         recheck={recheck}
         describeAsset={describeAsset}
         explorer={chain.blockExplorer}

@@ -33,6 +33,7 @@ import { useMode } from '../app/ModeContext';
 import { EmptyState, UnavailableState } from '../components/EmptyState';
 import { MarketFreshnessNote } from '../components/MarketFreshnessNote';
 import { offerCollateralText } from '../lib/offerCollateral';
+import { basketCollateralText, offerBasketShape } from '../data/basketLegs';
 import { useTokenMeta } from '../contracts/erc20';
 import {
   OfferRiskBadge,
@@ -64,6 +65,7 @@ import {
   type MinSizeChoice,
 } from '../data/offerSize';
 import { useNumeraire } from '../data/useNumeraire';
+import { offerTermNow } from '../lib/dueBy';
 
 type SideFilter = 'all' | 'lending' | 'borrowing' | 'rentals';
 type SortKey =
@@ -131,6 +133,15 @@ function OfferRow({
   const collateralMeta = useTokenMeta(
     hasCollateral && offer.collateralAssetType === AssetType.ERC20 ? offer.collateralAsset : undefined,
   );
+  // #4537 part F — a basket row's collateral is its legs, not the single
+  // columns (which are empty). Fixed hook count: three leg slots.
+  const basket = offerBasketShape(offer);
+  const basketLegs = basket.kind === 'basket' ? basket.legs : null;
+  const legMetas = [
+    useTokenMeta(basketLegs?.[0]?.asset as `0x${string}` | undefined),
+    useTokenMeta(basketLegs?.[1]?.asset as `0x${string}` | undefined),
+    useTokenMeta(basketLegs?.[2]?.asset as `0x${string}` | undefined),
+  ];
 
   const notMine =
     !address || offer.creator.toLowerCase() !== address.toLowerCase();
@@ -185,14 +196,32 @@ function OfferRow({
               prepayMeta.data.symbol,
             )
           : copy.offers.dailyFeeLoading
-      } · ${formatDurationDays(offer.durationDays)} · ${copy.offers.feesPrepaid}`
+      } · ${formatDurationDays(offerTermNow(offer))} · ${copy.offers.feesPrepaid}`
     : `${formatBpsAsPercent(
         isLending ? offer.interestRateBps : offer.interestRateBpsMax,
-      )} ${copy.offers.yearly} · ${formatDurationDays(offer.durationDays)} · ${copy.offers.collateralLabel} ${
+      )} ${copy.offers.yearly} · ${formatDurationDays(offerTermNow(offer))} · ${copy.offers.collateralLabel} ${
         offer.isSaleVehicle
           ? // #2378 r4 — a sale vehicle's own row carries zero collateral by
             // design: the collateral stays with the running loan being sold.
             copy.offers.collateralOfRunningLoan
+          : basket.kind === 'basket'
+          ? basketCollateralText({
+              legs: basketLegs,
+              isLending,
+              metaOf: (asset) => {
+                const i = (basketLegs ?? []).findIndex(
+                  (l) => l.asset.toLowerCase() === asset.toLowerCase(),
+                );
+                const m = i >= 0 && i < 3 ? legMetas[i]?.data : undefined;
+                return m ? { symbol: m.symbol, decimals: m.decimals } : undefined;
+              },
+              formatAmount: formatTokenAmount,
+              labels: {
+                notRead: copy.offers.collateralBasketNotRead,
+                accepts: copy.offers.collateralBasketAccepts,
+                pledges: copy.offers.collateralBasketPledges,
+              },
+            })
           : hasCollateral
           ? // UX3-007 — the AMOUNT, not just the symbol: for a lender
             // pressing "Fund this request" it is the deciding number. The
@@ -421,9 +450,9 @@ export function Offers() {
             return rb - ra;
           }
           case 'duration-short':
-            return a.durationDays - b.durationDays;
+            return offerTermNow(a) - offerTermNow(b);
           case 'duration-long':
-            return b.durationDays - a.durationDays;
+            return offerTermNow(b) - offerTermNow(a);
           default:
             return 0;
         }

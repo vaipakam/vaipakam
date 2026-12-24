@@ -81,7 +81,10 @@ jobs:
     # room for a cold one: a change to foundry.toml or remappings.txt changes
     # the cache key, and #3575's run was cancelled at 60 minutes with 117 of
     # 132 specs passed (about 20 minutes of cold compile and fixture setup).
-    timeout-minutes: 90
+    # 120 since 2026-12-22: with every contract changed, the cold compiles took
+    # 43 minutes and the tests 47, and the run was cancelled at 90 with 118 of
+    # 155 tests run.
+    timeout-minutes: 120
     steps:
       - name: Checkout (with submodules — the fixture compiles the contracts)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -123,9 +126,12 @@ jobs:
           FOUNDRY_PROFILE: default
         # The reward-posture script spec 54 broadcasts (#3207): compiled here
         # too, so its compile error lands in this step, not mid-spec.
+        # The fixture is built LAST: building another script after it makes
+        # global setup compile the whole fixture again (13 minutes on a cold
+        # cache).
         run: |
-          forge build script/e2e/DeployE2EFixture.s.sol
           forge build script/e2e/ConfigureKeeperRewardsFixture.s.sol
+          forge build script/e2e/DeployE2EFixture.s.sol
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

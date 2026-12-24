@@ -85,11 +85,20 @@ library LibVaultWithdraw {
     ) internal returns (uint256 queuedId) {
         bool escaping = LibProtectedAccount.requireLiveOrEscape();
         LibProtectedAccount.requireManager(account);
-        LibVaipakam._assertNotSanctioned(msg.sender);
-        // Funds out to a caller-chosen address: the recipient is screened
-        // too, whether it is paid now or queued (a queued payout is
-        // screened again at release).
-        LibVaipakam.assertRecipientNotBarred(recipient);
+        address recovery;
+        if (escaping) (recovery,) = LibProtectedAccount.recoveryOf(account);
+        if (recovery != address(0)) {
+            // The recovery address is the one paid (below): the owner is read
+            // on its own listing, as every other escape reads it.
+            LibVaipakam.assertOwnerOwnListingClear(msg.sender, false);
+            LibVaipakam.assertRecipientNotBarred(recovery);
+        } else {
+            // Funds out to a caller-chosen address: the sender and the
+            // recipient are both screened, whether it is paid now or queued
+            // (a queued payout is screened again at release).
+            LibVaipakam.assertRecipientNotBarred(msg.sender);
+            if (recipient != msg.sender) LibVaipakam.assertRecipientNotBarred(recipient);
+        }
         if (amount == 0) revert AmountZero();
         {
             uint256 free = withdrawableNow(account, kind, asset, tokenId);
@@ -99,17 +108,13 @@ library LibVaultWithdraw {
         // VLT-091 — during the escape, a recovery address in force (an
         // account that set one keeps it with protected mode off too) is
         // paid in place of the recipient, at once.
-        if (escaping) {
-            (address recovery,) = LibProtectedAccount.recoveryOf(account);
-            if (recovery != address(0)) {
-                LibVaipakam.assertRecipientNotBarred(recovery);
-                // #3206 — the escape never waits for the withdrawal limit;
-                // it is counted.
-                LibOutflowLimiter.hookWithdraw(account, kind, asset, amount, false, true);
-                LibVaultOutflow.toRecovery(account, kind, asset, tokenId, amount, OutflowReason.ESCAPE);
-                emit VaultWithdrawRequested(account, asset, kind, tokenId, amount, recovery, false);
-                return 0;
-            }
+        if (recovery != address(0)) {
+            // #3206 — the escape never waits for the withdrawal limit; it is
+            // counted.
+            LibOutflowLimiter.hookWithdraw(account, kind, asset, amount, false, true);
+            LibVaultOutflow.toRecovery(account, kind, asset, tokenId, amount, OutflowReason.ESCAPE);
+            emit VaultWithdrawRequested(account, asset, kind, tokenId, amount, recovery, false);
+            return 0;
         }
         // #3206 — the withdrawal limit. A protected account's withdrawal is
         // queued in any case and waits the later of its own delay and the

@@ -1,3 +1,5 @@
+import {supportedDate, fillTerm} from './datedOrder.ts'
+import { indexed } from './indexAgreement.ts'
 import { tokens, networkId, type Network } from './chains.ts'
 import { provisional } from './provisional.ts'
 import { indexer } from './network.ts'
@@ -27,6 +29,7 @@ export function exact(n: bigint) {
   return String(n / 10n ** 18n) + ('.' + String(n % 10n ** 18n).padStart(18, '0')).replace(/0+$/, '').replace(/\.$/, '')
 }
 export type Quote = {
+  dueBy?: number
   network?: Network
   id: number
   pair: string
@@ -63,6 +66,8 @@ export type Feed = {
   time: number
 }
 export type Entry = {
+  collateralLegs?: unknown
+  dueBy?: number | null
   durationDays?: number
   lendingAsset: string
   collateralAsset: string
@@ -111,6 +116,7 @@ export function quote(o: Listing, now: number, id: Network = networkId): Quote |
   const pair = pairOf(o, id)
   if (
     !pair ||
+    o.collateralLegs != null || !supportedDate(o) ||
     o.status !== 'active' ||
     o.isOffsetVehicle ||
     o.refinanceTargetLoanId ||
@@ -120,6 +126,8 @@ export function quote(o: Listing, now: number, id: Network = networkId): Quote |
     ![0, 1].includes(o.offerType)
   )
     return
+  const days = o.dueBy ? fillTerm(o.dueBy, now).termDays : o.durationDays
+  if (o.dueBy && !(days >= 1 && days <= 365)) return
   const open = BigInt(o.amountMax) - BigInt(o.amountFilled)
   if (open <= 0n) return
   const lender = o.offerType === 0
@@ -134,7 +142,8 @@ export function quote(o: Listing, now: number, id: Network = networkId): Quote |
     direct: BigInt(lender ? o.amountMax : o.amount),
     collateral: BigInt(o.collateralAmount),
     rate: lender ? o.interestRateBps : o.interestRateBpsMax,
-    days: o.durationDays,
+    days,
+    ...(o.dueBy ? {dueBy:o.dueBy} : {}),
     expiry: o.expiresAt,
     pro: o.useFullTermInterest === false,
     partial: o.allowsPartialRepay,
@@ -143,8 +152,8 @@ export function quote(o: Listing, now: number, id: Network = networkId): Quote |
 export const marketPath = (id: Network) => (id === 84532 ? '/api/market' : '/api/market?network=' + id)
 export async function load(): Promise<Feed> {
   const [response, preview] = await Promise.all([
-    fetch(marketPath(networkId), { signal: AbortSignal.timeout(30000) }),
-    fetch(indexer + '/activity?chainId=' + networkId + '&limit=100&pending=1', {
+    indexed(networkId, marketPath(networkId), { signal: AbortSignal.timeout(30000) }),
+    indexed(networkId, indexer + '/activity?chainId=' + networkId + '&limit=100&pending=1', {
       credentials: 'omit',
       cache: 'no-store',
       signal: AbortSignal.timeout(3000),
@@ -167,6 +176,8 @@ export function snapshot(
 ): Feed {
   if (!Number.isFinite(book.time) || [...book.offers, ...book.loans].some((x) => x.chainId !== id))
     throw Error('Invalid market response')
+  book = {...book, offers:book.offers.filter(o=>o.collateralLegs==null && supportedDate(o)),
+    loans:book.loans.filter(l=>l.collateralLegs==null)}
   const orders: Quote[] = book.offers.flatMap((o: Listing) => quote(o, Date.now() / 1000, id) ?? [])
   const loans: Loan[] = book.loans.flatMap((l: Entry & Loan) => {
     const pair = pairOf(l, id)

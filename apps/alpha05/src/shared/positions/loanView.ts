@@ -26,10 +26,11 @@ import {
   RepayPeriodicFacetABI,
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
-import { sideClaimableStatus, type SideClaim } from '../claims/loanClaim';
+import { sideClaimableStatus, sideReadStatus, type SideClaim } from '../claims/loanClaim';
 import { readSideClaim } from '../claims/loanClaimReview';
 import { isLiveStatus, LOAN_STATUS_ACTIVE, type Deadlines, type LoanSummary } from './model';
-import { positionRouteCallFor, readLiveHolderOrNull, readTokenApprovalOrNull } from './positionNft';
+import { LOCK_SWAP_INTENT } from '../eligibility/repay';
+import { positionRouteCallFor, readLiveHolderOrNull, readOrderByAnyone, readTokenApprovalOrNull } from './positionNft';
 import { answerOrNull } from '../reads/answer';
 
 type Hex = `0x${string}`;
@@ -83,6 +84,10 @@ export interface LoanDetails extends LoanSummary {
   allowsPartialRepay: boolean;
   allowsPrepayListing: boolean;
   periodicInterestCadence: number;
+  /** Where the current interest period starts on the record, before any
+   *  pause credit: it moves only when a period is settled, so it tells two
+   *  periods apart. 0 with no schedule. */
+  lastPeriodicInterestSettledAt: bigint;
   liquidationLtvBpsAtInit: number;
   treasuryFeeBpsAtInit: number;
   loanInitiationFeeBpsAtInit: number;
@@ -175,6 +180,9 @@ export interface LoanView {
   matchWindow: { enabled: boolean; windowBps: bigint } | null;
   /** The borrower position's lock (`positionRoute`); null when unread. */
   borrowerLock: number | null;
+  /** Whether the pending order on the borrower position is one anyone posted
+   *  in the grace period; null when none is pending or it was not read. */
+  orderByAnyone: boolean | null;
   /** The latest block's time, which the actions' rules compare dates with
    *  (never the device clock); null when unread. */
   chainNow: bigint | null;
@@ -200,12 +208,10 @@ export interface LoanView {
    *  (`getRefinanceRequest`), which holds a partial repayment; null when
    *  unread or the loan has ended. */
   refinanceLive: boolean | null;
-  /** For a running ERC-20 loan, whether governance has paused its collateral
-   *  token (`isAssetPaused`) and whether the protocol prices it now
-   *  (`checkLiquidity`), which decide a top-up; null when unread or not
-   *  asked. Read live: the loan's recorded liquidity class is its class at
-   *  opening. */
-  collateralPaused: boolean | null;
+  /** For a running ERC-20 loan, whether the protocol prices its collateral
+   *  token now (`checkLiquidity`), which decides a withdrawal; null when
+   *  unread or not asked. Read live: the loan's recorded liquidity class is
+   *  its class at opening. */
   collateralLiquidNow: boolean | null;
   /** For a running ERC-20 loan, the most collateral the protocol lets the
    *  borrower take back now (`calculateMaxWithdrawable`, rounded down, 0
@@ -297,6 +303,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
   const scheduled = live && cadence !== 0;
   /** A running ERC-20 loan: one a top-up could apply to. */
   const liveErc20 = live && loan.assetType === 0;
+  const claimShape = { status: Number(loan.status), assetType: Number(loan.assetType) };
   const [
     lender,
     borrower,
@@ -314,7 +321,6 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     matchConfig,
     borrowerLock,
     refinance,
-    collateralPaused,
     collateralLiquidity,
     maxWithdrawable,
     lenderClaim,
@@ -337,19 +343,21 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     live ? answerOrNull(read<readonly [boolean, bigint, bigint, boolean]>(CONFIG, 'getInternalMatchConfigBundle')) : null,
     live ? answerOrNull(readCall<number>(() => positionRouteCallFor(diamond, loan.borrowerTokenId)).then(Number)) : null,
     live ? answerOrNull(read<readonly [bigint, boolean]>(REFINANCE, 'getRefinanceRequest', [loanId])) : null,
-    liveErc20 ? answerOrNull(read<boolean>(ADMIN, 'isAssetPaused', [loan.collateralAsset])) : null,
     liveErc20 ? answerOrNull(read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then(Number)) : null,
     liveErc20 ? answerOrNull(read<bigint>(PARTIAL_WITHDRAWAL, 'calculateMaxWithdrawable', [loanId])) : null,
-    sideClaimableStatus('lender', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'lender', at) : null,
-    sideClaimableStatus('borrower', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'borrower', at) : null,
+    // #4537 C4 — read with the loan's state, so a basket close-out in kind
+    // is read with the claim (a settled loan may still record lender shares).
+    sideReadStatus('lender', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'lender', at, claimShape) : null,
+    sideClaimableStatus('borrower', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'borrower', at, claimShape) : null,
     loan.status === LOAN_STATUS_ACTIVE ? readSideClaim(client, diamond, loanId, 'lender', at) : null,
   ]);
 
   // #3721 — a live token's approval, at the same block; a token with no live
   // holder has nothing to approve.
-  const [lenderApproved, borrowerApproved] = await Promise.all([
+  const [lenderApproved, borrowerApproved, orderByAnyone] = await Promise.all([
     lender === null ? null : readTokenApprovalOrNull(client, diamond, loan.lenderTokenId, block.number),
     borrower === null ? null : readTokenApprovalOrNull(client, diamond, loan.borrowerTokenId, block.number),
+    borrowerLock === LOCK_SWAP_INTENT ? readOrderByAnyone(client, diamond, loanId, block.number) : null,
   ]);
 
   // A loan with a cadence answers to its checkpoint too: with the checkpoint
@@ -380,6 +388,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     saleVehicle,
     matchWindow: matchConfig ? { enabled: matchConfig[0], windowBps: matchConfig[1] } : null,
     borrowerLock,
+    orderByAnyone,
     chainNow: live ? block.timestamp : null,
     schedule: periodic
       ? {
@@ -396,7 +405,6 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     periodicOn,
     paused,
     refinanceLive: refinance ? refinance[1] : null,
-    collateralPaused,
     collateralLiquidNow: collateralLiquidity === null ? null : collateralLiquidity === LIQUID_NOW,
     maxWithdrawable,
     claims: { lender: lenderClaim, borrower: borrowerClaim },

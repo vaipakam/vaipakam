@@ -7,6 +7,7 @@ import {IDiamondLoupe} from "@diamond-3/interfaces/IDiamondLoupe.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
+import {InPlaceChange} from "./lib/InPlaceChange.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {PriceGuardCrossing} from "./lib/PriceGuardCrossing.sol";
 import {RefreshAllFacetsInPlace, IOwnable} from "./RefreshAllFacetsInPlace.s.sol";
@@ -119,6 +120,8 @@ contract RefreshChangedFacetsInPlace is RefreshAllFacetsInPlace {
     }
 
     function _refreshChanged(address diamond, Signer memory owner, string memory expectChanged) internal {
+        // A live network takes new code only by a fresh deploy; see InPlaceChange.
+        InPlaceChange.requireLocal("RefreshChangedFacetsInPlace");
         uint256 cid = block.chainid;
         require(
             cid == 84532 || cid == 421614 || cid == 97 || cid == 11155111 || cid == 11155420 || cid == 31337,

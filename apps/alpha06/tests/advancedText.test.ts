@@ -38,9 +38,11 @@ test('transaction fields stay intact even when languages reorder amounts or use 
 test('management actions and exceptional claim outcomes stay distinct', () => {
   for (const lang of languages) {
     const a = advancedText(lang)
-    for (const kind of ['setRule','clearRule','list','sell','advance','repayAdvance','default','retry','cancel','extend','claim','finish'] as const) {
+    for (const kind of ['release','setRule','clearRule','list','sell','advance','repayAdvance','default','retry','cancel','extend','claim','finish'] as const) {
       assert.ok(a(kind) && a(`${kind}Note` as const))
     }
+    assert.ok(a('releaseReserve',{amount:'42 mUSDC'}).includes('42 mUSDC'))
+    assert.notEqual(a('separateWithdrawal'),a('claimLock'))
     assert.notEqual(a('claimFallback'), a('claimNote'))
     assert.notEqual(a('cancelPrivate'), a('cancel'))
     assert.notEqual(a('unknownRenewal'), a('off'))

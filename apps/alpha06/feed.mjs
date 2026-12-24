@@ -12,6 +12,7 @@ export async function scan(path, key, request = fetch, network = 84532) {
     for (const item of body[key]) {
       const id = item[key === 'offers' ? 'offerId' : 'loanId']
       if (!Number.isSafeInteger(id)) throw Error('Invalid ID')
+      if(item.collateralLegs != null || (key==='offers' && (item.dueBy === null || (item.dueBy && item.offerType !== 1)))) continue
       if (!rows.has(id)) rows.set(id, item)
     }
     if (key === 'loans' || !body.nextBefore) return [...rows.values()]
@@ -73,7 +74,7 @@ export function register(server) {
 // Remote discovery needs only the public fields used by the market list.
 // Keep identity and exclusion fields so the client can validate every row.
 export function directory({ offers, loans, time }) {
-  const fields = ['chainId', 'lendingAsset', 'collateralAsset', 'assetType', 'collateralAssetType', 'isSaleVehicle']
+  const fields = ['chainId', 'lendingAsset', 'collateralAsset', 'assetType', 'collateralAssetType', 'isSaleVehicle','collateralLegs','dueBy']
   const pick = (row, keys) => Object.fromEntries([...fields, ...keys].map((k) => [k, row[k]]))
   return {
     time,

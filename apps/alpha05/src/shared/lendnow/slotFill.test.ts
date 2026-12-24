@@ -1,11 +1,11 @@
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { LoanFacetABI } from '@vaipakam/contracts/abis';
 import { describe, expect, it } from 'vitest';
-import type { StoredOffer } from '../offers/acceptTerms';
+import { resolveTermAt, type StoredOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import type { IntentVerdict } from '../autolend/whyIntent';
 import { lifFeeOf } from '../offers/initiationFee';
-import { filledLoan, measureSlotFill, spentCredit, slotFillBlockers, slotFillChanged, slotFillReceipt, type SlotFillReview } from './slotFill';
+import { filledLoan, measureSlotFill, spentCredit, slotFillBlockers, slotFillChanged, slotFillTermsChanged, slotFillReceipt, type SlotFillReview } from './slotFill';
 
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => (v ? `${k}:${Object.values(v).join('|')}` : k) } as never;
 const words = { amount: (_a: `0x${string}`, v: bigint) => v.toString(), symbol: () => 'TOK' };
@@ -62,6 +62,9 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(at(0n), at(600n), copy)).toBe('lendNow.changedCollateral');
     expect(slotFillChanged(at(500n), at(0n), copy)).toBe('lendNow.changedCollateral');
     expect(slotFillChanged(at(500n), at(500n), copy)).toBeNull();
+    // An open review restates it, price update after price update.
+    expect(slotFillTermsChanged(at(500n), at(600n), copy)).toBeNull();
+    expect(slotFillTermsChanged(review(), review({ fill: 900n }), copy)).toBe('lendNow.changedAmount');
   });
   it("reports the protocol's share moving, to or from unread, and the request's terms changing", () => {
     expect(slotFillChanged(review(), review({ treasuryFeeBps: 1200n }), copy)).toBe('lendNow.changedFee');
@@ -69,6 +72,18 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(review({ treasuryFeeBps: null }), review(), copy)).toBe('lendNow.changedFee');
     expect(slotFillChanged(review(), review({ offer: offer({ useFullTermInterest: true }) }), copy)).toBe('lendNow.changedTerms');
     expect(slotFillChanged(review(), review({ offer: offer({ periodicInterestCadence: 1 }) }), copy)).toBe('lendNow.changedTerms');
+  });
+  it("compares a due-by request's term as each review captured it at its block time, never at the device clock (Codex #4884 r6)", () => {
+    const T = 1_800_000_000n;
+    const dated = offer({ durationDays: 30n, dueBy: T + 7n * 86_400n + 10n } as Partial<StoredOffer>);
+    const at = (t: bigint) => review({ offer: resolveTermAt(dated, t) });
+    // Read on either side of the date's next whole day: the terms differ.
+    expect(slotFillChanged(at(T), at(T + 20n), copy)).toBe('lendNow.changedTerms');
+    // Read within the same whole day: nothing moved, whatever the device clock says now.
+    expect(slotFillChanged(at(T), at(T + 5n), copy)).toBeNull();
+    // The receipt states the captured term.
+    const rows = slotFillReceipt(at(T), words, copy).rows;
+    expect(rows.find((r) => r.label === 'lendNow.rowTerm')?.value).toEqual({ kind: 'text', text: 'lendNow.termDays:7' });
   });
 });
 

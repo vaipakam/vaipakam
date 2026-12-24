@@ -25,6 +25,7 @@ import {
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 import { orderOpeningRefusal } from './openingRule';
 import { flowSettled } from '../chainOnly/standingApprovals';
+import { approvalsUsed } from './approvalFlow';
 
 export function useSignedOfferSigning() {
   const { address, walletChain } = useActiveChain();
@@ -55,6 +56,7 @@ export function useSignedOfferSigning() {
       // stands by design, for the fill to draw (Codex #4636 r14), so a later
       // read-again records nothing of this step's.
       flowSettled(flow);
+      approvalsUsed(flow);
       return signature;
     },
     [address, walletChain, walletClient],

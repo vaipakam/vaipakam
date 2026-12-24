@@ -51,6 +51,7 @@ describe('activityActor', () => {
       'InterestPaidFromReserve',
       'DueRepaymentRun',
       'CollateralTopUpRun',
+      'BasketLegTopUpRun',
       'ExtendChargeDrawn',
     ]) {
       expect(activityActor(kind, { loanId: 1n, holder: A })).toBe(A.toLowerCase());

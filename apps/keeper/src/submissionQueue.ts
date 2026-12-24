@@ -79,13 +79,15 @@ import {
   sendTransaction,
   writeContract,
 } from 'viem/actions';
-import { createPublicClient, http, HttpRequestError, keccak256, parseTransaction, TimeoutError, type Hex, type PublicClient } from 'viem';
+import { createPublicClient, http, keccak256, parseTransaction, type Hex, type PublicClient } from 'viem';
 import { describeFailure, summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
-import { SubrequestBudgetExhausted } from './subrequestBudget';
 import { assertEpochsHold } from './epochFence';
-import { LeaseLapsedBeforeBroadcast, requireLeaseForBroadcast, signGuarded } from './signingGuard';
+import { requireLeaseForBroadcast, signGuarded } from './signingGuard';
 import { noteSend } from './decisionRecord';
+import { broadcastPublic, chooseNonce, FLOOR_TTL_MS, forgetPublicSend, lateBaseline, lateHandovers, recentPublicNonces, reofferPublic, resetPublicSends } from './publicSends';
+import { sendSessionOf } from './providers';
+import { EarlierSendHandedOver, isDefinitiveRejection, SendDeferred, SendPastDeadline, SubmissionRouteUnread } from './sendErrors';
 import {
   armedNonceReservations,
   armedRouteEvents,
@@ -94,27 +96,14 @@ import {
   PRIVATE_ENDPOINT_ANSWER_TIMEOUT_MS,
   PRIVATE_ROUTE_FLOOR_TTL_MS,
   PRIVATE_TX_FALLBACK_VAR,
+  privateOnlyScope,
   type AcceptedPrivateSend,
   type PrivateEndpoint,
 } from './submissionRoute';
 import type { NonceReservation } from './privateNonce';
 
-/** How long a remembered nonce outranks the RPC's pending count. */
-export const FLOOR_TTL_MS = 60_000;
-
-/**
- * The nonce a send takes: the lowest at or above the pending count that no
- * recent send still holds. Each held nonce carries its own send time, so a
- * nonce that never went out (dropped, or never broadcast before a crash) is
- * refilled once ITS window has passed, while the sends behind it keep theirs
- * (Codex #3275 r7, r8). The in-memory floor and the private nonce record
- * both feed this one rule.
- */
-export function chooseNonce(pending: number, held: ReadonlySet<number>): number {
-  let nonce = pending;
-  while (held.has(nonce)) nonce++;
-  return nonce;
-}
+export { chooseNonce, FLOOR_TTL_MS } from './publicSends';
+export { isDefinitiveRejection, SendPastDeadline, SubmissionRouteUnread } from './sendErrors';
 
 const tails = new Map<string, Promise<void>>();
 /** Per queue: each nonce this process broadcast, and when. */
@@ -132,7 +121,7 @@ function keyOf(chainId: number, address: Address): string {
 /**
  * How many nonces at or above `mined` (the account's mined count) this keeper
  * still holds as sent and not yet seen mined: its own recent broadcasts in
- * this process on a private route, and, once records are armed, the recent rows of the private
+ * this process, and, once records are armed, the recent rows of the private
  * nonce record (Codex #3275 r9). The ordinary RPC's pending count cannot see a
  * private transaction, so the pending-action hold (`keeperTxPending`) adds
  * this to it; otherwise a later run would read the loan as untouched and send
@@ -147,7 +136,11 @@ export async function heldUnminedNonces(chainId: number, address: Address, mined
       if (r.nonce >= mined && now() - r.atMs < PRIVATE_ROUTE_FLOOR_TTL_MS) held.add(r.nonce);
     }
   }
-  // On a public route the pending count already sees this process's sends.
+  // A public send is usually in the pending count, but a provider that lags,
+  // or one just switched to, may not have it (#4921). It counts for the
+  // floor's own window and no longer, so a send that was dropped never holds
+  // the next action back beyond it.
+  for (const n of recentPublicNonces(chainId, address, mined, now)) held.add(n);
   const route = armedSubmissionRoute(chainId);
   if (!('kind' in route) || route.kind === 'private') {
     for (const [n, at] of floors.get(keyOf(chainId, address)) ?? []) {
@@ -162,40 +155,34 @@ export function resetSubmissionQueues(): void {
   tails.clear();
   floors.clear();
   privateClients.clear();
+  resetPublicSends();
 }
 
-/** A send refused because its pass's run deadline had passed (#2571 r1,
- *  #2572). Raised at its turn in the queue, before the nonce is read, or at
- *  the last moment before broadcast. Either way no nonce is spent and nothing
- *  reaches the network. The second check comes AFTER signing, so the bytes
- *  may have been signed locally and discarded: the guarantee is "not sent",
- *  never "not signed" (#2572 r4). */
-export class SendPastDeadline extends Error {}
-
-/** A send refused because the keeper's submission settings could not be read
- *  (#3240, `submissionRoute.ts`). Raised at the send's turn, before the nonce
- *  is read, so nothing is signed or sent. */
-export class SubmissionRouteUnread extends Error {}
-
-/** Whether `err` is, or wraps, a {@link SendPastDeadline}. viem wraps an
+/** The {@link SendDeferred} `err` is or wraps, or null. viem wraps an
  *  error raised inside `writeContract` (`ContractFunctionExecutionError`,
  *  with the original as `cause`), so a top-level `instanceof` misses it; the
  *  cause chain is walked the way {@link isDefinitiveRejection} walks it. */
-export function isSendPastDeadline(err: unknown): boolean {
+export function sendDeferral(err: unknown): SendDeferred | null {
   let depth = 0;
   for (let e: unknown = err; e && depth < 8; e = (e as { cause?: unknown }).cause, depth++) {
-    if (e instanceof SendPastDeadline) return true;
+    if (e instanceof SendDeferred) return e;
   }
-  return false;
+  return null;
 }
 
-/** How a deadline refusal reads in a log line, wherever a send reports one. */
-export const SEND_DEFERRED_WORDING =
-  'deferred to the next run: the run deadline passed before broadcast, so nothing was sent';
+/** Whether the slot put this send off ({@link sendDeferral}). */
+export function isSendDeferred(err: unknown): boolean {
+  return sendDeferral(err) !== null;
+}
+
+/** How a deferral reads in a log line, wherever a send reports one. */
+export function deferredWording(deferral: SendDeferred): string {
+  return `deferred to the next run: ${deferral.because}, so nothing was sent`;
+}
 
 /** The one way a send site reports a send that did not go out (#2572 r3).
- *  A deadline refusal is a deferral, logged as such, never as a failure: the
- *  slot refused it before anything was signed, so there is nothing to chase
+ *  A send the slot put off is logged as such, never as a failure: the slot
+ *  refused it before anything was broadcast, so there is nothing to chase
  *  and the next run retries. Anything else is logged with `failure`, through
  *  `logFailure` (the site's own level). Returns whether it was a deferral. */
 export function reportSendError(
@@ -204,8 +191,9 @@ export function reportSendError(
   failure: string,
   logFailure: (line: string) => void = console.error,
 ): boolean {
-  if (isSendPastDeadline(err)) {
-    console.log(`${prefix} ${SEND_DEFERRED_WORDING}`);
+  const deferral = sendDeferral(err);
+  if (deferral) {
+    console.log(`${prefix} ${deferredWording(deferral)}`);
     return true;
   }
   logFailure(`${prefix} ${failure}`);
@@ -241,7 +229,10 @@ function assertFiniteDeadline(notAfterMs: unknown, where: string): asserts notAf
  *    leaves the process. Refused there, the signed bytes are discarded unsent
  *    and the nonce is released.
  *
- * Either refusal is a {@link SendPastDeadline}.
+ * Either refusal is a {@link SendPastDeadline}. A send is refused with
+ * {@link EarlierSendHandedOver} when an earlier one was handed over after its
+ * window since the attempt began (since the slot was asked for, outside an
+ * attempt): its pass decided without seeing that one.
  *
  * The nonce is read through `wallet`'s own transport, so a pass that caps
  * its requests counts the read.
@@ -256,6 +247,8 @@ export async function withSubmissionSlot<T>(
 ): Promise<T> {
   assertFiniteDeadline(notAfterMs, 'withSubmissionSlot');
   const key = keyOf(chainId, address);
+  const lateBefore = lateBaseline(wallet, chainId, address);
+  const handedLate = () => lateHandovers(chainId, address) !== lateBefore;
   const previous = tails.get(key) ?? Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((resolve) => {
@@ -264,14 +257,22 @@ export async function withSubmissionSlot<T>(
   const tail = previous.then(() => mine);
   tails.set(key, tail);
   await previous;
+  // The provider this send prepares on (#4921): the nonce, the gas and the
+  // fees all come from it. Released once the bytes are signed, or on any way
+  // out, since the broadcast may move on.
+  let onProvider: { release(): void } | null = null;
   try {
     if (now() >= notAfterMs) {
       throw new SendPastDeadline(`send refused at its turn: the run's deadline passed while it waited — next run`);
     }
+    // Before anything that can fail: a read's fault would let the caller try
+    // its next route in this run, whose slot starts counting from now.
+    if (handedLate()) throw handedOver();
     // #3240 — the chain's route, before anything is read or signed: settings
     // that cannot be read send nothing.
     const route = armedSubmissionRoute(chainId);
     if ('unread' in route) throw new SubmissionRouteUnread(`send refused: ${route.unread}`);
+    refuseUnlessPrivate(route, chainId);
     // A private broadcast is invisible to the pending count until it is
     // mined, and this process's memory does not survive a restart, so the
     // nonce record (`privateNonce.ts`) is read too, and a record that cannot
@@ -295,14 +296,34 @@ export async function withSubmissionSlot<T>(
       }
       for (const r of rows) if (now() - r.atMs < PRIVATE_ROUTE_FLOOR_TTL_MS) held.add(r.nonce);
     }
+    onProvider = sendSessionOf(wallet).prepare();
     const pending = await getTransactionCount(wallet, { address, blockTag: 'pending' });
-    // ...and a remembered nonce is trusted for longer there.
-    const ttl = route.kind === 'private' ? PRIVATE_ROUTE_FLOOR_TTL_MS : FLOOR_TTL_MS;
     let mine = floors.get(key);
     if (!mine) floors.set(key, (mine = new Map()));
+    // A provider this process did not hand an earlier public send to says
+    // nothing about it, so it is given the same bytes before its count is
+    // believed (#4921), and the send's window starts then.
+    try {
+      await reofferPublic({ client: wallet, chainId, address, pending, now, guard: () => mayBroadcast(chainId, notAfterMs, now) });
+    } catch (err) {
+      // A late handover outranks a fault after it, for the same reason.
+      if (!handedLate()) throw err;
+    }
+    if (handedLate()) throw handedOver();
+    // The send record's own window counts beside the floor's, so a send handed
+    // over is held whatever its floor says.
+    const recent = new Set(recentPublicNonces(chainId, address, pending, now));
+    for (const n of recent) held.add(n);
+    // ...and a remembered nonce is trusted for longer on a private route.
+    const ttl = route.kind === 'private' ? PRIVATE_ROUTE_FLOOR_TTL_MS : FLOOR_TTL_MS;
     for (const [n, at] of mine) {
-      if (n < pending || now() - at >= ttl) mine.delete(n);
-      else held.add(n);
+      if (n >= pending && (recent.has(n) || now() - at < ttl)) {
+        held.add(n);
+        continue;
+      }
+      mine.delete(n);
+      // Given up. One below the count is not: another provider may lack it.
+      if (n >= pending) forgetPublicSend(chainId, address, n);
     }
     const nonce = chooseNonce(pending, held);
     // The epoch fence (#2569 r4), before the signature: a send is made only
@@ -319,6 +340,8 @@ export async function withSubmissionSlot<T>(
           throw new SendPastDeadline(`send refused before broadcast: the run's deadline passed while it was prepared — next run`);
         }
         wasSigned = true;
+        onProvider?.release();
+        sendSessionOf(wallet).signed();
       });
     } catch (err) {
       // Possibly relayed: the nonce is spoken for. A node that ANSWERED
@@ -331,53 +354,23 @@ export async function withSubmissionSlot<T>(
     mine.set(nonce, now());
     return result;
   } finally {
+    onProvider?.release();
     release();
     if (tails.get(key) === tail) tails.delete(key);
   }
 }
 
-/**
- * Answers that say the nonce IS taken: the node already holds a
- * transaction there, quite possibly this one (viem retries a broadcast
- * whose answer was lost, and the retry is refused this way). These must
- * keep the floor, or the next send reuses the nonce and replaces it.
- */
-const NONCE_TAKEN = /nonce too low|already known|known transaction|replacement transaction/i;
+/** A send put off because an earlier one was handed over late. */
+function handedOver(): EarlierSendHandedOver {
+  return new EarlierSendHandedOver('send refused at its turn: an earlier send was handed to a provider after its window had ended — next run');
+}
 
-/**
- * Whether `err` is the node's own answer refusing the transaction, as
- * opposed to an outcome nobody saw. A JSON-RPC error carries a numeric
- * `code`; a timeout or a dropped connection does not. viem's
- * `UnknownRpcError` carries `-1`, its "no code" placeholder, so that
- * counts as unseen. A request the subrequest budget refused before
- * sending is definitive too, in the other direction: nothing left the
- * Worker. The whole cause chain is read before deciding, because viem
- * wraps the node's answer and a placeholder outer code must not hide an
- * inner timeout or a nonce-taken answer.
- */
-export function isDefinitiveRejection(err: unknown): boolean {
-  const chain: unknown[] = [];
-  for (let e: unknown = err; e && chain.length < 8; e = (e as { cause?: unknown }).cause) {
-    chain.push(e);
-  }
-  if (chain.some((e) => e instanceof SubrequestBudgetExhausted)) return true;
-  // Refused by the slot before any broadcast (#2572): nothing reached the
-  // network, like the subrequest budget's refusal above.
-  if (chain.some((e) => e instanceof SendPastDeadline)) return true;
-  // Refused before the nonce read, settings or the nonce record unreadable,
-  // or the record not written before broadcast (#3240): nothing sent.
-  if (chain.some((e) => e instanceof SubmissionRouteUnread)) return true;
-  // Discarded after signing because the lease no longer left the broadcast
-  // margin (#4320): checked before any network call, nothing sent.
-  if (chain.some((e) => e instanceof LeaseLapsedBeforeBroadcast)) return true;
-  if (chain.some((e) => e instanceof TimeoutError || e instanceof HttpRequestError)) return false;
-  if (chain.some((e) => NONCE_TAKEN.test(String((e as { message?: unknown }).message ?? '')))) {
-    return false;
-  }
-  return chain.some((e) => {
-    const code = (e as { code?: unknown }).code;
-    return typeof code === 'number' && code !== -1;
-  });
+/** The last checks before one more broadcast of bytes signed earlier: the
+ *  run's deadline, its epoch and its lease. */
+async function mayBroadcast(chainId: number, notAfterMs: number, now: () => number): Promise<void> {
+  await assertEpochsHold();
+  if (now() >= notAfterMs) throw new SendPastDeadline(`send refused before broadcast: the run's deadline passed — next run`);
+  await requireLeaseForBroadcast(chainId);
 }
 
 /** Test seam: the client the private route to `url` broadcasts through. */
@@ -390,7 +383,7 @@ export function setPrivateSubmissionClientForTest(url: string, client: PublicCli
  * `submissionRoute.ts`). The one broadcast every keeper send makes: the
  * queued wallet and the raw slot (`keeperSend.ts`) both end here.
  *
- *  - public: the wallet's own RPC, as before.
+ *  - public: the network's own providers (`publicSends.ts`).
  *  - private: each private endpoint in turn (#3408), until one accepts. When
  *    every one refuses or does not answer and the chain is allowed a
  *    fallback, the SAME signed bytes go to the wallet's RPC, so no second
@@ -431,6 +424,15 @@ export async function broadcastSigned(
   }
 }
 
+/** Inside a private-only scope (#4451), refuse a route that is not private,
+ *  before anything is read, signed or sent. */
+function refuseUnlessPrivate(route: { kind: 'public' | 'private' }, chainId: number): void {
+  const what = privateOnlyScope();
+  if (what !== null && route.kind !== 'private') {
+    throw new SubmissionRouteUnread(`send refused: ${what} goes only by a private route, and chain ${chainId} has none`);
+  }
+}
+
 /** Whether a broadcast that threw may still have reached the network. */
 function mayHaveLeft(err: unknown): boolean {
   return (
@@ -464,7 +466,12 @@ async function broadcastSignedOnce(
 ): Promise<Hex> {
   const route = armedSubmissionRoute(chainId);
   if ('unread' in route) throw new SubmissionRouteUnread(`send refused: ${route.unread}`);
+  refuseUnlessPrivate(route, chainId);
   const isPrivate = route.kind === 'private';
+  // #4451 — a private-only send (`withPrivateOnly`) never goes public: no
+  // fallback after every private endpoint fails, and no public copy of an
+  // accepted send that stays unmined.
+  const fallback = isPrivate && route.fallback && privateOnlyScope() === null;
 
   // One rule for the nonce record, on every route (Codex #3275 r1, r2, r4,
   // r5, r7, r8). A row for this nonce is written BEFORE the bytes leave the
@@ -530,11 +537,15 @@ async function broadcastSignedOnce(
     }
   }
 
+  // The network's own providers, under the public send rules (#4921).
+  const sendPublicly = () =>
+    broadcastPublic({ client: wallet, chainId, address, serialized, now, guard: () => mayBroadcast(chainId, notAfterMs, now) });
+
   if (!isPrivate) {
     const lapsed = await leaseLapsedBefore(chainId, [], release);
     if (lapsed) throw lapsed;
     try {
-      return await wallet.sendRawTransaction({ serializedTransaction: serialized });
+      return await sendPublicly();
     } catch (err) {
       await release(err);
       throw err;
@@ -558,7 +569,7 @@ async function broadcastSignedOnce(
     if (lapsed) throw lapsed;
     try {
       const hash = await sendPrivately(wallet, endpoint, serialized);
-      if (route.fallback && address && nonce !== undefined && reservedAtMs !== undefined) {
+      if (fallback && address && nonce !== undefined && reservedAtMs !== undefined) {
         await recordAccepted({ chainId, address, nonce, hash, serialized, atMs: now(), reservedAtMs });
       }
       return hash;
@@ -574,7 +585,7 @@ async function broadcastSignedOnce(
   // The error a failed private broadcast throws: one that may have relayed
   // keeps the nonce reserved and the hash findable, so it outranks a refusal.
   const privateErr = failures.find((e) => !isDefinitiveRejection(e)) ?? failures[failures.length - 1];
-  if (!route.fallback) {
+  if (!fallback) {
     await release(privateErr);
     throw privateErr;
   }
@@ -583,7 +594,7 @@ async function broadcastSignedOnce(
   const lapsed = await leaseLapsedBefore(chainId, failures, release);
   if (lapsed) throw lapsed;
   try {
-    const hash = await wallet.sendRawTransaction({ serializedTransaction: serialized });
+    const hash = await sendPublicly();
     const line = `every private endpoint failed, so the same signed transaction ${hash} was sent through the public RPC, as ${PRIVATE_TX_FALLBACK_VAR} allows`;
     console.warn(`[submission] chain=${chainId} ${line}`);
     reportPublicFallback(chainId, line);
@@ -782,7 +793,11 @@ export function queuedWallet(
       // no submission slot. It is still signed by the local key, so it is held
       // to the same ceilings before signing (#3543): every signature this
       // wallet makes passes the guard, whichever path reaches it.
+      // Never inside an attempt (#4921): the attempt learns from the slot that
+      // it has signed, and one that did not could be made again as a second
+      // transaction.
       if (args.nonce !== undefined) {
+        if (sendSessionOf(base).attempt) throw new Error('send refused: a send inside an attempt takes its nonce from the submission slot');
         const request = withGasLimitRule(
           args,
           await prepareTransactionRequest(base, { ...(args as object), account } as never),
@@ -790,7 +805,13 @@ export function queuedWallet(
         const serialized = await signGuarded(chainId, account, request as object);
         await requireLeaseForBroadcast(chainId);
         try {
-          const hash = await sendRawTransaction(base, { serializedTransaction: serialized });
+          const hash = await broadcastPublic({
+            client: base,
+            chainId,
+            address: account.address,
+            serialized,
+            guard: () => mayBroadcast(chainId, notAfterMs, Date.now),
+          });
           noteBroadcast(chainId, serialized, hash, true);
           return hash;
         } catch (err) {

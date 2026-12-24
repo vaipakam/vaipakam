@@ -8,6 +8,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
@@ -26,6 +27,7 @@ import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Hashes} from "@openzeppelin/contracts/utils/cryptography/Hashes.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  CollectionOfferTest
@@ -258,6 +260,23 @@ contract CollectionOfferTest is SetupTest {
         assertEq(uint8(_take(id, 5, _noProof())), uint8(CollectionOfferFacet.TakeFailure.Closed));
     }
 
+    /// #4475 — a collection fill carries the borrower's signed bound to the
+    /// stamp like any accept. NFT collateral is not liquid, so it stamps no
+    /// liquidation line and no discount: even the tightest bound (the
+    /// highest line, no discount) is met, and the zero stamp is recorded.
+    function test_4475_fillCarriesTheBoundAndNftCollateralMeetsAnyBound() public {
+        uint256 id = _create(_set(LibVaipakam.CollateralSetKind.Collection), 1);
+        (LibAcceptTerms.AcceptTerms memory t,) = _terms(id, 4);
+        t.minLiquidationLtvBps = 10_000;
+        t.maxLiqDiscountBps = 0;
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+        vm.prank(borrower);
+        uint256 loanId = CollectionOfferFacet(address(diamond)).fillCollectionOffer(id, 4, _noProof(), t, sig);
+        LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(ln.liquidationLtvBpsAtInit, 0, "no line on NFT collateral");
+        assertEq(ln.liqDiscountBpsAtInit, 0, "no discount on NFT collateral");
+    }
+
     /// #3744 — the loans a collection offer opens belong to whoever holds
     /// the collection offer's token: each slice's token, and so each loan's
     /// lender side, goes to that holder; the creator's vault still funds it.
@@ -425,11 +444,11 @@ contract CollectionOfferTest is SetupTest {
         p.prepayAsset = mockERC20;
         p.expiresAt = 0;
         vm.prank(borrower);
-        uint256 borrowerOffer = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 borrowerOffer = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         _aged(id);
         _aged(borrowerOffer);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(id, borrowerOffer, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(id, borrowerOffer, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.CollectionParent)
         );
         uint256 loanId = CollectionOfferFacet(address(diamond)).matchCollectionOffer(id, borrowerOffer, _noProof());

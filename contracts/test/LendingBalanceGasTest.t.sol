@@ -13,6 +13,7 @@ import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  LendingBalanceGasTest
 /// @notice #3811 §16 — the gas of the lending-balance ledger at the TOP of
@@ -53,7 +54,7 @@ contract LendingBalanceGasTest is InstantMarketBase {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     /// @dev A lender with eight active slots on the pair closing on `days_`
@@ -210,11 +211,16 @@ contract LendingBalanceGasTest is InstantMarketBase {
     }
 
     /// @dev Measured when the ledger was built (forge 1.5.1 and the CI pin,
-    ///      1.8.3, read the same on these paths): fill 6.33M at four days, repay 837k
-    ///      at four days, the dearest owner step
+    ///      1.8.3, read the same on these paths): fill 6.33M at four days,
+    ///      the dearest owner step
     ///      (set the 32nd slot) 1.03M, the dearest view (owner slots) 940k.
+    ///      Repay, measured on 2026-12-23 (forge 1.8.3 and 1.8.6 read the
+    ///      same): 946k at four closing days, 919k at one. 71k of either is
+    ///      the reservation of the lender's final claim in the lender's vault,
+    ///      which every ERC-20 repayment makes once, however many closing days
+    ///      there are. The 27k between the two is the ledger's day places.
     uint256 internal constant FILL_CEILING = 7_000_000;
-    uint256 internal constant REPAY_CEILING = 925_000;
+    uint256 internal constant REPAY_CEILING = 1_040_000;
     uint256 internal constant STEP_CEILING = 1_140_000;
     uint256 internal constant VIEW_CEILING = 1_040_000;
     /// @dev The fill bound on 32M networks at the measured costs.

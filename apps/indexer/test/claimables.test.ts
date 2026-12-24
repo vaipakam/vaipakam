@@ -103,6 +103,35 @@ describe('GET /claimables/:address', () => {
     expect(body.asBorrower.map((l) => l.loanId)).toEqual([1]); // other side stays
   });
 
+  it('keeps a lender whose claim left a basket slice until the last slice has moved, and only the lender side', async () => {
+    const h = makeHarness();
+    h.seed(1, 'defaulted', ME, ME);
+    let n = 0;
+    const event = (kind: string, args: Record<string, unknown> = {}) =>
+      h.db
+        .prepare(
+          `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, actor, args_json, block_at)
+           VALUES (84532, 1, ?, '0xabc', ?, 1, ?, ?, 0)`,
+        )
+        .run(n++, kind, ME, JSON.stringify(args));
+    const lender = async () => (await h.call()).asLender.map((l) => l.loanId);
+    // The claim: one slice moved, two were refused.
+    event('BasketSliceHandedOver', { asset: '0xA' });
+    event('BasketSliceKept', { asset: '0xB' });
+    event('BasketSliceKept', { asset: '0xC' });
+    event('LenderFundsClaimed');
+    event('BorrowerFundsClaimed');
+    const body = await h.call();
+    expect(body.asLender.map((l) => l.loanId)).toEqual([1]);
+    expect(body.asBorrower).toEqual([]);
+    // A later try moves one and is refused the other again.
+    event('BasketSliceHandedOver', { asset: '0xB' });
+    event('BasketSliceKept', { asset: '0xC' });
+    expect(await lender()).toEqual([1]);
+    event('BasketSliceHandedOver', { asset: '0xC' });
+    expect(await lender()).toEqual([]);
+  });
+
   // #1247 PAG-007 — the candidate scan is capped at the 200
   // most-recently-terminal loans (updated_at DESC, loan_id tiebreak),
   // with `truncated` saying depth was dropped. A wallet with more

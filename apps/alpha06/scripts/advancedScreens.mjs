@@ -48,7 +48,7 @@ window.renderReview=(lang,side,theme)=>{
   const r=window.fixture={trade,stake:lend?amount:collateral,fee:[10n,30n,20n],share:500n,balance:20n*10n**18n,allowance:0n,gate:true,ltv:6000n,cap:7500n,time:1800000000n,band:{available:true,outside:true,above:lend,distanceBps:250,termAverage1e18:lend?25000000000000000n:75000000000000000n},floor:5n*10n**15n,amountCap:12n*10n**18n}
   const legs=[1,2].map(id=>({o:{id,owner:id===1?account:other,direct:amount/2n,collateral:collateral/2n,rate:500,days:30},r,fee:5n*10n**15n,interest:2n*10n**16n}))
   window.batch={legs,amount,stake:collateral,apr:500,fee:10n**16n,interest:4n*10n**16n,allowance:0n}
-  window.quote={...window.batch,rate:500,gate:true,unusual:true,limited:true,cost:5n*10n**16n,until:1800000100n,wallet:collateral/2n,vault:collateral/2n,ltv:6000n,direct:{review:r},fills:legs.map(({o})=>({amount:o.direct,collateral:o.collateral,rateBps:500n})),sources:[{owner:account,offerId:1},{owner:other,slot:0}]}
+  window.quote={...window.batch,health:[1600000000000000000n,1750000000000000000n],rate:500,gate:true,unusual:true,limited:true,cost:5n*10n**16n,until:1800000100n,wallet:collateral/2n,vault:collateral/2n,ltv:6000n,direct:{review:r},fills:legs.map(({o})=>({amount:o.direct,collateral:o.collateral,rateBps:500n})),sources:[{owner:account,offerId:1},{owner:other,slot:0}]}
   root.render(<DisplayLanguage.Provider value={lang}><WalletContext.Provider value={provider}>
    <div key={lang+side+theme}>
    {side==='withdraw'||side==='release'?<Transfer close={props.close} preview={side==='release'?amount/2n:0n}

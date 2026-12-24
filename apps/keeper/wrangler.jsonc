@@ -360,6 +360,17 @@
   //     into their own intent; pays the keeper nothing. Ships unset. Runs
   //     only for slots that lend again what comes back (`getRelendReturns`,
   //     #3934 K3), like the roll. Arming it is an owner decision.
+  //   - BASKET_MATCH_ENABLED — 'true' arms the matcher's basket match step
+  //     (#4537 part D): a lender's and a borrower's basket offer that fit are
+  //     previewed (`previewBasketMatch`), simulated and matched with
+  //     `matchBasketOffers`. The loan opens from the parties' own vaults; the
+  //     keeper is paid the matcher's slice of the opening fee. Ships unset.
+  //   - BASKET_SLOT_FILL_ENABLED — 'true' arms the matcher's basket slot fill
+  //     step (#4537 A3d-2): a borrower's basket offer is filled whole from a
+  //     lender's basket Auto-lend slot that names every pledged asset, after
+  //     `previewBasketSlot` and a simulation, with `matchBasketSlot`. The loan
+  //     opens from the parties' own vaults. Ships unset.
+  //     Arming it is an owner decision.
   //   - AUTO_EXTEND_ENABLED — 'true' arms the open loan-extension pass
   //     (#3934 K3): `extendLoanInPlace(loanId)` for loans whose borrower
   //     turned on automatic extension, at the rule's rate and term. Ships
@@ -436,6 +447,11 @@
   //     minute. Permissionless; it pays only gas and moves nothing to the
   //     keeper. Ships unset. Needs no on-chain role. Arming it is an owner
   //     decision.
+  //   - GRACE_SALE_ENABLED — 'true' arms the #3334 grace-period sale pass:
+  //     postGraceSaleByAnyone for ERC-20 loans on ERC-20 collateral in grace,
+  //     every minute. The contract sizes the lot and sets the price. Pays only
+  //     gas and moves nothing to the keeper. Ships unset. Needs no on-chain
+  //     role. Arming it is an owner decision.
   //   - PROTECTED_ACCOUNT_ENABLED — 'true' arms the #3088 protected account
   //     pass: releasePayout for queued rows past their delay, and the finalize calls of matured protected-mode
   //     changes, every minute. Permissionless; it pays only gas and moves
@@ -579,7 +595,9 @@
   //     (wei, default 50000e18 = the on-chain lane default; the ceiling on
   //     each remitted part, #918), REWARD_REMIT_MIN_PART (wei, default
   //     1000e18; the smallest part that may leave its day owing, #2960),
-  //     REWARD_COMMIT_LOOKBACK_DAYS (default 14), REWARD_DAY_CLOSE_MAX_FEE_WEI
+  //     REWARD_COMMIT_LOOKBACK_DAYS (default 14), REWARD_REMIT_MAX_FEE_WEI,
+  //     REWARD_REMIT_ACK_MAX_FEE_WEI, REWARD_COMMIT_MAX_FEE_WEI (each pass's
+  //     message fee ceiling per send, default 0.002 native), REWARD_DAY_CLOSE_MAX_FEE_WEI
   //     (per-chain CCIP fee ceiling per send, default 0.002 native; #2627),
   //     REWARD_CLOSE_OUT_WINDOW_DAYS (default 60; #2984),
   //     REWARD_ZEROED_DAY_WINDOW_DAYS (default 60; #2984),

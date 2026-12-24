@@ -1163,7 +1163,7 @@ the file says, receives none of them.
 
 | Environment | Branch rule | Secrets | Jobs |
 | --- | --- | --- | --- |
-| `main-only` | `main` | `ADD_TO_PROJECT_PAT`, `TG_OPS_BOT_TOKEN`, `TG_OPS_CHAT_ID`, `B2_ARCHIVE_READ_KEY_ID`, `B2_ARCHIVE_READ_KEY`, `B2_LEDGER_KEY_ID`, `B2_LEDGER_KEY`, `CLOUDFLARE_DEPLOY_READ_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `LAUNCH_CHECK_RPC_URLS`, `REVIEW_REPO_TOKEN` | add-to-project, project-board-reconcile, iteration-kickoff-sync, backup-ledger `watch`, deploy-lag and served-build `probe`, the shared `alert-issue` job, promote-one `candidate`, claude, launch-check `chains` and launch-check-chain `probe`, review-findings `report` |
+| `main-only` | `main` | `ADD_TO_PROJECT_PAT`, `TG_OPS_BOT_TOKEN`, `TG_OPS_CHAT_ID`, `B2_ARCHIVE_READ_KEY_ID`, `B2_ARCHIVE_READ_KEY`, `B2_LEDGER_KEY_ID`, `B2_LEDGER_KEY`, `CLOUDFLARE_DEPLOY_READ_TOKEN`, `LAUNCH_CHECK_RPC_URLS`, `REVIEW_REPO_TOKEN` | add-to-project, project-board-reconcile, iteration-kickoff-sync, backup-ledger `watch`, deploy-lag and served-build `probe`, the shared `alert-issue` job, promote-one `candidate`, launch-check `chains` and launch-check-chain `probe`, review-findings `report` |
 | `site-production` | `main`, plus a required human reviewer | `CLOUDFLARE_PROMOTE_TOKEN`, `CLOUDFLARE_DEPLOY_READ_TOKEN` | promote-one `promote` |
 | `release-gate` | the `release/*` branches and the `v*` tags | `REVIEW_REPO_TOKEN` | mainnet-gate `review findings closed` |
 
@@ -1178,10 +1178,6 @@ Consequences worth knowing:
 
 - **A job that needs a secret cannot run on a pull request.** The probes keep
   their `selftest` jobs for PRs, which need no secret.
-- **`@claude` answers issue and PR-conversation comments only.** The
-  inline review-comment and review events run the PULL REQUEST's own copy of
-  the workflow, so they cannot be admitted to `main-only`, and they were
-  dropped from `claude.yml`.
 - **Adding a secret:** add it to the environment, never to the repository,
   and give the job that reads it `environment:` plus the ref check. A
   reusable workflow reads an environment secret only in its own job that
@@ -1705,13 +1701,12 @@ assert it.
   shape): one signed transaction per user action, never a multi-step
   sequence the user can abandon midway.
 - **General origination and liquidity classification never gate asset
-  ELIGIBILITY on admin or governance configuration;** an explicitly
-  specialised surface may gate where its
-  design makes an allowlist its primary defence — the swap-to-repay
-  intent path requires both legs on its per-token allowlists
-  (`SwapToRepayIntentFacet`, `cfgIntentAllowed*Tokens`) against
-  fee-on-transfer and rebasing tokens, and that guard stays. Do not add
-  an allowlist check to a general origination path.
+  ELIGIBILITY on admin or governance configuration;** a specialised
+  surface defends against odd tokens by measuring what
+  arrives, never by a token list. The swap-to-repay intent path carried
+  per-token lists until #4572 removed them; it measures the lot, the
+  proceeds and each payout leg instead. Do not add an allowlist check to
+  any origination or close-out path.
 
 ### 12.10 Project-board nuances
 

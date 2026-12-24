@@ -1,4 +1,8 @@
 import { useAdvancedText, useTransactionText } from './displayContext.ts'
+import { Notice } from './Notice.tsx'
+import {RiskRange} from "./RiskRange.tsx"
+import { refusal } from './waveRefusal.ts'
+import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -26,7 +30,7 @@ function ReturnsScan() {
       tick(Math.floor(Date.now() / 1000))
       if (document.hidden) return
       try {
-        const reply = await fetch(indexer + '/keeper/steps?chainId=' + network.id, {
+        const reply = await indexed(network.id, indexer + '/keeper/steps?chainId=' + network.id, {
           credentials: 'omit', cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         })
@@ -191,6 +195,7 @@ function Asset({
       <section className="fundFlow">
         <strong>Reinvestment <Help topic="lending/reinvestment"/></strong>
         <span>Outstanding across listed rules · {exact(data.rules.reduce((n,r)=>n+r.livePrincipal,0n))} {coin}</span>
+        <span>Each rule’s Reinvest setting controls whether returned funds can be lent again. Adding funds does not change that setting.</span>
         <ReturnsScan />
         <a href="#/activity/mine">My activity · Reinvestment history →</a>
       </section>
@@ -284,6 +289,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
   const room = ruleCapacity(data.rules, data.timestamp, data.slotLimits, term?.until)
   const full = data.rules.filter((r) => symbol(r.collateralAsset) === pair.pledge).length >= 8
   const limit = data.limits[assets[pair.pledge].toLowerCase()]
+  const line = data.lines[assets[pair.pledge].toLowerCase()]
   const plan = term && {
     ...term,
     pair,
@@ -378,7 +384,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
       <p>
         {data.stops[assets[pair.pledge].toLowerCase()] ??
           (limit
-            ? 'Current opening limit · ' + pct(limit) + '. Choose this or lower.'
+            ? 'Current opening limit · ' + pct(limit) + '. Applies at opening.'
             : 'Opening limit unavailable for this collateral.')}
       </p>
       <div className="funds">
@@ -396,7 +402,10 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
                   />
                 </span>
               </label>
-              {(i >= 2 || data.minimum !== undefined) && (
+              {i === 3 && line && limit ? (<>
+                <RiskRange line={line} upper={limit} value={Number(parse(ltv,2)) || undefined} change={v=>update([cap,min,rate,(v/100).toFixed(2)])} />
+                <small>Changes only the maximum LTV. Health uses the current liquidation threshold. Each fill can differ.</small>
+              </>) : (i >= 2 || data.minimum !== undefined) && (
                 <Slider
                   label={['Unlent balance', 'Loan cap', 'APR', 'Loan to value'][i]}
                   max={[data.available, parse(cap), 10000n, BigInt(limit || 0)][i]}
@@ -483,6 +492,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           }),
         )
     } catch (e) {
+      const reason = refusal(e)
       set(undefined)
       accept(false)
       check(false)
@@ -490,7 +500,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
       status(
         sent
           ? 'Check the receipt before trying again.'
-          : e instanceof Error && e.constructor === Error
+          : reason ? reason : e instanceof Error && e.constructor === Error
             ? e.message
             : 'Could not verify this action. Check terms, token balance, approvals, slot limits and minimum fill.',
       )
@@ -545,6 +555,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
             </p>
           )}
           {preview?.route && <p className="destination">Expected route · {preview.route}</p>}
+          {action.kind === 'Add funds' && <p>Adding funds requires a vault signature. Token approval alone does not add funds. Each rule’s Reinvest setting controls whether returned funds can be lent again.</p>}
           {preview && action.kind === 'Add funds' && (
             <p>
               {a('walletCap')} · {exact(preview.debit)} {data.coin}.{' '}
@@ -585,7 +596,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
         </>
       )}
       <p className="destination" role="status">
-        {txText(message)}
+        <Notice text={txText(message)}/>
       </p>
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">

@@ -198,7 +198,45 @@ abstract contract DiamondFacetNames {
     ///      selling a token from the holder's own vault).
     ///      160 → 161 with `ConfidenceTierFacet` (#4083 — the on-chain
     ///      confidence tier).
-    function cutFacetNames() internal pure returns (string[161] memory) {
+    ///      161 → 162 with `LoanOpenRecordFacet` (the loan's opening record,
+    ///      split off LoanFacet for EIP-170, #3851).
+    ///      162 → 163 with `CadenceAdmissionFacet` (the cadence rule's
+    ///      hosts, split off OfferPreviewFacet for EIP-170, #4475).
+    ///      163 → 164 with `ConfidenceReadingFacet` (#4083 — one pool's part
+    ///      in a reading, split off `ConfidenceTierFacet` for EIP-170).
+    ///      164 → 166 with `RateAuctionFacet` and `RateAuctionSettleFacet`
+    ///      (#4132, the rate auction).
+    ///      168 → 169 with `BasketFacet` (the basket switch and the
+    ///      collateral views, #4537).
+    ///      169 → 170 with `BasketOfferFacet` (posting a basket offer,
+    ///      #4537 A3).
+    ///      170 → 172 with `BasketLoanFacet` (opening a basket loan's
+    ///      collateral) and `BasketAcceptFacet` (accepting a basket offer),
+    ///      #4537 A3b.
+    ///      172 → 173 with `BasketSignedOfferFacet` (accepting a lender's
+    ///      signed basket offer, #4537 A3c).
+    ///      173 → 174 with `BasketSlotFacet` (a lender's basket Auto-lend
+    ///      slot, #4537 A3d).
+    ///      174 → 175 with `BasketSaleFacet` (the basket close-out sale,
+    ///      #4537 part C); 175 → 176 with `BasketLiquidationFacet` (the
+    ///      basket liquidation entry and default, #4537 part C2).
+    ///      176 → 177 with `BasketReduceFacet` (the reducing form's booking and
+    ///      preview, #4537 part C2b).
+    ///      177 → 178 with `BasketMatchFacet` (matching two basket offers,
+    ///      #4537 A3b-2); 178 → 179 with `BasketSlotMatchFacet` (filling a
+    ///      borrower's basket offer from a basket slot, #4537 A3d-2).
+    ///      179 → 181 with `BasketOpenSaleFacet` and `BasketOpenStepFacet`
+    ///      (the basket steps that leave the loan open, #4537 part C3).
+    ///      181 → 182 with `BasketHolderStepFacet` (the basket steps the
+    ///      holder chooses, #4537 part C3b). 182 → 184 with `BasketExitFacet`
+    ///      and `BasketExitPlanFacet` (the exit instruction on a basket,
+    ///      #4537 part C3c). 184 → 185 with `BasketInKindFacet` (the in-kind
+    ///      split of a basket close-out, #4537 part C4). 185 → 186 with
+    ///      `SignedCollectionOfferFacet` (the signed collection offer's fill,
+    ///      split off CollectionOfferFacet, #4734). 186 → 187 with
+    ///      `MatchPreviewFacet` (the offer-to-offer match preview, split off
+    ///      OfferMatchFacet, #4734).
+    function cutFacetNames() internal pure returns (string[187] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -220,6 +258,30 @@ abstract contract DiamondFacetNames {
             "InteractionRewardsLensFacet",
             "LegalFacet",
             "LoanFacet",
+            // #3851 — the loan's opening record, split off LoanFacet.
+            "LoanOpenRecordFacet",
+            // #4475 — the cadence rule's hosts, split off OfferPreviewFacet.
+            "CadenceAdmissionFacet",
+            // #4537 — basket loans: the switch and the collateral reads.
+            "BasketFacet",
+            "BasketOfferFacet",
+            "BasketLoanFacet",
+            "BasketAcceptFacet",
+            "BasketSignedOfferFacet",
+            "BasketSlotFacet",
+            "BasketSaleFacet",
+            "BasketLiquidationFacet",
+            "BasketReduceFacet",
+            "BasketMatchFacet",
+            "BasketSlotMatchFacet",
+            "BasketOpenSaleFacet",
+            "BasketOpenStepFacet",
+            "BasketHolderStepFacet",
+            "BasketExitFacet",
+            "BasketExitPlanFacet",
+            "BasketInKindFacet",
+            "SignedCollectionOfferFacet",
+            "MatchPreviewFacet",
             "MetricsDashboardFacet",
             "MetricsFacet",
             "OfferAcceptFacet",
@@ -428,10 +490,15 @@ abstract contract DiamondFacetNames {
             "CollateralSwapCheckFacet",
             // Repayment from the payer's own vault balance (#4211).
             "VaultRepayFacet",
+            // #4132 — the rate auction.
+            "RateAuctionFacet",
+            "RateAuctionSettleFacet",
             // Repayment by selling a token from the holder's own vault (#4210).
             "VaultAssetRepayFacet",
             // The on-chain confidence tier (#4083).
             "ConfidenceTierFacet",
+            // One pool's part in a reading, split off ConfidenceTierFacet.
+            "ConfidenceReadingFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             // The partial swap-to-repay's settlement (EIP-170 split off
@@ -548,7 +615,10 @@ abstract contract DiamondFacetNames {
             // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
             "IntentPreviewFacet",
             // #3206 — the withdrawal limit's host.
-            "OutflowLimitFacet"
+            "OutflowLimitFacet",
+            // #3334 — the grace-period sale on the limit-order route.
+            "GraceSaleFacet",
+            "GraceSaleQuoteFacet"
         ];
     }
 }

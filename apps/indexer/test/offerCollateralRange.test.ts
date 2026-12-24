@@ -125,8 +125,9 @@ describe('the range backfill lane (#2382 r1/r2)', () => {
   it('stops starting rows once a row no longer fits either meter (a soft stop)', async () => {
     const h = createSqliteD1(migrations());
     for (let i = 1; i <= 20; i++) seed(h, { offer_id: String(i) });
-    // External: 9 → four rows at 2 chain reads each (the selection is D1).
-    const budget = createBudget('test', { external: 9, d1Queries: 1_000 });
+    // External: 5 → two rows at 2 chain reads each (the selection is D1), under
+    // the few failed rows that end the lane on their own (`workRotation.ts`).
+    const budget = createBudget('test', { external: 5, d1Queries: 1_000 });
     const reads: number[] = [];
     await refreshStubOffers(
       costlyClient(budget, reads),
@@ -136,7 +137,7 @@ describe('the range backfill lane (#2382 r1/r2)', () => {
       budget,
       AT,
     );
-    expect(reads.length).toBe(4);
+    expect(reads.length).toBe(2);
     // D1 queries are a second ceiling (#2382 r2): with none left after the
     // selection, no row starts however many subrequests remain.
     const tight = createBudget('test', { external: 1_000, d1Queries: 1 });
@@ -178,8 +179,8 @@ describe('a match marks the borrower offer’s fills unread (#2382 r2)', () => {
   it('nulls only the named offers’ fills, which re-queues them for the refresh lane', async () => {
     const h = createSqliteD1(migrations());
     // Refinance tag already read (#2528), so only the fill marker can queue a row.
-    seed(h, { offer_id: '1', collateral_amount_max: '400', collateral_amount_filled: '0', collateral_range_stale: 0, refinance_target_loan_id: 0 });
-    seed(h, { offer_id: '2', collateral_amount_max: '400', collateral_amount_filled: '0', collateral_range_stale: 0, refinance_target_loan_id: 0 });
+    seed(h, { offer_id: '1', collateral_amount_max: '400', collateral_amount_filled: '0', collateral_range_stale: 0, refinance_target_loan_id: 0, due_by: 0, min_term_days: 1 });
+    seed(h, { offer_id: '2', collateral_amount_max: '400', collateral_amount_filled: '0', collateral_range_stale: 0, refinance_target_loan_id: 0, due_by: 0, min_term_days: 1 });
     await markBorrowerFillsUnread({ DB: h.d1 } as unknown as Env, 84532, [[1, { block: 900, txIndex: 2, logIndex: 7 }]]);
     const rows = h.db
       .prepare('SELECT offer_id, collateral_amount_filled AS f FROM offers ORDER BY offer_id')
@@ -295,19 +296,19 @@ describe('the heal lanes run LAST in the pass (#2382 r2/r6)', () => {
     const p = fn('async function processOfferLogs(');
     expect(p).toContain('is_stub, collateral_range_stale,');
     // The binds after the two literals: created_at, expires_at, fill_mode,
-    // refinance_target_loan_id (#2528), link_kind (#4147), first_seen_block,
+    // refinance_target_loan_id (#2528), due_by (#4734), min_term_days (0165), link_kind (#4147), first_seen_block,
     // the OfferCreated log index (#3205), the seen/updated stamps and the
     // three last-event columns (#3921 B2).
-    expect(p).toMatch(/\?, 0, 1, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)`/);
+    expect(p).toMatch(/\?, 0, 1, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)`/);
   });
 
   it('records each offer’s market link from its events, never from the unpinned read (#4147)', () => {
     const p = fn('async function processOfferLogs(');
     // Creation: the companion event's link goes into both inserts (detail and stub).
     expect(p).toContain("if (log.eventName === 'OfferCreatedDetails') {");
-    expect(p).toContain('createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));');
+    expect(p).toContain('createdLink.set(a.offerId as bigint, Number(fields.linkKind));');
     expect(p.split('createdLink.get(o.offerId) ?? null,').length - 1).toBe(2);
-    expect(p).toContain('refinance_target_loan_id, link_kind,');
+    expect(p).toContain('refinance_target_loan_id, due_by, min_term_days, link_kind,');
     expect(p).toContain('is_stub, link_kind,');
     // An edit: the post-image's link, replayed in log order with the rest.
     expect(p).toContain('linkKind: Number(a.linkKind),');
