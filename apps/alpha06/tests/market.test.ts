@@ -71,7 +71,7 @@ test('direct principal uses role-specific endpoint, excludes stale and unrelated
     makerTerms: { state: 'current' },
   }
   assert.equal(quote(row, 10)?.direct, 9n)
-  assert.equal(quote({ ...row, offerType: 1 }, 10)?.direct, 3n)
+  assert.equal(quote({ ...row, dueBy: 0, offerType: 1 }, 10)?.direct, 3n)
   for (const extra of [
     { makerTerms: null },
     { expiresAt: 9 },

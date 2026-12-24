@@ -33,6 +33,7 @@ import type { Refusal } from '../eligibility/types';
 import type { BookRow } from '../offers/book';
 import { lifFeeOf, lifTermsOf, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import { answerOrNull } from '../reads/answer';
+import { screenOutage } from '../sanctions/posture';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
@@ -108,6 +109,17 @@ export type MatchErrorName = (typeof MATCH_ERRORS)[number];
 
 export const MATCH_OK = MATCH_ERRORS.indexOf('Ok');
 
+/** The app's own code beside the protocol's: `Sanctioned` where the opening
+ *  screen can't be read and the sender is not flagged. */
+export const MATCH_SCREEN_UNAVAILABLE = -1;
+
+/** The preview's code, with `Sanctioned` told apart: it answers both for a
+ *  flagged sender and for a screen that can't be read. */
+export async function matchCodeOf(c: PublicClient, diamond: Hex, sender: Hex, code: number, blockNumber: bigint): Promise<number> {
+  if (MATCH_ERRORS[code] !== 'Sanctioned') return code;
+  return (await screenOutage(c, diamond, [sender], blockNumber)) ? MATCH_SCREEN_UNAVAILABLE : code;
+}
+
 /** The words for each refusal, by name. */
 const REFUSAL: Readonly<Record<MatchErrorName, CopyKey>> = {
   Ok: 'matchBand.codeOk',
@@ -150,6 +162,7 @@ const REFUSAL: Readonly<Record<MatchErrorName, CopyKey>> = {
 
 /** Why the protocol refuses a pair, in words. */
 export function refusalText(code: number, copy: Copy): string {
+  if (code === MATCH_SCREEN_UNAVAILABLE) return copy.text('matchBand.codeScreenUnavailable');
   const name = MATCH_ERRORS[code];
   return name ? copy.text(REFUSAL[name]) : copy.format('matchBand.codeOther', { code: String(code) });
 }
@@ -285,7 +298,8 @@ export async function readPairVerdict(c: PublicClient, diamond: Hex, pair: Match
   const v = await answerOrNull(
     c.readContract({ address: diamond, abi: MATCH_PREVIEW, functionName: 'previewMatch', args: [pair.ask.id, pair.bid.id, sender, sender], blockNumber }),
   );
-  return verdictFrom(v);
+  const verdict = verdictFrom(v);
+  return verdict && { ...verdict, code: await matchCodeOf(c, diamond, sender, verdict.code, blockNumber) };
 }
 
 /** The settings and every pair's verdict, at one block, as `sender` would
@@ -391,14 +405,16 @@ export async function readMatchReview(own: OwnStateClient, diamond: Hex, pair: M
   return { ...base, dryRun: dry.kind === 'answered' ? null : dry.kind === 'reverted' ? refusalFromError(dry.error) : 'unread', readAt: Date.now() };
 }
 
-/** What a re-read found changed, in words, or null. */
-export function matchChanged(a: MatchReview, b: MatchReview, copy: Pick<CopyAccess, 'text'>): string | null {
+/** What a re-read found changed, in words, or null. The amount and collateral
+ *  the protocol would match move with prices; the open review restates them
+ *  (`figures` false) and only the check at Confirm compares them. */
+export function matchChanged(a: MatchReview, b: MatchReview, copy: Pick<CopyAccess, 'text'>, figures = true): string | null {
   const { text } = copy;
   const va = a.verdict;
   const vb = b.verdict;
   if (
     (va === null) !== (vb === null) ||
-    (va && vb && (va.code !== vb.code || va.amount !== vb.amount || va.rateBps !== vb.rateBps || va.collateral !== vb.collateral))
+    (va && vb && (va.code !== vb.code || va.rateBps !== vb.rateBps || (figures && (va.amount !== vb.amount || va.collateral !== vb.collateral))))
   )
     return text('matchBand.changedTerms');
   const sa = a.settings;

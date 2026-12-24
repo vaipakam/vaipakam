@@ -2,8 +2,126 @@
   "_readme": [
     "Every entry point anyone may call, on the Diamond and on the contracts shipped beside it, with what backs it (#2984).",
     "Checked by contracts/script/check-permissionless-steps.mjs (predeploy-check step 1e; the keeper typecheck runs its --ledger-only half). Its header defines each class.",
+    "A keeper row a close-out or a promise to a user depends on carries `launch: \"required\"` and a `reason`; those rows are the one list of keeper flags every main network needs on. A row whose flag arms a step inside another pass names that pass's own flag as `parent`.",
+    "`flags` covers the keeper's on/off flags no row speaks for: `required` ones arm a step that calls nothing anyone may call, and `notRequired` says why each other flag is not on the list. A gap row a feature needs carries `launch: \"required\"` and that `feature`; a network keeps it off until a keeper runs the step.",
     "An open entry point with no row fails the check, and so does a row for a function that is gated or gone. Add a row with the function that adds the entry point."
   ],
+  "flags": {
+    "required": {
+      "PROTECTED_ALERTS_ENABLED": {
+        "reason": "promised",
+        "feature": "always",
+        "parent": "PROTECTED_ACCOUNT_ENABLED",
+        "what": "warns the owner of a protected vault of a lock, a queued payout or a proposed replacement"
+      },
+      "PROTECTED_LOCK_ENABLED": {
+        "reason": "promised",
+        "feature": "keeper.lockByChat",
+        "parent": "PROTECTED_ACCOUNT_ENABLED",
+        "what": "locks a protected vault when its owner sends LOCK from the linked chat, under the owner's own grant"
+      },
+      "AUTOMATION_NOTICE_ENABLED": {
+        "reason": "promised",
+        "feature": "always",
+        "what": "tells a borrower that an automatic step they set has not run"
+      },
+      "TERMS_ALERT_ENABLED": {
+        "reason": "promised",
+        "feature": "always",
+        "what": "warns a wallet with open offers, Auto-lend or standing instructions before new Terms apply"
+      }
+    },
+    "needsOneOf": {
+      "ASSET_RANKINGS_ENABLED": [
+        "MARKET_DATA_COINGECKO_ENABLED",
+        "MARKET_DATA_COINPAPRIKA_ENABLED"
+      ]
+    },
+    "notRequired": [
+      {
+        "flags": [
+          "REWARD_REMIT_ENABLED",
+          "REWARD_REMIT_ACK_ENABLED",
+          "REWARD_COMMIT_ENABLED",
+          "REWARD_SANCTIONS_KEEPER_ENABLED",
+          "REWARD_HORIZON_HEARTBEAT_ENABLED",
+          "REWARD_ENTRY_SETTLE_ENABLED",
+          "REWARD_DAY_CLOSE_ENABLED",
+          "REWARD_CLOSE_OUT_ENABLED",
+          "REWARD_INDEX_COMPACT_ENABLED",
+          "REWARD_STAGING_UPKEEP_ENABLED",
+          "REWARD_STAGING_UNWIND_ENABLED",
+          "REWARD_ZEROED_DAY_ENABLED",
+          "REWARD_DELIVERY_CONFLICT_ENABLED",
+          "REWARD_RETURN_TRANSPORT_ENABLED",
+          "REWARD_REMAINDER_RETURN_ENABLED",
+          "TIER_PUSH_RETRY_ENABLED",
+          "TIER_EXCLUSION_REFRESH_ENABLED"
+        ],
+        "why": "Rewards and fee tiers: they join the list with the token phase."
+      },
+      {
+        "flags": [
+          "KEEPER_FEE_BALANCE_ALERT_ENABLED",
+          "OPS_STATUS_ENABLED",
+          "STANDBY_READINESS_ENABLED",
+          "SANCTIONS_FRESHNESS_ALERT_ENABLED",
+          "PLEDGE_SHORT_ALERT_ENABLED",
+          "LIQUIDITY_TIER_ALERT_ENABLED",
+          "CONFIDENCE_NO_VERDICT_ALERT_ENABLED"
+        ],
+        "why": "The operator's own alerts and machine records: the line on the keeper's own alerts in docs/ops/MainnetOpsBaseline.md holds them."
+      },
+      {
+        "flags": [
+          "BASKET_MATCH_ENABLED",
+          "BASKET_SLOT_FILL_ENABLED"
+        ],
+        "why": "Matching of basket offers: baskets stay off on a main network until a keeper runs their close-outs (the gap rows of #4537). Decide it then."
+      },
+      {
+        "flags": [
+          "MATCH_BUNDLE_ENABLED",
+          "SENDER_POOL_ENABLED"
+        ],
+        "why": "How the keeper sends (several matches in one transaction, liquidations from more than one account): every step runs without them."
+      },
+      {
+        "flags": [
+          "MATCH_AVAILABILITY_ENABLED",
+          "ASSET_RANKINGS_ENABLED",
+          "MARKET_DATA_COINGECKO_ENABLED",
+          "MARKET_DATA_COINPAPRIKA_ENABLED",
+          "MARKET_DATA_DEFILLAMA_ENABLED"
+        ],
+        "why": "Reads and records only, for reports and for what the app shows about an asset: no loan step waits on them."
+      },
+      {
+        "flags": [
+          "LIQUIDITY_TIER_ENABLED"
+        ],
+        "why": "The keeper's own hold, which can only lower an asset's tier: the tier proven on chain stands without it."
+      },
+      {
+        "flags": [
+          "PLEDGE_COUNT_ENABLED"
+        ],
+        "why": "Corrects a pledged total only once it is found short; the pledge alert tells the operator, who then turns it on."
+      },
+      {
+        "flags": [
+          "CHAIN_ONLY_MODE_ENABLED"
+        ],
+        "why": "A fallback for a database outage, armed on the machine by its own procedure."
+      },
+      {
+        "flags": [
+          "STANDIN_REFRESH_ENABLED"
+        ],
+        "why": "Test networks only: it refreshes the sanctions stand-in no main network has."
+      }
+    ]
+  },
   "steps": {
     "AccessControlFacet.renounceRole(bytes32,address)": {
       "class": "user",
@@ -42,7 +160,10 @@
       "pass": "autoLifecycle",
       "flag": "AUTO_EXTEND_ENABLED",
       "evidence": "apps/keeper/src/autoLifecycle.ts",
-      "note": "#3934 (K3): open to anyone, rate and term by rule (previewExtension states both and any refusal); once per window, since a run moves the window; no service-capacity charge. The step's stop is the automatic-extension switch (cfgAutoExtendEnabled, AdminFacet.setAutoExtendEnabled): an automated run is refused while it is off; the global keeper pause (keepersPaused) does not reach this step, since no keeper approval is read. The borrower holder's manager may always extend. The keeper pass has its own arming flag, AUTO_EXTEND_ENABLED, shipped disarmed, and does not read keepersPaused"
+      "note": "#3934 (K3): open to anyone, rate and term by rule (previewExtension states both and any refusal); once per window, since a run moves the window; no service-capacity charge. The step's stop is the automatic-extension switch (cfgAutoExtendEnabled, AdminFacet.setAutoExtendEnabled): an automated run is refused while it is off; the global keeper pause (keepersPaused) does not reach this step, since no keeper approval is read. The borrower holder's manager may always extend. The keeper pass has its own arming flag, AUTO_EXTEND_ENABLED, shipped disarmed, and does not read keepersPaused",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "setAutoExtendEnabled(bool)"
     },
     "AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan(bool)": {
       "class": "user",
@@ -60,32 +181,43 @@
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "PLEDGE_COUNT_ENABLED",
+      "parent": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/pledgeRecordUpkeep.ts"
     },
     "BasketLiquidationFacet.triggerBasketDefault(uint256,uint256[],struct:LibSwap.AdapterCall[][])": {
       "class": "gap",
       "issue": "#4537",
-      "why": "the basket default after grace; the keeper's basket pass is part D of the basket work and ships disarmed"
+      "why": "the basket default after grace; the keeper's basket pass is part D of the basket work and ships disarmed",
+      "launch": "required",
+      "feature": "setBasketsEnabled(bool)"
     },
     "BasketLiquidationFacet.triggerBasketLiquidation(uint256,struct:BasketSaleFacet.LegQuotes,struct:BasketSaleFacet.LegQuotes)": {
       "class": "gap",
       "issue": "#4537",
-      "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed"
+      "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed",
+      "launch": "required",
+      "feature": "setBasketsEnabled(bool)"
     },
     "BasketOpenStepFacet.settleBasketPeriodicInterest(uint256,struct:BasketSaleFacet.LegQuotes)": {
       "class": "gap",
       "issue": "#4537",
-      "why": "the periodic interest sale on a basket loan; the keeper's basket pass is part D of the basket work and ships disarmed"
+      "why": "the periodic interest sale on a basket loan; the keeper's basket pass is part D of the basket work and ships disarmed",
+      "launch": "required",
+      "feature": "setBasketsEnabled(bool)"
     },
     "BasketExitFacet.runBasketExit(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
       "class": "gap",
       "issue": "#4537",
-      "why": "the exit instruction's close on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed"
+      "why": "the exit instruction's close on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed",
+      "launch": "required",
+      "feature": "setBasketsEnabled(bool)"
     },
     "BasketExitFacet.runBasketReduce(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
       "class": "gap",
       "issue": "#4537",
-      "why": "the exit instruction's reduce on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed"
+      "why": "the exit instruction's reduce on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed",
+      "launch": "required",
+      "feature": "setBasketsEnabled(bool)"
     },
     "BasketMatchFacet.matchBasketOffers(uint256,uint256)": {
       "class": "keeper",
@@ -117,8 +249,12 @@
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "CLAIM_RUN_ENABLED",
+      "parent": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/claimRunUpkeep.ts",
-      "note": "#4738: step 9, nominated by the indexer's ClaimRunConsentSet rows; runs a repaid loan's side whose holder's allowance is in force and whose claim is untaken, into the holder's own vault, paying the keeper nothing (#4736)"
+      "note": "#4738: step 9, nominated by the indexer's ClaimRunConsentSet rows; runs a repaid loan's side whose holder's allowance is in force and whose claim is untaken, into the holder's own vault, paying the keeper nothing (#4736)",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "setClaimRunEnabled(bool)"
     },
     "CollectionOfferFacet.matchCollectionOffer(uint256,uint256,bytes32[])": {
       "class": "gap",
@@ -129,13 +265,17 @@
       "class": "keeper",
       "pass": "liquidityConfidence",
       "flag": "CONFIDENCE_READING_ENABLED",
-      "evidence": "apps/keeper/src/liquidityConfidence.ts"
+      "evidence": "apps/keeper/src/liquidityConfidence.ts",
+      "launch": "required",
+      "reason": "cost"
     },
     "ConfidenceTierFacet.recordReading(address)": {
       "class": "keeper",
       "pass": "liquidityConfidence",
       "flag": "CONFIDENCE_READING_ENABLED",
-      "evidence": "apps/keeper/src/liquidityConfidence.ts"
+      "evidence": "apps/keeper/src/liquidityConfidence.ts",
+      "launch": "required",
+      "reason": "cost"
     },
     "ConsolidationFacet.consolidateCollateralToHolder(uint256)": {
       "class": "user",
@@ -149,7 +289,9 @@
       "class": "keeper",
       "pass": "graceDefault",
       "flag": "GRACE_DEFAULT_ENABLED",
-      "evidence": "apps/keeper/src/closeOut.ts"
+      "evidence": "apps/keeper/src/closeOut.ts",
+      "launch": "required",
+      "reason": "liveness"
     },
     "EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer(uint256,uint256,uint256,uint256,uint64)": {
       "class": "user",
@@ -163,30 +305,41 @@
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "TIER_EXCLUSION_REFRESH_ENABLED",
+      "parent": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/tierExclusionRefresh.ts"
     },
     "ExitInstructionFacet.runExit(uint256,struct:LibSwap.AdapterCall[],uint64)": {
       "class": "keeper",
       "pass": "exitRunner",
       "flag": "EXIT_RUNNER_ENABLED",
-      "evidence": "apps/keeper/src/exitRunner.ts"
+      "evidence": "apps/keeper/src/exitRunner.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)": {
       "class": "keeper",
       "pass": "exitRunner",
       "flag": "EXIT_RUNNER_ENABLED",
-      "evidence": "apps/keeper/src/exitRunner.ts"
+      "evidence": "apps/keeper/src/exitRunner.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "GraceSaleFacet.postGraceSaleByAnyone(uint256,uint256,uint256,bytes)": {
       "class": "keeper",
       "pass": "graceSale",
       "flag": "GRACE_SALE_ENABLED",
-      "evidence": "apps/keeper/src/graceSale.ts"
+      "evidence": "apps/keeper/src/graceSale.ts",
+      "launch": "required",
+      "reason": "with-feature",
+      "feature": "setGraceSaleEnabled(bool)"
     },
     "InteractionRewardsFacet.compactRewardEntryIndex(address,uint256)": {
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "REWARD_INDEX_COMPACT_ENABLED",
+      "parent": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/rewardIndexCompact.ts"
     },
     "InteractionRewardsFacet.sweepForfeitedInteractionRewards(uint256)": {
@@ -224,7 +377,10 @@
       "pass": "matcher",
       "flag": "HELD_RECOMMIT_ENABLED",
       "evidence": "apps/keeper/src/matcher.ts",
-      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per held payment (the held amount is taken); the keeper pass reads getRelendReturns per slot (the AUTO_ROLL keeper bit is retired, no approval is read) and does not read keepersPaused"
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per held payment (the held amount is taken); the keeper pass reads getRelendReturns per slot (the AUTO_ROLL keeper bit is retired, no approval is read) and does not read keepersPaused",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "setLenderIntentEnabled(bool)"
     },
     "LendingBalanceFacet.addLendingBalance(address,uint256,uint256,bool,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
@@ -280,19 +436,28 @@
       "class": "keeper",
       "pass": "prepayAutoList",
       "flag": "PREPAY_AUTO_LIST_ENABLED",
-      "evidence": "apps/keeper/src/prepayAutoList.ts"
+      "evidence": "apps/keeper/src/prepayAutoList.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "setPrepayListingEnabled(bool)"
     },
     "NFTPrepayListingFacet.cancelExpiredPrepayListing(uint256)": {
       "class": "keeper",
       "pass": "expiredTeardown",
       "flag": "EXPIRED_TEARDOWN_ENABLED",
-      "evidence": "apps/keeper/src/expiredTeardown.ts"
+      "evidence": "apps/keeper/src/expiredTeardown.ts",
+      "launch": "required",
+      "reason": "cost"
     },
     "NFTPrepayListingFacet.syncPrepaySaleListing(uint256)": {
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "PREPAY_SALE_SANCTIONS_SYNC_ENABLED",
-      "evidence": "apps/keeper/src/prepaySaleSanctions.ts"
+      "parent": "PROTOCOL_UPKEEP_ENABLED",
+      "evidence": "apps/keeper/src/prepaySaleSanctions.ts",
+      "launch": "required",
+      "reason": "screening",
+      "feature": "setPrepayListingEnabled(bool)"
     },
     "NotificationFeeFacet.setNotificationFeeConsent(uint256)": {
       "class": "user",
@@ -311,13 +476,17 @@
       "pass": "expiredTeardown",
       "flag": "EXPIRED_TEARDOWN_ENABLED",
       "evidence": "apps/keeper/src/expiredTeardown.ts",
-      "why": "the creator cancels its own offer; anyone may cancel an expired offer (refund to the creator, no keeper owed, except a preclose offset past its window, which the keeper sweeps because it locks the borrower position and refuses the lender exits, #3188) or a vehicle offer whose route is dead (#3336: its position moved; #3753: an offset or refinance request whose loan closed), which the keeper sweeps; anyone may also cancel a recovered account's offer (#3246 part 2: refund to the account's vault, swept on from there)"
+      "why": "the creator cancels its own offer; anyone may cancel an expired offer (refund to the creator, no keeper owed, except a preclose offset past its window, which the keeper sweeps because it locks the borrower position and refuses the lender exits, #3188) or a vehicle offer whose route is dead (#3336: its position moved; #3753: an offset or refinance request whose loan closed), which the keeper sweeps; anyone may also cancel a recovered account's offer (#3246 part 2: refund to the account's vault, swept on from there)",
+      "launch": "required",
+      "reason": "cost"
     },
     "OfferCancelFacet.teardownStaleSaleListing(uint256)": {
       "class": "keeper",
       "pass": "expiredTeardown",
       "flag": "EXPIRED_TEARDOWN_ENABLED",
-      "evidence": "apps/keeper/src/expiredTeardown.ts"
+      "evidence": "apps/keeper/src/expiredTeardown.ts",
+      "launch": "required",
+      "reason": "cost"
     },
     "OfferPriceGuardFacet.setIntentCalmCheck(address,address,uint8,bool)": {
       "class": "user",
@@ -334,22 +503,30 @@
     "RateAuctionSettleFacet.closeRateAuction(uint256)": {
       "class": "gap",
       "issue": "#4132",
-      "why": "records the auction's lapse, or its rate and amount to fill, from the closing time; the keeper close pass is to be built, disarmed, with the auction's keeper work"
+      "why": "records the auction's lapse, or its rate and amount to fill, from the closing time; the keeper close pass is to be built, disarmed, with the auction's keeper work",
+      "launch": "required",
+      "feature": "setRateAuctionEnabled(bool)"
     },
     "RateAuctionSettleFacet.releaseAuctionBid(uint256)": {
       "class": "gap",
       "issue": "#4132",
-      "why": "removes a bid's lien in its owner's own vault once the bid may be released (lapse, above the clearing step, or from the end time); the keeper release pass is to be built, disarmed, with the auction's keeper work"
+      "why": "removes a bid's lien in its owner's own vault once the bid may be released (lapse, above the clearing step, or from the end time); the keeper release pass is to be built, disarmed, with the auction's keeper work",
+      "launch": "required",
+      "feature": "setRateAuctionEnabled(bool)"
     },
     "RateAuctionSettleFacet.releaseRateAuctionCollateral(uint256)": {
       "class": "gap",
       "issue": "#4132",
-      "why": "removes the auction's collateral lien in the borrower's own vault after a lapse or from the end time; the keeper release pass is to be built, disarmed, with the auction's keeper work"
+      "why": "removes the auction's collateral lien in the borrower's own vault after a lapse or from the end time; the keeper release pass is to be built, disarmed, with the auction's keeper work",
+      "launch": "required",
+      "feature": "setRateAuctionEnabled(bool)"
     },
     "RateAuctionSettleFacet.settleRateAuction(uint256,uint256)": {
       "class": "gap",
       "issue": "#4132",
-      "why": "opens the loans of the bids the close filled, from the close until the end time; a bid not settled by then is released and its loan never opens, so the keeper settle pass is to be built, disarmed, with the auction's keeper work"
+      "why": "opens the loans of the bids the close filled, from the close until the end time; a bid not settled by then is released and its loan never opens, so the keeper settle pass is to be built, disarmed, with the auction's keeper work",
+      "launch": "required",
+      "feature": "setRateAuctionEnabled(bool)"
     },
     "ReferralFacet.bindInviter(address)": {
       "class": "user",
@@ -386,7 +563,10 @@
       "class": "keeper",
       "pass": "positionUpkeep",
       "flag": "FALLBACK_FINISH_ENABLED",
-      "evidence": "apps/keeper/src/fallbackEnd.ts"
+      "parent": "FALLBACK_END_ENABLED",
+      "evidence": "apps/keeper/src/fallbackEnd.ts",
+      "launch": "required",
+      "reason": "liveness"
     },
     "TreasuryParkFacet.releaseParkedTreasury(address,address)": {
       "class": "gap",
@@ -417,7 +597,11 @@
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "PREPAY_SALE_SANCTIONS_SYNC_ENABLED",
-      "evidence": "apps/keeper/src/prepaySaleSanctions.ts"
+      "parent": "PROTOCOL_UPKEEP_ENABLED",
+      "evidence": "apps/keeper/src/prepaySaleSanctions.ts",
+      "launch": "required",
+      "reason": "screening",
+      "feature": "setPrepayListingEnabled(bool)"
     },
     "OracleFacet.captureDailyPriceSnapshot(address[])": {
       "class": "keeper",
@@ -508,8 +692,12 @@
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "SANCTIONS_FLAG_REFRESH_ENABLED",
+      "parent": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/sanctionsFlagRefresh.ts",
-      "note": "the earlier inference was only partly true (#3097): rewardSanctionsHold's observation writes the same registry entry, but only for loan parties, only while REWARD_SANCTIONS_KEEPER_ENABLED arms it and never while paused, and the prepay-sale sync only registers a flagged recipient of a live listing and never clears one; this step re-screens every vault owner, position recipient, payout recipient, rewarded keeper and refreshed wallet"
+      "note": "the earlier inference was only partly true (#3097): rewardSanctionsHold's observation writes the same registry entry, but only for loan parties, only while REWARD_SANCTIONS_KEEPER_ENABLED arms it and never while paused, and the prepay-sale sync only registers a flagged recipient of a live listing and never clears one; this step re-screens every vault owner, position recipient, payout recipient, rewarded keeper and refreshed wallet",
+      "launch": "required",
+      "reason": "screening",
+      "feature": "always"
     },
     "ProfileFacet.revokeKeeper(address)": {
       "class": "user",
@@ -535,12 +723,16 @@
       "class": "keeper",
       "pass": "protectedAccount",
       "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts"
+      "evidence": "apps/keeper/src/protectedAccount.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "ProtocolBroadcastFacet.deliverTierPush(address)": {
       "class": "keeper",
       "pass": "protocolUpkeep",
       "flag": "TIER_PUSH_RETRY_ENABLED",
+      "parent": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/tierPushRetry.ts"
     },
     "ProtocolBroadcastFacet.broadcastTierTableVersionTo(uint256)": {
@@ -560,7 +752,9 @@
       "class": "keeper",
       "pass": "sequencerRecord",
       "flag": "SEQUENCER_RECORD_ENABLED",
-      "evidence": "apps/keeper/src/sequencerRecord.ts"
+      "evidence": "apps/keeper/src/sequencerRecord.ts",
+      "launch": "required",
+      "reason": "liveness"
     },
     "SequencerOutageRecord.record()": {
       "class": "gap",
@@ -638,13 +832,19 @@
       "class": "keeper",
       "pass": "positionUpkeep",
       "flag": "POSITION_UPKEEP_ENABLED",
-      "evidence": "apps/keeper/src/positionUpkeep.ts"
+      "evidence": "apps/keeper/src/positionUpkeep.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "RepayPeriodicFacet.settlePeriodicInterest(uint256,uint256,struct:LibSwap.AdapterCall[])": {
       "class": "keeper",
       "pass": "periodicSettle",
       "flag": "PERIODIC_SETTLE_ENABLED",
-      "evidence": "apps/keeper/src/periodicSettle.ts"
+      "evidence": "apps/keeper/src/periodicSettle.ts",
+      "launch": "required",
+      "reason": "with-feature",
+      "feature": "setPeriodicInterestEnabled(bool)"
     },
     "RewardAggregatorFacet.finalizeDay(uint256)": {
       "class": "keeper",
@@ -835,6 +1035,7 @@
       "class": "keeper",
       "pass": "rewardStagingUpkeep",
       "flag": "REWARD_STAGING_UNWIND_ENABLED",
+      "parent": "REWARD_STAGING_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/rewardStagingUpkeep.ts",
       "note": "a step of its own in the pass, under its own flag: past the deadline when the day cannot be covered, a stale record, or an unwind under way"
     },
@@ -867,6 +1068,7 @@
       "class": "keeper",
       "pass": "rewardStagingUpkeep",
       "flag": "REWARD_STAGING_UNWIND_ENABLED",
+      "parent": "REWARD_STAGING_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/rewardStagingUpkeep.ts",
       "note": "a step of its own in the pass, under its own flag: past the deadline when the day cannot be covered, a stale record, or an unwind under way"
     },
@@ -899,13 +1101,17 @@
       "class": "keeper",
       "pass": "liquidator",
       "flag": "KEEPER_ENABLED",
-      "evidence": "apps/keeper/src/keeper.ts"
+      "evidence": "apps/keeper/src/keeper.ts",
+      "launch": "required",
+      "reason": "liveness"
     },
     "RiskFacet.triggerPartialLiquidation(uint256,uint256,struct:LibSwap.AdapterCall[])": {
       "class": "keeper",
       "pass": "liquidator",
       "flag": "KEEPER_ENABLED",
-      "evidence": "apps/keeper/src/keeper.ts"
+      "evidence": "apps/keeper/src/keeper.ts",
+      "launch": "required",
+      "reason": "liveness"
     },
     "RiskMatchLiquidationFacet.triggerInternalMatchLiquidation(uint256,uint256,uint256)": {
       "class": "alternative",
@@ -916,13 +1122,17 @@
       "class": "keeper",
       "pass": "liquidator",
       "flag": "KEEPER_ENABLED",
-      "evidence": "apps/keeper/src/keeper.ts"
+      "evidence": "apps/keeper/src/keeper.ts",
+      "launch": "required",
+      "reason": "liveness"
     },
     "SaleFloorFacet.checkpointHourlyPrices(address[])": {
       "class": "keeper",
       "pass": "priceCheckpoint",
       "flag": "PRICE_CHECKPOINT_ENABLED",
-      "evidence": "apps/keeper/src/priceCheckpoint.ts"
+      "evidence": "apps/keeper/src/priceCheckpoint.ts",
+      "launch": "required",
+      "reason": "cost"
     },
     "SanctionsClearanceAttestor.sendReply(bytes32,bytes)": {
       "class": "service",
@@ -996,13 +1206,18 @@
       "class": "keeper",
       "pass": "standingInstructions",
       "flag": "STANDING_TOPUP_ENABLED",
-      "evidence": "apps/keeper/src/standingInstructions.ts"
+      "evidence": "apps/keeper/src/standingInstructions.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "SwapToRepayIntentFacet.cancelExpiredIntent(uint256)": {
       "class": "keeper",
       "pass": "expiredTeardown",
       "flag": "EXPIRED_TEARDOWN_ENABLED",
-      "evidence": "apps/keeper/src/expiredTeardown.ts"
+      "evidence": "apps/keeper/src/expiredTeardown.ts",
+      "launch": "required",
+      "reason": "cost"
     },
     "TreasuryFacet.expireBuybackIntent(bytes32)": {
       "class": "keeper",
@@ -1130,25 +1345,37 @@
       "class": "keeper",
       "pass": "vaultBeaconUpkeep",
       "flag": "VAULT_BEACON_UPKEEP_ENABLED",
-      "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts"
+      "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultBeacon.executePin(address)": {
       "class": "keeper",
       "pass": "vaultBeaconUpkeep",
       "flag": "VAULT_BEACON_UPKEEP_ENABLED",
-      "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts"
+      "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultBeacon.executePinDelay(address)": {
       "class": "keeper",
       "pass": "vaultBeaconUpkeep",
       "flag": "VAULT_BEACON_UPKEEP_ENABLED",
-      "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts"
+      "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultBeacon.executeRevoke()": {
       "class": "keeper",
       "pass": "vaultBeaconUpkeep",
       "flag": "VAULT_BEACON_UPKEEP_ENABLED",
-      "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts"
+      "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultBeacon.setPinDelay(address,uint256,uint64,bytes)": {
       "class": "gated",
@@ -1178,7 +1405,10 @@
       "class": "keeper",
       "pass": "protectedAccount",
       "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts"
+      "evidence": "apps/keeper/src/protectedAccount.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultProtection.addAllowlisted(address,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
@@ -1204,25 +1434,37 @@
       "class": "keeper",
       "pass": "protectedAccount",
       "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts"
+      "evidence": "apps/keeper/src/protectedAccount.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultProtection.finalizeReplacement()": {
       "class": "keeper",
       "pass": "protectedAccount",
       "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts"
+      "evidence": "apps/keeper/src/protectedAccount.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultProtection.finalizeSettings()": {
       "class": "keeper",
       "pass": "protectedAccount",
       "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts"
+      "evidence": "apps/keeper/src/protectedAccount.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultProtection.finalizeSigner(address)": {
       "class": "keeper",
       "pass": "protectedAccount",
       "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts"
+      "evidence": "apps/keeper/src/protectedAccount.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "VaultProtection.lock(struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
@@ -1343,13 +1585,18 @@
     "LenderSideFacet.payAdvance(uint256)": {
       "class": "gap",
       "issue": "#3760",
-      "why": "moves what was set aside for an advance into its slot owner's vault; the amounts are the same whoever calls and whenever, and the holder's own claim runs it too. The keeper pass is to be built, disarmed, by the keeper thread"
+      "why": "moves what was set aside for an advance into its slot owner's vault; the amounts are the same whoever calls and whenever, and the holder's own claim runs it too. The keeper pass is to be built, disarmed, by the keeper thread",
+      "launch": "required",
+      "feature": "setAdvancesEnabled(bool)"
     },
     "RateReference.update(address)": {
       "class": "keeper",
       "pass": "rateReferenceUpdate",
       "flag": "RATE_REFERENCE_UPDATE_ENABLED",
-      "evidence": "apps/keeper/src/rateReferenceUpdate.ts"
+      "evidence": "apps/keeper/src/rateReferenceUpdate.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "RateReference.executeChange(enum:IRateReference.Kind,bytes32)": {
       "class": "user",
@@ -1364,7 +1611,10 @@
       "class": "keeper",
       "pass": "standingInstructions",
       "flag": "STANDING_PAYMENTS_ENABLED",
-      "evidence": "apps/keeper/src/standingInstructions.ts"
+      "evidence": "apps/keeper/src/standingInstructions.ts",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always"
     },
     "StandingInstructionFacet.withdrawBorrowingReserve(address,uint256,uint8,uint256)": {
       "class": "gap",
@@ -1383,13 +1633,17 @@
       "class": "keeper",
       "pass": "crossCheckReading",
       "flag": "CROSS_CHECK_READING_ENABLED",
-      "evidence": "apps/keeper/src/crossCheckReading.ts"
+      "evidence": "apps/keeper/src/crossCheckReading.ts",
+      "launch": "required",
+      "reason": "liveness"
     },
     "PriceGuard.noteCrossCheckDivergence(address)": {
       "class": "keeper",
       "pass": "crossCheckReading",
       "flag": "CROSS_CHECK_READING_ENABLED",
-      "evidence": "apps/keeper/src/crossCheckReading.ts"
+      "evidence": "apps/keeper/src/crossCheckReading.ts",
+      "launch": "required",
+      "reason": "liveness"
     },
     "BasketOfferFacet.createBasketOffer(struct:LibVaipakam.CreateOfferParams,struct:LibVaipakam.BasketLeg[],uint64)": {
       "class": "user",

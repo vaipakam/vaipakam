@@ -24,7 +24,7 @@ import {
   noteStandingApproval,
   type ApprovalWhat,
 } from '../chainOnly/standingApprovals';
-import { holdApproval, type ApprovalFlow } from './approvalFlow';
+import { holdApproval, type ApprovalFlow, runStepCheck } from './approvalFlow';
 import { readNotBefore } from './readNotBefore';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
@@ -186,9 +186,6 @@ async function ensureNftApprovalInFlow(opts: {
    *  entirely when the collection is already approved) — drives the
    *  "step x of y" submit-progress label (#1037). */
   onPrompt?: () => void;
-  /** AWAITED right before the prompt, and may THROW to stop the step: the
-   *  checks the opening makes, asked again before the wallet is. */
-  beforeEachApprove?: () => Promise<void>;
 }): Promise<void> {
   const { publicClient, walletClient, contract, owner, operator, onPrompt } = opts;
   const already = await publicClient.readContract({
@@ -198,7 +195,7 @@ async function ensureNftApprovalInFlow(opts: {
     args: [owner, operator],
   });
   if (already) return;
-  await opts.beforeEachApprove?.();
+  await runStepCheck(opts.flow);
   onPrompt?.();
   assertFiguresReadThroughWallet(walletClient, opts.flow);
   const hash = await walletClient.writeContract({
@@ -323,6 +320,7 @@ export async function ensureNftTokenApproval(opts: {
       args: [owner, spender],
     });
     if (all) return;
+    await runStepCheck(opts.flow);
     assertFiguresReadThroughWallet(walletClient, opts.flow);
     const hash = await walletClient.writeContract({
       address: contract,

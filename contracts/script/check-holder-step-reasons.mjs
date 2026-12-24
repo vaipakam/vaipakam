@@ -70,7 +70,11 @@ export const EXEMPT = {
   SWAP: ['FallbackCustodyFacet.sol'],
   CLAIM: ['ClaimFacet.sol'],
   SELLER_CLAIM: ['SellerClaimFacet.sol'],
-  RENTAL: ['RepayPeriodicFacet.sol', 'DefaultedFacet.sol'],
+  RENTAL: [
+    'RepayPeriodicFacet.sol',
+    // A rental's default moves its rent there (payDefaultedRentOrPark, self-only).
+    'SettlementLegFacet.sol',
+  ],
   CLAWBACK: ['RecoveryClawbackFacet.sol'],
   RECOVERY_SWEEP: ['RecoveryClawbackFacet.sol'],
   CONSOLIDATION: [

@@ -35,8 +35,11 @@
 // The keeper moves nothing of its own and receives nothing: every value
 // movement is the record's own, made by the contract from storage. The one
 // payout this pass leaves alone is a claim payout the sanctions screen would
-// HOLD (the claimant is flagged): that page is the sanctions-hold pass's,
-// which observes the screen on it (`rewardSanctionsHold`).
+// HOLD: that page is the sanctions-hold pass's, which observes the screen on
+// it (`rewardSanctionsHold`). The question is asked with
+// `ProfileFacet.isRecipientBarred`, the rule the payout itself decides on: the
+// claimant is flagged, or the list cannot be read and the claimant carries a
+// confirmed flag.
 //
 // Every call is simulated first (`StepSender`). Two pages can do more than
 // their name says, and for those the contract's own preview decides
@@ -114,7 +117,7 @@ export const ABI = [
     'getTransportBatchWindow',
     'isTransportBatchPriorityUsed',
   ]),
-  ...pick(ProfileFacetABI, ['isSanctionedAddress']),
+  ...pick(ProfileFacetABI, ['isRecipientBarred']),
   // Every error the Diamond can revert with, so a refusal from deep in a page
   // (a pricing check, the sanctions screen) is named, not hex.
   ...DIAMOND_ABI_VIEM.filter((x) => x.type === 'error'),
@@ -640,7 +643,7 @@ class Worker {
         // pass's page: it observes the screen there.
         const cur = await this.cursorRecord(d, view);
         if (cur !== null && (await this.payoutHeld(cur))) {
-          this.report.left.push({ subject, what: "its next day's payout is to a claimant the sanctions screen flags (left to rewardSanctionsHold)" });
+          this.report.left.push({ subject, what: "its next day's payout is to a claimant the sanctions screen bars (left to rewardSanctionsHold)" });
           return;
         }
         fn = 'resolveDomainPage';
@@ -730,11 +733,11 @@ class Worker {
 
   /** Whether the record's next page is a claim payout the sanctions screen
    *  would hold: only its payout is left, it carries a claimant share, and the
-   *  claimant is flagged. */
+   *  claimant is barred by the contract's own payout rule. */
   private async payoutHeld(rec: StagingRecordView): Promise<boolean> {
     if (Number(rec.phase) !== PHASE.resolving || BigInt(rec.resolveCursor) < BigInt(rec.batchCount)) return false;
     if (Number(rec.op) !== OP.claim) return false;
-    return this.r.one<boolean>('isSanctionedAddress', [rec.user]);
+    return this.r.one<boolean>('isRecipientBarred', [rec.user]);
   }
 
   // ─── Standalone records ──────────────────────────────────────────────────
@@ -793,7 +796,7 @@ class Worker {
           break;
         case 'resolve':
           if (move.payoutOnly && (await this.payoutHeld(rec))) {
-            this.report.left.push({ subject, what: 'its payout is to a claimant the sanctions screen flags (left to rewardSanctionsHold)' });
+            this.report.left.push({ subject, what: 'its payout is to a claimant the sanctions screen bars (left to rewardSanctionsHold)' });
             return;
           }
           fn = 'resolveStagedDayPage';

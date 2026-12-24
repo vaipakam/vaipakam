@@ -27,6 +27,9 @@ export interface WorldRail {
   /** The chain the rail describes (the wallet's, else the default). */
   chainId: number;
   freshness: Freshness;
+  /** The freshness of the index {@link indexerFor} reads for a chain: the
+   *  rail's own for its chain, the last health answer's for another. */
+  freshnessFor: (chainId: number) => Freshness;
   push: { state: PushState; lastFrameAt: number | null };
   /** Re-read the index's freshness now. */
   refresh: () => void;
@@ -162,11 +165,14 @@ export function WorldRailProvider({ children }: { children: ReactNode }) {
     const polled: Freshness =
       choice?.freshness ?? freshnessOf({ health: null, error: 'This build has no indexer origin.', chainId: chain.chainId, diamond: chain.diamondAddress, elapsedSec: 0 });
     const pushForChain = push.key === railKey ? push : null;
+    const freshness = withCursor(polled, pushForChain?.cursor ?? null, nowMs / 1000);
     return {
       indexer: INDEXER,
       indexerFor: (chainId: number) => ROUTED[choices.get(chainId)?.index ?? 0]!,
       chainId: chain.chainId,
-      freshness: withCursor(polled, pushForChain?.cursor ?? null, nowMs / 1000),
+      freshness,
+      freshnessFor: (chainId: number) =>
+        chainId === chain.chainId ? freshness : (choices.get(chainId)?.freshness ?? { kind: 'unavailable', reason: 'No index is read for this chain.' }),
       push: { state: pushForChain?.state ?? (NONE ? 'off' : 'connecting'), lastFrameAt: pushForChain?.lastFrameAt ?? null },
       refresh: () => {
         for (const h of healths) void h.refetch();

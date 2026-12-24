@@ -63,6 +63,7 @@ import { ORPHAN_MOVE_COST, orphanMoveAffords, withdrawOrphanLoan } from './loanO
 // see the module for why the copy it replaced was a defect (#2190 round 3).
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { recordLoanLifecycle } from './loanLifecycleGuard';
+import { recordOfferRefundHolds } from './offerRefundHolds';
 import {
   RENTAL_SEED_CURSOR_KIND,
   RENTAL_SEED_PASS_COST,
@@ -3062,6 +3063,9 @@ async function runChainPass(
     // comings-into-force and each wallet's acceptances. Its own two tables
     // only; the book's marks are folded from them at read time.
     await recordTermsLogs(env.DB, chainId, logs, blockTimestamps);
+    // #3744 — offer amounts kept for an offer token's holder, their
+    // collections, and the holder as the token moves. Its own table only.
+    await recordOfferRefundHolds(env.DB, chainId, logs, blockTimestamps);
     // #3882 — the rental rights table, folded from VaultRentalUpdated alone.
     // Its own table only; a later update replaces a row, an older one never.
     await recordRentalRights(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
@@ -3634,6 +3638,43 @@ export interface DecodedLog {
   logIndex: number;
 }
 
+interface CreatedFields {
+  assetType: number | bigint;
+  collateralAssetType: number | bigint;
+  amount: bigint;
+  tokenId: bigint;
+  collateralAsset: Address;
+  collateralAmount: bigint;
+  interestRateBps: bigint;
+  durationDays: bigint;
+  amountMax: bigint;
+  interestRateBpsMax: bigint;
+  linkKind: number | bigint;
+}
+
+/** What `OfferCreatedDetails` states of a new offer, for the row written
+ *  without the offer's own read: that read may never be possible (a cancelled
+ *  unfilled offer is deleted on chain), and then this is all the row will ever
+ *  hold. Without the event the figures are placeholders, asset `'0x'`. */
+function createdTermColumns(terms: { lendingAsset: Address; fields: CreatedFields } | undefined) {
+  if (!terms) return ['0x', '0x', 0, 0, '0', '0', '0', 0, 0, '0', 0] as const;
+  const f = terms.fields;
+  return [
+    terms.lendingAsset.toLowerCase(),
+    f.collateralAsset.toLowerCase(),
+    Number(f.assetType),
+    Number(f.collateralAssetType),
+    f.tokenId.toString(),
+    f.amount.toString(),
+    f.amountMax.toString(),
+    Number(f.interestRateBps),
+    Number(f.interestRateBpsMax),
+    f.collateralAmount.toString(),
+    // stored-term: written as stored, never read here as the term.
+    Number(f.durationDays),
+  ] as const;
+}
+
 export async function processOfferLogs(
   logs: DecodedLog[],
   env: Env,
@@ -3732,6 +3773,9 @@ export async function processOfferLogs(
   // companion (same transaction as OfferCreated). Written with the row; a
   // later OfferModified in the batch replays over it in log order.
   const createdLink = new Map<bigint, number>();
+  // …and the terms that companion states, for an offer the chain can no longer
+  // answer for (cancelled unfilled before it was indexed).
+  const createdTerms = new Map<bigint, { lendingAsset: Address; fields: CreatedFields }>();
   // #4537 — a basket offer's legs, from BasketLegsOffered (same step as
   // OfferCreated, whose companions name no collateral). An offer leg's
   // opening cap is always zero (it is stamped only when a loan opens), so the
@@ -3759,7 +3803,9 @@ export async function processOfferLogs(
         })),
       });
     } else if (log.eventName === 'OfferCreatedDetails') {
-      createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));
+      const fields = a.fields as CreatedFields;
+      createdLink.set(a.offerId as bigint, Number(fields.linkKind));
+      createdTerms.set(a.offerId as bigint, { lendingAsset: a.lendingAsset as Address, fields });
     } else if (log.eventName === 'OfferCreated') {
       created.push({
         offerId: a.offerId as bigint,
@@ -4036,7 +4082,8 @@ export async function processOfferLogs(
       continue;
     }
 
-    // Fallback: RPC failed during the inline fetch. Record the offer
+    // Fallback: RPC failed during the inline fetch, or the offer is already
+    // deleted. Record what its creation event states, and the offer
     // as a stub (`is_stub = 1`) so `refreshStubOffers` heals
     // it on a later tick. The targeted predicate selects on this
     // boolean, not on `lending_asset` content — once
@@ -4044,22 +4091,24 @@ export async function processOfferLogs(
     // to 0, the row drops out of the refresh queue forever.
     const result = await env.DB.prepare(
       `INSERT OR IGNORE INTO offers
-        (chain_id, offer_id, status, creator, offer_type, lending_asset,
-         collateral_asset, asset_type, collateral_asset_type,
+        (chain_id, offer_id, status, creator, offer_type,
+         lending_asset, collateral_asset, asset_type, collateral_asset_type,
+         token_id, amount, amount_max, interest_rate_bps, interest_rate_bps_max,
+         collateral_amount, duration_days,
          principal_liquidity, collateral_liquidity,
-         amount, interest_rate_bps, collateral_amount, duration_days,
          creator_current_owner,
          is_stub, link_kind,
          first_seen_block, created_log_index, first_seen_at, updated_at,
          last_event_block, last_event_tx_index, last_event_log_index)
        VALUES
-        (?, ?, 'active', ?, ?, '0x', '0x', 0, 0, 1, 1, '0', 0, '0', 0, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,
         Number(o.offerId),
         o.creator.toLowerCase(),
         o.offerType,
+        ...createdTermColumns(createdTerms.get(o.offerId)),
         // Seed current-owner = creator. Heal path doesn't touch this
         // column; subsequent Transfer events overwrite as needed.
         o.creator.toLowerCase(),
@@ -6736,7 +6785,9 @@ export async function processLoanLogs(
       // #3334 — a grace-period sale order: the holder's own, or the one
       // anyone may post inside grace. Nothing about the loan changes until a
       // fill, which closes it through SwapToRepayIntentFilled. One row per
-      // order hash, replaced whole (a reorg replay writes the same row).
+      // order hash, written whole from its posting. An ended order stays
+      // ended when an earlier posting is read again: only a posting later
+      // than the row's last event opens it. A rebuild clears the rows first.
       const namedTaker = (a.namedTaker as string).toLowerCase();
       await env.DB.prepare(
         `INSERT OR REPLACE INTO grace_sale_orders
@@ -6745,8 +6796,12 @@ export async function processLoanLogs(
             sizing, posted_tx_hash, posted_block, posted_log_index,
             ended_at, end_reason, ended_by, ended_tx_hash,
             last_event_block, last_event_tx_index, last_event_log_index)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 NULL, NULL, NULL, NULL, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                NULL, NULL, NULL, NULL, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM grace_sale_orders g
+             WHERE g.chain_id = ? AND g.order_hash = ? AND g.ended_at IS NOT NULL
+               AND (g.last_event_block, g.last_event_log_index) >= (?, ?))`,
       )
         .bind(
           chainId,
@@ -6766,6 +6821,10 @@ export async function processLoanLogs(
           Number(log.blockNumber),
           Number(log.logIndex),
           ...lastEventBinds(eventPosition(log)),
+          chainId,
+          (a.orderHash as string).toLowerCase(),
+          Number(log.blockNumber),
+          Number(log.logIndex),
         )
         .run();
     } else if (log.eventName === 'GraceSaleOrderEnded') {
@@ -8803,7 +8862,8 @@ async function _deletePrepayListing(
 ///      that ended it. Keyed by ORDER HASH, never by loan: an intent event
 ///      for a swap-to-repay commit carries a hash no grace row has, so it
 ///      touches nothing here. A row already ended keeps its first end (a
-///      replay of the same events writes the same one).
+///      replay of the same events writes the same one), and an ending read
+///      again never ends a later posting of the same hash.
 async function _endGraceSaleOrder(
   env: Env,
   chainId: number,
@@ -8820,7 +8880,8 @@ async function _endGraceSaleOrder(
     `UPDATE grace_sale_orders
         SET ended_at = ?, end_reason = ?, ended_by = ?, ended_tx_hash = ?,
             ${LAST_EVENT_SET}
-      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL`,
+      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL
+        AND (posted_block, posted_log_index) <= (?, ?)`,
   )
     .bind(
       chainTimeOf(blockTimestamps, log.blockNumber),
@@ -8830,6 +8891,8 @@ async function _endGraceSaleOrder(
       ...lastEventBinds(eventPosition(log)),
       chainId,
       orderHash.toLowerCase(),
+      Number(log.blockNumber),
+      Number(log.logIndex),
     )
     .run();
 }

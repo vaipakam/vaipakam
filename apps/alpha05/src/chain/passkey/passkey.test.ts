@@ -11,6 +11,7 @@ import { cosigner, decodeUserHandle, encodeUserHandle, expectedOwners, expectedT
 import { addedOn, readPending, readRecord, recordOf, withAdded, writePending, writeRecord } from './store';
 import { CALL_OVERHEAD, DEFAULT_GAS, callGasLimitFor } from './operation';
 import { operationExecution, USER_OPERATION_EVENT } from './tracker';
+import { provesNotSent } from '../../shared/tx/submission';
 import { describeCall } from '../../shared/passkey/describeCall';
 import { ContractsMissing, deployDraft, passkeyControls, recoveryCandidateRefusal } from '../../shared/passkey/setup';
 import { isKeyWallet, ownerProofTypedData, ownerRefusal, proofRefusal } from '../../shared/passkey/ownerChange';
@@ -238,6 +239,11 @@ describe('the provider', () => {
     // The connector always goes through the switch; with no readable chain
     // the account cannot be checked, so it is not reported connected.
     await expect(provider().request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x14a34' }] })).rejects.toThrow(/no network/);
+  });
+  it('marks a step that ended before it was signed as not sent', async () => {
+    const e = await provider().request({ method: 'eth_sendTransaction', params: [{ from: A, to: B }] }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(provesNotSent(e)).toBe(true);
   });
   it('signs nothing while no confirmation is mounted', async () => {
     // The message path asks the confirmation before anything else.

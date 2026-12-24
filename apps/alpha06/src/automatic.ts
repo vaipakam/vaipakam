@@ -1,3 +1,7 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
+import { lendingBalanceArgs, lendingBalanceCommitment, NO_RENEWAL } from '@vaipakam/lib/vaultFundingCommitment'
+import { signCommitment } from './vaultCommitment.ts'
 import { requireTokens } from './tokenChecks.ts'
 import { confirmed } from './confirmations.ts'
 import { parseAbi, isAddressEqual } from 'viem'
@@ -119,6 +123,7 @@ async function snapshot(key: Key) {
     .then((value) => read<bigint>('getAmountForNumeraireValue', asset, value, true))
     .catch(() => undefined)
   const limits: Record<string, number> = {}
+  const lines: Record<string, number> = {}
   const stops: Record<string, string> = {}
   const otherAssets = [
     ...new Set([...Object.values(assets).filter((a) => a !== asset), ...list.map((s) => s.collateralAsset)]),
@@ -132,14 +137,16 @@ async function snapshot(key: Key) {
         return
       }
       try {
-        const [[cap], tier, thresholds, tiered, hf] = await Promise.all([
+        const [[cap], tier, thresholds, tiered, hf, stamp] = await Promise.all([
           read<[bigint]>('newLoanInitLtvCapBps', other),
           read<number>('getEffectiveLiquidityTier', other),
           read<bigint[]>('getTierLiquidationLtvBps'),
           read<boolean>('getDepthTieredLtvEnabled'),
           read<bigint>('getMinHealthFactor'),
+          read<[number,number]>("getOpeningStamp", other).catch(() => undefined),
         ])
         limits[other.toLowerCase()] = openingLimit(cap, tier, thresholds, tiered, hf)
+        if (stamp?.[0]) lines[other.toLowerCase()] = stamp[0]
       } catch {
         /* Keep wind-down available when an oracle cannot quote the pair. */
       }
@@ -147,7 +154,7 @@ async function snapshot(key: Key) {
   )
   await guard()
   return {
-    data: { ...key, minimum, available, master, matching, enabled, rules, timestamp, limits, stops, slotLimits },
+    data: { ...key, minimum, available, master, matching, enabled, rules, timestamp, limits, lines, stops, slotLimits },
     read,
     client,
     wallet,
@@ -195,7 +202,8 @@ export type Data = Awaited<ReturnType<typeof automatic>>
 export type Rule = Data['rules'][number]
 export type Action =
   | { kind: 'Create rule'; plan: Plan }
-  | { kind: 'Add funds' | 'Take back'; amount: bigint }
+  | { kind: 'Add funds'; amount: bigint }
+  | { kind: 'Take back'; amount: bigint }
   | { kind: 'Stop rule' | 'Reinvest' | 'Stop reinvesting'; rule: Rule }
 async function check(data: Data, action: Action) {
   const { account, coin } = data
@@ -383,10 +391,17 @@ async function check(data: Data, action: Action) {
         })) < debit
       )
         throw Error('Insufficient wallet balance to add these funds.')
+      // Wave 9 records the renewal tuple but only the rule controls reinvestment.
+      extra = json([asset, amount, NO_RENEWAL, usable, allowance])
       token = !!debit && !allowance
       functionName = token ? 'approve' : 'addLendingBalance'
-      args = token ? [diamond, debit] : [asset, amount]
+      args = token ? [diamond, debit] : []
     }
+  }
+  const review = { gate, warning, tokenWarning, extra, debit, token, fee, route, vault }
+  if (functionName === 'addLendingBalance') {
+    await guard()
+    return { wallet, client, guard, request: undefined, review }
   }
   const { request } = await client.simulateContract({
     account,
@@ -397,7 +412,7 @@ async function check(data: Data, action: Action) {
     args,
   })
   await guard()
-  return { wallet, client, request, review: { gate, warning, tokenWarning, extra, debit, token, fee, route, vault } }
+  return { wallet, client, guard, request, review }
 }
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review
@@ -408,10 +423,23 @@ export async function sendAuto(
   expected: Awaited<ReturnType<typeof previewAuto>>,
   progress: Progress,
 ) {
-  const { wallet, client, request, review } = await check(d, a)
+  const { wallet, client, guard, request: prepared, review } = await check(d, a)
+  let request = prepared
   if (json(review) !== json(expected)) throw Error('The preview changed. Review again.')
+  if (!request) {
+    if (a.kind !== 'Add funds') throw Error('Review the transaction again.')
+    const add = { lendingAsset: assets[d.coin], amount:a.amount, renewal: NO_RENEWAL }
+    const deadline = (await client.getBlock()).timestamp + 600n
+    const proof = await signCommitment({client,wallet,guard},diamond,deadline,
+      window => lendingBalanceCommitment(add,window),()=>progress('Sign the addition to your lending balance'))
+    const live = await check(d,a)
+    if (live.request || json(live.review) !== json(expected)) throw Error('The preview changed. Review again.')
+    request = (await client.simulateContract({account:d.account,address:diamond,abi,functionName:'addLendingBalance',args:[...lendingBalanceArgs(add),proof]})).request
+  }
+  await guard()
   progress('Confirm in your wallet')
   const hash = await wallet.writeContract(request)
+  submitted(submissionNetwork, diamond, d.account, request.address, hash)
   progress('Waiting for confirmation', hash)
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (receipt.transactionHash !== hash) return 'Wallet transaction replaced. Check the replacement before retrying.'

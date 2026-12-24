@@ -204,6 +204,25 @@ contract RateLinkTest is SetupTest {
         OfferMutateFacet(address(diamond)).setOfferRate(offerId, 900, 900, 0, 0, true, type(uint64).max);
     }
 
+    /// #4734 — an edit of a due-by request is checked for the whole days left
+    /// to its date, the term its next fill is checked on.
+    function test_edit_dueByRequestIsCheckedForTheTermLeft() public {
+        _install();
+        uint256 t0 = block.timestamp;
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 500, 500);
+        p.durationDays = 0;
+        p.dueBy = uint64(t0 + 30 days + 12 hours);
+        p.expiresAt = uint64(t0 + 20 days);
+        uint256 offerId = _create(borrower, p);
+
+        vm.warp(t0 + 3 days);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(RateLinkFacet.RateFarFromTermAverage.selector, mockERC20, 27, 900, 500, true)
+        );
+        OfferMutateFacet(address(diamond)).setOfferRate(offerId, 500, 900, 0, 0, false, type(uint64).max);
+    }
+
     // ── Link admission ───────────────────────────────────────────────────
 
     function test_linkAdmission() public {
