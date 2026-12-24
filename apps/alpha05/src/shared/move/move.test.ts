@@ -9,7 +9,7 @@ import { canMove } from './movable';
 import { soldAndRepaid } from './moveLog';
 import { askedPrincipal, leastOut, moveKind, parseBelow, repayShare, runOn } from './movePlan';
 import { moveReceipt } from './moveReceipt';
-import { moveBlockers, moveCall, keepsAgreed, moveChanged, type MoveReview, type MoveSale } from './moveReview';
+import { moveBlockers, moveCall, agreedLeast, keepsShare, moveChanged, type MoveReview, type MoveSale } from './moveReview';
 
 const A = '0x00000000000000000000000000000000000000aa' as const;
 const B = '0x00000000000000000000000000000000000000bb' as const;
@@ -30,7 +30,7 @@ const add: MoveReview = {
   identity: 'i', draft: { from: 1n, to: 2n, amount: 5n, belowBps: null }, kind: 'add', from,
   to: { loan: loan(2n), healthFactor: 2n * 10n ** 18n, ltvBps: 4_000n, change: null }, ready: null, sale: null, dryRun: null, asked: true, readAt: 1,
 };
-const sale: MoveSale = { expected: 600n, least: 594n, share: { full: false, principal: 580n }, charge: 10n, payoff: 1_020n, partRefusal: null, opensAt: null, quote: { route: 'found', calls: [] } as never };
+const sale: MoveSale = { expected: 600n, least: 594n, leastNow: 594n, share: { full: false, principal: 580n }, charge: 10n, payoff: 1_020n, partRefusal: null, opensAt: null, quote: { route: 'found', calls: [] } as never };
 const sell: MoveReview = { ...add, kind: 'repay', draft: { ...add.draft, belowBps: 100 }, to: { ...add.to, loan: loan(2n, { collateralAsset: C }) }, sale };
 const stops = (r: MoveReview) => moveBlockers(r, copy, amount);
 
@@ -90,6 +90,8 @@ describe('what stops a move', () => {
     const guarded = { ...from, protection: { ...plain, enabled: true, delaySeconds: 86_400 } };
     expect(stops({ ...add, from: guarded, ready: 4n })).toEqual(['move.twoSteps#4', 'move.twoStepsHow']);
     expect(stops({ ...add, from: guarded, ready: 5n })).toEqual([]);
+    expect(stops({ ...sell, from: guarded, ready: 4n })).toEqual(['move.saleNotReady#4']);
+    expect(stops({ ...sell, from: guarded, ready: 5n })).toEqual([]);
     expect(stops({ ...add, from: guarded, ready: 'unread' })).toEqual(['move.protectionUnread']);
     expect(stops({ ...add, from: { ...guarded, protection: { ...guarded.protection, locked: true } }, ready: 5n })).toEqual(['move.locked']);
   });
@@ -132,15 +134,25 @@ describe('the move itself', () => {
 });
 
 describe('the least while a price moves', () => {
-  it('stays as agreed when the price falls, and is made again when it rises', () => {
-    expect(keepsAgreed(sell, sale.least)).toBe(true);
-    expect(keepsAgreed(sell, sale.least - 1n)).toBe(true);
-    expect(keepsAgreed(sell, sale.least + 1n)).toBe(false);
+  it('is never lowered, and rises with the price', () => {
+    expect(agreedLeast(sell, 594n)).toBe(594n);
+    expect(agreedLeast(sell, 500n)).toBe(594n);
+    expect(agreedLeast(sell, 600n)).toBe(600n);
+    expect(agreedLeast(null, 500n)).toBe(500n);
+    // A read without a price keeps it too, for the read after that.
+    expect(agreedLeast(sell, 0n)).toBe(594n);
   });
-  it('is made again once the protocol refused it, or was not asked', () => {
-    expect(keepsAgreed({ ...sell, dryRun: refusal }, sale.least)).toBe(false);
-    expect(keepsAgreed({ ...sell, asked: false }, sale.least)).toBe(false);
-    expect(keepsAgreed(add, 0n)).toBe(false);
+  it('is not lowered by a refusal, which says how to accept less', () => {
+    const refused = { ...sell, dryRun: refusal, sale: { ...sale, leastNow: 500n } };
+    expect(agreedLeast(refused, 400n)).toBe(594n);
+    expect(stops(refused)).toEqual(['move.dryRunRefused#why', 'move.leastKept']);
+  });
+  it('keeps what it pays only while the protocol accepts it for the same loan', () => {
+    expect(keepsShare(sell, 594n, 1_000n)).toBe(true);
+    expect(keepsShare(sell, 600n, 1_000n)).toBe(false);
+    expect(keepsShare(sell, 594n, 900n)).toBe(false);
+    expect(keepsShare({ ...sell, dryRun: refusal }, 594n, 1_000n)).toBe(false);
+    expect(keepsShare({ ...sell, asked: false }, 594n, 1_000n)).toBe(false);
   });
 });
 

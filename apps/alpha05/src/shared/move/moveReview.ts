@@ -12,7 +12,8 @@
  * spends only its Ready balance in one step, and a release never becomes
  * Ready by itself, so for such an account the move is two steps with the
  * account's own delay between them; this screen then says so and sends
- * nothing. The protocol's dry run of the whole transaction is the last word.
+ * nothing. A move that sells has no such second step in this app, and the
+ * screen says that instead. The protocol's dry run of the whole transaction is the last word.
  */
 import type { Abi, Hex as Bytes, PublicClient } from 'viem';
 import { AddCollateralFacetABI, ConfigFacetABI, LoanFacetABI, ReadyBalanceFacetABI, RepayFacetABI, RepayPeriodicFacetABI, RiskFacetABI, VaultAssetRepayFacetABI } from '@vaipakam/contracts/abis';
@@ -60,10 +61,15 @@ export interface MoveSale {
   /** The price guard's value of what is sold, in the token owed; null while
    *  either token has no price. */
   expected: bigint | null;
+  /** The least the owner agreed to, or what their percentage comes to now
+   *  when that is more. */
   least: bigint;
+  /** What the owner's percentage comes to at the price now. */
+  leastNow: bigint;
   /** What the least pays; null when it does not cover the interest due. */
   share: RepayShare | null;
-  /** Interest and any late fee beside the principal, as read. */
+  /** Interest and any late fee the part repayment in `share` pays; 0 when it
+   *  has none. */
   charge: bigint;
   /** The full repayment now. */
   payoff: bigint;
@@ -121,34 +127,57 @@ export async function readSaleCap(c: PublicClient, diamond: Hex): Promise<number
 type RawPreview = { priced: boolean; expectedOut: bigint; holderStepCode: number; opensAt: bigint };
 type RawPart = { refusal: Bytes; payerTotal: bigint };
 
-async function readSale(c: PublicClient, diamond: Hex, account: Hex, d: MoveDraft, sell: Hex, loan: LoanDetails): Promise<Omit<MoveSale, 'quote'>> {
+async function readSale(c: PublicClient, diamond: Hex, account: Hex, d: MoveDraft, sell: Hex, loan: LoanDetails, prior: MoveReview | null): Promise<Omit<MoveSale, 'quote'>> {
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[]) => c.readContract({ address: diamond, abi, functionName, args }) as Promise<T>;
   const [p, payoff] = await Promise.all([
     read<RawPreview>(SELL_REPAY, 'previewRepayWithVaultAsset', [d.to, account, sell, d.amount, 0n, true, 0n]),
     read<bigint>(REPAY, 'calculateRepaymentAmount', [d.to]),
   ]);
   const opensAt = Number(p.holderStepCode) === 0 ? null : Number(p.opensAt);
-  if (!p.priced) return { expected: null, least: 0n, share: null, charge: 0n, payoff, partRefusal: null, opensAt };
-  const least = leastOut(p.expectedOut, d.belowBps ?? 0);
+  if (!p.priced) return { expected: null, least: agreedLeast(prior, 0n), leastNow: 0n, share: null, charge: 0n, payoff, partRefusal: null, opensAt };
+  const partOf = (principal: bigint) => read<RawPart>(PERIODIC, 'previewPartialRepay', [d.to, principal]);
+  const leastNow = leastOut(p.expectedOut, d.belowBps ?? 0);
+  const least = agreedLeast(prior, leastNow);
+  const base = { expected: p.expectedOut, least, leastNow, payoff, opensAt };
+  const held = prior !== null && keepsShare(prior, least, loan.principal) ? prior.sale!.share : null;
+  const sized = held ?? (await sizeShare(partOf, least, loan, payoff));
+  if (sized === null || 'refused' in sized) return { ...base, share: null, charge: 0n, partRefusal: sized === null ? null : refusalFromData(sized.refused, 0n) };
+  if (sized.full) return { ...base, share: sized, charge: 0n, partRefusal: null };
+  // The protocol's answer for the principal that is really sent.
+  const sent = await partOf(sized.principal);
+  const refused = sent.refusal !== '0x';
+  return { ...base, share: sized, charge: refused ? 0n : sent.payerTotal - sized.principal, partRefusal: refused ? refusalFromData(sent.refusal, 0n) : null };
+}
+
+/** How much of the loan `least` pays. The part is first asked for the most
+ *  it could be: its late fee grows with the principal, so the smaller part
+ *  that is left after that charge never costs more than was set aside. */
+async function sizeShare(partOf: (principal: bigint) => Promise<RawPart>, least: bigint, loan: LoanDetails, payoff: bigint): Promise<RepayShare | { refused: Bytes } | null> {
   const asked = askedPrincipal(least, loan.principal);
-  const part = asked > 0n ? await read<RawPart>(PERIODIC, 'previewPartialRepay', [d.to, asked]) : null;
+  const part = asked > 0n ? await partOf(asked) : null;
   const refused = part !== null && part.refusal !== '0x';
   const charge = part === null || refused ? 0n : part.payerTotal - asked;
   const share = repayShare({ least, principal: loan.principal, rateBps: BigInt(loan.interestRateBps), payoff, charge });
-  return { expected: p.expectedOut, least, share, charge, payoff, partRefusal: refused && !share?.full ? refusalFromData(part!.refusal, 0n) : null, opensAt };
+  return refused && !share?.full ? { refused: part.refusal } : share;
 }
 
-/** Whether the least the owner is looking at still stands: the protocol
- *  accepted it, and it is not below what their own percentage comes to at the
- *  price now. A price that falls leaves the agreed least in place; one that
- *  rises raises it, and the review says so. */
-export function keepsAgreed(prior: Pick<MoveReview, 'kind' | 'sale' | 'asked' | 'dryRun'>, leastNow: bigint): boolean {
-  return prior.kind === 'repay' && prior.sale !== null && prior.asked && prior.dryRun === null && leastNow <= prior.sale.least;
+/** The least of a sale read again: never below what the owner was already
+ *  shown, whatever the protocol answered to it, and what their percentage
+ *  comes to now when the price has risen. Accepting less takes a new review. */
+export function agreedLeast(prior: Pick<MoveReview, 'sale'> | null, leastNow: bigint): bigint {
+  const agreed = prior?.sale?.least ?? 0n;
+  return agreed > leastNow ? agreed : leastNow;
 }
 
-/** Reads the move. `prior` keeps the figures the owner is looking at (the
- *  least, what it pays and the route found) while they still stand
- *  (`keepsAgreed`), so a price that moves does not rewrite them needlessly. */
+/** Whether what the least pays still stands as shown: the protocol accepted
+ *  it, for the same least and the same principal owed. */
+export function keepsShare(prior: Pick<MoveReview, 'sale' | 'asked' | 'dryRun' | 'to'>, least: bigint, principal: bigint): boolean {
+  return prior.sale !== null && prior.asked && prior.dryRun === null && prior.sale.least === least && prior.to.loan.principal === principal;
+}
+
+/** Reads the move. `prior` is the review the owner is looking at: its
+ *  least is never lowered (`agreedLeast`), and what it pays and the route
+ *  found stay while the protocol accepts them. */
 export async function readMoveReview(own: OwnStateClient, diamond: Hex, draft: MoveDraft, identity: string, copy: Pick<CopyAccess, 'text'>, prior: MoveReview | null = null): Promise<MoveReview> {
   const account = own.account;
   const from = await readTakeBackReview(own, diamond, draft.from, draft.amount, identity, copy);
@@ -164,20 +193,19 @@ export async function readMoveReview(own: OwnStateClient, diamond: Hex, draft: M
         read<bigint>(RISK, 'calculateLTV', [draft.to]),
         guarded ? read<RawReadyView>(READY, 'getReadyBalance', [account, sell]) : null,
         guarded ? c.getBlock({ blockTag: 'latest' }) : null,
-        kind === 'repay' ? readSale(c, diamond, account, draft, sell, loan) : null,
+        kind === 'repay' ? readSale(c, diamond, account, draft, sell, loan, prior) : null,
       ]);
-      const kept = sale !== null && prior !== null && keepsAgreed(prior, sale.least) ? { ...sale, least: prior.sale!.least, share: prior.sale!.share } : sale;
       const now = { healthFactor, ltvBps };
       const change =
         kind === 'add'
           ? collateralChange(loan, healthFactor, ltvBps, loan.collateralAmount + draft.amount)
-          : kept?.share && !kept.share.full
-            ? await readRepaidChange(c, diamond, { ...loan, principalAsset: loan.principalAsset as Hex, collateralAsset: loan.collateralAsset as Hex }, now, loan.principal - kept.share.principal)
+          : sale?.share && !sale.share.full
+            ? await readRepaidChange(c, diamond, { ...loan, principalAsset: loan.principalAsset as Hex, collateralAsset: loan.collateralAsset as Hex }, now, loan.principal - sale.share.principal)
             : null;
       const view = rawReady ? readyAssetView(rawReady) : null;
       const ready: MoveReview['ready'] =
         from.protection === null || (guarded && view === null) ? 'unread' : !guarded ? null : view!.status === 'counts' ? releasableReady(view!, Number(block!.timestamp)).amount : 0n;
-      return { kind, to: { loan, ...now, change }, ready, sale: kept };
+      return { kind, to: { loan, ...now, change }, ready, sale };
     })
     .then((x) => x.value);
 
@@ -204,6 +232,7 @@ function blockersBefore(r: MoveReview, copy: Copy, amountText: (v: bigint) => st
   if (first.length > 0) return first;
   if (r.from.protection?.locked) return [text('move.locked')];
   if (r.ready === 'unread') return [text('move.protectionUnread')];
+  if (r.ready !== null && r.ready < r.draft.amount && r.kind === 'repay') return [format('move.saleNotReady', { ready: amountText(r.ready) })];
   if (r.ready !== null && r.ready < r.draft.amount)
     return [format('move.twoSteps', { ready: amountText(r.ready), wait: formatSpan(r.from.protection?.delaySeconds ?? 0) }), text('move.twoStepsHow')];
   const s = r.sale;
@@ -222,7 +251,10 @@ export function moveBlockers(r: MoveReview, copy: Copy, amountText: (v: bigint) 
   const q = r.sale?.quote;
   if (r.sale && q?.route !== 'found') return q ? noRouteWords(q, copy.text) : [copy.text('move.dryRunUnread')];
   if (!r.asked || r.dryRun === 'unread') return [copy.text('move.dryRunUnread')];
-  if (r.dryRun !== null) return [copy.format('move.dryRunRefused', { reason: r.dryRun.reason })];
+  if (r.dryRun !== null) {
+    const kept = r.sale !== null && r.sale.least > r.sale.leastNow ? [copy.text('move.leastKept')] : [];
+    return [copy.format('move.dryRunRefused', { reason: r.dryRun.reason }), ...kept];
+  }
   return [];
 }
 

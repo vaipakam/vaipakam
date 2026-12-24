@@ -47,8 +47,6 @@ export function MoveFlow({ flowKey, own, chain, meta, draft, onChange, onClose }
   const identity = reviewIdentity(own);
   const [review, setReview] = useStoredValue<MoveReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
-  /** The figures on screen were replaced by newer ones since they opened. */
-  const [updated, setUpdated] = useState(false);
   const setStep = useTxNote(flowKey);
   const exact = (asset: Hex, v: bigint) => exactTokenAmount(v, asset, meta, format);
   const shown = (asset: Hex, v: bigint) => tokenAmount(v, asset, meta, format);
@@ -108,7 +106,7 @@ export function MoveFlow({ flowKey, own, chain, meta, draft, onChange, onClose }
   const mounted = useMounted();
   const load = async (d: MoveDraft) => {
     try {
-      const next = await readMoveReview(own, diamond, d, identity, copy);
+      const next = await readMoveReview(own, diamond, d, identity, copy, review !== null && sameDraft(review.draft, d) ? review : null);
       if (!mounted.current) return;
       setLoadError(null);
       setReview(next);
@@ -124,9 +122,9 @@ export function MoveFlow({ flowKey, own, chain, meta, draft, onChange, onClose }
     review,
     read: (before) => readMoveReview(own, diamond, before.draft, before.identity, copy, before),
     sameSubject: (a, b) => sameDraft(a.draft, b.draft),
-    changed: (before, next) => moveChanged(before, next, copy) !== null,
+    changed: (before, next) => moveChanged(before, next, copy),
     setReview,
-    onChanged: () => setUpdated(true),
+    tx,
   });
 
   const opened = useRef(false);
@@ -175,7 +173,6 @@ export function MoveFlow({ flowKey, own, chain, meta, draft, onChange, onClose }
 
   const reset = (then: () => void) => {
     setReview(null);
-    setUpdated(false);
     setStep(null);
     opened.current = false;
     then();
@@ -187,11 +184,6 @@ export function MoveFlow({ flowKey, own, chain, meta, draft, onChange, onClose }
         ready: blockers.length === 0,
         node: (
           <div className="repay-gate">
-            {updated && (
-              <Notice tone="warn" tier="A">
-                <span data-testid="move-updated">{text('move.updated')}</span>
-              </Notice>
-            )}
             {blockers.map((b) => (
               <Notice key={b} tone="danger" tier="A">
                 {b}
