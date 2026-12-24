@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
@@ -37,6 +38,7 @@ export function AtomicDialog({
   close: () => void
   refresh: () => void
 }) {
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const [plan, set] = useState<Batch>(),
     [busy, pending] = useState(false),
@@ -111,7 +113,7 @@ export function AtomicDialog({
     }
   }
   return (
-    <Dialog topic="borrowing/routes" title={done ? 'Confirmed' : 'All or nothing'} close={busy ? undefined : close}>
+    <Dialog topic="borrowing/routes" title={txText(done ? 'Confirmed' : 'All or nothing')} close={busy ? undefined : close}>
       <p>{network.name} · {short(account)}</p>
       <Identity pair={pair} />
       {plan && !done && (
@@ -120,7 +122,7 @@ export function AtomicDialog({
             effect="Net proceeds go to your vault. A separate token approval can remain if opening fails."/>
           <p>Open all {plan.legs.length} loans together. If one fails, no loan opens. Gas may still be charged.</p>
           {plan.legs[0].r.stamp && <p className="fundFlow">{stampText(plan.legs[0].r.stamp)}</p>}
-          <dl>
+          <dl className="reviewFigures">
             {[
               ['Borrow', exact(plan.amount) + coin],
               ['Weighted APR', pct(plan.apr)],
@@ -133,8 +135,8 @@ export function AtomicDialog({
               ['Current approval', exact(plan.allowance) + token],
             ].map(([k, v]) => (
               <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
+                <dt>{txText(k)}</dt>
+                <dd><bdi dir="ltr">{v}</bdi></dd>
               </div>
             ))}
           </dl>
@@ -201,20 +203,20 @@ export function AtomicDialog({
                     amounts, terms and risks.
                   </label>
                   <button className="primary" disabled={!ok || (!ack && !!unusual.length)} onClick={() => run(false)}>
-                    Confirm all loans
+                    {txText('Confirm all loans')}
                   </button>
                 </>
               )}
-              {plan.allowance > 0n && <button onClick={() => run(true)}>Reset token allowance to zero</button>}
+              {plan.allowance > 0n && <button onClick={() => run(true)}>{txText('Reset token allowance to zero')}</button>}
             </>
           )}
         </>
       )}
       {done && <OpenedLoans account={account} hash={hash}/>}
-      {message && <p role="status"><Notice text={message}/></p>}
+      {message && <p role="status"><Notice text={txText(message)}/></p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction ↗
+          {txText('View transaction')} ↗
         </a>
       )}
       {error && (

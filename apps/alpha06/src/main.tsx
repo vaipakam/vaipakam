@@ -343,7 +343,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   ))}
                 </div>
               </details>
-              {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+              {lang !== 'en' && <small>{t('Some transaction details and signing requests remain in English.')}</small>}
               {account && (
                 <>
                   <button
@@ -381,7 +381,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   available or reserved assets on one network.
                 </p>
               </details>
-              <Suspense fallback={<p role="status">Loading alert preferences…</p>}><ChannelSettings key={account} account={account} /></Suspense>
+              <Suspense fallback={<p role="status">{t('Loading alert preferences…')}</p>}><ChannelSettings key={account} account={account} /></Suspense>
               <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
                 <ArrowUpRight aria-hidden /> {t('Terms and risks')}
               </a>
@@ -399,7 +399,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             }}
           />
         )}
-        {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+        {lang !== 'en' && <small>{t('Some transaction details and signing requests remain in English.')}</small>}
         {cancelPairing && (
           <div className="between risk" role="status">
             Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
@@ -413,7 +413,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {status === 'failed' && (
           <div role="alert" className="alertNote">
             Could not verify this wallet.
-            <button onClick={connect} disabled={isPending}>Retry</button>
+            <button onClick={connect} disabled={isPending}>{t('Retry')}</button>
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
@@ -443,8 +443,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
         {showCurrent && error && (
           <p role="alert">
-            {network.name} · Market data could not refresh. The index may be catching up with this deployment. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
-            <button onClick={refresh}>Retry</button>
+            {network.name} · {t('Market data could not refresh. The index may be catching up with this deployment.')} {feed ? t('Showing an older snapshot. Verify orders before signing.') : ''}{' '}
+            <button onClick={refresh}>{t('Retry')}</button>
           </p>
         )}
         <Suspense fallback={<p role="status">Loading page…</p>}>
@@ -482,7 +482,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             {inbox && viewing && <AccountNotices key={viewing} state={notices}
               review={account ? () => protect('account') : undefined} />}
             {inbox && account && (
-              <p>Open actions for {short(account)} on {network.name}. Each clears when the underlying condition resolves.</p>
+              <p>{t('Open actions for')} <bdi>{short(account)}</bdi> · <bdi>{network.name}</bdi>. {t('Each clears when the underlying condition resolves.')}</p>
             )}
           </>
         )}
@@ -549,7 +549,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
         {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
           <div className="networkSummary">
-            <h2>{inbox ? 'Indexed deadlines' : 'Positions and orders'}<Help topic="settings/networks"/></h2>
+            <h2>{t(inbox ? 'Indexed deadlines' : 'Positions and orders')}<Help topic="settings/networks"/></h2>
             <NetworkFilters data={positionNetworks} all={t('All networks')} hint="Filter indexed positions and deadlines. Wallet actions stay on the current network."/>
             <NetworkPositions data={networks} ids={positionNetworks.ids} owner={viewing} verified={!!account} alerts={inbox}/>
           </div>

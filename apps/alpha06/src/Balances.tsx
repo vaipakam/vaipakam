@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { knownZero } from './accountFilters.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
@@ -158,6 +159,7 @@ export function Balances({
   )
 }
 export function Transfer({ funds, close, preview }: { funds: Funds; close: () => void; preview?: bigint }) {
+  const txText = useTransactionText()
   const { account, coin, id, amount: max } = funds,
     release = id !== undefined
   const [input, set] = useState(release || preview !== undefined ? exact(max) : ''),
@@ -268,17 +270,17 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
             </>
           )}
           <button className="primary" disabled={busy || invalid} onClick={run}>
-            {expected === undefined ? 'Check and review' : release ? 'Confirm release' : 'Confirm withdrawal'}
+            {expected === undefined ? txText('Check and review') : txText(release ? 'Confirm release' : 'Confirm withdrawal')}
           </button>
         </>
       )}
       <p className="destination" role="status">
-        {msg}
+        {txText(msg)}
       </p>
       {hash && (
         <div className="between">
           <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
-            View transaction
+            {txText('View transaction')}
           </a>
           <button disabled={busy} onClick={close}>
             Done

@@ -136,6 +136,12 @@ test('recent loans retain network identity, sort across deployments and leave so
 
 test('display translations cover all languages and preserve English fallback', () => {
   assert.deepEqual(missingLabels(), [])
+  for (const lang of languages.filter(l => l !== 'en')) {
+    for (const key of ['Indexed deadlines','Loading alert preferences…','Cannot check wallet actions.', 'Retry','Positions unavailable','Orders unavailable']) {
+      assert.notEqual(translate(lang,key),key)
+    }
+    assert.notEqual(translate(lang,'Positions unavailable'),translate(lang,'Checking positions…'))
+  }
   assert.equal(translate('ar','Settings'),'الإعدادات')
   assert.equal(translate('ar','Loan asset'),'أصل القرض')
   assert.equal(translate('ta','Unknown asset'),'Unknown asset')

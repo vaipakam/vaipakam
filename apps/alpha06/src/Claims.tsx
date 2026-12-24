@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { network } from './chains.ts'
 import { useState } from 'react'
@@ -15,6 +16,7 @@ function amounts(rows: Credit[]) {
   return rows.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')
 }
 export function Claims({ loans, first, close }: { loans: Holding[]; first?: Holding; close: () => void }) {
+  const txText = useTransactionText()
   // Freeze the selection while the portfolio polls. Simulate again before signing.
   const [all] = useState(loans)
   const options = all.filter(eligible)
@@ -226,12 +228,12 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           {!!selected.length && (
             <dl>
               <div>
-                <dt>Estimated claim</dt>
+                <dt>{txText('Estimated claim')}</dt>
                 <dd>{amounts(credits)}</dd>
               </div>
               {(review || !first) && (
                 <div>
-                  <dt>Positions</dt>
+                  <dt>{txText('Positions')}</dt>
                   <dd>{selected.map((l) => '#' + l.id + (l.borrower ? ' borrower' : ' lender')).join(', ')}</dd>
                 </div>
               )}
@@ -267,7 +269,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           {review && (
             <FundFlow
               from="Selected positions"
-              amount={selected.length + ' selected'}
+              caption="Selected" amount={String(selected.length)}
               to={mode === 'add' ? 'Your vault and pledged collateral' : 'Your vault'}
               effect="The claim settles the selected positions. Withdrawal limits apply separately."
             />
@@ -290,14 +292,14 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
             </button>
           )}
           <button className="primary" disabled={invalid || busy} onClick={run}>
-            {!review ? 'Review transaction' : mode === 'add' ? 'Claim and add collateral' : 'Claim to vault'}
+            {txText(!review ? 'Review transaction' : mode === 'add' ? 'Claim and add collateral' : 'Claim to vault')}
           </button>
         </>
       )}
-      {msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{txText(msg)}</p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction
+          {txText('View transaction')}
         </a>
       )}
       {received.map((item) => (
