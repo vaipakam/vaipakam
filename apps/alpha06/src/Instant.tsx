@@ -2,7 +2,7 @@ import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
-import { stampText } from './openingStamp.ts'
+import { useLiquidationText, useTokenNotice } from './displayContext.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
@@ -82,6 +82,7 @@ function useProgress() {
 }
 
 export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; changed: () => void }) {
+  const tokenNotice = useTokenNotice()
   const pair = pairs.find((p) => p.coin === data.coin && p.pledge === symbol(rule.collateralAsset))
   const [view, set] = useState<Awaited<ReturnType<typeof permission>>>(),
     [done, finish] = useState(false)
@@ -137,7 +138,7 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
                 and ordinary matching in place. Replacing the rule clears instant permissions.
               </p>
               {on && view.ready > view.now && <UnlockTime at={view.ready} />}
-              {view.tokenWarning && <p role="alert">Token risks · {view.tokenWarning}</p>}
+              {view.tokenWarning && <p role="alert">{tokenNotice(view.tokenWarning)}</p>}
               {view.reason && <p>{view.reason}</p>}
               {view.consent.renewal || view.consent.takeover ? (
                 <p>Manage renewal and takeover permissions in the original client.</p>
@@ -260,6 +261,8 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const tokenNotice = useTokenNotice()
+  const stampText = useLiquidationText()
   const a = useAdvancedText()
   const txText = useTransactionText()
   const [openingHash, rememberOpening] = useState<Hex>()
@@ -376,7 +379,7 @@ function InstantReview({
             {a('quote',{time:localTime(q.until)})} {a('fees')} {txText('Partial repayment allowed.')} {txText('Early repayment reduces interest.')}
           </p>
           {!directFirst && alternative}
-          {q.tokenWarning && <p role="alert">Token risks · {q.tokenWarning}</p>}
+          {q.tokenWarning && <p role="alert">{tokenNotice(q.tokenWarning)}</p>}
           {q.direct?.review.warning && <p role="alert">{q.direct.review.warning}</p>}
           {!q.gate && <GateNotice />}
           <p className="risk">

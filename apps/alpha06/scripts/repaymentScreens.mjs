@@ -1,0 +1,92 @@
+// Render actual forms, with deterministic read results and no provider or submission.
+import {build} from 'vite'
+import {chromium} from 'playwright'
+import assert from 'node:assert/strict'
+import {mkdir} from 'node:fs/promises'
+import {resolve} from 'node:path'
+import {languages} from '../src/language.ts'
+import {repaymentText} from '../src/repaymentCopy.ts'
+
+const entry=resolve('repayment-review.jsx')
+const result=await build({
+  configFile:false,logLevel:'error',
+  build:{write:false,target:'es2022',rolldownOptions:{input:entry,output:{codeSplitting:false}}},
+  plugins:[{
+    name:'read-only-forms',
+    resolveId(id){if(id===entry)return id},
+    transform(code,id){
+      if(id.endsWith('/src/Advanced.tsx'))return code+'\nexport {Sale,Refinance}'
+    },
+    load(id){
+      if(id!==entry)return
+      return `
+import {createRoot} from 'react-dom/client'
+import {DisplayLanguage} from './src/displayContext.ts'
+import {Sale,Refinance} from './src/Advanced.tsx'
+import {Dialog} from './src/ui.tsx'
+import {pairs} from './src/model.ts'
+import './src/style.css'
+import './src/accessibility.css'
+import './src/controls.css'
+const root=createRoot(document.querySelector('#root'))
+const pair=pairs.find(p=>p.id==='mUSDC-mWETH')
+const zero='0x'+'0'.repeat(40), account='0x'+'1'.repeat(40)
+const unit=10n**18n
+window.show=(lang,theme,scenario)=>{
+  document.documentElement.lang=lang
+  document.documentElement.dir=lang==='ar'?'rtl':'ltr'
+  document.querySelector('#root').className='app '+theme
+  const d={p:{pair,account},s:{funds:[{balance:0n},{allowance:0n}],paused:false},
+    old:{interestRateBps:500n,collateralAmount:unit},routes:[],hold:[2,1800086400n],
+    now:1800000000n,grace:1800086400n,auto:false,caps:{enabled:true,maxRateBps:550,maxNewExpiry:1809086400n},
+    live:true,offerId:scenario==='permit'?42n:0n,offer:{interestRateBps:500,durationDays:30,expiresAt:1800086400n,refinanceCarryOver:true},
+    payment:[0n,10n*unit,0n,unit,2n*unit,zero],approval:0n}
+  const Component=scenario==='convert'?Sale:Refinance
+  root.render(<DisplayLanguage.Provider value={lang}><Dialog key={lang+theme+scenario} title={pair.id} close={()=>{}}>
+    <div className="automation"><Component d={d} review={()=>{throw Error('Unexpected submission')}}/></div>
+  </Dialog></DisplayLanguage.Provider>)
+}`
+    }
+  }]
+})
+const directory=process.env.LOCALE_OUTPUT
+if(directory)await mkdir(directory,{recursive:true})
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
+try{
+  const page=await browser.newPage()
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.route('**/*',r=>r.request().resourceType()==='document'?r.fulfill({contentType:'text/html',body:'<!doctype html><div id="root"></div>'}):r.abort())
+  await page.goto('https://alpha06.test')
+  for(const item of result.output)if(item.fileName.endsWith('.css'))await page.addStyleTag({content:item.source})
+  await page.addScriptTag({type:'module',content:result.output.find(item=>item.isEntry).code})
+  await page.waitForFunction(()=>!!window.show)
+  for(const lang of languages){
+    const r=repaymentText(lang)
+    for(const width of [390,1366])for(const theme of ['dark','light']){
+      await page.setViewportSize({width,height:844})
+      for(const scenario of ['permit','limits','convert']){
+        const key=[scenario,lang,width,theme].join('-')
+        await page.evaluate(async args=>{window.show(...args);await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)))},[lang,theme,scenario])
+        assert.deepEqual(errors,[],key)
+        const dialog=page.locator('dialog[open]')
+        const text=await dialog.innerText()
+        assert.ok(text.includes(r(scenario==='permit'?'Maximum wallet share through expiry':scenario==='limits'?'New term':'Use pledged collateral')),key)
+        assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1),key)
+        if(scenario==='permit'){
+          assert.match(text,/#42/)
+          assert.match(text,/2 mUSDC/)
+          assert.ok(await dialog.locator('.automation button:disabled').count()>0,key)
+        }
+        if(scenario==='convert'){
+          const menu=dialog.locator('select')
+          assert.equal(await menu.inputValue(),'mWETH')
+          if(await menu.evaluate(n=>getComputedStyle(n).appearance==='base-select'))await menu.click()
+        }
+        if(directory)await page.screenshot({path:resolve(directory,key+'.png')})
+        if(scenario==='convert')await page.keyboard.press('Escape')
+      }
+    }
+    console.log(lang,'passed')
+  }
+}finally{await browser.close()}

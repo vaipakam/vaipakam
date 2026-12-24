@@ -1,7 +1,7 @@
 import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import { refusal } from './waveRefusal.ts'
-import { stampText } from './openingStamp.ts'
+import { useLiquidationText, useTokenNotice } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { PublicationChoice, PublicationStatus } from './PublicationControls.tsx'
@@ -190,6 +190,8 @@ function Review({
   close: () => void
   progress: (s: string) => void
 }) {
+  const tokenNotice = useTokenNotice()
+  const stampText = useLiquidationText()
   const a = useAdvancedText()
   const txText = useTransactionText()
   const { o, r } = v,
@@ -225,7 +227,7 @@ function Review({
       </p>
       <p>
         {a('loss')}{' '}
-        {r.tokenWarning} {r.warning} {r.band.outside && a('outlier')}
+        {r.tokenWarning && tokenNotice(r.tokenWarning,false)} {r.warning} {r.band.outside && a('outlier')}
       </p>
       {lend ? (
         <p>

@@ -1,3 +1,5 @@
+import { liquidationText, repaymentText, tokenNoticeText } from './repaymentCopy.ts'
+import type { Stamp } from './openingStamp.ts'
 import { advancedText } from './advancedText.ts'
 import { transactionLabel } from './transactionText.ts'
 import { createContext, useContext } from 'react'
@@ -17,4 +19,14 @@ export function useTransactionText() {
 
 export function useAdvancedText() {
   return advancedText(useContext(DisplayLanguage))
+}
+
+export function useLiquidationText() {
+  const language=useContext(DisplayLanguage)
+  return (stamp: Stamp) => liquidationText(stamp,language)
+}
+
+export function useTokenNotice() {
+  const language=useContext(DisplayLanguage)
+  return (text:string,heading=true) => (heading ? repaymentText(language)('Token risks')+' · ' : '')+tokenNoticeText(text,language)
 }

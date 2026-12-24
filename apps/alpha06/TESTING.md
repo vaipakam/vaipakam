@@ -512,3 +512,6 @@ Use the full workspace install, Node 24, Foundry and an isolated temporary direc
 
 ### Display controls and position explanations
 Run `npm test` for the control dictionary across all display languages. After `npm run build`, run `npm run test:keyboard` with `ALPHA06_CAPTURE_DIR` set to a temporary folder. Verify the home status inset, open market sort picker in supporting browsers, Escape without selection changes and stable sort values through language changes. For a borrowing position check both themes at phone and desktop widths. Expand collateral release and verify that help stays beside the explanation, the exact token limit wraps, and the payment source and review control remain reachable.
+
+### Refinancing and conversion in every language
+Run `node --experimental-strip-types scripts/repaymentScreens.mjs` with an optional `LOCALE_OUTPUT` directory. The read-only fixtures show conversion during a wait, a missing quote, the vault asset menu, new term limits and a request with insufficient wallet funds. Check the rate, UTC deadlines, request number and amounts in both themes at both widths. The review button must remain disabled when funds fall short. The advanced text tests verify that liquidation bounds and the closed discount route remain distinct.

@@ -61,3 +61,40 @@ test('repayment reviews keep the exact maturity and grace boundaries in every la
     assert.equal(new Set(Object.values(repaymentLabels).map(k=>a(k))).size,4)
   }
 })
+
+import { repaymentLabels as copy, repaymentText, liquidationText } from '../src/repaymentCopy.ts'
+
+test('repayment and conversion screens keep every display value, limit and refusal across locales',()=>{
+  for(const [key,translations] of Object.entries(copy)){
+    assert.equal(translations.length,languages.length-1)
+    const fields=(s:string)=>s.replace('up to two days','up to 2 days').match(/\{\w+\}|\d+/g)?.sort()??[]
+    for(const value of translations){
+      assert.ok(value.trim(),key)
+      assert.deepEqual(fields(value),fields(key),key)
+    }
+  }
+  for(const lang of languages){
+    const r=repaymentText(lang)
+    assert.match(r('Insufficient {coin} in wallet.',{coin:'mUSDC'}),/mUSDC/)
+    assert.throws(()=>r('Insufficient {coin} in wallet.'))
+    const open=liquidationText({line:8012,discount:355},lang)
+    assert.match(open,/80\.12%/)
+    assert.match(open,/3\.55%/)
+    const closed=liquidationText({line:8012,discount:0},lang)
+    assert.doesNotMatch(closed,/3\.55%/)
+    if(lang!=='en')assert.ok(closed.includes(r('Discounted liquidation is off.')))
+    assert.equal(liquidationText({line:0,discount:0},lang),r('Liquidation terms unavailable. Review again.'))
+  }
+})
+
+import { tokenNoticeText } from '../src/repaymentCopy.ts'
+test('preserve external warnings and asset names beside a localized testnet notice',()=>{
+  const source='mUSDC · provider warning / Incomplete testnet report for mUSDC, mWETH. Transfer and resale risks may be missing.'
+  for(const language of languages) {
+    const result=tokenNoticeText(source,language)
+    assert.ok(result.startsWith('mUSDC · provider warning / '))
+    assert.ok(result.includes('mUSDC, mWETH'))
+    assert.equal(result===source,language==='en')
+    assert.equal(tokenNoticeText('provider warning',language),'provider warning')
+  }
+})
