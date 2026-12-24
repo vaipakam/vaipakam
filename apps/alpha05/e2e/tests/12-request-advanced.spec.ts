@@ -99,7 +99,7 @@ test('a ranged request posts both ends, the floor and the fill mode, with the ri
   await expect(receipt).toContainText('Smallest amount a lender may lend', { timeout: 60_000 });
   await expect(receipt).toContainText('Largest amount a match may lend');
   await expect(receipt).toContainText('Locked for the smallest loan');
-  await expect(receipt).toContainText('Back to your wallet if a lender takes it directly');
+  await expect(receipt).toContainText('Back to your own vault if a lender takes it directly');
   await expect(receipt).toContainText('Immediate or cancel: matches until it lapses, then the rest lapses');
   await expect(receipt).toContainText(matching ? 'On now: the range can fill across several matches' : 'Off now: matchers refuse');
   await expect(receipt).toContainText(/Loan-to-value if a lender takes it directly, at today's prices\s*[\d.]+%/);
@@ -117,7 +117,7 @@ test('a ranged request posts both ends, the floor and the fill mode, with the ri
   await expect(receipt).toContainText('The fill mode cannot be changed after posting');
   await expect(receipt).toContainText('but this app does not offer that yet');
   // While matching is on, the collateral a match leaves stays with the request.
-  const keepsRest = 'comes back to your wallet only when the request closes or you cancel it';
+  const keepsRest = 'goes back to your own vault only when the request closes or you cancel it';
   if (matching) await expect(receipt).toContainText(keepsRest);
   else await expect(receipt).not.toContainText(keepsRest);
   await expect(receipt).not.toContainText('a lender cannot take this directly');

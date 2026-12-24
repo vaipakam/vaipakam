@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { RenewalChecks } from './RenewalChecks.tsx'
 import { LoanTasks } from './LoanTasks.tsx'
 import { useField } from './managementDraft.ts'
@@ -41,6 +43,7 @@ function verdict(choice: Choice) {
 }
 type Props = { s: State; review: (i: Intent) => void }
 function Exit({ s, review }: Props) {
+  const locale = useContext(DisplayLanguage)
   const [rate, setRate] = useField('saleRate'),
     [hours, setHours] = useField('saleHours'),
     [amount, setAmount] = useField('advance'),
@@ -77,7 +80,7 @@ function Exit({ s, review }: Props) {
           {bounds?.[0] && (
             <small>
               Minimum net {exact(bounds[1])} {coin} · up to {exact(bounds[2])} {coin} held · expires{' '}
-              {localTime(bounds[3])}
+              {localTime(bounds[3], locale)}
             </small>
           )}
           <button onClick={() => review({ kind: 'cancel' })}>Review cancellation</button>
@@ -225,14 +228,16 @@ function Exit({ s, review }: Props) {
   )
 }
 export function Management({ s, review }: Props) {
+  const t = useDisplayText()
+  const locale = useContext(DisplayLanguage)
   const { loan, p, dates, window, stage, extension, defaultable, finish, split } = s
   return (
     <div className="management">
       <div className="between">
         <strong>
-          {stage} <Help topic="portfolio/deadlines" />
+          {t(stage)} <Help topic="portfolio/deadlines" />
         </strong>
-        <small>Block {String(s.block)}</small>
+        <small>{t('Block')} {String(s.block)}</small>
       </div>
       {dates && (
         <>
@@ -258,22 +263,22 @@ export function Management({ s, review }: Props) {
               {window ? (
                 <details>
                   <summary>
-                    Renewal window
+                    {t('Renewal window')}
                     <small>
                       {s.at < window[0]
-                        ? 'Opens ' + localTime(window[0])
+                        ? t('Opens') + ' ' + localTime(window[0], locale)
                         : s.at > window[1]
-                          ? 'Window ended'
+                          ? t('Window ended')
                           : extension
-                            ? 'Terms available'
-                            : 'No verified extension'}
+                            ? t('Terms available')
+                            : t('No verified extension')}
                     </small>
                   </summary>
                   <strong>
-                    Extension terms <Help topic="portfolio/extension" />
+                    {t('Extension terms')} <Help topic="portfolio/extension" />
                   </strong>
                   <small>
-                    {localTime(window[0])} – {localTime(window[1])}
+                    {localTime(window[0], locale)} – {localTime(window[1], locale)}
                   </small>
                   {window[2] !== zeroAddress && <p>An asset is paused.</p>}
                   <RenewalChecks s={s} />
@@ -284,14 +289,14 @@ export function Management({ s, review }: Props) {
                         capped at {exact(extension.maxExtensionFee)} {p.pair.coin}. Interest and late charges can also
                         apply.
                       </p>
-                      <button onClick={() => review({ kind: 'extend' })}>Review extension</button>
+                      <button onClick={() => review({ kind: 'extend' })}>{t('Review extension')}</button>
                     </>
                   ) : s.checks?.reason || s.checks?.aboveLimit ? null : (
                     <p>Extension eligibility could not be verified.</p>
                   )}
                 </details>
               ) : (
-                <small>Renewal window unavailable</small>
+                <small>{t('Renewal window unavailable')}</small>
               )}
             </>
           )}
@@ -307,7 +312,7 @@ export function Management({ s, review }: Props) {
         <>
           <small>
             <Help topic="portfolio/settlement" />{' '}
-            {finish?.[2] ? 'In-kind completion date · ' + localTime(finish[2]) : 'Completion date unavailable'}
+            {finish?.[2] ? 'In-kind completion date · ' + localTime(finish[2], locale) : 'Completion date unavailable'}
           </small>
           <p>
             The lender can claim before that date. A borrower payment or collateral addition can change settlement only

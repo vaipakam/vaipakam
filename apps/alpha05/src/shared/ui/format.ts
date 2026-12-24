@@ -112,6 +112,23 @@ export function formatUtc(unixSeconds: number | bigint, locale?: string): string
   return `${text} UTC`;
 }
 
+/** A moment as a date and time in the reader's own time zone, always with
+ *  the zone's name, so it is never read as UTC or as another place's time.
+ *  `timeZone` is for tests; the browser's own zone is the default. */
+export function formatLocal(unixSeconds: number | bigint, locale?: string, timeZone?: string): string {
+  const s = Number(unixSeconds);
+  if (!(Math.abs(s) <= MAX_DATE_SECONDS)) return formatUtc(unixSeconds, locale);
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+    timeZone,
+  }).format(new Date(s * 1000));
+}
+
 /** A day in UTC, in the reader's language, labelled UTC: a chart's axis
  *  end. Past what a date can hold, the Unix seconds are stated instead. */
 export function formatUtcDate(unixSeconds: number, locale?: string): string {

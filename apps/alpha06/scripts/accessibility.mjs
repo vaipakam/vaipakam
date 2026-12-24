@@ -22,6 +22,8 @@ try{
   })
   await page.addInitScript(value=>{localStorage.theme=value},theme)
   await page.goto(origin+'/#/home')
+  const status=page.locator('.featuredMarkets > p[role=status]')
+  assert.ok(await status.evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineStart)>=16))
   const skip=page.getByRole('button',{name:'Skip to content'})
   await skip.waitFor()
   assert.equal(await page.locator('.app').evaluate(el=>el.classList.contains('light')),theme==='light')
@@ -45,7 +47,21 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
   if(folder)await page.screenshot({path:folder+'/guide-'+width+'-'+theme+'.png'})
   await page.goto(origin+'/#/markets')
+  const field=page.locator('.search input').first()
+  await field.focus()
+  const outlines=await field.evaluate(el=>[el,el.parentElement].filter(node=>getComputedStyle(node).outlineStyle!=='none').length)
+  if(folder)await page.screenshot({path:folder+'/focus-'+width+'-'+theme+'.png'})
+  assert.equal(outlines,1,'one focus indicator for a wrapped field')
   const sort=page.locator('.sort select')
+  if(await sort.evaluate(el=>getComputedStyle(el).appearance==='base-select')){
+    const previous=await sort.inputValue()
+    await sort.click()
+    await page.waitForFunction(()=>document.querySelector('.sort select:open'))
+    assert.ok(await sort.evaluate(el=>el.options[0].getBoundingClientRect().width>=160))
+    if(folder)await page.screenshot({path:folder+'/open-sort-'+width+'-'+theme+'.png'})
+    await page.keyboard.press('Escape')
+    assert.equal(await sort.inputValue(),previous)
+  }
   await sort.selectOption('Name')
   for (const language of ['es','fr','de','ta','hi','zh','ja','ko','ar','en']) {
     // The Settings button's accessible name changes with the selected language.

@@ -8,6 +8,7 @@ import { useCopy } from '../../shared/copy/useCopy';
 import { claimVerdict } from '../../shared/eligibility/claim';
 import type { LoanView } from '../../shared/positions/loanView';
 import type { TokenMetaMap } from '../../shared/reads/tokens';
+import { currentAnswer } from '../../shared/reads/ownCurrent';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { actingFor, managedBy, readManagerOf } from '../../shared/protection/manager';
 import { shortAddress } from '../../shared/ui/format';
@@ -64,7 +65,7 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
 
   // The last answer is not kept through a failed refresh: who collects is then
   // unread, said so, and nothing is offered until a read succeeds.
-  const known = managers.error === null ? managers.data : null;
+  const known = currentAnswer(managers);
   const reading = known === null && managers.error === null;
 
   const sides = (['lender', 'borrower'] as const).filter((s) => {

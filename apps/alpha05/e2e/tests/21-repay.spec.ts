@@ -52,6 +52,13 @@ test('the borrower repays in full: the payoff now and at most, an exact approval
   const { page, flags } = await launchWallet('borrower');
   await page.goto(`/positions/${loanId}`);
   await connectWallet(page);
+  // #4546 — what repaying now costs is on the loan's own page.
+  const now = page.getByTestId('position-repay-now');
+  await expect(now).toHaveAttribute('data-state', 'read', { timeout: 60_000 });
+  await expect(now).toContainText(/If you repay now, you pay 0\.3\d* WETH: 0\.3 WETH of principal and /);
+  // #4531 — and what repaying on the due date costs, with that date. The
+  // interest does not end on a short figure, so the amount is said to be rounded.
+  await expect(page.getByTestId('position-repay-due')).toContainText(/If you repay nothing before .+, you pay ≈ 0\.3\d* WETH then\./, { timeout: 60_000 });
   const actions = page.getByRole('region', { name: 'Actions' });
   await actions.getByTestId('repay-open').click({ timeout: 60_000 });
   await expect(actions.getByRole('heading', { name: 'Actions' })).toBeFocused();

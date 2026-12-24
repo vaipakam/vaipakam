@@ -7,7 +7,7 @@ import { erc20Abi, type PublicClient, type StateOverride } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import { refusalFromError } from '../eligibility/refusal';
 import { readLenderIntents } from '../offers/intents';
-import { readOffer, readPairRankings, tokenAcceptsApproval } from '../offers/reads';
+import { readGraceSeconds, readOffer, readPairRankings, tokenAcceptsApproval } from '../offers/reads';
 import { readInstantSlot } from '../autolend/preset';
 import { readRiskNeed } from '../risk/riskNeed';
 import { readLifTerms } from '../offers/initiationFee';
@@ -42,6 +42,10 @@ import {
 } from './borrowNow';
 
 import { boundFromStamp, readStampBasis, stampBasisKey, type StampBasis } from '../risk/openingStamp';
+import { openingRisk, readOpenLimit, type OpeningRisk } from '../risk/riskChange';
+import { readLtv } from '../post/postReview';
+import { isShortTerm } from '../shortTerm/shortTerm';
+import { readLateFeeSchedule } from '../whatIf/whatIf';
 import type { StampBound } from '../risk/stampBound';
 
 type Hex = `0x${string}`;
@@ -130,10 +134,38 @@ export async function askPlan(
 }
 
 export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<BorrowNowReview> {
+  const r = await readReview(own, diamond, given, identity);
+  return { ...r, opening: await readOpening(own, diamond, r) };
+}
+
+/** #4531 — the plan's loan with the most borrowed per unit of collateral,
+ *  valued by the protocol. A stated figure only: one that cannot be read is
+ *  unknown and never holds a borrow. Null without a plan or a price. */
+async function readOpening(own: OwnStateClient, diamond: Hex, r: Omit<BorrowNowReview, 'opening'>): Promise<OpeningRisk | null> {
+  const fills = r.state.kind === 'plan' ? r.state.plan.fills : [];
+  const stamp = r.stamp;
+  if (fills.length === 0 || stamp === null || r.lendingClass !== 'liquid') return null;
+  const top = fills.reduce((a, b) => (b.amount * a.collateral > a.amount * b.collateral ? b : a));
+  const t = r.terms;
+  const read = <T,>(fn: (c: PublicClient) => Promise<T>) =>
+    own.read(fn).then(
+      (x) => x.value,
+      () => null,
+    );
+  const [ltv, limit] = await Promise.all([
+    read((c) => readLtv(c, diamond, t.lending, top.amount, t.collateral, top.collateral)),
+    read((c) => readOpenLimit(c, diamond, t.collateral)),
+  ]);
+  if (ltv !== null && ltv.kind !== 'value') return null;
+  return openingRisk(ltv === null ? null : ltv.bps, BigInt(stamp.lineBps), limit);
+}
+
+async function readReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<Omit<BorrowNowReview, 'opening'>> {
   const t = withOrder(given);
   const account = own.account;
+  const shortTerm = isShortTerm(t.termDays);
   const configRead = own.read((c) => readInstantConfig(c, diamond)).then((x) => x.value);
-  const [config, found, free, allowance, walletHas, risk, lif, basis] = await Promise.all([
+  const [config, found, free, allowance, walletHas, risk, lif, graceSeconds, lateFee, basis] = await Promise.all([
     configRead,
     configRead.then(({ maxFills }) => own.read((c) => readSources(c, diamond, t, account, maxFills)).then((x) => x.value)),
     own.read((c) => readFreeCollateral(c, diamond, account, t.collateral)).then((x) => x.value),
@@ -144,6 +176,18 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
       (x) => x.value,
       () => null,
     ),
+    // #4531 — every review states when the grace period ends; an unread one
+    // is said to be. Only a short term states the late fee (#4546).
+    own.read((c) => readGraceSeconds(c, diamond, BigInt(t.termDays))).then(
+      (x) => x.value,
+      () => null,
+    ),
+    shortTerm
+      ? own.read((c) => readLateFeeSchedule(c, diamond)).then(
+          (x) => x.value,
+          () => null,
+        )
+      : null,
     // #4475 — both classes and the stamp, by the one read rule every route
     // shares (the admission probe the loan records; the instant market's
     // blue-chip rule admits collateral with no market price, which records
@@ -167,7 +211,7 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     ? (await allowanceSteps({ accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, t.collateral, account, diamond, amount)).then((x) => x.value) }, allowance, walletPart))
         .length
     : 0;
-  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, stamp, lendingClass, collateralClass, readAt: Date.now() };
+  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, graceSeconds, lateFee, stamp, lendingClass, collateralClass, readAt: Date.now() };
   if (!config.enabled) return { ...base, state: { kind: 'market-off' } };
   if (sources.length === 0) return { ...base, state: { kind: searchComplete ? 'no-source' : 'none-found' } };
   // A wallet short of the whole collateral may still cover a part fill: each
@@ -225,5 +269,6 @@ export function borrowNowKey(r: BorrowNowReview): string {
     `${p.total}:${p.fills.map((f) => `${f.amount}@${f.rateBps}`).join(',')}`;
   const state = s.kind === 'plan' ? `plan:${fills(s.plan)}` : s.kind === 'needs-approval' && s.preview !== null ? `needs-approval:${fills(s.preview.plan)}` : s.kind;
   const lif = r.lif === null ? 'lif?' : `lif:${r.lif.firstPeriodBps}:${r.lif.firstPeriodDays}:${r.lif.yearlyBps}`;
-  return [state, r.terms.dueBy ?? '', r.terms.fullOnly ? 'full' : 'partial', r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, stampBasisKey(r)].join('|');
+  const late = r.lateFee === null ? '' : `${r.lateFee.firstDayBps}:${r.lateFee.perDayBps}:${r.lateFee.capBps}`;
+  return [state, r.terms.dueBy ?? '', r.terms.fullOnly ? 'full' : 'partial', r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, r.graceSeconds ?? '', late, stampBasisKey(r)].join('|');
 }

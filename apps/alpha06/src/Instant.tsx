@@ -1,3 +1,4 @@
+import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
@@ -43,6 +44,7 @@ function explain(e: unknown) {
 }
 
 function useProgress() {
+  const txText = useTransactionText()
   const [busy, wait] = useState(false),
     [error, fail] = useState(''),
     [message, status] = useState(''),
@@ -67,10 +69,10 @@ function useProgress() {
   }
   const info = (
     <>
-      {message && <p role="status"><Notice text={message}/></p>}
+      {message && <p role="status"><Notice text={txText(message)}/></p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction ↗
+          {txText('View transaction')} ↗
         </a>
       )}
       {error && <p role="alert"><Notice text={error}/></p>}
@@ -258,6 +260,8 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const [openingHash, rememberOpening] = useState<Hex>()
   const [guide, guideGrouping] = useState(true)
   const [parts, offerGroup] = useState<ReturnType<typeof mixedParts>>()
@@ -302,49 +306,46 @@ function InstantReview({
   }
   useEffect(check, [])
   return (
-    <Dialog topic="lending/instant" title={done ? 'Transaction status' : 'Instant borrowing'} close={busy ? undefined : close}>
+    <Dialog topic="lending/instant" title={a(done ? 'status' : 'instant')} close={busy ? undefined : close}>
       <Identity pair={pair} />
       <p>{network.name} · {short(account)}</p>
       {q && !done && (
         <>
           <small>
-            Estimated cost through maturity, before discounts and gas. Ranked by {terms.preference === 'fewest' ? 'fewest loans' : terms.preference === 'balanced' ? 'cost and loan count' : 'lowest cost'}. Auto-lend wins equal-cost, equal-size ties.
+            {a('rank')} · {a(terms.preference === 'fewest' ? 'fewest' : terms.preference === 'balanced' ? 'balanced' : 'lowest')}
           </small>
           {directFirst && alternative}
-          <h3>Instant · {estimate(q.cost) + coin} estimated cost</h3>
+          <h3>{a('instant')} · {txText('Total estimated cost')} {estimate(q.cost) + coin}</h3>
           <FundFlow amount={exact(collateral)+token} from="Vault and wallet amounts below" to="Pledged collateral"
             effect="Each fill opens a loan. Net proceeds go to your vault. Token approval alone opens no loan."/>
           <p>
-            Up to 256 balances, 48 rules, 48 pro-rata offers and 16 pairs. {q.limited && 'Search truncated.'} Funds
-            are not reserved.
+            {a('search')} {q.limited && a('limited')}
           </p>
           {q.fills.map((f, i) => (
             <section className="panel pad" key={i}>
               <strong>
                 {q.sources[i].offerId
-                  ? 'Pro-rata order #' + q.sources[i].offerId
-                  : 'Auto-lend · Rule ' + (q.sources[i].slot + 1)}{' '}
+                  ? 'Pro-rata · ' + a('order') + ' #' + q.sources[i].offerId
+                  : 'Auto-lend · ' + a('rule') + ' ' + (q.sources[i].slot + 1)}{' '}
                 · <Lender address={q.sources[i].owner}/>
               </strong>
               <p>
-                {exact(f.amount) + coin} · {pct(Number(f.rateBps))} APR · {days} days ·{' '}
-                {exact(f.collateral) + token} collateral · Est. health {healthTextAtOpen(q.health[i])}
+                {exact(f.amount) + coin} · {pct(Number(f.rateBps))} APR · {days} {txText('days')} ·{' '}
+                {exact(f.collateral) + token} {txText('Collateral')} · {txText('Estimated opening health')} {txText(healthTextAtOpen(q.health[i]))}
               </p>
             </section>
           ))}
           {q.fills.length > 1 && (
             <p>
-              Weighted APR {pct(q.apr)}. Each loan has its own rate cap. Sign the direct order separately.
-              Both loans open in one transaction or neither opens. After opening, you can group them in a
-              separate transaction.
+              {txText('Weighted APR')} {pct(q.apr)}. {a('mixed')}
             </p>
           )}
           {q.stamp && <p className="fundFlow">{stampText(q.stamp)}</p>}
-          <dl>
+          <dl className="reviewFigures">
             {[
               ['Borrow', exact(amount) + coin],
               ['Maximum APR', pct(q.rate)],
-              ['Term', days + ' days'],
+              ['Term', days + ' ' + txText('days')],
               ['Due if funded today', utcDate(Date.now(), days) + ' UTC'],
               ['Collateral to lock', exact(collateral) + token],
               ['From vault', exact(q.vault) + token],
@@ -357,37 +358,32 @@ function InstantReview({
               ['Total cost', estimate(q.interest + q.fee) + coin],
             ].map(([k, v]) => (
               <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
+                <dt>{txText(k)}</dt>
+                <dd><bdi dir="ltr">{v}</bdi></dd>
               </div>
             ))}
           </dl>
           <details>
-            <summary>Exact estimates and contract</summary>
+            <summary>{txText('Exact estimates and contracts')}</summary>
             <p>
-              Interest {exact(q.interest) + coin} · Total cost {exact(q.interest + q.fee) + coin}
+              {txText('Interest')} {exact(q.interest) + coin} · {txText('Total cost')} {exact(q.interest + q.fee) + coin}
             </p>
             <a href={explorer + '/address/' + diamond} target="_blank" rel="noreferrer">
               {diamond}
             </a>
           </details>
           <p>
-            Quote expires {localTime(q.until)}. Estimates use current list fees before discounts and gas. Rates can
-            fall and fees can change. The term starts when funded. Partial repayment is allowed. Paying early
-            reduces interest.
+            {a('quote',{time:localTime(q.until)})} {a('fees')} {txText('Partial repayment allowed.')} {txText('Early repayment reduces interest.')}
           </p>
           {!directFirst && alternative}
           {q.tokenWarning && <p role="alert">Token risks · {q.tokenWarning}</p>}
           {q.direct?.review.warning && <p role="alert">{q.direct.review.warning}</p>}
           {!q.gate && <GateNotice />}
           <p className="risk">
-            All or nothing. Available vault funds are used first, so the split can change. Up to{' '}
-            {exact(q.wallet) + token} may leave your wallet. Your collateral can be liquidated. You can lose all
-            pledged funds.
+            {a('walletFirst', {amount:exact(q.wallet)+token})} {a('risk')}
           </p>
           <p>
-            {q.allowance === 0n && q.wallet > 0n ? 'Approve the wallet amount, then confirm the loan. ' : ''}A
-            separate approval may remain after failure. Check Portfolio to reset it.
+            {q.allowance === 0n && q.wallet > 0n && a('approve')} {a('remains')}
           </p>
           {!busy &&
             !error &&
@@ -402,25 +398,23 @@ function InstantReview({
                   })
                 }
               >
-                Reset token allowance to zero
+                {txText('Reset token allowance to zero')}
               </button>
             ) : (
               <>
                 {q.unusual && (
                   <label className="check risk">
-                    <input type="checkbox" checked={ack} onChange={(e) => accept(e.target.checked)} />I accept the
-                    unusual rates shown above.
+                    <input type="checkbox" checked={ack} onChange={(e) => accept(e.target.checked)} />{a('unusual')}
                   </label>
                 )}
                 {q.direct && q.fills.length === 2 && (
                   <label className="check">
                     <input type="checkbox" checked={guide} onChange={e => guideGrouping(e.target.checked)} />
-                    Guide me through grouping after borrowing (pre-selected). I’ll confirm that transaction separately.
+                    {a('guide')}
                   </label>
                 )}
                 <label className="check">
-                  <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />I agree to the
-                  loan terms and risks.
+                  <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />{txText('I agree to these amounts, terms and risks.')}
                 </label>
                 <button
                   type="button"
@@ -449,7 +443,7 @@ function InstantReview({
                     })
                   }
                 >
-                  Borrow now
+                  {a('borrowNow')}
                 </button>
               </>
             ))}
@@ -458,7 +452,7 @@ function InstantReview({
       {info}
       {done && openingHash && <OpenedLoans account={account} hash={openingHash}/>}
       {error && !q && alternative}
-      {error && !done && <button type="button" onClick={close}>Back to routing options</button>}
+      {error && !done && <button type="button" onClick={close}>{a('back')}</button>}
       {done && parts && (
         <section>
           <h3>Step 2 of 2 · Manage both loans together</h3>
