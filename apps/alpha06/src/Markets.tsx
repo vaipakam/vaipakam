@@ -135,9 +135,9 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <SearchBox q={q} set={set} placeholder={t('Search markets')} />
           <label className="sort">
             <ArrowDownUp />
-            <select value={sort} aria-label="Sort markets" onChange={(e) => order(e.target.value)}>
+            <select value={sort} aria-label={t('Sort markets')} onChange={(e) => order(e.target.value)}>
               {['Orders', 'Name', 'Recent loans'].map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>{t(x)}</option>
               ))}
             </select>
           </label>
@@ -148,9 +148,9 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <span>Loan / Collateral</span>
           <span>Highest lend APR</span>
           <span>Lowest borrow APR</span>
-          <span>Offered</span>
-          <span>Requested</span>
-          <span>Orders</span>
+          <span>{t('Offered')}</span>
+          <span>{t('Requested')}</span>
+          <span>{t('Orders')}</span>
           <span />
         </div>
         {list.map(({ pair, orders, id, key }) => {
@@ -183,12 +183,12 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                   {best(orders, false)}
                 </span>
                 <span>
-                  <small>Offered</small>
-                  {count(orders, true)} <em>{pair.coin}</em>
+                  <small>{t('Offered')}</small>
+                  <bdi dir="ltr">{count(orders, true)} <em>{pair.coin}</em></bdi>
                 </span>
                 <span>
-                  <small>Requested</small>
-                  {count(orders, false)} <em>{pair.coin}</em>
+                  <small>{t('Requested')}</small>
+                  <bdi dir="ltr">{count(orders, false)} <em>{pair.coin}</em></bdi>
                 </span>
                 <span>{orders.length}</span>
                 <ChevronRight />
@@ -200,8 +200,8 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <p className="empty">
             {tab === 'Watchlist' && !stars.length
               ? 'Use the star beside a market to save it here.'
-              : !books.length ? 'Waiting for market data. Check network availability.' : 'No matching markets.'}
-            {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>Include empty pairs</button>}
+              : !books.length ? 'Waiting for market data. Check network availability.' : t('No matching markets.')}
+            {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>{t('Include empty pairs')}</button>}
           </p>
         )}
       </section>
@@ -212,7 +212,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
       <div className="between section">
         <h2>
           <ChartNoAxesCombined />
-          Recent loans<Help topic="settings/activity"/>
+          {t('Recent loans')}<Help topic="settings/activity"/>
         </h2>
         <small>Newest first · Selected networks</small>
       </div>

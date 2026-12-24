@@ -291,7 +291,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               </span>}
               <span ref={slot} />
             </a>
-            <button className="icon" aria-label="Settings" aria-haspopup="dialog" onClick={() => settings(true)}>
+            <button className="icon" aria-label={t('Settings')} aria-haspopup="dialog" onClick={() => settings(true)}>
               <Settings />
             </button>
             <button
@@ -316,13 +316,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       </header>
       <main id="alpha06-content" tabIndex={-1} className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
         {prefs && (
-          <Dialog topic="settings/preferences" title="Settings" close={() => settings(false)}>
+          <Dialog topic="settings/preferences" title={t('Settings')} close={() => settings(false)}>
             <div className="automation preferences">
-              <div role="group" aria-label="Appearance" className="appearance">
+              <div role="group" aria-label={t('Appearance')} className="appearance">
                 {([['system', 'System', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]] as const)
                   .map(([mode, name, Icon]) => (
                     <button key={mode} data-theme={mode} aria-pressed={appearance === mode} onClick={() => theme(mode)}>
-                      <Icon aria-hidden /> {name}
+                      <Icon aria-hidden /> {t(name)}
                     </button>
                   ))}
               </div>
@@ -351,7 +351,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('account')
                     }}
                   >
-                    <ShieldCheck aria-hidden /> Account controls
+                    <ShieldCheck aria-hidden /> {t('Account controls')}
                   </button>
                   <button
                     onClick={() => {
@@ -359,7 +359,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('access')
                     }}
                   >
-                    <KeyRound aria-hidden /> Market access
+                    <KeyRound aria-hidden /> {t('Market access')}
                   </button>
                 </>
               )}
