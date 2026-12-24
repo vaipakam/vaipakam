@@ -15,6 +15,7 @@ import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 
 /// @title  TxDeadlineEntryTest
 /// @notice #3412 — every price-exposed user entry takes a required
@@ -37,9 +38,13 @@ contract TxDeadlineEntryTest is SetupTest {
         LibVaipakam.CreateOfferParams memory cp;
         LibVaipakam.OfferModifyParams memory mp;
         LibSwap.AdapterCall[] memory calls;
-        ISignatureTransfer.PermitTransferFrom memory permit;
-        if (i == 0) OfferCreateFacet(d).createOffer(cp, validUntil);
-        else if (i == 1) OfferCreateFacet(d).createOfferWithPermit(cp, permit, "", validUntil);
+        LibVaultCommitmentTypes.VaultProof memory vp;
+        if (i == 0) OfferCreateFacet(d).createOffer(cp, validUntil, vp);
+        else if (i == 1) {
+            // #3379 B3 part 2c: the Permit2 post is a proof kind of createOffer.
+            vp.proof = LibVaultCommitmentTypes.PROOF_PERMIT;
+            OfferCreateFacet(d).createOffer(cp, validUntil, vp);
+        }
         else if (i == 2) OfferMutateFacet(d).setOfferAmount(1, 1, 1, validUntil);
         else if (i == 3) OfferMutateFacet(d).setOfferRate(1, 1, 1, 0, 0, false, validUntil);
         else if (i == 4) OfferMutateFacet(d).setOfferCollateral(1, 1, 1, validUntil);

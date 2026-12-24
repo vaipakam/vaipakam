@@ -14,7 +14,7 @@ import type { TxPhase } from '../tx/outcome';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
-import { MATCH_INTENT, measureSlotFill, readSlotFillReview, slotFillBlockers, slotFillChanged, slotFillReceipt, type SlotFillReview, type SlotFillWords } from './slotFill';
+import { MATCH_INTENT, measureSlotFill, readSlotFillReview, slotFillBlockers, slotFillChanged, slotFillReceipt, slotFillTermsChanged, type SlotFillReview, type SlotFillWords } from './slotFill';
 
 type Hex = `0x${string}`;
 
@@ -66,7 +66,7 @@ export function SlotFill({ flowKey, offerId, collateral, slot, chain, own, onClo
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: MATCH_INTENT, functionName: 'matchIntent', args, account }));
       if (dry.kind === 'reverted') return stop(format('lendNow.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('lendNow.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('lendNow.stepSend') }));
       return sendWrite(config, { address: diamond, abi: MATCH_INTENT, functionName: 'matchIntent', args, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measureSlotFill(review, receipt.logs, diamond, words, copy) : []),
@@ -96,9 +96,9 @@ export function SlotFill({ flowKey, offerId, collateral, slot, chain, own, onClo
     review,
     read: (before) => read(before.identity),
     sameSubject: same,
-    changed: (before, next) => slotFillChanged(before, next, copy) !== null,
+    changed: (before, next) => slotFillTermsChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

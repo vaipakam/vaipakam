@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSale} from "../libraries/LibGraceSale.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibOfferShape} from "../libraries/LibOfferShape.sol";
@@ -13,7 +14,6 @@ import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {OracleFacet} from "./OracleFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
@@ -78,8 +78,11 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
     /// @param borrower The borrower's address.
     /// @param amountAdded The additional collateral deposited.
     /// @param newCollateralAmount The total collateral after the addition.
-    /// @param newHf The updated Health Factor (scaled to 1e18) after adding collateral.
-    /// @param newLtv The updated LTV (in basis points) after adding collateral.
+    /// @param newHf The updated Health Factor (scaled to 1e18) after adding collateral; 0 means
+    ///              it was not read.
+    /// @param newLtv The updated LTV (in basis points) after adding collateral; 0 means
+    ///               it was not read. When either figure could not be read, because a
+    ///               price is missing or not vouched for, both are logged as 0.
     /// @custom:event-category state-change/loan-mutation
     event CollateralAdded(
         uint256 indexed loanId,
@@ -100,12 +103,12 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
      *      With native transfer locking during strategic flows (Preclose
      *      Option 3 offset, EarlyWithdrawal sale) the NFT never leaves its
      *      owner, so a plain ownerOf check is sufficient.
-     *      Only liquid collateral loans are supported.
+     *      The collateral must be an ERC-20; no price is asked for.
      *      Transfers `amount` of the existing collateral asset from the caller into the borrower's vault.
-     *      Updates loan.collateralAmount. Emits CollateralAdded with new HF and LTV.
+     *      Updates loan.collateralAmount. Emits CollateralAdded with new HF and LTV (or that they could not be read).
      *      Does not enforce a minimum HF check (adding collateral always improves position).
      *      Reverts if loan is not active, caller is not the borrower-NFT owner,
-     *      amount is zero, or collateral is illiquid.
+     *      amount is zero, or the collateral is not an ERC-20.
      *      Open during a global pause (#668 / #935, owner decision D2): a
      *      borrower can always lower their risk, so this route carries no
      *      `whenNotPaused`; for the same reason the per-asset pause does not
@@ -153,7 +156,9 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // loan struct + `postInteraction`'s
         // `actualCollateralConsumed = loan.collateralAmount`
         // accounting would double-count the top-up.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        // #3334 — a keeper-posted grace-period sale at the floor is torn down
+        // by a repayment or cure; any other live order still refuses.
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
@@ -187,12 +192,11 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // debt, {LibFacet.requireLoanAssetsNotPaused}). Like the global
         // pause (D2, above), it never stops a borrower from curing.
 
-        // Only liquid collateral can be topped up (illiquid assets have $0 platform value)
-        // Check the collateral asset's liquidity directly via oracle
-        LibVaipakam.LiquidityStatus collateralLiquidity = OracleFacet(address(this))
-            .checkLiquidity(loan.collateralAsset);
-        if (collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid)
-            revert IlliquidAsset();
+        // The pledge is an ERC-20 (a basket is refused by name when its one
+        // asset is read); an NFT pledge has no amount to add to. No price is
+        // asked: more of the asset already pledged can only help, so a missing
+        // or distrusted price never stops the borrower from adding it.
+        if (LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) revert IlliquidAsset();
 
         // #594 Codex #657 round-3 — consolidate the borrower side FIRST (when
         // the loan is Active and the position has transferred). This re-anchors
@@ -245,14 +249,14 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // A locked account adds nothing from its vault (the lock's own
             // refusal); the wallet top-up stays open.
             LibProtectedAccount.requirePositionNotHeld(msg.sender);
-            LibOwnSpend.spend(msg.sender, loan.collateralAsset, amount);
+            LibOwnSpend.spend(msg.sender, LibLoanCollateral.asset(loan), amount);
         } else {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
                     VaultFactoryFacet.vaultDepositERC20From.selector,
                     msg.sender,        // payer
                     loan.borrower,     // vault owner (= lien.user)
-                    loan.collateralAsset,
+                    LibLoanCollateral.asset(loan),
                     amount
                 ),
                 VaultDepositFailed.selector
@@ -284,23 +288,22 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             bytes4(0)
         );
 
-        // Calculate new HF and LTV for event emission and the cure check
-        // below (best-effort: a refused read leaves the figure at zero, but a
-        // read that ran short of gas reverts by name, #3504).
+        // The new HF and LTV, for the event and the cure check below. When
+        // the price rules refuse either read, neither figure stands: both are
+        // logged as 0 ("not read") and the loan is not cured. A read that ran
+        // short of gas reverts by name (#3504).
         uint256 newHf;
         uint256 newLtv;
-        (bool success, bytes memory result) = LibPriceRead.trySelfRead(
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId)
-        );
-        if (success && result.length > 0) {
+        (bool read, bytes memory result) =
+            LibPriceRead.trySelfRead(abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId));
+        read = read && result.length > 0;
+        if (read) {
             newHf = abi.decode(result, (uint256));
-        }
-
-        (success, result) = LibPriceRead.trySelfRead(
-            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId)
-        );
-        if (success && result.length > 0) {
-            newLtv = abi.decode(result, (uint256));
+            (read, result) =
+                LibPriceRead.trySelfRead(abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId));
+            read = read && result.length > 0;
+            if (read) newLtv = abi.decode(result, (uint256));
+            else newHf = 0;
         }
 
         if (fromVault) emit CollateralAddedFromVault(loanId, msg.sender, amount);
@@ -308,18 +311,18 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             loanId,
             msg.sender,
             amount,
-            loan.collateralAmount,
+            LibLoanCollateral.amount(loan),
             newHf,
             newLtv
         );
 
         // Cure path: a FallbackPending loan reactivates only when both HF and
-        // LTV are back within the same caps enforced at initiation
+        // LTV were read and are back within the same caps enforced at initiation
         // (MIN_HEALTH_FACTOR and assetRiskParams[collateral].loanInitMaxLtvBps).
         // Anything looser leaves the loan in FallbackPending and the lender
         // can still claim at any time.
         if (
-            loan.status == LibVaipakam.LoanStatus.FallbackPending &&
+            loan.status == LibVaipakam.LoanStatus.FallbackPending && read &&
             // #394 Lever A (Codex #647 P1 + round-3 P1) — cure to THIS loan's
             // snapshotted admission terms (HF floor + init-LTV cap incl. the
             // tier buffer), not the live knob / per-asset cap, so a cure can't
@@ -327,11 +330,11 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             newHf >= LibVaipakam.effectiveLoanMinHealthFactor(loan.minHealthFactorAtInit) &&
             newLtv <= LibVaipakam.effectiveLoanInitLtvCapBps(
                 loan.initLtvCapBpsAtInit,
-                LibVaipakam.assetInitLtvCeilingBps(loan.collateralAsset)
+                LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan))
             )
         ) {
             _cureFallback(loanId, loan);
-            emit LoanCuredFromFallback(loanId, msg.sender, loan.collateralAmount, newHf);
+            emit LoanCuredFromFallback(loanId, msg.sender, LibLoanCollateral.amount(loan), newHf);
         }
 
         // #594 — consolidate a transferred borrower position into the current

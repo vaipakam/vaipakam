@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
+import { signTypedDataFor } from '../tx/walletGuard';
+import { proveOfferPost, readCommitVault } from '../post/vaultCommit';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { legVerdict, moved } from '../offers/acceptOutcome';
@@ -107,7 +109,7 @@ export function RequestToRent({ draft, chain, own, meta, terms, onEdit, onClose 
       const r = review;
       const total = requestPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       const pay = r.draft.payment;
       const need = requestCost(r).total;
       approvalLeft.current = null;
@@ -125,31 +127,49 @@ export function RequestToRent({ draft, chain, own, meta, terms, onEdit, onClose 
         approvalLeft.current = { token: pay, prior, amount: need, since };
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved) throw new StatedRefusal({ code: 'RequestStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(pay, prior, need, since);
-        throw new StatedRefusal({ code: 'RequestStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('RequestStopped', reason);
       };
 
-      // 2. The dry run with the approval in place: the protocol's verdict on
-      //    the whole request, the rent and buffer's move into the vault
-      //    included.
-      //    The deadline (#3412) is read from the chain's clock now, so the
-      //    dry run and the write carry the same one.
+      // The deadline (#3412) is read from the chain's clock now, so the
+      // signature, the dry run and the write carry the same one.
       const validUntil = await readValidUntil(own, 'postRentalRequest', approvalWindow.choice);
-      const dry = await askAfter(own, since, (c, blockNumber) => c.simulateContract({ address: diamond, abi: CREATE_ABI, functionName: 'createOffer', args: [r.params, validUntil], account, blockNumber }));
+
+      // 2. The vault commitment (#3379): the wallet signs exactly this
+      //    request and the rent and buffer it sets aside, in its vault's
+      //    own domain.
+      const proved = await proveOfferPost(
+        {
+          chainId: chain.chainId,
+          readVault: async () => (await own.read((c) => readCommitVault(c, diamond, account))).value,
+          say: () => say(text('vaultCommit.stepSign')),
+          sign: (typed) => signTypedDataFor(config, chain.chainId, { account, ...typed }),
+        },
+        r.params,
+        r.bufferBps,
+        validUntil,
+      );
+      if (proved.kind === 'no-vault') return stop(format('vaultCommit.noVault', { reason: refusalFromError(proved.error).reason }));
+      if (proved.kind === 'not-signed') return stop(format('rentRequest.stoppedAfterApproval', { reason: requestRefusal(proved.error, copy) }));
+      const args = [r.params, validUntil, proved.proof] as const;
+
+      // 3. The dry run with the approval and the signature in place: the
+      //    protocol's verdict on the whole request, the rent and buffer's
+      //    move into the vault and the commitment included.
+      const dry = await askAfter(own, since, (c, blockNumber) => c.simulateContract({ address: diamond, abi: CREATE_ABI, functionName: 'createOffer', args, account, blockNumber }));
       if (dry.kind === 'reverted') return stop(format('rentRequest.dryRunRefused', { reason: requestRefusal(dry.error, copy) }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
 
-      // 3. The request.
+      // 4. The request.
       say(text('rentRequest.stepSend'));
       try {
-        return await sendWrite(config, { address: diamond, abi: CREATE_ABI, functionName: 'createOffer', args: [r.params, validUntil], chainId: chain.chainId, account });
+        return await sendWrite(config, { address: diamond, abi: CREATE_ABI, functionName: 'createOffer', args, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('rentRequest.stoppedAfterApproval', { reason: requestRefusal(e, copy) }));
+        throw stoppedSend('RequestStopped', e, () => format('rentRequest.stoppedAfterApproval', { reason: requestRefusal(e, copy) }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

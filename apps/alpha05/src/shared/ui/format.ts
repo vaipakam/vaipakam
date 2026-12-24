@@ -119,3 +119,8 @@ export function formatUtcDate(unixSeconds: number, locale?: string): string {
   const text = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(unixSeconds * 1000));
   return `${text} UTC`;
 }
+
+/** A whole count with grouped digits (blocks, items). */
+export function formatCount(n: number, locale?: string): string {
+  return Math.round(n).toLocaleString(locale);
+}

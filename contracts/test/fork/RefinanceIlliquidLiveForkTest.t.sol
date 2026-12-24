@@ -13,6 +13,8 @@ import {RiskAccessFacet} from "../../src/facets/RiskAccessFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LibAcceptTestSigner} from "../helpers/LibAcceptTestSigner.sol";
 import {RefinancePayoffPermitHelper} from "../helpers/RefinancePayoffPermitHelper.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestTerms} from "../helpers/LibTestTerms.sol";
 
 /**
  * @title  RefinanceIlliquidLiveForkTest
@@ -77,6 +79,9 @@ contract RefinanceIlliquidLiveForkTest is Test {
         (address borrower, uint256 borrowerPk) = makeAddrAndKey("forkIlliquidBorrower");
         (address lenderA, uint256 lenderAPk) = makeAddrAndKey("forkIlliquidLenderA");
         (address lenderB, uint256 lenderBPk) = makeAddrAndKey("forkIlliquidLenderB");
+        LibTestTerms.accept(diamond, borrower);
+        LibTestTerms.accept(diamond, lenderA);
+        LibTestTerms.accept(diamond, lenderB);
         _armIlliquid(borrower);
         _armIlliquid(lenderA);
         _armIlliquid(lenderB);
@@ -85,7 +90,7 @@ contract RefinanceIlliquidLiveForkTest is Test {
         // 1. The loan to refinance: illiquid collateral, both parties consenting.
         _fundWallet(borrower, collateral, COLLATERAL);
         vm.prank(borrower);
-        uint256 openingRequest = OfferCreateFacet(diamond).createOffer(_request(0), type(uint64).max);
+        uint256 openingRequest = LibTestOfferPost.poster().createOffer(address(diamond), _request(0), type(uint64).max);
         _fundLender(lenderA, PRINCIPAL * 4);
         uint256 oldLoanId = LibAcceptTestSigner.signAndAccept(diamond, lenderA, lenderAPk, openingRequest);
         LibVaipakam.Loan memory oldLoan = LoanFacet(diamond).getLoanDetails(oldLoanId);
@@ -105,7 +110,7 @@ contract RefinanceIlliquidLiveForkTest is Test {
             oldLoanId, true, uint16(RATE_BPS), uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 taggedRequest = OfferCreateFacet(diamond).createOffer(_request(oldLoanId), type(uint64).max);
+        uint256 taggedRequest = LibTestOfferPost.poster().createOffer(address(diamond), _request(oldLoanId), type(uint64).max);
         _fundWallet(borrower, weth, PRINCIPAL * 2);
         RefinancePayoffPermitHelper.attachSignedIfRouted(
             diamond, borrowerPk, weth, oldLoanId, taggedRequest, uint256(keccak256("forkIlliquidPayoff"))
@@ -182,7 +187,10 @@ contract RefinanceIlliquidLiveForkTest is Test {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 

@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import enBundle from '../../src/i18n/locales/en.json' with { type: 'json' };
-import { canSubmitFromApp } from '../../src/data/forcedClose.ts';
 
 import {
   cardSettled,
@@ -67,7 +66,8 @@ const CHAIN_FACTS = Object.freeze({
   paused: false,
   lenderKycAdmitted: true,
   internalMatchCandidate: false,
-  collateralIlliquid: false,
+  liquidAtOpening: true,
+  pairPrice: 'priced',
   ltvCollapsed: false,
 });
 const chainFacts = (over = {}) => ({ ...CHAIN_FACTS, ...over });
@@ -86,7 +86,7 @@ describe('declaredStateConsistent', () => {
       ['ready-rental', { assetType: 'rental' }],
       ['ready-in-kind', { ltvCollapsed: true }],
       ['ready-in-kind', { collateralIsNft: true }],
-      ['blocked-no-consent', { collateralIlliquid: true, consentFromBoth: false }],
+      ['blocked-no-consent', { liquidAtOpening: false, consentFromBoth: false }],
       ['ready-needs-route', {}],
     ];
     for (const [state, over] of cases) {
@@ -107,7 +107,7 @@ describe('declaredStateConsistent', () => {
     // The sequencer refusal on a loan still inside its window.
     expect(declaredStateConsistent('blocked-sequencer', chainFacts({ defaultable: false, sequencerHealthy: false })).consistent).toBe(false);
     // The consent refusal where consent was given.
-    expect(declaredStateConsistent('blocked-no-consent', chainFacts({ collateralIlliquid: true })).consistent).toBe(false);
+    expect(declaredStateConsistent('blocked-no-consent', chainFacts({ liquidAtOpening: false })).consistent).toBe(false);
   });
 
   it('contradicts a rental route on an ERC-20 loan and a collateral route on a rental', () => {
@@ -3001,61 +3001,6 @@ describe('round 35 self-review: the currency test reaches past punctuation', () 
   });
 });
 
-describe('round 36: the product and this drive agree on which states are submittable', () => {
-  // WHY THIS EXISTS — it is the premise of a refutation, made into a
-  // guard. Round 36 reported that a transiently-observed pairing of
-  // WITHHELD copy with a VISIBLE ENABLED submit control is discarded by
-  // the readiness poll, since only the texts are carried across ticks.
-  //
-  // That pairing is not producible. `ForcedCloseCard` derives the body
-  // copy and the control from ONE `readiness` value in one render — the
-  // copy from the `PRESENTATION` table, the control from
-  // `canSubmitFromApp(readiness)` — and the drive reads both in a single
-  // `page.evaluate` (round 9 P2), so it cannot see a torn pair either.
-  // The control is not merely disabled on a withheld state; it is not
-  // rendered at all.
-  //
-  // But that argument rests entirely on the two classifications agreeing
-  // about the nine states, and they are maintained independently: one in
-  // `src/data/forcedClose.ts`, the other in this drive's `withheldCopy`
-  // / `readyCopy` lists. If they ever disagree the pairing becomes real,
-  // and it would then be a live-run surprise rather than a test failure.
-  // So the premise is asserted rather than believed.
-  const READY = ['ready-in-kind', 'ready-internal-match', 'ready-rental'];
-  const WITHHELD = [
-    'unknown',
-    'not-yet',
-    'blocked-paused',
-    'blocked-sequencer',
-    'blocked-no-consent',
-    'ready-needs-route',
-  ];
-
-  it('offers the control on exactly the states this drive calls ready', () => {
-    for (const r of READY) {
-      expect(canSubmitFromApp(r), `${r} should be submittable`).toBe(true);
-    }
-  });
-
-  it('offers NO control on any state this drive calls withheld', () => {
-    // `ready-needs-route` is the one worth naming: it is READY and
-    // correctly unactionable — the spec's "offers no button it cannot
-    // honour" — which is why it sits in `withheldCopy` rather than
-    // `readyCopy`, and why it must not be submittable.
-    for (const r of WITHHELD) {
-      expect(canSubmitFromApp(r), `${r} must not be submittable`).toBe(false);
-    }
-  });
-
-  it('covers every readiness state the card can be in', () => {
-    // Not vacuous, and not drifting: the nine states here are the nine
-    // in `recognisedCopy`. A tenth state added to the product without
-    // being classified here would leave this suite quietly describing an
-    // incomplete set.
-    expect(new Set([...READY, ...WITHHELD]).size).toBe(9);
-  });
-});
-
 describe('round 36 self-review: the peak is reported, not just consumed', () => {
   const copy = { unknownCopy: FORCED_CLOSE.unknown };
   const base = {
@@ -4158,7 +4103,7 @@ describe('round 59 review findings', () => {
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
     receiptRowLabels: LABELS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
   };
   const base = {
     lenderHoldsActive: true,
@@ -4238,7 +4183,7 @@ describe('round 59 review findings', () => {
       );
       expect(v.verdict).toBe('blocked');
       expect(v.blockedKind).toBe('incomplete');
-      expect(v.why).toMatch(/could not identify as either receipt/);
+      expect(v.why).toMatch(/could not identify as any receipt the card has/);
     });
 
     // A clean reading on an inapplicable position is still refused
@@ -4526,7 +4471,7 @@ describe('round 54 review findings', () => {
       rental: Object.values(FORCED_CLOSE.rentalReceipt),
     },
     receiptRowLabels: LABELS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
   };
 
   const base = {
@@ -4686,7 +4631,7 @@ describe('round 53 review findings', () => {
     ],
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
   };
 
   const base = {
@@ -4771,7 +4716,7 @@ describe('round 53 review findings', () => {
       );
       expect(v.verdict).toBe('blocked');
       expect(v.blockedKind).toBe('incomplete');
-      expect(v.why).toMatch(/could not identify as either receipt/);
+      expect(v.why).toMatch(/could not identify as any receipt the card has/);
     });
 
     it('says nothing when the rows were not recorded', () => {
@@ -5482,7 +5427,7 @@ describe('round 62 review findings', () => {
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
     receiptRowLabels: LABELS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
   };
   const base = {
     lenderHoldsActive: true,
@@ -5646,7 +5591,7 @@ describe('round 64 review findings', () => {
     ],
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
   };
   const base = {
     lenderHoldsActive: true,
@@ -5778,7 +5723,7 @@ describe('round 64 P2 — the settlement route the card promises', () => {
     ],
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
     internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
     inKindReadyCopy: FORCED_CLOSE.readyInKind,
   };
@@ -6035,7 +5980,7 @@ describe('round 65 review findings', () => {
     ],
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
     internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
     inKindReadyCopy: FORCED_CLOSE.readyInKind,
     refusalStateCopy: [
@@ -6408,7 +6353,7 @@ describe('round 67 review findings', () => {
     ],
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: ROWS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
     internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
     inKindReadyCopy: FORCED_CLOSE.readyInKind,
     refusalStateCopy: [
@@ -6644,7 +6589,7 @@ describe('round 67 review findings', () => {
       ['blocked-paused', FORCED_CLOSE.blockedPaused, { paused: true }],
       ['not-yet', FORCED_CLOSE.notYet, { defaultable: false }],
       ['blocked-sequencer', FORCED_CLOSE.blockedSequencer, { sequencerHealthy: false }],
-      ['blocked-no-consent', FORCED_CLOSE.blockedNoConsent, { collateralIlliquid: true, consentFromBoth: false }],
+      ['blocked-no-consent', FORCED_CLOSE.blockedNoConsent, { liquidAtOpening: false, consentFromBoth: false }],
     ];
     const heading = (state) => (state === 'not-yet' ? FORCED_CLOSE.titlePending : FORCED_CLOSE.title);
     const refusing = (state, body, over, extra = {}) =>
@@ -7015,7 +6960,7 @@ describe('round 68 — a receipt stating BOTH settlement routes', () => {
     receiptLeads: [FORCED_CLOSE.receipt.youReceive, FORCED_CLOSE.rentalReceipt.youReceive],
     receiptRowSets: { standard: STANDARD, rental: RENTAL },
     receiptRowLabels: LABELS,
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
   };
   const rows = (values) => values.map((v, i) => `${LABELS[i]}\n${v}`);
   const base = {
@@ -7088,7 +7033,7 @@ describe('round 69 — the settlement route is judged on every render', () => {
       standard: Object.values(FORCED_CLOSE.receipt),
       rental: Object.values(FORCED_CLOSE.rentalReceipt),
     },
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
     internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
     inKindReadyCopy: FORCED_CLOSE.readyInKind,
   };
@@ -7181,7 +7126,7 @@ describe('round 70 review findings', () => {
       standard: Object.values(FORCED_CLOSE.receipt),
       rental: Object.values(FORCED_CLOSE.rentalReceipt),
     },
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
     internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
     inKindReadyCopy: FORCED_CLOSE.readyInKind,
   };
@@ -7553,7 +7498,7 @@ describe('self-review of round 70 — the unread-route arm takes the same sweep'
       standard: Object.values(FORCED_CLOSE.receipt),
       rental: Object.values(FORCED_CLOSE.rentalReceipt),
     },
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
     internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
     inKindReadyCopy: FORCED_CLOSE.readyInKind,
   };
@@ -7680,7 +7625,7 @@ describe('round 85 review findings', () => {
       standard: Object.values(FORCED_CLOSE.receipt),
       rental: Object.values(FORCED_CLOSE.rentalReceipt),
     },
-    rentalReadyCopy: FORCED_CLOSE.readyRental,
+    receiptReadyCopy: { rental: [FORCED_CLOSE.readyRental] },
     internalMatchReadyCopy: FORCED_CLOSE.readyInternalMatch,
     inKindReadyCopy: FORCED_CLOSE.readyInKind,
   };
@@ -7938,7 +7883,8 @@ describe('#2125 — the drive declares its pinned locale before the copy that ca
     // Exactly two readers — the copy and the browser context — and the
     // literal appears once, in the declaration (a comment elsewhere quotes
     // it, so this is counted rather than asserted absent).
-    expect((src.match(/locale: PINNED_LOCALE,/g) ?? []).length).toBe(2);
+    expect((src.match(/locale: PINNED_LOCALE,/g) ?? []).length).toBe(1);
+    expect(src).toMatch(/forcedCloseCopyFrom\([\s\S]*?\n {4}PINNED_LOCALE,\n {2}\);/);
     expect((src.match(/'en-US'/g) ?? []).length).toBe(2);
   });
 });

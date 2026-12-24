@@ -35,6 +35,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
+import { signedOfferCurrentSql, signedTakeableSql, signedTermAtSql, signedUnexpiredSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { lenderSliceOpenSql } from '../src/loanRoutes';
+import { pairCollateralSql } from '../src/pairScope';
+import { signedOfferPublicSql } from '../src/signedOfferPublic';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const SRC_DIR = new URL('../src/', import.meta.url);
@@ -81,7 +85,22 @@ function extractPreparedSql(): Extracted[] {
         .split('${LAST_EVENT_SET}')
         .join(LAST_EVENT_SET)
         .split('${LAST_EVENT_UPSERT_SET}')
-        .join(LAST_EVENT_UPSERT_SET);
+        .join(LAST_EVENT_UPSERT_SET)
+        // #4810 — the signed book's one publication rule, called with a
+        // literal table alias, is expanded the same way, so every read that
+        // applies it stays checked whole against the schema.
+        .replace(/\$\{signedOfferPublicSql\('(\w*)'\)\}/g, (_, alias: string) => signedOfferPublicSql(alias))
+        // #4734 — the one term rule, called with literal arguments, likewise.
+        .replace(/\$\{storedTermAtSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => storedTermAtSql(p, at))
+        .replace(/\$\{signedTermAtSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedTermAtSql(p, at))
+        // #4734 — the takeable-term rule and the current-shape rule, likewise.
+        .replace(/\$\{storedTakeableSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => storedTakeableSql(p, at))
+        .replace(/\$\{signedTakeableSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedTakeableSql(p, at))
+        .replace(/\$\{signedUnexpiredSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedUnexpiredSql(p, at))
+        .replace(/\$\{signedOfferCurrentSql\('(\w+)'\)\}/g, (_, table: string) => signedOfferCurrentSql(table))
+        // #4537 — the one-pair scope and the open lender slice, likewise.
+        .replace(/\$\{pairCollateralSql\('([\w.]+)'\)\}/g, (_, column: string) => pairCollateralSql(column))
+        .replace(/\$\{lenderSliceOpenSql\('([\w.]+)', '([\w.]+)'\)\}/g, (_, c: string, l: string) => lenderSliceOpenSql(c, l));
       out.push({ file: f, sql, interpolated: sql.includes('${') });
     }
   }
@@ -278,7 +297,7 @@ describe('SQL-vs-schema guard (#1149)', () => {
     const createInsert = src.slice(src.indexOf('`INSERT OR IGNORE INTO offers\n          (chain_id, offer_id, status, creator, offer_type,'));
     expect(createInsert.slice(0, 1200)).toContain('collateral_amount_max, collateral_amount_filled');
     const refresh = src.slice(src.indexOf('async function refreshOfferDetails('));
-    expect(refresh.slice(0, 6000)).toContain('collateral_amount_max = ?, collateral_amount_filled = ?');
+    expect(refresh.slice(0, 7200)).toContain('collateral_amount_max = ?, collateral_amount_filled = ?');
     const modified = src.slice(src.indexOf('// OfferModified — full post-image.'));
     expect(modified.slice(0, 1500)).toContain('collateral_amount_max = ?');
   });

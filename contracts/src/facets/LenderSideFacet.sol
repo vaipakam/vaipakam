@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
@@ -181,7 +182,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     function bookArrival(uint256 loanId, address asset, uint256 amount) external returns (uint256 part) {
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        return _book(s, loanId, s.loans[loanId], s.loans[loanId].lender, asset, amount, true);
+        return _book(s, loanId, s.loans[loanId], s.loans[loanId].lender, asset, amount);
     }
 
     /**
@@ -250,7 +251,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
                 (amount - sellersNet, interestGross - sellersGross, interestNet - sellersNet);
         }
         kept = LibCloseoutFreeze.holdActiveLenderShare(s, loanId, loan, asset, amount);
-        LibInterestLedger.holderParked(s, loan, interestGross, interestNet, amount, kept, true);
+        LibInterestLedger.holderParked(s, loan, interestGross, interestNet, amount, kept);
         // #3396 — the advance's end waited for this record (the last one
         // still parked): it has arrived and paid the advance first, so the
         // end is booked now, in the order of payment (LenderCashOutDesign
@@ -320,7 +321,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         }
         uint256 booked = a.finalBooked;
         if (amount >= booked) {
-            a.finalToAdvance += _book(s, loanId, loan, loan.lender, loan.principalAsset, amount - booked, true);
+            a.finalToAdvance += _book(s, loanId, loan, loan.lender, loan.principalAsset, amount - booked);
         } else {
             _unbook(loanId, a, booked - amount);
         }
@@ -419,11 +420,12 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             uint256 free = LibEncumbrance.freeBalance(
                 msg.sender, asset, 0, LibVaipakam.trackedHolding(msg.sender, asset, 0)
             );
+            free = LibDepositoryLedger.withdrawable(msg.sender, asset, 0, free);
             if (free < amount) revert AdvanceRepayShort(free, amount);
         }
         // The holder spent free vault balance: it leaves their depository
         // holding first, as every other spend of free balance does.
-        LibDepositoryLedger.spend(msg.sender, asset, 0, amount);
+        LibDepositoryLedger.debit(msg.sender, asset, 0, amount);
         // An owner-directed spend of existing vault balance: a protected
         // holder may spend only its Ready balance on it (#3344), on either
         // branch below.
@@ -432,7 +434,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             // Held for the flagged slot owner, as any flagged lender's are:
             // set aside in the paying holder's own vault, where it is, and
             // interest stops on it now.
-            paid = _book(s, loanId, loan, msg.sender, asset, amount, false);
+            paid = _book(s, loanId, loan, msg.sender, asset, amount);
         } else {
             uint256 ip = amount < a.interestOwed ? amount : a.interestOwed;
             uint256 pp = amount - ip;
@@ -515,20 +517,15 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     /// @dev The order of payment, for `amount` of `asset` that has arrived in
     ///      the stored lender's vault: the advance's interest, then the
     ///      advance; returns what it took. Never reverts for a figure.
-    ///      `arrival`: the money is the position's own (an arrival for the
-    ///      lender side), so the part taken leaves any reservation held for
-    ///      the holder's claim. False for the holder's own repayment from
-    ///      free balance, which no claim reservation ever covered: lowering
-    ///      the reservation there would release claim money the holder has
-    ///      not yet been paid.
+    ///      The holder's reservation is raised afterwards, by the library,
+    ///      for what this leaves the holder, so it never covers this part.
     function _book(
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
         address vault,
         address asset,
-        uint256 amount,
-        bool arrival
+        uint256 amount
     ) private returns (uint256 part) {
         LibVaipakam.Advance storage a = s.advances[loanId];
         if (!a.open || amount == 0 || asset != loan.principalAsset) return 0;
@@ -553,7 +550,6 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         } else {
             _holdElsewhere(s, loanId, a, vault, part, ip);
         }
-        if (arrival) _leaveHolderReservation(loanId, loan, vault, asset, part);
         LibEncumbrance.lienAdvanceSetAside(vault, asset, part);
         // Record a flag seen now, so the set-aside stays held for a flagged
         // slot owner through a later oracle outage (never reverts).
@@ -701,26 +697,6 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         _close(s, loanId, a, true);
     }
 
-    /// @dev The advance's part of an arrival is the slot owner's, not the
-    ///      holder's: where the arrival was already reserved for the
-    ///      holder's claim (VPFI, which has a user-facing exit from the
-    ///      vault, #592), that part leaves the holder's reservation as it
-    ///      takes the advance's own lien, so the vault holds it under one
-    ///      reservation only. Otherwise the slot owner's payout could not
-    ///      withdraw it until the holder claimed, and a flagged holder could
-    ///      hold it there for good (LenderCashOutDesign §6.4). A no-op when
-    ///      nothing is reserved in `asset`, or the money is not in the
-    ///      stored lender's vault.
-    function _leaveHolderReservation(
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        address vault,
-        address asset,
-        uint256 part
-    ) private {
-        if (vault == loan.lender) LibEncumbrance.reduceLenderProceeds(loanId, vault, asset, part);
-    }
-
     /// @dev Set `toAdvance` of the collateral aside for the slot owner,
     ///      `interestPart` of it standing for interest.
     function _setAsideInKind(
@@ -734,7 +710,12 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         a.inKindInterest += interestPart;
         a.inKindSetAside += toAdvance;
         if (a.setAside == 0 && a.inKindSetAside == toAdvance) a.custody = loan.lender;
-        _leaveHolderReservation(loanId, loan, loan.lender, asset, toAdvance);
+        // The advance's part is the slot owner's, not the holder's: where the
+        // claim was already reserved for the holder, this part leaves that
+        // reservation as it takes the advance's own lien, so the vault holds
+        // it under one reservation only and a flagged holder cannot keep the
+        // slot owner's part waiting (LenderCashOutDesign §6.4).
+        LibEncumbrance.reduceLenderProceeds(loanId, loan.lender, asset, toAdvance);
         LibEncumbrance.lienAdvanceSetAside(loan.lender, asset, toAdvance);
         LibSanctionedLock.mustFreezeParty(LibVaipakam.storageSlot(), a.slotOwner);
     }
@@ -779,7 +760,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         // by name, before the first one, unless it is sure of its budget.
         LibPriceGuard.requireSelfReadGas();
         (bool priced, LibFallback.Rate memory r) =
-            LibFallback.tryOracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+            LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
         (a.inKindRateNum, a.inKindRateDen) = priced ? (r.num, r.den) : (0, 0);
         a.inKindRateRead = true;
     }

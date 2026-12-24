@@ -20,6 +20,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { borrowingTarget, borrowingUnchanged } from '@vaipakam/lib/borrowingTarget';
+import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
 import { fetchActivity } from './indexer';
@@ -199,24 +201,28 @@ export function fundingCover(
   return available >= f.chargeNow ? { kind: 'coversNowOnly', shortAtEnd } : { kind: 'shortNow', shortAtEnd };
 }
 
-/** The setter's arguments for a side. The borrower bounds the rate from
+/** The setter's arguments for a side. `reviewed` is the borrowing the review
+ *  showed for the borrower's limits (0 = the loan counts in none); the
+ *  lender's limits are the loan's own. The borrower bounds the rate from
  *  above, the lender from below; the bound a side does not use is left
  *  open (0 below, the protocol's maximum above), which is what the
  *  executor's intersection expects. */
 export function capsArgs(
   side: 'borrower' | 'lender',
   loanId: number,
+  reviewed: bigint,
   next: { enabled: boolean; rateBps: number; latestEnd: number; maxExtensionFee?: bigint },
   maxInterestBps: number,
 ): readonly [bigint, boolean, number, number, bigint] | readonly [bigint, bigint, boolean, number, number, bigint, bigint] {
   // #3649 — the borrower's setter also takes the largest added initiation
   // fee an extension may charge; the lender's does not.
   // #3808 — the borrower's limits are the borrowing's: the setter names the
-  // borrowing or a loan (0n, loanId: the loan's borrowing, or one opened for
-  // it), as the reserve deposit does.
-  if (!next.enabled) return side === 'borrower' ? [0n, BigInt(loanId), false, 0, 0, 0n, 0n] : [BigInt(loanId), false, 0, 0, 0n];
+  // borrowing reviewed, or a loan that counts in none, by the one rule every
+  // reserve and instruction step uses (`borrowingTarget`).
+  const target = borrowingTarget(reviewed, BigInt(loanId));
+  if (!next.enabled) return side === 'borrower' ? [...target, false, 0, 0, 0n, 0n] : [BigInt(loanId), false, 0, 0, 0n];
   return side === 'borrower'
-    ? [0n, BigInt(loanId), true, 0, next.rateBps, BigInt(next.latestEnd), next.maxExtensionFee ?? 0n]
+    ? [...target, true, 0, next.rateBps, BigInt(next.latestEnd), next.maxExtensionFee ?? 0n]
     : [BigInt(loanId), true, next.rateBps, maxInterestBps, BigInt(next.latestEnd)];
 }
 
@@ -507,6 +513,14 @@ export async function readLoanBorrowing(ctx: Ctx, loanId: number, blockNumber?: 
   })) as bigint;
 }
 
+/** Refuse a step on a loan that no longer counts in the borrowing its review
+ *  showed (`0n` = in none), before anything is signed. */
+export async function assertBorrowingReviewed(ctx: Ctx, loanId: number, reviewed: bigint): Promise<void> {
+  if (!(await borrowingUnchanged(ctx.client, ctx.diamond, BigInt(loanId), reviewed))) {
+    throw new Error(copy.autoExtend.reserve.borrowingChanged);
+  }
+}
+
 /** `holder`'s reserve for `borrowingId` and the loans counting in it, at
  *  one block. Throws when a read fails. */
 export async function readBorrowingReserve(
@@ -553,15 +567,16 @@ export async function readBorrowingReserve(
  * BORROWING (or of one it opens for the loan), so saving or turning them off
  * changes every loan counting in it. `loan`: the loan alone (it counts in no
  * borrowing yet, so one is opened for it, or it is the borrowing's only
- * loan); `borrowing`: every loan listed, this one included.
+ * loan); `borrowing`: every loan listed, this one included. Both name the
+ * borrowing the scope was read from (0 = none), which a step then acts on.
  */
 export type ExtendScope =
-  | { kind: 'loan' }
+  | { kind: 'loan'; borrowingId: bigint }
   | { kind: 'borrowing'; borrowingId: bigint; loans: bigint[] };
 
 /** The scope from the loan's borrowing and the loans counting in it. */
 export function extendScopeOf(borrowingId: bigint, loans: readonly bigint[]): ExtendScope {
-  if (borrowingId === 0n || loans.length <= 1) return { kind: 'loan' };
+  if (borrowingId === 0n || loans.length <= 1) return { kind: 'loan', borrowingId };
   return { kind: 'borrowing', borrowingId, loans: [...loans] };
 }
 
@@ -578,7 +593,7 @@ export function useExtendScope(loanId: number, enabled: boolean) {
       const ctx: Ctx = { client: client as PublicClient, diamond: readChain.diamondAddress as Address };
       const block = await ctx.client.getBlockNumber();
       const b = await readLoanBorrowing(ctx, loanId, block);
-      if (b === 0n) return { kind: 'loan' };
+      if (b === 0n) return { kind: 'loan', borrowingId: 0n };
       const loans = (await ctx.client.readContract({
         address: ctx.diamond,
         abi: DIAMOND_ABI_VIEM,

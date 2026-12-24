@@ -62,6 +62,27 @@ const parties = (
 });
 
 describe('planNotifications', () => {
+  // #4537 C3b — one event, two forms, told apart by `kind`.
+  it('maps BasketRepaySettled by kind: full to both as loan_repaid, partial to the lender as partial_repay', () => {
+    const withKind = (kind: number): NotifSourceLog => ({ ...log('BasketRepaySettled', 7), args: { loanId: 7n, kind } });
+    const full = planNotifications(84532, [withKind(4)], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1);
+    expect(full.map((r) => [r.recipient, r.kind])).toEqual([
+      [LENDER, 'loan_repaid'],
+      [BORROWER, 'loan_repaid'],
+    ]);
+    const partial = planNotifications(84532, [withKind(5)], new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]), new Map(), 1);
+    expect(partial.map((r) => [r.recipient, r.kind])).toEqual([[LENDER, 'partial_repay']]);
+    // The full form's terminal row waits for the projected close.
+    expect(planNotifications(84532, [withKind(4)], new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]), new Map(), 1)).toEqual([]);
+    // #4537 C3c — the exit run's close (6) and reduce (7) read the same way.
+    expect(planNotifications(84532, [withKind(6)], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1).map((r) => [r.recipient, r.kind])).toEqual([
+      [LENDER, 'loan_repaid'],
+      [BORROWER, 'loan_repaid'],
+    ]);
+    expect(planNotifications(84532, [withKind(7)], new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]), new Map(), 1).map((r) => [r.recipient, r.kind])).toEqual([[LENDER, 'partial_repay']]);
+    expect(planNotifications(84532, [withKind(9)], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1)).toEqual([]);
+  });
+
   it('materializes both parties for a both-sided event', () => {
     const rows = planNotifications(
       84532,
@@ -937,6 +958,115 @@ describe('#3719 — terms and protection rows', () => {
     const olderBag = JSON.parse(older.dataJson);
     expect(olderBag.lendingAsset, 'no asset named, so none is rebuilt').toBeUndefined();
     expect(olderBag.durationDays).toBeUndefined();
+  });
+
+  // ── #4537 — a basket's assets ride on the row its events belong to ──
+  const LEGS = [
+    { asset: WETH.toLowerCase(), amount: '5', capBps: 7000 },
+    { asset: SITE.toLowerCase(), amount: '9', capBps: 6000 },
+  ];
+  const openedBasket = (withLegs: boolean): NotifSourceLog[] => [
+    ev('LoanInitiated', { loanId: 7n, offerId: 11n, lender: LENDER, borrower: BORROWER, principal: 1_000n, collateralAmount: 0n }, 400n, 1),
+    ev('LoanInitiatedDetails', { loanId: 7n, details: { principalAsset: USDC, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, interestRateBps: 500n, durationDays: 30n, warnings: 0 } }, 400n, 2),
+    ...(withLegs
+      ? [ev('BasketLegsOpened', { loanId: 7n, assets: [WETH, SITE], amounts: [5n, 9n], openingCapsBps: [7000, 6000], lenderCapsBps: [0, 6000] }, 400n, 3)]
+      : []),
+  ];
+  const seedBasketLoan = (h: ReturnType<typeof createSqliteD1>) =>
+    h.db
+      .prepare(
+        `INSERT INTO loans (chain_id, loan_id, offer_id, status, lender, borrower, principal, collateral_amount, asset_type, lending_asset, start_block, start_at, updated_at)
+         VALUES (?, 7, 11, 'active', ?, ?, '1000', '0', 0, ?, 400, 1700, 1700)`,
+      )
+      .run(CHAIN, LENDER.toLowerCase(), BORROWER.toLowerCase(), USDC.toLowerCase());
+  const matched = (h: ReturnType<typeof createSqliteD1>) =>
+    (h.db.prepare("SELECT data_json FROM notifications WHERE kind = 'loan_matched' ORDER BY recipient").all() as { data_json: string }[]).map((r) =>
+      JSON.parse(r.data_json),
+    );
+
+  it('a basket loan opening names every asset to both parties, live and from the archive (#4537)', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedBasketLoan(h);
+    await materializeNotifications(h.d1 as never, CHAIN, openedBasket(true), new Map([[400n, 1_700]]), 999);
+    const live = matched(h);
+    expect(live).toHaveLength(2);
+    for (const bag of live) {
+      expect(bag).toMatchObject({ principal: '1000', collateralLegs: LEGS });
+      expect(bag.collateralAmount, "the event's single amount is not the basket's").toBeUndefined();
+      expect(bag.collateralNotStated).toBeUndefined();
+    }
+
+    const r = createSqliteD1(ALL_MIGRATIONS);
+    seedBasketLoan(r);
+    const text = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+    for (const l of openedBasket(true)) {
+      r.db
+        .prepare(
+          `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at)
+           VALUES (?, 400, ?, ?, ?, ?, 1700)`,
+        )
+        .run(CHAIN, l.logIndex, '0x' + '0'.repeat(64), l.eventName, text(l.args));
+    }
+    await replayNotificationsFromArchive(r.d1 as never, CHAIN, 0n, 500n, 999);
+    expect(matched(r)).toEqual(live);
+  });
+
+  it('says a basket is not stated when the event naming its assets is not at hand (#4537)', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedBasketLoan(h);
+    await materializeNotifications(h.d1 as never, CHAIN, openedBasket(false), new Map([[400n, 1_700]]), 999);
+    for (const bag of matched(h)) {
+      expect(bag.collateralNotStated).toBe(true);
+      expect(bag.collateralLegs).toBeUndefined();
+      expect(bag.collateralAmount).toBeUndefined();
+    }
+  });
+
+  it("a basket offer's row names its assets with their amounts, caps and lines (#4537)", () => {
+    const created = (offerType: number) =>
+      ev('OfferCreatedDetails', { offerId: 11n, creator: BORROWER, lendingAsset: USDC, fields: { offerType, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, amount: 1n, amountMax: 1n, collateralAmount: 0n, collateralAmountMax: 0n } }, 400n, 0);
+    // The assets come after the offer's own event in the transaction.
+    const legs = (args: Record<string, unknown>) => ev('BasketLegsOffered', { offerId: 11n, assets: [WETH, SITE], ...args }, 400n, 4);
+    const bag = (logs: NotifSourceLog[]) => {
+      const rows = plan(logs);
+      expect(rows).toHaveLength(1);
+      return JSON.parse(rows[0].dataJson);
+    };
+    const borrow = bag([created(1), legs({ amounts: [5n, 9n], lenderCapsBps: [0, 0], minLinesBps: [8000, 0] })]);
+    expect(borrow.collateralLegs).toEqual([
+      { asset: WETH.toLowerCase(), amount: '5', minLineBps: 8000 },
+      { asset: SITE.toLowerCase(), amount: '9' },
+    ]);
+    expect(borrow.collateralAmount).toBeUndefined();
+    const lend = bag([created(0), legs({ amounts: [0n, 0n], lenderCapsBps: [7000, 5000], minLinesBps: [0, 0] })]);
+    expect(lend.collateralLegs).toEqual([
+      { asset: WETH.toLowerCase(), lenderCapBps: 7000 },
+      { asset: SITE.toLowerCase(), lenderCapBps: 5000 },
+    ]);
+    expect(bag([created(1)]).collateralNotStated).toBe(true);
+    // A list with an asset that cannot be read is not shown one short.
+    expect(bag([created(1), ev('BasketLegsOffered', { offerId: 11n, assets: [WETH, ZERO], amounts: [5n, 9n] }, 400n, 4)]).collateralNotStated).toBe(true);
+  });
+
+  it("a basket slot's row carries its own lowest rate, term and accepted assets (#4537)", () => {
+    const [row] = plan([
+      ev('BasketSlotSet', { owner: LENDER, lendingAsset: USDC, slot: 1, terms: { minRateBps: 450n, maxDurationDays: 90 }, linkKind: 0, linkMarginBps: 0, warnings: 0, assets: [WETH, SITE], lenderCapsBps: [7000, 5000] }),
+    ]);
+    expect(row).toMatchObject({ kind: 'slot_terms', recipient: LENDER });
+    expect(JSON.parse(row.dataJson)).toEqual({
+      step: 'basket_slot',
+      slot: 1,
+      lendingAsset: USDC.toLowerCase(),
+      minRateBps: 450,
+      maxDurationDays: 90,
+      linkKind: 0,
+      linkMarginBps: 0,
+      warnings: 0,
+      collateralLegs: [
+        { asset: WETH.toLowerCase(), lenderCapBps: 7000 },
+        { asset: SITE.toLowerCase(), lenderCapBps: 5000 },
+      ],
+    });
   });
 
   it('a lending slot\'s terms go to the slot owner', () => {

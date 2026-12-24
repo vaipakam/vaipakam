@@ -7,6 +7,7 @@ import { inboxTarget, type InboxRow } from '../../shared/inbox/inbox';
 import { markSeen, readSeen } from '../../shared/inbox/seen';
 import { inboxReason, useInbox, useInboxNewer } from '../../shared/inbox/useInbox';
 import { formatUtc } from '../../shared/ui/format';
+import { IndexNote, NoneFound, useIndexWhole } from '../../shared/ui/IndexNote';
 import { AlertChannels } from './AlertChannels';
 import { PaidPush } from './PaidPush';
 import { positionTokenText, type ReadNetwork } from '../../shared/positions/positionTokenText';
@@ -26,6 +27,7 @@ export function AlertsPage() {
   const { text, format } = copy;
   const { status } = useAccount();
   const { chain, account, indexed, query } = useInbox();
+  const whole = useIndexWhole(chain?.chainId ?? 0);
   const pages = query.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.rows);
   const unreadable = pages.reduce((n, p) => n + p.unreadable, 0);
@@ -88,6 +90,7 @@ export function AlertsPage() {
             </p>
           )}
           {!failed && query.data === undefined && <p className="tier-b">{text('inbox.reading')}</p>}
+          <IndexNote chainId={chain.chainId} />
           {unreadable > 0 && (
             <p className="tier-a" data-testid="alerts-unreadable">
               {format('inbox.unreadable', { count: String(unreadable) })}
@@ -106,7 +109,7 @@ export function AlertsPage() {
           )}
           {query.data !== undefined && rows.length === 0 && !query.hasNextPage && unreadable === 0 && (
             <p className="tier-b home-empty" data-testid="alerts-empty">
-              {format('inbox.empty', { chain: chain.name })}
+              <NoneFound chainId={chain.chainId}>{format('inbox.empty', { chain: chain.name })}</NoneFound>
             </p>
           )}
           {rows.length > 0 && (
@@ -121,7 +124,7 @@ export function AlertsPage() {
               {text(query.isFetchingNextPage ? 'inbox.readingMore' : 'inbox.more')}
             </button>
           )}
-          {query.data !== undefined && rows.length > 0 && !query.hasNextPage && <p className="tier-b">{format('inbox.end', { chain: chain.name })}</p>}
+          {whole && query.data !== undefined && rows.length > 0 && !query.hasNextPage && <p className="tier-b">{format('inbox.end', { chain: chain.name })}</p>}
           <p>
             <Link to="/activity" data-testid="alerts-activity-link">
               {text('activity.fromHere')}

@@ -7,7 +7,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { checkTopUp } from '../eligibility/addCollateral';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { moved } from '../offers/acceptOutcome';
 import { parseAmount } from '../post/postModel';
@@ -27,7 +27,7 @@ import { formatBps, formatScaled, shortAddress } from '../ui/format';
 import { allowanceFigure } from '../repay/approvalCap';
 import { addReceipt } from './addReceipt';
 import { addBlockers, addChanged, addPromptCount, inFallback, readAddReview, type AddReview } from './addReview';
-import { collateralAdded, curedFromFallback } from './collateralLog';
+import { collateralAdded, curedFromFallback, figuresKnown } from './collateralLog';
 
 type Hex = `0x${string}`;
 
@@ -185,7 +185,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
       const asset = r.loan.collateralAsset;
       const total = addPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
 
       const io = allowanceIo(asset, (v, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('addColl.stepApprove', { amount: exact(asset, v) })));
@@ -202,11 +202,9 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
         approvalLeft.current = { token: asset, prior, amount: r.amount, since };
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved) throw new StatedRefusal({ code: 'AddCollateralStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(asset, prior, r.amount, since);
-        throw new StatedRefusal({ code: 'AddCollateralStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('AddCollateralStopped', reason);
       };
 
       // The dry run: the protocol's own verdict on this top-up, now.
@@ -219,10 +217,11 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
       try {
         return await sendWrite(config, { address: diamond, abi: ADD_ABI, functionName: 'addCollateral', args, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('repay.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('AddCollateralStopped', e, (reason) => format('repay.stoppedAfterApproval', { reason }));
       }
     },
     // A sent top-up that did not take effect used none of the approval.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
@@ -251,7 +250,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
           : { status: 'not-done', label, reason: format('addColl.addedOther', { amount: exact(asset, added.newCollateralAmount), expected: exact(asset, expected) }) },
       );
       legs.push(
-        added.newHf === 0n
+        !figuresKnown(added)
           ? { status: 'unknown', label: text('addColl.rowHfNow'), reason: text('addColl.hfAfterNone') }
           : { status: 'done', label: format('addColl.legHf', { hf: formatScaled(added.newHf), ltv: formatBps(added.newLtv) }) },
       );
@@ -294,9 +293,9 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
     review,
     read: (before) => readAddReview(own, diamond, before.loanId, before.amount, before.identity, copy),
     sameSubject: (a, b) => a.loanId === b.loanId && a.amount === b.amount,
-    changed: (before, next) => addChanged(before, next, copy) !== null,
+    changed: (before, next) => addChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

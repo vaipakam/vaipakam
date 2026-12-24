@@ -14,8 +14,11 @@ const review: LoanClaimReview = {
   side: 'borrower',
   loan: { status: 1, assetType: 0, principalAsset: A, collateralAsset: A, lender: A, borrower: A, lenderTokenId: 1n, borrowerTokenId: 2n } as unknown as LoanDetails,
   holder: A,
+  manager: A,
+  managed: null,
   paused: false,
   claim: null,
+  call: 'claimAsBorrower',
   lanes: [{ kind: 'row', asset: A, assetType: 0, tokenId: 0n, amount: 5n }],
   sellersShare: null,
   protection: { ...on, enabled: false },
@@ -53,13 +56,28 @@ describe('loanClaimReceipt payout route', () => {
 
 describe('loanClaimReceipt payout amount', () => {
   const amountRow = (r: LoanClaimReview) => loanClaimReceipt(r, null, copy).rows.find((x) => x.label === 'loanClaim.rowReceive')?.value;
-  const open = { asset: A, amount: 0n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null };
+  const open = { asset: A, amount: 0n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket: null };
   it('states an unread claim as unknown, never as zero', () => {
     expect(amountRow({ ...review, claim: null, lanes: [] })?.kind).toBe('unknown');
   });
   it('states zero only for a claim read open with nothing in it', () => {
     expect(amountRow({ ...review, claim: open, lanes: [] })).toEqual({ kind: 'text', text: 'loanClaim.zeroClaim' });
     expect(amountRow({ ...review, claim: { ...open, claimed: true }, lanes: [] })).toBeUndefined();
+  });
+});
+
+describe('loanClaimReceipt for an account the reader manages', () => {
+  const managed: LoanClaimReview = { ...review, manager: '0x00000000000000000000000000000000000000bb', managed: A, route: 'credit' };
+  it('names the account first and its vault as the place, never the reader’s own', () => {
+    const receipt = loanClaimReceipt(managed, null, copy);
+    expect(receipt.rows[0]).toMatchObject({ label: 'loanClaim.rowFor', value: { kind: 'text', text: 'loanClaim.forManaged' } });
+    expect(claimDestination(managed, copy)).toBe('payout.toCreditManaged');
+    expect(receipt.consequences).toEqual(expect.arrayContaining(['payout.creditManagedNote', 'loanClaim.mCloses']));
+    expect(receipt.consequences).not.toContain('payout.creditNote');
+    expect(receipt.rows.map((x) => x.label)).toContain('loanClaim.mLaneCollateral');
+  });
+  it('reopens when another wallet comes to manage the holder', () => {
+    expect(loanClaimChanged(managed, { ...managed, manager: A }, copy)).toBe('repay.changedHolders');
   });
 });
 
@@ -81,10 +99,22 @@ describe('loanClaimBlockers frozen refusals (RB-FROZEN)', () => {
   const refused = (code: string) => ({ code, reason: 'raw', reopensAt: null, remedy: null });
   it('says a dry-run sanctions refusal in the frozen-proceeds words', () => {
     expect(loanClaimBlockers({ ...review, dryRun: refused('SanctionedAddress') }, copy)).toEqual(['frozen.claimRecorded']);
-    expect(loanClaimBlockers({ ...review, dryRun: refused('SanctionsOracleUnavailable') }, copy)).toEqual(['frozen.claimOutage']);
+    expect(loanClaimBlockers({ ...review, dryRun: refused('SanctionsOracleUnavailable') }, copy)).toEqual(['frozen.claimRecordedOutage']);
     expect(loanClaimBlockers({ ...review, dryRun: refused('EnforcedPause') }, copy)).toEqual(['repay.dryRunRefused']);
   });
   it('reopens the review when the wallet’s standing changed', () => {
     expect(loanClaimChanged(review, { ...review, frozen: 'flagged' }, copy)).toBe('repay.changedVerdict');
+  });
+});
+
+describe('loanClaimReceipt when a basket’s shares move with the claim', () => {
+  const basket = { slicesRecorded: true, slices: [{ asset: A, amount: 5n }], heldRest: [] };
+  const claim = { asset: A, amount: 1n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket };
+  it('says the position closes once every share has moved, and otherwise that the claim closes it', () => {
+    const lender: LoanClaimReview = { ...review, side: 'lender', call: 'claimAsLender', claim, lanes: [{ kind: 'basketSlice', asset: A, assetType: 0, tokenId: 0n, amount: 5n }] };
+    expect(lines(lender)).toContain('loanClaim.closesAfterShares');
+    expect(lines(lender)).not.toContain('loanClaim.closes');
+    expect(lines({ ...lender, claim: { ...claim, basket: { ...basket, slices: 'unread' } }, lanes: [] })).toContain('loanClaim.closesAfterShares');
+    expect(lines(review)).toContain('loanClaim.closes');
   });
 });

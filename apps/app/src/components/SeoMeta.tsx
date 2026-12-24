@@ -141,6 +141,8 @@ function metaForPath(rawPathname: string): RouteMeta {
   }
   if (inSection(pathname, '/positions')) return { ...seo.positions, index: false };
   if (pathname === '/claims') return { ...seo.claims, index: false };
+  // #4537 part F — one offer's accept screen, reached from the Offer Book.
+  if (pathname === '/basket-accept') return { ...seo.basketAccept, index: false };
   if (pathname === '/vault') return { ...seo.vault, index: false };
   if (pathname === '/vault/protection') return { ...seo.protection, index: false };
   if (pathname === '/activity') return { ...seo.activity, index: false };

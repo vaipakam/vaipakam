@@ -36,7 +36,7 @@ import {
   storedOfferFrom,
   tokenAcceptsApproval,
 } from '../offers/reads';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import type { IntentSummary } from '../offers/intents';
 import { readChainBook } from '../offers/chainBook';
 import { INTENT_VIEW } from '../autolend/autoLend';
@@ -59,12 +59,14 @@ export const LEND_NOW_BATCH = 40;
 
 /** The waiting requests in one lending asset, oldest first. */
 export interface RequestList {
-  source: 'index' | 'chain';
+  /** `both`: the index answered but may miss records (#3733), so the chain's
+   *  own book was read as well. */
+  source: 'index' | 'chain' | 'both';
   /** Offer ids, oldest first (by the time posted where the index gives it,
    *  else by offer number). */
   ids: bigint[];
-  /** Requests the walk did not reach. True for every chain read: the chain
-   *  book covers only its newest offers. */
+  /** Requests the walk may not have reached. True for every list read from
+   *  the chain alone: the chain book covers only its newest offers. */
   partial: boolean;
   /** Why the list came from the chain, when it did. */
   indexError: string | null;
@@ -127,24 +129,33 @@ async function fromIndex(indexer: IndexerClient, chainId: number, asset: Hex): P
 }
 
 /** The waiting borrow requests in `asset`. The index first; when it does
- *  not answer, the chain's own book (partial). Throws only when neither
- *  answers. */
-export async function readRequestIds(indexer: IndexerClient | null, chainId: number, c: PublicClient, diamond: Hex, asset: Hex): Promise<RequestList> {
+ *  not answer, the chain's own book (partial), and both when the index may
+ *  miss records (`mayMiss`). Throws only when neither answers. */
+export async function readRequestIds(indexer: IndexerClient | null, chainId: number, c: PublicClient, diamond: Hex, asset: Hex, mayMiss: boolean): Promise<RequestList> {
   let indexError: string | null = indexer === null ? 'no index is set up for this network' : null;
   if (indexer !== null) {
     try {
       const r = await fromIndex(indexer, chainId, asset);
-      return { source: 'index', ids: r.ids, partial: r.partial, indexError: null };
+      const chain = mayMiss ? await fromChain(c, diamond, asset).catch(() => null) : null;
+      if (chain === null) return { source: 'index', ids: r.ids, partial: r.partial, indexError: null };
+      // Offer numbers rise with the time posted, so they order the two lists.
+      return { source: 'both', ids: ascending([...new Set([...r.ids, ...chain.ids])]), partial: !chain.whole, indexError: null };
     } catch (e) {
       indexError = e instanceof Error ? e.message : String(e);
     }
   }
+  return { source: 'chain', ids: (await fromChain(c, diamond, asset)).ids, partial: true, indexError };
+}
+
+const ascending = (ids: bigint[]): bigint[] => ids.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+/** The requests in the chain's own book, and whether it held every offer. */
+async function fromChain(c: PublicClient, diamond: Hex, asset: Hex): Promise<{ ids: bigint[]; whole: boolean }> {
   const book = await readChainBook(c, diamond);
   const ids = book.rows
     .filter((r) => r.offerType !== OFFER_LENDER && r.assetType === ASSET_ERC20 && r.collateralAssetType === ASSET_ERC20 && r.lendingAsset.toLowerCase() === asset.toLowerCase())
-    .map((r) => r.id)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return { source: 'chain', ids, partial: true, indexError };
+    .map((r) => r.id);
+  return { ids: ascending(ids), whole: book.notRead === 0n && book.unread === 0 };
 }
 
 /** Why a request read from the list is not shown. Each is counted. */
@@ -302,7 +313,7 @@ export async function readLendNow(c: PublicClient, diamond: Hex, account: Hex, a
     const k = a.toLowerCase();
     let p = classes.get(k);
     if (!p) {
-      p = readAssetClass(c, diamond, a, b);
+      p = readOpeningClass(c, diamond, a, b);
       classes.set(k, p);
     }
     return p;

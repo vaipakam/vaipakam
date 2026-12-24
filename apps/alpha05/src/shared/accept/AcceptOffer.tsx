@@ -9,11 +9,12 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useHoldDiscount } from '../consent/holdDiscount';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { useMode } from '../../app/ModeContext';
-import { ACCEPT_TERMS_DOMAIN_NAME, ACCEPT_TERMS_DOMAIN_VERSION, ACCEPT_TERMS_TYPES, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { acceptSigningRequest, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { readCommitVault } from '../post/vaultCommit';
 import { deliverySplit, legVerdict, moved, openedLoan } from '../offers/acceptOutcome';
 import { acceptFigures, lenderFigures } from '../offers/model';
 import { readVault } from '../offers/reads';
@@ -37,7 +38,7 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, termMoved, type AcceptReview } from './acceptReview';
 import { saleCompleted } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
@@ -146,7 +147,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
       let n = 0;
       const say = (what: string) =>
         setStep(
-          format('accept.stepOf', {
+          format('flow.stepOf', {
             n: String(++n),
             total: String(total),
             what,
@@ -173,29 +174,32 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
         riskTermsHash: r.riskTermsHash,
         nonce: freshNonce(),
         deadline: block.value.timestamp + BigInt(stepWindow('acceptOffer', approvalWindow.choice)),
+        // #4734 — a due-by request's term is read at the chain's clock now.
+        now: block.value.timestamp,
         illiquidLending: r.lendingClass === 'illiquid',
         illiquidCollateral: r.collateralClass === 'illiquid',
         // A signed order's fill binds the terms to the order's hash.
         ...(r.source.kind === 'signed' ? { offerKey: r.source.order.orderHash } : {}),
         ...(integrator !== null ? { integrator } : {}),
+        // #4475 — a borrower signs the stamp the receipt showed as its bound.
+        stampBound: acceptStampBound(r),
         // A sale take signs the running loan's principal, term and collateral
         // floor, as reviewed (the protocol binds those to the loan).
         ...(isSaleTake(r) && r.sale !== null
           ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
           : {}),
       });
+      // #4734 — a due-by request whose next whole day passed since the
+      // review would sign a term the receipt did not show: stop before any
+      // prompt so the reader reviews the new term.
+      if (!isSaleTake(r) && message.durationDays !== r.offer.durationDays) throw termMoved(copy);
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's own
+      // vault: the one the factory records, or the one the accept creates.
+      const vault = (await own.read((c) => readCommitVault(c, diamond, account))).value;
       say(text('accept.stepSign'));
       const signature = await signTypedDataFor(config, chain.chainId, {
         account,
-        domain: {
-          name: ACCEPT_TERMS_DOMAIN_NAME,
-          version: ACCEPT_TERMS_DOMAIN_VERSION,
-          chainId: chain.chainId,
-          verifyingContract: diamond,
-        },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message,
+        ...acceptSigningRequest(message, chain.chainId, vault),
       });
 
       // 2. The approval, for exactly what is locked, when the wallet's
@@ -209,22 +213,9 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
       }
 
       // Anything that stops the acceptance after the approval puts it back.
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved)
-          throw new StatedRefusal({
-            code: 'AcceptStopped',
-            reason,
-            reopensAt: null,
-            remedy: null,
-          });
-        approvalLeft.current = null;
-        const after = await putBack(collateral, prior, lock, since);
-        throw new StatedRefusal({
-          code: 'AcceptStopped',
-          reason: `${reason} ${after.sentence}`,
-          reopensAt: null,
-          remedy: null,
-        });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('AcceptStopped', reason);
       };
 
       // The call: `acceptOffer` for a stored offer, `acceptSignedOffer` for
@@ -273,17 +264,14 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
           account,
         });
       } catch (e) {
-        return stop(
-          format('accept.stoppedAfterApproval', {
-            reason: refusalFromError(e).reason,
-          }),
-        );
+        throw stoppedSend('AcceptStopped', e, (reason) => format('accept.stoppedAfterApproval', { reason }));
       }
     },
     // A sent acceptance that did not take effect (it reverted because
     // someone took the offer first, or the wallet cancelled or replaced it)
     // used none of the approval this flow made: the tracker runs this to put
     // it back, and the outcome says whether that happened.
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;

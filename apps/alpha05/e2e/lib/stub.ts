@@ -11,11 +11,13 @@ export async function resetStandIns(): Promise<void> {
   if (!res.ok) throw new Error(`stub refused reset: ${res.status}`);
 }
 
-export type IndexPosture = 'live' | 'stale' | 'down' | 'other-diamond' | 'schema-pending';
+export type IndexPosture = 'live' | 'stale' | 'down' | 'other-diamond' | 'schema-pending' | 'rebuilding' | 'behind' | 'replay-unsaid';
 
 /** Put the stand-in index into a posture: `stale` reports a cursor half an
  *  hour old, `down` answers 503, `other-diamond` reports a Diamond this
- *  build does not bind to. `live` restores the chain-hydrated answer. */
+ *  build does not bind to, `rebuilding` and `behind` state a rebuild and a
+ *  gap in blocks (#3733), `replay-unsaid` answers without that statement.
+ *  `live` restores the chain-hydrated answer. */
 export async function setIndexPosture(posture: IndexPosture): Promise<void> {
   const res = await fetch(`${STUB_ORIGIN}/__stub/index-posture`, {
     method: 'POST',

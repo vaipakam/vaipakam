@@ -59,6 +59,11 @@ import { useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance } from '../contracts/erc20';
 import { copy } from '../content/copy';
 import { beginFlow, FlowReadAgainError, readAgain, setWalletReadSource } from './walletReads';
+import type { ApprovalFlow } from '../contracts/approvalFlow';
+
+/** A step on its own, outside `withApprovals`: these tests judge the record
+ *  the read-again keeps, not the step's own end. */
+const approvalStep = () => beginFlow() as ApprovalFlow;
 
 /** A chain with one allowance figure; an approve takes effect when its receipt is awaited. */
 function chain(opts: { holdReceipt?: boolean } = {}) {
@@ -117,7 +122,7 @@ describe('the generation fence (#4431, Security #4636 r3)', () => {
     const c = chain();
     const hook = await mountWrite();
     // The click: the step starts in this generation.
-    const flow = beginFlow();
+    const flow = approvalStep();
     await ensureAllowance({
       flow,
       publicClient: c.publicClient,
@@ -140,7 +145,7 @@ describe('the generation fence (#4431, Security #4636 r3)', () => {
   it('sends both when nothing was read again', async () => {
     const c = chain();
     const hook = await mountWrite();
-    const flow = beginFlow();
+    const flow = approvalStep();
     await ensureAllowance({
       flow,
       publicClient: c.publicClient,
@@ -157,7 +162,7 @@ describe('the generation fence (#4431, Security #4636 r3)', () => {
 
   it('lets an approve submitted before the read-again finish its wait; the new screen sees it from the chain', async () => {
     const c = chain({ holdReceipt: true });
-    const flow = beginFlow();
+    const flow = approvalStep();
     const approving = ensureAllowance({
       flow,
       publicClient: c.publicClient,
@@ -189,7 +194,7 @@ describe('the generation fence (#4431, Security #4636 r3)', () => {
 
   it('refuses a stale step in the guard itself, and passes the same step in the hosted app', async () => {
     const { assertFiguresReadThroughWallet } = await import('./walletReads');
-    const flow = beginFlow();
+    const flow = approvalStep();
     readAgain();
     expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, flow)).toThrow(copy.chainOnlyCopy.figuresReadAgain);
     expect(() => assertFiguresReadThroughWallet({ chain: { id: 1 } }, beginFlow())).not.toThrow();

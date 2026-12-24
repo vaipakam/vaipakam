@@ -47,6 +47,7 @@ const API_INDEX = {
     { method: 'GET', path: '/offers/recent', description: 'Recently created offers.' },
     { method: 'GET', path: '/offers/by-creator/{address}', description: 'Offers created by a wallet.' },
     { method: 'GET', path: '/offers/by-current-holder/{address}', description: 'Open offers whose position NFT a wallet currently holds.' },
+    { method: 'GET', path: '/offers/kept-amounts/{address}', description: "Offer amounts kept for the holder of an offer's position token until they collect them: token, offer, asset and its kind, token id, amount and since when, newest first in pages (`nextBefore` is sent back as `before`). Read getOfferRefundHeld on the contract before collecting. Rate-limited per IP." },
     { method: 'GET', path: '/offers/{id}', description: 'One offer by id.' },
     { method: 'GET', path: '/terms/{address}', description: "One wallet's Terms of Service acceptances on one network (version, fingerprint, time, transaction), the network's versions in force with the minimum and the latest, and whether the wallet is current now. 503 with `standing.state: 'unknown'` when the record cannot be read: treat it as not current." },
     { method: 'GET', path: '/signed-offers', description: "One (pair, tenor) market's active gasless signed-offer book. `awaitingReplay` counts the market's orders whose fills and cancels a reorg rebuild is re-reading from the chain: left out of the shared book until it has, and listed with `replayPending: true` in a signer-scoped read so the maker can still cancel them." },
@@ -56,6 +57,7 @@ const API_INDEX = {
     { method: 'GET', path: '/loans/recent', description: 'Recently initiated loans.' },
     { method: 'GET', path: '/loans/timeseries', description: 'Historical loan-activity series.' },
     { method: 'GET', path: '/loans/rate-candles', description: 'Executed-rate OHLC series per market.' },
+    { method: 'GET', path: '/loans/slot-history', description: "One Auto-lend slot on one pair (?owner=0x…&lendingAsset=0x…&collateralAsset=0x…&slot=0): its terms, the share of time the money behind it was out on loan, and the rates of comparable past loans. A figure that can't be read is stated as unavailable with its reason. Past loans, not a forecast. Rate-limited per IP." },
     { method: 'GET', path: '/rates/curve', description: "One lending asset's rate curve at 7, 30, 90, 180 and 365 days (?asset=0x…): the outside-source term average and the platform's own repaid loans as a weighted quartile band, side by side and labelled apart, with every setting the own figures were built under. Observed averages only, never advice, a forecast or an offer. Rate-limited per IP." },
     { method: 'GET', path: '/rates/curve/history', description: "One curve point's daily history (?asset=0x…&days=30&range=90d), both halves. Rate-limited per IP." },
     { method: 'GET', path: '/loans/by-lender/{address}', description: 'Loans where a wallet holds the lender position.' },
@@ -95,7 +97,7 @@ const API_INDEX = {
       method: 'GET',
       path: '/health/keeper',
       description:
-        "Whether each automatic keeper pass is on for one network (?chainId= REQUIRED), as the keeper last reported it. `rows` lists one entry per reported pass: `pass` (its name in the permissionless-steps ledger), `armed` (`present` = on, `absent` = the keeper reported it off, `unknown`), `reportedAt` (unix seconds) and `build` (the keeper build, or null). A row not refreshed within max(15 minutes, 3 x the pass's own interval) reads `unknown`, never `present`. A pass with no row is not listed and is unknown, not off. `reportedAt` at the top is the newest row's, or null. Posture only: no keys, addresses or figures. Cached one minute; a 503 means the posture cannot be read.",
+        "Whether each automatic keeper pass is on for one network (?chainId= REQUIRED), as the keeper last reported it. `rows` lists one entry per reported pass: `pass` (its name in the permissionless-steps ledger), `armed` (`present` = on, `absent` = the keeper reported it off, `unknown`), `reportedAt` (unix seconds) and `build` (the keeper build, or null). A row not refreshed within max(15 minutes, 3 x the pass's own interval) reads `unknown`, never `present`; so does `standingInstructions` while one of its steps reports that it did not run (`/keeper/steps`). A pass with no row is not listed and is unknown, not off. `reportedAt` at the top is the newest row's, or null. Posture only: no keys, addresses or figures. Cached one minute; a 503 means the posture cannot be read.",
     },
     {
       method: 'GET',

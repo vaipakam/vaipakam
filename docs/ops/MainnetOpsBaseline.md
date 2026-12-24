@@ -63,6 +63,22 @@ What the mainnet host adds:
       release, and when the keeper's gas balance runs low. The keeper's own
       signing-key alert (#3119) does not replace these: it needs a running
       keeper to send it.
+- [ ] **The required keeper flags are on.** The list is
+      `node contracts/script/deploy-plan.mjs launch-flags`, built from the
+      rows of `contracts/permissionless-steps.json` marked
+      `launch: "required"` and its `flags`. Every other flag the keeper reads
+      has its reason for not being on the list there. The plan file states `keeper.lockByChat`: `true`
+      where the apps offer the vault lock by Telegram message, which makes
+      `PROTECTED_LOCK_ENABLED` required. The deploy plan refuses a main network whose
+      `keeper.armed` list lacks one, but it cannot read the machine. Before
+      launch, compare the list with the keeper's log after a start: every
+      listed pass must report itself as started, none as not armed.
+- [ ] **The keeper's own alerts are on.** `KEEPER_FEE_BALANCE_ALERT_ENABLED`,
+      `OPS_STATUS_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`,
+      `PLEDGE_SHORT_ALERT_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED` and
+      `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` are `true` on every keeper
+      machine, and `STANDBY_READINESS_ENABLED` on the standby. They tell the
+      operator and run no loan step, so the list above does not carry them.
 - [ ] **Private submission decided.** For each mainnet chain, the owner has
       recorded whether the keeper sends through a private submission route
       (`PRIVATE_TX_RPCS`, #3240) and whether it may fall back to the public
@@ -78,6 +94,14 @@ What the mainnet host adds:
 | Arbitrum | not decided | not decided | |
 | OP Mainnet | not decided | not decided | |
 | Polygon | not decided | not decided | |
+
+- [ ] **Message fee ceilings set per chain.** The default ceiling, 0.002 of
+      the network's coin per message, suits a coin worth about what ETH or BNB
+      is. On Polygon it is far below what a message costs, so nothing would be
+      sent there. Before arming the reward passes on a chain, read each
+      message's quote there and set the six `*_MAX_FEE_WEI` variables
+      ([`KeeperMachine.md`](KeeperMachine.md), "Message fee ceilings") a few
+      times above it.
 
 ## 2. Production credentials
 

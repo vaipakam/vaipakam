@@ -35,6 +35,7 @@ import {
   TreasuryParkFacetABI,
   VPFIDiscountFacetABI,
 } from '@vaipakam/contracts/abis';
+import { TOP_UP_RUN_EVENTS, topUpRunMoved } from '@vaipakam/lib/basketTopUpRead';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -364,11 +365,17 @@ export async function readStandingReview(own: OwnStateClient, diamond: Hex, loan
   return { identity, step, read, dryRun, readAt: Date.now() };
 }
 
-/** What the walk would move, as a comparable string. */
+/** What the step would do, in which token, on which loans and for whom, as a
+ *  comparable string. A top-up's or payment's amount is left out: it moves
+ *  with prices and time, the protocol works it out as it runs, and
+ *  the borrowing's own reserve is the most it can take. */
 function planKey(step: StandingStep, r: StandingRead): string {
-  if (step === 'deduct') return `${r.rental?.dueAt ?? 'none'}:${r.rental?.dayFee ?? ''}`;
-  const items = step === 'payments' ? (r.plan?.payments ?? []).map((p) => `${p.loanId}/${p.kind}/${p.amount}`) : (r.plan?.topUps ?? []).map((t) => `${t.loanId}/${t.amount}`);
-  return `${r.plan?.borrowingId ?? 0}:${items.join(',')}`;
+  if (step === 'deduct') return `${r.rental?.dueAt ?? 'none'}:${r.rental?.dayFee ?? ''}:${r.rental?.asset.toLowerCase() ?? ''}`;
+  const p = r.plan;
+  if (p === null) return 'none';
+  const asset = step === 'payments' ? p.paymentAsset : p.collateralAsset;
+  const items = step === 'payments' ? p.payments.map((x) => `${x.loanId}/${x.kind}`) : p.topUps.map((t) => t.loanId.toString());
+  return `${p.borrowingId}:${p.owner.toLowerCase()}:${asset.toLowerCase()}:${items.join(',')}`;
 }
 
 /** What a re-read found changed, in words, or null. */
@@ -464,17 +471,26 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
   const names =
     r.step === 'payments'
       ? ['InterestPaidFromReserve', 'DueRepaymentRun', 'StandingInstructionSkipped', 'StandingInstructionAttemptFailed']
-      : ['CollateralTopUpRun', 'StandingInstructionSkipped', 'StandingInstructionAttemptFailed'];
+      : [...TOP_UP_RUN_EVENTS, 'StandingInstructionSkipped', 'StandingInstructionAttemptFailed'];
   const evs = parseEventLogs({ abi: STANDING, logs: own, strict: false }).filter((e) => names.includes(e.eventName)) as unknown as Parsed[];
   const legs: LegOutcome[] = [];
   for (const e of evs) {
     const id = String(e.args.loanId);
+    // A top-up run, on one asset or one leg of a basket, read through the
+    // one shared rule; a basket leg's asset is the event's own.
+    const run = topUpRunMoved(e.eventName, e.args);
+    if (run !== null) {
+      const asset = (run.asset ?? p?.collateralAsset ?? null) as Hex | null;
+      legs.push({
+        status: 'done',
+        label: asset === null ? format('runYourself.legTopUpAssetUnread', { id }) : format('runYourself.legTopUp', { id, amount: amount(asset, run.amount) }),
+      });
+      continue;
+    }
     if (e.eventName === 'InterestPaidFromReserve' && p)
       legs.push({ status: 'done', label: format('runYourself.legInterest', { id, amount: amount(p.paymentAsset, BigInt(e.args.amount as bigint)) }) });
     else if (e.eventName === 'DueRepaymentRun' && p)
       legs.push({ status: 'done', label: format('runYourself.legRepayment', { id, amount: amount(p.paymentAsset, BigInt(e.args.amount as bigint)) }) });
-    else if (e.eventName === 'CollateralTopUpRun' && p)
-      legs.push({ status: 'done', label: format('runYourself.legTopUp', { id, amount: amount(p.collateralAsset, BigInt(e.args.amount as bigint)) }) });
     else if (e.eventName === 'StandingInstructionSkipped') {
       const missing = BigInt((e.args.missing as bigint | undefined) ?? 0n);
       const short = p && missing > 0n ? amount(p.paymentAsset, missing) : null;

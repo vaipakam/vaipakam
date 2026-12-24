@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatUnits, type Abi, type Log } from 'viem';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
-import { RepayFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
+import { LoanFacetABI, RepayFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { checkPartialAmount } from '../eligibility/partialRepay';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { moved } from '../offers/acceptOutcome';
 import { parseAmount } from '../post/postModel';
@@ -29,12 +29,14 @@ import { formatUtc, shortAddress } from '../ui/format';
 import { allowanceFigure } from './approvalCap';
 import { partialReceipt } from './partialReceipt';
 import { partialPrincipalAfter } from './repaidLog';
+import type { LoanDetails } from '../positions/loanView';
 import { amountSentence, partialBlockers, partialChanged, partialPromptCount, readPartialFloor, readPartialReview, type PartialReview } from './partialReview';
 
 type Hex = `0x${string}`;
 
 const REPAY_ABI = RepayFacetABI as Abi;
 const PERIODIC_ABI = RepayPeriodicFacetABI as Abi;
+const LOAN_ABI = LoanFacetABI as Abi;
 
 /** The store key a loan's partial repayment keeps its state under: one per
  *  loan, apart from the full repayment's. */
@@ -223,7 +225,7 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
       const reach = r.totalBy;
       const total = partialPromptCount(r);
       let n = 0;
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
       leftover.current = null;
 
@@ -242,11 +244,9 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
         approvalLeft.current = { token: asset, prior, amount: reach, since };
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved) throw new StatedRefusal({ code: 'PartialStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(asset, prior, reach, since);
-        throw new StatedRefusal({ code: 'PartialStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('PartialStopped', reason);
       };
 
       // The dry run: the protocol's own verdict on this payment, now.
@@ -259,9 +259,10 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
       try {
         return await sendWrite(config, { address: diamond, abi: REPAY_ABI, functionName: 'repayPartial', args, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('repay.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('PartialStopped', e, (reason) => format('repay.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
@@ -313,17 +314,18 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
         reason: format('partial.paidOther', { amount: exact(asset, paid), part: exact(asset, r.amount), interest: exact(asset, r.interestBy) }),
       });
     if (r.period) {
-      const before = r.period;
       try {
-        const p = await at.read(
+        const [p, after] = await at.read(
           (c, b) =>
-            c.readContract({ address: diamond, abi: PERIODIC_ABI, functionName: 'previewPeriodicSettle', args: [loanId], ...b }) as Promise<
-              readonly [number, bigint, bigint, bigint, bigint, bigint, boolean]
-            >,
+            Promise.all([
+              c.readContract({ address: diamond, abi: PERIODIC_ABI, functionName: 'previewPeriodicSettle', args: [loanId], ...b }),
+              c.readContract({ address: diamond, abi: LOAN_ABI, functionName: 'getLoanDetails', args: [loanId], ...b }),
+            ]) as Promise<[readonly [number, bigint, bigint, bigint, bigint, bigint, boolean], LoanDetails]>,
         );
         const [, periodEndAt, , , paidToward] = p;
         legs.push(
-          periodEndAt > before.periodEndAt
+          // By the record, not the end date: a pause moves that later too.
+          after.lastPeriodicInterestSettledAt > r.loan.lastPeriodicInterestSettledAt
             ? { status: 'done', label: format('partial.legPeriodMoved', { time: formatUtc(Number(periodEndAt)) }) }
             : {
                 status: 'done',
@@ -359,9 +361,9 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
     review,
     read: (before) => readPartialReview(own, diamond, before.loanId, before.amount, before.identity, copy, keepOf(before)),
     sameSubject: (a, b) => a.loanId === b.loanId && a.amount === b.amount,
-    changed: (before, next) => partialChanged(before, next, copy) !== null,
+    changed: (before, next) => partialChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

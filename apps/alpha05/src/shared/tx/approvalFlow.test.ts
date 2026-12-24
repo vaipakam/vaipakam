@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
+import { refusalFromError } from '../eligibility/refusal';
+import type { AllowanceIo } from './approval';
+import { submissionUnknown } from './submission';
 
 type Hex = `0x${string}`;
 const TOKEN: Hex = '0x1111111111111111111111111111111111111111';
@@ -55,7 +58,7 @@ describe('putting an allowance back', () => {
   it('keeps the residual amount without exposing raw wallet request details', async () => {
     allowance = 500n;
     const { writeContract } = await import('wagmi/actions');
-    vi.mocked(writeContract).mockRejectedValueOnce(new Error('RPC request data'));
+    vi.mocked(writeContract).mockRejectedValueOnce(Object.assign(new Error('RPC request data'), { code: -32602 }));
     const clean = approvalFlow({
       own, config: {} as Config, chainId: 1, diamond: DIAMOND,
       copy: { text: (k: string) => k, format: (_k: string, vars: unknown) => JSON.stringify(vars) } as never,
@@ -67,9 +70,59 @@ describe('putting an allowance back', () => {
     expect(result.sentence).toContain('approval.restoreRefused');
     expect(result.sentence).not.toContain('RPC request data');
   });
+  it('is unknown when the wallet does not say whether it sent the reset', async () => {
+    allowance = 500n;
+    const { writeContract } = await import('wagmi/actions');
+    vi.mocked(writeContract).mockRejectedValueOnce(new Error('connection lost'));
+    expect((await flow().putBack(TOKEN, 0n, 500n, 20n)).status).toBe('unknown');
+  });
   it('without a known block reads the latest state', async () => {
     allowance = 0n;
     await flow().putBack(TOKEN, 0n, 500n, null);
     expect(reads[0]).toBeUndefined();
+  });
+});
+
+describe('approving exactly', () => {
+  /** A token that takes a new amount only from zero, so the approval is two
+   *  wallet steps. */
+  const twoSteps = (io: AllowanceIo): AllowanceIo => ({ ...io, accepts: async (amount) => allowance === 0n || amount === 0n });
+  const rejected = () => Object.assign(new Error('User rejected the request.'), { code: 4001 });
+
+  it('puts back what the first step changed when the second is declined', async () => {
+    allowance = 30n;
+    const { writeContract } = await import('wagmi/actions');
+    const f = flow();
+    const io = twoSteps(f.allowanceIo(TOKEN));
+    // The first step (to zero) lands; the second is declined; then the reset.
+    vi.mocked(writeContract)
+      .mockImplementationOnce((async () => {
+        sent.push(0n);
+        allowance = 0n;
+        return '0x1';
+      }) as never)
+      .mockRejectedValueOnce(rejected());
+    await expect(f.approveExactly(io, TOKEN, 50n, 30n)).rejects.toMatchObject({ refusal: { code: 'ApprovalNotSet' } });
+    expect(sent).toEqual([0n, 30n]);
+    expect(allowance).toBe(30n);
+  });
+  it('puts nothing back, and says so, when the wallet may have sent a step', async () => {
+    allowance = 0n;
+    const { writeContract } = await import('wagmi/actions');
+    vi.mocked(writeContract).mockRejectedValueOnce(new Error('connection lost'));
+    const f = flow();
+    const err = await f.approveExactly(f.allowanceIo(TOKEN), TOKEN, 50n, 0n).catch((e: unknown) => e);
+    expect(submissionUnknown(err)?.message).toBe('approval.maybeSent');
+    expect(sent).toEqual([]);
+  });
+  it('a first prompt the wallet declined is a decline, with nothing to put back', async () => {
+    allowance = 0n;
+    const { writeContract } = await import('wagmi/actions');
+    vi.mocked(writeContract).mockRejectedValueOnce(rejected());
+    const f = flow();
+    const err = await f.approveExactly(f.allowanceIo(TOKEN), TOKEN, 50n, 0n).catch((e: unknown) => e);
+    expect(submissionUnknown(err)).toBeNull();
+    expect(refusalFromError(err).code).toBe('UserRejected');
+    expect(sent).toEqual([]);
   });
 });

@@ -128,4 +128,10 @@ describe('taking it back', () => {
     const ap = operatorApproval({ own: broken, config: {} as Config, chainId: 1, diamond: DIAMOND, copy, collection: 'vMULTI', setStep: () => {} }, ASSET, 7n);
     await expect(ap.revoke(20n)).resolves.toMatchObject({ status: 'not-done', sentence: 'operatorApproval.revokeFailed' });
   });
+  it('is unknown when the wallet does not say whether it sent the revoke', async () => {
+    states = [at(true)];
+    const { writeContract } = await import('wagmi/actions');
+    vi.mocked(writeContract).mockRejectedValueOnce(new Error('connection lost'));
+    expect(await make().revoke(20n)).toEqual({ status: 'unknown', sentence: 'operatorApproval.revokeMaybeSent' });
+  });
 });

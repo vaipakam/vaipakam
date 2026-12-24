@@ -34,6 +34,8 @@ beforeEach(() => {
   wallet.code = undefined;
 });
 
+import { SubmissionUnknown } from './submission';
+
 describe('#3770: an account wallet must be a contract on the network in use', () => {
   const safeWallet = () => ({ status: 'connected', address: A, chainId: 84532, connector: { id: 'safe' } });
   it('refuses a signature, with no prompt, when the Safe has no code here', async () => {
@@ -110,6 +112,37 @@ describe('#1691: nothing for a wallet or network other than the reviewed one', (
     expect(send).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
     expect(events).toEqual(['sign', 'failed']);
+  });
+
+  it('puts back after a call that was not sent, and says what was done', async () => {
+    const leg = { status: 'done' as const, label: 'back' };
+    const events: unknown[] = [];
+    await sendReviewed({ frozen: { identity: `84532:${A}` }, liveIdentity: () => liveIdentity(config), apply: (e) => events.push(e), save: () => {}, send: async () => Promise.reject(new Error('declined')), failure: () => 'x', cleanUp: async () => [leg] });
+    expect(events.at(-1)).toEqual({ type: 'failed', message: 'x', unwound: [leg] });
+  });
+  it('leaves everything in place after a call the wallet may have sent', async () => {
+    const cleanUp = vi.fn(async () => []);
+    const events: unknown[] = [];
+    await sendReviewed({ frozen: { identity: `84532:${A}` }, liveIdentity: () => liveIdentity(config), apply: (e) => events.push(e), save: () => {}, send: async () => Promise.reject(new SubmissionUnknown('It may have been sent.', null)), failure: (e) => (e as Error).message, cleanUp });
+    expect(cleanUp).not.toHaveBeenCalled();
+    expect(events.at(-1)).toEqual({ type: 'failed', message: 'It may have been sent.', maybeSent: true });
+  });
+
+  it('says an approval was left only when one stands', async () => {
+    const last = async (approvalStands?: () => boolean) => {
+      const events: unknown[] = [];
+      await sendReviewed({ frozen: { identity: `84532:${A}` }, liveIdentity: () => liveIdentity(config), apply: (e) => events.push(e), save: () => {}, send: async () => Promise.reject(new SubmissionUnknown('m', null)), failure: () => 'm', approvalStands });
+      return events.at(-1);
+    };
+    expect(await last(() => true)).toEqual({ type: 'failed', message: 'm', maybeSent: true, approvalLeft: true });
+    expect(await last(() => false)).toEqual({ type: 'failed', message: 'm', maybeSent: true });
+    expect(await last()).toEqual({ type: 'failed', message: 'm', maybeSent: true });
+  });
+  it('every flow that makes an approval says whether it stands', () => {
+    const files = import.meta.glob('../../**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    const makes = Object.entries(files).filter(([, s]) => /\b(approvalLeft|grantLeft) = useRef/.test(s));
+    expect(makes.length).toBeGreaterThan(10);
+    expect(makes.filter(([, s]) => !s.includes('approvalStands:')).map(([f]) => f)).toEqual([]);
   });
 
   it('the same wallet and network: the flow is saved, then sent', async () => {

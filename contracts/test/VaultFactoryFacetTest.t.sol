@@ -14,6 +14,7 @@ import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -41,6 +42,7 @@ import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 
 /**
  * @title VaultFactoryFacetTest
@@ -136,8 +138,8 @@ contract VaultFactoryFacetTest is Test {
             functionSelectors: helperTest.getNumeraireValueFacetSelectors()
         });
         // #3009 - offer creation and mutation admit a periodic-interest
-        // cadence through a self-call to OfferPreviewFacet's one copy of the
-        // rule, so a hand-built Diamond that cuts OfferCreateFacet must cut it.
+        // cadence through a self-call to CadenceAdmissionFacet (#4475, cut
+        // below); the accept preview stays on OfferPreviewFacet.
         cuts[10] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OfferPreviewFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -160,7 +162,7 @@ contract VaultFactoryFacetTest is Test {
             functionSelectors: helperTest.getTestMutatorFacetSelectors()
         });
         cuts[5] = IDiamondCut.FacetCut({facetAddress: address(offerCancelFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCancelFacetSelectors()});
-        IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
+        IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(LibTestCadenceAdmissionCut.withCadenceHost(cuts)), address(0), "");
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.
         TestOfferFloor.lower(address(diamond));
 
@@ -909,7 +911,7 @@ contract VaultFactoryFacetTest is Test {
     ///      construction, so nobody can name a Diamond of their choosing by initializing it,
     ///      whatever path deployed it.
     function testVaultImplementationCannotBeInitializedDirectly() public {
-        VaipakamVaultImplementation impl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        VaipakamVaultImplementation impl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
         vm.prank(user2);
         vm.expectRevert(Initializable.InvalidInitialization.selector);
         impl.initialize(user2, address(impl));
@@ -1000,7 +1002,7 @@ contract VaultFactoryFacetTest is Test {
         amounts[0] = 10;
         amounts[1] = 20;
 
-        bytes4 result = VaipakamVaultImplementation(vault).onERC1155BatchReceived(
+        bytes4 result = VaultCommitments(vault).onERC1155BatchReceived(
             address(diamond), address(0), ids, amounts, ""
         );
         assertEq(result, IERC1155Receiver.onERC1155BatchReceived.selector);
@@ -1017,13 +1019,13 @@ contract VaultFactoryFacetTest is Test {
 
     function testOnERC721ReceivedRevertsForNonDiamondOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
-        VaipakamVaultImplementation(vault).onERC721Received(user2, user1, 1, "");
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        VaultCommitments(vault).onERC721Received(user2, user1, 1, "");
     }
 
     function testOnERC721ReceivedAcceptsDiamondOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        bytes4 result = VaipakamVaultImplementation(vault).onERC721Received(
+        bytes4 result = VaultCommitments(vault).onERC721Received(
             address(diamond), user1, 1, ""
         );
         assertEq(result, IERC721Receiver.onERC721Received.selector);
@@ -1031,7 +1033,7 @@ contract VaultFactoryFacetTest is Test {
 
     function testOnERC721ReceivedAcceptsSelfOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        bytes4 result = VaipakamVaultImplementation(vault).onERC721Received(
+        bytes4 result = VaultCommitments(vault).onERC721Received(
             vault, user1, 1, ""
         );
         assertEq(result, IERC721Receiver.onERC721Received.selector);
@@ -1039,8 +1041,8 @@ contract VaultFactoryFacetTest is Test {
 
     function testOnERC1155ReceivedRevertsForNonDiamondOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
-        VaipakamVaultImplementation(vault).onERC1155Received(user2, user1, 1, 5, "");
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        VaultCommitments(vault).onERC1155Received(user2, user1, 1, 5, "");
     }
 
     function testOnERC1155BatchReceivedRevertsForNonDiamondOperator() public {
@@ -1049,20 +1051,33 @@ contract VaultFactoryFacetTest is Test {
         ids[0] = 1;
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = 5;
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
-        VaipakamVaultImplementation(vault).onERC1155BatchReceived(user2, user1, ids, amounts, "");
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        VaultCommitments(vault).onERC1155BatchReceived(user2, user1, ids, amounts, "");
     }
 
     /// @dev End-to-end: a third party calls `safeTransferFrom` directly on
     ///      the NFT contract, targeting the user's vault proxy. The transfer
-    ///      should atomically revert because the receiver hook fires with
-    ///      `operator = third-party != DIAMOND`.
+    ///      atomically reverts: the operator is neither the Diamond nor a
+    ///      genuine vault.
     function testDirectUserSafeTransferToVaultReverts() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        // user1 owns tokenId 1 from setUp (mint(user1, 1)).
+        // user1 owns tokenId 1 from setUp (mint(user1, 1)); user2 holds an
+        // operator approval but is not the vault's owner.
         vm.prank(user1);
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
+        IERC721(mockNft721).setApprovalForAll(user2, true);
+        vm.prank(user2);
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
         IERC721(mockNft721).safeTransferFrom(user1, vault, 1);
+    }
+
+    /// @dev The owner's own send is refused like any other: the token enters
+    ///      through a deposit, which every ledger sees.
+    function testOwnerOwnSafeTransferToVaultReverts() public {
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
+        vm.prank(user1);
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        IERC721(mockNft721).safeTransferFrom(user1, vault, 1);
+        assertEq(IERC721(mockNft721).ownerOf(1), user1);
     }
 
     /// @dev supportsInterface returns true for IERC721Receiver and IERC1155Receiver.
@@ -1081,7 +1096,7 @@ contract VaultFactoryFacetTest is Test {
     ///      Since _authorizeUpgrade is internal via onlyOwner, we test via upgradeToAndCall.
     function testVaultImplUpgradeRevertsNonOwner() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        VaipakamVaultImplementation newImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        VaipakamVaultImplementation newImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
 
         vm.prank(user2);
         vm.expectRevert();
