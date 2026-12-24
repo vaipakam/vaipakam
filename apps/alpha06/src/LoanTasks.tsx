@@ -1,7 +1,9 @@
+import { useDisplayText } from './displayContext.ts'
 import type { State } from './management.ts'
 
 // Move within the current loan. Never change a payment source or authorize a transaction.
 export function LoanTasks({ s }: { s: State }) {
+  const t = useDisplayText()
   if (!s.dates || s.at > s.dates[3]) return null
   const tasks = s.p.borrower
     ? [
@@ -21,7 +23,7 @@ export function LoanTasks({ s }: { s: State }) {
         ['terms', 'Renewal settings'],
       ]
   return (
-    <div role="group" className="loanTasks" aria-label="Loan actions">
+    <div role="group" className="loanTasks" aria-label={t('Loan actions')}>
       {tasks.map(([id, label]) => (
         <button
           key={id}
@@ -35,7 +37,7 @@ export function LoanTasks({ s }: { s: State }) {
             focus?.scrollIntoView({ block: 'start' })
           }}
         >
-          {label}
+          {t(label)}
         </button>
       ))}
     </div>

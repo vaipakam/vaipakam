@@ -22,6 +22,8 @@ try{
   })
   await page.addInitScript(value=>{localStorage.theme=value},theme)
   await page.goto(origin+'/#/home')
+  const status=page.locator('.featuredMarkets > p[role=status]')
+  assert.ok(await status.evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineStart)>=16))
   const skip=page.getByRole('button',{name:'Skip to content'})
   await skip.waitFor()
   assert.equal(await page.locator('.app').evaluate(el=>el.classList.contains('light')),theme==='light')
@@ -46,6 +48,14 @@ try{
   if(folder)await page.screenshot({path:folder+'/guide-'+width+'-'+theme+'.png'})
   await page.goto(origin+'/#/markets')
   const sort=page.locator('.sort select')
+  if(await sort.evaluate(el=>getComputedStyle(el).appearance==='base-select')){
+    const previous=await sort.inputValue()
+    await sort.click()
+    await page.waitForFunction(()=>document.querySelector('.sort select:open'))
+    if(folder)await page.screenshot({path:folder+'/open-sort-'+width+'-'+theme+'.png'})
+    await page.keyboard.press('Escape')
+    assert.equal(await sort.inputValue(),previous)
+  }
   await sort.selectOption('Name')
   for (const language of ['es','fr','de','ta','hi','zh','ja','ko','ar','en']) {
     // The Settings button's accessible name changes with the selected language.
