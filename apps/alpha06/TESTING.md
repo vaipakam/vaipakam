@@ -464,7 +464,7 @@ After npm run build, run npm run test:panels. Check that the market, order creat
 
 ### Keyboard and reduced motion
 
-Run npm run test:keyboard after building. Check the skip button with Tab and Enter, Settings with Escape and focus return, the dialog close target, and guide width in both themes and viewport sizes.
+Run npm run test:keyboard after building. Check the skip button with Tab and Enter, the home help focus ring clear of the first card after Escape, Settings with Escape and focus return, the dialog close target, and guide width in both themes and viewport sizes.
 
 ### Conditional translations
 
@@ -619,3 +619,7 @@ After building, run `npm run test:reflow`. Chromium checks a 1280 × 1024 window
 - Run `npm run test:collateral-screens` after building. The two ERC-721 book rows show one NFT with different stored quantities. The ERC-1155 row shows four units. Verify both themes and sizes in all languages.
 - In `npm run test:collateral`, use a separate fixture maker for noncanonical orders. Confirm that normal Alpha06 parameters still use one. Refuse a stale value of one, then accept the exact stored zero or two with the other wallet. Check the explanation before signing, the loan value, claims and the eventual single-token withdrawal. At each terminal state compare both sides with getClaimPendingBatch at the review block, including a lender NFT claim and no borrower payout after default.
 - In both `npm run test:collateral` and `npm run test:rentals`, check the four-unit ERC-1155 list entry and detail from both wallets, desktop and mobile, light and dark. Inspect the single-unit row before opening Manage. Those read-only checks must not submit a transaction. The fixture feed and local deployment do not verify public services.
+
+### Startup and transaction language
+
+Run `npm run test:startup` to walk the production import graph from the storage check and the main app. The transaction, advanced and repayment catalogues must still be present and reachable through the relevant screens, with none required just to open the app. The byte counts describe the JavaScript graph, excluding CSS and requests specific to a page or wallet. The release browser suite runs this check. The guide test verifies that all three timing labels match the transaction controls in every language. After building, use `npm run test:guide` and the fresh Anvil scenarios to exercise both help and transaction views.

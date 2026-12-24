@@ -1,6 +1,7 @@
+import { useTransactionText } from './transactionContext.ts'
 import { ArrowRight } from 'lucide-react'
 import type { ItemReview } from './collectibles.ts'
-import { useDisplayText, useTransactionText } from './displayContext.ts'
+import { useDisplayText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import { compactBalance, exact, fees, pct, type AssetOrder } from './model.ts'
 import { loanDraft, nftUnits } from './nftLoan.ts'

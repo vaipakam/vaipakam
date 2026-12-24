@@ -1,5 +1,6 @@
+import { useAdvancedText } from './transactionContext.ts'
 import {useContext} from 'react'
-import {DisplayLanguage,useAdvancedText} from './displayContext.ts'
+import { DisplayLanguage } from './displayContext.ts'
 import {automationText} from './automationCopy.ts'
 import { Notice } from './Notice.tsx'
 import { exact, pct } from './model.ts'

@@ -1,7 +1,7 @@
 import { guideCopy } from './catalogue.ts'
 import { marketText } from './marketText.ts'
 import { translate, type Language } from '../language.ts'
-import { transactionLabel } from '../transactionText.ts'
+import { timingLabels } from '../timingLabels.ts'
 import { topics, searchTopics, topicIds, type Topic } from './topics.ts'
 
 export const sections = {
@@ -31,8 +31,8 @@ export function terms(query: string, language: Language = 'en') {
 }
 export function timingRows(language: Language) {
   const t = marketText(language)
-  return [['Due by', t('by')], ['Due on', t('on')], ['Fixed term', t('fixed')]]
-    .map(([name, description]) => [transactionLabel(language, name), description])
+  const label = (name: keyof typeof timingLabels) => language === 'en' ? name : timingLabels[name][language]
+  return [[label('Due by'), t('by')], [label('Due on'), t('on')], [label('Fixed term'), t('fixed')]]
 }
 
 export function article(id: Topic, language: Language) {

@@ -1,7 +1,7 @@
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import {automationText} from './automationCopy.ts'
 import {useContext} from 'react'
 import {DisplayLanguage} from './displayContext.ts'
-import { useAdvancedText, useTransactionText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import {extensionReason} from './extensionChecks.ts'
 import { refusal } from './waveRefusal.ts'

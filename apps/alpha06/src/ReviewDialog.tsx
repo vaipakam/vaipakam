@@ -1,10 +1,9 @@
-import { useAdvancedText, useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText, useLiquidationText, useTokenNotice } from './transactionContext.ts'
 import {datedOpening} from './openings.ts'
 import {fillTerm,utcStamp} from './datedOrder.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
-import { useLiquidationText, useTokenNotice } from './displayContext.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'

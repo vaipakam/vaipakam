@@ -70,6 +70,7 @@ test('guide sections cover all links and search includes glossary aliases', () =
   assert.equal(results('').length, topicIds.length)
 })
 
+import { transactionLabel } from '../src/transactionText.ts'
 import { article, timingRows } from '../src/help/navigation.ts'
 import { marketLabels } from '../src/help/marketText.ts'
 import { languages } from '../src/language.ts'
@@ -112,6 +113,7 @@ test('date modes have distinct searchable explanations in every display language
     await loadGuide(language)
     for (const label of Object.values(marketLabels)) assert.ok(label[language].trim())
     const rows = timingRows(language)
+    assert.deepEqual(rows.map(([name]) => name), ['Due by','Due on','Fixed term'].map(name => transactionLabel(language,name)))
     assert.equal(new Set(rows.map(([name]) => name)).size, 3)
     assert.equal(new Set(rows.map(([,detail]) => detail)).size, 3)
     for (const [name] of rows) assert.ok(results(name,language).includes('borrowing/timing'))

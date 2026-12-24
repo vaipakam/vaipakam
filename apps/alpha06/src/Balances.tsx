@@ -1,4 +1,4 @@
-import { useAdvancedText, useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import { knownZero } from './accountFilters.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'

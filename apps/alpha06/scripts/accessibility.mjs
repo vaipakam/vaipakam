@@ -31,6 +31,17 @@ try{
   assert.ok(await skip.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().top>=0))
   await page.keyboard.press('Enter')
   assert.ok(await page.locator('main').evaluate(el=>el===document.activeElement))
+  const help=page.locator('main h1 button.topicInfo')
+  await help.press('Enter')
+  await page.locator('dialog.guidePanel').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('dialog.guidePanel').waitFor({state:'hidden'})
+  if(folder)await page.screenshot({path:folder+'/home-focus-'+width+'-'+theme+'.png'})
+  assert.ok(await help.evaluate(el=>{
+    const css=getComputedStyle(el)
+    const edge=el.getBoundingClientRect().bottom+parseFloat(css.outlineWidth)+parseFloat(css.outlineOffset)
+    return document.activeElement===el && css.outlineStyle!=='none' && edge<document.querySelector('.choices').getBoundingClientRect().top
+  }),'help focus ring clears the first home card after closing help')
   const settings=page.getByRole('button',{name:'Settings',exact:true})
   await settings.focus()
   await page.keyboard.press('Enter')

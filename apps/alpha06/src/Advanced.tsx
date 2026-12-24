@@ -1,5 +1,6 @@
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import { repaymentText } from './repaymentCopy.ts'
-import { DisplayLanguage, useDisplayText, useAdvancedText, useTransactionText } from './displayContext.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
