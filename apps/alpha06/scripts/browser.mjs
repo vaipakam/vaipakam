@@ -132,7 +132,7 @@ export async function visit(
           const amount = '100000000000000000000'
           offers.push({...assets,assetType:0,collateralAssetType:1,collateralAsset:fixtureTokens.rentalNft,
             lendingAsset:fixtureTokens.liquidToken2,chainId:84532,collateralTokenId:request?'50012835':'50012837',
-            collateralQuantity:'1',offerId:id,creator:other,status:'active',makerTerms:{state:'current'},offerType:request?1:0,
+            collateralQuantity:request?'2':'0',offerId:id,creator:other,status:'active',makerTerms:{state:'current'},offerType:request?1:0,
             dueBy:0,amount,amountMax:amount,amountFilled:'0',durationDays:3,collateralAmount:'0',interestRateBps:500,
             interestRateBpsMax:500,expiresAt:now/1000+86400,allowsPartialRepay:false,useFullTermInterest:false})
         }
@@ -293,6 +293,12 @@ export async function visit(
         await page.getByText(/Approval confirmed/).waitFor({timeout:15000})
         await click('Review terms')
       }
+      if(!rent) {
+        const field = page.getByText('collateralQuantity = '+(owner ? '0' : '2'), {exact:true})
+        await field.waitFor({timeout:6000})
+        await field.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}))
+        if(process.env.ALPHA06_CAPTURE_DIR) await captureFresh('-field')
+      }
       const submit=btn(rent ? owner?'Rent out my NFT':'Start rental' : owner?'Borrow now':'Fund loan')
       await submit.waitFor({timeout:12000})
       assert.ok(await submit.isDisabled())
@@ -339,7 +345,23 @@ export async function visit(
       if(process.env.ALPHA06_CAPTURE_DIR) await captureFresh()
       assert.equal(tx.length,0)
     }
+    async function verifyItemRow(multi) {
+      const row = page.locator('.accountRow').filter({has:btn('Manage #'+id)})
+      await row.getByText(multi ? /ERC-1155 · Quantity 4$/ : /ERC-721 · Quantity 1$/).first().waitFor({timeout:15000})
+      await row.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}))
+      await width()
+      if (process.env.ALPHA06_CAPTURE_DIR) await captureFresh(multi ? '' : '-row')
+    }
+    async function multipleUnits() {
+      await verifyItemRow(true)
+      await click('Manage #'+id)
+      await dialog.getByText(/Quantity 4/).first().waitFor({timeout:10000})
+      await width()
+      if (process.env.ALPHA06_CAPTURE_DIR) await captureFresh('-detail')
+      assert.equal(tx.length,0)
+    }
     async function itemPosition(rent,borrower){
+      if(viewport) await verifyItemRow(false)
       for(const appearance of theme ? [theme] : ['dark','light']){
         if((await page.locator('.app.light').count()>0)!==(appearance==='light'))await switchTheme()
         await click('Manage #'+id)
@@ -727,6 +749,10 @@ export async function visit(
       defaultClaim:()=>itemState('Claim to vault'),
       pledgeReturn:()=>itemState('Claim to vault'),
       proceeds:()=>itemState('Claim to vault'),
+      multiBorrower:multipleUnits,
+      multiLender:multipleUnits,
+      multiRenter:multipleUnits,
+      multiOwner:multipleUnits,
       pledger:()=>itemPosition(false,true),
       nftLender:()=>itemPosition(false,false),
       supplyRental:()=>itemTake(true),

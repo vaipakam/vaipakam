@@ -23,7 +23,7 @@ const rows = offers.slice(0, 3).map((o, i) => ({
         collateralAssetType: i === 2 ? 2 : 1,
         collateralAmount: '0',
         collateralTokenId: String(117 + i),
-        collateralQuantity: i === 2 ? '4' : '1',
+        collateralQuantity: i === 2 ? '4' : i === 1 ? '0' : '2',
       }
     : {}),
   tokenId: collateral ? '0' : String(117 + i),
@@ -68,6 +68,12 @@ try {
         const links = page.locator('.rentRow')
         await links.nth(2).waitFor()
         assert.equal(await page.locator('html').getAttribute('lang'), language)
+        if (collateral) {
+          for (const row of await links.all()) {
+            const units = row.locator('.rentToken + div small bdi')
+            assert.equal(await units.innerText(), (await row.innerText()).includes('#119') ? '4' : '1')
+          }
+        }
         await capture('market')
         const filters = page.locator('.rentFilters button')
         await filters.last().click()

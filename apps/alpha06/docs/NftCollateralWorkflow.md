@@ -22,3 +22,11 @@ The sources are LoanFacet, LibEntitlement, RepayFacet.calculateRepaymentAmount, 
 ## Evidence
 
 Use local disposable borrower and lender wallets for both order directions, ERC-721 and ERC-1155, refusal, grace, default, claims and withdrawal. Check the book, editor, approval, acceptance, payment and claims in light and dark at desktop and mobile widths. Check translated views separately. Mocked market data and a fresh local deployment cannot verify public indexing or keeper activity.
+
+## What the quantity means
+
+A user reviewing a pledge needs the number of NFTs that can move. For ERC-721 this is always one. New Alpha06 orders encode one. Existing orders can encode any unsigned 256-bit quantity. The list shows one NFT and the review explains a differing stored value beside the exact field the wallet will sign. The indexed field must match the offer read from the contract, including zero. The original offer goes to the shared acceptance signer. A changed value stops the review. The claim and position also show one NFT.
+
+For ERC-1155, the order covers all the specified units. The current position may have a different quantity from the opening. In Portfolio, read details only for ERC-1155 positions on the visible page, using the inventory block. Read a single loan directly or combine multiple distinct loan IDs. Verify the position token, loan, status, collection, type and token ID. A failed or inconsistent detail leaves that quantity unavailable. Other positions and their controls remain accessible. Opening Manage always gets a fresh review.
+
+The collateral guide and order review explain signed fields in every supported language. These changes add no transaction method, permission or spender.

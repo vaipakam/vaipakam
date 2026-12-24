@@ -3,6 +3,18 @@ import { DisplayLanguage } from './displayContext.ts'
 import type { Language } from './language.ts'
 
 export const nftLoanCopy = {
+  stored: {
+    en: 'One ERC-721 token is pledged. The signature keeps the original order field unchanged.',
+    es: 'Se aporta un token ERC-721 como garantía. La firma conserva el valor original de la orden.',
+    fr: 'Un seul jeton ERC-721 est donné en garantie. La signature conserve la valeur d’origine de l’ordre.',
+    de: 'Ein ERC-721-Token dient als Sicherheit. Die Signatur übernimmt den ursprünglichen Wert des Auftrags.',
+    ta: 'ஒரு ERC-721 டோக்கன் பிணையமாக வைக்கப்படுகிறது. கையொப்பத்தில் ஆணையின் அசல் மதிப்பு மாறாது.',
+    hi: 'एक ERC-721 टोकन गिरवी रखा जाता है। हस्ताक्षर में ऑर्डर का मूल मान वही रहता है।',
+    zh: '抵押的是一枚 ERC-721 代币。签名保留订单字段的原始值。',
+    ja: '担保は ERC-721 トークン1点です。署名には注文の元の値をそのまま使います。',
+    ko: 'ERC-721 토큰 한 개가 담보로 제공됩니다. 서명에는 주문의 원래 값이 유지됩니다.',
+    ar: 'يُرهن رمز ERC-721 واحد. يحتفظ التوقيع بالقيمة الأصلية في الطلب.',
+  },
   how: {
     en: 'One NFT backs a fixed-rate loan. The protocol does not value it. On default the lender can receive every pledged unit.',
     es: 'Un NFT respalda un préstamo a tipo fijo. El protocolo no lo valora. En caso de impago, el prestamista puede recibir todas las unidades en garantía.',

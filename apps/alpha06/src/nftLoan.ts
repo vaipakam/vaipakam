@@ -27,6 +27,11 @@ export function loanDraft(amount: string, days: string, apr: string) {
   if (quote) return { ...quote, rate }
 }
 
+// ERC-721 moves one token. Keep the raw order field for exact term comparison and signing.
+export function nftUnits(standard: number, stored: bigint) {
+  return standard === 1 ? 1n : stored
+}
+
 // knownItem checks the network, assets, order state and collection standard first.
 export function fixedNftLoan(o: AssetOrder) {
   return (
@@ -43,8 +48,7 @@ export function fixedNftLoan(o: AssetOrder) {
     o.collateralAmount === '0' &&
     validNumber(o.collateralTokenId) &&
     validNumber(o.collateralQuantity) &&
-    BigInt(o.collateralQuantity) > 0n &&
-    (o.collateralAssetType === 2 || (o.collateralAssetType === 1 && BigInt(o.collateralQuantity) === 1n))
+    (o.collateralAssetType === 1 || (o.collateralAssetType === 2 && BigInt(o.collateralQuantity) > 0n))
   )
 }
 

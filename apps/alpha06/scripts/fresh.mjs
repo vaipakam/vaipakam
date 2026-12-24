@@ -73,6 +73,10 @@ try {
       if (stage === 'freshLend' || stage === 'nftLend' || stage === 'lendTake') owners.set(session.account, 'lender')
       if (stage === 'freshBorrow' || stage === 'nftRequest' || stage === 'pledgeTake')
         owners.set(session.account, 'borrower')
+      if (stage === 'multiBorrower') owners.set(session.account, 'borrower')
+      if (stage === 'multiLender') owners.set(session.account, 'lender')
+      if (stage === 'multiRenter') owners.set(session.account, 'renter')
+      if (stage === 'multiOwner') owners.set(session.account, 'owner')
       assert.ok(owners.has(session.account))
       const side = owners.get(session.account)
       for (const theme of ['dark', 'light'])
@@ -102,6 +106,8 @@ try {
     const expected = []
     for (const [stage, side] of collateral
       ? [
+          ['multiBorrower', 'borrower'],
+          ['multiLender', 'lender'],
           ['nftLend', 'lender'],
           ['pledgeTake', 'borrower'],
           ['nftRequest', 'borrower'],
@@ -116,6 +122,8 @@ try {
           ['proceeds', 'lender'],
         ]
       : [
+          ['multiRenter', 'renter'],
+          ['multiOwner', 'owner'],
           ['rentalCharge', 'owner'],
           ['rentalLate', 'renter'],
           ['rentalGrace', 'renter'],
