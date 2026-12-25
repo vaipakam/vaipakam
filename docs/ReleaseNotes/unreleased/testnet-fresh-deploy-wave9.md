@@ -22,6 +22,8 @@ the deployed networks.
 
 The new outage-record contract is classified for the watched-contracts list, and
 two mainnet fork tests are repaired: one moved a pool's price further than the
-walk may read, the other asked the feed registry for the wrong name of ETH.
+walk may read, the other asked the feed registry for the wrong name of ETH. The
+priority fork test now also proves, on each of the three networks, that a wallet
+which has not accepted the Terms is refused by name and passes once it has.
 
 > Caveat: the arb-sepolia and bnb-testnet provenance stamps read "(dirty)" because the phases ran one after another and the first chain's uncommitted records counted; the source tree was clean.
