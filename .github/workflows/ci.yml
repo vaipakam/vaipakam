@@ -950,6 +950,13 @@ jobs:
             forge script script/Launch.s.sol \
               --rpc-url http://127.0.0.1:8545 --broadcast --slow
           test "$(cast call "$DIAMOND" 'paused()(bool)' --rpc-url http://127.0.0.1:8545)" = "false"
+          # The daily launch check runs only as `forge script` too, and it
+          # stopped half-way on every network for the same reason. What it
+          # finds on this chain does not matter here; that it reaches its
+          # verdict does.
+          CHAIN_SLUG=anvil forge script script/LaunchCheck.s.sol \
+            --rpc-url http://127.0.0.1:8545 | tee "$RUNNER_TEMP/launch-check.log"
+          grep -q '^ *LAUNCH_CHECK_VERDICT=' "$RUNNER_TEMP/launch-check.log"
 
   # predeploy-check.sh step 2, one job per chunk. The build comes first: on
   # v1.8.3 a chunk then compiles about 33 files instead of the whole tree
