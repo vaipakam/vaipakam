@@ -87,13 +87,14 @@ function topicMatches(filter: unknown, value: string | undefined): boolean {
   return String(filter).toLowerCase() === value?.toLowerCase();
 }
 
-function rpc(opts: { vault?: string } = {}) {
+function rpc(opts: { vault?: string; noSafe?: boolean } = {}) {
   const ranges: number[] = [];
   const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
     const req = JSON.parse(String(init?.body)) as { id: number; method: string; params?: unknown[] };
     const ok = (result: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id: req.id, result }), { headers: { 'content-type': 'application/json' } });
     const fail = (code: number, message: string) => new Response(JSON.stringify({ jsonrpc: '2.0', id: req.id, error: { code, message } }), { headers: { 'content-type': 'application/json' } });
     if (req.method === 'eth_chainId') return ok(hex(BASE));
+    if (req.method === 'eth_blockNumber') return ok(hex(HEAD));
     if (req.method === 'eth_call') return ok(pad(opts.vault ?? VAULT));
     if (req.method === 'eth_getLogs') {
       const p = (req.params?.[0] ?? {}) as { fromBlock: string; toBlock: string; topics: unknown[]; address?: unknown };
@@ -116,6 +117,7 @@ function rpc(opts: { vault?: string } = {}) {
     }
     if (req.method === 'eth_getBlockByNumber') {
       const tag = req.params?.[0] as string;
+      if (tag === 'safe' && opts.noSafe) return fail(-32601, 'unknown block tag');
       const number = tag === 'safe' || tag === 'latest' ? hex(HEAD) : tag;
       return ok({
         number, hash: `0x${'11'.repeat(32)}`, parentHash: `0x${'22'.repeat(32)}`, timestamp: hex(1_700_000_000),
@@ -310,6 +312,56 @@ describe('the scan record', () => {
       const row = h.db.prepare('SELECT scanned_to FROM vault_arrival_scan').get() as { scanned_to: number } | undefined;
       expect(row?.scanned_to ?? CREATED - 1).toBe(CREATED - 1);
     }
+  });
+
+  it('reads nothing and keeps its place while the chain names no settled head', async () => {
+    const h = db();
+    const now = 100 * 86_400;
+    // Already past the guessed head: still not called complete.
+    const place = HEAD;
+    h.db.prepare(`INSERT INTO vault_arrival_scan VALUES (?, ?, ?, ?, ?, 100, 0, ?, 1, 0)`).run(BASE, VAULT, OWNER, CREATED, place, now);
+    h.db.prepare(`INSERT INTO vault_arrival_candidates VALUES (?, ?, ?, 'erc721', '1', ?, ?)`).run(BASE, VAULT, NFT, CREATED, CREATED);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const scanned = () => (h.db.prepare('SELECT scanned_to FROM vault_arrival_scan').get() as { scanned_to: number }).scanned_to;
+    for (const from of [place, CREATED - 1]) {
+      h.db.prepare('UPDATE vault_arrival_scan SET scanned_to = ?, updated_at = 1').run(from);
+      const { fetchFn } = rpc({ noSafe: true });
+      vi.stubGlobal('fetch', fetchFn);
+      const body = (await (await handleVaultArrivals(ask(), envOf(h.d1), String(BASE), OWNER, now)).json()) as Answer;
+      expect(body.complete).toBe(false);
+      expect(body.candidates).toHaveLength(1);
+      const env = { ...envOf(h.d1), fetchFn } as unknown as Env & { fetchFn: typeof fetch };
+      expect(await runVaultArrivalCron(env, createBudget('test'), now)).toEqual({ vaults: 0, ranges: 0 });
+      expect(scanned()).toBe(from);
+      expect(fetchFn.mock.calls.some(([, init]) => String(init?.body).includes('eth_getLogs'))).toBe(false);
+    }
+  });
+
+  it('scans on from where the vault stands when the lease is taken', async () => {
+    const h = db();
+    h.db.prepare(`INSERT INTO vault_arrival_scan VALUES (?, ?, ?, ?, ?, 4000, 0, 1, 1, 0)`).run(BASE, VAULT, OWNER, CREATED, CREATED - 1);
+    const { fetchFn } = rpc();
+    const from: number[] = [];
+    let moved = false;
+    vi.stubGlobal('fetch', async (u: unknown, init?: RequestInit) => {
+      const body = String(init?.body);
+      if (body.includes('eth_getLogs')) from.push(Number((JSON.parse(body) as { params: [{ fromBlock: string }] }).params[0].fromBlock));
+      return fetchFn(u, init);
+    });
+    // Another scan finishes between this request's read of the row and its lease.
+    const prepare = h.d1.prepare.bind(h.d1);
+    vi.spyOn(h.d1, 'prepare').mockImplementation((sql: string) => {
+      if (!moved && sql.includes('SET lease_until = ? WHERE')) {
+        moved = true;
+        h.db.prepare('UPDATE vault_arrival_scan SET scanned_to = ?').run(HEAD - 10);
+      }
+      return prepare(sql);
+    });
+    const body = (await (await handleVaultArrivals(ask(), envOf(h.d1), String(BASE), OWNER, 5)).json()) as Answer;
+    expect(moved).toBe(true);
+    expect(Math.min(...from)).toBe(HEAD - 9);
+    expect(body.scannedToBlock).toBe(HEAD);
+    expect(body.complete).toBe(true);
   });
 
   it('tries a wider range again after an earlier refusal', async () => {

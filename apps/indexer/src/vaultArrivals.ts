@@ -29,8 +29,10 @@
  * records nothing.
  *
  * BOUNDS. Only an owner whose vault the Diamond reports. Reads are pinned to
- * the settled head, so an arrival in a block that is later reorganised away
- * is not recorded. At most {@link STORED_CAP} candidates are kept per vault
+ * the head the chain itself calls settled, so an arrival in a block that is
+ * later reorganised away is not recorded. When the chain names none, nothing
+ * is read and the scan keeps its place: the cursor only moves forward, so a
+ * block read too early would never be read again. At most {@link STORED_CAP} candidates are kept per vault
  * (the oldest by last block are dropped first, and the scan row says so); the
  * route pages them newest first, {@link PAGE_SIZE} at a time.
  */
@@ -291,7 +293,8 @@ export async function scanRanges(
       break;
     }
   }
-  return { ranges, scannedTo, rangeSize, failed, found };
+  // A size no read tried is not a size the provider accepted.
+  return { ranges, scannedTo, rangeSize: ranges === 0 ? row.range_size : rangeSize, failed, found };
 }
 
 /** The block the scan of `owner`'s vault starts at: its creation as recorded,
@@ -302,15 +305,34 @@ async function creationBlock(db: D1Database, chainId: number, owner: string, vau
   return getDeployment(chainId)?.deployBlock ?? 0;
 }
 
-/** Take the vault's scan lease; null when another scan holds it. The value
- *  names this scan: only its holder's record is written. */
-async function takeLease(db: D1Database, chainId: number, vault: string, now: number): Promise<number | null> {
-  const lease = now + LEASE_SEC;
-  const r = await db
-    .prepare(`UPDATE vault_arrival_scan SET lease_until = ? WHERE chain_id = ? AND vault = ? AND lease_until <= ?`)
-    .bind(lease, chainId, vault, now)
-    .run();
-  return (r.meta?.changes ?? 0) === 1 ? lease : null;
+/** A held lease, and the scan's place as it was when the lease was taken. */
+interface Lease {
+  until: number;
+  at: Pick<ScanRow, 'vault' | 'scanned_to' | 'range_size'>;
+}
+
+/** Take the vault's scan lease; null when another scan holds it. `until`
+ *  names this scan: only its holder's record is written. The place comes back
+ *  from the same statement, because a row read before it may be behind a scan
+ *  that has finished since. */
+async function takeLease(db: D1Database, chainId: number, vault: string, now: number): Promise<Lease | null> {
+  const until = now + LEASE_SEC;
+  const at = await db
+    .prepare(
+      `UPDATE vault_arrival_scan SET lease_until = ? WHERE chain_id = ? AND vault = ? AND lease_until <= ?
+       RETURNING vault, scanned_to, range_size`,
+    )
+    .bind(until, chainId, vault, now)
+    .first<Lease['at']>();
+  return at ? { until, at } : null;
+}
+
+/** The chain's head for a scan. Only a `settled` one may be read to; the
+ *  other is a guess, good for showing how far behind the scan is. */
+async function settledBlock(client: Parameters<typeof resolveSettledHead>[0], chainId: number): Promise<{ block: number; settled: boolean }> {
+  const head = await resolveSettledHead(client);
+  if (!head.settled) console.warn(`[vaultArrivals] chain ${chainId} named no settled head; nothing read (${head.fallbackReason})`);
+  return { block: blockToNumber(head.block), settled: head.settled };
 }
 
 /** Statements {@link recordScan} sends, whatever the scan found. */
@@ -380,10 +402,11 @@ async function scanUnderLease(
   canRead?: () => boolean,
 ): Promise<ScanOutcome | null> {
   if (row.scanned_to >= head) return null;
-  const lease = await takeLease(db, row.chain_id, row.vault, now);
-  if (lease === null) return null;
+  const taken = await takeLease(db, row.chain_id, row.vault, now);
+  if (taken === null) return null;
+  const lease = taken.until;
   try {
-    const outcome = await scanRanges(client, row, head, maxRanges, canRead);
+    const outcome = await scanRanges(client, taken.at, head, maxRanges, canRead);
     await recordScan(db, row.chain_id, row.vault, outcome, lease, now);
     return outcome;
   } catch (err) {
@@ -448,6 +471,8 @@ export interface ArrivalsAnswer {
   scannedFromBlock: number;
   scannedToBlock: number;
   headBlock: number;
+  /** The scan has reached the chain's settled head. Never true while the
+   *  chain names none: `headBlock` is a guess then, and nothing was read. */
   complete: boolean;
   candidates: Candidate[];
   /** More candidates exist beyond this page, or older ones were dropped from the store. */
@@ -511,11 +536,11 @@ export async function handleVaultArrivals(
 
   const client = createChainClient(chain.rpc, fetch, { retryCount: 0 });
   let vault: string | null;
-  let head: number;
+  let head: { block: number; settled: boolean };
   try {
     [vault, head] = await Promise.all([
       vaultOf(client, chain.diamond, owner),
-      resolveSettledHead(client).then((h) => blockToNumber(h.block)),
+      settledBlock(client, chainId),
     ]);
   } catch (err) {
     console.error('[vaultArrivals] chain read failed:', redactedError(err));
@@ -549,8 +574,7 @@ export async function handleVaultArrivals(
     // Only the first page scans: a reader paging through candidates is
     // reading what is stored, not asking for more chain.
     if (cursor === null) {
-      const outcome = await scanUnderLease(db, client, row, head, REQUEST_RANGES, now);
-      if (outcome) row = { ...row, scanned_to: outcome.scannedTo, range_size: outcome.rangeSize };
+      if (head.settled) await scanUnderLease(db, client, row, head.block, REQUEST_RANGES, now);
       const fresh = await db
         .prepare(`SELECT pruned, scanned_to FROM vault_arrival_scan WHERE chain_id = ? AND vault = ?`)
         .bind(chainId, vault)
@@ -564,8 +588,8 @@ export async function handleVaultArrivals(
       vault,
       scannedFromBlock: row.from_block,
       scannedToBlock: row.scanned_to,
-      headBlock: head,
-      complete: row.scanned_to >= head,
+      headBlock: head.block,
+      complete: head.settled && row.scanned_to >= head.block,
       candidates: page.candidates,
       truncated: page.more || row.pruned === 1,
       pruned: row.pruned === 1,
@@ -618,7 +642,8 @@ export async function runVaultArrivalCron(
     if (reader === undefined) {
       const client = createChainClient(chains.get(row.chain_id)!.rpc, env.fetchFn, { retryCount: 0 });
       try {
-        reader = { client, head: blockToNumber((await resolveSettledHead(client)).block) };
+        const head = await settledBlock(client, row.chain_id);
+        reader = head.settled ? { client, head: head.block } : null;
       } catch (err) {
         console.error(`[vaultArrivals] head read failed on chain ${row.chain_id}:`, redactedError(err));
         reader = null;
