@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gaps } from '@vaipakam/lib/servicePaths';
-import { SERVICE_SECTIONS, sectionServed, type ServiceSectionName } from './serviceGaps';
+import { SERVICE_GAPS, SERVICE_SECTIONS, sectionServed, type ServiceSectionName } from './serviceGaps';
 
 const gap = (issue: number, app = 'alpha05') => ({ app, path: '/x', issue });
 
@@ -21,10 +20,10 @@ describe('sectionServed', () => {
   });
   it('covers every gap of this app, so none is left showing a section with no service', () => {
     const covered = new Set<number>(Object.values(SERVICE_SECTIONS));
-    expect(gaps.filter((g) => g.app === 'alpha05' && !covered.has(g.issue))).toEqual([]);
+    expect(SERVICE_GAPS.filter((g) => g.app === 'alpha05' && !covered.has(g.issue))).toEqual([]);
   });
   it('follows the shared list as it stands', () => {
     for (const s of Object.keys(SERVICE_SECTIONS) as ServiceSectionName[])
-      expect(sectionServed(s, gaps, undefined)).toBe(!gaps.some((g) => g.app === 'alpha05' && g.issue === SERVICE_SECTIONS[s]));
+      expect(sectionServed(s, SERVICE_GAPS, undefined)).toBe(!SERVICE_GAPS.some((g) => g.app === 'alpha05' && g.issue === SERVICE_SECTIONS[s]));
   });
 });

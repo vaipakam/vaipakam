@@ -14,6 +14,10 @@ export interface ServiceGap {
   issue: number;
 }
 
+/** The shared list as it stands. Its type is stated because the list can be
+ *  empty, and an empty JSON list has no fields to read. */
+export const SERVICE_GAPS: readonly ServiceGap[] = gaps;
+
 /** The sections that rest on a service of their own, by the issue that asks
  *  for its routes. */
 export const SERVICE_SECTIONS = { watchLoan: 3769, goals: 3771, unrecognised: 3435 } as const;
@@ -23,7 +27,7 @@ export type ServiceSectionName = keyof typeof SERVICE_SECTIONS;
  *  browser tests' setting: their stand-in service answers every route. */
 export function sectionServed(
   section: ServiceSectionName,
-  list: readonly ServiceGap[] = gaps,
+  list: readonly ServiceGap[] = SERVICE_GAPS,
   answered: string | undefined = import.meta.env.VITE_SERVICE_GAPS_ANSWERED,
 ): boolean {
   return answered === '1' || !list.some((g) => g.app === 'alpha05' && g.issue === SERVICE_SECTIONS[section]);
