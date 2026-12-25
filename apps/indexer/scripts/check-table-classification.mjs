@@ -177,6 +177,7 @@ export const CLASSIFICATION = {
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
   basket_slot_assets: { class: 'replay-derived', reason: 'the assets each basket Auto-lend slot accepts with the owner\'s cap, folded from BasketSlotSet / BasketSlotCancelled alone (#4537)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
+  auction_holds: { class: 'replay-derived', reason: 'which account\'s vault holds which asset for each rate auction hold, read off AuctionFundsHeld alone (#4987)' },
   user_vaults: {
     class: 'replay-derived',
     reason: 'the vault the factory created for each account, read off UserVaultCreated alone; the emitter record vault-emitted events are checked against',
