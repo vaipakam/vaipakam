@@ -2923,6 +2923,7 @@ export const copy = {
       'Your deposit record also names these NFT collections. It keeps no token ids, so only a token one of your loans or offers names is listed above; others you deposited are not. To withdraw one, name its token id.',
     ),
     discoveryNote: A('Look under Unrecognised items for assets transferred directly to your vault.'),
+    discoveryUnlisted: A('Assets transferred directly to your vault are not listed here. Recover can look one up by its address.'),
     listIncomplete: A('Your deposit record was not read to its end, so an asset you deposited may be missing.'),
     positionsIncomplete: A('Your loans, offers and standing offers were not all read, so an asset one of them put in your vault may be missing.'),
     positionsFailed: A('Your loans and offers could not be read ({{reason}}), so only deposited assets are listed.'),

@@ -75,6 +75,7 @@
       "types": "./src/flashFeesAnswer.ts",
       "default": "./src/flashFeesAnswer.ts"
     },
+    "./servicePaths": "./scripts/service-paths.json",
     "./txDeadline": {
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"

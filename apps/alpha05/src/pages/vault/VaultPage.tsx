@@ -1,4 +1,5 @@
 import { PlaceIcon } from '../../shared/ui/Icon';
+import { sectionServed } from '../../shared/capability/serviceGaps';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -228,7 +229,7 @@ export function VaultPage() {
                     </ul>
                   </div>
                 )}
-                <p className="tier-b">{text('vault.discoveryNote')}</p>
+                <p className="tier-b">{text(sectionServed('unrecognised') ? 'vault.discoveryNote' : 'vault.discoveryUnlisted')}</p>
               </section>
               {book.loans.data !== null && (slots.data !== null || slots.state === 'failed') && (
                 <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
@@ -239,7 +240,7 @@ export function VaultPage() {
                 </p>
               </DisclosureCard>
               <p className="tier-a">{text('vault.ownNote')}</p>
-              <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />
+              {sectionServed('unrecognised') && <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />}
             </>
           )}
           {/* Read on its own facts, never behind holdings discovery, so a failed

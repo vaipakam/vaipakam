@@ -1,4 +1,5 @@
 import { PlaceIcon } from '../../shared/ui/Icon';
+import { sectionServed } from '../../shared/capability/serviceGaps';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -111,7 +112,7 @@ export function PositionsPage() {
           {(emptyAll || side !== 'borrowed') && address && (
             <section className="position-tools" aria-label={text('positions.lendingTools')}>
               <LadderSection read={book.loans} meta={meta} />
-              <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />
+              {sectionServed('goals') && <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />}
             </section>
           )}
           <p>
