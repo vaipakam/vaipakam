@@ -1,4 +1,4 @@
-## alpha05 — five facts beside the choices they belong to (PR #TBD)
+## alpha05 — five facts beside the choices they belong to (PR #5171)
 
 A review that adds collateral, takes some back or repays a part now states the
 health factor and the loan-to-value after the step beside the figures now. One

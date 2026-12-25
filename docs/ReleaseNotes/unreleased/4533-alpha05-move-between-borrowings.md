@@ -1,4 +1,4 @@
-## alpha05 — move value between your own borrowings (PR #TBD)
+## alpha05 — move value between your own borrowings (PR #5181)
 
 A wallet with two borrowings on one network can use spare collateral from one for
 the other. Positions links to a short guided form: the loan that gives, the loan

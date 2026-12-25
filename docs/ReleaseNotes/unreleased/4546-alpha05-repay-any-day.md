@@ -1,4 +1,4 @@
-## alpha05 — repay any day, and what a short term changes (PR #TBD)
+## alpha05 — repay any day, and what a short term changes (PR #5166)
 
 A loan's term is its last date, not a wait. Where a loan charges interest by
 time, the borrower's screens now say so in one sentence: repay any day before
