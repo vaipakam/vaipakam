@@ -48,6 +48,7 @@ function loanRow(loanId: bigint, over: Partial<LoanClaimRow> = {}, status = REPA
     listed: true,
     loan: { status, assetType: 0, principalAsset: WETH, collateralAsset: TLIQ, lender: ME, borrower: OTHER, lenderTokenId: 1n, borrowerTokenId: 2n } as unknown as LoanDetails,
     holder: ME,
+    manager: ME,
     claim: { asset: WETH, amount: 100n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket: null },
     lanes: [{ kind: 'row', asset: WETH, assetType: 0, tokenId: 0n, amount: 100n }],
     ...over,
@@ -75,9 +76,14 @@ const keys = (legs: ClaimAllLeg[]) => legs.map((l) => l.key);
 
 describe('the Claim everything list', () => {
   it('lists a loan side the claim’s rule opens, and leaves out one it refuses', () => {
-    const list = claimAllList(inputs({ loans: { paused: false, rows: [loanRow(7n), loanRow(8n, {}, ACTIVE), loanRow(9n, { holder: OTHER })], complete: true } }), copy, 1);
+    const list = claimAllList(inputs({ loans: { paused: false, rows: [loanRow(7n), loanRow(8n, {}, ACTIVE), loanRow(9n, { holder: OTHER, manager: OTHER })], complete: true } }), copy, 1);
     expect(keys(list.legs)).toEqual(['loan:lender:7']);
     expect(list.gaps).toEqual([]);
+  });
+
+  it('leaves out a position of an account this wallet manages, which its own claim collects', () => {
+    const list = claimAllList(inputs({ loans: { paused: false, rows: [loanRow(7n), loanRow(9n, { holder: OTHER, manager: ME })], complete: true } }), copy, 1);
+    expect(keys(list.legs)).toEqual(['loan:lender:7']);
   });
 
   it('names a loan that could not be read, and collects a lender claim in fallback on its own', () => {
@@ -93,6 +99,14 @@ describe('the Claim everything list', () => {
     expect(list.legs).toEqual([]);
     expect(list.gaps.map((g) => `${g.kind}:${g.why}:${g.loanId ?? ''}`)).toEqual(['loan:basket:9']);
     expect(gapText(list.gaps[0]!, copy)).toContain('claimAll.gapBasket');
+  });
+
+  it('names a basket whose shares are recorded but not read, and never batches it', () => {
+    const basket = { slicesRecorded: true, slices: 'unread' as const, heldRest: [] };
+    const row = loanRow(9n, { claim: { ...loanRow(9n).claim!, claimed: true, basket }, lanes: [] }, 2);
+    const list = claimAllList(inputs({ loans: { paused: false, rows: [row], complete: true } }), copy, 1);
+    expect(list.legs).toEqual([]);
+    expect(list.gaps.map((g) => `${g.kind}:${g.why}:${g.loanId ?? ''}`)).toEqual(['loan:basket:9']);
   });
 
   it('takes the rewards claim when its preview completes, and a released held reward only when it does not', () => {
@@ -177,12 +191,13 @@ describe('the Claim everything list', () => {
     expect(list.gaps.map((g) => g.kind)).toEqual(['loan', 'rewards', 'intent', 'vpfi', 'payroll']);
   });
 
-  it('stops the whole batch for the pause, then for a flagged wallet, and says an unread pause', () => {
+  it('stops the whole batch for the pause, then for a barred wallet, and says an unread pause', () => {
     expect(batchStop({ paused: null, frozen: null }, copy)?.code).toBe('Unread');
     expect(batchStop({ paused: true, frozen: 'flagged' }, copy)?.code).toBe('EnforcedPause');
     expect(batchStop({ paused: false, frozen: 'flagged' }, copy)?.code).toBe('SanctionedAddress');
-    // An outage is the dry run's to decide, payout by payout.
-    expect(batchStop({ paused: false, frozen: 'outage' }, copy)).toBeNull();
+    // Flagged before, while the screen cannot be read: every claim refuses it.
+    expect(batchStop({ paused: false, frozen: 'outage' }, copy)?.reason).toBe('frozen.claimOutage');
+    expect(batchStop({ paused: false, frozen: 'unknown' }, copy)).toBeNull();
   });
 });
 

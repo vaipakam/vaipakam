@@ -28,7 +28,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
-import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
@@ -586,11 +586,9 @@ contract ReferralShareTest is SetupTest {
     /// @custom:spec PLT-003 functional
     /// @custom:spec PLT-003 extra
     function test_flaggedInviter_shareToTheReserve_cutUnchanged() public {
-        address oracle = makeAddr("sanctionsOracle");
-        vm.etch(oracle, hex"00"); // #3929: the setter needs code at the screen
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector), abi.encode(false));
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, inviter), abi.encode(true));
-        ProfileFacet(address(diamond)).setSanctionsOracle(oracle);
+        MockSanctionsList oracle = new MockSanctionsList();
+        oracle.setFlagged(inviter, true);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
         _bind();
         uint256 offerId = _lenderOffer(30);
         uint256 t0 = _treasuryBal();

@@ -19,3 +19,24 @@ export function openingTerms(logs: TransactionReceipt['logs'], contract: string,
     return [{loanId, principal, lender, coin:d && symbol(d.principalAsset), days:d?.durationDays, rate:d?.interestRateBps}]
   })
 }
+
+// A confirmed transaction remains confirmed even if the provider omits a companion event.
+const datedEvents = parseAbi([
+  'event LoanTermFromDueBy(uint256 indexed loanId,uint256 indexed offerId,uint64 dueBy,uint256 termDays)',
+])
+export function datedOpening(logs:TransactionReceipt['logs'],contract:string,lender:string,offerId:bigint,dueBy:bigint,days:bigint) {
+  const local = logs.filter(e=>e.address.toLowerCase()===contract.toLowerCase())
+  const dates = parseEventLogs({abi:datedEvents,logs:local})
+  const events = parseEventLogs({abi:openingEvents,logs:local})
+  const opening = events.find(e=>e.eventName==='LoanInitiated' && e.args.offerId===offerId &&
+    e.args.lender.toLowerCase()===lender.toLowerCase())
+  if (!opening) return
+  const {loanId} = opening.args
+  if (!dates.some(({args:a})=>a.loanId===loanId && a.offerId===offerId && a.dueBy===dueBy && a.termDays===days)) return
+  const detail = events.find(e=>e.eventName==='LoanInitiatedDetails' && e.args.loanId===loanId &&
+    e.args.borrower===opening.args.borrower && e.args.lender===opening.args.lender)
+  if (detail?.eventName!=='LoanInitiatedDetails') return
+  const terms = detail.args.details
+  if (terms.durationDays!==days || !terms.dueTimestamp || terms.dueTimestamp>dueBy) return
+  return {loanId,due:terms.dueTimestamp,days}
+}

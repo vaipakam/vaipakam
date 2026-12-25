@@ -16,10 +16,15 @@ import {
   entryPoints,
   envKeys,
   keeperProblems,
+  flagProblems,
+  launchGaps,
+  launchFlags,
   passNames,
   readLedger,
   rowProblems,
   sendsCall,
+  stepParents,
+  stripComments,
 } from '../../../contracts/script/check-permissionless-steps.mjs';
 
 // ─── AST builders ────────────────────────────────────────────────────────
@@ -345,4 +350,93 @@ test('the committed ledger is well formed and its keeper references hold', async
     }),
     [],
   );
+});
+
+test('launch fields: required only on a keeper row, one reason per flag', () => {
+  const k = { class: 'keeper', pass: 'p', flag: 'F', evidence: 'x.ts' };
+  assert.deepEqual(rowProblems({ 'C.ok()': { ...k, launch: 'required', reason: 'liveness' }, 'C.f()': { ...k, flag: 'G', launch: 'required', reason: 'with-feature', feature: 'setX(bool)' } }), []);
+  const one = (row) => rowProblems({ 'C.a()': row }).join('\n');
+  assert.match(one({ ...k, reason: 'cost' }), /`reason` belongs to a row with/);
+  assert.match(one({ ...k, launch: 'yes', reason: 'cost' }), /must be "required" or absent/);
+  assert.match(one({ ...k, launch: 'required' }), /`reason` must be one of/);
+  assert.match(one({ ...k, launch: 'required', reason: 'with-feature' }), /`feature` goes with/);
+  const promised = (feature) => one({ ...k, launch: 'required', reason: 'promised', ...(feature ? { feature } : {}) });
+  assert.match(promised(), /`feature` goes with/);
+  for (const f of ['always', 'setX(bool)', 'keeper.lockByChat']) assert.equal(promised(f), '');
+  assert.match(promised('keeper.other'), /must be a setter's signature, "always" or one of keeper\.lockByChat/);
+  assert.match(one({ ...k, launch: 'required', reason: 'with-feature', feature: 'always' }), /must be a setter's signature or one of/);
+  assert.equal(one({ ...k, launch: 'required', reason: 'screening', feature: 'always' }), '');
+  const gap = { class: 'gap', issue: '#1', why: 'x', launch: 'required' };
+  assert.equal(one({ ...gap, feature: 'setX(bool)' }), '');
+  assert.match(one({ ...gap, feature: 'always' }), /a "gap" row required at launch names the switch/);
+  assert.match(one({ ...gap, feature: 'setX(bool)', reason: 'liveness' }), /and no `reason`/);
+  assert.match(one({ class: 'user', why: 'x', launch: 'required', reason: 'cost' }), /only a "keeper" or "gap" row/);
+  assert.match(rowProblems({ 'C.a()': { ...k, launch: 'required', reason: 'cost' }, 'C.b()': { ...k, launch: 'required', reason: 'liveness' } }).join('\n'), /another launch reason on C\.a\(\)/);
+});
+
+test('a required step makes the flag of its pass required too', () => {
+  const m = launchFlags({ 'C.a()': { flag: 'STEP', parent: 'PASS', launch: 'required', reason: 'liveness' }, 'C.b()': { flag: 'OTHER' } });
+  assert.deepEqual([...m.keys()], ['STEP', 'PASS']);
+  // A reason a row states for the pass itself wins over the one its step brings.
+  const own = launchFlags({
+    'C.a()': { flag: 'STEP', parent: 'PASS', launch: 'required', reason: 'with-feature', feature: 'setX(bool)' },
+    'C.p()': { flag: 'PASS', launch: 'required', reason: 'promised', feature: 'always' },
+    'C.g()': { class: 'gap', launch: 'required', feature: 'setX(bool)' },
+  }, { required: { TELL: { reason: 'promised', feature: 'always', parent: 'UP', what: 'tells' }, SOME: { reason: 'promised', feature: 'setX(bool)', parent: 'UP2', what: 's' }, ALL: { reason: 'screening', feature: 'always', parent: 'UP2', what: 'a' } } });
+  // A pass two steps need is required in the wider of the two places.
+  assert.deepEqual(own.get('UP2'), { reason: 'screening', feature: 'always', step: 'a' });
+  assert.equal(own.get('PASS').feature, 'always');
+  assert.deepEqual([...own.keys()], ['STEP', 'PASS', 'TELL', 'SOME', 'ALL', 'UP', 'UP2']);
+});
+
+test('every flag the keeper reads is on the list, or says why not', () => {
+  const steps = { 'C.a()': { class: 'keeper', flag: 'A_ENABLED', launch: 'required', reason: 'liveness' }, 'C.b()': { class: 'keeper', flag: 'B_ENABLED' } };
+  const why = 'a reason long enough to read';
+  const need = { reason: 'promised', feature: 'always', what: 'tells' };
+  const known = new Set(['A_ENABLED', 'B_ENABLED', 'T_ENABLED', 'SOME_URL']);
+  const run = (flags, k = known) => flagProblems(steps, flags, k, new Map([['T_ENABLED', 'A_ENABLED']])).join('\n');
+  const good = { required: { T_ENABLED: { ...need, parent: 'A_ENABLED' } }, notRequired: [{ flags: ['B_ENABLED'], why }] };
+  assert.equal(run(good), '');
+  assert.match(run({ ...good, notRequired: [] }), /^B_ENABLED: the keeper reads this flag and the ledger does not say/);
+  assert.match(run(good, new Set([...known, 'NEW_ENABLED'])), /^NEW_ENABLED: the keeper reads this flag/);
+  assert.match(run({ ...good, notRequired: [{ flags: ['B_ENABLED'], why: 'no' }] }), /`why` of at least 20/);
+  assert.match(run({ ...good, notRequired: [{ flags: ['B_ENABLED', 'A_ENABLED'], why }] }), /A_ENABLED is required \(C\.a\(\)\)/);
+  assert.match(run({ ...good, notRequired: [{ flags: ['B_ENABLED', 'GONE_ENABLED'], why }] }), /GONE_ENABLED is not a keeper configuration key/);
+  assert.match(run({ ...good, required: { T_ENABLED: need } }), /`parent` must be A_ENABLED/);
+  assert.match(run({ ...good, required: { ...good.required, B_ENABLED: need } }), /a row carries this flag/);
+  assert.equal(run({ ...good, needsOneOf: { B_ENABLED: ['T_ENABLED'] } }), '');
+  assert.match(run({ ...good, needsOneOf: { B_ENABLED: [] } }), /needsOneOf\.B_ENABLED: must list/);
+  assert.match(run({ ...good, needsOneOf: { B_ENABLED: ['GONE_ENABLED'] } }), /needsOneOf: GONE_ENABLED is not a keeper configuration key/);
+});
+
+test('a feature with a step no keeper runs is named as a launch gap', () => {
+  assert.deepEqual(launchGaps({ 'C.a()': { class: 'gap', issue: '#1', launch: 'required', feature: 'setX(bool)' }, 'C.b()': { class: 'gap', issue: '#2' } }), [{ step: 'C.a()', feature: 'setX(bool)', issue: '#1' }]);
+});
+
+test('a row names the pass flag its step sits under, as the keeper code has it', () => {
+  const file = { path: 'k.ts', text: "if (!passIsArmed(env, 'p', 'PASS')) return;\nsubStepArmed(env, 'p', 'step 1 (x)', 'STEP'); // passIsArmed(env, 'q', 'NO')\npassIsArmed(env, 'm'); subStepArmed(env, 'm', 'y', 'FREE');" };
+  assert.deepEqual([...stepParents([file])], [['STEP', 'PASS']]);
+  const run = (row) => keeperProblems({ 'C.go()': { class: 'keeper', pass: 'p', evidence: 'x', ...row } }, { passes: new Set(['p']), flags: new Set(['STEP', 'FREE', 'PASS']), keeperFiles: [file], read: () => "'go'" });
+  assert.deepEqual(run({ flag: 'STEP', parent: 'PASS' }), []);
+  assert.deepEqual(run({ flag: 'FREE' }), []);
+  assert.match(run({ flag: 'STEP' })[0], /gated by PASS; name it as `parent`/);
+  assert.match(run({ flag: 'FREE', parent: 'PASS' })[0], /not the flag of a pass FREE is a step of/);
+});
+
+test('every step and pass gate in the keeper is written in the shape stepParents reads', async () => {
+  const { globSync } = await import('node:fs');
+  const { dirname, join } = await import('node:path');
+  const dir = dirname(PASS_SCHEDULE);
+  let seen = 0;
+  for (const f of globSync('**/*.ts', { cwd: dir })) {
+    const code = stripComments(readFileSync(join(dir, f), 'utf8')).replace(/export function (subStepArmed|passIsArmed)\(/g, '');
+    const steps = [...code.matchAll(/\bsubStepArmed\(/g)].length;
+    const read = [...code.matchAll(/\bsubStepArmed\(\s*\w+,\s*'\w+',\s*'[^']*',\s*'[A-Z0-9_]+'/g)].length;
+    assert.equal(read, steps, `${f}: subStepArmed`);
+    const gates = [...code.matchAll(/\bpassIsArmed\(/g)].length;
+    const readGates = [...code.matchAll(/\bpassIsArmed\(\s*\w+,\s*'\w+'(,\s*'[A-Z0-9_]+')?\)/g)].length;
+    assert.equal(readGates, gates, `${f}: passIsArmed`);
+    seen += steps;
+  }
+  assert.ok(seen > 0);
 });

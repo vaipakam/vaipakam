@@ -1,9 +1,11 @@
 import { PlaceIcon } from '../../shared/ui/Icon';
+import { ServiceSection } from '../../shared/capability/ServiceSection';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
+import { canMove } from '../../shared/move/movable';
 import { ASSET_ERC20, positionKey } from '../../shared/positions/model';
 import { EndedSection, LoansSection, PayoutsSection } from '../../shared/positions/PositionSections';
 import { PositionsSummary } from '../../shared/positions/PositionsSummary';
@@ -97,13 +99,22 @@ export function PositionsPage() {
               <EndedSection read={ended} meta={meta} payoutKeys={payoutKeys} />
             </>
           )}
+          {side !== 'lent' && canMove(book.loans.data?.rows ?? []) && (
+            <p>
+              <Link to="/move" data-testid="positions-move-link">
+                {text('move.link')}
+              </Link>
+            </p>
+          )}
           {/* #3624: shown with or without loans, since a funded Auto-lend
               that has lent nothing yet is still money of the wallet's. */}
           <AutoLendSection />
           {(emptyAll || side !== 'borrowed') && address && (
             <section className="position-tools" aria-label={text('positions.lendingTools')}>
               <LadderSection read={book.loans} meta={meta} />
-              <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />
+              <ServiceSection of="goals">
+                <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />
+              </ServiceSection>
             </section>
           )}
           <p>

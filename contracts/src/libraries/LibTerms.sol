@@ -27,7 +27,9 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *           stay open while a network closes because every run, the sale that
  *           repays before liquidation included, helps the loan end), and {requireNetworkOpen} asks the closing part alone (the
  *           standing-intent slot's re-commit of held payments and its roll of
- *           a repaid loan, whose Terms behaviour is deliberately unchanged).
+ *           a repaid loan, whose Terms behaviour is deliberately unchanged,
+ *           and money set aside for a rate auction, whose borrower the
+ *           opening already bound to the Terms).
  *
  *         Versions. Each network keeps two values: the LATEST version in
  *         force (what a new acceptance names) and the MINIMUM version (the
@@ -62,8 +64,8 @@ library LibTerms {
 
     /// @notice #3864 — refuse with {NetworkClosing} while the network is
     ///         closing. The closing part of the opening rule, inlined: one
-    ///         storage read. Asked alone only by the two standing-intent slot
-    ///         steps named in the library header; every other opening step
+    ///         storage read. Asked alone only by the steps named in the
+    ///         library header; every other opening step
     ///         asks it through {requireMayOpen}.
     function requireNetworkOpen(LibVaipakam.Storage storage s) internal view {
         uint64 since = s.networkClosingSince;

@@ -60,7 +60,7 @@
  *   ANY  /diag/record                       — diagnostics record capture
  *   POST /diag/erasure                      — frontend → erase own records
  *   POST /diag/erasure/status               — frontend → erasure status check
- *   POST /diag/legal-hold                   — protocol admin → place/lift hold
+ *   POST /diag/legal-hold                   — operator → place/lift hold
  *   PUT  /thresholds                        — frontend → upsert HF bands
  *   POST /link/telegram                     — frontend → issue handshake code
  *                                             (EIP-191 wallet signature
@@ -101,6 +101,11 @@
  *   POST /view-links/list|withdraw          — owner → list or withdraw links
  *                                             (signed)
  *   POST /view-links/open                   — link holder → what a link shows
+ *   POST /goals/save|delete|list            — frontend → the wallet's own
+ *                                             goals (signed, #3771)
+ *   POST /watch/loans/add|remove|list       — frontend → loans the wallet
+ *                                             watches without holding them
+ *                                             (signed, #3769)
  *   POST /support/ticket                    — frontend → capture a support
  *                                             ticket into D1 + ops-Telegram
  *                                             notify (#1040 phase 1)
@@ -110,8 +115,8 @@
  * preflight and the request from another origin are refused. `/diag/legal-hold`
  * is driven from the protocol console — still on the legacy
  * `apps/defi` deployment, not ported in #1854 (see #1959) — so it is a
- * browser-facing endpoint; its authorization is the signer's
- * on-chain `ADMIN_ROLE`, checked inside the handler. The Telegram
+ * browser-facing endpoint; its authorization is the owner's
+ * operator list (`legalHoldOperators.ts`), checked inside the handler. The Telegram
  * webhook and Frames have their own posture (no origin gate — Telegram
  * and Farcaster post from arbitrary infrastructure). Every route that
  * spends an operator-held API key (`/quote/1inch`,
@@ -185,7 +190,7 @@ import { stateStub } from './telegramState/object';
 import type { LinkStatus } from './telegramState/store';
 import { verifyOnChain, type ChainSigChecker } from './walletSigVerify';
 import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
-import { handleGraceRelayPosture, relayDeps, relayGraceOrder, runGraceSaleRelay } from './graceSaleRelay';
+import { handleGraceRelayPosture, handOffGraceOrder, relayDeps, runGraceSaleRelay } from './graceSaleRelay';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
@@ -206,8 +211,8 @@ const CURRENT_DIAMONDS: Record<number, string> = Object.fromEntries(
 import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDelivery, sendMessage, type TelegramUpdate } from './telegram';
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
-import { pushRailConfigOf } from './pushRail';
-import { makeOwnerAlertPush } from './ownerAlertPush';
+import { pushMeant, pushRailConfigOf, pushSignerOf } from './pushRail';
+import { makeOwnerAlertPush, type OwnerAlertPush } from './ownerAlertPush';
 import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
@@ -217,7 +222,11 @@ import {
 } from './linkAuth';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
-import { AGENT_TICK_CADENCE_MINUTES, graceRelayPassAt, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
+import { AGENT_TICK_CADENCE_MINUTES, graceRelayPassAt, ownerAlertPassAt, OWNER_PASS_CADENCE_MINUTES, type OwnerAlertPass } from './tickCadence';
+import { goalLimitsOf, handleGoalRoute, isGoalPath, type GoalPath } from './goalRoutes';
+import type { OwnerListDeps } from './ownerListRoute';
+import { d1LoansOf, runWatchedLoanAlerts, viemWatchReader } from './watchedLoanAlerts';
+import { d1LoanOf, handleWatchRoute, isWatchPath, watchLimitsOf, type WatchPath } from './watchedLoanRoutes';
 import { newAlertBudget, take as takeBudget, type AlertBudget } from './ownerAlertBudget';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
@@ -541,7 +550,7 @@ const worker = {
       return handleActiveLoansFramePost(req, resolved);
     }
     if (url.pathname === '/frames/active-loans/image' && req.method === 'GET') {
-      return handleActiveLoansFrameImage(req);
+      return handleActiveLoansFrameImage(req, resolved);
     }
 
     // Every route below is a page-facing route, and the one origin rule in
@@ -571,9 +580,9 @@ const worker = {
       return handleGraceRelayPosture(resolved, resolveAllowedOrigin(req, resolved));
     }
     // #2251 — whether Push can be sent, read by the app before it offers the
-    // opt-in; both senders' rails when the keeper's is known (#2667).
+    // opt-in.
     if (url.pathname === '/push/status' && req.method === 'GET') {
-      return await handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
+      return handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
     // Whether alpha05 offers NEW passkey accounts: a dashboard var the app
     // reads at run time, so a flip needs no rebuild. Existing passkey
@@ -673,6 +682,23 @@ const worker = {
     if (url.pathname === '/view-links/open' && req.method === 'POST') {
       return handleOpenViewLink(req, resolved, resolveAllowedOrigin(req, resolved));
     }
+    // #3771 / #3769 — the wallet's own lists, every request signed.
+    if (
+      req.method === 'POST' &&
+      (url.pathname === '/goals/save' ||
+        url.pathname === '/goals/delete' ||
+        url.pathname === '/goals/list')
+    ) {
+      return handleGoals(req, resolved, url.pathname);
+    }
+    if (
+      req.method === 'POST' &&
+      (url.pathname === '/watch/loans/add' ||
+        url.pathname === '/watch/loans/remove' ||
+        url.pathname === '/watch/loans/list')
+    ) {
+      return handleWatches(req, resolved, url.pathname);
+    }
     // #1040 phase 1 — support-ticket capture from the connected app support
     // widget (rate limit + validation inside the handler).
     if (url.pathname === '/support/ticket' && req.method === 'POST') {
@@ -694,11 +720,11 @@ const worker = {
       );
     }
 
-    // Legal hold (T-075) — protocol admin places / lifts a hold from
+    // Legal hold (T-075) — an operator places / lifts a hold from
     // the protocol console, which is still on the legacy `apps/defi`
     // deployment (not ported in #1854; see #1959). Browser-facing, so Origin-gated
     // like the endpoints above; the request itself is signed and the
-    // handler verifies the signer holds the on-chain ADMIN_ROLE.
+    // handler accepts only the operators the owner lists.
     if (url.pathname === '/diag/legal-hold' && req.method === 'POST') {
       return handleDiagLegalHold(
         req,
@@ -825,7 +851,8 @@ type CallerBudget =
   | 'OPENSEA_COLLECTION_RATELIMIT'
   | 'OPENSEA_OFFERS_RATELIMIT'
   | 'OPENSEA_SIGNED_OFFER_RATELIMIT'
-  | 'SAFETY_STEP_RATELIMIT';
+  | 'SAFETY_STEP_RATELIMIT'
+  | 'DIAG_SIGNED_RATELIMIT';
 
 /**
  * The caller budget that meters a route behind the Origin gate, or `null`
@@ -835,6 +862,8 @@ type CallerBudget =
  *   - The four signed alert writes share `ALERT_WRITE_RATELIMIT`. The
  *     signature is the real gate; this bounds the cost of bodies that
  *     fail it.
+ *   - The three signed diagnostics requests (erasure, its status, legal
+ *     holds) share `DIAG_SIGNED_RATELIMIT`, for the same reason.
  *   - Every route that spends an operator-held API key has its own
  *     budget. The Origin gate before it stops another site's page; for a
  *     scripted caller, which can forge an Origin, these budgets and the
@@ -855,7 +884,10 @@ export function callerBudgetFor(method: string, path: string): CallerBudget | nu
       path === '/telegram/phrase/clear' ||
       // #3573 — a read, but signed and checked like the writes, so it
       // takes the same caller budget.
-      path === '/telegram/status')
+      path === '/telegram/status' ||
+      // #3771 / #3769 — signed the same way, lists included.
+      isGoalPath(path) ||
+      isWatchPath(path))
   ) {
     return 'ALERT_WRITE_RATELIMIT';
   }
@@ -866,6 +898,9 @@ export function callerBudgetFor(method: string, path: string): CallerBudget | nu
     return 'VIEW_LINK_WRITE_RATELIMIT';
   }
   if (method === 'POST' && path === '/view-links/open') return 'VIEW_LINK_OPEN_RATELIMIT';
+  if (method === 'POST' && (path === '/diag/erasure' || path === '/diag/erasure/status' || path === '/diag/legal-hold')) {
+    return 'DIAG_SIGNED_RATELIMIT';
+  }
   if (method === 'POST' && path === '/quote/1inch') return 'QUOTE_1INCH_RATELIMIT';
   if (method === 'POST' && path === '/intent/fusion/post') return 'INTENT_FUSION_POST_RATELIMIT';
   if (method === 'POST' && path === '/opensea/listing') return 'OPENSEA_LISTING_RATELIMIT';
@@ -912,6 +947,38 @@ function superseded(corsOrigin: string): Response {
     409,
     corsOrigin,
   );
+}
+
+/** What the routes over a wallet's own lists take from this Worker. */
+function ownerListDeps(req: Request, env: Env): OwnerListDeps {
+  return {
+    authorise: (r, auth) => authoriseAlertRequest(req, env, r, auth),
+    deployments: () => getChainConfigs(env).map((c) => ({ chainId: c.id, diamond: c.diamond })),
+    now: () => Math.floor(Date.now() / 1000),
+  };
+}
+
+/** #3771 — `POST /goals/*` (`goalRoutes.ts`). */
+async function handleGoals(req: Request, env: Env, path: GoalPath): Promise<Response> {
+  const corsOrigin = resolveAllowedOrigin(req, env);
+  const read = await readJsonBody(req, MAX_SIGNED_REQUEST_BODY_BYTES);
+  if (!read.ok) return json({ error: read.error }, read.status, corsOrigin);
+  const r = await handleGoalRoute(path, read.value, { ...ownerListDeps(req, env), state: stateStub(env), limits: goalLimitsOf(env) });
+  return json(r.body, r.status, corsOrigin);
+}
+
+/** #3769 — `POST /watch/loans/*` (`watchedLoanRoutes.ts`). */
+async function handleWatches(req: Request, env: Env, path: WatchPath): Promise<Response> {
+  const corsOrigin = resolveAllowedOrigin(req, env);
+  const read = await readJsonBody(req, MAX_SIGNED_REQUEST_BODY_BYTES);
+  if (!read.ok) return json({ error: read.error }, read.status, corsOrigin);
+  const r = await handleWatchRoute(path, read.value, {
+    ...ownerListDeps(req, env),
+    state: stateStub(env),
+    loanOf: (chainId, loanId) => d1LoanOf(env.DB, chainId, loanId),
+    limits: watchLimitsOf(env),
+  });
+  return json(r.body, r.status, corsOrigin);
 }
 
 /** What a parsed settings save changes, in the shape the signed message
@@ -1004,12 +1071,11 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
   });
   if (!authorised.ok) return refusal(authorised, corsOrigin);
   // #2251 — a NEW Push opt-in is accepted only where Push can honour it: the
-  // same answer `GET /push/status` gives, so both senders' rails when the
-  // keeper's is known (#2667); see `decidePushOptIn` for what is refused and
-  // what is kept.
+  // same answer `GET /push/status` gives; see `decidePushOptIn` for what is
+  // refused and what is kept.
   const decision = await decidePushOptIn(
     parsed,
-    await servicePushStatus(env),
+    servicePushStatus(env),
     () => hasStoredPushOptIn(env.DB, parsed.wallet, parsed.chain_id),
   );
   if ('refused' in decision) {
@@ -1171,7 +1237,7 @@ function channelDeps(env: Env): ChannelDeps {
  * on it.
  */
 async function pushChatChanged(env: Env, wallet: string, chainId: number): Promise<void> {
-  const signer = env.PUSH_CHANNEL_PK;
+  const signer = pushSignerOf(env);
   if (!signer) return;
   try {
     const row = await env.DB.prepare(`SELECT push_channel, locale FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
@@ -1214,8 +1280,8 @@ async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<voi
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
-  const push = ownerAlertPush(env);
-  for (const chain of rotated(getChainConfigs(env))) {
+  const push = ownPassPush(env);
+  for (const chain of rotated(getChainConfigs(env), 'outflow')) {
     try {
       const r = await runVaultOutflowPass({
         db: env.DB,
@@ -1242,8 +1308,8 @@ async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<voi
 async function runDelegationWatch(env: Env, budget: AlertBudget): Promise<void> {
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
-  const push = ownerAlertPush(env);
-  for (const chain of rotated(getChainConfigs(env))) {
+  const push = ownPassPush(env);
+  for (const chain of rotated(getChainConfigs(env), 'delegation')) {
     try {
       // The identity probe: at most one request, charged before it is made.
       if (!takeBudget(budget, 1)) break;
@@ -1278,8 +1344,8 @@ async function runVaultCodeAlerts(env: Env, budget: AlertBudget): Promise<void> 
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
-  const push = ownerAlertPush(env);
-  for (const chain of rotated(getChainConfigs(env))) {
+  const push = ownPassPush(env);
+  for (const chain of rotated(getChainConfigs(env), 'vaultCode')) {
     try {
       const beacon = getDeployment(chain.id)?.vaultBeacon?.toLowerCase() ?? null;
       if (!beacon) continue;
@@ -1327,6 +1393,24 @@ async function readVaultCodeState(client: PublicClient, beacon: Address, vault: 
   return { runs: num(runs), pinned: num(pinned), pinPending, pinDelay: num(delay), current: num(current) };
 }
 
+/** #3769 — the alerts for loans a wallet watches without holding them. With
+ *  no bot token nothing could be told, so nothing is checked. */
+async function runWatchedLoans(env: Env, budget: AlertBudget): Promise<void> {
+  const routes = keeperRouteDeps(env);
+  if (!routes.send) return;
+  const chains = rotated(getChainConfigs(env), 'watchedLoans');
+  const r = await runWatchedLoanAlerts({
+    chains,
+    state: stateStub(env),
+    loans: (chainId, ids) => d1LoansOf(env.DB, chainId, ids),
+    reader: (chain) => viemWatchReader(chain, chains.find((c) => c.id === chain.id)!.rpc),
+    deliver: (m, chatId) => deliver(m, chatId, routes),
+    budget,
+    now: Math.floor(Date.now() / 1000),
+  });
+  if (r.sent > 0) console.log(`[agent] watched loans: sent ${r.sent}`);
+}
+
 /** #3434 / #3422 — each owner alert pass's arming switch and runner. */
 const OWNER_PASS_SWITCH: Record<
   OwnerAlertPass,
@@ -1335,40 +1419,50 @@ const OWNER_PASS_SWITCH: Record<
   outflow: (env) => env.VAULT_OUTFLOW_ALERTS_ENABLED,
   delegation: (env) => env.DELEGATION_WATCH_ENABLED,
   vaultCode: (env) => env.VAULT_CODE_ALERTS_ENABLED,
+  // #3769 — always on: it messages only wallets that asked, about the loans
+  // they named, and with no watch kept it does nothing.
+  watchedLoans: () => 'true',
 };
 const OWNER_PASS_RUN: Record<OwnerAlertPass, (env: Env, budget: AlertBudget) => Promise<void>> = {
   outflow: runVaultOutflowAlerts,
   delegation: runDelegationWatch,
   vaultCode: runVaultCodeAlerts,
+  watchedLoans: runWatchedLoans,
 };
 
-/** #3434 — the networks in an order that turns each invocation (one five-
- *  minute tick to the next), so one busy network does not take the shared
- *  budget every time and leave the others waiting. */
-function rotated<T>(chains: readonly T[]): T[] {
+/** #3434 — the networks in an order that turns each invocation of `pass`, so
+ *  one busy network does not take the shared budget every time and leave the
+ *  others waiting. */
+function rotated<T>(chains: readonly T[], pass: OwnerAlertPass): T[] {
   if (chains.length <= 1) return [...chains];
-  const start = Math.floor(Date.now() / (AGENT_TICK_CADENCE_MINUTES * 60_000)) % chains.length;
+  const start = Math.floor(Date.now() / (OWNER_PASS_CADENCE_MINUTES[pass] * 60_000)) % chains.length;
   return [...chains.slice(start), ...chains.slice(0, start)];
 }
 
-/** #3434 — the Push notice for an owner alert; undefined when this agent has
- *  no Push signer. The notice itself is written by the one Push renderer
+/** #3434 — the one Push sender for owner alerts, the agent's own and the
+ *  keeper's. The notice itself is written by the one Push renderer
  *  (`ownerAlertPush.ts`, #4889). */
-function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
-  const signer = env.PUSH_CHANNEL_PK;
-  if (!signer) return undefined;
+function ownerAlertPush(env: Env): OwnerAlertPush {
   const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
   return makeOwnerAlertPush({
     db: env.DB,
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
-    // Only an accepted send counts: the helper reports a failure, it does not throw.
-    send: (notice) => sendPush({ ...pushRailConfigOf(env), channelPk: signer }, notice),
+    meant: pushMeant(env),
+    send: (notice) => sendPush(pushRailConfigOf(env), notice),
   });
 }
 
+/** The same sender for the agent's own passes, which only need to know
+ *  whether the notice was sent; undefined when Push alerts are not offered or this agent has no Push signer. */
+function ownPassPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
+  if (!pushSignerOf(env)) return undefined;
+  const push = ownerAlertPush(env);
+  return async (wallet, m) => (await push(wallet, m)) === 'sent';
+}
+
 /** #1722 — what the keeper routes need: the token, the state object, the
- *  owner's locale, a Telegram send, this bundle's Diamonds and the app's
+ *  owner's locale, a Telegram send, a Push send, this bundle's Diamonds and the app's
  *  origin. */
 function keeperRouteDeps(env: Env): KeeperRouteDeps {
   const token = env.TG_BOT_TOKEN;
@@ -1378,11 +1472,12 @@ function keeperRouteDeps(env: Env): KeeperRouteDeps {
     state: stateStub(env),
     locales: d1LocaleReader(env.DB),
     send: token ? (chatId, text) => sendMessage(token, chatId, text) : undefined,
+    push: ownerAlertPush(env),
     diamondOf: (chainId) => getDeployment(chainId)?.diamond ?? null,
     chainName: (chainId) => names.get(chainId) ?? String(chainId),
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     now: () => Math.floor(Date.now() / 1000),
-    graceRelay: (r) => relayGraceOrder(relayDeps(env), r),
+    graceRelay: (r) => handOffGraceOrder(env, r),
   };
 }
 

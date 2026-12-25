@@ -12,7 +12,7 @@
  * never an empty book.
  */
 import { getAddress } from 'viem';
-import { offerTermNow } from '@vaipakam/lib/dueBy';
+import { knownDueBy, offerTermNow } from '@vaipakam/lib/dueBy';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import type { IndexerClient } from '../reads/world/indexerClient';
 import type { OfferLineFields } from './offerLine';
@@ -38,7 +38,8 @@ export interface BookRow extends OfferLineFields {
    *  term-at-fill: resolved when the row is read. */
   durationDays: bigint;
   /** #4734 — the date a request must be repaid by (unix seconds); 0 when it
-   *  names a term instead, or when the index does not send it. */
+   *  names a term instead. A request whose date the index has not read has
+   *  no known term, so it is counted as unread and is never a row here. */
   dueBy: bigint;
   creator: Hex;
   collateralAssetType: number;
@@ -124,21 +125,27 @@ function movedOf(o: Json): boolean | null {
   return flow?.movedSinceOpened === true ? true : flow?.movedSinceOpened === false ? false : null;
 }
 
-/** One indexer row as a book row; throws on any field it cannot read. */
-/** #4734 — the row's due-by date; 0 when the index sends none. */
-function dueByOf(o: Json): bigint {
-  return o.dueBy === null || o.dueBy === undefined ? 0n : big(o.dueBy);
+/** #4734 — the row's due-by date, through the one rule (`knownDueBy`): 0 on
+ *  an offer that names a term. Throws on a request whose date the index has
+ *  not read: its stored term is not its term. */
+function dueByOf(o: Json, offerType: number, assetType: number): bigint {
+  const dueBy = knownDueBy({ offerType, assetType, dueBy: o.dueBy === null || o.dueBy === undefined ? null : big(o.dueBy) });
+  if (dueBy === null) throw new Error('the request’s due date is not read');
+  return dueBy;
 }
 
+/** One indexer row as a book row; throws on any field it cannot read. */
 export function bookRowFrom(o: Json): BookRow {
   const offerType = Number(big(o.offerType));
+  const assetType = Number(big(o.assetType));
+  const dueBy = dueByOf(o, offerType, assetType);
   return {
     id: big(o.offerId),
     fillMode: typeof o.fillMode === 'number' ? o.fillMode : undefined,
     useFullTermInterest: typeof o.useFullTermInterest === 'boolean' ? o.useFullTermInterest : undefined,
     creator: addr(o.creator),
     offerType,
-    assetType: Number(big(o.assetType)),
+    assetType,
     collateralAssetType: Number(big(o.collateralAssetType)),
     lendingAsset: addr(o.lendingAsset),
     collateralAsset: addr(o.collateralAsset),
@@ -150,8 +157,8 @@ export function bookRowFrom(o: Json): BookRow {
     collateralAmount: big(o.collateralAmount),
     collateralAmountMax:
       offerType === OFFER_TYPE_LENDER ? big(o.collateralAmount) : o.collateralAmountMax === null || o.collateralAmountMax === undefined ? null : big(o.collateralAmountMax),
-    durationDays: BigInt(offerTermNow({ durationDays: big(o.durationDays), dueBy: dueByOf(o) })),
-    dueBy: dueByOf(o),
+    durationDays: BigInt(offerTermNow({ durationDays: big(o.durationDays), dueBy })),
+    dueBy,
     tokenId: big(o.tokenId),
     quantity: big(o.quantity),
     collateralTokenId: big(o.collateralTokenId),

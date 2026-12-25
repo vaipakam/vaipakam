@@ -13,7 +13,7 @@ name: Worker deploy lag
 # (`--selftest`).
 #
 # It needs read-only access to the account's Worker deployments: the
-# repository secret CLOUDFLARE_DEPLOY_READ_TOKEN (Account · Workers Scripts ·
+# main-only environment secret CLOUDFLARE_DEPLOY_READ_TOKEN (Account · Workers Scripts ·
 # Read, nothing else) and the repository variable CLOUDFLARE_ACCOUNT_ID.
 #
 # HOW THE OPERATOR HEARS OF IT: the shared alert path (alert-issue.yml) — an
@@ -33,6 +33,9 @@ on:
       - '.github/workflows/alert-issue.yml'
       - '.github/scripts/lib/workerDeployments.mjs'
       - 'packages/lib/src/deployStamp.mjs'
+      # What the selftest reads from the tree: the workspace and the Workers.
+      - 'pnpm-workspace.yaml'
+      - '**/wrangler*.jsonc'
 
 permissions:
   contents: read # the alert job adds issues: write for itself

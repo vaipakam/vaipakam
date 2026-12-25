@@ -1603,6 +1603,36 @@ contract ClaimFacetTest is Test {
         f.runClaim(id, false);
     }
 
+    /// While the list cannot be read, a runner or a holder confirmed flagged
+    /// earlier is refused and the allowance stands; an unflagged runner runs it.
+    function testClaimRun_outage_confirmedFlagRefused() public {
+        (uint256 id, ClaimFacet f) = _runReady();
+        MockSanctionsList list = new MockSanctionsList();
+        ProfileFacet p = ProfileFacet(address(diamond));
+        p.setSanctionsOracle(address(list));
+        vm.prank(lender);
+        f.setClaimRunConsent(id, false, true);
+        _repayLoan(id);
+        for (uint256 i; i < 2; ++i) {
+            address who = i == 0 ? RUNNER : lender;
+            list.setFlagged(who, true);
+            p.refreshSanctionsFlag(who);
+            list.setRevertOnRead(true);
+            vm.prank(RUNNER);
+            vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who));
+            f.runClaim(id, false);
+            (address h, bool inForce) = f.getClaimRunConsent(id, false);
+            assertEq(h, lender, "the allowance stands");
+            assertTrue(inForce);
+            list.setRevertOnRead(false);
+            list.setFlagged(who, false);
+            p.refreshSanctionsFlag(who);
+        }
+        list.setRevertOnRead(true);
+        vm.prank(RUNNER);
+        f.runClaim(id, false);
+    }
+
     /// A loan ended by a default is collected only by its holder (VLT-046).
     function testClaimRun_afterDefault_holderOnly() public {
         (uint256 id, ClaimFacet f) = _runReady();

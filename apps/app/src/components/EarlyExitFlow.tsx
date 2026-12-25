@@ -63,7 +63,7 @@ import {
   sellerEconomics,
   type LoanLive,
 } from '../contracts/loanLive';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertRecipientNotBarredLive } from '../data/sanctions';
 import type { IndexedLoan, IndexedOffer } from '../data/indexer';
 import {
   formatBpsAsPercent,
@@ -250,7 +250,7 @@ export function EarlyExitFlow({
     setError(null);
     try {
       // Tier-1 — the seller receives funds; re-screen live.
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,

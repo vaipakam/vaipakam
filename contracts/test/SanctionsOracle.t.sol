@@ -181,6 +181,51 @@ contract SanctionsOracleTest is RiskFacetTest {
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
     }
 
+    /// @dev Post a clean lender offer, then accept it as `who` with the list
+    ///      flagging `who` (or unreadable), expecting exactly `refusal`.
+    function _acceptRefused(address who, uint256 pk, bool unreadable, bytes memory refusal) internal {
+        vm.prank(lender);
+        uint256 offerId =
+            LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
+        LibAcceptTerms.AcceptTerms memory t = LibAcceptTestSigner.buildTerms(address(diamond), who, offerId, true, 0);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, pk);
+        MockSanctionsList m = _installSanctions();
+        if (unreadable) m.setRevertOnRead(true);
+        else m.setFlagged(who, true);
+        vm.expectRevert(refusal);
+        vm.prank(who);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+    }
+
+    function _vaultOf(address who) internal view returns (address) {
+        return VaultFactoryFacet(address(diamond)).getUserVaultAddress(who);
+    }
+
+    /// @notice A listed acceptor that already has a vault is refused by name.
+    function test_acceptOffer_listedAcceptorWithAVault_refusedByName() public {
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
+        assertTrue(_vaultOf(borrower) != address(0), "the case needs a vault");
+        _acceptRefused(
+            borrower, borrowerPk, false, abi.encodeWithSelector(ProfileFacet.SanctionedAddress.selector, borrower)
+        );
+    }
+
+    /// @notice A listed acceptor with no vault gets the same refusal, and no
+    ///         vault is created for it.
+    function test_acceptOffer_listedAcceptorWithoutAVault_refusedByName() public {
+        (address fresh, uint256 pk) = makeAddrAndKey("listed-acceptor-no-vault");
+        assertEq(_vaultOf(fresh), address(0), "the case needs no vault");
+        _acceptRefused(fresh, pk, false, abi.encodeWithSelector(ProfileFacet.SanctionedAddress.selector, fresh));
+        assertEq(_vaultOf(fresh), address(0), "no vault for a listed wallet");
+    }
+
+    /// @notice While the list cannot be read, an accept is refused as such.
+    function test_acceptOffer_listUnreadable_refusedAsUnavailable() public {
+        _acceptRefused(
+            borrower, borrowerPk, true, abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleUnavailable.selector)
+        );
+    }
+
     function test_acceptOffer_RevertsWhenCreatorSanctionedAfterPosting() public {
         // Edge case: creator was clean at `createOffer` time but is flagged
         // before anyone accepts. The accept call must still revert so the
@@ -589,5 +634,140 @@ contract SanctionsOracleTest is RiskFacetTest {
     function test_unsetScreen_OpeningPasses() public {
         vm.prank(lender);
         LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
+    }
+
+    // ─── PLT-065, PLT-067 — which steps ask which list ──────────────────────
+
+    function _repay(uint256 loanId) internal {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        uint256 owed = loan.principal + (loan.principal * 1000) / 10000;
+        ERC20Mock(loan.principalAsset).mint(borrower, owed);
+        vm.startPrank(borrower);
+        ERC20Mock(loan.principalAsset).approve(address(diamond), owed);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+    }
+
+    function _status(address who) internal view returns (LibVaipakam.SanctionsRead) {
+        return ProfileFacet(address(diamond)).sanctionsStatus(who);
+    }
+
+    function _opening(address who) internal view returns (LibVaipakam.SanctionsRead) {
+        return ProfileFacet(address(diamond)).openingSanctionsStatus(who);
+    }
+
+    /// @dev A flag only the second screen gives refuses an opening step, by
+    ///      name; a payment and a collection read the own list, which is clean,
+    ///      and it is never recorded as a confirmed flag.
+    function test_secondScreenFlag_RefusesOnlyOpenings() public {
+        MockSanctionsList m = _installSanctions();
+        uint256 loanId = createAndAcceptOffer();
+        m.setSecondFlagged(lender, true);
+        m.setSecondFlagged(borrower, true);
+        assertEq(uint8(_opening(lender)), uint8(LibVaipakam.SanctionsRead.Flagged));
+        assertEq(uint8(_status(lender)), uint8(LibVaipakam.SanctionsRead.Clean));
+        assertFalse(ProfileFacet(address(diamond)).isRecipientBarred(lender));
+        assertFalse(ProfileFacet(address(diamond)).isSanctionedAddress(lender));
+
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+        LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
+
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(lender);
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(lender), "no confirmed flag");
+        _repay(loanId);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+    }
+
+    /// @dev A second screen that cannot be read refuses an opening step; every
+    ///      other step reads the own list, which answers.
+    function test_secondScreenOutage_RefusesOnlyOpenings() public {
+        MockSanctionsList m = _installSanctions();
+        uint256 loanId = createAndAcceptOffer();
+        m.setSecondReverts(true);
+        assertEq(uint8(_opening(lender)), uint8(LibVaipakam.SanctionsRead.Unavailable));
+        assertEq(uint8(_status(lender)), uint8(LibVaipakam.SanctionsRead.Clean));
+
+        vm.prank(lender);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
+
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(lender); // the own list answers
+        _repay(loanId);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+    }
+
+    /// @dev The own list's flag refuses both kinds of step, whatever the second
+    ///      screen does.
+    function test_ownListFlag_RefusesBoth() public {
+        MockSanctionsList m = _installSanctions();
+        m.setSecondReverts(true);
+        m.setFlagged(sanctionedWallet, true);
+        assertEq(uint8(_opening(sanctionedWallet)), uint8(LibVaipakam.SanctionsRead.Flagged));
+        assertEq(uint8(_status(sanctionedWallet)), uint8(LibVaipakam.SanctionsRead.Flagged));
+    }
+
+    /// @dev An answer that is not one word holding 0 or 1, or that does not
+    ///      come within the gas a read may spend, reads as unavailable: an
+    ///      opening step is refused, a payment and a collection go on.
+    function test_answerThatIsNoBoolean_ReadsUnavailable() public {
+        MockSanctionsList m = _installSanctions();
+        uint256 loanId = createAndAcceptOffer();
+        uint256 snap = vm.snapshotState();
+        for (uint8 shape = 1; shape <= 5; ++shape) {
+            vm.revertToState(snap);
+            m.setAnswerShape(shape);
+            assertEq(uint8(_opening(lender)), uint8(LibVaipakam.SanctionsRead.Unavailable), "opening read");
+            assertEq(uint8(_status(lender)), uint8(LibVaipakam.SanctionsRead.Unavailable), "own list read");
+            assertFalse(ProfileFacet(address(diamond)).isSanctionedAddress(lender), "refuses nobody unconfirmed");
+
+            vm.prank(lender);
+            vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+            LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
+            vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+            ProfileFacet(address(diamond)).refreshSanctionsFlag(lender);
+
+            _repay(loanId);
+            vm.prank(lender);
+            ClaimFacet(address(diamond)).claimAsLender(loanId);
+        }
+    }
+
+    /// @dev A list that cannot answer both questions with a boolean is refused
+    ///      at the setter.
+    function test_setSanctionsOracle_RefusesEveryMalformedAnswer() public {
+        for (uint8 shape = 1; shape <= 5; ++shape) {
+            MockSanctionsList m = new MockSanctionsList();
+            m.setAnswerShape(shape);
+            vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleInvalid.selector, address(m)));
+            ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        }
+    }
+
+    /// @dev While the list cannot be read, a wallet confirmed flagged earlier
+    ///      stays refused at its own collection, and nobody else is.
+    function test_outage_ConfirmedFlagStillRefusesACollection() public {
+        MockSanctionsList m = _installSanctions();
+        uint256 loanId = createAndAcceptOffer();
+        _repay(loanId);
+        m.setFlagged(lender, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(lender);
+        m.setRevertOnRead(true);
+        assertTrue(ProfileFacet(address(diamond)).isSanctionedAddress(lender));
+        assertFalse(ProfileFacet(address(diamond)).isSanctionedAddress(borrower));
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+        vm.prank(borrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(loanId);
+    }
+
+    /// @dev With no list set the opening read passes everyone (0), and the raw
+    ///      own-list read says it has no answer.
+    function test_unsetScreen_OpeningReadPasses() public view {
+        assertEq(uint8(_opening(lender)), uint8(LibVaipakam.SanctionsRead.Clean));
+        assertEq(uint8(_status(lender)), uint8(LibVaipakam.SanctionsRead.Unavailable));
     }
 }

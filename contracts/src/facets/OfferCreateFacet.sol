@@ -20,7 +20,6 @@ import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
-import {LibUserVault} from "../libraries/LibUserVault.sol";
 
 /**
  * @title OfferCreateFacet
@@ -716,13 +715,13 @@ contract OfferCreateFacet is
      * @notice Resolve (creating lazily) a user's per-user vault proxy.
      * @dev Public Diamond entrypoint, retained on this facet post-split
      *      (Issue #67). The cross-facet wrapper body now lives in
-     *      {LibUserVault.getOrCreate} so `OfferAcceptFacet` can share it
-     *      without re-hosting the selector. Reverts GetUserVaultFailed
-     *      on cross-facet call failure.
+     *      {LibFacet.getOrCreateVault}, which every facet shares without
+     *      re-hosting the selector. A refusal carries the vault factory's
+     *      own error.
      * @param user The user whose vault to resolve (created lazily).
      * @return proxy The user's vault proxy address.
      */
     function getUserVault(address user) public returns (address proxy) {
-        return LibUserVault.getOrCreate(user);
+        return LibFacet.getOrCreateVault(user);
     }
 }

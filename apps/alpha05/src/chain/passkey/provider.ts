@@ -28,6 +28,7 @@ import { cosigner } from './safeSetup';
 import { PasskeyRefusal } from './errors';
 import { blocksSigning, readDelegation } from '../delegation';
 import { withOperationSlot } from './slot';
+import { markNotSent } from '../../shared/tx/submission';
 import { type SentOperation } from './tracker';
 
 type Address = `0x${string}`;
@@ -128,7 +129,19 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
   // (`slot.ts`): a second draft would carry the same nonce.
   async function sendTransaction(tx: { from?: string; to?: string; value?: string; data?: string; gas?: string }): Promise<Hex> {
     if (tx.from !== undefined && !same(tx.from, account)) throw new PasskeyRefusal('That step is from another account.');
-    return withOperationSlot(account, d.client, (sent) => sendOne(tx, sent));
+    // Only a signed operation can go out, so an error before that point is
+    // marked: nothing was handed over. After it, the outcome is unknown.
+    let signed = false;
+    try {
+      return await withOperationSlot(account, d.client, (sent) =>
+        sendOne(tx, (hash, op) => {
+          signed = true;
+          sent(hash, op);
+        }),
+      );
+    } catch (e) {
+      throw signed ? e : markNotSent(e);
+    }
   }
 
   async function sendOne(tx: { to?: string; value?: string; data?: string; gas?: string }, markSent: (hash: Hex, op: SentOperation) => void): Promise<Hex> {

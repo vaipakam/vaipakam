@@ -736,6 +736,8 @@ library LibServiceCapacity {
             _quoteAndBind(s, role, operator, amount, epoch, bind);
         _requireNoRetiredBalance(s, role, operator, epoch);
         if (!screen(s, role, operator, operator)) return STATUS_REFUSED_SANCTIONED;
+        // A post is a new commitment, so a second screen is asked too (PLT-067).
+        LibVaipakam.assertMayOpenScreen(operator);
         LibVaipakam.ServiceCapacityDeposit storage d = s.serviceDeposits[role][operator][epoch];
         bool raise = d.amount != 0;
         if (d.token == address(0)) {

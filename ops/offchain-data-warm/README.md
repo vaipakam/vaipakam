@@ -63,9 +63,12 @@ npm run backup:ledger:setup
 
 It creates the ledger bucket with Object Lock, creates the watcher's two keys
 (its own archive read key, and the ledger key without `deleteFiles` or
-`bypassGovernance`), and stores them straight into the repository's Actions
-secrets, printing neither. Then run the **Backup ledger** workflow once from
-the Actions tab to record the archives that exist today. Until the keys exist,
+`bypassGovernance`), and stores them straight into the
+`main-only` environment, printing neither. Then run the **Backup ledger**
+workflow once from the Actions tab to record the archives that exist today.
+**To rotate**, run `npm run backup:ledger:setup -- --new-keys`: the new keys
+are added beside the old, whose names it prints. Run the workflow, and revoke
+the old keys in the B2 console once it is green. Until the keys exist,
 the workflow keeps one "Backup watcher not running" issue open, which is the
 honest state.
 

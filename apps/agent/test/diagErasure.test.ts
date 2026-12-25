@@ -5,6 +5,8 @@ import {
   buildErasureMessage,
   buildErasureStatusMessage,
   buildLegalHoldMessage,
+  DISCLOSURE_NOTE_MAX,
+  HOLD_REASON_MAX,
   handleDiagErasure,
   handleDiagErasureStatus,
   handleDiagLegalHold,
@@ -67,6 +69,8 @@ class FakeD1 {
   prepare(sql: string) {
     return new FakeStmt(this, sql);
   }
+  /** The signed messages already used (`signed_request_use`), by digest. */
+  used = new Set<string>();
   /** Sequential, like D1's batch; the atomicity itself is proved
    *  against real SQLite in diagLegalHoldAtomic.test.ts. */
   async batch(stmts: FakeStmt[]) {
@@ -97,9 +101,16 @@ class FakeStmt {
     throw new Error('FakeD1: unhandled first(): ' + s);
   }
 
-  async run(): Promise<{ meta: { changes: number } }> {
+  async run(): Promise<{ meta: { changes: number }; results?: unknown[] }> {
     const done = (changes: number) => ({ meta: { changes } });
     const s = this.sql;
+    if (s.includes('DELETE FROM signed_request_use')) return done(0);
+    if (s.includes('INSERT INTO signed_request_use')) {
+      const key = this.args[0] as string;
+      if (this.db.used.has(key)) return { ...done(0), results: [] };
+      this.db.used.add(key);
+      return { ...done(1), results: [{ message_sha256: key }] };
+    }
     if (s.includes('DELETE FROM diag_errors')) {
       const wh = this.args[0] as string;
       // #2758 — the delete carries the hold condition itself; model it.
@@ -229,19 +240,13 @@ function makeEnv(
     // closes the chain path (#2755), so the default env has one that
     // admits everything; the rate-limit case overrides it.
     SIG_VERIFY_RATELIMIT: { limit: async () => ({ success: true }) },
+    LEGAL_HOLD_OPERATORS: operators(ACCOUNT_A),
     ...overrides,
   } as Env;
 }
 
-/** An `AdminVerifier` stub — `handleDiagLegalHold` takes one so tests
- *  don't need to mock an RPC. `adminOf(ACCOUNT_A)` authorises only
- *  A; `denyAll` authorises nobody. */
-function adminOf(...accounts: PrivateKeyAccount[]) {
-  const set = new Set(accounts.map((a) => a.address.toLowerCase()));
-  return async (_env: Env, address: string): Promise<boolean> =>
-    set.has(address.toLowerCase());
-}
-const denyAll = async (): Promise<boolean> => false;
+/** The operator list naming `accounts`, as the owner writes it. */
+const operators = (...accounts: PrivateKeyAccount[]): string => accounts.map((a) => a.address).join(', ');
 
 /** A distinct minimal "PDF" — starts with the `%PDF-` magic so it
  *  passes `validateLegalDocument`; the marker makes each one's hash
@@ -254,8 +259,7 @@ function pdfBytes(marker: string): Uint8Array {
 }
 
 /** Build a signed legal-hold payload. `signer` produces the
- *  signature; the on-chain admin check is mocked separately via
- *  `adminOf`. For a `place`, pass `legalDocSha256` (the hash of the
+ *  signature. For a `place`, pass `legalDocSha256` (the hash of the
  *  PDF that will be uploaded alongside). */
 async function signedLegalHold(
   signer: PrivateKeyAccount,
@@ -709,6 +713,69 @@ describe('handleDiagErasureStatus', () => {
 // the injected verifier authorises). ACCOUNT_B is the held user.
 
 
+describe('a signed request works once', () => {
+  it('erasure: the same request again is refused and deletes nothing', async () => {
+    const db = new FakeD1();
+    const env = makeEnv(db);
+    const body = await signedBody(ACCOUNT_A);
+    expect((await handleDiagErasure(post('/diag/erasure', body), env, CORS)).status).toBe(200);
+    await seedErrors(db, ACCOUNT_A.address, 2);
+    const again = await handleDiagErasure(post('/diag/erasure', body), env, CORS);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ error: 'request-already-used' });
+    expect(db.errors).toHaveLength(2);
+  });
+
+  it('erasure: the refusal of a repeat is the same whether or not a hold exists', async () => {
+    const answers: string[] = [];
+    for (const held of [false, true]) {
+      const db = new FakeD1();
+      if (held) {
+        db.holds.push({
+          wallet_hash: await walletHash(ACCOUNT_A.address, HMAC_KEY),
+          hold_reason: 'order',
+          disclosure_allowed: 0,
+          disclosure_note: null,
+          created_at: 1,
+          updated_at: 1,
+        });
+      }
+      const body = await signedBody(ACCOUNT_A);
+      await handleDiagErasure(post('/diag/erasure', body), makeEnv(db), CORS);
+      const again = await handleDiagErasure(post('/diag/erasure', body), makeEnv(db), CORS);
+      answers.push(`${again.status} ${await again.text()}`);
+    }
+    expect(answers[0]).toBe(answers[1]);
+  });
+
+  it('status: the same request again is refused', async () => {
+    const env = makeEnv(new FakeD1());
+    const body = await signedStatusBody(ACCOUNT_A);
+    expect((await handleDiagErasureStatus(post('/diag/erasure/status', body), env, CORS)).status).toBe(200);
+    expect((await handleDiagErasureStatus(post('/diag/erasure/status', body), env, CORS)).status).toBe(409);
+  });
+
+  it('a request that fails verification is not recorded as used', async () => {
+    const db = new FakeD1();
+    const body = await signedBody(ACCOUNT_B, nowSec(), ACCOUNT_A.address);
+    const res = await handleDiagErasure(post('/diag/erasure', body), withChain(makeEnv(db)), CORS, DENY_CHAIN);
+    expect(res.status).toBe(400);
+    expect(db.used.size).toBe(0);
+  });
+
+  it('refuses while the ledger is missing, with the answer the app reads as "cannot check now"', async () => {
+    const db = new FakeD1();
+    db.batch = async () => {
+      throw new Error('D1_ERROR: no such table: signed_request_use');
+    };
+    await seedErrors(db, ACCOUNT_A.address, 2);
+    const res = await handleDiagErasure(post('/diag/erasure', await signedBody(ACCOUNT_A)), makeEnv(db), CORS);
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toBe('verification_failed');
+    expect(db.errors).toHaveLength(2);
+  });
+});
+
 describe('per-operation signatures (#2008 round 2 P1)', () => {
   let db: FakeD1;
   beforeEach(() => {
@@ -746,9 +813,6 @@ describe('handleDiagLegalHold', () => {
     db = new FakeD1();
   });
 
-  // The real on-chain ADMIN_ROLE check is mocked: A is an admin.
-  const verify = adminOf(ACCOUNT_A);
-
   /** Place a hold the normal way — multipart upload of a PDF whose
    *  hash the admin signed. Returns the Response + the PDF's hash. */
   async function placeHold(
@@ -771,7 +835,6 @@ describe('handleDiagLegalHold', () => {
       ),
       env,
       CORS,
-      verify,
     );
     return { res, sha };
   }
@@ -789,7 +852,6 @@ describe('handleDiagLegalHold', () => {
       })),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(liftRes.status).toBe(200);
     expect(db.holds).toHaveLength(0);
@@ -839,7 +901,6 @@ describe('handleDiagLegalHold', () => {
       })),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(200);
     const hash = await walletHash(ACCOUNT_B.address, HMAC_KEY);
@@ -858,7 +919,6 @@ describe('handleDiagLegalHold', () => {
       })),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(404);
   });
@@ -877,7 +937,6 @@ describe('handleDiagLegalHold', () => {
       })),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(400);
     expect((await res.json() as { error: string }).error).toBe('document_required');
@@ -902,7 +961,6 @@ describe('handleDiagLegalHold', () => {
       ),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(400);
     expect((await res.json() as { error: string }).error).toBe('document_hash_mismatch');
@@ -925,7 +983,6 @@ describe('handleDiagLegalHold', () => {
       ),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(400);
     expect((await res.json() as { error: string }).error).toBe('invalid_document');
@@ -947,7 +1004,6 @@ describe('handleDiagLegalHold', () => {
       ),
       makeEnv(db, { DIAG_LEGAL_DOCS: undefined }),
       CORS,
-      verify,
     );
     expect(res.status).toBe(503);
   });
@@ -964,13 +1020,54 @@ describe('handleDiagLegalHold', () => {
       }),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(400);
   });
 
-  it('rejects a signer who does not hold ADMIN_ROLE with 403', async () => {
-    // B signs a well-formed lift, but the verifier only knows A.
+  describe('the reason and the note are one line each', () => {
+    const send = async (fields: { holdReason?: string; disclosureNote?: string; disclosureAllowed?: boolean }) => {
+      const pdf = pdfBytes('one line');
+      const payload = await signedLegalHold(ACCOUNT_A, {
+        action: 'place',
+        wallet: ACCOUNT_B.address,
+        legalDocSha256: await sha256Hex(pdf),
+        ...fields,
+      });
+      const res = await handleDiagLegalHold(postMultipart('/diag/legal-hold', payload, pdf), makeEnv(db), CORS);
+      return { status: res.status, text: await res.text(), payload };
+    };
+
+    it('so a signed message stands for one request only', async () => {
+      const one = await send({
+        holdReason: 'a',
+        disclosureAllowed: true,
+        disclosureNote: 'b\nDisclosure allowed: false\nDisclosure note: ',
+      });
+      const two = await send({
+        holdReason: 'a\nDisclosure allowed: true\nDisclosure note: b',
+        disclosureAllowed: false,
+        disclosureNote: '',
+      });
+      expect(one.status).toBe(400);
+      expect(one.text).toContain('disclosureNote must be one line');
+      expect(two.status).toBe(400);
+      expect(two.text).toContain('holdReason must be one line');
+    });
+
+    it.each(['\r', '\n', '\t', '\u0000', '\u0085', '\u2028', '\u2029', '\u202e'])('refuses %j in either', async (mark) => {
+      expect((await send({ holdReason: `a${mark}b` })).status).toBe(400);
+      expect((await send({ holdReason: 'a', disclosureNote: `a${mark}b` })).status).toBe(400);
+    });
+
+    it('holds both to a length, and accepts any script within it', async () => {
+      expect((await send({ holdReason: 'a'.repeat(HOLD_REASON_MAX + 1) })).status).toBe(400);
+      expect((await send({ holdReason: 'a', disclosureNote: 'a'.repeat(DISCLOSURE_NOTE_MAX + 1) })).status).toBe(400);
+      expect((await send({ holdReason: 'நீதிமன்ற உத்தரவு', disclosureNote: 'a'.repeat(DISCLOSURE_NOTE_MAX) })).status).toBe(200);
+    });
+  });
+
+  it('rejects a signer who is not on the operator list with 403', async () => {
+    // B signs a well-formed lift, but only A is listed.
     const res = await handleDiagLegalHold(
       post('/diag/legal-hold', await signedLegalHold(ACCOUNT_B, {
         action: 'lift',
@@ -978,22 +1075,77 @@ describe('handleDiagLegalHold', () => {
       })),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(403);
   });
 
-  it('rejects everyone when no wallet holds ADMIN_ROLE (pre-deploy state)', async () => {
-    const res = await handleDiagLegalHold(
-      post('/diag/legal-hold', await signedLegalHold(ACCOUNT_A, {
-        action: 'lift',
-        wallet: ACCOUNT_B.address,
-      })),
-      makeEnv(db),
+  const lift = async (env: Env, signer = ACCOUNT_A, issuedAt = nowSec()) =>
+    handleDiagLegalHold(
+      post('/diag/legal-hold', await signedLegalHold(signer, { action: 'lift', wallet: ACCOUNT_B.address, issuedAt })),
+      env,
       CORS,
-      denyAll,
     );
-    expect(res.status).toBe(403);
+
+  it('refuses everyone, by name, while no operator is set', async () => {
+    for (const unset of [undefined, '', '  ']) {
+      const res = await lift(makeEnv(db, { LEGAL_HOLD_OPERATORS: unset }));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'legal_hold_operators_not_set' });
+    }
+    expect(db.audit).toHaveLength(0);
+  });
+
+  it('refuses everyone, by name, when an entry of the list is not a wallet address', async () => {
+    for (const bad of ['0x1234', 'raaj', '', `0x${'00'.repeat(20)}`]) {
+      const res = await lift(makeEnv(db, { LEGAL_HOLD_OPERATORS: `${ACCOUNT_A.address},${bad}` }));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'legal_hold_operators_misconfigured' });
+    }
+    expect(db.audit).toHaveLength(0);
+  });
+
+  it('accepts each listed operator in any letter case, and no other source of the right', async () => {
+    const env = makeEnv(db, {
+      LEGAL_HOLD_OPERATORS: ` ${ACCOUNT_A.address.toLowerCase()} ,${ACCOUNT_B.address} `,
+      // A network is configured; it is never asked.
+      RPC_BASE_SEPOLIA: 'http://rpc.test',
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    expect((await lift(env, ACCOUNT_A)).status).toBe(200);
+    expect((await lift(env, ACCOUNT_B, nowSec() - 1)).status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    expect(db.audit.map((r) => r.admin_wallet)).toEqual([ACCOUNT_A, ACCOUNT_B].map((a) => a.address.toLowerCase()));
+  });
+
+  it('a signed request changes a hold once', async () => {
+    const env = makeEnv(db);
+    await placeHold(env, 'order-once');
+    const body = await signedLegalHold(ACCOUNT_A, { action: 'lift', wallet: ACCOUNT_B.address });
+    expect((await handleDiagLegalHold(post('/diag/legal-hold', body), env, CORS)).status).toBe(200);
+    // A later hold on the same wallet is not lifted by the earlier request.
+    await placeHold(env, 'order-again');
+    const again = await handleDiagLegalHold(post('/diag/legal-hold', body), env, CORS);
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: string }).error).toBe('request-already-used');
+    expect(db.holds).toHaveLength(1);
+    expect(db.audit.map((r) => r.action)).toEqual(['place', 'lift', 'place']);
+  });
+
+  it('an upload refused for its document can be corrected with the same signature', async () => {
+    const env = makeEnv(db);
+    const pdf = pdfBytes('the-order');
+    const body = await signedLegalHold(ACCOUNT_A, {
+      action: 'place',
+      wallet: ACCOUNT_B.address,
+      holdReason: 'order',
+      legalDocSha256: await sha256Hex(pdf),
+    });
+    const send = (doc?: Uint8Array) => handleDiagLegalHold(postMultipart('/diag/legal-hold', body, doc), env, CORS);
+    expect((await send(pdfBytes('another'))).status).toBe(400);
+    expect((await send()).status).toBe(400);
+    expect((await send(pdf)).status).toBe(200);
+    expect((await send(pdf)).status).toBe(409);
   });
 
   it('rejects a malformed signature with 400', async () => {
@@ -1006,7 +1158,6 @@ describe('handleDiagLegalHold', () => {
       }),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(400);
   });
@@ -1020,7 +1171,6 @@ describe('handleDiagLegalHold', () => {
       })),
       makeEnv(db),
       CORS,
-      verify,
     );
     expect(res.status).toBe(400);
   });
@@ -1033,7 +1183,6 @@ describe('handleDiagLegalHold', () => {
       })),
       makeEnv(db, { DIAG_WALLET_HMAC_KEY: undefined }),
       CORS,
-      verify,
     );
     expect(res.status).toBe(503);
   });
@@ -1044,7 +1193,7 @@ describe('handleDiagLegalHold', () => {
     // Admin places a hold (with the uploaded order) → B's erasure retains.
     await placeHold(makeEnv(db), 'order-e2e');
     await handleDiagErasure(
-      post('/diag/erasure', await signedBody(ACCOUNT_B)),
+      post('/diag/erasure', await signedBody(ACCOUNT_B, nowSec() - 1)),
       makeEnv(db),
       CORS,
     );
@@ -1058,7 +1207,6 @@ describe('handleDiagLegalHold', () => {
       })),
       makeEnv(db),
       CORS,
-      verify,
     );
     await handleDiagErasure(
       post('/diag/erasure', await signedBody(ACCOUNT_B)),

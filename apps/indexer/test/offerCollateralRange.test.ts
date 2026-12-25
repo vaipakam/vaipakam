@@ -306,7 +306,7 @@ describe('the heal lanes run LAST in the pass (#2382 r2/r6)', () => {
     const p = fn('async function processOfferLogs(');
     // Creation: the companion event's link goes into both inserts (detail and stub).
     expect(p).toContain("if (log.eventName === 'OfferCreatedDetails') {");
-    expect(p).toContain('createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));');
+    expect(p).toContain('createdLink.set(a.offerId as bigint, Number(fields.linkKind));');
     expect(p.split('createdLink.get(o.offerId) ?? null,').length - 1).toBe(2);
     expect(p).toContain('refinance_target_loan_id, due_by, min_term_days, link_kind,');
     expect(p).toContain('is_stub, link_kind,');

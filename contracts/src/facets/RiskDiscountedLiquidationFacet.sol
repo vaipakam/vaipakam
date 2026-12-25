@@ -420,7 +420,7 @@ contract RiskDiscountedLiquidationFacet is
         // recorded centrally at the `Defaulted` transition (terminalize).
 
         // Record lender claim metadata for NFT-state tracking.
-        uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
             asset: loan.principalAsset,
             amount: lenderProceeds,
             assetType: LibVaipakam.AssetType.ERC20,
@@ -428,13 +428,6 @@ contract RiskDiscountedLiquidationFacet is
             quantity: 0,
             claimed: false
         }));
-        // #592 — reserve VPFI lender proceeds against the unstake path until
-        // the current holder claims; ClaimFacet releases. No-op for non-VPFI.
-        if (!parked && loan.principalAsset == s.vpfiToken) {
-            LibEncumbrance.encumberLenderProceeds(
-                loanId, loan.lender, loan.principalAsset, lenderKept
-            );
-        }
 
         // #569 Codex #572 round-5 P2 — decrement the lien by exactly
         // `collateralSeized` (what leaves the vault for the liquidator).

@@ -16,7 +16,7 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError, UNRECOGNISED } from '../eligibility/refusal';
 import { SWITCH_EFFECTS } from '../eligibility/switchClasses';
 import { readErc721, type Erc721State } from '../nft/nft';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { shortfall } from '../offers/model';
 import { readGraceSeconds, readVault, readWalletFunds, tokenAcceptsApproval, type WalletFunds } from '../offers/reads';
 import { assumedProof, assumeSignedOverride } from '../post/vaultCommit';
@@ -70,7 +70,7 @@ export async function readRequestReview(own: OwnStateClient, diamond: Hex, draft
   const params = requestParams(draft);
   const [token, paymentClass, bufferBps, graceSeconds, maxDurationDays, vault, funds] = await Promise.all([
     draft.standard === 'erc721' ? r<Erc721State>((c) => readErc721(c, draft.nft, draft.tokenId, account, diamond)) : Promise.resolve(null),
-    r<AssetClass>((c) => readAssetClass(c, diamond, draft.payment)),
+    r<AssetClass>((c) => readOpeningClass(c, diamond, draft.payment)),
     r<bigint>((c) => readTodayBufferBps(c, diamond)),
     r<bigint>((c) => readGraceSeconds(c, diamond, draft.days)),
     r<bigint>((c) => readMaxDurationDays(c, diamond)),

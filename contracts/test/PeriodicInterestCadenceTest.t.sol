@@ -464,6 +464,27 @@ contract PeriodicInterestCadenceTest is SetupTest {
         OfferMutateFacet(address(diamond)).setOfferAmount(offerId, 900 ether, 1000 ether, type(uint64).max);
     }
 
+    /// @dev #4734 — an amount change on a due-by request is admitted on the
+    ///      whole days left to its date: Monthly passes with 31 left and is
+    ///      refused with 30, as the loan's own check refuses it.
+    function testMutate_DueByRequest_CadenceReadsTheTermLeft() public {
+        _enableFeature();
+        _priceBothLegs1000();
+        uint256 t0 = block.timestamp;
+        LibVaipakam.CreateOfferParams memory p = _baseLenderParams(1000 ether, 0, MONTHLY);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.dueBy = uint64(t0 + 31 days + 12 hours);
+        p.expiresAt = uint64(t0 + 20 days);
+        vm.prank(borrower);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        vm.prank(borrower);
+        OfferMutateFacet(address(diamond)).setOfferAmount(offerId, 900 ether, 1000 ether, type(uint64).max);
+        vm.warp(t0 + 1 days);
+        vm.prank(borrower);
+        vm.expectPartialRevert(IVaipakamErrors.CadenceNotAllowed.selector);
+        OfferMutateFacet(address(diamond)).setOfferAmount(offerId, 800 ether, 1000 ether, type(uint64).max);
+    }
+
     // ─── #3025 — the rule runs again when a loan opens ───────────────────────
 
     /// @dev A multi-year `None` offer posted while periodic interest was off

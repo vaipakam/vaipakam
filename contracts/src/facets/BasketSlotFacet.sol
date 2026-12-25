@@ -5,13 +5,12 @@ import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {BasketFacet} from "./BasketFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
+import {LenderIntentViewFacet} from "./LenderIntentViewFacet.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -133,7 +132,7 @@ contract BasketSlotFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamEr
                 || !LibIntentTerms.validLendUntil(terms.lendUntil)
         ) revert LenderIntentFacet.LenderIntentInvalidBounds();
         BasketFacet(address(this)).requireBasketLegsAdmitted(legs, lendingAsset, true);
-        _requireLendingAdmitted(lendingAsset, terms.minFillAmount);
+        LenderIntentViewFacet(address(this)).requireSlotAdmitted(lendingAsset, address(0), terms.minFillAmount);
         LibLendingBalance.requireRoomForSlot(
             msg.sender,
             lendingAsset,
@@ -207,17 +206,6 @@ contract BasketSlotFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamEr
     }
 
     // ─── Internals ────────────────────────────────────────────────────────
-
-    /// @dev The lending asset is lent at a rate (never rate-priced), priced
-    ///      by the one value rule, and the smallest fill is worth at least
-    ///      the governed floor: a pair slot's admission without its
-    ///      collateral half, which the legs' own admission replaces.
-    function _requireLendingAdmitted(address lendingAsset, uint256 minFillAmount) private view {
-        LibPriceGuard.requireNotRatePricedLending(lendingAsset);
-        uint256 value = NumeraireValueFacet(address(this)).getNumeraireValue(lendingAsset, minFillAmount, false);
-        uint256 minimum = LibVaipakam.cfgMinIntentFillNumeraire();
-        if (value < minimum) revert LenderIntentFacet.LenderIntentFillBelowMinimum(value, minimum);
-    }
 
     /// @dev The rate terms through their one host, as a pair slot's: the
     ///      link is admitted, then the band is checked on the floor for the

@@ -23,7 +23,7 @@ import { decodeFunctionData, encodeAbiParameters, keccak256, toFunctionSelector 
 
 import { is, optional } from './expectedPayload.mjs';
 import { lifFeeOf } from './initiationFeeRule.mjs';
-import { expectedOfferPostTypedData, proofFromSigned, VAULT_HEADER_FIELDS } from './offerPostExpected.mjs';
+import { expectedOfferPostTypedData, proofFromSigned, signedOfferParams, VAULT_HEADER_FIELDS } from './offerPostExpected.mjs';
 
 export const ZERO_HASH = `0x${'0'.repeat(64)}`;
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
@@ -438,9 +438,10 @@ export function expectedApproveCall({ spender, min, max, why, reset = false }) {
  * commitment (`b-post-sign`, anchored to chain time like every other
  * stamped field, #3412); the call must then carry EXACTLY what was signed:
  * `validUntil` equal to the signed deadline, and `proof` = { SIG, the signed
- * nonce, that deadline, the signature } (`proofFromSigned`). With no
- * signature on record yet the call is null, which refuses the step. The
- * params (`expectedRequestParams`) are:
+ * nonce, that deadline, the signature } (`proofFromSigned`), and `params`
+ * the signed terms themselves (`signedOfferParams`). With no signature on
+ * record yet the call is null, which refuses the step. The terms were held
+ * to `expectedRequestParams` before they were signed:
  *   - the loan's principal asset and amount (amountMax too — a request is
  *     taken whole, fillMode 1 = all-or-nothing);
  *   - the loan's collateral identity verbatim (asset, amount, amountMax,
@@ -454,21 +455,21 @@ export function expectedApproveCall({ spender, min, max, why, reset = false }) {
  *     listing or parallel sale; the refinance tag for THIS loan;
  *   - an expiry about the request window out.
  */
-export function expectedCreateOfferCall({ loan, loanId, rateBps, days, anchor, proof }) {
+export function expectedCreateOfferCall(signed) {
+  const proof = proofFromSigned(signed);
   if (proof == null) return null;
   return {
     functionName: 'createOffer',
     args: {
-      params: expectedRequestParams({ loan, loanId, rateBps, days, anchor }),
+      params: signedOfferParams(signed),
       validUntil: proof.deadline,
       proof,
     },
   };
 }
 
-/** The refinance request's CreateOfferParams (see `expectedCreateOfferCall`):
- *  shared by the call and by the signed commitment, so the two cannot
- *  disagree. */
+/** The refinance request's CreateOfferParams, as the commitment is judged
+ *  before it is signed. The call then carries what was signed. */
 export function expectedRequestParams({ loan, loanId, rateBps, days, anchor }) {
   return {
     offerType: 1,
@@ -924,14 +925,7 @@ export function refinancePlanSteps({
       kind: 'tx',
       purpose: `createOffer(refinance of loan ${loanId}) with exactly the signed commitment`,
       expected: () => {
-        const call = expectedCreateOfferCall({
-          loan,
-          loanId,
-          rateBps,
-          days,
-          anchor: borrowerAnchor,
-          proof: proofFromSigned(signedOfferPost()),
-        });
+        const call = expectedCreateOfferCall(signedOfferPost());
         return call && tx(borrower, diamond, call);
       },
     },

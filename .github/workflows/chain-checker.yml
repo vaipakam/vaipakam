@@ -33,6 +33,7 @@ on:
   pull_request:
     paths:
       - 'ops/chain-checker/**'
+      - 'packages/lib/src/nodeRpc.ts'
       - '.github/workflows/chain-checker.yml'
       - '.github/workflows/alert-issue.yml'
 
@@ -82,6 +83,7 @@ jobs:
       verdict: ${{ steps.check.outcome }}
       problems: ${{ steps.check.outputs.problems }}
       keys: ${{ steps.check.outputs.keys }}
+      written: ${{ steps.written.outputs.status }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -92,18 +94,14 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile --filter @vaipakam/chain-checker...
-      # The previous run's status files. Absent on the first run, which then
-      # judges nothing as seen twice.
+      # The previous run's status files. A branch that does not exist is the
+      # first run, which judges nothing as seen twice; a branch that cannot be
+      # read fails the probe, since without it a confirmed difference would be
+      # taken for a new one (host/status-branch.sh).
       - name: Read the previous status
         env:
           REPO: ${{ github.repository }}
-        run: |
-          if git clone --quiet --depth 1 --branch "$STATUS_BRANCH" "https://github.com/${REPO}.git" "$RUNNER_TEMP/previous"; then
-            echo "Previous status read from $STATUS_BRANCH."
-          else
-            mkdir -p "$RUNNER_TEMP/previous"
-            echo "No previous status (first run)."
-          fi
+        run: ops/chain-checker/host/status-branch.sh read "https://github.com/${REPO}.git" "$STATUS_BRANCH" "$RUNNER_TEMP/previous"
       - id: check
         working-directory: ops/chain-checker
         env:
@@ -115,13 +113,20 @@ jobs:
           # state, so overdue steps are counted only for armed passes.
           CHAIN_CHECKER_DESIRED: ../../contracts/deployments/testnets.desired.json
         run: pnpm exec tsx host/main.ts
-      - name: Keep the status files
+      # A run that failed before a verdict wrote no files, and publishes none.
+      - id: written
+        name: See whether the run wrote its status
         if: always()
+        env:
+          OUT: ${{ runner.temp }}/status
+        run: if [ -f "$OUT/summary.json" ]; then echo "status=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Keep the status files
+        if: always() && steps.written.outputs.status == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: chain-checker-status
           path: ${{ runner.temp }}/status
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
       - name: Summary
         if: always()
@@ -151,72 +156,59 @@ jobs:
   # Writes the run's status files to the status branch: the previous run for
   # the next one, and the public status line. Its own job, so the job with the
   # write token never holds the RPC secret. A run that wrote no files (it
-  # failed before a verdict) leaves the branch as it was.
+  # failed before a verdict) leaves the branch as it was. A run that wrote
+  # them must get them onto the branch: this job fails otherwise, and the
+  # alert job then treats the run as one that did not complete.
   publish:
     needs: probe
-    if: always() && github.event_name != 'pull_request' && needs.probe.result != 'skipped'
+    if: always() && github.event_name != 'pull_request' && needs.probe.outputs.written == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/chain-checker/host
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        id: get
-        continue-on-error: true
         with:
           name: chain-checker-status
           path: ${{ runner.temp }}/status
       - name: Push the status branch
-        if: steps.get.outcome == 'success'
         env:
           TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SRC: ${{ runner.temp }}/status
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -euo pipefail
-          [ -f "$SRC/summary.json" ] || { echo "No status files; nothing published."; exit 0; }
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          dir="$RUNNER_TEMP/branch"
-          git init --quiet "$dir"
-          cd "$dir"
-          git remote add origin "https://github.com/${REPO}.git"
-          if git -c http.extraheader="$auth" fetch --quiet --depth 1 origin "$STATUS_BRANCH"; then
-            git checkout --quiet -B "$STATUS_BRANCH" FETCH_HEAD
-          else
-            git checkout --quiet --orphan "$STATUS_BRANCH"
-          fi
-          git rm --quiet -r --ignore-unmatch . > /dev/null
-          cp "$SRC"/*.json .
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Status unchanged."
-            exit 0
-          fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit --quiet -m "Chain checker status" -m "$RUN_URL"
-          git -c http.extraheader="$auth" push --quiet origin "HEAD:refs/heads/$STATUS_BRANCH"
-          echo "Published to $STATUS_BRANCH."
+          GIT_AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            ops/chain-checker/host/status-branch.sh publish "https://github.com/${REPO}.git" "$STATUS_BRANCH" "$SRC" "$RUN_URL"
 
   alert:
-    needs: probe
+    needs: [probe, publish]
     if: always() && github.event_name != 'pull_request'
     permissions:
       issues: write
     uses: ./.github/workflows/alert-issue.yml
     with:
-      probe-result: ${{ needs.probe.result }}
+      # Recovery needs both halves: a comparison with no difference seen twice,
+      # and that comparison kept for the next run to count from. A run whose
+      # status was not published hands over no keys, so the alert treats it as
+      # one that did not complete, whatever it found; its log and summary list
+      # the differences.
+      probe-result: ${{ needs.probe.result == 'success' && needs.publish.result != 'success' && 'failure' || needs.probe.result }}
       verdict: ${{ needs.probe.outputs.verdict }}
       problems: ${{ needs.probe.outputs.problems }}
-      keys: ${{ needs.probe.outputs.keys }}
+      keys: ${{ needs.publish.result == 'success' && needs.probe.outputs.keys || '' }}
       assignee: vaipakam
       unhealthy-title: The chain and the indexer disagree
       unhealthy-intro: 'The hourly chain checker found differences between the chain and the indexer, each seen twice running:'
       unhealthy-headline: The chain and the indexer DISAGREE
       healthy-comment: The chain checker sees no difference twice running any more
       broken-title: Chain checker not running
-      broken-body: The hourly chain checker failed before it could compare the chain and the indexer. Whether they agree is UNKNOWN, not known to differ; the run log says what broke.
-      broken-headline: The chain checker failed before a verdict (state unknown)
+      broken-body: The hourly chain checker could not compare the chain and the indexer, or could not keep the result the next run counts from. No comparison was recorded; the run's log and summary say what broke, and list any difference it did find.
+      broken-headline: The chain checker did not complete a run (state unknown)
       footer: This issue closes itself on recovery. See .github/workflows/chain-checker.yml (#4430).
       marker: chain-checker-keys
     secrets:

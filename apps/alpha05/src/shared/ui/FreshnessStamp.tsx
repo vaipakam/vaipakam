@@ -3,7 +3,7 @@ import { WhyLink } from '../help/WhyLink';
 import type { Freshness } from '../reads/world/ingestHealth';
 import type { PushState } from '../reads/world/pushRail';
 import type { RailSources } from '../reads/world/WorldRailContext';
-import { formatAge } from './format';
+import { formatAge, formatCount } from './format';
 import { Notice } from './Notice';
 
 /**
@@ -14,6 +14,8 @@ import { Notice } from './Notice';
  * (the figures shown are the last read, aged, never a fresh-looking stamp);
  * an index that reports it has stopped scanning says so at once, with its
  * reason, instead of waiting for the age to cross the stale line;
+ * an index that rebuilds its records, is many blocks behind, or does not say
+ * whether it rebuilds says so whatever its age (#3733);
  * and the push rail's own state is named, so a quiet rail is told from a
  * stalled one.
  */
@@ -44,10 +46,12 @@ function SourcesLine({ sources }: { sources: RailSources }) {
         <span key={o.origin}>
           {o.reason.kind === 'unproven'
             ? format('rail.sourceUnproven', { n: String(o.index + 1), reason: o.reason.reason })
-            : format(o.reason.kind === 'level' ? 'rail.sourceLevel' : o.reason.kind === 'silent' ? 'rail.sourceSilent' : 'rail.sourceBehind', {
-                n: String(o.index + 1),
-                block: String(o.reason.lastBlock),
-              })}{' '}
+            : o.reason.kind === 'rebuilding'
+              ? format('rail.sourceRebuilding', { n: String(o.index + 1) })
+              : format(o.reason.kind === 'level' ? 'rail.sourceLevel' : o.reason.kind === 'silent' ? 'rail.sourceSilent' : 'rail.sourceBehind', {
+                  n: String(o.index + 1),
+                  block: String(o.reason.lastBlock),
+                })}{' '}
         </span>
       ))}
       {sources.chosen !== 0 && format('rail.signedElsewhere', { n: String(sources.chosen + 1) })}
@@ -91,25 +95,45 @@ function Stamp({ freshness, push, onRefresh }: { freshness: Freshness; push: Pus
       </Notice>
     );
   }
-  const where = format('rail.at', { block: String(freshness.lastBlock), age: formatAge(freshness.ageSeconds) });
+  const position = freshness.kind === 'rebuilding' ? freshness.position : freshness;
+  const where = position === null ? null : format('rail.at', { block: String(position.lastBlock), age: formatAge(position.ageSeconds) });
+  // An index that does not say whether it is rebuilding is said as that.
+  const unsaid = (freshness.kind === 'fresh' || freshness.kind === 'stale') && !freshness.replayKnown ? text('rail.replayUnknown') : null;
+  // A rebuild or a gap in blocks is said with a failed re-read or a halt, and
+  // before the age, which a rebuild keeps small.
+  const gap = freshness.kind === 'rebuilding' || freshness.kind === 'behind' ? <IndexGap freshness={freshness} /> : null;
   if (freshness.refreshError !== null) {
     return (
       <Notice tone="warn" tier="A">
-        {format('rail.refreshFailed', { reason: freshness.refreshError })} {where} {pushLine} {refresh}
+        {gap} {format('rail.refreshFailed', { reason: freshness.refreshError })} {where} {pushLine} {refresh}
       </Notice>
     );
   }
   if (freshness.halted !== null) {
     return (
       <Notice tone="warn" tier="A">
-        {format('rail.halted', { reason: freshness.halted })} {where} {pushLine} {refresh}
+        {gap} {format('rail.halted', { reason: freshness.halted })} {where} {pushLine} {refresh}
+      </Notice>
+    );
+  }
+  if (gap !== null) {
+    return (
+      <Notice tone="warn" tier="A">
+        {gap} {where} {pushLine} {refresh}
       </Notice>
     );
   }
   if (freshness.kind === 'stale') {
     return (
       <Notice tone="warn" tier="A">
-        {format('rail.stale', { age: formatAge(freshness.ageSeconds) })} {where} {pushLine} {refresh}
+        {format('rail.stale', { age: formatAge(freshness.ageSeconds) })} {unsaid} {where} {pushLine} {refresh}
+      </Notice>
+    );
+  }
+  if (unsaid !== null) {
+    return (
+      <Notice tone="warn" tier="A">
+        {unsaid} {where} {pushLine} {refresh}
       </Notice>
     );
   }
@@ -117,5 +141,20 @@ function Stamp({ freshness, push, onRefresh }: { freshness: Freshness; push: Pus
     <p className="tier-b stamp" role="status">
       {where} {pushLine} {refresh}
     </p>
+  );
+}
+
+const REBUILD_LINE = { deployment: 'rail.rebuildingDeployment', rebuild: 'rail.rebuildingBlocks' } as const;
+
+/** Why the index's lists may leave records out, by the reason it states, and
+ *  how many blocks it has to go. A gap it does not know is said as unknown. */
+function IndexGap({ freshness }: { freshness: Extract<Freshness, { kind: 'rebuilding' | 'behind' }> }) {
+  const { text, format } = useCopy();
+  if (freshness.kind === 'behind') return <>{format('rail.behind', { blocks: formatCount(freshness.lagBlocks) })}</>;
+  return (
+    <>
+      {text(freshness.reason === null ? 'rail.rebuilding' : REBUILD_LINE[freshness.reason])}{' '}
+      {freshness.lagBlocks === null ? text('rail.rebuildingGapUnknown') : freshness.lagBlocks > 0 ? format('rail.rebuildingGap', { blocks: formatCount(freshness.lagBlocks) }) : null}
+    </>
   );
 }

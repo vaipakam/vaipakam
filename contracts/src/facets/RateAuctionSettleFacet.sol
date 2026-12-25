@@ -15,7 +15,13 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
+import {OracleFacet} from "./OracleFacet.sol";
+import {RateAuctionFacet} from "./RateAuctionFacet.sol";
+import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
@@ -286,7 +292,8 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     /// @notice Open the loans of the next `count` filled bids (AUC-060 to
     ///         AUC-067). Anyone may call it after the close and before the
-    ///         end time. The bids are taken in the close's order, from the
+    ///         end time, except a wallet on a sanctions list; while a list
+    ///         cannot be read nobody settles. The bids are taken in the close's order, from the
     ///         lowest rate up to the clearing step and on each step earliest
     ///         first, so the caller chooses only how many, never which. A
     ///         bid whose loan cannot open for a reason of its own is skipped
@@ -304,6 +311,9 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         whenNotPaused
         returns (uint256 opened, bool done, SettleOutcome[] memory outcomes)
     {
+        // The settle opens loans, so its sender passes the opening screen;
+        // the loans' own steps run as the Diamond and see no sender.
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.RateAuction storage a = _auction(s, auctionId);
         if (a.status != LibRateAuction.STATUS_CLOSED || a.settleDone || LibRateAuction.ended(a)) {
@@ -658,5 +668,74 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     {
         a = s.rateAuctions[auctionId];
         if (a.status == 0) revert RateAuctionNotFound(auctionId);
+    }
+
+    // ─── Admission ────────────────────────────────────────────────────────
+
+    /// @notice The refusals every party committing to an auction shares
+    ///         (AUC-016, AUC-035): the pair (two different ERC-20s, neither
+    ///         answering as an NFT, both liquid and priced, the asset lent not
+    ///         priced by an exchange rate), a flagged or locked account, a
+    ///         wallet not current on the Terms or on a closing network, a
+    ///         paused asset, and a pair the party's risk-access standing does
+    ///         not admit. Returns when `party` may commit; reverts with the
+    ///         first refusal otherwise.
+    /// @dev    The one host of the rule: `RateAuctionFacet`'s open, bid and
+    ///         improve and their previews self-call it, so refresh the two
+    ///         facets together. A view: it reads and holds nothing.
+    /// @param party           The borrower opening or the lender bidding.
+    /// @param lendingAsset    The auction's lending asset.
+    /// @param collateralAsset The auction's collateral asset.
+    function requireAuctionParty(address party, address lendingAsset, address collateralAsset) external view {
+        if (
+            lendingAsset == collateralAsset || lendingAsset == address(0) || collateralAsset == address(0)
+                || OracleFacet(address(this)).checkLiquidity(lendingAsset) != LibVaipakam.LiquidityStatus.Liquid
+                || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
+        ) revert RateAuctionFacet.RateAuctionPairNotEligible(lendingAsset, collateralAsset);
+        LibAssetKind.requireFungible(lendingAsset);
+        LibAssetKind.requireFungible(collateralAsset);
+        // A token priced by an exchange rate may be collateral but never the
+        // asset lent (#3683): every loan the auction would open is refused
+        // at settle, so the open and each bid refuse it now.
+        LibPriceGuard.requireNotRatePricedLending(lendingAsset);
+        _requireMayFund(party);
+        LibTerms.requireMayOpen(party);
+        LibFacet.requireAssetNotPaused(lendingAsset);
+        LibFacet.requireAssetNotPaused(collateralAsset);
+        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
+            RiskAccessFacet(address(this)).requireActorMayTransact(
+                party,
+                LibRiskAccess.PairId({
+                    lendAsset: lendingAsset,
+                    lendType: LibVaipakam.AssetType.ERC20,
+                    lendTokenId: 0,
+                    collAsset: collateralAsset,
+                    collType: LibVaipakam.AssetType.ERC20,
+                    collTokenId: 0,
+                    prepayAsset: address(0)
+                })
+            );
+        }
+    }
+
+    /// @notice What every wallet setting money aside for an auction must pass,
+    ///         whatever pays for it (AUC-013, PLT-065): the opening sanctions
+    ///         screen (refused while a list cannot be read), an account that
+    ///         is not locked or retired, and a network that is not closing.
+    ///         Returns when `party` may; reverts with the first refusal.
+    /// @dev    The Terms are not asked here: a borrower adding collateral is
+    ///         bound by its opening already, and {requireAuctionParty} asks
+    ///         them of a party that commits. A view: it holds nothing.
+    /// @param party The borrower opening or adding collateral, or the lender
+    ///              bidding or improving.
+    function requireMayFundAuction(address party) external view {
+        _requireMayFund(party);
+    }
+
+    /// @dev The one copy of the funding rule, for both entries above.
+    function _requireMayFund(address party) private view {
+        LibVaipakam.assertMayOpenScreen(party);
+        LibProtectedAccount.requireCanOpen(party);
+        LibTerms.requireNetworkOpen(LibVaipakam.storageSlot());
     }
 }

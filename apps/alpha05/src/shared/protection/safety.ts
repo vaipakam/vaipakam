@@ -446,13 +446,16 @@ const modeKey = (m: SafetyFacts['mode']) => (m === null || m === 'absent' ? Stri
 const recoveryKey = (r: RecoveryState | null) => JSON.stringify(r);
 
 /** What a re-read found changed, in words, or null when nothing the review
- *  states moved. */
+ *  states moved. A lock sends no address and no amount, and is wanted most
+ *  while someone else is acting on the account: whatever they queue or change
+ *  meanwhile is restated and never holds the lock back. What refuses a lock
+ *  is a blocker (`safetyBlockers`). */
 export function safetyChanged(a: SafetyReview, b: SafetyReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
+  if (a.action === 'lock' || a.action === 'lockNfts') return null;
   if (modeKey(a.facts.mode) !== modeKey(b.facts.mode)) return text('safety.changedMode');
   if (recoveryKey(a.facts.recovery) !== recoveryKey(b.facts.recovery)) return text('recovery.changed');
   if (a.due.join() !== b.due.join()) return text('safety.changedDue');
-  if (a.action === 'lock' && a.facts.openRows !== b.facts.openRows) return text('safety.changedRows');
   if (a.facts.bounds?.min !== b.facts.bounds?.min || a.facts.bounds?.max !== b.facts.bounds?.max) return text('safety.changedBounds');
   if (a.facts.paused !== b.facts.paused || a.facts.frozen !== b.facts.frozen) return text('repay.changedVerdict');
   if ((a.dryRun === null) !== (b.dryRun === null) || (a.dryRun === 'unread') !== (b.dryRun === 'unread')) return text('repay.changedVerdict');

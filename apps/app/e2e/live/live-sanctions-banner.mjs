@@ -130,7 +130,7 @@ function recourseOf(text) {
 
 const ABI = parseAbi([
   'function getSanctionsOracle() view returns (address)',
-  'function isSanctionedAddress(address) view returns (bool)',
+  'function isRecipientBarred(address) view returns (bool)',
   'function flaggedByOverlay(address) view returns (bool)',
   'function vaultBannedSource(address) view returns (address)',
   'function isSanctioned(address) view returns (bool)',
@@ -143,7 +143,7 @@ const { pub } = clientsFor(CHAIN_ID);
 async function chainState() {
   const [oracle, flagged, onTestList] = await Promise.all([
     pub.readContract({ address: DIAMOND, abi: ABI, functionName: 'getSanctionsOracle' }),
-    pub.readContract({ address: DIAMOND, abi: ABI, functionName: 'isSanctionedAddress', args: [WALLET] }),
+    pub.readContract({ address: DIAMOND, abi: ABI, functionName: 'isRecipientBarred', args: [WALLET] }),
     pub.readContract({ address: OVERLAY, abi: ABI, functionName: 'flaggedByOverlay', args: [WALLET] }),
   ]);
   return { oracle, flagged, onTestList };
@@ -225,7 +225,7 @@ await ctx.addInitScript(() => {
 // EXPLANATION needs no wire tracking: the banner states in its own words
 // when it could not read why (see `recourseOf`).
 const ledger = createReadLedger({
-  flag: watchedRead('isSanctionedAddress(address)', DIAMOND, WALLET),
+  flag: watchedRead('isRecipientBarred(address)', DIAMOND, WALLET),
 });
 const { wsViolations, settled } = attachLedger(page, ledger, READ_METHODS);
 

@@ -29,7 +29,8 @@ import {AutoLifecycleSettingsFacet} from "../../src/facets/AutoLifecycleSettings
 import {RefinancePayoffPermitHelper} from "../helpers/RefinancePayoffPermitHelper.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {LibTestTiming} from "../helpers/LibTestTiming.sol";
-import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestOfferPost, TestOfferPoster} from "../helpers/TestOfferPoster.sol";
+import {LibRevertName} from "../helpers/LibRevertName.sol";
 
 /**
  * @title Handler
@@ -83,6 +84,10 @@ contract Handler is Test {
     mapping(uint256 => uint256) public ghostOffsetOf;
     /// @dev #3241 — the loan a refinance request was posted to replace (0 for an ordinary offer).
     mapping(uint256 => uint256) public ghostRefinanceOf;
+    /// @dev How many refinance steps (rate cap, request, accept) were refused, and the last
+    ///      refusal as "step: name". A fuzzed refusal is ordinary; a scripted one is not.
+    uint256 public refinancesRefused;
+    string public lastRefinanceRefusal;
     /// @dev #3241 — open NFT-rental offers. Kept apart from `lenderOfferIds` so a suite that has
     ///      not opted into rentals never sees one through the ERC-20 accept.
     uint256[] public rentalOfferIds;
@@ -301,7 +306,9 @@ contract Handler is Test {
             ghostDeposits[usdc] += o.amount;
             ghostWithdrawals[usdc] += o.amount; // principal flows lender→borrower through vault
             _popOfferAt(borrowerOfferIds, idx);
-        } catch {}
+        } catch (bytes memory err) {
+            if (ghostRefinanceOf[offerId] != 0) _refinanceRefused("accept", err);
+        }
     }
 
     /// @notice Borrower repays loan in full.
@@ -438,19 +445,30 @@ contract Handler is Test {
             dueBy: 0
         });
 
-        vm.startPrank(L.borrower);
+        // One prank per step, not one `startPrank` over both: the offer poster pranks the
+        // borrower itself, which forge refuses while an outer `startPrank` is open.
+        vm.prank(L.borrower);
         try AutoLifecycleSettingsFacet(diamond).setAutoRefinanceCaps(
             loanId, true, uint16(rateBps), uint64(block.timestamp + 400 days)
-        ) {
-            try LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max) returns (uint256 offerId) {
-                vm.stopPrank();
-                RefinancePayoffPermitHelper.attach(diamond, L.borrower, L.principalAsset, offerId);
-                borrowerOfferIds.push(offerId);
-                ghostRefinanceOf[offerId] = loanId;
-                return;
-            } catch {}
-        } catch {}
-        vm.stopPrank();
+        ) {} catch (bytes memory err) {
+            _refinanceRefused("rate cap", err);
+            return;
+        }
+        TestOfferPoster poster = LibTestOfferPost.poster();
+        vm.prank(L.borrower);
+        try poster.createOffer(address(diamond), p, type(uint64).max) returns (uint256 offerId) {
+            RefinancePayoffPermitHelper.attach(diamond, L.borrower, L.principalAsset, offerId);
+            borrowerOfferIds.push(offerId);
+            ghostRefinanceOf[offerId] = loanId;
+        } catch (bytes memory err) {
+            _refinanceRefused("request", err);
+        }
+    }
+
+    /// @dev Counts a refused refinance and keeps which step refused it and by what name.
+    function _refinanceRefused(string memory step, bytes memory err) internal {
+        refinancesRefused++;
+        lastRefinanceRefusal = string.concat(step, ": ", LibRevertName.nameOf(err));
     }
 
     /// @notice #3241 — a lender lists one of its rentable NFTs at a daily fee, prepaid in USDC.

@@ -8,7 +8,10 @@ This file is not mirrored to the website.
 
 ## List source and composition
 
-Any `ISanctionsList`; never Chainalysis's retired on-chain oracle.
+Any `IPlatformSanctionsList`; never Chainalysis's retired on-chain oracle.
+It answers for the whole screen, which only opening steps ask, and for its own
+record alone, which every other step asks (PLT-067). Only a flag in its own
+record is ever recorded as confirmed.
 Mainnets are meant to use Vaipakam's own `SanctionsList` — the OFAC SDN
 digital-currency addresses kept on-chain under split roles (an automated adder may only list; the
 multisig remover alone may delist, decided 2026-10-18), with the

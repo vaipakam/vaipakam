@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
@@ -162,7 +163,7 @@ contract AddCollateralFacetTest is Test {
         vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
 
         // Cut all facets
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](27);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](28);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[15] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -274,6 +275,12 @@ contract AddCollateralFacetTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(VPFIDiscountAccumulatorFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
+        });
+        // Test-only writes of a loan's stored fields.
+        cuts[27] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(TestMutatorFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getTestMutatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
@@ -477,6 +484,30 @@ contract AddCollateralFacetTest is Test {
         assertEq(loanAfter.collateralAmount, loanBefore.collateralAmount + addAmount);
     }
 
+    /// @dev PLT-065: while the list cannot be read, a holder confirmed flagged
+    ///      earlier cannot add collateral; any other holder can.
+    function testAddCollateral_outage_onlyAConfirmedFlagRefuses() public {
+        uint256 loanId = _createActiveLiquidLoan();
+        uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet p = ProfileFacet(address(diamond));
+        p.setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+        p.refreshSanctionsFlag(borrower);
+        m.setRevertOnRead(true);
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrower));
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before, "nothing added");
+        m.setRevertOnRead(false);
+        m.setFlagged(borrower, false);
+        p.refreshSanctionsFlag(borrower);
+        m.setRevertOnRead(true);
+        vm.prank(borrower);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether);
+    }
+
     /// @dev #3887 — a top-up adds backing, so the per-asset pause leaves it
     ///      open whichever of the loan's assets is paused (as the global pause
     ///      already does, D2).
@@ -542,32 +573,60 @@ contract AddCollateralFacetTest is Test {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether);
     }
 
-    /// @dev #4474: a distrusted collateral price still refuses the top-up,
-    ///      with the price read's own error (#666).
-    /// @custom:spec PRC-514 functional
-    function testAddCollateral_distrustedPriceRefuses() public {
+    /// @dev A borrower can always add collateral (PLT-041): a price that is
+    ///      not vouched for, or missing, refuses nothing, and the event says
+    ///      the figures could not be read.
+    function testAddCollateral_openWithoutAPrice_statesTheFiguresUnread() public {
         uint256 loanId = _createActiveLiquidLoan();
-        vm.mockCallRevert(
-            address(diamond),
-            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
-            abi.encodeWithSelector(OracleFacet.OraclePriceDivergence.selector)
-        );
-        vm.prank(borrower);
-        vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
-        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        bytes[2] memory errs =
+            [abi.encodeWithSelector(OracleFacet.OraclePriceDivergence.selector), abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)];
+        for (uint256 i; i < errs.length; ++i) {
+            vm.mockCallRevert(
+                address(diamond), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20), errs[i]
+            );
+            vm.mockCallRevert(
+                address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId), errs[i]
+            );
+            vm.mockCallRevert(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId), errs[i]);
+            uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
+            vm.expectEmit(true, true, false, true, address(diamond));
+            emit AddCollateralFacet.CollateralAdded(
+                loanId, borrower, 100 ether, before + 100 ether, 0, 0
+            );
+            vm.prank(borrower);
+            AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        }
     }
 
-    function testAddCollateralRevertsIfIlliquidAsset() public {
+    /// @dev A loan opened on an unpriced asset takes more of it too.
+    function testAddCollateral_openOnAnIlliquidPledge() public {
         // Mock principal (mockERC20) as illiquid so both assets match liquidity
         // and MixedCollateralNotAllowed is not triggered during loan creation
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
         uint256 loanId = _createActiveIlliquidLoan();
-        // Restore mockERC20 to liquid so the rest of the test suite is unaffected
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
+        uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
 
         vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.IlliquidAsset.selector);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether);
+    }
+
+    /// @dev A loan backed by an NFT has no amount to add to: refused by name,
+    ///      and nothing is pulled from the wallet.
+    function testAddCollateral_nftPledge_refused() public {
+        uint256 loanId = _createActiveLiquidLoan();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.collateralAssetType = LibVaipakam.AssetType.ERC721;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        uint256 wallet = ERC20Mock(mockCollateralERC20).balanceOf(borrower);
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.IlliquidAsset.selector);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 1);
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.IlliquidAsset.selector);
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 1);
+        assertEq(ERC20Mock(mockCollateralERC20).balanceOf(borrower), wallet, "nothing left the wallet");
     }
 
     function testAddCollateralRevertsIfLoanNotActive() public {

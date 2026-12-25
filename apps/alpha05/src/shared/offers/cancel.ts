@@ -3,15 +3,16 @@
  * `OfferCancelFacet.cancelOffer(offerId)`.
  *
  * The protocol's rule, which the review states before anything is signed:
- * - the creator may cancel its own open offer at any time; anyone may cancel
- *   an offer whose expiry has passed (the clean-up), and the refund still
- *   goes to the creator, never to whoever sent it;
+ * - whoever holds the offer's position token may cancel it while it is open
+ *   (the creator for a refinance request, or where no token is live); anyone
+ *   may cancel an offer whose expiry has passed (the clean-up). The refund is
+ *   the token holder's, never the caller's;
  * - an offer with nothing filled cannot be cancelled in its first five
  *   minutes unless it has expired (the cool-down that keeps a cancel from
  *   racing a counterparty's accept);
  * - an offer already taken whole, already cancelled or consumed by a sale is
  *   refused; cancelling is refused during a pause;
- * - what it releases is what the offer still locks in the creator's vault:
+ * - what it releases is what the offer still locks in the vault it is held in:
  *   a lending offer's unlent principal (or a rental's NFT), a request's
  *   unused collateral (or a rental request's prepay and buffer). It is
  *   freed in the vault of whoever holds the offer's position token, as free
@@ -37,8 +38,8 @@ import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatUtc, shortAddress } from '../ui/format';
-import { readLiveHolderOrNull } from '../positions/positionNft';
 import { offerState } from './myOffers';
+import { readOfferHolder } from './parties';
 import { OFFER_CANCEL, readOfferRouteDead, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
@@ -200,12 +201,7 @@ export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bi
   const state = views === null || views.length !== 1 ? 'unknown' : offerState(Number(views[0]!.state));
   // A cleared record reports id 0: the protocol no longer holds the offer.
   const live = offer !== null && offer.id === offerId ? { ...offer, rentalBufferBpsAtCreate: Number(offer.rentalBufferBpsAtCreate) } : null;
-  const payee =
-    live === null
-      ? null
-      : live.positionTokenId === 0n || live.refinanceTargetLoanId !== 0n
-        ? live.creator
-        : await readLiveHolderOrNull(c, diamond, live.positionTokenId, block.number);
+  const payee = live === null ? null : await readOfferHolder(c, diamond, live, block.number);
   const protection = payee === null ? null : await readProtection(c, diamond, payee, block.number);
   return { offer: live, state, linkedLoanId: linked, paused, payee, protection, chainNow: Number(block.timestamp), routeDead };
 }

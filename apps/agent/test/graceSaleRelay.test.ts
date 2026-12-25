@@ -7,9 +7,18 @@
  */
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { describe, expect, it } from 'vitest';
-import type { Hex } from 'viem';
+import { describe, expect, it, vi } from 'vitest';
+import { decodeFunctionData, encodeErrorResult, encodeFunctionResult, getAddress, type Abi, type Hex } from 'viem';
+import { GraceSaleQuoteFacetABI, LoanFacetABI, SwapToRepayIntentFacetABI, VaipakamNFTFacetABI } from '@vaipakam/contracts/abis';
+import type { GraceStandingBlock } from '@vaipakam/lib/graceRelay';
 import {
+  graceRelayBlocks,
+  graceRelayPosture,
+  handleGraceRelayPosture,
+  handOffGraceOrder,
+  RELAY_CALLS_MS,
+  RELAY_READ_MS,
+  postToRelay,
   readGraceOrderAt,
   relayGraceOrder,
   runGraceSaleRelay,
@@ -67,7 +76,7 @@ const SUBMISSION: GraceSubmission = {
   },
 };
 
-function setup(opts: { read?: ChainRead; post?: PostOutcome; slot?: boolean; served?: boolean; key?: boolean } = {}) {
+function setup(opts: { read?: ChainRead; post?: PostOutcome; slot?: boolean; blocks?: GraceStandingBlock[] } = {}) {
   const { d1, db } = sqliteD1();
   let now = NOW;
   const posts: GraceSubmission[] = [];
@@ -76,8 +85,7 @@ function setup(opts: { read?: ChainRead; post?: PostOutcome; slot?: boolean; ser
   const deps: RelayDeps = {
     db: d1,
     now: () => now,
-    served: () => opts.served ?? true,
-    keyPresent: opts.key ?? true,
+    blocks: () => opts.blocks ?? [],
     read: async (_c, _l, h) => (reads.push(h), state.read),
     takeSlot: async () => state.slot,
     post: async (_c, s) => (posts.push(s), state.post),
@@ -120,11 +128,11 @@ describe('relayGraceOrder', () => {
     expect(t.row()).toMatchObject({ status: 'failed', attempts: 0, ended_at: null });
   });
 
-  it('spends nothing on a network the relay does not serve, or without a key', async () => {
-    const a = setup({ served: false });
+  it('reads and spends nothing where something standing stops the network', async () => {
+    const a = setup({ blocks: ['network_not_served'] });
     expect(await relayGraceOrder(a.deps, req)).toMatchObject({ status: 'failed', lastError: 'network_not_served' });
     expect(a.reads).toHaveLength(0);
-    const b = setup({ key: false });
+    const b = setup({ blocks: ['relay_key_missing', 'limiter_missing'] });
     expect(await relayGraceOrder(b.deps, req)).toMatchObject({ status: 'failed', lastError: 'relay_key_missing' });
     expect(b.posts).toHaveLength(0);
   });
@@ -145,8 +153,97 @@ describe('relayGraceOrder', () => {
   });
 });
 
+describe('one submission at a time', () => {
+  it('sends an order once when two submissions meet, and the other reports the record', async () => {
+    const t = setup();
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let slots = 0;
+    t.deps.takeSlot = async () => (slots++, true);
+    t.deps.post = async (_c, s) => (t.posts.push(s), await held, { kind: 'acknowledged' });
+    const first = relayGraceOrder(t.deps, req);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await relayGraceOrder(t.deps, req)).toEqual({ status: 'sent', lastError: null, sent: false });
+    // A stop by the second one leaves the first one's record alone.
+    t.state.read = { kind: 'unreadable' };
+    expect(await relayGraceOrder(t.deps, req)).toEqual({ status: 'sent', lastError: null, sent: false });
+    release();
+    expect(await first).toMatchObject({ status: 'acknowledged', sent: true });
+    expect(t.posts).toHaveLength(1);
+    expect(slots).toBe(1);
+    expect(t.row()).toMatchObject({ status: 'acknowledged', attempts: 1 });
+  });
+
+  it('takes over an order whose submission never finished, and only its owner records how it went', async () => {
+    const t = setup();
+    let release: (o: PostOutcome) => void = () => {};
+    t.deps.post = async (_c, s) => (t.posts.push(s), new Promise<PostOutcome>((r) => (release = r)));
+    const lost = relayGraceOrder(t.deps, req);
+    await new Promise((r) => setTimeout(r, 0));
+    const finishLost = release;
+    t.advance(60);
+    const second = relayGraceOrder(t.deps, req);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.posts).toHaveLength(2);
+    finishLost({ kind: 'refused', status: 400 });
+    expect(await lost).toMatchObject({ status: 'sent', lastError: null });
+    release({ kind: 'acknowledged' });
+    expect(await second).toMatchObject({ status: 'acknowledged' });
+    expect(t.row()).toMatchObject({ attempts: 2, last_error: null });
+  });
+
+  it('owns the order for its whole call, however long the slot took', async () => {
+    const t = setup();
+    let release: (o: PostOutcome) => void = () => {};
+    t.deps.takeSlot = async () => (t.advance(55), true);
+    t.deps.post = async (_c, s) => (t.posts.push(s), new Promise<PostOutcome>((r) => (release = r)));
+    const first = relayGraceOrder(t.deps, req);
+    await new Promise((r) => setTimeout(r, 0));
+    t.advance(RELAY_CALLS_MS / 1000);
+    expect(await relayGraceOrder(t.deps, req)).toMatchObject({ status: 'sent', sent: false });
+    expect(t.posts).toHaveLength(1);
+    release({ kind: 'refused', status: 400 });
+    expect(await first).toMatchObject({ status: 'failed', lastError: 'relay_refused_400', sent: true });
+    expect(t.row()).toMatchObject({ attempts: 1 });
+  });
+
+  it('makes no call once another submission owns the order', async () => {
+    const t = setup();
+    let slots = 0;
+    t.deps.takeSlot = async () => {
+      if (++slots === 1) {
+        t.advance(60);
+        await relayGraceOrder(t.deps, req);
+      }
+      return true;
+    };
+    expect(await relayGraceOrder(t.deps, req)).toMatchObject({ status: 'acknowledged', sent: false });
+    expect(t.posts).toHaveLength(1);
+    expect(t.row()).toMatchObject({ attempts: 1 });
+  });
+});
+
 describe('readGraceOrderAt', () => {
   const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
+  const abi = [
+    ...(GraceSaleQuoteFacetABI as Abi),
+    ...(SwapToRepayIntentFacetABI as Abi),
+    ...(LoanFacetABI as Abi),
+    ...(VaipakamNFTFacetABI as Abi),
+  ] as Abi;
+  const ZERO = `0x${'0'.repeat(40)}` as const;
+  /** The result ABI's zero value, with `over` in it. */
+  const zero = (t: { type: string; components?: readonly { name?: string; type: string }[] }): unknown =>
+    t.type.endsWith('[]') ? [] : t.type === 'tuple'
+      ? Object.fromEntries((t.components ?? []).map((c) => [c.name, zero(c)]))
+      : t.type === 'address' ? ZERO : t.type === 'bool' ? false : t.type === 'string' ? ''
+        : t.type === 'bytes' ? '0x' : t.type.startsWith('bytes') ? `0x${'0'.repeat(2 * Number(t.type.slice(5)))}`
+          : Number(t.type.replace(/\D/g, '')) <= 48 ? 0 : 0n;
+  const result = (fn: string, over: unknown) => {
+    const f = abi.find((x) => x.type === 'function' && x.name === fn) as { outputs: { type: string }[] };
+    const v = typeof over === 'object' ? { ...(zero(f.outputs[0]!) as object), ...over } : over;
+    return encodeFunctionResult({ abi, functionName: fn, result: v } as never);
+  };
   const commit = {
     maker: SUBMISSION.data.maker,
     receiver: DIAMOND,
@@ -158,33 +255,173 @@ describe('readGraceOrderAt', () => {
     makerTraits: 9n,
     extension: '0x1234',
   };
-  const chain = (over: Record<string, unknown> = {}) => {
-    const blocks: unknown[] = [];
+  /** A chain that answers the one aggregate from `over`: a value, or a revert
+   *  given as return data. */
+  const chain = (over: Record<string, unknown> = {}, down?: 'aggregate3' | 'getLoanDetails') => {
+    const reads: unknown[] = [];
+    const asked: unknown[] = [];
+    const answers: Record<string, unknown> = {
+      getGraceSale: { live: true, orderHash: HASH, endTime: 1n << 40n },
+      getIntentCommit: commit,
+      getLoanDetails: { borrowerTokenId: 11n },
+      isPositionRouteDead: false,
+      ...over,
+    };
     const client = {
-      getBlockNumber: async (o: { cacheTime?: number }) => {
-        expect(o).toEqual({ cacheTime: 0 });
-        return 77n;
-      },
-      readContract: async ({ functionName, blockNumber }: { functionName: string; blockNumber?: bigint }) => {
-        blocks.push([functionName, blockNumber]);
-        const a = { getGraceSale: { live: true, orderHash: HASH, endTime: 1n << 40n }, getIntentCommit: commit, ...over }[functionName];
-        if (a instanceof Error) throw a;
-        return a;
+      getBlockNumber: async (o: { cacheTime?: number }) => (expect(o).toEqual({ cacheTime: 0 }), 77n),
+      readContract: async (r: { functionName: string; blockNumber?: bigint; args: [{ callData: Hex }[]] }) => {
+        reads.push([r.functionName, r.blockNumber]);
+        if (r.functionName === down) throw new Error('header not found');
+        if (r.functionName === 'getLoanDetails') return { borrowerTokenId: 11n };
+        return r.args[0].map(({ callData }) => {
+          const { functionName, args } = decodeFunctionData({ abi, data: callData });
+          asked.push([functionName, args]);
+          const a = answers[functionName];
+          return a instanceof Refused
+            ? { success: false, returnData: a.data }
+            : { success: true, returnData: result(functionName, a) };
+        });
       },
     };
-    return { client: client as never, blocks };
+    return { client: client as never, reads, asked };
   };
+  class Refused {
+    constructor(readonly data: Hex) {}
+  }
+  const refused = (errorName: string, args: unknown[]) =>
+    new Refused(encodeErrorResult({ abi: SwapToRepayIntentFacetABI as Abi, errorName, args } as never));
+  const read = (t: { client: never }, h: Hex = HASH) => readGraceOrderAt(t.client, DIAMOND, CHAIN, 3n, h);
 
-  it('reads the order hash and its contents at one block', async () => {
+  it('has the order, its contents and its position answered by one call at one block', async () => {
     const t = chain();
-    expect(await readGraceOrderAt(t.client, DIAMOND, CHAIN, 3n, HASH)).toEqual({ kind: 'live', submission: SUBMISSION });
-    expect(t.blocks).toEqual([['getGraceSale', 77n], ['getIntentCommit', 77n]]);
+    // The chain's addresses come back checksummed.
+    const { maker, receiver, makerAsset, takerAsset } = SUBMISSION.data;
+    const data = {
+      ...SUBMISSION.data,
+      maker: getAddress(maker),
+      receiver: getAddress(receiver),
+      makerAsset: getAddress(makerAsset),
+      takerAsset: getAddress(takerAsset),
+    };
+    expect(await read(t)).toEqual({ kind: 'live', submission: { ...SUBMISSION, data } });
+    expect(t.reads).toEqual([['getLoanDetails', 77n], ['aggregate3', 77n]]);
+    expect(t.asked).toEqual([
+      ['getGraceSale', [3n]],
+      ['getIntentCommit', [3n]],
+      ['getLoanDetails', [3n]],
+      ['isPositionRouteDead', [11n, 4]],
+    ]);
   });
 
-  it('hands over nothing for another order hash, or when the node lacks that block', async () => {
-    expect(await readGraceOrderAt(chain().client, DIAMOND, CHAIN, 3n, HASH2)).toEqual({ kind: 'notLive' });
-    const behind = chain({ getIntentCommit: new Error('header not found') });
-    expect(await readGraceOrderAt(behind.client, DIAMOND, CHAIN, 3n, HASH)).toEqual({ kind: 'unreadable' });
+  it('is not live for another order, a commit taken down, or a position that moved', async () => {
+    expect(await read(chain(), HASH2)).toEqual({ kind: 'notLive' });
+    expect(await read(chain({ getIntentCommit: refused('IntentNoCommit', [3n]) }))).toEqual({ kind: 'notLive' });
+    expect(await read(chain({ isPositionRouteDead: true }))).toEqual({ kind: 'notLive' });
+  });
+
+  it('is unreadable when the node or any answer fails, or the position changed under the read', async () => {
+    const bare = new Refused('0x');
+    for (const t of [
+      chain({}, 'aggregate3'),
+      chain({}, 'getLoanDetails'),
+      chain({ getGraceSale: bare }),
+      chain({ getIntentCommit: bare }),
+      chain({ isPositionRouteDead: bare }),
+      chain({ getLoanDetails: { borrowerTokenId: 12n } }),
+    ]) {
+      expect(await read(t)).toEqual({ kind: 'unreadable' });
+    }
+  });
+});
+
+describe('postToRelay', () => {
+  const answer = async (res: () => Promise<Response>) => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(((_u: unknown, init: RequestInit) => {
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      return res();
+    }) as never);
+    try {
+      return await postToRelay({ ONEINCH_API_KEY: 'k' } as never, CHAIN, SUBMISSION, new AbortController().signal);
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  it('tells an acceptance, a refusal and no answer apart', async () => {
+    const http = (status: number) => async () => new Response(null, { status });
+    expect(await answer(http(201))).toEqual({ kind: 'acknowledged' });
+    expect(await answer(http(409))).toEqual({ kind: 'acknowledged' });
+    expect(await answer(http(400))).toEqual({ kind: 'refused', status: 400 });
+    expect(await answer(http(429))).toEqual({ kind: 'refused', status: 429 });
+    expect(await answer(http(502))).toEqual({ kind: 'unreachable' });
+    expect(await answer(() => Promise.reject(new Error('timed out')))).toEqual({ kind: 'unreachable' });
+  });
+});
+
+describe('the hand-off deadline', () => {
+  /** `AbortSignal.timeout` by its length, ended by hand. */
+  const clocks = () => {
+    const made = new Map<number, AbortController>();
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const c = new AbortController();
+      made.set(ms, c);
+      return c.signal;
+    });
+    return { made, restore: () => spy.mockRestore() };
+  };
+  const ended = (signal: AbortSignal) =>
+    new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve())));
+  const armed = { GRACE_SALE_RELAY_ENABLED: 'true' } as never;
+  const req = { chainId: CHAIN, loanId: 3n, orderHash: HASH } as const;
+
+  it('leaves the keeper time to hear the answer, and the relay time after the read', () => {
+    expect(RELAY_CALLS_MS).toBeLessThanOrEqual(8_000);
+    expect(RELAY_READ_MS).toBeLessThan(RELAY_CALLS_MS);
+  });
+
+  it('answers sent, with no answer from the relay, when time runs out after the handover', async () => {
+    const t = setup();
+    const c = clocks();
+    try {
+      const post = vi.fn(async (_c: number, _s: GraceSubmission, signal: AbortSignal): Promise<PostOutcome> => (await ended(signal), { kind: 'unreachable' }));
+      const answer = handOffGraceOrder(armed, req, { ...t.deps, post });
+      await vi.waitFor(() => expect(post).toHaveBeenCalled());
+      c.made.get(RELAY_CALLS_MS)!.abort();
+      expect(await answer).toEqual({ status: 'sent', lastError: 'relay_unreachable', willRetry: true });
+    } finally {
+      c.restore();
+    }
+  });
+
+  it('says failed, not sent, when the slot took all the time and the relay was never called', async () => {
+    const t = setup();
+    const c = clocks();
+    try {
+      const takeSlot = async () => (c.made.get(RELAY_CALLS_MS)!.abort(), true);
+      expect(await handOffGraceOrder(armed, req, { ...t.deps, takeSlot })).toEqual({ status: 'failed', lastError: 'time_ran_out', willRetry: true });
+      expect(t.posts).toEqual([]);
+      expect(t.row()).toMatchObject({ attempts: 0 });
+    } finally {
+      c.restore();
+    }
+  });
+
+  it('ends a read at its own share or at the deadline, and sends nothing', async () => {
+    for (const ms of [RELAY_READ_MS, RELAY_CALLS_MS]) {
+      const t = setup();
+      const c = clocks();
+      try {
+        const answer = handOffGraceOrder(armed, req, {
+          ...t.deps,
+          read: async (_c, _l, _h, signal) => (await ended(signal), { kind: 'unreadable' }),
+        });
+        await vi.waitFor(() => expect(c.made.size).toBe(2));
+        c.made.get(ms)!.abort();
+        expect(await answer).toEqual({ status: 'failed', lastError: 'chain_unreadable', willRetry: true });
+        expect(t.posts).toEqual([]);
+      } finally {
+        c.restore();
+      }
+    }
   });
 });
 
@@ -252,6 +489,15 @@ describe('runGraceSaleRelay', () => {
     expect(t.row(HASH2)).toBeUndefined();
   });
 
+  it('starts no order after its time is up, and leaves the rest for the next run', async () => {
+    const t = setup();
+    for (let i = 0; i < 3; i++) t.order(`0x${String(i).repeat(64)}`, 10 + i, { block: i });
+    const read = t.deps.read;
+    t.deps.read = async (...a) => (t.advance(70), read(...a));
+    expect((await runGraceSaleRelay(t.deps)).submitted).toBe(2);
+    expect((await runGraceSaleRelay(t.deps)).submitted).toBe(1);
+  });
+
   it('stops at its per-run bound', async () => {
     const t = setup();
     for (let i = 0; i < 5; i++) t.order(`0x${String(i).repeat(64)}`, 10 + i, { block: i });
@@ -271,30 +517,50 @@ describe('runGraceSaleRelay', () => {
   });
 });
 
-describe('graceRelayPosture (#3334)', () => {
-  it('states the arming switch and the key exactly as configured', async () => {
-    const { graceRelayPosture, handleGraceRelayPosture } = await import('../src/graceSaleRelay');
-    expect(graceRelayPosture({})).toEqual({ retryPassArmed: false, relayKey: false, servedChainIds: [1, 8453, 42161, 10, 56, 137] });
-    expect(graceRelayPosture({ GRACE_SALE_RELAY_ENABLED: 'yes', ONEINCH_API_KEY: 'k' }).retryPassArmed).toBe(false);
-    expect(graceRelayPosture({ GRACE_SALE_RELAY_ENABLED: 'true', ONEINCH_API_KEY: 'k' })).toMatchObject({ retryPassArmed: true, relayKey: true });
-    const res = handleGraceRelayPosture({ ONEINCH_API_KEY: 'secret' }, 'https://app.example');
-    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://app.example');
-    expect(await res.text()).not.toContain('secret');
-  });
-});
+describe('what stops a network, and what is promised (#3334)', () => {
+  const env = (over: object = {}) =>
+    ({
+      GRACE_SALE_RELAY_ENABLED: 'true',
+      ONEINCH_API_KEY: 'secret',
+      ONEINCH_UPSTREAM_RATELIMIT: { limit: async () => ({ success: true }) },
+      RPC_BASE: 'https://rpc.example/key',
+      ...over,
+    }) as never;
 
-describe('revertErrorName (#3334 Codex r2)', () => {
-  it('names only a decoded custom error; a plain failure is not an end', async () => {
-    const { revertErrorName } = await import('../src/graceSaleRelay');
-    const { ContractFunctionExecutionError, ContractFunctionRevertedError, encodeErrorResult } = await import('viem');
-    const abi = [{ type: 'error', name: 'IntentNoCommit', inputs: [{ name: 'loanId', type: 'uint256' }] }] as const;
-    const data = encodeErrorResult({ abi, errorName: 'IntentNoCommit', args: [7n] });
-    const inner = new ContractFunctionRevertedError({ abi, data, functionName: 'getIntentCommit' });
-    const wrapped = new ContractFunctionExecutionError(inner, { abi, functionName: 'getIntentCommit', contractAddress: '0x0000000000000000000000000000000000000001' });
-    expect(revertErrorName(wrapped)).toBe('IntentNoCommit');
-    expect(revertErrorName(new Error('execution reverted'))).toBeNull();
-    const other = new ContractFunctionRevertedError({ abi, functionName: 'getGraceSale', message: 'PriceReadOutOfGas' });
-    expect(revertErrorName(other)).toBeNull();
+  it('names every standing reason of a served network, and one for the rest', () => {
+    expect(graceRelayBlocks(env(), 84532)).toEqual(['network_not_served']);
+    const all = graceRelayBlocks({} as never, CHAIN);
+    expect(all).toEqual(expect.arrayContaining(['rpc_missing', 'relay_key_missing', 'limiter_missing']));
+    // Only what the build itself lacks may remain once this service is set up.
+    expect(graceRelayBlocks(env(), CHAIN)).toEqual(all.filter((b) => b === 'deployment_missing'));
+  });
+
+  it('states the switch exactly as configured and each served network, with no secret', async () => {
+    expect(graceRelayPosture(env({ GRACE_SALE_RELAY_ENABLED: 'yes' })).retryPassArmed).toBe(false);
+    const p = graceRelayPosture(env());
+    expect(p.retryPassArmed).toBe(true);
+    expect(p.chains.map((c) => c.chainId)).toEqual([1, 8453, 42161, 10, 56, 137]);
+    // One code for any part of the set-up that is missing.
+    for (const over of [{ RPC_BASE: undefined }, { ONEINCH_API_KEY: undefined }, { ONEINCH_UPSTREAM_RATELIMIT: undefined }]) {
+      expect(graceRelayPosture(env(over)).chains.find((c) => c.chainId === CHAIN)).toEqual({ chainId: CHAIN, block: 'not_set_up_here' });
+    }
+    const res = handleGraceRelayPosture(env(), 'https://app.example');
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://app.example');
+    const body = await res.text();
+    expect(body).not.toContain('secret');
+    expect(body).not.toContain('rpc.example');
+  });
+
+  it('promises a retry on a handoff only when one will come', async () => {
+    const failing = setup({ post: { kind: 'refused', status: 429 } });
+    expect(await handOffGraceOrder(env(), req, failing.deps)).toEqual({ status: 'failed', lastError: 'relay_refused_429', willRetry: true });
+    const off = setup({ post: { kind: 'unreachable' } });
+    expect(await handOffGraceOrder(env({ GRACE_SALE_RELAY_ENABLED: undefined }), req, off.deps)).toEqual({
+      status: 'sent', lastError: 'relay_unreachable', willRetry: false,
+    });
+    const blocked = setup({ blocks: ['limiter_missing'] });
+    expect(await handOffGraceOrder(env(), req, blocked.deps)).toEqual({ status: 'failed', lastError: 'limiter_missing', willRetry: false });
+    expect(await handOffGraceOrder(env(), req, setup().deps)).toEqual({ status: 'acknowledged', lastError: null, willRetry: false });
   });
 });
 

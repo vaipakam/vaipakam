@@ -21,7 +21,7 @@ import {LibLendingBalance} from "./LibLendingBalance.sol";
  *
  *           1. **Per-loan collateral lien** (§§2-6): created at
  *              `LoanFacet.initiateLoan` for ERC-20 LOANS only (#569
- *              D-1 — NFT rentals are not liened); released / decremented
+ *              D-1; an NFT rental has the rent lien, {setRentLien}); released / decremented
  *              / re-keyed on every loan-lifecycle terminal or slice
  *              flow that frees collateral (`RepayFacet.repayLoan`,
  *              `PrecloseFacet.precloseDirect` / `transferObligationViaOffer`,
@@ -114,22 +114,16 @@ library LibEncumbrance {
     /// @dev    #569 lifecycle map decision D-1 (2026-06-13) — liened for
     ///         **ERC-20 LOANS only** (`loan.assetType == ERC20`),
     ///         covering ERC-20 + NFT collateral. NFT-RENTAL loans
-    ///         (`assetType` ERC721/1155) are NOT liened: their "collateral"
-    ///         is the prepay+buffer pool, which drains continuously
-    ///         through the intrinsic rental-deduction mechanism. The
-    ///         only side-door that could drain it
-    ///         (`withdrawVPFIFromVault` when `prepayAsset == VPFI`) is
-    ///         closed by decision D-2 (VPFI forbidden as a rental prepay
-    ///         asset), so the rental pool needs no lien and no
-    ///         per-deduction decrement wiring. See
+    ///         (`assetType` ERC721/1155) pledge no collateral: their prepaid
+    ///         rent and buffer sit under the rent lien ({setRentLien}), which
+    ///         falls with each day's deduction. See
     ///         `docs/DesignsAndPlans/EncumbranceLifecycleMap.md` §2.
     function createCollateralLien(
         uint256 loanId,
         LibVaipakam.Loan storage loan
     ) internal {
-        // D-1: only ERC-20 loans carry a collateral lien. NFT rentals
-        // (the principal/lent asset is an NFT) escrow a prepay pool that
-        // is intentionally drained by the rental mechanism, not a lien.
+        // D-1: only ERC-20 loans carry a collateral lien; a rental's prepaid
+        // rent has its own ({setRentLien}).
         if (loan.assetType != LibVaipakam.AssetType.ERC20) return;
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -272,80 +266,41 @@ library LibEncumbrance {
         notifyTierExclusion(loanId, false);
     }
 
-    // ─── Lender-proceeds reservation (VPFI) ─────────────────────────────
+    // ─── The final lender claim's reservation ───────────────────────────
 
-    /// @notice #585 — reserve a loan's VPFI lender PROCEEDS against the
-    ///         user-facing unstake path. When an internal match settles a
-    ///         VPFI-principal loan, the proceeds are deposited into the
-    ///         (possibly transferred-away) stored lender's vault and owed
-    ///         to the CURRENT lender-position holder via a `lenderClaims`
-    ///         row. VPFI is the one principal asset with a user-facing
-    ///         tracked-balance exit (`VPFIDiscountFacet.withdrawVPFIFromVault`),
-    ///         so this ticks the shared `encumbered` aggregate (tokenId 0,
-    ///         ERC20) under the stored lender — exactly the aggregate that
-    ///         path's free-balance guard subtracts — blocking a front-run
-    ///         unstake until the holder claims. Records the ticked amount
-    ///         per loan so the release is exact.
-    ///
-    ///         #954 (§1.1) — now called for EVERY ERC20 lender-proceeds
-    ///         freeze, not just VPFI. `freeBalance` (which the signed-offer
-    ///         materialisation path consults) subtracts `s.encumbered` for
-    ///         any asset, so a transferred-away stored lender could otherwise
-    ///         spend a non-VPFI frozen proceeds as offer/intent capital
-    ///         before the current holder delists and claims. The asset-keyed
-    ///         aggregate makes the reservation correct for any principal
-    ///         asset; the VPFI-only restriction was never a body constraint.
-    function encumberLenderProceeds(
-        uint256 loanId,
-        address lender,
-        address asset,
-        uint256 amount
-    ) internal {
-        if (amount == 0) return;
+    /// @notice Set the reservation on `loanId`'s final lender claim to exactly
+    ///         `amount` of `asset` in `lender`'s vault. The claim's money sits
+    ///         in the stored lender's vault but belongs to the lender
+    ///         position's holder, so it is under a lien, in every ERC-20,
+    ///         until that holder's claim takes it.
+    /// @dev    A set, not an add: a final claim is written once and may be
+    ///         rewritten (a parked leg released, a retry's result), and the
+    ///         reservation always equals the row's amount. The asset is
+    ///         recorded per loan and an earlier reservation is released under
+    ///         the asset it was recorded in, so it always unwinds the figure
+    ///         it raised (an in-kind claim names the collateral, a cash one
+    ///         the principal). The one caller is `LibLenderSide`'s host.
+    function setLenderProceeds(uint256 loanId, address lender, address asset, uint256 amount) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // #592 — record the ASSET this loan's reservation is under so the
-        // release decrements the SAME aggregate, regardless of what asset the
-        // claim record ends up holding. A loan reserves lender-proceeds at its
-        // single terminal, so the asset is written once; a second reserve under
-        // a DIFFERENT asset would make the single per-loan amount span two
-        // aggregates that one release can't unwind — that's a state-corruption
-        // invariant break, so assert it cannot happen (Panic, no ABI surface).
-        if (s.lenderProceedsEncumbered[loanId] == 0) {
-            s.lenderProceedsEncumberedAsset[loanId] = asset;
-        } else {
-            assert(s.lenderProceedsEncumberedAsset[loanId] == asset);
-        }
-        _lien(lender, asset, 0, amount);
-        s.lenderProceedsEncumbered[loanId] += amount;
+        uint256 had = s.lenderProceedsEncumbered[loanId];
+        address hadAsset = s.lenderProceedsEncumberedAsset[loanId];
+        if (had == amount && (amount == 0 || hadAsset == asset)) return;
+        if (had != 0) _decrementAggregate(lender, hadAsset, 0, had);
+        if (amount != 0) _lien(lender, asset, 0, amount);
+        s.lenderProceedsEncumbered[loanId] = amount;
+        s.lenderProceedsEncumberedAsset[loanId] = amount == 0 ? address(0) : asset;
         notifyTierExclusion(loanId, true);
     }
 
-    /// @notice #585 — release a loan's VPFI lender-proceeds reservation
-    ///         (see {encumberLenderProceeds}). Called from
-    ///         `ClaimFacet._claimAsLenderImpl` immediately BEFORE the
-    ///         proceeds withdraw, so the withdraw guard sees them as free.
-    ///         Idempotent + keyed off the per-loan record → a no-op for
-    ///         every loan that never reserved (non-VPFI, or any
-    ///         lender-proceeds path not yet wired to reserve). #592 — releases
-    ///         under the asset RECORDED at reserve time
-    ///         (`s.lenderProceedsEncumberedAsset[loanId]`), not a passed-in
-    ///         asset, so the decrement always matches the reserve regardless of
-    ///         the claim record's asset (tokenId 0).
-    function releaseLenderProceeds(
-        uint256 loanId,
-        address lender
-    ) internal {
+    /// @notice Release the reservation on `loanId`'s final lender claim in
+    ///         full. Run by `LibLenderSide.markFinalClaimed`, the one step
+    ///         every consumer of the claim passes, so no exit leaves it
+    ///         standing. No-op when nothing is reserved.
+    function releaseLenderProceeds(uint256 loanId, address lender) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 reserved = s.lenderProceedsEncumbered[loanId];
         if (reserved == 0) return;
-        // #592 — release under the asset the reservation was RECORDED under,
-        // NOT the loan's principal asset nor the claim record's asset (which
-        // can differ — e.g. an in-kind default reserved the collateral). This
-        // guarantees the decrement hits the same aggregate the reserve ticked,
-        // so it can never underflow an unrelated bucket while leaving the real
-        // reservation stuck.
-        address asset = s.lenderProceedsEncumberedAsset[loanId];
-        _decrementAggregate(lender, asset, 0, reserved);
+        _decrementAggregate(lender, s.lenderProceedsEncumberedAsset[loanId], 0, reserved);
         s.lenderProceedsEncumbered[loanId] = 0;
         s.lenderProceedsEncumberedAsset[loanId] = address(0);
         notifyTierExclusion(loanId, true);
@@ -532,6 +487,44 @@ library LibEncumbrance {
         _decrementAggregate(owner, asset, 0, amount);
     }
 
+    // ─── An NFT rental's prepaid rent ────────────────────────────────────
+
+    /// @notice A rental's prepaid rent and buffer were to be put under the
+    ///         loan's lien, but `user`'s vault has less of `asset` free.
+    error RentPrepayNotCovered(uint256 loanId, address user, address asset, uint256 requested, uint256 available);
+
+    /// @notice Set the lien on rental `loanId`'s prepaid rent and buffer to
+    ///         exactly `amount`, in the vault of the borrower the loan
+    ///         records. The money stays in the renter's own vault for the
+    ///         whole rental but is no longer theirs to spend: it pays the
+    ///         rent, and what is left goes to the borrower position's holder.
+    /// @dev    A set, not an add: every step that spends the prepayment lowers
+    ///         the lien to what remains BEFORE the money leaves, so it always
+    ///         equals `prepayAmount + bufferAmount` while the rental is open,
+    ///         and the refund the borrower's claim names once it has ended.
+    ///         Raising it is refused unless the vault has the rise free, so a
+    ///         rental never opens, and never passes to a new renter, on rent
+    ///         that is not there. An earlier lien is released from the vault
+    ///         it was recorded in. Not pledged collateral: it is not in the
+    ///         asset's pledged total and states no collateral terms.
+    function setRentLien(uint256 loanId, address user, address asset, uint256 amount) internal {
+        LibVaipakam.RentLien storage r = LibVaipakam.storageSlot().rentLien[loanId];
+        uint256 had = r.amount;
+        if (had != 0 && (r.user != user || r.asset != asset)) {
+            _decrementAggregate(r.user, r.asset, 0, had);
+            had = 0;
+        }
+        if (amount > had) {
+            uint256 rise = amount - had;
+            uint256 free = vaultFree(user, true, asset, 0);
+            if (free < rise) revert RentPrepayNotCovered(loanId, user, asset, rise, free);
+            _lien(user, asset, 0, rise);
+        } else if (amount < had) {
+            _decrementAggregate(user, asset, 0, had - amount);
+        }
+        (r.user, r.asset, r.amount) = amount == 0 ? (address(0), address(0), 0) : (user, asset, amount);
+    }
+
     // ─── #998 S10 (#1006) Class B — ACTIVE-loan held reservation ─────────────
     //
     // A DEDICATED per-loan reservation for a mid-loan Class B lender-share park
@@ -543,7 +536,7 @@ library LibEncumbrance {
     // both land in different slots; only the per-loan ledger was single-asset.
 
     /// @notice Reserve `amount` of `asset` held for the lender, under a per-loan
-    ///         (amount, asset) record distinct from {encumberLenderProceeds}. `+=`
+    ///         (amount, asset) record distinct from {setLenderProceeds}. `+=`
     ///         accumulates — an active loan may freeze several inline shares (all
     ///         in the same payment asset, so the per-loan asset stays consistent).
     function encumberActiveHeld(
@@ -593,41 +586,16 @@ library LibEncumbrance {
         notifyTierExclusion(loanId, true);
     }
 
-    /// @notice #2440 — keep an ACTIVE loan's lender-side reservations within
-    ///         what is now held for the lender. A move of `heldForLender` whose
-    ///         token delivered less than it sent (consolidation into the
-    ///         position holder's vault) leaves the held figure below the
-    ///         reservations re-keyed beside it, which would lock that much of
-    ///         the holder's unrelated balance and overstate its VPFI tier
-    ///         exclusion. Releases the excess — the active-held reservation
-    ///         first, then the lender-proceeds one — from `holder`'s aggregate
-    ///         (where the re-key already put both). Only a reservation recorded
-    ///         under `asset` counts. No-op when the reservations fit.
-    function capLenderHeldReservations(
-        uint256 loanId,
-        address holder,
-        address asset,
-        uint256 held
-    ) internal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 activeHeld =
-            s.heldForLenderEncumberedAsset[loanId] == asset ? s.heldForLenderEncumbered[loanId] : 0;
-        uint256 proceeds =
-            s.lenderProceedsEncumberedAsset[loanId] == asset ? s.lenderProceedsEncumbered[loanId] : 0;
-        if (activeHeld + proceeds <= held) return;
-        uint256 excess = activeHeld + proceeds - held;
-        _decrementAggregate(holder, asset, 0, excess);
-        uint256 take = excess < activeHeld ? excess : activeHeld;
-        if (take > 0) {
-            s.heldForLenderEncumbered[loanId] = activeHeld - take;
-            if (take == activeHeld) s.heldForLenderEncumberedAsset[loanId] = address(0);
-            excess -= take;
-        }
-        if (excess > 0) {
-            s.lenderProceedsEncumbered[loanId] = proceeds - excess;
-            if (excess == proceeds) s.lenderProceedsEncumberedAsset[loanId] = address(0);
-        }
-        notifyTierExclusion(loanId, true);
+    /// @notice #2440 — keep an open loan's held reservation within what is now
+    ///         held for the lender. A move of `heldForLender` whose token
+    ///         delivered less than it sent (consolidation into the position
+    ///         holder's vault) leaves the held figure below the reservation
+    ///         re-keyed beside it, which would lock that much of the holder's
+    ///         unrelated balance. Releases the excess from `holder`'s vault,
+    ///         where the re-key already put it. No-op when it fits.
+    function capActiveHeld(uint256 loanId, address holder, uint256 held) internal {
+        uint256 reserved = LibVaipakam.storageSlot().heldForLenderEncumbered[loanId];
+        if (reserved > held) releaseActiveHeldPart(loanId, holder, reserved - held);
     }
 
     /// @notice Migrate the active-held reservation `oldLender → newUser` when the
@@ -653,7 +621,7 @@ library LibEncumbrance {
     // ─── #661 — borrower default-surplus reservation (mirror of #592) ───────
 
     /// @notice #661 — reserve a VPFI borrower-surplus against the unstake path,
-    ///         the borrower-side analog of {encumberLenderProceeds}. A liquid
+    ///         the borrower-side analog of {setLenderProceeds}. A liquid
     ///         default / liquidation returns the surplus to the borrower's vault
     ///         as a `borrowerClaims` row; without this reservation a borrower who
     ///         transferred their position could `withdrawVPFIFromVault` it before
@@ -712,7 +680,7 @@ library LibEncumbrance {
     ///         now held, after a move of the held extra whose token delivered
     ///         less than it sent. Releases the excess from `holder`'s aggregate
     ///         (where {migrateBorrowerHeld} already put it). The borrower-side
-    ///         mirror of {capLenderHeldReservations}.
+    ///         mirror of {capActiveHeld}.
     function capBorrowerHeldReservation(uint256 loanId, address holder, uint256 held) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 reserved = s.borrowerProceedsEncumbered[loanId];

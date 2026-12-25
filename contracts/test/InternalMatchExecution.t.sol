@@ -1709,13 +1709,11 @@ contract InternalMatchExecutionTest is SetupTest {
         );
     }
 
-    /// @notice #585 P1 fix — VPFI internal-match proceeds are RESERVED in the
-    ///         stored lender's vault (ticking the `encumbered` aggregate that
-    ///         `withdrawVPFIFromVault`'s guard subtracts), so a transferred-
-    ///         away lender cannot front-run the holder's claim via the VPFI
-    ///         unstake path. The reservation releases atomically when the
-    ///         current holder claims. Non-VPFI proceeds carry no reservation.
-    function test_585_vpfiProceeds_reservedThenReleasedOnClaim() public {
+    /// @notice An internal match's proceeds are reserved in the stored
+    ///         lender's vault in whatever asset they are paid, so they wait
+    ///         for the position's holder; the holder's claim releases the
+    ///         reservation in the same step.
+    function test_585_proceeds_reservedThenReleasedOnClaim() public {
         // Designate mockERC20 as the VPFI token.
         vm.prank(owner);
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
@@ -1735,13 +1733,13 @@ contract InternalMatchExecutionTest is SetupTest {
         assertEq(
             TestMutatorFacet(address(diamond)).getEncumberedRaw(lender, mockERC20, 0),
             1000,
-            "VPFI proceeds reserved against the unstake path"
+            "A's proceeds are reserved for the position's holder"
         );
-        // B's proceeds are non-VPFI → no reservation.
+        // B's proceeds, in another asset, are reserved the same way.
         assertEq(
             TestMutatorFacet(address(diamond)).getEncumberedRaw(lenderB, mockCollateralERC20, 0),
-            0,
-            "non-VPFI proceeds carry no reservation"
+            1000,
+            "B's proceeds are reserved for the position's holder"
         );
 
         // Lender position transferred; the current holder claims → reservation

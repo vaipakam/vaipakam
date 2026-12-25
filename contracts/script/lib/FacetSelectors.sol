@@ -124,7 +124,7 @@ library FacetSelectors {
 
     /// @notice Full external selector surface of {ProfileFacet} (34).
     function profile() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](34);
+        s = new bytes4[](35);
         s[0] = ProfileFacet.updateKYCStatus.selector;
         s[1] = ProfileFacet.getUserCountry.selector;
         s[2] = ProfileFacet.isKYCVerified.selector;
@@ -164,6 +164,8 @@ library FacetSelectors {
         // #3974 — the strict opening screen's marker.
         s[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
         s[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
+        // The opening steps' own read: the whole screen (PLT-067).
+        s[34] = ProfileFacet.openingSanctionsStatus.selector;
     }
 
     /// @notice Full external selector surface of {VaipakamNFTFacet} (26) — mirrors

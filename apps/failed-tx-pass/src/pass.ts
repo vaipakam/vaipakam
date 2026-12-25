@@ -31,10 +31,9 @@ import type { CodeName } from '@vaipakam/lib/txExplainer';
 import { ExplorerFailure, type Explorer } from './explorer';
 import { IndexerFailure, type IndexerClient, type PassState } from './indexer';
 import { recordFor, type FailedTxRecord, type FoundBy } from './record';
-import { RpcFailure, hex, num, type Rpc } from './rpc';
+import { RpcFailure, StatedFailure, hex, num, statedText, type Rpc } from '@vaipakam/lib/nodeRpc';
 import type { ChainPlan } from './chains';
 import { MAX_RECORDS_PER_WRITE } from '@vaipakam/lib/failedTxBounds';
-import { redactSecrets } from '@vaipakam/lib/errorDescription';
 
 export interface PassSettings {
   /** The most blocks one run moves the cursor by (a catch-up is spread over runs). */
@@ -122,12 +121,12 @@ interface Block {
   timestamp: string;
 }
 
-class Hold extends Error {}
+class Hold extends StatedFailure {}
 /** The explorer will not serve the list on this network: the run falls back to sends-and-audit. */
-class ListUnreadable extends Error {}
+class ListUnreadable extends StatedFailure {}
 
 const isWait = (e: unknown) => (e instanceof RpcFailure && e.kind === 'transient') || (e instanceof ExplorerFailure && e.kind === 'transient');
-const why = (e: unknown) => (e instanceof Error ? redactSecrets(e.message) : 'unknown failure');
+const why = statedText;
 const dayOf = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
 export async function runChain(ctx: RunContext): Promise<RunResult> {
@@ -157,7 +156,7 @@ export async function runChain(ctx: RunContext): Promise<RunResult> {
 
   const block = async (n: number | 'safe'): Promise<Block> => {
     const b = await rpc.call<Block | null>('eth_getBlockByNumber', [typeof n === 'number' ? hex(n) : n, false]);
-    if (!b) throw new RpcFailure('transient', null, `block ${String(n)} is not yet known to the node`);
+    if (!b) throw new RpcFailure(`block ${String(n)}`, 'not-yet-known');
     return b;
   };
   /** The block's hash, read twice; undefined when the two reads disagree. */
@@ -286,7 +285,7 @@ export async function runChain(ctx: RunContext): Promise<RunResult> {
           }
         }
       } else if (plan.mode === 'list-and-audit') {
-        if (!ctx.explorer) throw new Error('list-and-audit mode without an explorer');
+        if (!ctx.explorer) throw new StatedFailure('list-and-audit mode without an explorer');
         try {
           const listed = async (addresses: string[], a: number, b: number): Promise<void> => {
             for (const address of addresses) {

@@ -36,9 +36,11 @@ export function approvalRowText(a: { allowance: bigint; steps: number; cap: bigi
 
 /** What a confirmation after the reviewed moment does. `capped`: the moment
  *  is the grace end, after which the protocol refuses any repayment. */
-export function lateConfirmationLines(w: { capped: boolean; time: string; totalNow: bigint; totalBy: bigint }, copy: Copy): string[] {
+export function lateConfirmationLines(w: { capped: boolean; time: string; totalNow: bigint; totalBy: bigint; fromVault?: boolean }, copy: Copy): string[] {
   if (w.capped) return [copy.format('repay.loseGraceEnds', { time: w.time })];
-  const lines = [copy.format('repay.loseLate', { time: w.time })];
+  // #4211: no approval caps a payment from the vault, so a later one takes
+  // the protocol's figure then, as long as the vault can pay it.
+  const lines = [w.fromVault ? copy.format('vaultPay.loseLate', { time: w.time }) : copy.format('repay.loseLate', { time: w.time })];
   if (w.totalBy === w.totalNow) lines.push(copy.text('repay.loseSame'));
   return lines;
 }

@@ -124,6 +124,26 @@ export function proofFromSigned(signed) {
 }
 
 /**
+ * The offer terms the consumed typed-data step signed: every field of its
+ * message but the vault header. The contract hashes the whole offer into the
+ * commitment, so the transaction must carry these values and no others, a
+ * window that would accept a neighbouring one included.
+ *
+ * @param {{ params?: unknown[] } | null} signed the consumed sign step's record
+ */
+export function signedOfferParams(signed) {
+  if (!signed?.params) return null;
+  const { message } = JSON.parse(String(signed.params[1]));
+  const header = new Set(VAULT_HEADER_FIELDS.map((f) => f.name));
+  return Object.fromEntries(
+    Object.entries(message)
+      .filter(([name]) => !header.has(name))
+      // JSON carries every integer as a decimal string.
+      .map(([name, v]) => [name, typeof v === 'string' && /^\d+$/.test(v) ? BigInt(v) : v]),
+  );
+}
+
+/**
  * `owner`'s vault address whether or not it exists yet (#3393): the
  * Diamond's CREATE2, salted by the owner, of the beacon proxy whose
  * init-code hash the beacon states (`PROXY_INIT_CODE_HASH`). The same rule

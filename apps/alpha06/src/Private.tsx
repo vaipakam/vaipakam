@@ -1,3 +1,9 @@
+import { useAdvancedText, useTransactionText, useLiquidationText, useTokenNotice } from './transactionContext.ts'
+import {DisplayLanguage,useDisplayText} from './displayContext.ts'
+import {useContext} from 'react'
+import {privateText} from './privateCopy.ts'
+import { Notice } from './Notice.tsx'
+import { refusal } from './waveRefusal.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { PublicationChoice, PublicationStatus } from './PublicationControls.tsx'
@@ -30,20 +36,23 @@ import {
 type Link = Awaited<ReturnType<typeof decode>>
 const href = (raw: string) => location.origin + location.pathname + '#/portfolio/private/' + encodeURIComponent(raw)
 function Summary({ o }: { o: Invite }) {
+  const locale=useContext(DisplayLanguage)
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const { pair, amount, collateral } = tradeFor(o, true)
   return (
     <div className="privRow">
       <strong>
-        {exact(amount)} {pair.coin} · {pct(o.rate)} APR · {o.days} days
+        {exact(amount)} {pair.coin} · {pct(o.rate)} APR · {o.days} {txText('days')}
       </strong>
       <div>
-        Collateral · {exact(collateral)} {pair.pledge}
+        {txText('Collateral')} · {exact(collateral)} {pair.pledge}
       </div>
-      <div>Accept before {new Date(Number(o.expiry) * 1000).toLocaleString()}</div>
+      <div>{a('until')} {new Date(Number(o.expiry) * 1000).toLocaleString(locale)}</div>
       <p>
-        Lender · {o.maker}
+        {a('lender')} · <bdi>{o.maker}</bdi>
         <br />
-        Borrower · {o.taker}
+        {a('borrower')} · <bdi>{o.taker}</bdi>
       </p>
     </div>
   )
@@ -61,6 +70,8 @@ function Sent({
   remove: () => void
   reuse: (o: Invite, replace: boolean) => void
 }) {
+  const locale=useContext(DisplayLanguage)
+  const tr=privateText(locale)
   const p = useWalletProvider()
   const [link, set] = useState<Link>(),
     [result, record] = useState<Awaited<ReturnType<typeof details>>>()
@@ -103,25 +114,25 @@ function Sent({
       {result && link && (
         <>
           <div>
-            Remaining · {exact(result.remaining)} of {exact(BigInt(link.offer.amount))} {coin}
+            {tr('Remaining')} · {exact(result.remaining)} / {exact(BigInt(link.offer.amount))} {coin}
           </div>
           {active && (
             <>
-              <div>Ready to lend · {result.ready === undefined ? 'Unavailable' : exact(result.ready) + ' ' + coin}</div>
+              <div>{tr('Ready to lend')} · {result.ready === undefined ? tr('Unavailable') : exact(result.ready) + ' ' + coin}</div>
               {result.gap !== undefined && result.gap > 0n && (
                 <p>
-                  Funding short by {exact(result.gap)} {coin}. Check{' '}
-                  <a href="#/portfolio/funds">vault funds and controls</a>.
+                  {tr('Funding short by')} · {exact(result.gap)} {coin} ·{' '}
+                  <a href="#/portfolio/funds">{tr('Vault funds and controls')}</a>.
                 </p>
               )}
-              {status === 'Partly filled' && <p>The remaining amount cannot be taken directly with this link.</p>}
+              {status === 'Partly filled' && <p>{tr('The remaining amount cannot be taken directly with this link.')}</p>}
             </>
           )}
-          <small>Checked at block {String(result.block)} · Funds can change.</small>
+          <small>{tr('Checked at block')} {String(result.block)} · {tr('Funds can change.')}</small>
         </>
       )}
       <div className="privActions">
-        <button onClick={() => retry(attempt + 1)}>Recheck</button>
+        <button onClick={() => retry(attempt + 1)}>{tr('Recheck')}</button>
         {result && link && p && (
           <>
             {status === 'Outstanding' && (
@@ -133,16 +144,16 @@ function Sent({
                   })
                 }
               >
-                Copy private link
+                {tr('Copy private link')}
               </button>
             )}
             <button onClick={() => reuse(link.offer, active)}>
-              {active ? 'Cancel and recreate' : 'Create similar offer'}
+              {active ? tr('Cancel and recreate') : tr('Create similar offer')}
             </button>
             {active ? (
-              <button onClick={() => ask(!confirm)}>{confirm ? 'Keep offer' : 'Cancel offer'}</button>
+              <button onClick={() => ask(!confirm)}>{confirm ? tr('Keep offer') : tr('Cancel offer')}</button>
             ) : (
-              <button onClick={remove}>Remove local copy</button>
+              <button onClick={remove}>{tr('Remove local copy')}</button>
             )}
             {active && confirm && (
               <button
@@ -158,7 +169,7 @@ function Sent({
                   })
                 }
               >
-                Confirm cancellation on-chain · gas applies
+                {tr('Confirm cancellation on-chain · gas applies')}
               </button>
             )}
           </>
@@ -184,6 +195,11 @@ function Review({
   close: () => void
   progress: (s: string) => void
 }) {
+  const tr=privateText(useContext(DisplayLanguage))
+  const tokenNotice = useTokenNotice()
+  const stampText = useLiquidationText()
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const { o, r } = v,
     { pair, amount, days, rate, lend } = r.trade
   const [yes, agree] = useState(false)
@@ -192,53 +208,51 @@ function Review({
   const gap = r.stake - r.balance
   return (
     <>
-      <h2>{lend ? 'Review private offer' : 'Review borrowing'}</h2>
+      <h2>{lend ? a('review') + ' · ' + a('private') : txText('Review request')}</h2>
+          {r.stamp && <p className="fundFlow">{stampText(r.stamp)}</p>}
       <Summary o={o} />
       <FundFlow amount={lend ? exact(amount)+' '+pair.coin : exact(r.stake)+' '+pair.pledge}
         from={lend?'Your vault':'Your wallet'} to={lend?'Loan funding on acceptance':'Pledged collateral'}
         effect={lend?'Signing does not move funds. A valid offer can be filled until cancelled or expired.':'Acceptance opens a loan. Net borrowed funds go to your vault.'}/>
       <p>
-        {lend ? 'Free in your vault' : 'Collateral in your wallet'} · {exact(r.balance)}{' '}
+        {lend ? a('free') : txText('Collateral') + ' · ' + txText('Your wallet')} · {exact(r.balance)}{' '}
         {lend ? pair.coin : pair.pledge}
       </p>
       <p>
-        Loan-to-value / opening limit ·{' '}
-        {r.ltv != null && r.cap != null ? pct(Number(r.ltv)) + ' / ' + pct(Number(r.cap)) : 'Unavailable'}
+        {txText('Loan-to-value / opening limit')} ·{' '}
+        {r.ltv != null && r.cap != null ? pct(Number(r.ltv)) + ' / ' + pct(Number(r.cap)) : txText(tr('Unavailable'))}
       </p>
       <p>
-        Estimated opening fee {exact(fee)} {pair.coin} · Borrower receives {exact(amount - fee)} {pair.coin} in their
-        vault. At maturity the borrower owes about {exact(amount + interest)} {pair.coin}. Estimated lender interest
-        after the {pct(Number(r.share))} protocol share is {exact(interest - (interest * r.share) / 10000n)} {pair.coin}
-        .
+        {txText('Opening fee')} ≈ {exact(fee)} {pair.coin} · {txText('Borrower receives in vault')} ≈ {exact(amount - fee)} {pair.coin}
+        <br/>{a('borrower')} · {a('due')} ≈ {exact(amount + interest)} {pair.coin}
+        <br/>{txText('Protocol share of interest')} · {pct(Number(r.share))}
+        <br/>{a('lender')} · {txText('Estimated net interest at maturity · {amount} after protocol fees, assuming a full fill at this rate.',{amount:exact(interest - (interest * r.share) / 10000n)+' '+pair.coin})}
       </p>
       <p>
-        Before discounts and gas. Fee limits · {pct(o.fee)} opening, {pct(o.share)} of interest. One full loan, due{' '}
-        {days} days after acceptance. Partial repayment allowed. Early repayment reduces interest.
+        {a('feeCaps',{fee:pct(o.fee),share:pct(o.share),days})} {txText('Partial repayment allowed.')} {txText('Early repayment reduces interest.')}
       </p>
       <p>
-        Collateral can be liquidated. The lender may recover less than the loan or receive collateral instead.{' '}
-        {r.tokenWarning} {r.warning} {r.band.outside && 'This rate is far from the market average.'}
+        {a('loss')}{' '}
+        {r.tokenWarning && tokenNotice(r.tokenWarning,false)} {r.warning} {r.band.outside && a('outlier')}
       </p>
       {lend ? (
         <p>
-          Signing costs no gas and reserves nothing. The borrower can take this amount once from your vault before
-          expiry. Cancelling requires a transaction.
+          {a('noReserve')}
         </p>
       ) : (
         <p>
-          Collateral approval · {exact(r.allowance)} {pair.pledge}.{' '}
+          {txText('Collateral')} · {txText('Current approval')} · {exact(r.allowance)} {pair.pledge}.{' '}
           {r.allowance === 0n
-            ? 'Approve the exact collateral, then sign and confirm the loan.'
-            : 'Sign and confirm the loan.'}
+            ? a('approveExact')
+            : a('signLoan')}
         </p>
       )}
       {original ? (
         <div className="privRow">
-          <h3>Cancel the original first</h3>
+          <h3>{tr('Cancel the original first')}</h3>
           <Summary o={original} />
           <p>
-            Gas applies. Cancellation permanently stops new fills once confirmed. It cannot reverse a loan that already
-            opened. You will review and sign a new offer separately.
+            {a('cancelEffect')}
           </p>
           <button
             onClick={() =>
@@ -249,15 +263,13 @@ function Review({
               })
             }
           >
-            Confirm cancellation on-chain
+            {a('cancelPrivate')}
           </button>
         </div>
       ) : gap > 0n && lend ? (
         <>
           <p>
-            Adding funds covers the free balance gap. Protected funds may still need a Ready increase. This requires an
-            exact approval and a transaction. If interrupted, check remaining approvals in Portfolio. Funds remain
-            subject to vault withdrawal limits. Review the offer again afterwards.
+            {a('gap')}
           </p>
           <button
             onClick={() =>
@@ -268,16 +280,15 @@ function Review({
               })
             }
           >
-            Add {exact(gap)} {pair.coin} to your vault
+            {a('add')} · {exact(gap)} {pair.coin} · {txText('Your vault')}
           </button>
         </>
       ) : !lend && r.allowance !== 0n && r.allowance !== r.stake ? (
-        <p>Reset your existing approval in Portfolio first.</p>
+        <p>{a('reset')}</p>
       ) : (
         <>
           <label className="privCheck">
-            <input type="checkbox" checked={yes} onChange={(e) => agree(e.target.checked)} />I accept these terms and
-            risks{r.band.outside ? ', including the unusual rate' : ''}.
+            <input type="checkbox" checked={yes} onChange={(e) => agree(e.target.checked)} />{a('accept')} {r.band.outside && a('unusual')}
           </label>
           <button
             disabled={!yes}
@@ -294,11 +305,11 @@ function Review({
               })
             }
           >
-            {lend ? 'Sign private offer' : 'Accept and borrow'}
+            {lend ? a('privateSign') : a('acceptBorrow')}
           </button>
         </>
       )}
-      <button onClick={close}>Back</button>
+      <button onClick={close}>{a('back')}</button>
     </>
   )
 }
@@ -312,7 +323,11 @@ export default function Private({
   fragment?: string
   payload?: string
 }) {
+  const txText = useTransactionText()
+  const locale=useContext(DisplayLanguage)
+  const tr=privateText(locale)
   const p = useWalletProvider()
+  const display=useDisplayText()
   const [book, set] = useState<Book | undefined>(() => {
     try {
       return loadBook(a)
@@ -368,8 +383,9 @@ export default function Private({
     try {
       tell(await action())
     } catch (e) {
+      const reason = refusal(e)
       tell(
-        e instanceof Error && e.constructor === Error && e.message.length < 145
+        reason ? reason : e instanceof Error && e.constructor === Error && e.message.length < 145
           ? e.message
           : 'Could not complete this step. Check wallet activity and approvals before retrying.',
       )
@@ -442,17 +458,16 @@ export default function Private({
   const tabs = ['New offer', 'Contacts', 'Sent offers']
   return (
     <section className="panel priv">
-      <a href="#/portfolio">← Portfolio</a>
+      <a href="#/portfolio">← {display('Portfolio')}</a>
       <h1>
-        <LockKeyhole /> Private offers<Help topic="private/offers"/>
+        <LockKeyhole /> {tr('Private offers')}<Help topic="private/offers"/>
       </h1>
       <PublicationChoice />
-      <p>Your wallet provider can see checks and transactions. Accepted loans are public.</p>
-      {notice && <p role="status">{notice}</p>}
+      <p>{tr('Your wallet provider can see checks and transactions. Accepted loans are public.')}</p>
+      {notice && <p role="status">{tr(notice)}</p>}
       {original && (
         <p>
-          Replacement draft · Your original offer stays active until cancellation confirms. Check the new expiry before
-          continuing.{' '}
+          {tr('Replacement draft · Your original offer stays active until cancellation confirms. Check the new expiry before continuing.')}{' '}
           <button
             disabled={busy}
             onClick={() => {
@@ -464,24 +479,24 @@ export default function Private({
               tell('Draft discarded. No cancellation requested.')
             }}
           >
-            Discard replacement
+            {tr('Discard replacement')}
           </button>
         </p>
       )}
-      {!book && <p>Browser storage unavailable. Enable site storage to save contacts and offers.</p>}
+      {!book && <p>{tr('Browser storage unavailable. Enable site storage to save contacts and offers.')}</p>}
       {backup && (
         <label>
-          Recovery link · keep a copy even if verification fails
+          {tr('Recovery link · keep a copy even if verification fails')}
           <input readOnly value={backup} onFocus={(e) => e.target.select()} />
         </label>
       )}
       {message && (
         <p role="status" className="privStatus">
-          {message}
+          <Notice text={tr(txText(message))}/>
         </p>
       )}
       {incoming && !received && message === unavailable && (
-        <button onClick={() => retry(attempt + 1)}>Retry verification</button>
+        <button onClick={() => retry(attempt + 1)}>{tr('Retry verification')}</button>
       )}
       <fieldset disabled={busy || !p}>
         {!incoming && book && (
@@ -499,7 +514,7 @@ export default function Private({
                   }}
                 >
                   <Icon size={16} />
-                  {x}
+                  {tr(x)}
                 </button>
               )
             })}
@@ -532,7 +547,7 @@ export default function Private({
                     })
                   }
                 >
-                  Check offer and review
+                  {tr('Check offer and review')}
                 </button>
               ) : address(a) === received.offer.maker && book ? (
                 <button
@@ -544,13 +559,13 @@ export default function Private({
                     })
                   }
                 >
-                  Save to sent offers
+                  {tr('Save to sent offers')}
                 </button>
               ) : (
-                <p>Connect the named borrower wallet to continue.</p>
+                <p>{tr('Connect the named borrower wallet to continue.')}</p>
               )}
               <p>
-                <a href={'#/markets/' + received.offer.pair}>Check pair access</a>
+                <a href={'#/markets/' + received.offer.pair}>{tr('Check pair access')}</a>
               </p>
             </>
           )
@@ -572,10 +587,9 @@ export default function Private({
           ) : tab === 'Sent offers' ? (
             <>
               <p>
-                Saved in this browser. Keep copies of outstanding links so you can reopen and cancel them. Clearing site
-                data does not cancel an offer.
+                {tr('Saved in this browser. Keep copies of outstanding links so you can reopen and cancel them. Clearing site data does not cancel an offer.')}
               </p>
-              {!book.sent.length && <p>No private offers saved here.</p>}
+              {!book.sent.length && <p>{tr('No private offers saved here.')}</p>}
               <Pages
                 rows={book.sent}
                 size={5}
@@ -601,12 +615,12 @@ export default function Private({
             </>
           ) : (
             <>
-              <h2>Who can take this offer?<Help topic="private/offers"/></h2>
+              <h2>{tr('Who can take this offer?')}<Help topic="private/offers"/></h2>
               <label>
-                One wallet
+                {tr('One wallet')}
                 <input
                   list="contacts"
-                  placeholder="Paste an address or choose a contact"
+                  placeholder={tr('Paste an address or choose a contact')}
                   value={recipient}
                   onChange={(e) => choose(e.target.value.trim())}
                 />
@@ -618,10 +632,10 @@ export default function Private({
                   </option>
                 ))}
               </datalist>
-              <p>Each signed link can open a separate loan. Forwarding the same link doesn’t change the recipient.</p>
+              <p>{tr('Each signed link can open a separate loan. Forwarding the same link doesn’t change the recipient.')}</p>
               <div className="privGrid">
                 <label>
-                  Loan / collateral
+                  {tr('Loan / collateral')}
                   <select
                     value={pair.id}
                     onChange={(e) => {
@@ -636,27 +650,27 @@ export default function Private({
                   </select>
                 </label>
                 <label>
-                  Loan term in days
+                  {tr('Loan term in days')}
                   <input inputMode="numeric" value={term} onChange={(e) => days(e.target.value)} />
                 </label>
                 <label>
-                  You lend · {pair.coin}
+                  {tr('You lend')} · {pair.coin}
                   <input inputMode="decimal" value={amount} onChange={(e) => size(e.target.value)} />
                 </label>
                 <label>
-                  Collateral · {pair.pledge}
+                  {txText('Collateral')} · {pair.pledge}
                   <input inputMode="decimal" value={pledge} onChange={(e) => secure(e.target.value)} />
                 </label>
                 <label>
-                  Annual rate (%)
+                  {tr('Annual rate (%)')}
                   <input inputMode="decimal" value={rate} onChange={(e) => price(e.target.value)} />
                 </label>
                 <label>
-                  Link expires in
+                  {tr('Link expires in')}
                   <select value={hours} onChange={(e) => expire(Number(e.target.value))}>
                     {[1, 24, 72, 168].map((h) => (
                       <option value={h} key={h}>
-                        {h} hours
+                        {locale==='en'?h+' hours':new Intl.NumberFormat(locale,{style:'unit',unit:'hour',unitDisplay:'long'}).format(h)}
                       </option>
                     ))}
                   </select>
@@ -692,9 +706,9 @@ export default function Private({
                     })
                   }
                 >
-                  Review private offer
+                  {tr('Review private offer')}
                 </button>
-                <a href={'#/markets/' + pair.id}>Check pair access</a>
+                <a href={'#/markets/' + pair.id}>{tr('Check pair access')}</a>
               </div>
             </>
           ))

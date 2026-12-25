@@ -36,6 +36,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+import { forcedCloseCopyFrom } from './forcedCloseCopy.mjs';
 import { between, blockFrom, stripLineComments } from './sourceBlock.mjs';
 
 const DRIVE = path.join(
@@ -368,8 +369,8 @@ describe('a funds defect that was READ outranks every blocker', () => {
     expect(binding).toContain('err.message');
     // The validation itself still throws rather than returning a partial
     // bundle: the catch classifies the failure, it does not tolerate it.
-    expect(src, 'the copy validation still fails loudly').toContain(
-      'is missing from ',
+    expect(() => forcedCloseCopyFrom({ copy: { forcedClose: {} } }, 'en-US')).toThrow(
+      /is missing from src\/i18n\/locales\/en\.json/,
     );
   });
 });

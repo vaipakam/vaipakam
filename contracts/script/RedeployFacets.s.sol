@@ -53,6 +53,7 @@ import {HeldLegParkCrossing} from "./lib/HeldLegParkCrossing.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
+import {InPlaceChange} from "./lib/InPlaceChange.sol";
 import {FacetSelectors} from "./lib/FacetSelectors.sol";
 import {RefinanceRecordRollout} from "./lib/RefinanceRecordRollout.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
@@ -190,6 +191,8 @@ contract RedeployFacets is Script {
     ///      `Signers` (#3891), so a rehearsal signs as the impersonated
     ///      deployer address and a real run with the key.
     function _redeployWith(address diamond, Signer memory deployer) internal {
+        // A live network takes new code only by a fresh deploy; see InPlaceChange.
+        InPlaceChange.requireLocal("RedeployFacets");
         console.log("Diamond:", diamond);
         // #2092 item 1 — refuse code that drops a storage-layout fact this
         // chain records, before anything is broadcast (needs `--ffi`); the

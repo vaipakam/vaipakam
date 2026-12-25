@@ -852,29 +852,16 @@ contract PrepayListingFacet is
         // keys by `address(this)`, so an executor-context call would
         // miss the diamond's sanctions oracle config).
         //
-        // #1144 (S10 Invariant B) — SCENARIO-DEPENDENT (Codex #1146-r2 P2):
-        //  - Scenario A (pre-loan, `offerIdToLoanId == 0`): `borrowerWallet` (the
-        //    offer creator/seller) is the live proceeds recipient and this is its
-        //    ONLY screen. A fail-OPEN `_assertNotSanctioned` would let a seller
-        //    flagged after listing fill during an outage, so use the registry-aware
-        //    fail-closed bar — paired with `syncPrepaySaleOffer` registering the
-        //    Scenario-A creator (r1 P1).
-        //  - Scenario B (accepted): the sale settles through
-        //    `_settleLoanFromParallelSale`, which screens the CURRENT
-        //    borrower-position holder live (`assertRecipientNotBarred`; the
-        //    lender's share goes to a claim row), and `borrowerWallet` here is the STORED
-        //    original seller — NOT a live recipient. Applying the registry bar would
-        //    let a stale/original-seller marker revert a clean current holder's fill,
-        //    so keep the fail-open screen on that vestigial party.
-        //  - #3744: in Scenario A the proceeds go to the holder of the offer's
-        //    token, so that holder is screened with the same fail-closed bar.
-        if (LibVaipakam.storageSlot().offerIdToLoanId[uint256(offerId)] == 0) {
-            LibVaipakam.assertRecipientNotBarred(borrowerWallet);
-            address holder = LibOfferRefund.holder(LibVaipakam.storageSlot().offers[uint256(offerId)]);
-            if (holder != borrowerWallet) LibVaipakam.assertRecipientNotBarred(holder);
-        } else {
-            LibVaipakam._assertNotSanctioned(borrowerWallet);
-        }
+        // Before a loan exists the seller and the holder of the offer's token
+        // (#3744, where the proceeds go) are the parties of this sale, and this
+        // is their only screen. Once the offer has become a loan, the seller
+        // recorded here is paid nothing: the settlement screens the CURRENT
+        // holder of the borrower position, and a flag on an earlier holder
+        // never holds back a clean one (PLT-064).
+        if (LibVaipakam.storageSlot().offerIdToLoanId[uint256(offerId)] != 0) return;
+        LibVaipakam.assertRecipientNotBarred(borrowerWallet);
+        address holder = LibOfferRefund.holder(LibVaipakam.storageSlot().offers[uint256(offerId)]);
+        if (holder != borrowerWallet) LibVaipakam.assertRecipientNotBarred(holder);
     }
 
     /// @notice T-086 Round-8 (#358) — emitted on every

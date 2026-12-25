@@ -64,8 +64,9 @@ section 8 at commit `fd82367df8`.
 | VLT-043 | K | PD "4.6", the paragraph on a loan for one transaction. FL "2", "4.2", "4.3", "4.7" to "4.9": the own record, the measured return and the screens. | d11c2f2a6fd756b0 |
 | VLT-044 | K | OP "3.3" and "3.7.4", the seller's claim. | 9b90fcd1331b1197 |
 | VLT-045 | K | OP "3.3", Consolidation. OP "3.7.4", custody moved to a new holder. | 3c38d26d52608837 |
-| VLT-046 | N | New, with VLT-036: anyone but the holder is refused a collection with no allowance in force, while its switch is off, or on a loan that was not repaid; a loan ended by a default, a liquidation or the fallback is collected only by its holder. The owner approved on 2026-12-20, 00:50 UTC. | 59e4bcd04d549bfd |
+| VLT-046 | N | New, with VLT-036: anyone but the holder is refused a collection with no allowance in force, while its switch is off, or on a loan that was not repaid; a loan ended by a default, a liquidation or the fallback is collected only by its holder. The owner approved on 2026-12-20, 00:50 UTC. Changed: a collection run by another needs no allowance and no switch where the holder's account is recovered (VLT-048); the owner approved the text on 2026-12-23, 05:23 UTC. | 5d1a64a8694da6f0 |
 | VLT-047 | N | New, with VLT-167 and VLT-168: anyone but the owner is refused a refill of a group's collateral reserve when none is due, naming the group and the reason. The design for funding a reserve from one's own vault and the refill folded into it (#4534, from #4722), and the security review's conditions; the owner approved the text on 2026-12-20, 04:00 UTC. Changed: a refill is not due when the least of VLT-167's limits leaves nothing to move, which also covers the owner's most for the refill window being used. Raised by the review of the text's pull request; the owner approved on 2026-12-20, 04:40 UTC. | b6a19c58c38db6cd |
+| VLT-048 | N | New. Owner decision 2026-12-23 (05:23 UTC): once a loan has ended, anyone may run the collection of a side whose token a recovered account holds, into that account's own vault, for nothing, with no allowance and no switch. It goes further than the answer of 2026-12-20, which opened a collection by others for a repaid loan only, with the holder's allowance. Raised by the design of the recovery page (#5097). Approved by the owner on 2026-12-23, 05:23 UTC. | 106e40b6ba4d7508 |
 | VLT-050 | C | New as a statement. Its parts are kept: VO "Pause escape and implementation pinning", VO "Optional account protection", and PLT-060. Approved by the owner on 2026-11-22, 09:17 UTC. Changed with section 6: it cites VLT-500 for protection's delay. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with the withdrawal limit: its exceptions name the limit's delay. Approved by the owner on 2026-12-02, 16:21 UTC. Changed: the limit's exception says it never applies to the escape withdrawal, as VLT-093 states; no behaviour change. Approved by the owner on 2026-12-14, 17:25 UTC. | d7f6e945309eae23 |
 | VLT-051 | K | PD "4.4" | ac51a16884d12e07 |
 | VLT-052 | N | New. Raised by mistake VLT-M18. Approved by the owner on 2026-11-22, 09:17 UTC. | e3e8e51597f465c7 |
@@ -556,6 +557,10 @@ owner's confirmation. Each was read for conflict before it was entered.
   step opens for the holder in the same transaction stays out, so another party can neither choose
   what joins the holder's group nor make the holder's step fail. VLT-129 is unchanged. Raised by the
   review of the build (#4786); the owner approved on 2026-12-22, 08:54 UTC.
+- The new VLT-048 lets anyone run the collection of an ended loan's side for a recovered account,
+  into that account's own vault, and VLT-046 names the exception. The outcome table of section 2
+  names VLT-048 beside VLT-036. Raised by the design of the recovery page (#5097); the owner
+  approved on 2026-12-23, 05:23 UTC.
 
 ## Mistakes answered
 

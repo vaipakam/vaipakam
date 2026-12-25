@@ -1,4 +1,15 @@
-import {ManageItem} from './ItemPosition.tsx'
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
+import { useNftLoanText } from './nftLoanCopy.ts'
+import { NftRows } from './NftRows.tsx'
+import { repaymentLabels, windowLabels } from './advancedText.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
+import {utcStamp} from './datedOrder.ts'
+import { payoffParts } from './positionRules.ts'
+import {DraftFields} from "./managementDraft.ts"
+import { PartialCost, Release } from "./LoanPreview.tsx"
+import {PositionTarget} from "./PositionTarget.tsx"
+import {healthTextAtOpen} from "./ltv.ts"
+import { omission } from './holders.ts'
 import { Management } from './LenderOptions.tsx'
 import { manage, reviewManagement, submitManagement, type State, type Intent, type Review } from './management.ts'
 import { localTime } from './waitTime.ts'
@@ -26,8 +37,8 @@ import { Auto } from './Auto.tsx'
 import { Alerts, Insights, Health } from './Insights.tsx'
 import { estimate, type Funds } from './funds.ts'
 import { Balances, Transfer } from './Balances.tsx'
-import { subscribe, confirmations } from './confirmations.ts'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { subscribe, confirmations, receiptRevision } from './confirmations.ts'
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { assets, type Feed, type Pair, exact, parse, pct, short } from './model.ts'
 import { Dialog, History, Identity, Pages } from './ui.tsx'
@@ -66,17 +77,20 @@ export function Portfolio({
   feed?: Feed
   account: Address
 }) {
+  const t = useDisplayText()
+  const locale = useContext(DisplayLanguage)
   const selectedProvider = useWalletProvider()
   const own = (a: string) => !!a && a.toLowerCase() === account.toLowerCase()
   const loans = (feed?.loans ?? []).filter((l) =>
     [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own),
   )
   const recent = useSyncExternalStore(subscribe, () => confirmations(account))
+  const nftText = useNftLoanText()
   const [items, update] = useState<Awaited<ReturnType<typeof inventory>>>()
   const [error, fail] = useState(false),
     [nonce, reload] = useState(0)
   const { signal, minimum } = positionSignal(feed?.preview?.items ?? [], account, items?.loans ?? [], items?.orders ?? [])
-  const refreshKey = nonce + (recent?.[0].hash ?? '')
+  const refreshKey = nonce + ':' + receiptRevision(recent)
   useEffect(() => {
     let live = true
     let timer: number | undefined
@@ -149,14 +163,14 @@ export function Portfolio({
     <>
       {badge &&
         createPortal(
-          <span className="bellBadge" title="Wallet alerts unavailable">
+          <span className="bellBadge" title={t('Wallet alerts unavailable')}>
             !
           </span>,
           badge,
         )}
       {view !== 'background' && (
         <p role="status">
-          Cannot check wallet actions. <button onClick={() => reload((x) => x + 1)}>Retry</button>
+          {t('Cannot check wallet actions.')} <button onClick={() => reload((x) => x + 1)}>{t('Retry')}</button>
         </p>
       )}
     </>
@@ -187,7 +201,7 @@ export function Portfolio({
             render={(rows) =>
               rows.map((l) => (
                 <div className="between pad" key={l.id + String(l.borrower)}>
-                  Loan #{l.id} · {l.borrower ? 'Borrowing' : 'Lending'} ·{' '}
+                  Loan #{l.id} · {l.borrower ? t('Borrowing') : t('Lending')} ·{' '}
                   {l.status === 0 || l.status === 4
                     ? exact(l.principal) + ' ' + l.pair.coin + ' outstanding'
                     : (['Active', 'Repaid', 'Defaulted', 'Settled', 'Fallback pending', 'Internally matched'][
@@ -205,9 +219,11 @@ export function Portfolio({
         <>
           {section !== 'networks' && <div className="between portfolioBar">
             <p>{short(account)} · {network.name}</p>
-            <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
+            <button onClick={() => reload((x) => x + 1)}>{t('Refresh portfolio')}</button>
             <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
           </div>}
+          {section === 'positions' && !error && items && !!items.hiddenPositions &&
+            <p role="status">{omission(items.hiddenPositions, 'position')} Loans with multiple collateral assets are excluded.</p>}
           {section === 'positions' && payout && items && (payout.count > 0 || payout.missing > 0) && (
             <section className="panel pad payouts">
               <div className="between">
@@ -264,47 +280,45 @@ export function Portfolio({
           </div>
           </>}
           {section==='positions' && !error && !!items?.nftPositions.length && <>
-            <div className="between section"><h2>NFT positions <Help topic="nfts/collateral"/></h2></div>
-            <section className="panel"><Pages rows={items.nftPositions} render={rows=>rows.map(l=>
-              <article key={account+l.id+String(l.borrower)} className="accountRow">
-                <strong>{l.rent?l.borrower?'Renting':'Rented out':l.borrower?'NFT collateral · Borrowing':'NFT collateral · Lending'}</strong>
-                <div className="rowFacts"><span>#{l.id} · {['Active','Repaid','Defaulted','Settled'][l.status]??'Check position'}</span>
-                <small>{l.contract.slice(0,8)}…{l.contract.slice(-6)}</small></div>
-                <div className="rowControls"><ManageItem id={l.id} borrower={l.borrower} account={account}/></div>
-              </article>)}/></section>
+            <div className="between section"><h2>{nftText('positions')} <Help topic={items.nftPositions.every(l=>l.rent)?'nfts/renting':'nfts/collateral'}/></h2></div>
+            <section className="panel">
+              <Pages rows={items.nftPositions} render={rows =>
+                <NftRows rows={rows} blockNumber={items.blockNumber} account={account} />
+              } />
+            </section>
           </>}
           {section === 'positions' && <div className="between section">
-            <h2>Current positions<Help topic="borrowing/repayment"/></h2>
+            <h2>{t('Current positions')}<Help topic="borrowing/repayment"/></h2>
             {!!items?.loans.length && !error && <label className="listQuery">
-              <span>{positions.length} of {items.loans.length}</span>
-              <input type="search" aria-label="Filter positions" placeholder="Asset, loan # or role" value={positionQuery} onChange={e=>searchPositions(e.target.value)}/>
+              <span>{positions.length} / {items.loans.length}</span>
+              <input type="search" aria-label={t('Filter positions')} placeholder={t('Asset, loan # or role')} value={positionQuery} onChange={e=>searchPositions(e.target.value)}/>
             </label>}
           </div>}
           {(section === 'positions' || section === 'orders') && (error ? (
-            <p role="alert">Could not verify your positions. Refresh your portfolio.</p>
+            <p role="alert">{t('Could not verify your positions. Refresh your portfolio.')}</p>
           ) : !items ? (
-            <p>Reading position tokens…</p>
+            <p>{t('Reading position tokens…')}</p>
           ) : (
             section === 'positions' ?
               <section className="panel">
                 {!positions.length ? (
-                  <p className="empty">{items.loans.length ? <>No matching positions. <button onClick={()=>searchPositions('')}>Clear filter</button></> : 'No token loan positions found.'}</p>
+                  <p className="empty">{items.loans.length ? <>{t('No matching positions.')} <button onClick={()=>searchPositions('')}>{t('Clear filter')}</button></> : items.hiddenPositions ? t('No other token loan positions found.') : t('No token loan positions found.')}</p>
                 ) : (
                   <Pages
                     key={positionQuery} rows={positions}
                     render={(rows) =>
                       rows.map((l) => (
                         <article className="accountRow" key={l.id + String(l.borrower)}>
-                          <div><Identity pair={l.pair} /><small>{l.borrower ? 'Borrowing' : 'Lending'}</small></div>
-                          <div className="rowFacts"><strong>Loan #{l.id} ·{' '}
-                          {l.status === 0
-                            ? 'Active'
+                          <div><Identity pair={l.pair} /><small>{l.borrower ? t('Borrowing') : t('Lending')}</small></div>
+                          <div className="rowFacts"><strong>{t('Loan')} #{l.id} ·{' '}
+                          {t(l.status === 0
+                            ? (locale === 'en' ? 'Active' : 'Active loan')
                             : l.status === 1
                               ? (l.pending ? 'Repaid · Available to claim' : 'Repaid')
                               : l.status === 4
                                 ? 'Fallback pending'
-                                : l.status === 2 ? 'Defaulted' : l.status === 5 ? 'Closed by matching' : 'Settled'}</strong>
-                          {l.borrower ? <PartTerms loan={l}/> : <span>{exact(l.principal)} {l.pair.coin} principal · {pct(l.rate)} APR · {l.days ? l.days+' days' : 'Term unavailable'}</span>}
+                                : l.status === 2 ? 'Defaulted' : l.status === 5 ? 'Closed by matching' : 'Settled')}</strong>
+                          {l.borrower ? <PartTerms loan={l}/> : <span>{exact(l.principal)} {l.pair.coin} {locale === 'en' ? 'principal' : t('Loan principal')} · {pct(l.rate)} APR · {l.days ? l.days+' '+t(l.days === 1 ? 'day' : 'days') : t('Loan term unavailable')}</span>}
                           <Health l={l} />
                           {l.estimate && (
                             <small>
@@ -314,12 +328,12 @@ export function Portfolio({
                           )}
                           </div><div className="rowControls">
                           {l.status === 0 && (
-                            <button onClick={() => automate(l)}>{l.borrower ? 'Automate' : 'Renewal'}</button>
+                            <button onClick={() => automate(l)}>{l.borrower ? t('Automate') : t('Renewal')}</button>
                           )}
                           {l.status === 0 && l.borrower && (
-                            <button onClick={() => open(l)}>Convert or refinance</button>
+                            <button onClick={() => open(l)}>{t('Convert or refinance')}</button>
                           )}
-                          <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
+                          <button onClick={() => select(l)}>{t(l.borrower ? 'Manage borrowing' : 'Manage lending')}</button>
                           </div>
                         </article>
                       ))
@@ -328,15 +342,16 @@ export function Portfolio({
                 )}
               </section>
               : <>
-              <div className="section between"><h2>Orders you hold<Help topic="markets/orders"/></h2>
+              {!!items.hiddenOrders && <p role="status">{omission(items.hiddenOrders, 'order')} Orders with multiple collateral assets are excluded.</p>}
+              <div className="section between"><h2>{t('Orders you hold')}<Help topic="markets/orders"/></h2>
                 {!!items.orders.length && <label className="listQuery">
-                  <span>{offers.length} of {items.orders.length}</span>
+                  <span>{offers.length} / {items.orders.length}</span>
                   <input type="search" aria-label="Filter open orders" placeholder="Asset, order # or role" value={orderQuery} onChange={e=>searchOrders(e.target.value)}/>
                 </label>}
               </div>
               <section className="panel">
                 {!offers.length ? (
-                  <p className="empty">{items.orders.length ? <>No matching orders. <button onClick={()=>searchOrders('')}>Clear filter</button></> : 'No supported open orders found.'}</p>
+                  <p className="empty">{items.orders.length ? <>{t('No matching orders.')} <button onClick={()=>searchOrders('')}>{t('Clear filter')}</button></> : t('No supported open orders found.')}</p>
                 ) : (
                   <Pages
                     key={orderQuery} rows={offers}
@@ -348,7 +363,9 @@ export function Portfolio({
                             #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
                           </strong><small>{o.expired ? 'Expired · Cancellation releases funds' : 'Unfilled balance'}</small></div>
                           <div className="rowControls">
-                          {!o.lender && o.expired && (
+                          {o.term === 'dated' && <small>Due by {utcStamp(o.dueBy!)} · Cancellation only</small>}
+                          {o.term === 'unknown' && <small>Term unavailable · Cancellation only</small>}
+                          {!o.lender && o.expired && o.term === 'fixed' && (
                             <button
                               onClick={() => {
                                 renew({ account, pair: o.pair.id, amount: o.open, id: o.id })
@@ -399,6 +416,8 @@ export function Portfolio({
       )}
       {(view !== 'background' || market) && !batch && target && (
         <Manage
+          key={account+":"+target.id}
+          route={(l,action)=>{select(undefined); if(action==='automation') automate(l); else open(l)}}
           combine={
             'borrower' in target && eligible(target)
               ? () => collect({ loans: items?.loans ?? [], first: target })
@@ -420,16 +439,22 @@ function healthText(h?: bigint) {
   return h === undefined ? 'Unavailable' : exact((h / 10n ** 15n) * 10n ** 15n)
 }
 function Manage({
+  route,
   target,
   account,
   close,
   combine,
 }: {
+  route:(l:Holding,action:"automation"|"replace")=>void
   combine?: () => void
   target: Holding | HeldOffer
   account: Address
   close: () => void
 }) {
+  const language = useContext(DisplayLanguage)
+  const t = useDisplayText()
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const [credits, credit] = useState<ReturnType<typeof claimedFunds>>([])
   const [withdraw, choose] = useState<{ funds: Funds; preview: bigint }>()
@@ -439,6 +464,7 @@ function Manage({
     [msg, status] = useState(''),
     [hash, tx] = useState<Hex>(),
     [done, finish] = useState(false)
+  const [drafts]=useState(()=>new Map<string,string>())
   const [purpose, pick] = useState<Purpose>('Full repayment')
   const [source, from] = useState<Source>('Wallet')
   const token = purpose === 'Add collateral' ? target.pair.pledge : target.pair.coin
@@ -605,7 +631,7 @@ function Manage({
   }
   if (withdraw) return <Transfer funds={withdraw.funds} preview={withdraw.preview} close={close} />
   return (
-    <Dialog topic={position ? 'borrowing/repayment' : 'markets/orders'} title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
+    <Dialog topic={position ? position.borrower ? 'borrowing/repayment' : 'lending/exit' : 'markets/orders'} title={(position ? t('Loan')+' #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
       {!position && 'open' in target && !done && (
         <>
           <p>
@@ -627,24 +653,27 @@ function Manage({
         <>
           <Identity pair={position.pair} />
           {plan ? <section className="management">
-            <strong>{plan.title} · {network.name}</strong>
-            {plan.details.map((d,i)=><p key={i}>{d}</p>)}
-            <small>Block {String(plan.block)} · Review expires {localTime(plan.deadline)}. The transaction uses the state at execution.</small>
-            <button className="primary" disabled={busy} onClick={()=>operation(plan.intent,true)}>{plan.title}</button>
-            <button disabled={busy} onClick={()=>{preview(undefined);refresh(n=>n+1)}}>Back to position</button>
+            <strong>{a(plan.intent.kind)} · {network.name}</strong>
+            {language !== 'en' && <p>{plan.intent.kind === 'claim' && position.status === 4 ? a('claimFallback') : a(`${plan.intent.kind}Note` as const)}</p>}
+            {plan.details.map((d,i)=><p key={i} lang="en" dir="ltr">{d}</p>)}
+            <small>{a('block')} {String(plan.block)} · {a('expiry',{date:localTime(plan.deadline)})}</small>
+            <button className="primary" disabled={busy} onClick={()=>operation(plan.intent,true)}>{a(plan.intent.kind)}</button>
+            <button disabled={busy} onClick={()=>{preview(undefined);refresh(n=>n+1)}}>{language === 'en' ? 'Back to position' : a('back')}</button>
           </section> : !r ? (
             <>
               {position.status!==1 && (state ? <fieldset className="managementFrame" disabled={busy}>
-                <Management s={state} review={operation}/>
-                <button onClick={()=>refresh(n=>n+1)}>Refresh deadlines and options</button>
-              </fieldset> : state===null ? <p role="status">Position check unavailable. <button onClick={()=>refresh(n=>n+1)}>Retry</button></p> : <small>Checking deadlines and position…</small>)}
+                <DraftFields.Provider value={drafts}><Management s={state} review={operation}/></DraftFields.Provider>
+                <button className="refreshLoan" onClick={()=>refresh(n=>n+1)}>{t('Refresh deadlines and options')}</button>
+              </fieldset> : state===null ? <p role="status">{t('Position check unavailable.')} <button onClick={()=>refresh(n=>n+1)}>{t('Retry')}</button></p> : <small>{t('Checking deadlines and position…')}</small>)}
               {position.borrower && [0,4].includes(position.status) && state && (
                 <>
-                  <p>
-                    Outstanding · {exact(state.loan.principal)} {position.pair.coin} · Collateral{' '}
+                  {position.status===4 && <p>
+                    {a('remainingPrincipal')} · {exact(state.loan.principal)} {position.pair.coin} · {txText('Collateral')}{' '}
                     {exact(state.loan.collateralAmount)} {position.pair.pledge}
-                  </p>
-                  {state.stage==='Grace ended' && <p>Adding collateral does not reopen repayment or stop default settlement. Added funds can also be sold.</p>}
+                  </p>}
+                  {state.stage==='Grace ended' && <p>{a('closedAdd')}</p>}
+                  <section className="paymentPanel">
+                  <strong tabIndex={-1} data-task="payment">{t('Payment and collateral')}</strong>
                   <div className="loanActions">
                     {(['Full repayment', 'Partial repayment', 'Interest only', 'Add collateral'] as const).map((x) =>
                       (state.stage==='Grace ended' && x!=='Add collateral') || (position.status===4 && x!=='Full repayment' && x!=='Add collateral') || (x === 'Partial repayment' && !position.allowsPartialRepay) ? null : (
@@ -653,20 +682,22 @@ function Manage({
                           disabled={busy}
                           aria-pressed={purpose === x}
                           onClick={() => {
+                            if(x===purpose)return
                             pick(x)
                             input('')
                             status('')
                             if (x === 'Interest only') from('Wallet')
                           }}
                         >
-                          {x}
+                          {a(repaymentLabels[x])}
                         </button>
                       ),
                     )}
                   </div>
+                  <small>{t({'Full repayment':'Pay the total due. Claiming released funds is separate.','Partial repayment':'Enter principal only. Interest and fees are added separately.','Add collateral':'Pledge more collateral. Debt and maturity stay unchanged.','Interest only':'Principal stays unchanged.'}[purpose])}</small>
                   {purpose !== 'Interest only' && (
                     <>
-                      <p>Pay from</p>
+                      <p>{a('payFrom')} <Help topic="borrowing/payment-source"/></p>
                       <div className="switch">
                         {(['Wallet', 'Vault'] as const).map((x) => (
                           <button
@@ -678,14 +709,13 @@ function Manage({
                               status('')
                             }}
                           >
-                            {x}
+                            {txText(x)}
                           </button>
                         ))}
                       </div>
                       {source === 'Vault' && (
                         <p>
-                          Uses spendable funds already in your vault. Protected accounts can only use Ready funds.
-                          Holder delays apply.
+                          {a('vaultSpend')}
                         </p>
                       )}
                     </>
@@ -694,10 +724,10 @@ function Manage({
                     <>
                       <label>
                         {purpose === 'Add collateral'
-                          ? 'Extra collateral'
+                          ? a('moreAmount')
                           : purpose === 'Interest only'
-                            ? 'Maximum interest from wallet'
-                            : 'Principal to repay'}{' '}
+                            ? a('maxInterest')
+                            : a('payPrincipal')}{' '}
                         ({token})
                         <span className="input">
                           <input
@@ -711,15 +741,29 @@ function Manage({
                       </label>
                       {available !== undefined && (
                         <small>
-                          {source} · {exact(available)} {token}
+                          {txText(source)} · {exact(available)} {token}
                         </small>
                       )}
+                      {(purpose === 'Add collateral' || purpose === 'Partial repayment') && (
+                        <PositionTarget
+                          key={purpose + state.block}
+                          adding={purpose === 'Add collateral'}
+                          token={token}
+                          hf={state.hf}
+                          base={purpose === 'Add collateral' ? state.hf : state.principalHealth}
+                          size={purpose === 'Add collateral' ? state.loan.collateralAmount : state.loan.principal}
+                          available={available}
+                          busy={busy}
+                          set={input}
+                          amount={parse(part)}
+                        />
+                      )}
                       {purpose === 'Add collateral' && available !== undefined && (
-                        <Slider label="Available collateral" value={part} set={input} max={available} disabled={busy} />
+                        <Slider label={a('availableCollateral')} value={part} set={input} max={available} disabled={busy} />
                       )}
                       {purpose === 'Partial repayment' && (
                         <Slider
-                          label="Outstanding principal"
+                          label={a('remainingPrincipal')}
                           value={part}
                           set={input}
                           max={state.loan.principal}
@@ -727,135 +771,148 @@ function Manage({
                           partial
                         />
                       )}
+                      {purpose==='Partial repayment' && <PartialCost s={state} n={parse(part)}/>}
                       {purpose === 'Interest only' && (
                         <p>
-                          Pay up to the amount entered, limited to unpaid interest accrued at confirmation. Principal
-                          and maturity stay unchanged. Small payments below the protocol minimum may fail.
+                          {a('payInterestLimit')}
                         </p>
                       )}
                     </>
                   )}
+                  </section>
                 </>
               )}
               {(position.status===1 || (position.status===0 && (!position.borrower || (state && (state.stage!=='Grace ended' || purpose==='Add collateral')))) || (position.borrower && position.status===4 && state)) && <button disabled={busy} onClick={() => run('inspect')}>
                 {position.borrower && [0,4].includes(position.status)
-                  ? 'Review ' + purpose.toLowerCase()
-                  : 'Check current position'}
+                  ? language === 'en' ? 'Review ' + purpose.toLowerCase() : a('review')+' · '+a(repaymentLabels[purpose])
+                  : a('checkPosition')}
               </button>}
-            </>
-          ) : r.l.status === 1 ? (
+              {position.borrower && position.status===0 && state && state.stage!=='Grace ended' && <fieldset className="managementFrame" disabled={busy}><DraftFields.Provider value={drafts}><Release s={state} review={operation}/></DraftFields.Provider></fieldset>}
+              {position.status===0 && state && state.stage!=='Grace ended' && <fieldset disabled={busy} className="managementFrame">
+                <details className="releaseLoan" data-task="terms">
+                  <summary>{position.borrower?t('Loan terms and automation'):t('Renewal settings')}</summary>
+                  <small>{t('These settings open separately. Unsubmitted edits here will close.')}</small>
+                  <button onClick={()=>route(position,'automation')}>{position.borrower?t('Payments, reserves and renewal'):t('Manage renewal terms')}</button>
+                  {position.borrower && <button onClick={()=>route(position,'replace')}>{t('Conversion and refinancing')}</button>}
+                </details>
+              </fieldset>}
+          </>) : r.l.status === 1 ? (
             <>
-              {position.pending && <p role="status"><strong>Available to claim</strong> · {automatic || 'Checking automatic claim status…'}</p>}
+              {position.pending && <p role="status"><strong>{a('claimReady')}</strong> · {automatic || a('claimChecking')}</p>}
               <p>
                 {position.credits?.length ? (
                   <strong>
-                    Estimated payout · {position.credits.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')}
+                    {a('estimateClaim')} · {position.credits.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')}
                     <br />
                   </strong>
                 ) : (
-                  'The full payout could not be verified. Refresh your portfolio before claiming. '
+                  a('claimUnknown')+' '
                 )}
                 {!position.borrower && !!position.held && !!position.credits?.length && (
                   <>
-                    Includes {exact(position.held)} {position.pair.coin} held from earlier payments.{' '}
+                    {a('includesHeld',{amount:exact(position.held)+' '+position.pair.coin})}{' '}
                   </>
                 )}
-                Loan repaid. Funds are reserved for the holder of this position NFT. Claiming releases the funds to your
-                vault and retires the NFT. You can keep them there or withdraw to your wallet. Account controls can
-                delay withdrawal.
+                {a('repaidClaim')}
               </p>
               <button disabled={busy} onClick={() => run('confirm')}>
-                Claim to vault
+                {a('claim')}
               </button>
               {combine && (
                 <button disabled={busy} onClick={combine}>
-                  Review withdrawal or collateral options
+                  {a('otherOptions')}
                 </button>
               )}
             </>
           ) : (
             <>
               <p>
-                Principal {exact(r.l.principal)} {position.pair.coin}
+                {a('principal')} {exact(r.l.principal)} {position.pair.coin}
                 {r.l.status === 4
-                  ? ' · Fallback pending. Settlement can occur first. Added collateral may remain pledged without curing the loan.'
-                  : ' · Due ' + new Date(Number(r.maturity) * 1000).toLocaleString()}
+                  ? ' · '+a('pendingFallback')
+                  : ' · '+a('maturity')+' ' + new Date(Number(r.maturity) * 1000).toLocaleString()}
               </p>
               {r.l.status === 0 && <section className="draftRisk">
-                <strong>{repaymentWindow(r.at,r.maturity,r.graceEnd)} at review <Help topic="portfolio/deadlines"/></strong>
-                {r.graceEnd >= r.maturity && r.maturity > 0n && <small>Grace ends {new Date(Number(r.graceEnd)*1000).toLocaleString()}</small>}
-                {r.at > r.graceEnd ? <small>Ordinary repayment has closed. Default settlement may still be pending.</small> :
-                  r.at > r.maturity && <small>Late charges can accrue. The due date has passed.</small>}
+                <strong>{a(windowLabels[repaymentWindow(r.at,r.maturity,r.graceEnd)])} · {txText('At review')} <Help topic="portfolio/deadlines"/></strong>
+                {r.graceEnd >= r.maturity && r.maturity > 0n && <small>{a('graceEnd')} {new Date(Number(r.graceEnd)*1000).toLocaleString()}</small>}
+                {r.at > r.graceEnd ? <small>{a('closedPay')}</small> :
+                  r.at > r.maturity && <small>{a('pastDue')}</small>}
               </section>}
               <p>
-                Collateral {exact(r.l.collateralAmount)} {position.pair.pledge} · {pct(Number(r.l.interestRateBps))} APR
+                {txText('Collateral')} {exact(r.l.collateralAmount)} {position.pair.pledge} · {pct(Number(r.l.interestRateBps))} APR
               </p>
               <p>
-                {position.borrower ? r.purpose : "Borrower payoff quote"} · {r.purpose === 'Interest only' ? 'Up to ' : ''}
+                {position.borrower ? a(repaymentLabels[r.purpose]) : a('payoff')} · {r.purpose === 'Interest only' ? a('maximum')+' ' : ''}
                 {exact(r.due)} {token}
               </p>
+              {position.borrower && r.l.status===0 && r.purpose==='Full repayment' && (()=>{
+                const parts=payoffParts(r.l.principal,r.due,r.at,r.maturity)
+                return <section className="draftRisk">
+                  <span>Principal · {exact(r.l.principal)} {token}</span>
+                  {parts && <span>{parts.label} · {exact(parts.amount)} {token}</span>}
+                  <small>After repayment the borrower position holder can claim {exact(r.l.collateralAmount)} {position.pair.pledge} to their vault.</small>
+                </section>
+              })()}
               {r.held && (
                 <>
                   <p>
-                    Payments held for you · {exact(r.held[1])} {position.pair.coin}
+                    {a('heldForYou')} · {exact(r.held[1])} {position.pair.coin}
                   </p>
                   {r.held[1] > 0n &&
                     (r.held[3] ? (
                       <>
-                        <p>Claim to your vault. The remaining loan stays open.</p>
+                        <p>{a('heldOpen')}</p>
                         <button disabled={busy} onClick={() => run('confirm')}>
-                          Collect held payment
+                          {a('collect')}
                         </button>
                       </>
                     ) : (
-                      <p>This payment is currently frozen.</p>
+                      <p>{a('frozen')}</p>
                     ))}
                 </>
               )}
               {position.borrower && (
                 <>
                   <p>
-                    {source} balance · {r.available === undefined ? "Unavailable" : exact(r.available)} {token}
+                    {txText(source)} · {r.available === undefined ? txText('Unavailable') : exact(r.available)} {token}
                   </p>
                   <FundFlow from={source} to={purpose === 'Add collateral' ? 'Pledged collateral' : 'Loan settlement'}
-                    amount={exact(r.due)+' '+token+' at review'}
+                    caption="At review" amount={exact(r.due)+' '+token}
                     effect={purpose === 'Add collateral' ? 'Added collateral is reserved for this loan.' : 'Interest and fees can change before confirmation. Any claim is separate.'}/>
                   {purpose === 'Add collateral' && (
                     <div className="access">
                       <b>
-                        Collateral after adding funds · {exact(r.l.collateralAmount + r.part)} {token}
+                        {txText('Collateral')} · {exact(r.l.collateralAmount + r.part)} {token}
                       </b>
                       <p>
-                        Health factor · {healthText(r.hf)} →{' '}
-                        {healthText(projectedHealth(r.hf, r.l.collateralAmount, r.part))} estimated at current prices.
-                        Values below 1 risk liquidation. Added funds stay pledged and can be lost.
+                        HF · {txText(healthText(r.hf))} → ≈ {txText(healthText(projectedHealth(r.hf, r.l.collateralAmount, r.part)))} · {a('health')}
                       </p>
                     </div>
                   )}
                   {purpose === 'Partial repayment' && (
                     <p>
-                      Remaining principal · {exact(r.l.principal - r.part)} {token}. Payment includes{' '}
-                      {exact(r.due - r.part)} {token} in interest and any late fees.
+                      {a('partialDue',{amount:exact(r.l.principal - r.part)+' '+token,fees:exact(r.due - r.part)+' '+token})}
+                      {" "}{a("afterHealth")} · {txText(healthTextAtOpen(r.afterHealth))}
                     </p>
                   )}
                   {source === 'Vault' ? (
                     <p>
-                      No token approval.{' '}
+                      {a('noApproval')}{' '}
                       {purpose !== 'Add collateral' &&
-                        'The final debit can increase as interest and late fees accrue. The contract does not cap the vault debit.'}
+                        a('uncapped')}
                     </p>
                   ) : (
                     <p>
-                      Approve up to {exact(r.cap)} {token}. An unused approval remains until spent or reset.
+                      {a('upTo',{amount:exact(r.cap)+' '+token})}
                     </p>
                   )}
                   {source === 'Wallet' && r.allowance > 0n ? (
-                    <p>Reset the current allowance first.</p>
+                    <p>{a('resetFirst')}</p>
                   ) : (r.available ?? 0n) < r.due ? (
-                    <p role="alert">Insufficient balance. Change the amount or source.</p>
+                    <p role="alert">{a('lowBalance')}</p>
                   ) : (
                     <button className="primary" disabled={busy} onClick={() => run('confirm')}>
-                      {source === 'Vault' ? 'Confirm from vault' : 'Approve and confirm'}
+                      {txText(source === 'Vault' ? 'Confirm from vault' : 'Approve and confirm')}
                     </button>
                   )}
                   <button
@@ -865,7 +922,7 @@ function Manage({
                       status('')
                     }}
                   >
-                    Edit
+                    {a('edit')}
                   </button>
                 </>
               )}
@@ -873,12 +930,12 @@ function Manage({
           )}
         </>
       )}
-      {msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{txText(msg)}</p>}
       {done &&
         r?.l.status === 1 &&
         credits.map((item) => (
-          <button key={item.coin} className="primary" disabled={busy} onClick={() => reviewWithdrawal(item)}>
-            Review withdrawal · {exact(item.amount)} {item.coin}
+          <button key={item.coin} className="primary claimWithdrawal" disabled={busy} onClick={() => reviewWithdrawal(item)}>
+            <span>{a('reviewWithdrawal')}</span> <span>{exact(item.amount)} {item.coin}</span>
           </button>
         ))}
       {done && r?.l.status === 1 && (
@@ -902,7 +959,7 @@ function Manage({
       )}
       {hash && (
         <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
-          View transaction
+          {txText('View transaction')}
         </a>
       )}
       {r?.source === 'Wallet' && r.p.borrower && (r.l.status === 0 || r.l.status === 4) && !busy && (
@@ -913,6 +970,7 @@ function Manage({
 }
 
 function Approvals({ account }: { account: Address }) {
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const [rows, set] = useState<Awaited<ReturnType<typeof allowances>>>()
   const [busy, pending] = useState(false),
@@ -974,10 +1032,10 @@ function Approvals({ account }: { account: Address }) {
           </button>
         </p>
       ))}
-      <span role="status">{message}</span>{' '}
+      <span role="status">{txText(message)}</span>{' '}
       {hash && (
         <a target="_blank" rel="noreferrer" href={explorer + '/tx/' + hash}>
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </details>

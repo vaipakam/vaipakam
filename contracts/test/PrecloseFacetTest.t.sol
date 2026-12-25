@@ -24,6 +24,7 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -163,6 +164,20 @@ contract PrecloseFacetTest is Test {
         // below sets an explicit accrued-rent window instead.
         ld.lastDeductTime = uint64(block.timestamp);
         TestMutatorFacet(address(diamond)).setLoan(loanId, ld);
+        _coverPrepayment(prepayAmt + bufferAmt);
+    }
+
+    /// @dev A rental's prepayment is in its renter's vault: these rows are
+    ///      written directly, so put the money there, for the renter of record
+    ///      and for the one a handover brings in.
+    function _coverPrepayment(uint256 amount) internal {
+        address[2] memory renters = [borrower, newBorrower];
+        for (uint256 i; i < 2; ++i) {
+            address v = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(renters[i]);
+            ERC20Mock(mockERC20).mint(v, amount);
+            uint256 had = VaultFactoryFacet(address(diamond)).getTrackedHolding(renters[i], mockERC20, 0);
+            TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(renters[i], mockERC20, had + amount);
+        }
     }
 
     function _setOfferAccepted(uint256 offerId) internal {
@@ -3348,6 +3363,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (fullPrepay * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;         // 1% treasury cut (deterministic split)
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         // Incoming offer: amount must equal the loan's per-day principal, and
         // its term must fit the loan's REMAINING maturity (line-697 check).
@@ -3513,6 +3529,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         // Full-remaining-term offer → no shortfall, no rent due.
         vm.prank(newBorrower);
@@ -3551,6 +3568,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
@@ -3606,6 +3624,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
@@ -3660,6 +3679,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
@@ -3710,6 +3730,7 @@ contract PrecloseFacetTest is Test {
         ld.bufferAmount = (fullPrepay * 500) / 10000;
         ld.treasuryFeeBpsAtInit = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
+        _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
     }
 
     function _borrowerErc20Offer(uint256 amount, uint256 durationDays)
@@ -4051,18 +4072,22 @@ contract PrecloseFacetTest is Test {
 
     // ─── Test: precloseDirect NFT treasury fee failure ─────────────────────
 
-    /// @dev Covers the "Treasury fee transfer failed" revert in precloseDirect NFT path.
-    function testPrecloseDirectNFTTreasuryFeeFails() public {
+    /// @dev A refused payment never stops a rental's early return: the
+    ///      treasury's fee and the lender's rent each wait, liened, in the
+    ///      renter's vault, and the claim names the lender's share.
+    function testPrecloseDirectNFTRefusedPaymentsWait() public {
         uint256 fullRental = PRINCIPAL * 30;
         _setLoanAsNftRental(activeLoanId, fullRental, (fullRental * 500) / 10000);
 
-        // Mock treasury fee vaultWithdrawERC20 to fail (first cross-facet call in NFT preclose)
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
-
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         PrecloseFacet(address(diamond)).precloseDirect(activeLoanId);
         vm.clearMockedCalls();
+
+        uint256 fee = RefuseTreasury.parked(address(diamond), borrower, mockERC20);
+        assertGt(fee, 0, "the treasury's fee waits");
+        (, uint256 owed,) = ClaimViewFacet(address(diamond)).getClaimableAmount(activeLoanId, true);
+        assertEq(owed + fee, fullRental, "the whole rent is owed, split between the two");
     }
 
     // ─── Test: completeOffset NFT update failure ──────────────────────────

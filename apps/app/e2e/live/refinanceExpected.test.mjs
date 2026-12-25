@@ -24,6 +24,7 @@ import {
   expectedAcceptTerms,
   expectedAcceptTypedData,
   expectedCreateOfferCall,
+  expectedRequestParams,
   expectedTx,
   afterAnchor,
   ANCHOR_LAG_SEC,
@@ -249,17 +250,26 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
   });
 
   it('builds the createOffer request over all 27 params, with the 0..ceiling band', () => {
-    const proof = { proof: 1, nonce: 5n, deadline: NOW + TX_DEADLINE_SEC, sig: '0x12' };
-    const call = expectedCreateOfferCall({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW, proof });
+    const deadline = NOW + TX_DEADLINE_SEC;
+    const reviewed = expectedRequestParams({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW });
+    const params = { ...reviewed, expiresAt: NOW + REQUEST_WINDOW_SEC };
+    const message = JSON.parse(
+      JSON.stringify({ nonce: 5n, deadline, setAsideAsset: '0x01', setAsideTokenId: 0n, setAsideAmount: 0n, ...params }, (_, v) =>
+        typeof v === 'bigint' ? v.toString() : v,
+      ),
+    );
+    const call = expectedCreateOfferCall({ signature: '0x12', params: ['0x01', JSON.stringify({ message })] });
     const fn = ABI.find((e) => e.type === 'function' && e.name === 'createOffer');
     expect(Object.keys(call.args.params).sort()).toEqual(fn.inputs[0].components.map((c) => c.name).sort());
     // #3412 — the transaction deadline, and (#3379 B3 part 2c) the vault
     // proof: the call's only other arguments, the deadline the signed one.
     expect(Object.keys(call.args).sort()).toEqual(fn.inputs.map((i) => i.name).sort());
-    expect(call.args.validUntil).toBe(proof.deadline);
-    expect(call.args.proof).toBe(proof);
+    expect(call.args.validUntil).toBe(deadline);
+    expect(call.args.proof).toEqual({ proof: 1, nonce: 5n, deadline, sig: '0x12' });
+    // Exactly the terms that were signed.
+    expect(structMismatches(call.args.params, params)).toEqual([]);
     // With nothing signed there is no call to allow.
-    expect(expectedCreateOfferCall({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW, proof: null })).toBeNull();
+    expect(expectedCreateOfferCall(null)).toBeNull();
     expect(call.args.params.interestRateBps).toBe(0n);
     expect(call.args.params.interestRateBpsMax).toBe(1200n);
   });
@@ -856,6 +866,22 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
     expect(r.why).toMatch(/validUntil/);
   });
 
+  it('binds the createOffer to exactly the signed terms, inside the window too', async () => {
+    const send = (params) =>
+      tx(DIAMOND, ABI, 'createOffer', [params, TX_DEADLINE, { proof: 1, nonce: POST_NONCE, deadline: TX_DEADLINE, sig: SIG }]);
+    for (const [change, field] of [
+      [{ expiresAt: REQUEST.expiresAt + 1n }, /params\.expiresAt/],
+      [{ expiresAt: REQUEST.expiresAt - 1n }, /params\.expiresAt/],
+      [{ interestRateBpsMax: 1201n }, /params\.interestRateBpsMax/],
+    ]) {
+      const plan = borrowerPlan();
+      expect(offer(plan, 'typed', await postRequest()).ok).toBe(true);
+      const r = offer(plan, 'tx', send({ ...REQUEST, ...change }));
+      expect(r.ok).toBe(false);
+      expect(r.why).toMatch(field);
+    }
+  });
+
   /** A plan advanced to the permit signature. */
   async function atPermit(opts) {
     const plan = borrowerPlan(opts);
@@ -945,8 +971,9 @@ describe('refinanceExpected — the transaction deadline window (#3412)', () => 
       signedOfferPost: () => null,
     });
     const exp = steps.find((st) => st.id === 'b-post-sign').expected();
-    const call = expectedCreateOfferCall({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW, proof: { proof: 1, nonce: 1n, deadline: 2n, sig: '0x' } });
-    const params = { ...call.args.params, expiresAt: NOW + REQUEST_WINDOW_SEC };
+    const params = {
+      ...expectedRequestParams({ loan: LOAN, loanId: 22n, rateBps: 1200n, days: 30n, anchor: () => NOW }),
+      expiresAt: NOW + REQUEST_WINDOW_SEC };
     const sig = `0x${'ab'.repeat(65)}`;
     expect(structMismatches(exp, (await offerPostRequest({ params, deadline: NOW + TX_DEADLINE_SEC, sig })).actual)).toEqual([]);
     // A deadline a day out is not the reviewed window.

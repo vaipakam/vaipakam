@@ -676,7 +676,7 @@ account or chain set.
    the same copies the keeper, indexer and agent read. `wrangler.jsonc`'s
    `secrets_store_secrets` binds `TG_OPS_BOT_TOKEN` (the OPS bot, never
    `TG_BOT_TOKEN`), `TG_OPS_CHAT_ID`, and one `RPC_<chainId>` per reward chain
-   to the store's slug-named secret (`RPC_84532` → `RPC_BASE_SEPOLIA`). Each
+   to this Worker's own store entry (`RPC_84532` → `RPC_MESH_BASE_SEPOLIA`). Each
    must exist in the store before the deploy; a chain added to
    `getExpectedSourceChainIds()` needs one more binding. Create or rotate them
    with `wrangler secrets-store secret create|update`, **never**

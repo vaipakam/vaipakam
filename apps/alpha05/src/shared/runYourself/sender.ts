@@ -15,7 +15,7 @@
  */
 import type { PublicClient } from 'viem';
 import type { CopyAccess } from '../copy/useCopy';
-import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 
 type Hex = `0x${string}`;
 
@@ -24,7 +24,7 @@ type Hex = `0x${string}`;
 export type SenderBar = 'flagged' | 'outage' | null;
 
 export function senderBar(state: FrozenState | undefined): SenderBar {
-  return state === 'flagged' || state === 'outage' ? state : null;
+  return callerBar(state);
 }
 
 /** The bar at one block, so it is judged with the rest of the review. */

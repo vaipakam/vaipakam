@@ -545,14 +545,15 @@ contract MeasuredDeliveryTest is SetupTest {
         PrecloseFacet(address(diamond)).precloseDirect(loanId);
     }
 
-    /// @notice A rental default whose prepay withdrawal lands short takes the
-    ///         shortfall from the treasury's fee before the lender's share, and
-    ///         the lender's claim is what the lender's vault received.
+    /// @notice A rental default whose payments land short finishes: each share
+    ///         goes straight from the renter's vault to where it is owed, bears
+    ///         only its own transfer's charge, and the lender's claim is what
+    ///         the lender's vault received.
     /// @dev    The treasury is an external address here (the documented
     ///         mainnet topology), so every move out of the Diamond is a real
     ///         transfer. Kills: the default forwarding the recorded prepay
-    ///         (drawn from `OTHER`), and a shortfall taken from the lender.
-    function test_RentalDefault_ShortfallFromTreasuryFeeFirst() public {
+    ///         (drawn from `OTHER`), and a claim above what arrived.
+    function test_RentalDefault_EachShareBearsItsOwnShortfall() public {
         address treasury = makeAddr("externalTreasury");
         LibTestVaultBeacon.setTreasury(address(diamond), treasury);
         uint256 loanId = _openRental();
@@ -576,15 +577,13 @@ contract MeasuredDeliveryTest is SetupTest {
         );
         assertEq(_bal(mockERC20, address(diamond)), diamond0, "the Diamond's other holdings paid nothing");
         uint256 treasuryFee = (l.prepayAmount * 1000) / 10_000;
-        uint256 shortfall = l.prepayAmount - _less(l.prepayAmount);
-        assertLt(shortfall, treasuryFee, "fixture: the treasury fee covers the shortfall");
         (, uint256 claim, ) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
-        assertEq(claim, _less(l.prepayAmount - treasuryFee), "the lender's whole share, less the push's own fee");
+        assertEq(claim, _less(l.prepayAmount - treasuryFee), "the lender's whole share, less its one transfer's charge");
         assertEq(_bal(mockERC20, lVault) - lVault0, claim, "the lender's vault holds the claim");
         assertEq(
             _bal(mockERC20, treasury),
-            _less(l.bufferAmount) + _less(treasuryFee - shortfall),
-            "the treasury bore the shortfall"
+            _less(l.bufferAmount) + _less(treasuryFee),
+            "the treasury's two shares, each as it arrived"
         );
     }
 

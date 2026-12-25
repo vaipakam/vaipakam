@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { AddCollateralFacetABI, PartialWithdrawalFacetABI } from '@vaipakam/contracts/abis';
-import { collateralAdded, collateralWithdrawn, curedFromFallback } from './collateralLog';
+import { collateralAdded, collateralWithdrawn, curedFromFallback, figuresKnown } from './collateralLog';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 const OTHER = '0x00000000000000000000000000000000000000e2' as const;
@@ -48,5 +48,13 @@ describe('collateralWithdrawn', () => {
   });
   it('ignores another loan, another contract and a top-up', () => {
     expect(collateralWithdrawn([withdrawn(DIAMOND, 8n, 10n), withdrawn(OTHER, 7n, 10n), added(DIAMOND, 7n, 15n)], DIAMOND, 7n)).toBeNull();
+  });
+});
+
+describe('figuresKnown', () => {
+  it('takes both figures at 0 as not read, and either one alone as a reading', () => {
+    expect(figuresKnown({ newHf: 0n, newLtv: 0n })).toBe(false);
+    expect(figuresKnown({ newHf: 0n, newLtv: 9000n })).toBe(true);
+    expect(figuresKnown({ newHf: 5n, newLtv: 0n })).toBe(true);
   });
 });

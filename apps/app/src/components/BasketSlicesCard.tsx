@@ -28,7 +28,7 @@ import { formatTokenAmountExact } from '../lib/format';
 import { useDiamondWrite } from '../contracts/diamond';
 import { useTokenMeta } from '../contracts/erc20';
 import { useActiveChain } from '../chain/useActiveChain';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertRecipientNotBarredLive } from '../data/sanctions';
 import { sliceOutcome, useBasketSlices } from '../data/basketSlices';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { beginFlow } from '../chainOnly/walletReads';
@@ -93,7 +93,7 @@ export function BasketSlicesCard({
     try {
       // The retry screens its caller; asking first turns a refusal into a
       // sentence before the wallet prompt.
-      await assertWalletNotSanctionedLive(publicClient, readChain.diamondAddress, address);
+      await assertRecipientNotBarredLive(publicClient, readChain.diamondAddress, address);
       const { receipt } = await write(flow, 'claimBasketSlices', [BigInt(loanId)]);
       setOutcome(sliceOutcome(receipt.logs, readChain.diamondAddress, BigInt(loanId)));
       onCloseConfirm();

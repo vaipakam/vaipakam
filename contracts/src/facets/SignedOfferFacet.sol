@@ -337,7 +337,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
      *         self-call, which holds the Diamond's reentrancy guard and pause
      *         check, so this carries neither. The ledger is written before
      *         the materialize call and the match that follows (CEI).
-     * @param taker The counterparty offer's creator, who takes the slice.
+     * @param taker The counterparty offer's holder ({LibOfferRefund.holder}),
+     *              who takes the slice.
      * @return orderHash    The signed offer's hash.
      * @return sliceOfferId The materialized slice's offer id.
      */
@@ -377,7 +378,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     ///      deadline, expiry, nonce, cancel floor, fee caps, taker,
     ///      co-signature), then this route's own slice checks (remaining, the
     ///      AON-full-fill guard, the minimum slice). `taker` is the
-    ///      counterparty offer's creator. Returns the order hash.
+    ///      counterparty offer's holder. Returns the order hash.
     function _vetSignedOfferForMatch(
         LibSignedOffer.SignedOffer calldata o,
         uint256 fillAmount,

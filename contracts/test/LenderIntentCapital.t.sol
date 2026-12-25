@@ -29,6 +29,8 @@ import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
+import {CollateralLienFacet} from "../src/facets/CollateralLienFacet.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestListCase} from "./helpers/LibTestListCase.sol";
@@ -725,6 +727,8 @@ contract LenderIntentCapitalTest is SetupTest {
         uint256 loanId = _fillAndRepay();
         assertEq(_capital(), 0, "capital drawn down by the fill");
         assertEq(_livePrincipal(), 0, "#3714: a repaid loan is not outstanding, live fell at repay");
+        (,, uint256 finalClaim,,,,,) = CollateralLienFacet(address(diamond)).getLoanReservations(loanId);
+        assertGt(finalClaim, PRINCIPAL, "the repayment is reserved for the claim");
 
         // Owner rolls their own repaid loan (no keeper needed for self).
         vm.prank(lender);
@@ -733,6 +737,15 @@ contract LenderIntentCapitalTest is SetupTest {
         // Proceeds (principal + interest) re-liened as capital; exposure freed.
         assertGt(_capital(), PRINCIPAL, "compounded: principal + interest re-liened");
         assertEq(_livePrincipal(), 0, "the roll releases nothing more");
+        uint256 left;
+        (,, left,,,,,) = CollateralLienFacet(address(diamond)).getLoanReservations(loanId);
+        assertEq(left, 0, "the claim's reservation ends with the roll");
+        assertEq(_capital(), finalClaim, "the whole claim is lending balance now");
+        assertEq(
+            MetricsFacet(address(diamond)).getEncumbered(lender, mockERC20, 0),
+            _capital(),
+            "and nothing else is reserved"
+        );
     }
 
     /// @dev #3669 — a repayment whose delivery to the lender's vault was

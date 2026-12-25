@@ -75,6 +75,7 @@
       "types": "./src/flashFeesAnswer.ts",
       "default": "./src/flashFeesAnswer.ts"
     },
+    "./servicePaths": "./scripts/service-paths.json",
     "./txDeadline": {
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"
@@ -82,6 +83,10 @@
     "./cadenceTerm": {
       "types": "./src/cadenceTerm.d.mts",
       "default": "./src/cadenceTerm.mjs"
+    },
+    "./vaultPay": {
+      "types": "./src/vaultPay.ts",
+      "default": "./src/vaultPay.ts"
     },
     "./borrowingTarget": {
       "types": "./src/borrowingTarget.ts",
@@ -219,6 +224,10 @@
       "types": "./src/goals.ts",
       "default": "./src/goals.ts"
     },
+    "./nodeRpc": {
+      "types": "./src/nodeRpc.ts",
+      "default": "./src/nodeRpc.ts"
+    },
     "./notificationProvenance": {
       "types": "./src/notificationProvenance.ts",
       "default": "./src/notificationProvenance.ts"
@@ -270,6 +279,10 @@
     "./tokenLabel": {
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"
+    },
+    "./graceRelay": {
+      "types": "./src/graceRelay.ts",
+      "default": "./src/graceRelay.ts"
     },
     "./graceSaleOrder": {
       "types": "./src/graceSaleOrder.ts",
@@ -453,7 +466,7 @@
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
     "micromark-util-decode-numeric-character-reference": "2.0.2",
-    "parse5": "8.0.1"
+    "parse5": "8.1.1"
   },
   "peerDependencies": {
     "viem": "^2.0.0"

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibProtectedAccount, IVaultProtectionRead} from "./LibProtectedAccount.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
+import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
 
 /**
  * @title LibReadyBalance
@@ -136,6 +137,13 @@ library LibReadyBalance {
     /// @notice The account's free ERC-20 balance of `asset` in its vault.
     function free(address account, address asset) internal view returns (uint256) {
         return LibEncumbrance.vaultFree(account, true, asset, 0);
+    }
+
+    /// @notice The account's own part of that free balance: never more than
+    ///         the depository ledger records as theirs. What sizes every
+    ///         spend of vault balance.
+    function own(address account, address asset) internal view returns (uint256) {
+        return LibDepositoryLedger.withdrawable(account, asset, 0, free(account, asset));
     }
 
     /// @notice What of `asset` the account may spend at once from its vault

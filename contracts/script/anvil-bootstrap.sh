@@ -155,11 +155,17 @@ echo "[3/6] Etching Multicall3 at canonical address"
 # Pipe through `jq -r '.deployedTo'` directly — jq parses across
 # newlines — rather than snipping with `tail -1` which would only
 # capture the closing brace.
+# It compiles into folders of its own: `forge create` rewrites the compile
+# record with only the file it was given, and every later step would then
+# compile the whole tree again.
+MULTICALL3_BUILD=$(mktemp -d)
 MULTICALL3_DEPLOYED=$(forge create --rpc-url "$RPC" \
   --private-key "$DEPLOYER_KEY" \
   --broadcast \
+  --out "$MULTICALL3_BUILD/out" --cache-path "$MULTICALL3_BUILD/cache" \
   test/mocks/Multicall3Mock.sol:Multicall3Mock \
   --json 2>/dev/null | jq -r '.deployedTo // empty')
+rm -rf "$MULTICALL3_BUILD"
 if [ -z "$MULTICALL3_DEPLOYED" ] || [ "$MULTICALL3_DEPLOYED" = "null" ]; then
   echo "Error: failed to deploy Multicall3Mock — frontend dashboard reads will fail" >&2
   exit 1
@@ -197,7 +203,10 @@ echo "[4b/6] Launch (readiness report + first unpause)"
 forge script script/Launch.s.sol --rpc-url "$RPC" --broadcast --slow
 
 echo "[5/6] SeedAnvilOffers (one matchable lender + borrower pair)"
-forge script script/SeedAnvilOffers.s.sol --rpc-url "$RPC" --broadcast --slow
+# A price read keeps gas in reserve and refuses when a call arrives with less,
+# so the gas a run used, plus forge's usual 30%, is not always enough for it.
+forge script script/SeedAnvilOffers.s.sol --rpc-url "$RPC" --broadcast --slow \
+  --gas-estimate-multiplier 300
 
 # Advance the chain past the frontend's safe-block confirmation buffer.
 #

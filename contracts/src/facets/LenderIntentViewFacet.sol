@@ -7,6 +7,10 @@ import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
 import {LibMarketLedger} from "../libraries/LibMarketLedger.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {LenderIntentFacet} from "./LenderIntentFacet.sol";
+import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
@@ -69,6 +73,42 @@ contract LenderIntentViewFacet {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         chosen = s.relendReturns[owner][lendingAsset][collateralAsset][slot] != LibIntentTerms.RELEND_UNSET;
         enabled = LibIntentTerms.relendOn(s, owner, lendingAsset, collateralAsset, slot);
+    }
+
+    /// @notice The one admission rule for what a slot names, pair slot and
+    ///         basket slot alike: the lending asset is an ERC-20 (it does not
+    ///         answer as an NFT), is not priced by an exchange rate, and is
+    ///         priced now, with the smallest fill worth at least the governed
+    ///         floor; a pair slot's collateral is an ERC-20 and is priced now.
+    ///         Returns when the slot may be set; reverts otherwise.
+    /// @dev    `LenderIntentFacet.setLenderIntent` and
+    ///         `BasketSlotFacet.setBasketSlot` self-call it, so refresh those
+    ///         facets with this one. A view: it reads and holds nothing.
+    ///
+    ///         Both legs of a pair are priced by the one shared value rule:
+    ///         every fill is sized from the lender's loan-to-value ceiling,
+    ///         which needs both prices, so a slot on an unpriced leg could
+    ///         never fill. The collateral is valued at one base unit only to
+    ///         run the rule's refusals. The smallest fill's floor is also the
+    ///         least money each balance in the keeper's feed locks (#3811), so
+    ///         one-unit slots cannot enter it. Asked when a slot is set: a
+    ///         later price move does not evict it, and a re-set asks again.
+    /// @param lendingAsset    The asset the slot lends.
+    /// @param collateralAsset The pair slot's collateral asset, or zero for a
+    ///                        basket slot, whose assets
+    ///                        `BasketFacet.requireBasketLegsAdmitted` checks.
+    /// @param minFillAmount   The slot's smallest fill.
+    function requireSlotAdmitted(address lendingAsset, address collateralAsset, uint256 minFillAmount) external view {
+        LibPriceGuard.requireNotRatePricedLending(lendingAsset); // #3683
+        LibAssetKind.requireFungible(lendingAsset);
+        NumeraireValueFacet values = NumeraireValueFacet(address(this));
+        if (collateralAsset != address(0)) {
+            LibAssetKind.requireFungible(collateralAsset);
+            values.getNumeraireValue(collateralAsset, 1, false);
+        }
+        uint256 value = values.getNumeraireValue(lendingAsset, minFillAmount, false);
+        uint256 minimum = LibVaipakam.cfgMinIntentFillNumeraire();
+        if (value < minimum) revert LenderIntentFacet.LenderIntentFillBelowMinimum(value, minimum);
     }
 
     /// @notice Read a standing intent. `active == false` ⇒ none / cancelled.

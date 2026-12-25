@@ -5,7 +5,7 @@ const copy = { text: (k: string) => k } as never;
 const ME = '0x00000000000000000000000000000000000000aa' as const;
 const OTHER = '0x00000000000000000000000000000000000000bb' as const;
 
-const base: TakeBackInputs = { status: 0, assetType: 0, paused: false, borrowerHolder: ME, borrowerLock: 0, refinanceLive: false, collateralLiquid: true, maxWithdrawable: 10n };
+const base: TakeBackInputs = { status: 0, assetType: 0, paused: false, borrowerHolder: ME, borrowerLock: 0, refinanceLive: false, collateralAsset: '0x00000000000000000000000000000000000000c0', collateralLiquid: true, maxWithdrawable: 10n };
 const verdict = (over: Partial<TakeBackInputs>) => takeBackVerdict({ ...base, ...over }, ME, copy, 1);
 const code = (over: Partial<TakeBackInputs>) => verdict(over).refusals[0]?.code;
 
@@ -25,6 +25,11 @@ describe('takeBackVerdict', () => {
     expect(code({ assetType: 1 })).toBe('RentalCollateralNotAllowed');
     expect(code({ collateralLiquid: false, maxWithdrawable: 0n })).toBe('IlliquidAsset');
     expect(code({ maxWithdrawable: 0n })).toBe('NothingToTakeBack');
+  });
+  it('refuses a basket loan by its own reason, before any price is asked', () => {
+    const r = verdict({ collateralAsset: '0x0000000000000000000000000000000000000000', collateralLiquid: null, maxWithdrawable: null });
+    expect(r.refusals[0]?.code).toBe('BasketNotSupported');
+    expect(r.refusals[0]?.reason).toBe('takeBack.basket');
   });
   it('is unknown when an input is unread, never open', () => {
     for (const k of ['paused', 'borrowerHolder', 'borrowerLock', 'refinanceLive', 'collateralLiquid', 'maxWithdrawable'] as const)

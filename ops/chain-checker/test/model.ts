@@ -2,9 +2,10 @@
  * A model chain and index for the checker's tests: one in-memory state both
  * fakes answer from, so a test changes one side and sees the difference.
  */
-import { encodeAbiParameters, encodeEventTopics, type Hex } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, type Abi, type Hex } from 'viem';
+import { POSITION_NFT_INDEXED_EVENTS } from '@vaipakam/lib/positionNft';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { RpcFailure } from '../src/rpc';
+import { RpcFailure } from '@vaipakam/lib/nodeRpc';
 import type { ChainFunded, ChainLoan, ChainReader, ChainSlot, IndexActivityRow, IndexApi, IndexChainHealth, IndexLendBook, IndexLoan, ReceiptLog } from '../src/types';
 
 export const DIAMOND = '0x00000000000000000000000000000000000000d1';
@@ -57,7 +58,9 @@ export function termsAcceptedLog(block: number, logIndex: number, txHash: string
 
 export interface Model {
   latest: bigint;
+  /** The latest block's time; earlier blocks are `blockSeconds` apart. */
   timestamp: bigint;
+  blockSeconds: bigint;
   /** Blocks the node no longer serves (below this). */
   servesFrom: bigint;
   loans: Map<number, ChainLoan>;
@@ -92,6 +95,7 @@ export function agreeingModel(chainId = 84532): Model {
   return {
     latest: 120n,
     timestamp: 1_800_000_000n,
+    blockSeconds: 0n,
     servesFrom: 0n,
     loans: new Map([[1, l]]),
     activeLoanIds: [1],
@@ -120,7 +124,17 @@ export function agreeingModel(chainId = 84532): Model {
 }
 
 function served(m: Model, block: bigint): void {
-  if (block < m.servesFrom) throw new RpcFailure('refused', -32000, 'eth_call: missing trie node');
+  if (block < m.servesFrom) throw new RpcFailure('eth_call', 'state-gone', { code: -32000 });
+}
+
+/** A position token Transfer as a receipt carries it, and the activity row an honest index files for it. */
+export function positionTransferLog(block: number, logIndex: number, txHash: string): { log: ReceiptLog; row: IndexActivityRow } {
+  const args = { from: LENDER, to: BORROWER, tokenId: 2n };
+  const topics = encodeEventTopics({ abi: POSITION_NFT_INDEXED_EVENTS as Abi, eventName: 'Transfer', args } as never) as string[];
+  return {
+    log: { address: POSITION_NFT, topics, data: '0x', blockNumber: BigInt(block), logIndex },
+    row: { blockNumber: block, logIndex, txHash, kind: 'Transfer', args: { ...args, tokenId: '2' } },
+  };
 }
 
 export function fakeChain(m: Model): ChainReader {
@@ -128,14 +142,14 @@ export function fakeChain(m: Model): ChainReader {
     latest: async () => ({ number: m.latest, timestamp: m.timestamp }),
     blockTimestamp: async (b) => {
       served(m, b);
-      return m.timestamp;
+      return b >= m.latest ? m.timestamp : m.timestamp - (m.latest - b) * m.blockSeconds;
     },
     activeLoanIds: async (b) => {
       served(m, b);
       return m.activeLoanIds.map(BigInt);
     },
     activeOfferIds: async () => m.offers.map(BigInt),
-    loan: async (_b, id) => m.loans.get(Number(id)) ?? chainLoan(0, { id: 0n }),
+    loan: async (_b, id) => m.loans.get(Number(id)) ?? null,
     ownerOf: async (_b, t) => m.holders.get(t) ?? null,
     graceEnd: async (_b, id) => m.graceEnd.get(Number(id)) ?? 0n,
     periodicDue: async (_b, id) => (m.periodic.has(Number(id)) ? { graceEndsAt: m.periodic.get(Number(id)) as bigint } : null),

@@ -180,6 +180,7 @@ describe('your open offers on the ladder (OFF-75)', () => {
     interestRateBpsMax: 500,
     collateralAmount: '5000',
     durationDays: 30,
+    dueBy: 0,
     prepayAsset: '0x0000000000000000000000000000000000000000',
     expiresAt: 0,
     isSaleVehicle: false,

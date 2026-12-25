@@ -59,6 +59,7 @@ import { txValidUntil } from '@vaipakam/lib/txDeadline';
 import { termAtFill } from '../lib/dueBy';
 import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
 import { creatorVaultAddress } from './offerPostProof';
+import { runStepCheck } from './approvalFlow';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 
@@ -1300,6 +1301,7 @@ async function signAcceptCommitment(
   chainId: number,
   vault: Address,
 ): Promise<Hex> {
+  await runStepCheck(flow);
   assertFiguresReadThroughWallet(walletClient, flow);
   return (await walletClient.signTypedData({
     account,

@@ -8,7 +8,7 @@ import { useWalletModal } from '../chain/walletModal';
 import { Link } from 'react-router-dom';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { useActiveChain } from '../chain/useActiveChain';
-import { useSanctionsCheck } from '../data/sanctions';
+import { openingNotice, useSanctionsCheck } from '../data/sanctions';
 import { copy } from '../content/copy';
 import { formatTokenAmountExact } from '../lib/format';
 import type { CheckItem } from './Checklist';
@@ -85,23 +85,27 @@ export function useEligibility(inputs: EligibilityInputs): CheckItem[] {
     ),
   });
 
-  // Sanctions gate: a flagged wallet's create/accept would revert
-  // on-chain AFTER the approval tx already mined — block before any
-  // gas is spent. While the check is still LOADING the item shows as
-  // pending (holds allChecksPass false); once settled it disappears
-  // for clean wallets and fails for flagged ones.
-  if (isConnected && !sanctions.ready) {
+  // The opening screen: a create/accept it refuses would revert on-chain
+  // AFTER the approval tx already mined — block before any gas is spent.
+  // While the check is LOADING the item shows as pending (holds
+  // allChecksPass false); once settled it disappears for a clean wallet,
+  // fails for a flagged one and for a screen the contract can't read, and
+  // stays pending, saying so, while this app has no answer.
+  if (isConnected && !sanctions.openingReady) {
     items.push({
       id: 'sanctions',
       label: copy.checks.sanctionsChecking,
       state: 'pending',
     });
-  } else if (sanctions.flagged) {
-    items.push({
-      id: 'sanctions',
-      label: copy.sanctions.line2,
-      state: 'fail',
-    });
+  } else if (isConnected) {
+    const notice = openingNotice(sanctions);
+    if (notice !== null) {
+      items.push({
+        id: 'sanctions',
+        label: notice,
+        state: sanctions.opening === 'unread' ? 'pending' : 'fail',
+      });
+    }
   }
 
   const asset = inputs.asset;

@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-286 statements and 16 models owe 8636 obligations:
-50 abuse, 14 cannot, 3 deploy, 5885 dimension-pair, 249 extra, 503 functional, 43 invariant, 610 pair, 23 path, 304 process, 445 refused, 115 route, 175 step, 215 unit, 2 walk.
+287 statements and 16 models owe 8640 obligations:
+50 abuse, 14 cannot, 3 deploy, 5885 dimension-pair, 250 extra, 504 functional, 43 invariant, 610 pair, 23 path, 305 process, 445 refused, 115 route, 175 step, 216 unit, 2 walk.
 
 ## Statements
 
@@ -103,6 +103,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-036 functional` |  |
 | `VLT-036 process` | on at least one path |
 | `VLT-036 extra` | for each side, with the token moved away and back, an allowance withdrawn in a pause and with the switch off, and a flagged caller and holder |
+| `VLT-048 unit` |  |
+| `VLT-048 functional` |  |
+| `VLT-048 process` | on at least one path |
+| `VLT-048 extra` | for each side, with a loan repaid, defaulted, and matched out of the fallback state; with one still in that state, refused, and collected after its end; with an account that is only locked, refused; with one replaced and then recovered; with the switch off; and with the sweep after it |
 | `VLT-046 functional lender` | refused, and nothing changed |
 | `VLT-046 functional borrower` | refused, and nothing changed |
 | `VLT-046 functional seller` | refused, and nothing changed |

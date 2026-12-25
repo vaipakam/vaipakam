@@ -1,18 +1,9 @@
-import {networkId} from './chains.ts'
-import {
-  erc721Abi,
-  parseAbi,
-  parseEventLogs,
-  decodeFunctionResult,
-  encodeFunctionData,
-  isAddressEqual,
-  type Abi,
-  type Hex,
-} from 'viem'
-import payouts from '@vaipakam/contracts/abis/VaultPayoutFacet.json'
+import { submitted } from "./receiptRecovery.ts"
+import { networkId } from './chains.ts'
+import { erc721Abi, parseAbi, parseEventLogs, isAddressEqual, type Hex } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
 
-import { batchAbi, plan, type Destination } from './claimPlan.ts'
+import { batchAbi, plan, totals, type Destination, type Credit } from './claimPlan.ts'
 import { assets, exact } from './model.ts'
 import {
   clients,
@@ -24,14 +15,14 @@ import {
   type Progress,
 } from './protocol.ts'
 import { confirmed } from './confirmations.ts'
-import { claimedFunds, outcome } from './receipt.ts'
+import { claimedFunds } from './receipt.ts'
 
 export async function previewClaims(rows: Holding[], to: Destination) {
   const { calls, credits } = plan(rows, to)
   const { account, provider } = rows[0]
   const { client, guard, latest } = clients(provider, account)
   await guard()
-  const { number: blockNumber, timestamp } = await latest()
+  const { number: blockNumber } = await latest()
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi: portfolioAbi, blockNumber, functionName, args }) as Promise<T>
   const positions = typeof to === 'object' ? [...rows, to.loan] : rows
@@ -79,64 +70,20 @@ export async function previewClaims(rows: Holding[], to: Destination) {
     })
   const { request, result } = await simulate(calls)
   if (result.length !== calls.length || result.some((r) => !r.success)) throw Error('Incomplete preview')
-  const transfers =
-    to !== 'wallet'
-      ? []
-      : credits.map(({ coin }, i) => {
-          const [amount, id] = decodeFunctionResult({
-            abi: batchAbi,
-            functionName: 'withdrawCredited',
-            data: result[rows.length + i].returnData,
-          })
-          if (!amount || amount > credits[i].amount) throw Error('Check vault')
-          return { coin, amount, id, wait: 0n }
-        })
-  // Read hypothetical queue rows within the simulation only. This captures
-  // both protection and any longer outflow limit without guessing a delay.
-  const queued = transfers.filter((t) => t.id)
-  if (queued.length) {
-    const extra = queued.map((t) => ({
-      callData: encodeFunctionData({ abi: payouts as Abi, functionName: 'getPendingPayout', args: [t.id] }),
-      allowFailure: false,
-    }))
-    const replay = await simulate([...calls, ...extra])
-    queued.forEach((t, i) => {
-      const q = decodeFunctionResult({
-        abi: payouts as Abi,
-        functionName: 'getPendingPayout',
-        data: replay.result[calls.length + i].returnData,
-      }) as { amount: bigint; user: Hex; asset: Hex; recipient: Hex; releaseAt: bigint }
-      if (
-        !isAddressEqual(q.user, account) ||
-        !isAddressEqual(q.asset, assets[t.coin]) ||
-        !isAddressEqual(q.recipient, account) ||
-        q.amount !== t.amount ||
-        q.releaseAt < timestamp
-      )
-        throw Error('Check queue')
-      t.wait = q.releaseAt - timestamp
-    })
-  }
   await guard()
-  return { request, transfers, credits, rows, to, timestamp }
+  return { request, credits, rows, to }
 }
 export type Review = Awaited<ReturnType<typeof previewClaims>>
-export async function submitClaims(review: Review, progress: Progress) {
+export async function submitClaims(review: Review, progress: Progress, onCredit?: (funds: Credit[]) => void) {
   const { rows, to } = review
   const { account, provider } = rows[0]
   const { client, wallet, guard } = clients(provider, account)
   progress('Rechecking all positions…')
   const next = await previewClaims(rows, to)
-  if (
-    next.transfers.some((t, i) => {
-      const old = review.transfers[i]
-      return old.coin !== t.coin || old.amount !== t.amount || !!old.id !== !!t.id || old.wait !== t.wait
-    })
-  )
-    throw Error('Preview changed')
   await guard()
   progress('Confirm in your wallet')
   const hash = await wallet.writeContract(next.request)
+  submitted(networkId, diamond, account, diamond, hash)
   progress('Waiting for confirmation…', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
   if (
@@ -149,10 +96,13 @@ export async function submitClaims(review: Review, progress: Progress) {
     throw Error('Check receipt')
   confirmed(account, diamond, hash, r, 'claimBatch')
   const fallback = 'Transaction confirmed. Check the receipt and refreshed balances for the outcome.'
-  if (rows.some((p) => !claimedFunds(r.logs, diamond, account, BigInt(p.id), p.borrower).length)) return fallback
-  if (to === 'vault') return 'Claimed to your vault.'
+  const received = rows.map((p) => claimedFunds(r.logs, diamond, account, BigInt(p.id), p.borrower))
+  if (received.some((funds) => !funds.length)) return fallback
+  if (typeof to !== 'object') {
+    if (to === 'wallet') onCredit?.(totals(received.flat()))
+    return 'Claim confirmed. Funds are in your vault.'
+  }
   if (
-    typeof to === 'object' &&
     !parseEventLogs({
       abi: parseAbi(['event CollateralAddedFromVault(uint256 indexed loanId,address indexed payer,uint256 amount)']),
       logs: r.logs,
@@ -165,10 +115,5 @@ export async function submitClaims(review: Review, progress: Progress) {
     )
   )
     return fallback
-  if (to !== 'wallet')
-    return 'Claim confirmed. Added ' + exact(to.amount) + ' ' + to.loan.pair.pledge + ' to loan #' + to.loan.id + '.'
-  return (
-    'Claim confirmed. ' +
-    next.transfers.map((t) => t.coin + ' · ' + outcome({ ...t, account, id: undefined }, r.logs, diamond)).join(' ')
-  )
+  return 'Claim confirmed. Added ' + exact(to.amount) + ' ' + to.loan.pair.pledge + ' to loan #' + to.loan.id + '.'
 }

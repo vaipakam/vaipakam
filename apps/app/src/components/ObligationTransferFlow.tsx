@@ -48,7 +48,7 @@ import {
   transferEconomicsOf,
   type LoanLive,
 } from '../contracts/loanLive';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertCounterpartyMayOpenLive, assertRecipientNotBarredLive } from '../data/sanctions';
 import { isRevert } from '../data/liveLoanRow';
 import { useActiveOffers } from '../data/hooks';
 import type { IndexedLoan, IndexedOffer } from '../data/indexer';
@@ -295,7 +295,7 @@ export function ObligationTransferFlow({
     setError(null);
     try {
       // transferObligationViaOffer is Tier-1 — live re-screen first.
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,
@@ -351,6 +351,9 @@ export function ObligationTransferFlow({
         setError(copy.errors.loanAlreadySettled);
         return;
       }
+      // The incoming borrower takes on a new debt, so the contract asks the
+      // opening screen of the offer's creator.
+      await assertCounterpartyMayOpenLive(publicClient, walletChain.diamondAddress, liveOffer.creator as `0x${string}`);
       // The receipt's economics were computed from the parent's live
       // snapshot — if the LOAN's economic terms moved since (a keeper
       // extendLoanInPlace re-stamps rate/term/clock while the receipt

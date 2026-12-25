@@ -6,7 +6,7 @@
  */
 import { decodeFunctionResult, encodeFunctionData, parseAbi, type Abi, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { RpcFailure, hex, type Rpc } from './rpc';
+import { RpcFailure, hex, reverted, type Rpc } from '@vaipakam/lib/nodeRpc';
 import type { ChainFunded, ChainLoan, ChainReader, ChainSlot, ReceiptLog } from './types';
 
 const ERC721 = parseAbi(['function ownerOf(uint256 tokenId) view returns (address)']);
@@ -14,6 +14,14 @@ const ERC721 = parseAbi(['function ownerOf(uint256 tokenId) view returns (addres
 /** Page size for the paginated views, and the most ids or rows one run reads. */
 export const PAGE = 500n;
 export const MAX_ROWS = 5000n;
+
+/** A hex value from the node, of a set number of digits when one is given. */
+const isHex = (v: unknown, digits?: number): boolean => typeof v === 'string' && /^0x[0-9a-f]*$/i.test(v) && (digits === undefined || v.length === digits + 2);
+/** A number from the node, or a failure: nothing else it sent is read as one. */
+function quantity(v: unknown, read = 'eth_getBlockByNumber'): bigint {
+  if (!isHex(v) || (v as string).length < 3) throw new RpcFailure(read, 'bad-answer');
+  return BigInt(v as string);
+}
 
 export interface ChainReaderConfig {
   diamond: string;
@@ -29,7 +37,7 @@ export function chainReader(rpc: Rpc, cfg: ChainReaderConfig): ChainReader {
     } catch (e) {
       // Name the read, keep the kind: a pruned block or a revert must still be
       // recognised by the caller.
-      if (e instanceof RpcFailure) throw new RpcFailure(e.kind, e.code, `${functionName}: ${e.message}`);
+      if (e instanceof RpcFailure) throw e.within(functionName);
       throw e;
     }
     try {
@@ -37,7 +45,7 @@ export function chainReader(rpc: Rpc, cfg: ChainReaderConfig): ChainReader {
     } catch {
       // The contract answered in a shape this build does not compile: it runs
       // other code (an older or newer Diamond). Not a difference in the index.
-      throw new RpcFailure('refused', null, `${functionName}: the answer does not decode with this build's ABI (the contract runs other code)`);
+      throw new RpcFailure(functionName, 'bad-answer', { detail: "the answer does not decode with this build's ABI (the contract runs other code)" });
     }
   }
   const d = (block: bigint, fn: string, args: readonly unknown[] = []) => call(block, cfg.diamond, DIAMOND_ABI_VIEM, fn, args);
@@ -55,19 +63,26 @@ export function chainReader(rpc: Rpc, cfg: ChainReaderConfig): ChainReader {
   return {
     async latest() {
       const b = await rpc.call<{ number: string; timestamp: string }>('eth_getBlockByNumber', ['latest', false]);
-      return { number: BigInt(b.number), timestamp: BigInt(b.timestamp) };
+      return { number: quantity(b?.number), timestamp: quantity(b?.timestamp) };
     },
     async blockTimestamp(block) {
       const b = await rpc.call<{ timestamp: string } | null>('eth_getBlockByNumber', [hex(block), false]);
-      if (!b) throw new RpcFailure('refused', null, 'eth_getBlockByNumber: block not found');
-      return BigInt(b.timestamp);
+      if (!b) throw new RpcFailure('eth_getBlockByNumber', 'state-gone');
+      return quantity(b.timestamp);
     },
     activeLoanIds: (block) => paged(block, 'getActiveLoansCount', 'getActiveLoansPaginated'),
     activeOfferIds: (block) => paged(block, 'getActiveOffersCount', 'getActiveOffersPaginated'),
     async loan(block, id) {
       const l = (await d(block, 'getLoanDetails', [id])) as Record<string, unknown>;
+      // The view does not revert for a loan that does not exist: it answers an
+      // all-zero record, whose status reads as Active. Only the record's own
+      // id tells the two apart, so it is judged here, never replaced by the
+      // id that was asked for.
+      const own = l.id as bigint;
+      if (own === 0n) return null;
+      if (own !== id) throw new RpcFailure('getLoanDetails', 'bad-answer', { detail: `asked for loan ${id}, answered with loan ${own}` });
       return {
-        id,
+        id: own,
         status: Number(l.status),
         principal: l.principal as bigint,
         lenderTokenId: l.lenderTokenId as bigint,
@@ -83,7 +98,7 @@ export function chainReader(rpc: Rpc, cfg: ChainReaderConfig): ChainReader {
         return String(await call(block, cfg.positionNft, ERC721, 'ownerOf', [tokenId]));
       } catch (e) {
         // A burned or never-minted token reverts; any other failure is the node's.
-        if (e instanceof RpcFailure && e.kind === 'refused' && /revert/i.test(e.message)) return null;
+        if (reverted(e)) return null;
         throw e;
       }
     },
@@ -111,7 +126,7 @@ export function chainReader(rpc: Rpc, cfg: ChainReaderConfig): ChainReader {
         const r = (await d(block, 'getAssetPrice', [asset])) as readonly bigint[];
         return (r[0] ?? 0n) > 0n;
       } catch (e) {
-        if (e instanceof RpcFailure && e.kind === 'refused' && /revert/i.test(e.message)) return false;
+        if (reverted(e)) return false;
         throw e;
       }
     },
@@ -156,11 +171,14 @@ export function chainReader(rpc: Rpc, cfg: ChainReaderConfig): ChainReader {
       if (!r) return 'no-receipt';
       const l = r.logs.find((x) => Number.parseInt(x.logIndex, 16) === logIndex);
       if (!l) return null;
+      if (!isHex(l.address, 40) || !Array.isArray(l.topics) || !l.topics.every((t) => isHex(t, 64)) || !isHex(l.data)) {
+        throw new RpcFailure('eth_getTransactionReceipt', 'bad-answer');
+      }
       return {
         address: l.address,
         topics: l.topics,
         data: l.data,
-        blockNumber: BigInt(l.blockNumber),
+        blockNumber: quantity(l.blockNumber, 'eth_getTransactionReceipt'),
         logIndex,
       } satisfies ReceiptLog;
     },

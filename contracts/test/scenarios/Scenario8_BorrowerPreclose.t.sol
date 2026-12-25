@@ -303,6 +303,9 @@ contract Scenario8_BorrowerPreclose is Test {
         AdminFacet(address(diamond)).unpause();
 
         LibTestVaultBeacon.install(address(diamond), address(this));
+        // The obligation handover reads the incoming borrower's free balance
+        // from the depository facet.
+        LibTestVaultBeacon.installDepository(address(diamond));
         LibTestPositionNFT.install(address(diamond), address(this));
         LibTestVaultBeacon.setTreasury(address(diamond), address(diamond));
         AdminFacet(address(diamond)).setZeroExProxy(mockZeroExProxy);

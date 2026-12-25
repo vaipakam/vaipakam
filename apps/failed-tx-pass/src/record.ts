@@ -29,9 +29,8 @@ import {
   type TransactionSubject,
 } from '@vaipakam/lib/txExplainer';
 import { CALL_TRACER, platformAbis, receiptFacts } from '@vaipakam/lib/txExplainerNode';
-import { describeFailure } from '@vaipakam/lib/errorDescription';
 import { MAX_ERROR_VALUES_BYTES, MAX_EXPLANATION_BYTES, jsonBytes } from '@vaipakam/lib/failedTxBounds';
-import { RpcFailure, hex, num, stateGone, type Rpc } from './rpc';
+import { RpcFailure, hex, num, statedText, stateGone, type Rpc } from '@vaipakam/lib/nodeRpc';
 
 export type FoundBy = 'keeper-send' | 'explorer-list' | 'audit' | 'trace-filter' | 'block-scan';
 export type PassMode = 'trace-filter' | 'list-and-audit' | 'sends-and-audit' | 'block-scan';
@@ -266,10 +265,10 @@ async function recordUnfitted(ctx: RecordContext, txHash: string, foundBy: Found
     rpc.call<RawTx | null>('eth_getTransactionByHash', [txHash]),
     rpc.call<RawReceipt | null>('eth_getTransactionReceipt', [txHash]),
   ]);
-  if (!tx || !receipt) throw new RpcFailure('transient', null, `transaction ${txHash} is not yet known to the node`);
+  if (!tx || !receipt) throw new RpcFailure(`transaction ${txHash}`, 'not-yet-known');
   if (num(receipt.status) !== 0) return null;
   const block = await rpc.call<{ timestamp: string } | null>('eth_getBlockByNumber', [receipt.blockNumber, false]);
-  if (!block) throw new RpcFailure('transient', null, `block ${num(receipt.blockNumber)} is not yet known to the node`);
+  if (!block) throw new RpcFailure(`block ${num(receipt.blockNumber)}`, 'not-yet-known');
 
   const blockNumber = num(receipt.blockNumber);
   const gasUsed = BigInt(receipt.gasUsed);
@@ -351,7 +350,7 @@ async function recordUnfitted(ctx: RecordContext, txHash: string, foundBy: Found
       ...base,
       ...errorFields(undefined),
       source: 'replay',
-      explanation: { kind: 'replay', atBlock: blockNumber - 1, succeeded: true, traceRefused: describeFailure(traceRefusal) },
+      explanation: { kind: 'replay', atBlock: blockNumber - 1, succeeded: true, traceRefused: statedText(traceRefusal) },
       explanationCut: false,
       unavailable: REPLAY_LACKS,
       notReproduced: true,
@@ -371,8 +370,8 @@ async function recordUnfitted(ctx: RecordContext, txHash: string, foundBy: Found
           succeeded: false,
           error: err ? plainValue(err) : null,
           rawData: err ? undefined : (e.data ?? null),
-          nodeMessage: describeFailure(e),
-          traceRefused: describeFailure(traceRefusal),
+          nodeMessage: statedText(e),
+          traceRefused: statedText(traceRefusal),
         },
         explanationCut: false,
         unavailable: REPLAY_LACKS,

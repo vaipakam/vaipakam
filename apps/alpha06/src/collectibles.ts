@@ -1,8 +1,9 @@
+import { borrowerPayout, nftUnits } from './nftLoan.ts'
 import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
 import { phase } from './positionRules.ts'
 import type { Abi } from 'viem'
 import { requireTokens, legs } from './tokenChecks.ts'
-import { returnQuote, type Rental } from './rental.ts'
+import { returnQuote, type Rental, validNumber } from './rental.ts'
 import { erc721Abi, erc1155Abi, erc20Abi, zeroAddress, type Address, type EIP1193Provider } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 import { networkId } from './chains.ts'
@@ -13,6 +14,7 @@ import {
   marketAccess,
   post,
   portfolioAbi,
+  postOffer,
   sender,
   signAcceptance,
   type Offer,
@@ -22,9 +24,7 @@ import {
 
 const mocks = deployments[networkId].testnetMocks
 export const collections = [mocks.rentalNft, mocks.rentalNft2, mocks.multiToken] as Address[]
-export function validNumber(id: string) {
-  return /^\d{1,78}$/.test(id) && BigInt(id) < 2n ** 256n
-}
+export { validNumber }
 export function collectible(contract: Address, token: bigint, rent: boolean): Pair {
   if (!collections.includes(contract) || token < 0n || token >= 2n ** 256n) throw Error('Invalid collection or token')
   return {
@@ -34,7 +34,7 @@ export function collectible(contract: Address, token: bigint, rent: boolean): Pa
     collectible: { contract, token, rent, standard: contract === collections[2] ? 2 : 1 },
   }
 }
-export type Listing = { cashMaker?: boolean; pair: Pair; quantity: bigint; amount: bigint; days: number; rate: number }
+export type Listing = { stored721?: bigint; cashMaker?: boolean; pair: Pair; quantity: bigint; amount: bigint; days: number; rate: number }
 export function parameters(order: Listing, time: bigint) {
   const { amount, rate, pair, days, quantity } = order
   const nft = pair.collectible!
@@ -79,6 +79,13 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
   await guard()
   const block = await latest()
   const params = parameters(order, block.timestamp)
+  // Only for an existing ERC-721 pledge. Compare the indexed value with chain
+  // on every review, including the rechecks before and after signing.
+  if (order.stored721 !== undefined) {
+    if (id === undefined || params.collateralAssetType !== 1 || order.stored721 < 0n || order.stored721 >= 2n ** 256n)
+      throw Error('Check the NFT, amount, rate and term.')
+    params.collateralQuantity = order.stored721
+  }
   const read = async <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({
       address: diamond,
@@ -137,6 +144,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       row.amountFilled ||
       row.periodicInterestCadence ||
       row.linkKind ||
+      row.dueBy ||
       row.allowsPrepayListing ||
       row.allowsParallelSale ||
       row.refinanceTargetLoanId ||
@@ -226,7 +234,15 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
     return send('approve', [diamond, nft.token], nft.contract, erc721Abi)
   }
   if (!offer)
-    return send('createOffer', [{ ...review.params, rateFarFromAverageAcknowledged: acknowledge }, time + 300n])
+    return postOffer(
+      account,
+      provider,
+      progress,
+      { ...review.params, rateFarFromAverageAcknowledged: acknowledge },
+      time + 300n,
+      { rentalBufferBps: review.buffer },
+      recheck,
+    )
   const args = await signAcceptance(
     {
       account,
@@ -289,7 +305,7 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
       [Address, bigint, boolean, number, bigint, bigint, bigint, boolean]
     >('getClaimable', !borrower)
     const supported = (a: Address) => a.toLowerCase() === assets.mUSDC.toLowerCase()
-    if (claimed || (!kind && amount && !supported(asset))) throw Error()
+    if ((claimed && !borrower) || (!claimed && !kind && amount && !supported(asset))) throw Error()
     let available = true
     if (held) {
       const [coin, value, , ready] = await read<[Address, bigint, Address, boolean]>('getHeldForLender')
@@ -300,12 +316,18 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
       ? await read<[Address, bigint, boolean]>('getBorrowerSurplusClaim')
       : ([zeroAddress, 0n, false] as const)
     if (!paid && extra && !supported(coin)) throw Error()
+    // Only borrowers need an open payout lane. A lender may retire a recorded zero claim.
+    const { surplus, empty } = borrower
+      ? borrowerPayout(claimed, kind, amount, paid, extra)
+      : { surplus: 0n, empty: false }
+    if (claimed && empty) throw Error()
     return {
-      amount: kind ? 0n : amount,
+      amount: claimed || kind ? 0n : amount,
       held,
-      available,
-      surplus: paid ? 0n : extra,
-      nft: returnsNFT ? 'Rental NFT return' : kind ? String(units) + ' × ' + asset + ' #' + token : '',
+      available: available && !empty,
+      empty,
+      surplus,
+      nft: claimed ? '' : returnsNFT ? 'Rental NFT return' : kind ? String(nftUnits(kind, units)) + ' × ' + asset + ' #' + token : '',
     }
   }
   const claim = loan.status ? await claimPreview().catch(() => undefined) : undefined
@@ -368,13 +390,16 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     rate: loan.interestRateBps,
     prepay: loan.prepayAmount,
     buffer: loan.bufferAmount,
+    usageEnd: loan.startTime + loan.durationDays * 86400n,
+    fullTerm: loan.useFullTermInterest,
     last: loan.lastDeductTime,
     block: block.number,
     position: borrower ? loan.borrowerTokenId : loan.lenderTokenId,
     rent,
     contract,
     token: rent ? loan.tokenId : loan.collateralTokenId,
-    quantity: rent ? loan.quantity : loan.collateralQuantity,
+    quantity: rent ? loan.quantity : nftUnits(loan.collateralAssetType, loan.collateralQuantity),
+    storedQuantity: loan.collateralQuantity,
     due,
     rental: rent && !loan.status ? returnQuote(loan, block.timestamp, due) : undefined,
     cap,
@@ -399,6 +424,7 @@ export async function settle(
     s.position !== now.position ||
     s.token !== now.token ||
     s.quantity !== now.quantity ||
+    s.storedQuantity !== now.storedQuantity ||
     s.principal !== now.principal ||
     s.prepay !== now.prepay ||
     s.buffer !== now.buffer ||

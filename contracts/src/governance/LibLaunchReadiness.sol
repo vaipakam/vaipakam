@@ -903,11 +903,11 @@ library LibLaunchReadiness {
 
     /// @dev Until a sanctions oracle is set, every wallet reads as not
     ///      sanctioned (#946). Required on every chain the retail product
-    ///      runs on. The Diamond reads it with a try/catch that treats a
-    ///      failed call as "not sanctioned", so a contract that does not
-    ///      implement `isSanctioned(address)` would screen nobody: the oracle
-    ///      must answer that call, for the Diamond's own address, with a
-    ///      well-formed boolean.
+    ///      runs on. The Diamond asks it two questions, the whole screen
+    ///      (`isSanctioned`, opening steps) and its own record alone
+    ///      (`listedByOwnList`, every other step, PLT-067), and reads a failed
+    ///      or malformed answer as an outage. So the oracle must answer both,
+    ///      for the Diamond's own address, with a well-formed boolean.
     function _sanctions(address diamond) private view returns (Check memory c) {
         c.label = "sanctions oracle set";
         try ILaunchReadableDiamond(diamond).getSanctionsOracle() returns (address o) {
@@ -916,11 +916,11 @@ library LibLaunchReadiness {
                 c.detail = "getSanctionsOracle() is the zero address: every wallet would read as unsanctioned";
             } else if (o.code.length == 0) {
                 c.detail = "getSanctionsOracle() names an address with no code";
-            } else if (!_answersIsSanctioned(o, diamond)) {
-                c.detail = "getSanctionsOracle() names a contract that does not answer isSanctioned(address) with a boolean: the Diamond would read every wallet as unsanctioned";
+            } else if (!_answersIsSanctioned(o, diamond, "isSanctioned(address)") || !_answersIsSanctioned(o, diamond, "listedByOwnList(address)")) {
+                c.detail = "getSanctionsOracle() names a contract that does not answer isSanctioned(address) and listedByOwnList(address) with a boolean: the Diamond would read its list as unreadable";
             } else {
                 c.met = true;
-                c.detail = "getSanctionsOracle() answers isSanctioned(address)";
+                c.detail = "getSanctionsOracle() answers both reads";
             }
         } catch {
             c.detail = "getSanctionsOracle() unreadable";
@@ -1195,11 +1195,11 @@ library LibLaunchReadiness {
         return wellFormed && len != 0;
     }
 
-    /// @dev Whether `oracle` answers `isSanctioned(subject)` with exactly one
+    /// @dev Whether `oracle` answers `question(subject)` with exactly one
     ///      ABI word holding 0 or 1.
-    function _answersIsSanctioned(address oracle, address subject) private view returns (bool) {
+    function _answersIsSanctioned(address oracle, address subject, string memory question) private view returns (bool) {
         (bool ok, bytes memory ret) =
-            oracle.staticcall{gas: PROBE_GAS}(abi.encodeWithSignature("isSanctioned(address)", subject));
+            oracle.staticcall{gas: PROBE_GAS}(abi.encodeWithSignature(question, subject));
         if (!ok || ret.length != 32) return false;
         return abi.decode(ret, (uint256)) <= 1;
     }

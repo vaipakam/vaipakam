@@ -11,6 +11,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { Address, PublicClient } from 'viem';
+import {
+  gracePostureBlock,
+  graceWillRetry,
+  parseGraceRelayPosture,
+  type GraceRelayPosture,
+  type GraceRelayStatus,
+  type GracePublicBlock,
+} from '@vaipakam/lib/graceRelay';
 import { graceShownToBuyers, type GraceShownToBuyers } from '@vaipakam/lib/graceSaleOrder';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
@@ -193,16 +201,20 @@ export function useGraceSale(loanId: number, enabled: boolean) {
   });
 }
 
+/** The indexer's record, when it is for `orderHash`. */
+function recordFor(indexed: IndexedGraceSale | null | undefined, orderHash: string): IndexedGraceSale | null {
+  return indexed && indexed.orderHash.toLowerCase() === orderHash.toLowerCase() ? indexed : null;
+}
+
 /** Whether buyers are shown `orderHash`, from the indexer's record. A record
  *  for another order, or none, is `unknown`. */
 export function shownToBuyersFor(
   indexed: IndexedGraceSale | null | undefined,
   orderHash: string,
 ): { shown: GraceShownToBuyers; lastError: string | null } {
-  if (!indexed || indexed.orderHash.toLowerCase() !== orderHash.toLowerCase()) {
-    return { shown: 'unknown', lastError: null };
-  }
-  return { shown: graceShownToBuyers(indexed.relay), lastError: indexed.relay?.lastError ?? null };
+  const row = recordFor(indexed, orderHash);
+  if (!row) return { shown: 'unknown', lastError: null };
+  return { shown: graceShownToBuyers(row.relay), lastError: row.relay?.lastError ?? null };
 }
 
 export function useGraceRelay(loanId: number, enabled: boolean) {
@@ -251,49 +263,60 @@ export async function readGraceExtension(client: PublicClient, diamond: Address)
 
 /** The agent's grace relay posture (`GET /intent/grace/relay-posture`):
  *  `'absent'` when this build names no agent, `'unread'` when it could not
- *  be read, else the switch, the key and the networks the relay serves. */
-export type GraceRelayPosture =
-  | 'absent'
-  | 'unread'
-  | { retryPassArmed: boolean; relayKey: boolean; servedChainIds: number[] };
+ *  be read. */
+export type GraceRelayPostureRead = 'absent' | 'unread' | GraceRelayPosture;
 
 export async function readGraceRelayPosture(
   origin: string | null,
   fetchImpl: typeof fetch = fetch,
-): Promise<GraceRelayPosture> {
+): Promise<GraceRelayPostureRead> {
   if (origin === null) return 'absent';
   try {
     const res = await fetchImpl(`${origin}/intent/grace/relay-posture`);
     if (!res.ok) return 'unread';
-    const b = (await res.json().catch(() => null)) as {
-      retryPassArmed?: unknown; relayKey?: unknown; servedChainIds?: unknown;
-    } | null;
-    if (
-      typeof b?.retryPassArmed !== 'boolean' ||
-      typeof b.relayKey !== 'boolean' ||
-      !Array.isArray(b.servedChainIds) ||
-      !b.servedChainIds.every((n) => typeof n === 'number')
-    ) {
-      return 'unread';
-    }
-    return { retryPassArmed: b.retryPassArmed, relayKey: b.relayKey, servedChainIds: b.servedChainIds as number[] };
+    return parseGraceRelayPosture(await res.json().catch(() => null)) ?? 'unread';
   } catch {
     return 'unread';
   }
 }
 
-/** Why an order without the relay's acknowledgement may never be shown,
- *  from the posture: the relay does not serve the network, the service has
- *  no relay key, or its automatic sending is off; `unknown` when the
- *  posture could not be read; null when nothing stops the sending. */
-export type GraceRelayBlock = 'notServed' | 'noKey' | 'retryOff' | 'unknown' | null;
+/** Why this service may not send an order on `chainId` to the order relay:
+ *  a standing reason, its automatic sending switched off, or `unknown` when
+ *  its posture could not be read; null when nothing stops it. */
+export type GraceRelayBlock = GracePublicBlock | 'retry_off' | 'unknown' | null;
 
-export function graceRelayBlock(posture: GraceRelayPosture | undefined, chainId: number): GraceRelayBlock {
+export function graceRelayBlock(posture: GraceRelayPostureRead | undefined, chainId: number): GraceRelayBlock {
   if (posture === undefined || posture === 'absent' || posture === 'unread') return 'unknown';
-  if (!posture.servedChainIds.includes(chainId)) return 'notServed';
-  if (!posture.relayKey) return 'noKey';
-  if (!posture.retryPassArmed) return 'retryOff';
-  return null;
+  return gracePostureBlock(posture, chainId) ?? (posture.retryPassArmed ? null : 'retry_off');
+}
+
+/** What the card says about buyers seeing one order, from its hash, the
+ *  relay record and the service's posture together. */
+export interface GraceOrderSending {
+  shown: GraceShownToBuyers;
+  lastError: string | null;
+  /** What may stop it; null once the relay confirmed it. */
+  block: GraceRelayBlock;
+  /** It is sent again without anyone asking. Stated only when known. */
+  retried: boolean;
+}
+
+export function graceOrderSending(
+  indexed: IndexedGraceSale | null | undefined,
+  orderHash: string,
+  posture: GraceRelayPostureRead | undefined,
+  chainId: number,
+): GraceOrderSending {
+  const { shown, lastError } = shownToBuyersFor(indexed, orderHash);
+  const status = (recordFor(indexed, orderHash)?.relay?.status ?? null) as GraceRelayStatus | null;
+  const over = status === 'acknowledged' || status === 'ended';
+  const known = typeof posture === 'object' ? posture : null;
+  return {
+    shown,
+    lastError,
+    block: over ? null : graceRelayBlock(posture, chainId),
+    retried: known !== null && graceWillRetry(status, known.retryPassArmed, gracePostureBlock(known, chainId) !== null),
+  };
 }
 
 export function useGraceRelayPosture(enabled: boolean) {

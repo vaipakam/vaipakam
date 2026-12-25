@@ -21,6 +21,9 @@
 #
 # Downloads retry with back-off, so one 504 no longer fails the job.
 #
+# The release gate uses no cache: it passes `cache: 'false'`, and the same
+# digest and provenance checks run on the file it downloads.
+#
 # Not carried over from foundry-toolchain: its RPC-response cache
 # (~/.foundry/cache/rpc). No job here runs fork tests (no FORK_URL_* is set in
 # any workflow), so that cache held nothing.
@@ -31,10 +34,27 @@ inputs:
   version:
     description: Foundry release tag, e.g. v1.8.6. Must have a digest in this action's pin table.
     required: true
+  cache:
+    description: >-
+      'true' (the default) keeps the tarball in the Actions cache. 'false'
+      reads and writes no cache and downloads it every run: the release gate
+      uses no cache.
+    required: false
+    default: 'true'
 
 runs:
   using: composite
   steps:
+    - name: Check the cache input
+      shell: bash
+      env:
+        CACHE: ${{ inputs.cache }}
+      run: |
+        case "$CACHE" in
+          true|false) ;;
+          *) echo "::error::setup-foundry: cache must be 'true' or 'false', not '$CACHE'"; exit 1 ;;
+        esac
+
     - name: Resolve the pinned digest
       id: pin
       shell: bash
@@ -66,12 +86,13 @@ runs:
 
     - name: Restore the Foundry tarball from the cache
       id: restore
+      if: inputs.cache == 'true'
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ steps.pin.outputs.file }}
         key: ${{ steps.pin.outputs.key }}
 
-    - name: Download and verify the Foundry tarball (cache miss)
+    - name: Download and verify the Foundry tarball (not restored)
       if: steps.restore.outputs.cache-hit != 'true'
       shell: bash
       env:
@@ -112,7 +133,7 @@ runs:
     # Saved only after the digest check above passed, so the cache never holds
     # a tarball that failed it.
     - name: Save the Foundry tarball to the cache
-      if: steps.restore.outputs.cache-hit != 'true'
+      if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ steps.pin.outputs.file }}

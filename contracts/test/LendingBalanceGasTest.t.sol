@@ -211,11 +211,16 @@ contract LendingBalanceGasTest is InstantMarketBase {
     }
 
     /// @dev Measured when the ledger was built (forge 1.5.1 and the CI pin,
-    ///      1.8.3, read the same on these paths): fill 6.33M at four days, repay 837k
-    ///      at four days, the dearest owner step
+    ///      1.8.3, read the same on these paths): fill 6.33M at four days,
+    ///      the dearest owner step
     ///      (set the 32nd slot) 1.03M, the dearest view (owner slots) 940k.
+    ///      Repay, measured on 2026-12-23 (forge 1.8.3 and 1.8.6 read the
+    ///      same): 946k at four closing days, 919k at one. 71k of either is
+    ///      the reservation of the lender's final claim in the lender's vault,
+    ///      which every ERC-20 repayment makes once, however many closing days
+    ///      there are. The 27k between the two is the ledger's day places.
     uint256 internal constant FILL_CEILING = 7_000_000;
-    uint256 internal constant REPAY_CEILING = 925_000;
+    uint256 internal constant REPAY_CEILING = 1_040_000;
     uint256 internal constant STEP_CEILING = 1_140_000;
     uint256 internal constant VIEW_CEILING = 1_040_000;
     /// @dev The fill bound on 32M networks at the measured costs.
