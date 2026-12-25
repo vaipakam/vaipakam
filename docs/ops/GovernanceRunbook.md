@@ -138,11 +138,15 @@ the admin EOA:
    `ORACLE_ADMIN_ROLE`, `RISK_ADMIN_ROLE` and `VAULT_ADMIN_ROLE` to the
    Timelock.
 4. Grants `PAUSER_ROLE` to the Pauser Safe.
-4b. Grants `KEEPER_ROLE`, `WATCHER_ROLE` and `NOTIF_BILLER_ROLE` to the
-   bot keys named by `KEEPER_ADDRESS`, `WATCHER_ADDRESS` and
-   `NOTIF_BILLER_ADDRESS` (#669). All three variables are required; the
-   zero address leaves that role unheld on purpose, to be granted later
-   by a Timelock proposal. A bot key may not be the admin, either Safe,
+4b. Grants `KEEPER_ROLE` and `WATCHER_ROLE` to the bot keys named by
+   `KEEPER_ADDRESS` and `WATCHER_ADDRESS` (#669). Both variables are
+   required; the zero address leaves that role unheld on purpose, to be
+   granted later by a Timelock proposal. `NOTIF_BILLER_ROLE` is left
+   unheld, because nothing bills a notification: leave
+   `NOTIF_BILLER_ADDRESS` unset or zero. To start billing, set
+   `HandoverPlan.NOTIFICATIONS_BILLED` to true in a reviewed change; on a
+   network already handed over, grant the role by a Timelock proposal
+   too. A bot key may not be the admin, either Safe,
    the Timelock or the Diamond.
 5. Transfers ERC-173 Diamond ownership to the Timelock. Ownership can
    only move to an address that already holds the role root (#906), which

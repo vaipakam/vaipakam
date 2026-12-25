@@ -7,6 +7,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
+import {LibTerms} from "../../src/libraries/LibTerms.sol";
 import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
 import {AccessControlFacet} from "../../src/facets/AccessControlFacet.sol";
 import {PerkFacet} from "../../src/facets/PerkFacet.sol";
@@ -20,6 +21,7 @@ import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {ServiceCapacityFacet} from "../../src/facets/ServiceCapacityFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
+import {LegalFacet} from "../../src/facets/LegalFacet.sol";
 import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 import {LibTestTerms} from "../helpers/LibTestTerms.sol";
 import {LibTestTiming} from "../helpers/LibTestTiming.sol";
@@ -209,8 +211,22 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         LibTestTerms.accept(diamond, flagged);
         LibTestTerms.accept(diamond, plain);
         LibTestTerms.accept(diamond, borrower);
+        _assertTermsAreAsked();
         _openIntent(flagged);
         _openIntent(plain);
+    }
+
+    /// @dev The live Diamond asks a newcomer for its Terms (#3734): their first
+    ///      opening step is refused by name, and the same step passes once they
+    ///      have accepted.
+    function _assertTermsAreAsked() internal {
+        (,, uint32 minimum) = LegalFacet(diamond).getTosVersions();
+        assertGt(minimum, 0, "fixture-live: Terms are published on the live Diamond");
+        address newcomer = makeAddr("forkPriorityNewcomer");
+        vm.expectRevert(abi.encodeWithSelector(LibTerms.TermsNotAccepted.selector, newcomer, minimum));
+        _setIntent(newcomer);
+        LibTestTerms.accept(diamond, newcomer);
+        _setIntent(newcomer);
     }
 
     /// @dev The arming write, on the fork only: before it, perk 1 does not sell;
@@ -251,13 +267,17 @@ contract PriorityRoutingPerkLiveForkTest is Test {
         LenderIntentFacet(diamond).setLenderIntentPriority(weth, collateral, 0, true);
     }
 
-    function _openIntent(address lender) internal {
+    function _setIntent(address lender) internal {
         vm.prank(lender);
         LenderIntentFacet(diamond).setLenderIntent(
             weth, collateral, 0, 10 * PRINCIPAL, RATE_BPS, MAX_INIT_LTV_BPS, DURATION_DAYS, PRINCIPAL / 10, false, 0, false, true,
             LibVaipakam.IntentRateTerms(0, 0, false),
             type(uint64).max
         );
+    }
+
+    function _openIntent(address lender) internal {
+        _setIntent(lender);
         uint256 fund = 4 * PRINCIPAL;
         deal(weth, lender, fund);
         vm.prank(lender);

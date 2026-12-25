@@ -73,6 +73,14 @@ const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const SIG_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\(([a-z0-9,\[\]]|\([a-z0-9,\[\]]+\))*\)$/; // #4423: a tuple-list parameter, such as (uint256,uint256)[]
 const GETTER_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\([a-z0-9,\[\]]*\)\([a-z0-9,\[\]()]+\)$/;
 
+/** The roles `LibAccessControl.grantableRoles()` lists, by constant name, read from its source. */
+export function grantableRoles(root = REPO_ROOT) {
+  const text = readFileSync(join(root, 'contracts/src/libraries/LibAccessControl.sol'), 'utf8');
+  const body = text.match(/function grantableRoles\(\)[\s\S]*?\{([\s\S]*?)\n\s*\}/);
+  if (!body) throw new Error('LibAccessControl.grantableRoles() not found');
+  return [...body[1].matchAll(/roles\[\d+\]\s*=\s*([A-Z_]+);/g)].map((m) => m[1]);
+}
+
 /** Every `*_ENABLED` flag the keeper's environment type names. */
 export function keeperFlags(root = REPO_ROOT) {
   const text = readFileSync(join(root, 'apps/keeper/src/env.ts'), 'utf8');
@@ -306,6 +314,14 @@ export function validate(d, { flags, terms, getters, switches, launch = keeperLa
     if (!ADDR_RE.test(holder?.address ?? '')) p.push(`roles.bots.${name}: address missing or malformed`);
     if (!Array.isArray(holder?.roles) || !holder.roles.length || holder.roles.some((x) => !ROLE_RE.test(x))) {
       p.push(`roles.bots.${name}: roles must be a list of *_ROLE names`);
+    }
+  }
+  const known = grantableRoles();
+  for (const [role, e] of Object.entries(roles.unheld ?? {})) {
+    if (!known.includes(role) || role === 'DEFAULT_ADMIN_ROLE') p.push(`roles.unheld: ${role} is not a grantable role the admin can give up`);
+    if (!String(e?.reason ?? '').trim()) p.push(`roles.unheld.${role}: reason must say why nobody holds it`);
+    for (const [name, holder] of Object.entries(roles.bots ?? {})) {
+      if (Array.isArray(holder?.roles) && holder.roles.includes(role)) p.push(`roles.bots.${name}: ${role} is under roles.unheld, so nobody may hold it`);
     }
   }
   // Asked of the account, not of the entry: two entries may name one address.
@@ -615,6 +631,11 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
         cmd(s, `${on(s)} vk_cast_send ADMIN "$D" 'grantRole(bytes32,address)' $(cast keccak ${role}) ${holder.address} --rpc-url "$R"`);
         cmd(s, `${on(s)} test "$(cast call "$D" 'hasRole(bytes32,address)(bool)' $(cast keccak ${role}) ${holder.address} --rpc-url "$R")" = true`);
       }
+    }
+    // The deploy gave the admin every role; it gives up the ones nobody holds.
+    for (const role of Object.keys(d.roles.unheld ?? {})) {
+      cmd(s, `${on(s)} vk_cast_send ADMIN "$D" 'renounceRole(bytes32,address)' $(cast keccak ${role}) "$(vk_role_address ADMIN)" --rpc-url "$R"`);
+      cmd(s, `${on(s)} test "$(cast call "$D" 'hasRole(bytes32,address)(bool)' $(cast keccak ${role}) "$(vk_role_address ADMIN)" --rpc-url "$R")" = false`);
     }
     if (d.records?.keeperAddress) {
       const a = d.roles.bots[d.records.keeperAddress].address;

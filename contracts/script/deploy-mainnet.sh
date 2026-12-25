@@ -88,9 +88,9 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       each, scheduled and executed through the governance Safe, before
 #       the transfer takes effect; the script prints the acceptance
 #       targets. A Safe calling acceptOwnership() directly reverts: it
-#       is not the pending owner.) KEEPER / WATCHER / NOTIF_BILLER go
-#       to the bot keys in KEEPER_ADDRESS / WATCHER_ADDRESS /
-#       NOTIF_BILLER_ADDRESS (#669; zero leaves one unheld). Then ADMIN
+#       is not the pending owner.) KEEPER / WATCHER go to the
+#       bot keys in KEEPER_ADDRESS / WATCHER_ADDRESS (#669; zero leaves
+#       one unheld); NOTIF_BILLER stays unheld, nothing bills. Then ADMIN
 #       renounces every role it held and ends with none.
 #
 #   bash contracts/script/deploy-mainnet.sh <chain-slug> --phase handover-gate
@@ -1781,21 +1781,23 @@ EOF
   echo "deploy-mainnet.sh — handover  ($CHAIN_SLUG)"
   echo "═══════════════════════════════════════════════════════════════"
 
-  # #944 — the three bot roles move to their own keys in this same
-  # ceremony and the admin key renounces every role. Each holder must be
+  # #944 — the bot roles move to their own keys in this same ceremony
+  # and the admin key renounces every role. The notification-billing role
+  # stays unheld: nothing bills, and Handover.s.sol refuses a holder
+  # (HandoverPlan.NOTIFICATIONS_BILLED). Each other holder must be
   # SET (the zero address leaves that role unheld on purpose), so a
   # forgotten variable stops here rather than as a mid-script revert.
   local unset_bots=()
-  for v in KEEPER_ADDRESS WATCHER_ADDRESS NOTIF_BILLER_ADDRESS; do
+  for v in KEEPER_ADDRESS WATCHER_ADDRESS; do
     [ -n "${!v:-}" ] || unset_bots+=("$v")
   done
   if [ ${#unset_bots[@]} -gt 0 ]; then
     cat >&2 <<EOF
 Refusing --phase handover: bot-role holder(s) unset: ${unset_bots[*]}
 
-Handover gives KEEPER_ROLE, WATCHER_ROLE and NOTIF_BILLER_ROLE to their
-bot keys and the admin key renounces every role. Set each variable to
-its bot EOA (KEEPER_ADDRESS is the keeper's signer, the same EOA as
+Handover gives KEEPER_ROLE and WATCHER_ROLE to their bot keys, leaves
+NOTIF_BILLER_ROLE unheld, and the admin key renounces every role. Set
+each variable to its bot EOA (KEEPER_ADDRESS is the keeper's signer, the same EOA as
 KEEPER_BOT_OWNER), or to 0x0000000000000000000000000000000000000000 to
 leave that role unheld until a Timelock proposal grants it.
 EOF
