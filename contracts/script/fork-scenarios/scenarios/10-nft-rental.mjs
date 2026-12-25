@@ -9,6 +9,7 @@
  * and buffer back, and the `user` right is revoked while the NFT stays in
  * vault custody. Each of those is asserted below against what the chain did.
  */
+import { zeroAddress } from 'viem';
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
 import { ABIS, STATUS, acceptStoredOffer, approveDiamond, delta, expectPosition, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
@@ -50,9 +51,8 @@ export async function run() {
     amountMax: DAILY_FEE,
     interestRateBps: 0n,
     interestRateBpsMax: 0n,
-    // Rentals take no collateral; the prepay token is a non-zero, distinct
-    // placeholder so the self-collateralised-offer check passes.
-    collateralAsset: prepay,
+    // A rental takes no collateral, so its offer names none.
+    collateralAsset: zeroAddress,
     collateralAmount: 0n,
     collateralAmountMax: 0n,
     durationDays: DAYS,

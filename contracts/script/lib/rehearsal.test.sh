@@ -74,6 +74,33 @@ expect_false "real run: a marker node is refused" "rehearsal_refuse_marker_node 
 STUB_MARKER_CODE=0x
 expect_true "real run: a node without the marker is accepted" "rehearsal_refuse_marker_node http://127.0.0.1:8545"
 
+# ── the chain's gas price ──
+# The stubs show the two variables forge and cast read. Each case runs in its
+# own subshell with both unset.
+cat > "$WORK/bin/gas" <<'S'
+#!/usr/bin/env bash
+echo "${ETH_GAS_PRICE:-none}/${ETH_PRIORITY_GAS_PRICE:-none}"
+S
+chmod +x "$WORK/bin/gas"
+unset ETH_GAS_PRICE ETH_PRIORITY_GAS_PRICE VK_CHAIN
+pinned() { ( vk_pin_gas_price "$1" 2>/dev/null && gas ); }
+expect_true "gas: BNB testnet pins 1 gwei for the price and the tip" '[ "$(pinned bnb-testnet)" = 1000000000/1000000000 ]'
+expect_true "gas: another chain keeps the node's own estimate" '[ "$(pinned base-sepolia)" = none/none ]'
+expect_true "gas: the chain's own variables set the pin" '[ "$(ARB_SEPOLIA_GAS_PRICE_WEI=9 ARB_SEPOLIA_PRIORITY_GAS_PRICE_WEI=4 pinned arb-sepolia)" = 9/4 ]'
+expect_true "gas: a price already in the environment wins" '[ "$(ETH_GAS_PRICE=7 pinned bnb-testnet)" = 7/7 ]'
+expect_false "gas: a tip above the price is refused" '( ETH_GAS_PRICE=7 ETH_PRIORITY_GAS_PRICE=8 vk_pin_gas_price bnb-testnet ) 2>/dev/null'
+mkdir -p "$WORK/gasbin"
+for t in forge cast; do printf '#!/usr/bin/env bash\n[ "$1" = wallet ] && echo 0x1111111111111111111111111111111111111111 || gas\n' > "$WORK/gasbin/$t"; done
+chmod +x "$WORK/gasbin/forge" "$WORK/gasbin/cast"
+hand() { ( PATH="$WORK/gasbin:$PATH"; hash -r; VK_CHAIN="$1"; shift; "$@" 2>/dev/null ); }
+expect_true "gas: a hand step's send is pinned by its chain" '[ "$(ADMIN_PRIVATE_KEY=0xabc hand bnb-testnet vk_cast_send ADMIN 0xd "f()")" = 1000000000/1000000000 ]'
+expect_true "gas: a hand step's broadcast is pinned by its chain" '[ "$(hand bnb-testnet forge script X --broadcast)" = 1000000000/1000000000 ]'
+expect_true "gas: a hand step's simulation is not pinned" '[ "$(hand bnb-testnet forge script X)" = none/none ]'
+two_chains() { VK_CHAIN=bnb-testnet; forge script X --broadcast; VK_CHAIN=base-sepolia; forge script X --broadcast; }
+expect_true "gas: one step's pin does not reach the next chain" '[ "$(hand - two_chains | paste -sd,)" = 1000000000/1000000000,none/none ]'
+expect_true "gas: a chain named in the caller's environment is dropped when the file is loaded" '[ -z "$(VK_CHAIN=bnb-testnet bash -c "source \"$SCRIPT_DIR/lib/rehearsal.sh\"; echo \"\${VK_CHAIN:-}\"")" ]'
+expect_true "gas: deploy-testnet.sh pins through the one rule" 'grep -q "^vk_pin_gas_price " "$SCRIPT_DIR/deploy-testnet.sh" && ! grep -q "export ETH_GAS_PRICE" "$SCRIPT_DIR/deploy-testnet.sh"'
+
 # ── entering the mode ──
 enter() {
   ( REHEARSE=1; cd "$WORK"; rehearsal_enter "$1" "$WORK/contracts" "$WORK/.env" >/dev/null 2>&1 && echo entered )

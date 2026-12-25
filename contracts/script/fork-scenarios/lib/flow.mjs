@@ -20,6 +20,7 @@ import {
   DIAMOND,
   ERC20,
   MOCKS,
+  POSITION_NFT,
   abi,
   chainNow,
   f18,
@@ -75,7 +76,11 @@ export const ABIS = {
   profile: abi('ProfileFacet'),
   admin: abi('AdminFacet'),
   oracle: abi('OracleFacet'),
+  // The Diamond's half of a position token: its status and route. Who holds
+  // it, its transfer and its enumeration are `positionNft`'s, read at
+  // `POSITION_NFT` ({readPositionNft}).
   nft: abi('VaipakamNFTFacet'),
+  positionNft: abi('PositionNFT'),
   loupe: abi('DiamondLoupeFacet'),
   forcedSale: abi('ForcedSalePreviewFacet'),
   // #1558 — the refinance payoff permit and its view.
@@ -102,6 +107,10 @@ export async function forcedSaleQuote(loanId, kind) {
 
 export const read = (facetAbi, functionName, args = []) =>
   pub.readContract({ address: DIAMOND, abi: facetAbi, functionName, args });
+
+/** A read of the position token's own contract (#3205). */
+export const readPositionNft = (functionName, args = []) =>
+  pub.readContract({ address: POSITION_NFT, abi: ABIS.positionNft, functionName, args });
 
 export const balanceOf = (token, holder) =>
   pub.readContract({ address: token, abi: ERC20, functionName: 'balanceOf', args: [holder] });
@@ -778,7 +787,7 @@ const lower = (v) => (typeof v === 'string' ? v.toLowerCase() : v);
  * flaky read can never be reported as a burned receipt.
  */
 async function nftOwner(tokenId) {
-  try { return lower(await pub.readContract({ address: DIAMOND, abi: ABIS.nft, functionName: 'ownerOf', args: [tokenId] })); }
+  try { return lower(await readPositionNft('ownerOf', [tokenId])); }
   catch (e) {
     if (String(nameRevert(e) ?? '').startsWith('ERC721NonexistentToken(')) return null;
     throw e;
@@ -800,10 +809,10 @@ async function nftSide(side, tokenId, loanId) {
     return { ...out, [`${side}NftStatus`]: null, [`${side}NftLock`]: null, [`${side}NftBinding`]: null };
   }
   const summary = await read(ABIS.metrics, 'getNFTPositionSummary', [tokenId]);
-  const held = await read(ABIS.nft, 'balanceOf', [owner]);
+  const held = await readPositionNft('balanceOf', [owner]);
   let indexed = false;
   for (let i = 0n; i < held && !indexed; i++) {
-    indexed = (await read(ABIS.nft, 'tokenOfOwnerByIndex', [owner, i])) === tokenId;
+    indexed = (await readPositionNft('tokenOfOwnerByIndex', [owner, i])) === tokenId;
   }
   const binding = String(summary.loanId) !== String(loanId) ? `names loan ${summary.loanId}`
     : summary.isLender !== (side === 'lender') ? `carries the ${summary.isLender ? 'lender' : 'borrower'} role`

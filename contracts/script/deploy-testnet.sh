@@ -531,43 +531,9 @@ if [ "$REHEARSE" = 1 ]; then
 fi
 
 # #2548 — pin the gas price where the node's own estimate cannot be trusted.
-# On 2026-10-18 forge estimated a 1-wei legacy gas price on BNB testnet for
-# DeployTimelock (the node's minimum is 0.1 gwei); the transaction sat unmined
-# and the contracts phase hung until it was replaced by hand. forge and cast
-# both read ETH_GAS_PRICE, so one export covers every broadcast in this run.
-# `<SLUG>_GAS_PRICE_WEI` in .env sets it for any chain; BNB testnet defaults
-# to 1 gwei when nothing is set. An ETH_GAS_PRICE already in the environment
-# wins, so a run can still override it.
-_gas_price_var="${CCIP_SLUG}_GAS_PRICE_WEI"
-if [ -z "${ETH_GAS_PRICE:-}" ]; then
-  if [ -n "${!_gas_price_var:-}" ]; then
-    export ETH_GAS_PRICE="${!_gas_price_var}"
-  elif [ "$CHAIN_SLUG" = "bnb-testnet" ]; then
-    export ETH_GAS_PRICE=1000000000
-  fi
-fi
-# FreshDeployHardeningPlan lesson 8 — pinning only the gas price is not
-# enough on BNB testnet: forge sends EIP-1559 transactions, takes the pin as
-# the MAX fee, and offered a 1 wei priority tip, which the node (minimum tip
-# 0.1 gwei) refused; the first CCIP wiring run sent nothing. So a pinned price
-# pins the tip too: `<SLUG>_PRIORITY_GAS_PRICE_WEI` in .env, else the pinned
-# price itself (max fee = tip, the legacy price). forge and cast both read
-# ETH_PRIORITY_GAS_PRICE; one already in the environment wins.
-_priority_var="${CCIP_SLUG}_PRIORITY_GAS_PRICE_WEI"
-if [ -n "${ETH_GAS_PRICE:-}" ] && [ -z "${ETH_PRIORITY_GAS_PRICE:-}" ]; then
-  if [ -n "${!_priority_var:-}" ]; then
-    export ETH_PRIORITY_GAS_PRICE="${!_priority_var}"
-  else
-    export ETH_PRIORITY_GAS_PRICE="$ETH_GAS_PRICE"
-  fi
-fi
-if [ -n "${ETH_GAS_PRICE:-}" ]; then
-  echo "  gas price pinned for this run: ${ETH_GAS_PRICE} wei (priority tip ${ETH_PRIORITY_GAS_PRICE:-unset} wei)"
-fi
-if [ -n "${ETH_PRIORITY_GAS_PRICE:-}" ] && [ -n "${ETH_GAS_PRICE:-}" ] && [ "$ETH_PRIORITY_GAS_PRICE" -gt "$ETH_GAS_PRICE" ] 2>/dev/null; then
-  echo "Error: the priority tip (${ETH_PRIORITY_GAS_PRICE} wei) is above the pinned max fee (${ETH_GAS_PRICE} wei)." >&2
-  exit 1
-fi
+# The rule and its reasons live in script/lib/rehearsal.sh, because the plan's
+# hand steps, which run outside this script, need the same pin.
+vk_pin_gas_price "$CHAIN_SLUG" || exit 1
 if [ -z "$RPC" ]; then
   echo "Error: \$$RPC_VAR not set in .env." >&2
   exit 1
