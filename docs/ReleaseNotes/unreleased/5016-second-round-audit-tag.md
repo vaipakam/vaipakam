@@ -18,8 +18,4 @@ function the unit calls. The check is asked when a tag's record is
 written, when the tag is pushed and before a mainnet deploy, and prints counts
 and names only, never a finding.
 
-Two faults that would have kept the release gate red for ever are fixed with
-it. The gate looked for the coverage figure under a name the coverage tool no
-longer writes, and its job had no compiler to read the code with.
-
 > Caveat: that a reader was shown none of the first round's findings is a working rule; no check can prove it.
