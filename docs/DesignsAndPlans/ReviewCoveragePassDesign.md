@@ -1015,7 +1015,11 @@ It is row A10 of the register.
    - `deploy-mainnet.sh`: changed, it asks before the first broadcast.
    - `predeploy-check.sh`: changed, it asks only whether the record is well
      formed. With no run recorded that reads no commit, so a shallow clone
-     passes. Once runs are recorded, it needs the full history.
+     passes. Once runs are recorded, it reads the full history, and a shallow
+     clone fetches the rest itself (`fullHistory`), as it already does for a
+     commit it lacks. So its callers with a shallow checkout, the contracts
+     checks in `ci.yml` and the regression shards in `mainnet-gate.yml`, need
+     no change. A history that can't be fetched is refused.
    - `review-coverage.mjs`, the first round: works unchanged. It shares the
      reader of several commits (`treesAt`), which was its own code before. The
      ledger's hash is unchanged; the text of what is called by a full name is a

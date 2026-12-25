@@ -36,11 +36,12 @@
  *   node contracts/script/second-round.mjs check [--solc <path>]
  *       the record is well formed (an empty record passes)
  *   node contracts/script/second-round.mjs gate [--ref <git ref or tag>] [--solc <path>]
- *       the round is complete for HEAD. Needs the full history and tags.
+ *       the round is complete for HEAD. Needs the tags.
  *       `v0.9-pre-refactor[.N]` is before the round, so it is not asked.
  * Exit 0 pass, 1 refuse, 2 usage.
  */
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findSolc } from './check-signer-seam.mjs';
@@ -256,6 +257,20 @@ export function verdict({ record, ledger, head, declsAt, git }) {
   return { problems, report };
 }
 
+/**
+ * Make sure the repository at `cwd` has its full history: a shallow checkout
+ * (CI's) fetches the rest, from the commits it was cut at, which the remote
+ * has even when HEAD was never pushed. A history that stays cut is refused.
+ */
+export function fullHistory(cwd) {
+  const git = (...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const shallow = () => git('rev-parse', '--is-shallow-repository').stdout?.trim() !== 'false';
+  if (!shallow()) return;
+  const cutAt = readFileSync(resolve(cwd, git('rev-parse', '--git-path', 'shallow').stdout.trim()), 'utf8').split('\n').filter(Boolean);
+  const f = git('fetch', '--quiet', '--no-tags', '--unshallow', 'origin', ...cutAt);
+  if (f.status !== 0 || shallow()) throw new Error(`this clone has no full history, and the rest could not be fetched (${(f.stderr || '').trim().split('\n')[0]})`);
+}
+
 export const gitFacts = {
   isAncestor(a, b) {
     const r = spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd: CONTRACTS_DIR });
@@ -265,14 +280,14 @@ export const gitFacts = {
     const r = spawnSync('git', ['tag', '--list', 'v0.9-pre-refactor*'], { cwd: CONTRACTS_DIR, encoding: 'utf8' });
     return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
   },
-  /** Every committed version of the ledger, side branches included. A clone without the full history is refused. */
+  /** Every committed version of the ledger, side branches included. */
   ledgers() {
     const git = (...args) => {
       const r = spawnSync('git', args, { cwd: CONTRACTS_DIR, encoding: 'utf8', maxBuffer: 1 << 28 });
       if (r.status !== 0) throw new Error(`git ${args[0]} failed`);
       return r.stdout;
     };
-    if (git('rev-parse', '--is-shallow-repository').trim() !== 'false') throw new Error('this clone has no full history');
+    fullHistory(CONTRACTS_DIR);
     const path = relative(git('rev-parse', '--show-toplevel').trim(), LEDGER_FILE);
     const commits = git('log', '--full-history', '--diff-filter=AMR', '-m', '--format=%H', '--', LEDGER_FILE).split('\n').filter(Boolean);
     if (!commits.length) throw new Error('the ledger has no committed version');

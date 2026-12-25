@@ -3,9 +3,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildReport } from '../../../contracts/script/review-coverage.mjs';
-import { gitFacts, limitAt, recordProblems, secondRoundAsked, secondRoundReport, treeReader, verdict } from '../../../contracts/script/second-round.mjs';
+import { fullHistory, gitFacts, limitAt, recordProblems, secondRoundAsked, secondRoundReport, treeReader, verdict } from '../../../contracts/script/second-round.mjs';
 import { coverageVerdict } from '../../../.github/scripts/review-findings-check.mjs';
 
 const OLD = '0'.repeat(40);
@@ -121,11 +124,32 @@ test('a first-round reader whose mark is gone from the ledger is still not fresh
   refused({ g: { ...git, ledgers: () => { throw new Error('this clone has no full history'); } } }, /who took part in round 1 cannot be read \(this clone has no full history\)/);
 });
 
-test('the committed versions of the ledger are read, or the read is refused', () => {
+// Skipped where the checkout is shallow: reading them would fetch the whole history.
+const shallowHere = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim() !== 'false';
+test('the committed versions of the ledger are read', { skip: shallowHere }, () => {
+  assert.ok(gitFacts.ledgers().every((l) => typeof l.entries === 'object'));
+});
+
+test('a shallow checkout gets the rest of its history, or is refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'full-history-'));
+  const git = (at, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: join(dir, at), encoding: 'utf8', stdio: 'pipe' }).trim();
+  const count = (at) => git(at, 'rev-list', '--count', 'HEAD');
   try {
-    assert.ok(gitFacts.ledgers().every((l) => typeof l.entries === 'object'));
-  } catch (e) {
-    assert.match(e.message, /no full history|no committed version/); // CI checks out one commit
+    git('.', 'init', '-q', '-b', 'main', 'origin');
+    for (const n of [1, 2, 3]) git('origin', 'commit', '-q', '--allow-empty', '-m', `${n}`);
+    const shallow = (name) => git('.', 'clone', '-q', '--depth=1', `file://${join(dir, 'origin')}`, name);
+    shallow('ci');
+    git('ci', 'checkout', '-q', '--detach');
+    git('ci', 'commit', '-q', '--allow-empty', '-m', 'never pushed');
+    assert.equal(count('ci'), '2');
+    fullHistory(join(dir, 'ci'));
+    assert.equal(count('ci'), '4');
+    fullHistory(join(dir, 'ci'));
+    shallow('alone');
+    git('alone', 'remote', 'set-url', 'origin', join(dir, 'gone'));
+    assert.throws(() => fullHistory(join(dir, 'alone')), /no full history/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
