@@ -62,6 +62,8 @@
     "INTERACTION_LAUNCH_TIMESTAMP",
     "KEEPER_BACKUP_OWNER",
     "KEEPER_BOT_OWNER",
+    "KEEPER_READING_SEND",
+    "LAUNCH_CHECK_FEED_REGISTRY_FROM_BLOCK",
     "LAUNCH_LIST_FILE",
     "MIRROR_REWARD_DEPLOYMENTS",
     "MWETH_USD_FEED",
@@ -135,6 +137,8 @@
     "TIMELOCK_EXECUTOR",
     "TIMELOCK_MIN_DELAY",
     "TIMELOCK_PROPOSER",
+    "TIMELOCK_STANDARD_DELAY",
+    "TIMELOCK_URGENT_APPROVER",
     "TREASURY_ADDRESS",
     "UNISWAP_V3_FACTORY",
     "UNISWAP_V3_ROUTER",
@@ -252,6 +256,14 @@
     }
   ],
   "leftOut": [
+    {
+      "pattern": "LAUNCH_CHECK_DETAIL",
+      "reason": "How much the read-only launch check prints; it changes no reading and no verdict."
+    },
+    {
+      "pattern": "VK_CHAIN",
+      "reason": "Which chain a plan's hand step is on: the plan's own text sets it on each such line, and lib/rehearsal.sh clears one inherited from the environment when it is loaded."
+    },
     {
       "pattern": "DBUS_SESSION_BUS_ADDRESS",
       "reason": "The desktop login session's own socket, which only shares the hashed *_ADDRESS suffix: no script reads it, and a login shell has it where a service unit does not."

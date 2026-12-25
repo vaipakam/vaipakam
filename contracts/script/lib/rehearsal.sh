@@ -40,6 +40,9 @@ REHEARSAL_SCRATCH_PREFIX="deployments/.forge-test/rehearsal/"
 
 # Defaults for a real run. rehearsal_enter replaces them.
 REHEARSE="${REHEARSE:-0}"
+# Only a plan's own hand step names a chain (vk_pin_hand_step), after this file
+# is loaded. One left in the operator's shell would pin another chain's price.
+unset VK_CHAIN
 
 # rehearsal_prescan "$@" — sets REHEARSE=1 when the operator's arguments carry
 # `--rehearse`. Read-only and run BEFORE `.env` is loaded, because the loader

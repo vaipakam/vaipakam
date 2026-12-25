@@ -98,6 +98,7 @@ expect_true "gas: a hand step's broadcast is pinned by its chain" '[ "$(hand bnb
 expect_true "gas: a hand step's simulation is not pinned" '[ "$(hand bnb-testnet forge script X)" = none/none ]'
 two_chains() { VK_CHAIN=bnb-testnet; forge script X --broadcast; VK_CHAIN=base-sepolia; forge script X --broadcast; }
 expect_true "gas: one step's pin does not reach the next chain" '[ "$(hand - two_chains | paste -sd,)" = 1000000000/1000000000,none/none ]'
+expect_true "gas: a chain named in the caller's environment is dropped when the file is loaded" '[ -z "$(VK_CHAIN=bnb-testnet bash -c "source \"$SCRIPT_DIR/lib/rehearsal.sh\"; echo \"\${VK_CHAIN:-}\"")" ]'
 expect_true "gas: deploy-testnet.sh pins through the one rule" 'grep -q "^vk_pin_gas_price " "$SCRIPT_DIR/deploy-testnet.sh" && ! grep -q "export ETH_GAS_PRICE" "$SCRIPT_DIR/deploy-testnet.sh"'
 
 # ── entering the mode ──
