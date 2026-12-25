@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useSwitchChain } from 'wagmi';
 import { LOAN_LINK_CHAIN_PARAM, linkChainId } from '../../shared/loans/loanLink';
-import { sectionServed } from '../../shared/capability/serviceGaps';
+import { ServiceSection } from '../../shared/capability/ServiceSection';
 import { LoanLinkCard } from './LoanLinkCard';
 import { WatchLoanCard } from './WatchLoanCard';
 import { GiveLoanCard, giveKey } from '../../shared/give/GiveLoan';
@@ -298,7 +298,11 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       )}
       {erc20 && live && role?.borrower === true && <LoanLinkCard loanId={loanId} chainId={chain.chainId} />}
       {erc20 && ((l.status === LOAN_STATUS_ACTIVE && role?.lender === true) || giving !== null) && <GiveLoanCard loanId={loanId} chain={chain} own={own} meta={meta} />}
-      {sectionServed('watchLoan') && l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />}
+      {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && (
+        <ServiceSection of="watchLoan">
+          <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />
+        </ServiceSection>
+      )}
       <LoanClaims loanId={loanId} view={v} own={own} chain={chain} meta={meta} frozen={frozen} />
       {/* #4739 — a side's collection run by anyone, into its holder's own vault,
           under the holder's allowance (#4736). */}

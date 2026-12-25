@@ -4,7 +4,7 @@ import { useAccount } from 'wagmi';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
-import { sectionServed } from '../../shared/capability/serviceGaps';
+import { ServiceSection } from '../../shared/capability/ServiceSection';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { parseTokenId } from '../../shared/nft/nft';
 import { useAssetStandard } from '../../shared/nft/useStandard';
@@ -120,7 +120,7 @@ function RecoverBody({ chain, own }: { chain: SupportedChain; own: OwnStateClien
           focusFromList={focusFromList}
         />
       )}
-      {sectionServed('unrecognised') && (
+      <ServiceSection of="unrecognised">
         <UnrecognisedItems
           chain={chain}
           account={own.account}
@@ -142,7 +142,7 @@ function RecoverBody({ chain, own }: { chain: SupportedChain; own: OwnStateClien
             </div>
           )}
         />
-      )}
+      </ServiceSection>
       <p className="tier-b">
         <Link to="/vault" className="btn recover-vault-link">
           <PlaceIcon place="/vault" size={18} />

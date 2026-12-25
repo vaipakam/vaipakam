@@ -17,12 +17,12 @@ export interface ServiceGap {
 /** The sections that rest on a service of their own, by the issue that asks
  *  for its routes. */
 export const SERVICE_SECTIONS = { watchLoan: 3769, goals: 3771, unrecognised: 3435 } as const;
-export type ServiceSection = keyof typeof SERVICE_SECTIONS;
+export type ServiceSectionName = keyof typeof SERVICE_SECTIONS;
 
 /** Whether every route `section` asks for is served. `answered` is the
  *  browser tests' setting: their stand-in service answers every route. */
 export function sectionServed(
-  section: ServiceSection,
+  section: ServiceSectionName,
   list: readonly ServiceGap[] = gaps,
   answered: string | undefined = import.meta.env.VITE_SERVICE_GAPS_ANSWERED,
 ): boolean {
