@@ -53,6 +53,13 @@ the Lend form show "Lend continuously (recommended)" and "Lend once" with
 neither selected, for a place that requires the lender's own tap. Unset, the
 form opens on Auto-lend pre-selected. Both end in the same review and batch.
 
+A section that rests on a route the indexer or the agent does not serve yet is
+hidden while that route is listed under `gaps` in
+`packages/lib/scripts/service-paths.json`. Adding the route removes the line,
+and the section shows again (`src/shared/capability/serviceGaps.ts`).
+`VITE_SERVICE_GAPS_ANSWERED=1` is for the browser tests, whose stub answers
+every route; never set it for a published build.
+
 ## Indexing and the deploy-lag check
 
 Every response carries `X-Robots-Tag: noindex` and `robots.txt` disallows all
