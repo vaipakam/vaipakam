@@ -23,12 +23,16 @@
     "admin": "ADMIN_ADDRESS",
     "deployer": "DEPLOYER_ADDRESS",
     "treasury": "TREASURY_ADDRESS",
+    "unheld": {
+      "NOTIF_BILLER_ROLE": {
+        "reason": "Nothing bills a wallet for a notification and push alerts are off, so nobody holds the role (HandoverPlan.NOTIFICATIONS_BILLED). The deploy gives it to the admin with every other role; the admin then gives it up."
+      }
+    },
     "bots": {
       "keeper": {
         "address": "0xD9257B636E17D5714DD54F260c9F7EB81349E49B",
         "roles": [
-          "KEEPER_ROLE",
-          "NOTIF_BILLER_ROLE"
+          "KEEPER_ROLE"
         ],
         "_why": "WATCHER_ROLE is not granted at the deploy: the auto-pause watcher (#4190) sends nothing from an account holding any other role, so the admin grants it later, to the watcher's own account."
       }
