@@ -65,7 +65,8 @@ import {HandoverPlan} from "./lib/HandoverPlan.sol";
  *           NOTIF_BILLER_ADDRESS (#669). Granted here, while ADMIN is
  *           still the role root; afterwards only a Timelock proposal
  *           can grant them. A zero address leaves that role unheld,
- *           on purpose and said so in the output.
+ *           on purpose and said so in the output. NOTIF_BILLER_ROLE is
+ *           always left unheld while nothing bills a notification.
  *        5. ADMIN renounces EVERY Diamond role it holds, in the
  *           reverse order of grant (DEFAULT_ADMIN_ROLE last, so
  *           up until the very last call, ADMIN can correct any
@@ -117,9 +118,13 @@ import {HandoverPlan} from "./lib/HandoverPlan.sol";
  *                                   (`DeployTimelock` does, from the same
  *                                   variable); the script refuses a
  *                                   Timelock that does not.
+ *        NOTIF_BILLER_ADDRESS     — leave it unset or zero: nothing bills
+ *                                   a notification, so the plan leaves
+ *                                   that role unheld and the script refuses
+ *                                   a holder
+ *                                   (`HandoverPlan.NOTIFICATIONS_BILLED`).
  *        KEEPER_ADDRESS /
- *        WATCHER_ADDRESS /
- *        NOTIF_BILLER_ADDRESS     — REQUIRED: the bot key that receives
+ *        WATCHER_ADDRESS          — REQUIRED: the bot key that receives
  *                                   each bot role. Set one to the zero
  *                                   address to leave that role unheld.
  *                                   None may be ADMIN_ADDRESS, a Safe,
@@ -179,8 +184,8 @@ contract Handover is Script {
         _execute(_loadConfig());
     }
 
-    /// @dev Reads the handover's inputs. Every bot-role holder is REQUIRED:
-    ///      an unset variable reverts here rather than leaving that role on
+    /// @dev Reads the handover's inputs. Every bot-role holder the plan names
+    ///      is REQUIRED: an unset variable reverts here rather than leaving that role on
     ///      the admin key or silently unheld. Set it to the zero address to
     ///      leave the role unheld on purpose.
     function _loadConfig() internal returns (Config memory c) {
@@ -197,11 +202,7 @@ contract Handover is Script {
         c.governanceSafe = vm.envAddress("EMERGENCY_REVOKER_ADDRESS");
         c.pauserSafe = vm.envAddress("PAUSER_ADDRESS");
 
-        string[] memory botEnv = HandoverPlan.botRoleEnvNames();
-        c.botHolders = new address[](botEnv.length);
-        for (uint256 i; i < botEnv.length; ++i) {
-            c.botHolders[i] = vm.envAddress(botEnv[i]);
-        }
+        c.botHolders = HandoverPlan.botHolders();
 
         string memory addressesPath = _resolveAddressesPath();
         // forge-lint: disable-next-line(unsafe-cheatcode)
@@ -361,6 +362,10 @@ contract Handover is Script {
         for (uint256 i; i < c.botHolders.length; ++i) {
             address b = c.botHolders[i];
             if (b == address(0)) continue;
+            require(
+                !HandoverPlan.leftUnheld(HandoverPlan.botRoles()[i]),
+                string.concat(botEnv[i], " must stay unset or zero: the plan leaves this role unheld (HandoverPlan.leftUnheld)")
+            );
             require(b != c.admin, string.concat(botEnv[i], " == ADMIN_ADDRESS (the admin key must end with no role)"));
             require(
                 b != c.governanceSafe && b != c.pauserSafe && b != c.timelock && b != c.diamond,
