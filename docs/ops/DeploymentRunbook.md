@@ -2880,6 +2880,10 @@ about the machine.
 > `secrets_store_secrets`; set `PUSH_ALERTS_OFFERED=true` in the keeper's
 > env file too while the keeper sends Push itself. To turn it off again,
 > undo that commit.
+>
+> **Not a launch condition**: no launch or preflight step waits for the
+> channel or its key. When Push is turned on, the channel gets a fresh signer
+> first ([`MainnetOpsBaseline.md`](MainnetOpsBaseline.md) §2).
 
 1. **One-time channel creation.** Connect a fresh dedicated EOA at
    <https://app.push.org/>, fund it with 50 PUSH (the staking deposit;
