@@ -80,7 +80,7 @@ test('contacts on this device, a signed shared list by link, and its import by a
   await owner.page.goto(`/desk?market=${market}`);
   await connectWallet(owner.page);
   const ticket = owner.page.getByTestId('desk-ticket');
-  await ticket.getByTestId('desk-ticket-mode').getByRole('radio', { name: /For one wallet you know/ }).check();
+  await ticket.getByTestId('desk-ticket-mode').getByRole('radio', { name: /For wallets you know/ }).check();
   await ticket.getByTestId('contact-picker-select').selectOption(getAddress(borrower));
   await expect(ticket.getByTestId('desk-ticket-taker')).toHaveValue(new RegExp(borrower.slice(2), 'i'));
   await expect(ticket.getByTestId('contact-picker-is')).toHaveText('Your contact Asha.');

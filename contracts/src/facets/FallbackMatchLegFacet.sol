@@ -116,7 +116,7 @@ contract FallbackMatchLegFacet {
             // `_payLeg` deposited into `loan.lender`'s vault). This
             // overwrites any stale at-fallback snapshot lender claim
             // with the match proceeds owed to the current holder.
-            lenderProceeds = LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
+            LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
                 asset: loan.principalAsset,
                 amount: lenderProceeds,
                 assetType: LibVaipakam.AssetType.ERC20,
@@ -126,12 +126,6 @@ contract FallbackMatchLegFacet {
             }));
             // #998 S10 (#1006 / #1132) — both holders' fail-closed markers are
             // recorded centrally at the `InternalMatched` transition (terminalize).
-            // #585 — VPFI proceeds reservation (see the Active branch).
-            if (loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(
-                    loan.id, loan.lender, loan.principalAsset, lenderProceeds
-                );
-            }
             if (LibLoanCollateral.amount(loan) > 0) {
                 // #577 / #591 — retain the residual as a drain-protected
                 // borrowerClaims row owed to the current borrower-position
@@ -210,17 +204,12 @@ contract FallbackMatchLegFacet {
         // BOTH the matched principal and the residual. See the Active
         // partial branch.
         if (lenderProceeds > 0) {
-            lenderProceeds = LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
+            LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
             // #998 S10 (#1006) — same as the Active partial branch: record the
             // frozen marker now (match is HF-gated, oracle up) since these
             // held proceeds are claimed at a LATER terminal that can run during
             // an outage.
             LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-            if (loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(
-                    loan.id, loan.lender, loan.principalAsset, lenderProceeds
-                );
-            }
         }
 
         // Partial rescue. Loan stays FallbackPending with reduced
@@ -288,9 +277,6 @@ contract FallbackMatchLegFacet {
                 );
                 LibSanctionedLock.endMoveOut(s);
                 LibLoanCollateral.reduce(loan, row);
-                if (LibLoanCollateral.asset(loan) == s.vpfiToken) {
-                    LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, LibLoanCollateral.asset(loan), row);
-                }
             }
             if (topUp > 0) {
                 s.borrowerClaims[loan.id] = LibVaipakam.ClaimInfo({

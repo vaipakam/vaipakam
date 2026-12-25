@@ -67,13 +67,13 @@
 //       an out-of-order request, a step the plan lacks, or anything after
 //       the plan is complete is refused, and the refusal latches the plan.
 //       The steps: caps; the borrower's Permit2 approval, bounded by the
-//       wallet's share of the payoff; the 26-field createOffer; the payoff
+//       wallet's share of the payoff; the createOffer; the payoff
 //       permit typed data (Permit2 domain, the principal token, the
 //       Diamond as spender, the request's last fillable moment as deadline,
 //       the RefinancePayoff(loan, request) witness) at EXACTLY the share
 //       the contract reports for that deadline; the attach call carrying
 //       exactly the signed permit; the lender's principal approvals; the
-//       34-field AcceptTerms (Full VPFI tariff OFF); and acceptOffer
+//       AcceptTerms (Full VPFI tariff OFF); and acceptOffer
 //       carrying EXACTLY the signed terms and signature. The borrower
 //       approves nothing to the Diamond on this route, and the lender
 //       accepting a borrower REQUEST never takes a Permit2 path. Nothing the
@@ -347,7 +347,7 @@ import {
   refinancePlanSteps,
   REQUEST_WINDOW_SEC,
 } from './refinanceExpected.mjs';
-import { createWritePlan } from './writePlan.mjs';
+import { consumedSends, createWritePlan } from './writePlan.mjs';
 import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { formatLedgerRow, ledgerRows, runTouchedSteps } from './touchedState.mjs';
 import { bracketOf, compareBorrowerReceipt, compareLenderReceipt } from './reviewTerms.mjs';
@@ -651,19 +651,15 @@ const refusals = []; // write-gate refusals — each one fails the drive
  */
 let PLAN = null;
 const planSteps = () => (PLAN ? PLAN.steps() : []);
-/** Consumed steps of `kind`, flattened for the report and the flow. */
-const consumedSteps = (kind, role) =>
-  planSteps()
-    .filter((st) => st.kind === kind && st.status === 'consumed' && (!role || st.role === role))
-    .map((st) => ({
-      id: st.id,
-      role: st.role,
-      purpose: st.purpose,
-      hash: st.record.hash ?? null,
-      signature: st.record.signature ?? null,
-      outcome: st.record.outcome ?? 'awaiting provider',
-    }));
-const sendsOf = (role) => consumedSteps('tx', role);
+/** The allowed transactions, flattened for the report and the flow. */
+const sendsOf = (role) =>
+  consumedSends(planSteps(), role).map((st) => ({
+    id: st.id,
+    role: st.role,
+    purpose: st.purpose,
+    hash: st.record.hash ?? null,
+    outcome: st.record.outcome ?? 'awaiting provider',
+  }));
 const hashedSends = (role) => sendsOf(role).filter((t) => t.hash);
 const anythingAllowed = () => planSteps().some((st) => st.status === 'consumed');
 

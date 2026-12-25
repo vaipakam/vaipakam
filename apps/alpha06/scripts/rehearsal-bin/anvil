@@ -1,0 +1,7 @@
+#!/bin/sh
+# Only on the PATH of the two Alpha06 rehearsal commands. The shared harness
+# owns startup, readiness and shutdown. Each node gets a separate state cache.
+set -eu
+export PATH="${ALPHA06_ORIGINAL_PATH:?}"
+state=$(mktemp -d "${ALPHA06_ANVIL_RUN:?}/node.XXXXXXXX")
+exec anvil --cache-path "$state" "$@"

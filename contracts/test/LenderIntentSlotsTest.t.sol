@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibAssetKind} from "../src/libraries/LibAssetKind.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -83,6 +84,19 @@ contract LenderIntentSlotsTest is SetupTest {
     function test_slotEditEvent_namesAssetsAndTerm() public {
         vm.expectEmit(true, true, true, true, address(diamond));
         emit LenderIntentFacet.LenderIntentRateTermsSet(lender, mockERC20, mockCollateralERC20, 0, 0, 0, 0, MAX_DURATION);
+        _setSlot(0, LOW_FLOOR);
+    }
+
+    /// @dev PLT-110: a slot names no asset that answers as an NFT, lent or
+    ///      accepted as collateral.
+    function test_slotRefusesAnNftOnEitherSide() public {
+        address[2] memory sides = [mockERC20, mockCollateralERC20];
+        for (uint256 i; i < 2; ++i) {
+            vm.mockCall(sides[i], abi.encodeWithSignature("supportsInterface(bytes4)", bytes4(0x80ac58cd)), abi.encode(true));
+            vm.expectRevert(abi.encodeWithSelector(LibAssetKind.AssetNotOfStatedKind.selector, sides[i], uint8(0)));
+            _setSlot(0, LOW_FLOOR);
+            vm.mockCall(sides[i], abi.encodeWithSignature("supportsInterface(bytes4)", bytes4(0x80ac58cd)), abi.encode(false));
+        }
         _setSlot(0, LOW_FLOOR);
     }
 

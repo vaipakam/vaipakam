@@ -419,7 +419,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
     function _holderRefusal(LibVaipakam.Storage storage s, uint256 offerId) private view returns (OriginationRefusal) {
         address holder = LibOfferRefund.holder(s.offers[offerId]);
         if (holder == s.offers[offerId].creator) return OriginationRefusal.None;
-        if (LibVaipakam.isSanctionedAddress(holder)) return OriginationRefusal.OfferHolderFlagged;
+        if (LibVaipakam.openingScreenFlags(holder)) return OriginationRefusal.OfferHolderFlagged;
         (, address blocked,) = LegalFacet(address(this)).openingBlocker(holder, address(0));
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
         return OriginationRefusal.None;

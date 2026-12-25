@@ -37,9 +37,9 @@
 //      nothing is sent for a locked account except what an unlock itself
 //      needs.
 //
-//      B2 limit, stated: the vault, not the Diamond, now emits the `*Requested` / `Scheduled`
-//      events below, which the indexer's ledger does not carry: until it
-//      does (B4), only the Diamond's co-sign switch-off is nominated.
+//      The vault announces its own changes; the indexer records those events
+//      from the account's recorded vault only (`vaultEventScan.ts`), so the
+//      ledger nominates them beside the Diamond's.
 //
 // The work is nominated by the indexer's event ledger: `PayoutQueued` for
 // step 1, the `*Requested` / `Scheduled` events
@@ -113,6 +113,7 @@ const PICK: ReadonlySet<string> = new Set([
   'replacementProposal',
   'pendingAdditions',
   'PayoutReleased',
+  'PayoutPartlyReleased',
   'PayoutCancelled',
   // What applying each change emits ({@link changeApplied}): the Diamond's
   // for the co-sign switch-off, the vault's for the rest.
@@ -210,22 +211,14 @@ const ROW_QUEUED = 1;
 /** A row the chain does not hold reads as state 0 (never queued). */
 const ROW_NONE = 0;
 
-/** `ProtectedAccountFacet.CHANGE_*` → the `ProtectedAccount` field that holds
- *  when that change matures. #3379 B2: only the co-sign switch-off (4) is
- *  still the Diamond's; the switch-off (1), a lowered delay (2) and an unlock
- *  (5) are the vault's (`vault.protectionPending()`). */
-export const SETTING_FIELD: Readonly<Record<number, keyof ProtectedAccount>> = {
-  1: 'pendingDisableAt',
-  2: 'pendingDelayAt',
-  // 3 (NFT protection off) retired by #3205: NFT protection is the
-  // PositionNFT's holder lock.
-  4: 'pendingCosignOffAt',
-  5: 'pendingUnlockAt',
-  // 6 (unpin) retired by #3204: a pin change waits at the VaultBeacon, and
-  // its keeper pass is #3282.
-};
+/** The setting kinds of this pass, numbered as `ProtectedAccountFacet.CHANGE_*`
+ *  first numbered them: 1 the switch-off, 2 a lowered delay, 4 the co-sign
+ *  switch-off, 5 an unlock (3 and 6 are retired, #3205 and #3204). Only 4 is
+ *  still the Diamond's (#3379 B2). */
 /** The setting kinds the vault holds. */
 const VAULT_SETTINGS: ReadonlySet<number> = new Set([1, 2, 5]);
+/** The vault's `SETTINGS_*` action of each of them, as its events name it. */
+const VAULT_SETTING_ACTION: Readonly<Record<number, number>> = { 1: 3, 2: 2, 5: 4 };
 /** The co-sign switch-off, the one setting still the Diamond's. */
 const CHANGE_COSIGN_OFF = 4;
 const SETTING_NAME: Readonly<Record<number, string>> = {
@@ -238,8 +231,11 @@ const SETTING_NAME: Readonly<Record<number, string>> = {
 const CHANGE_DISABLE = 1;
 
 export const PAYOUT_EVENT = 'PayoutQueued';
+/** The requests that name a change this pass may finish: the Diamond's own
+ *  (`SettingChangeRequested`, the co-sign switch-off) and the vault's. */
 export const CHANGE_EVENTS = [
   'SettingChangeRequested',
+  'ProtectionSettingRequested',
   'AllowlistAddRequested',
   'SignerAddRequested',
   'SignerRemoveRequested',
@@ -328,8 +324,11 @@ export interface ProtectedDeps {
 export interface ProtectedReport {
   chainId: number;
   skipped?: string;
-  /** Payout ids paid this run, with what the recipient received. */
-  released: { id: bigint; delivered: bigint }[];
+  /** Payouts paid this run, with what the recipient received: null when the
+   *  receipt has no payment event for it. `remaining` is what a part payment
+   *  left in the row (the withdrawal limit had room for no more); the row
+   *  stays queued and is asked again. */
+  released: { id: bigint; delivered: bigint | null; remaining?: bigint }[];
   /** Payout ids the release cancelled (destination no longer allowed). */
   cancelled: bigint[];
   /** Changes applied this run, as `kind:account[:other]`. */
@@ -411,7 +410,7 @@ export function describeReport(r: ProtectedReport): string {
   if (r.skipped) return `[keeper] protectedAccount chain=${r.chainId}: not worked this run: ${r.skipped}`;
   const parts = [
     `[keeper] protectedAccount chain=${r.chainId}`,
-    `payouts-released=${r.released.map((x) => `${x.id}(delivered ${x.delivered})`).join(',') || 'none'}`,
+    `payouts-released=${r.released.map((x) => `${x.id}(delivered ${x.delivered ?? 'not known'}${x.remaining === undefined ? '' : `, ${x.remaining} still queued`})`).join(',') || 'none'}`,
     ...(r.cancelled.length > 0 ? [`payouts-cancelled-by-release=${r.cancelled.join(',')} (destination no longer allowed; the asset stays in the vault)`] : []),
     `changes-finalized=${r.finalized.join(',') || 'none'}`,
     ...(r.locks === null
@@ -512,6 +511,7 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
           canSign: () => deps.context() !== null,
           lockOn: tg.lock === true,
           nowSec: tg.nowSec ?? (() => Math.floor(Date.now() / 1000)),
+          cadenceMs: PASS_CADENCE_SEC * 1000,
           markLocked: (w: Address) => step.markLocked(w),
           sendDeadline: deps.sendDeadline,
         }
@@ -567,13 +567,19 @@ export function changeOf(row: LedgerRow): Change | null {
     case 'SettingChangeRequested': {
       const kind = Number(row.args.kind);
       const at = uint(row.args.effectiveAt);
-      return SETTING_FIELD[kind] !== undefined && at !== null ? { t: 'setting', account, kind, at } : null;
+      return kind === CHANGE_COSIGN_OFF && at !== null ? { t: 'setting', account, kind, at } : null;
+    }
+    case 'ProtectionSettingRequested': {
+      const action = Number(row.args.action);
+      const kind = [...VAULT_SETTINGS].find((k) => VAULT_SETTING_ACTION[k] === action);
+      const at = uint(row.args.at);
+      return kind !== undefined && at !== null ? { t: 'setting', account, kind, at } : null;
     }
     case 'AllowlistAddRequested':
     case 'SignerAddRequested':
     case 'SignerRemoveRequested': {
       const other = lower(row.kind === 'AllowlistAddRequested' ? row.args.destination : row.args.signer);
-      const at = uint(row.args.effectiveAt);
+      const at = uint(row.args.readyAt);
       if (other === null || at === null) return null;
       const t = row.kind === 'AllowlistAddRequested' ? 'allow' : row.kind === 'SignerAddRequested' ? 'signerAdd' : 'signerRemove';
       return { t, account, other, at };
@@ -815,7 +821,7 @@ class Step {
         const receipt = this.sender.receipt;
         const cancelled = receipt?.logs.some((l) => this.isEvent(l, 'PayoutCancelled', id)) ?? false;
         if (cancelled) this.report.cancelled.push(id);
-        else this.report.released.push({ id, delivered: this.delivered(receipt, id) });
+        else this.report.released.push({ id, ...this.paid(receipt, id) });
       }
     }
     // A row is finished once its payout is no longer queued, at the finalized
@@ -1019,13 +1025,14 @@ class Step {
     return log.address.toLowerCase() === this.r.diamond.toLowerCase() && eventIdOf(log, name) === id;
   }
 
-  private delivered(receipt: StepSender['receipt'], id: bigint): bigint {
+  /** What the release paid, whole or in part, from its receipt. */
+  private paid(receipt: StepSender['receipt'], id: bigint): PayoutPaid {
     for (const log of receipt?.logs ?? []) {
       if (log.address.toLowerCase() !== this.r.diamond.toLowerCase()) continue;
-      const d = payoutDelivered(log, id);
-      if (d !== null) return d;
+      const paid = payoutPaid(log, id);
+      if (paid !== null) return paid;
     }
-    return 0n;
+    return { delivered: null };
   }
 }
 
@@ -1150,8 +1157,6 @@ export function pendingAt(c: Change, s: ChangeState): bigint | null {
 /** A receipt log, as far as the decoding here reads it. */
 type ReceiptLog = { address: string; topics: readonly string[]; data?: string };
 
-/** The vault's `SETTINGS_*` action of each vault-held setting kind. */
-const VAULT_SETTING_ACTION: Readonly<Record<number, number>> = { 2: 2, 5: 4 };
 
 /** Whether the receipt's logs carry the event that APPLYING `c` emits. The
  *  co-sign switch-off is the Diamond's: `SettingChangeApplied` for the
@@ -1213,12 +1218,16 @@ function eventIdOf(log: { topics: readonly string[]; data?: string }, name: stri
   }
 }
 
-function payoutDelivered(log: { topics: readonly string[]; data?: string }, id: bigint): bigint | null {
+type PayoutPaid = { delivered: bigint | null; remaining?: bigint };
+
+/** What a payment event of payout `id` says was paid; null for any other log. */
+function payoutPaid(log: { topics: readonly string[]; data?: string }, id: bigint): PayoutPaid | null {
   try {
     const ev = decodeEventLog({ abi: ABI, data: (log.data ?? '0x') as Hex, topics: log.topics as [Hex, ...Hex[]] });
-    if (ev.eventName !== 'PayoutReleased') return null;
-    const a = ev.args as unknown as { id: bigint; delivered: bigint };
-    return BigInt(a.id) === id ? BigInt(a.delivered) : null;
+    if (ev.eventName !== 'PayoutReleased' && ev.eventName !== 'PayoutPartlyReleased') return null;
+    const a = ev.args as unknown as { id: bigint; delivered: bigint; remaining?: bigint };
+    if (BigInt(a.id) !== id) return null;
+    return { delivered: BigInt(a.delivered), ...(a.remaining === undefined ? {} : { remaining: BigInt(a.remaining) }) };
   } catch {
     return null;
   }

@@ -43,9 +43,9 @@ import {
   signOfferPostProof,
   type VaultProof,
 } from '../contracts/offerPostProof';
-import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
+import { acceptLoanStep } from '../data/networkFeeConfirm';
 import {
-  disablePermit2ForSession,
+  permit2SendFailed,
   usePermit2Signing,
 } from '../contracts/usePermit2Signing';
 import {
@@ -64,16 +64,15 @@ import {
   useTokenBalance,
   useTokenMeta,
 } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { useActiveOffers, useOffer } from '../data/hooks';
 import { useProtocolFees, readLiveProtocolFees } from '../data/fees';
 import { formatLifRate, sameLifTerms } from '../lib/initiationFee';
 import { useOfferBookFloor, useOpenOfferCount } from '../data/offerFloor';
 import { useGraceLabel } from '../data/protocol';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import {
   assertAcceptPreviewClearLive,
-  assertAssetNotPausedLive,
-  assertErc20BalanceLive,
   isAssetIlliquidLive,
 } from '../contracts/preflights';
 import type { IndexedOffer } from '../data/indexer';
@@ -171,6 +170,7 @@ import {
   pickGuidedMatches,
 } from './guidedMatches';
 import {
+  permit2RouteOpen,
   makeStepper,
   plannedApprovePrompts,
   readAllowance,
@@ -193,7 +193,6 @@ import { FailedReadNote } from './ServiceReference';
 import { LenderWaitFacts } from './LenderWaitFacts';
 import { offerTermNow } from '../lib/dueBy';
 import { useOfferTermView } from '../lib/useOfferTermView';
-import { beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 /** #4475 — the stamp bound every PREVIEW of a posting carries (the receipt,
  *  the locked amount, the cadence terms, the dry runs). `createOffer` only
@@ -1871,17 +1870,10 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
   // Inner helpers THROW on missing prerequisites and return the tx
   // hash — the success screen only ever renders behind a real
   // transaction.
-  async function submitPost(stepper: Stepper, flow: ReadGeneration): Promise<`0x${string}`> {
+  async function submitPost(stepper: Stepper, flow: ApprovalFlow): Promise<`0x${string}`> {
     if (!receipt || !address || !walletChain || !walletClient || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
-    // The checklist's sanctions item is a CACHED read — re-screen the
-    // wallet live before any approval can mine.
-    await assertWalletNotSanctionedLive(
-      publicClient,
-      walletChain.diamondAddress,
-      address,
-    );
     // Liquidity can flip between review and submit (and a stale cached
     // "liquid" can survive a failed refetch) — re-read live, fail
     // closed, and force a re-review if the in-kind-default warning
@@ -1952,30 +1944,22 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     const stake = offerStake(payload, { carryOver: false });
     const token = stake.asset;
     const amount = stake.amount;
-    // Paused legs make createOffer revert (requireAssetNotPaused), and
-    // the checklist's balance item is a CACHED read — re-check all
-    // three live, in ONE round-trip (they're independent), before the
-    // approval can mine.
-    await Promise.all([
-      assertAssetNotPausedLive({
-        publicClient,
-        diamondAddress: walletChain.diamondAddress,
-        asset: payload.lendingAsset as `0x${string}`,
-      }),
-      assertAssetNotPausedLive({
-        publicClient,
-        diamondAddress: walletChain.diamondAddress,
-        asset: payload.collateralAsset as `0x${string}`,
-      }),
-      assertErc20BalanceLive({
-        publicClient,
-        token,
-        owner: address,
-        amount,
-        symbol:
-          side === 'lender' ? lendingMeta.data?.symbol : collateralMeta.data?.symbol,
-      }),
-    ]);
+    // The checklist holds CACHED reads, and an approval succeeds whatever
+    // the post would do: the wallet's screen, both legs' pauses and the
+    // balance are read live here, and again before every later prompt.
+    await checkOpeningStep(flow, {
+      publicClient,
+      diamondAddress: walletChain.diamondAddress,
+      wallet: address,
+      assets: [payload.lendingAsset as Address, payload.collateralAsset as Address],
+      pulls: [
+        {
+          token,
+          amount,
+          symbol: side === 'lender' ? lendingMeta.data?.symbol : collateralMeta.data?.symbol,
+        },
+      ],
+    });
     // #1036 — re-verify both legs at SUBMIT time, post mode too: the
     // creator's own ERC-20 goes into vault custody at the requested
     // amount, so a blocked/unverified token must abort before the
@@ -1999,42 +1983,19 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // without a vault signs against the address the post itself creates it
     // at (the same transaction), so there is no separate vault step.
     const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
-    // Permit2 first (#1038): one gasless signature replaces the
-    // approval TRANSACTION (and leaves no standing Diamond allowance
-    // behind). Two preconditions, read live in one round-trip:
-    //  - the Diamond allowance is exactly zero (or unreadable). Zero
-    //    means classic would need a fresh approval — the case permit
-    //    beats. A covering allowance means classic is the commitment
-    //    signature and the transaction, no more prompts than the
-    //    permit route (the #1037 roadmap counted it); a non-zero-but-SHORT
-    //    allowance routes classic too, so its zero-first reset still
-    //    clears the stale approval instead of leaving it standing;
-    //  - the wallet holds a standing token→Permit2 approval covering
-    //    the amount. SignatureTransfer executes the transferFrom AS
-    //    the Permit2 contract, so without that approval every
-    //    Permit2-proven post categorically reverts — engaging permit
-    //    there would burn a doomed transaction. Wallets that have
-    //    used any Permit2 app (Uniswap et al) hold the near-universal
-    //    max approval; everyone else keeps the classic path with zero
-    //    degradation.
+    // Permit2 first (#1038): one gasless signature replaces the approval
+    // TRANSACTION and leaves no standing Diamond allowance behind, when
+    // `permit2RouteOpen` says both of its conditions are read as met.
     if (permit2.canSign && permitCanCarry(stake)) {
-      const [cur, permit2Cur] = await Promise.all([
-        readAllowance({
-          publicClient,
-          token,
-          owner: address,
-          spender: walletChain.diamondAddress,
-        }),
-        readAllowance({
-          publicClient,
-          token,
-          owner: address,
-          spender: permit2.permit2Address,
-        }),
-      ]);
-      const freshApprovalNeeded = cur === undefined || cur === 0n;
-      const permit2Funded = permit2Cur !== undefined && permit2Cur >= amount;
-      if (freshApprovalNeeded && permit2Funded) {
+      const viaPermit2 = await permit2RouteOpen({
+        publicClient,
+        token,
+        owner: address,
+        spender: walletChain.diamondAddress,
+        permit2: permit2.permit2Address,
+        amount,
+      });
+      if (viaPermit2) {
         // Phase 1 — the signature: a Permit2 witness transfer with the
         // creator's VAULT as spender and the post's commitment as the
         // witness (#3379 B3 part 2c), so this one signature proves the
@@ -2085,7 +2046,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
             return hash;
           } catch (permitErr) {
-            disablePermit2ForSession();
+            permit2SendFailed(flow, permitErr);
             throw permitErr;
           }
         }
@@ -2123,7 +2084,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     return hash;
   }
 
-  async function submitAccept(stepper: Stepper, flow: ReadGeneration): Promise<`0x${string}`> {
+  async function submitAccept(stepper: Stepper, flow: ApprovalFlow): Promise<`0x${string}`> {
     if (!selected || !address || !walletChain || !walletClient || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
@@ -2137,27 +2098,6 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // (or changed) after the offer was selected while disconnected.
     if (selected.creator.toLowerCase() === address.toLowerCase()) {
       throw new Error(copy.match.ownOffer);
-    }
-    // Re-screen the CONNECTED wallet live — the checklist's sanctions
-    // item is a cached read and a flag can land inside its window.
-    await assertWalletNotSanctionedLive(
-      publicClient,
-      walletChain.diamondAddress,
-      address,
-    );
-    // The contract screens the offer CREATOR too — if they were
-    // flagged after posting, the accept is doomed; fail before any
-    // signature or approval (fail-open on read errors).
-    const creatorFlagged = await publicClient
-      .readContract({
-        address: walletChain.diamondAddress,
-        abi: DIAMOND_ABI_VIEM,
-        functionName: 'isSanctionedAddress',
-        args: [selected.creator as `0x${string}`],
-      })
-      .catch(() => false);
-    if (creatorFlagged) {
-      throw new Error(copy.match.counterpartyBlocked);
     }
     // The reviewed receipt quoted fee percentages from the CACHED
     // config — refuse to sign against a stale fee quote.
@@ -2323,6 +2263,31 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         offerId: BigInt(selected.offerId),
         acceptor: address,
       });
+      // Both parties' screens, the legs' pauses and the balance, read live
+      // before the signature and again before every later prompt. The signer
+      // holds the signed terms to these reviewed ones, so what is checked
+      // here is what the accept takes.
+      const t = reviewedAcceptTerms;
+      const paysCollateral = side === 'borrower';
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        others: [{ offerId: BigInt(selected.offerId) }],
+        assets: [t.lendingAsset, t.collateralAsset],
+        pulls:
+          (paysCollateral ? t.collateralAssetType : t.assetType) === AssetType.ERC20
+            ? [
+                {
+                  token: paysCollateral ? t.collateralAsset : t.lendingAsset,
+                  amount: paysCollateral ? t.collateralAmount : t.amount,
+                  symbol: paysCollateral
+                    ? selectedCollateralMeta.data?.symbol
+                    : lendingMeta.data?.symbol,
+                },
+              ]
+            : [],
+      });
       stepper.next('sign');
       signed = await signAcceptTerms(flow, {
         offerId: BigInt(selected.offerId),
@@ -2369,30 +2334,6 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payAmount = acceptorPaysCollateral
         ? terms.collateralAmount
         : terms.amount;
-      // acceptOffer enforces requireAssetNotPaused on both legs, and
-      // approve() succeeds regardless of balance — re-check all three
-      // live, in ONE round-trip, before the approval can mine.
-      await Promise.all([
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: terms.lendingAsset,
-        }),
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: terms.collateralAsset,
-        }),
-        assertErc20BalanceLive({
-          publicClient,
-          token: payToken,
-          owner: address,
-          amount: payAmount,
-          symbol: acceptorPaysCollateral
-            ? selectedCollateralMeta.data?.symbol
-            : lendingMeta.data?.symbol,
-        }),
-      ]);
       // Permit2 first (#1038) — same rules as submitPost (approval
       // actually needed + a standing token→Permit2 approval covering
       // the amount), plus offer-shape eligibility the facet enforces:
@@ -2406,27 +2347,15 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       // AcceptTerms signature already collected above rides along
       // unchanged — acceptOfferWithPermit takes BOTH signatures.
       if (permit2.canSign && selected.offerType === 0 && !acceptIsLoanSale) {
-        const [cur, permit2Cur] = await Promise.all([
-          readAllowance({
-            publicClient,
-            token: payToken,
-            owner: address,
-            spender: walletChain.diamondAddress,
-          }),
-          readAllowance({
-            publicClient,
-            token: payToken,
-            owner: address,
-            spender: permit2.permit2Address,
-          }),
-        ]);
-        // Zero-only (not merely short): a non-zero-but-short allowance
-        // routes classic so its zero-first reset clears the stale
-        // approval instead of leaving it standing.
-        const freshApprovalNeeded = cur === undefined || cur === 0n;
-        const permit2Funded =
-          permit2Cur !== undefined && permit2Cur >= payAmount;
-        if (freshApprovalNeeded && permit2Funded) {
+        const viaPermit2 = await permit2RouteOpen({
+          publicClient,
+          token: payToken,
+          owner: address,
+          spender: walletChain.diamondAddress,
+          permit2: permit2.permit2Address,
+          amount: payAmount,
+        });
+        if (viaPermit2) {
           // Phase 1 — the permit signature: any failure is
           // pre-transaction, fall to classic unconditionally; the
           // consumed step is added back to the plan (#1037 honesty).
@@ -2484,9 +2413,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
               );
               return hash;
             } catch (permitErr) {
-              // #4321 — a cancel on the network fee card sent nothing, so
-              // it says nothing about Permit2.
-              if (!(permitErr instanceof NetworkFeeCancelledError)) disablePermit2ForSession();
+              permit2SendFailed(flow, permitErr);
               throw permitErr;
             }
           }
@@ -2530,8 +2457,19 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
   }
 
   async function submit() {
-    // The step starts on this click (#4431): every send below carries it.
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError: setSubmitError,
+        setBusy: (on) => {
+          submitLockRef.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     // #1028 — kill switch backstop: canSign already holds the button,
     // but the switch must also stop a submission entered through any
     // other path.

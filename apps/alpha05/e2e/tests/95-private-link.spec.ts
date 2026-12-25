@@ -66,7 +66,7 @@ test('a private order by link: signed for one wallet, listed nowhere; another wa
   await maker.page.goto(`/desk?market=${market}`);
   await connectWallet(maker.page);
   const ticket = maker.page.getByTestId('desk-ticket');
-  await ticket.getByTestId('desk-ticket-mode').getByRole('radio', { name: /For one wallet you know/ }).check();
+  await ticket.getByTestId('desk-ticket-mode').getByRole('radio', { name: /For wallets you know/ }).check();
   await ticket.getByTestId('desk-ticket-amount').fill('0.05');
   await ticket.getByTestId('desk-ticket-collateral').fill('250');
   await ticket.getByTestId('desk-ticket-rate').fill('6');
@@ -92,7 +92,8 @@ test('a private order by link: signed for one wallet, listed nowhere; another wa
   await review.getByTestId('desk-sign-submit').click();
   const made = ticket.getByTestId('desk-private-made');
   await expect(made).toHaveAttribute('data-kept', 'true', { timeout: 60_000 });
-  await expect(made).toContainText('Nothing has moved and nothing is listed');
+  await expect(made).toContainText('Nothing has moved. Send this link to the person you named');
+  await expect(made).toContainText('Not on the offer book');
   await expect(made.getByTestId('private-link-qr')).toBeVisible();
   expect(maker.flags.sentTransactions).toBe(sent);
   const link = await made.getByTestId('private-link-url').inputValue();
@@ -191,7 +192,7 @@ test('a repaid loan: “Lend again on the same terms” fills the ticket for a p
 
   await expect(page).toHaveURL(new RegExp(`/desk\\?market=${WETH.toLowerCase()}-${tliq.toLowerCase()}-30`));
   const ticket = page.getByTestId('desk-ticket');
-  await expect(ticket.getByTestId('desk-ticket-mode').getByRole('radio', { name: /For one wallet you know/ })).toBeChecked();
+  await expect(ticket.getByTestId('desk-ticket-mode').getByRole('radio', { name: /For wallets you know/ })).toBeChecked();
   await expect(ticket.getByTestId('desk-ticket-amount')).toHaveValue('0.2');
   await expect(ticket.getByTestId('desk-ticket-collateral')).toHaveValue('1000');
   await expect(ticket.getByTestId('desk-ticket-rate')).toHaveValue('4.5');

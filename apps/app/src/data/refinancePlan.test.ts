@@ -90,7 +90,7 @@ vi.mock('../contracts/preflights', () => ({
   isAssetIlliquidLive: vi.fn(async () => reads.illiquid),
 }));
 vi.mock('./sanctions', () => ({
-  assertWalletNotSanctionedLive: vi.fn(async () => {
+  assertMayOpenLive: vi.fn(async () => {
     if (reads.sanctioned) throw new Error('wallet sanctioned');
   }),
 }));
@@ -278,7 +278,7 @@ describe('checkRefinanceRequest', () => {
       refinanceTargetLoanId: 7n,
     };
     const stake = refinanceRequestStake({ payload } as unknown as RefinanceRequestReady);
-    expect(stake).toEqual({ asset: payload.collateralAsset, tokenId: 0n, amount: 0n });
+    expect(stake).toEqual({ asset: payload.collateralAsset, erc20: true, tokenId: 0n, amount: 0n });
   });
 
   it('states the headroom and a request clamped to the grace end', async () => {

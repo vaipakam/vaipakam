@@ -13,7 +13,7 @@
  */
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import type { StoredOffer } from '../offers/acceptTerms';
 import { gateBlock, shortfall } from '../offers/model';
 import {
@@ -97,8 +97,8 @@ export async function readRentReview(own: OwnStateClient, diamond: Hex, offerId:
     r<AcceptPreview>((c) => readPreview(c, diamond, offerId, account)),
     r<bigint>((c) => readLinkedLoanId(c, diamond, offerId)),
     r<Hex>((c) => readRiskTermsHash(c, diamond)),
-    r<AssetClass>((c) => readAssetClass(c, diamond, offer.lendingAsset)),
-    r<AssetClass>((c) => readAssetClass(c, diamond, offer.prepayAsset)),
+    r<AssetClass>((c) => readOpeningClass(c, diamond, offer.lendingAsset)),
+    r<AssetClass>((c) => readOpeningClass(c, diamond, offer.prepayAsset)),
     r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(offerTermNow(offer)))),
     r<bigint>((c) => readListingBufferBps(c, diamond, offerId)),
     r<bigint>((c) => readTodayBufferBps(c, diamond)),

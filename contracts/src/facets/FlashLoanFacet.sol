@@ -502,22 +502,15 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         }
         feeBps = c.feeBps;
         if (feeBps > maxFeeBps) return (FlashSkipFeeAboveLimit.selector, 0, 0);
+        // A source lender is asked the opening rule: a flagged lender and one
+        // the screen cannot answer for are both skipped (PLT-065).
         if (
             !s.protocolCfg.lenderIntentEnabled || s.isAggregatorAdapter[lender]
-                || _screenBlocked(s, lender) || s.userVaipakamVaults[lender] == address(0)
+                || LibVaipakam.openingScreenBlocks(lender) || s.userVaipakamVaults[lender] == address(0)
                 || !_canOpen(lender) || !_termsCurrent(lender)
         ) return (FlashSkipOwnerBlocked.selector, 0, 0);
         avail = _lendingBalance(s, lender, asset);
         if (avail == 0) return (FlashSkipNoBalance.selector, 0, 0);
-    }
-
-    /// @dev A source lender is drawn only on a CLEAN screen read: a flagged
-    ///      lender and one whose read is unavailable are both skipped, so an
-    ///      outage never lends a wallet's money it could not screen (PLT-065).
-    ///      No screen set: nothing to read, nothing skipped.
-    function _screenBlocked(LibVaipakam.Storage storage s, address lender) private view returns (bool) {
-        if (s.sanctionsOracle == address(0)) return false;
-        return LibVaipakam.sanctionsStatus(lender) != LibVaipakam.SanctionsRead.Clean;
     }
 
     /// @dev The lender's lending balance in `asset` (#3811: one figure per

@@ -562,9 +562,15 @@ describe('the automatic-step notice (#4425)', () => {
     const off = [{ step: 'extend', reason: 'notRunning' }];
     const { text } = renderTelegramAlert(parseAddressedAlert(ns({ steps: off })) as AddressedAlert, ctx);
     expect(text).toContain("Automatic extension: the platform's automation service is not running this step");
-    expect(text).toContain('none of them will run by itself');
+    expect(text).toContain('none of these steps will run by itself');
     expect(text).not.toContain('may still run');
     expect(text).not.toContain('tried again');
+    // A refinance no lender can take is the same.
+    for (const reason of ['noRequest', 'requestEnded']) {
+      const r = renderTelegramAlert(parseAddressedAlert(ns({ steps: [...off, { step: 'refinance', reason }] })) as AddressedAlert, ctx);
+      expect(r.text).toContain('none of these steps will run by itself');
+      expect(r.text).not.toContain('no lender offer has filled');
+    }
     const mixed = [...off, { step: 'refinance', reason: 'noMatch' }];
     const m = renderTelegramAlert(parseAddressedAlert(ns({ steps: mixed })) as AddressedAlert, ctx);
     expect(m.text).toContain('It may still run');
@@ -711,6 +717,19 @@ describe('content rules over every alert (#4889)', () => {
         expect(p.link!.startsWith(`${ctx.appOrigin}/`) || p.link === ctx.appOrigin, where).toBe(true);
         // The body and the link together still carry one view link.
         expect(alertContentProblems(`${p.title}\n${p.body}\n${p.link}`, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+      }
+    }
+  });
+
+  it('never tells the reader of a Push notice to answer it with LOCK, in any language', () => {
+    const hinted = parsed.filter((m) => 'lockHint' in m.alert && m.alert.lockHint);
+    expect(new Set(hinted.map((m) => m.alert.kind))).toEqual(new Set(['payout', 'change', 'protectionStep']));
+    for (const locale of [...SUPPORTED_LOCALES, null]) {
+      for (const m of hinted) {
+        const where = `${JSON.stringify(m.alert)} ${locale}`;
+        expect(renderTelegramAlert(m, { ...ctx, locale }).text, where).toContain('LOCK');
+        const p = renderPushAlert(m, { ...ctx, locale });
+        expect(`${p.title}\n${p.body}`, where).not.toContain('LOCK');
       }
     }
   });

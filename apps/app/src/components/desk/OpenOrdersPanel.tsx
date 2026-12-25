@@ -36,6 +36,7 @@ import {
 } from '../../data/tariff';
 import { VPFI_DECIMALS } from '../../data/vpfi';
 import { ensureAllowance, useTokenMeta } from '../../contracts/erc20';
+import { type ApprovalFlow, approvalsUsed, withApprovals, setStepCheck } from '../../contracts/approvalFlow';
 import { readTxValidUntil } from '../../contracts/txDeadline';
 import {
   assertAssetNotPausedLive,
@@ -43,7 +44,7 @@ import {
   assertRowActionStillValid,
   isAssetIlliquidLive,
 } from '../../contracts/preflights';
-import { assertWalletNotSanctionedLive } from '../../data/sanctions';
+import { assertMayOpenLive } from '../../data/sanctions';
 import { CANCEL_COOLDOWN_SECONDS } from '../../contracts/loanLive';
 import { useMyOffersFull } from '../../data/hooks';
 import {
@@ -374,7 +375,7 @@ function AmendForm({
           : copy.errors.termsNotAccepted,
       );
     }
-    await assertWalletNotSanctionedLive(
+    await assertMayOpenLive(
       publicClient,
       walletChain.diamondAddress,
       address,
@@ -406,7 +407,10 @@ function AmendForm({
   }
 
   async function approve() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy: (on) => setBusy(on ? 'approve' : null) }, approveSteps);
+  }
+
+  async function approveSteps(flow: ApprovalFlow) {
     // Same validity gates as Save (Codex #1134 round-7 P2): a grow
     // with an otherwise-invalid shape (lender raising `amountMax`
     // while setting `amount > amountMax`, or zeroing a required
@@ -422,7 +426,9 @@ function AmendForm({
     setError(null);
     try {
       // Preflights BEFORE the allowance transaction — approval gas
-      // must never be spent on an amend modifyOffer will reject.
+      // must never be spent on an amend modifyOffer will reject. Asked
+      // again before each approve prompt (a reset to zero makes two).
+      setStepCheck(flow, runAmendPreflights);
       await runAmendPreflights();
       await ensureAllowance({ flow,
         publicClient,
@@ -432,6 +438,8 @@ function AmendForm({
         spender: walletChain.diamondAddress,
         amount: growInfo.delta,
       });
+      // The approval is what this button asks for; saving is a step of its own.
+      approvalsUsed(flow);
       await allowance.refetch();
     } catch (err) {
       setError(captureTxError(err));
@@ -1415,10 +1423,12 @@ function SignedOrdersBlock({
   // a maker with >100 own orders on one side gets a clipped page and
   // must not read it as "all your signed orders".
   const ownTruncated = signedBook.data?.truncated === true;
+  // The read is scoped to this signer, so every row left out is theirs.
+  const ownUnreadable = (signedBook.data?.unreadable ?? 0) > 0;
 
   const lendingMeta = useTokenMeta(pair?.lendingAsset);
 
-  if (own.length === 0) return null;
+  if (own.length === 0 && !ownUnreadable) return null;
 
   async function cancel(row: IndexedSignedOffer) {
     const flow = beginFlow();
@@ -1456,6 +1466,11 @@ function SignedOrdersBlock({
         // 100; a clipped page must never read as "all your orders".
         <p className="muted" style={{ margin: '0 0 8px', fontSize: '0.8rem' }}>
           {text.signedTruncated}
+        </p>
+      ) : null}
+      {ownUnreadable ? (
+        <p className="muted" style={{ margin: '0 0 8px', fontSize: '0.8rem' }} data-testid="own-signed-unreadable">
+          {text.signedUnreadable}
         </p>
       ) : null}
       {/* #1247 PAG-005 — same window as the on-chain block (the

@@ -9,7 +9,7 @@
  * the original loan inside that same transaction, so a surface that waits
  * for a manual second step is waiting for something that already happened.
  */
-import { DIAMOND, MOCKS, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
+import { DIAMOND, MOCKS, POSITION_NFT, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
 import { ABIS, ANY, STATUS, txValidUntil, approveDiamond, acceptOffer, acceptStoredOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, positionNftOwner, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, lifSplit, liveFees, bothNfts, NFT_STATUS, NFT_LOCK } from '../lib/flow.mjs';
 import { chainNow, f18 } from '../lib/chain.mjs';
 import { warpDays } from '../lib/impersonate.mjs';
@@ -86,7 +86,7 @@ export async function run() {
     // The lock is a transfer lock: while the link is live the borrower cannot
     // move the NFT the link is bound to. The holder sending their own token
     // to a plain wallet is refused by nothing else.
-    const lockedMove = await simulate(DIAMOND, ABIS.nft, 'transferFrom',
+    const lockedMove = await simulate(POSITION_NFT, ABIS.positionNft, 'transferFrom',
       [borrower.address, outsider.address, stillOpen.borrowerTokenId], borrower.address);
     expectRefusal('A7.2e', 'while the offset link is live the borrower position NFT cannot be transferred', lockedMove, 'ERC721Locked');
     // The vehicle is a LENDER offer, so posting it escrows its principal —

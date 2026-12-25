@@ -5,6 +5,7 @@ import { useCopy, type CopyKey } from '../copy/useCopy';
 import { worldKey } from '../reads/identityKey';
 import { IndexerUnavailable } from '../reads/world/indexerClient';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { IndexNote, NoneFound } from '../ui/IndexNote';
 import { Notice } from '../ui/Notice';
 import { WhyLink } from '../help/WhyLink';
 import { formatBps } from '../ui/format';
@@ -89,9 +90,10 @@ export function RateCheck({
   if (median === null || v === null || v.kind !== 'far') {
     return (
       <div data-testid="rate-check">
+        <IndexNote chainId={chain.chainId} />
         <p className="tier-b">
           <span id={explanation}>
-            {median === null ? format('rateCheck.none', { days }) : format('rateCheck.near', { median: formatBps(median), count: String(recent.data.rates.length), days }) + capped}
+            {median === null ? <NoneFound chainId={chain.chainId}>{format('rateCheck.none', { days })}</NoneFound> : format('rateCheck.near', { median: formatBps(median), count: String(recent.data.rates.length), days }) + capped}
             {unplaced}
           </span>{' '}{why}
         </p>
@@ -100,6 +102,7 @@ export function RateCheck({
   }
   return (
     <div data-testid="rate-check" data-verdict="far">
+      <IndexNote chainId={chain.chainId} />
       <Notice tone="warn" tier="A">
         <span id={explanation}>
           {format(farKey(lender, v.above), { rate: formatBps(rateBps!), median: formatBps(v.median), count: String(v.count), days })}

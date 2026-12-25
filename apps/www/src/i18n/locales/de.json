@@ -194,7 +194,7 @@
     "precloseTitle": "Vorzeitige Schließung und Refinanzierung",
     "precloseDesc": "Der Borrower kann vorzeitig zurückzahlen, die Schuld an einen anderen Borrower übertragen oder mit einer neuen Lender-Position verrechnen – stets unter Schutz des ursprünglichen Lenders.",
     "alertsTitle": "Positionswarnungen",
-    "alertsDesc": "Kostenlose Telegram-Warnungen, wenn der Health Factor eines Kredits fällt, bevor eine Rückzahlung oder Karenzzeit endet und bevor periodische Zinsen fällig werden. Push-Benachrichtigungen gibt es, wo der Absender sie unterstützt, bezahlt nur mit Zustimmung Ihrer Wallet."
+    "alertsDesc": "Kostenlose Telegram-Warnungen, wenn der Health Factor eines Kredits fällt, bevor eine Rückzahlung oder Karenzzeit endet und bevor periodische Zinsen fällig werden."
   },
   "howItWorksSection": {
     "sectionLabel": "So funktioniert es",
@@ -214,7 +214,7 @@
     "step3Desc": "Position über das Dashboard überwachen. Bei steigendem LTV Sicherheiten ergänzen. Bei robustem Health Factor Überschüsse entnehmen. Vor dem Erreichen kritischer Schwellen benachrichtigt werden.",
     "step3Detail1": "LTV-Überwachung in Echtzeit",
     "step3Detail2": "Sicherheitenverwaltung",
-    "step3Detail3": "Telegram- und Push-Warnungen",
+    "step3Detail3": "Telegram-Warnungen",
     "step4Title": "Abwickeln oder beanspruchen",
     "step4Desc": "Pünktlich zurückzahlen und Sicherheiten zurückerhalten. Der Lender beansprucht Kapital plus Zinsen über das NFT. Bei einem Default folgen Liquidation oder vollständige Sicherheitenübertragung gemäß Protokollregeln.",
     "step4Detail1": "NFT zur Auszahlung vorlegen",
@@ -306,7 +306,7 @@
       "basics-custody": {
         "q": "Wer hält mein Geld eigentlich, während ein Kredit aktiv ist?",
         "a1": "Niemand außer Ihnen. Ihre Vermögenswerte liegen in Ihrem eigenen Vault, einem Smart Contract, der Ihrer Wallet gehört, und werden nie mit Mitteln anderer Nutzer vermischt. Nur Sie können daraus abheben. Die Plattform bewegt, was darin liegt, nur im Rahmen der Kredite und Angebote, denen Sie zustimmen, und jede Änderung am Code des Vaults wird mindestens 7 Tage vor ihrem Inkrafttreten angekündigt.",
-        "a2": "Der Quellcode der Verträge ist öffentlich einsehbar, und vor dem Mainnet-Deployment sind Drittparteien-Audits erforderlich. Im Notfall kann das Team neue Aktionen pausieren, während bestehende Rückzahlungs-, Anspruchs- oder Ausstiegswege verfügbar bleiben. Eine Pause, der Kontoschutz oder das Abhebungslimit können eine Abhebung verzögern."
+        "a2": "Der Quellcode der Verträge ist öffentlich einsehbar, und vor dem Mainnet-Deployment sind Drittparteien-Audits erforderlich. Im Notfall kann das Team das Protokoll pausieren. Während einer Pause warten neue Kredite, Ansprüche und gewöhnliche Abhebungen, während die Rückzahlung eines Kredits aus Ihrer Wallet und das Hinzufügen von Sicherheiten möglich bleiben. Eine Pause, der Kontoschutz oder das Abhebungslimit können eine Abhebung verzögern."
       },
       "basics-vpfi-intro": {
         "q": "Was ist VPFI, und brauche ich welche, um die App zu nutzen?",

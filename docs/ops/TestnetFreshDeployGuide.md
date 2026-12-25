@@ -203,11 +203,6 @@ Keys and accounts:
 - `PRICE_GUARD_DELAY_SECONDS` (optional; testnet default 0).
 - `INTERACTION_LAUNCH_TIMESTAMP` (+ optional `INTERACTION_CAP_VPFI_PER_ETH`) for
   `SetInteractionLaunch.s.sol` — the SAME value on every chain.
-- `REWARD_CUSTODY_PAUSE_EPOCH` (+ the `REWARD_CUSTODY_*` answers, all zero on a
-  fresh Diamond) for `ActivateRewardCustody.s.sol`. A mirror needs no token
-  variable: `Deployments.readVpfiToken()` reads `.vpfiToken`, else the
-  mirror's `.vpfiMirror` (hardening lesson 5, fixed), and only then the
-  prefixed `<PREFIX>_VPFI_TOKEN_ADDRESS`.
 - `REHEARSAL_ALLOW_CHAIN_ID` — ONLY for rehearsal flow scripts against a
   rehearsal Diamond (never the live one; §8).
 - `ETHERSCAN_API_KEY` — only if verifying sources.
@@ -237,8 +232,18 @@ Keys and accounts:
 ### 1.4 Cloudflare
 
 - Secrets Store `1e66429d0fa24aa38a27bc05b7bcf63e` must already hold
-  `RPC_BASE_SEPOLIA`, `RPC_ARB_SEPOLIA`, `RPC_BNB_TESTNET` with `--scopes
-  workers`. Verify (lists names only):
+  one RPC entry per service and network, each with `--scopes workers`,
+  **before any Worker is published** (wrangler refuses a binding to an entry
+  the store does not hold):
+  - indexer: `RPC_BASE_SEPOLIA`, `RPC_ARB_SEPOLIA`, `RPC_BNB_TESTNET`
+  - agent: `RPC_AGENT_BASE_SEPOLIA`, `RPC_AGENT_ARB_SEPOLIA`,
+    `RPC_AGENT_BNB_TESTNET`
+  - mesh watcher: `RPC_MESH_BASE_SEPOLIA`, `RPC_MESH_ARB_SEPOLIA`,
+    `RPC_MESH_BNB_TESTNET`
+  - apps' proxy: `RPC_PROXY_BASE_SEPOLIA`, `RPC_PROXY_ARB_SEPOLIA`,
+    `RPC_PROXY_BNB_TESTNET`
+
+  Verify (lists names only):
   `npx wrangler secrets-store secret list 1e66429d0fa24aa38a27bc05b7bcf63e --remote --per-page 100`
   (DeploymentRunbook "Prerequisites: one-time Worker RPC-secret setup"). The
   `cf-*` phases hard-fail if missing (`lib/worker-secrets.sh`).
@@ -363,6 +368,15 @@ its own record"). Commit both files with the deploy.
 ---
 
 ## 3. Per-chain deploy
+
+**Every switch is stated.** The desired file says, for each on/off switch an
+admin can set and for each network, whether it is on or off and who decided:
+a row under `settings`, or an entry under `switches`. The plan and the
+readback refuse a file that leaves one out. Claim runs, grace-period sales,
+rate auctions and basket loans are off on purpose; each has a `settings` row
+that sets it off and reads it back. Turn one on by changing its row. The two
+switches that need an earned tier start off too and go on after the warm-up
+(section 7.6).
 
 **Rehearse first (#3891).** From `contracts/`, print the plan from the desired
 state and run it against local forks, with no key:
@@ -528,7 +542,8 @@ bash contracts/script/deploy-testnet.sh <slug> --phase configure
 Runs `DiamondConfigSpell.s.sol` (`ConfigureVPFIToken` — `setVPFIToken`, Base
 `setCanonicalVPFIChain(true)`; `ConfigureOracle` — adopts the rig's wiring,
 completes the PriceGuard entries under the testnet's zero delay, writes the PAA
-quote list; `ConfigureRewardReporter`; `ConfigureNFTImageURIs`) then
+quote list; `ConfigureRewardReporter`; the reward-custody activation, §5.4;
+`ConfigureNFTImageURIs`) then
 `ConfigureSanctionsOracle.s.sol` (testnet overlay) (`phase_configure`).
 
 Read back (DeploymentRunbook "3b", "Post-step verification"):
@@ -539,7 +554,7 @@ new Base Diamond; `getRewardRole()` (0 Base, 1 mirrors);
 `getSanctionsOracle()` non-zero. An unset reward var only WARNs and skips on
 testnet — check the readbacks.
 
-### 3.7 Reward-custody activation (every chain) — MANUAL, see §5.4
+### 3.7 Reward-custody activation (every chain) — part of `configure`, see §5.4
 
 ### 3.8 Settings restore, sanctions records, keeper role — MANUAL, see §5
 
@@ -651,10 +666,14 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   `cast send $D 'grantRole(bytes32,address)' $(cast keccak KEEPER_ROLE) <keeper EOA> --private-key "$ADMIN_PRIVATE_KEY" --rpc-url "$<RPC_VAR>"`
   (`LibAccessControl.KEEPER_ROLE = keccak256("KEEPER_ROLE")`). Gates the mirror
   commitment report, the asset-tier relay and a `ClaimFacet` keeper path.
-- `WATCHER_ROLE` (gates `AdminFacet.autoPause`) and `NOTIF_BILLER_ROLE`
-  (`markNotifBilled`) to their bot keys — **granted on this deploy** (owner
-  decision, §12 item 6), the same `grantRole` call with
-  `$(cast keccak WATCHER_ROLE)` / `$(cast keccak NOTIF_BILLER_ROLE)`.
+- `NOTIF_BILLER_ROLE` (`markNotifBilled`) to its bot key — **granted on this
+  deploy** (owner decision, §12 item 6), the same `grantRole` call with
+  `$(cast keccak NOTIF_BILLER_ROLE)`.
+- `WATCHER_ROLE` (gates `AdminFacet.autoPause`) goes only to the auto-pause
+  watcher's own account, which may hold no other role (#4190,
+  KeeperMachine.md section 4c). The deploy waits for no such account: while
+  there is none, no bot gets the role, and the admin grants it later with the
+  same call.
 - Base: the remittance keeper = keeper wallet (precedent; setter name
   **UNVERIFIED** — see AdminConfigurableKnobsAndSwitches.md reward sections).
 - **`keeperAddress`** in each `contracts/deployments/<slug>/addresses.json`
@@ -676,29 +695,14 @@ strictly increase; hash non-zero) and read `getCurrentTos()` back
 **On this deploy: arm it with version 1 on all three chains** (owner
 decision, §12 item 5).
 
-### 5.4 Reward-custody activation (every chain, after configure, before launch)
+### 5.4 Reward-custody activation (every chain) — done by `configure`
 
-`rewardCustodyActivated()` reads false on a fresh Diamond; until activation
-`fundRewardPool` reverts `RewardCustodyNotActivated` (GovernanceRunbook "VPFI
-recycling — activation ceremony", Gate A). Requires role Canonical/Mirror (so
-after configure) and the MANUAL pause (the born-paused state counts as paused;
-`ActivateRewardCustody.run()` additionally calls `pause()` itself and activates
-at epoch+1).
-
-```bash
-cd contracts
-# 1. read the live pause epoch (pauseTransitions from LibPausable's slot);
-#    the script's preflight refuses a mismatch and names it. Read method:
-#    UNVERIFIED — the refusal message is the practical check.
-# On a mirror the script reads the artifact's .vpfiMirror itself (lesson 5).
-REWARD_CUSTODY_PAUSE_EPOCH=<live epoch> \
-  forge script script/ActivateRewardCustody.s.sol --rpc-url "$<RPC_VAR>" --broadcast --slow
-# 2. after the transactions confirm:
-forge script script/ActivateRewardCustody.s.sol --sig "record()" --rpc-url "$<RPC_VAR>"
-```
-
-All `REWARD_CUSTODY_*` answers stay zero on a fresh Diamond (precedent: "every
-ledger row at zero ... no VPFI was moved"). Read back
+The configure phase activates it itself (`DiamondConfigSpell` calls
+`ActivateRewardCustody.fresh()` right after the reward role is set, under the
+born-in pause) and writes `reward-custody-activated.json`. Don't run
+`ActivateRewardCustody.s.sol` by hand after it: the script refuses an active
+chain. Until activation `fundRewardPool` reverts `RewardCustodyNotActivated`.
+The plan's two steps per chain only read it back:
 `rewardCustodyActivated()==true`, `rewardCustodyHolder()` non-zero with code.
 Commit `reward-custody-activated.json`. Extra `pause()` calls before launch
 are harmless to the launch check (it reads the first-unpause record) —
@@ -959,6 +963,28 @@ records existed, passed at 08:00 UTC, and the keeper matched at 08:00:13 UTC.
 
 ---
 
+### 7.6 After the warm-up: the switches that need an earned tier
+
+A tier is earned by the keeper's hourly readings and never given by hand, so
+on a fresh network every asset starts with none. Two switches refuse loans on
+such an asset. They are off at the deploy and go on later, per network:
+
+- `ConfigFacet.setRiskAccessGateEnabled(true)`, the vault risk levels;
+- `ConfigFacet.setDepthTieredLtvEnabled(true)`, the loan limits by tier.
+
+1. **Keeper operator, at section 7.5:** arm the readings. They are the warm-up.
+2. **Keeper operator, each day:** read `getEffectiveLiquidityTier` for each
+   test asset. The loan limits need tier 1 or higher on every test asset,
+   and the price-impact census taken (`SlippageCensusGuide.md`). The risk
+   levels need every asset a default vault must be able to use to hold the
+   tier the default level asks for. An asset that never gets there on the
+   test markets is a finding to report, not a reason to skip the step.
+3. **Whoever runs the deploy:** in `deployments/testnets.desired.json`, move
+   the switch from `switches` to a `settings` row with the value `true`, in a
+   reviewed change.
+4. **The testnet admin (`ADMIN_ADDRESS`):** send that row's two commands, the
+   setting and its readback, as the plan prints them.
+
 ## 8. Verification and smoke tests
 
 1. `--phase verify` green on every chain (§3.10) + per-lane limiter reads
@@ -1056,7 +1082,7 @@ records existed, passed at 08:00 UTC, and the keeper matched at 08:00:13 UTC.
 - [ ] BNB `swap-adapters`.
 - [ ] `testnet-mocks` ×3; mocks Liquid.
 - [ ] `configure` ×3; reward/sanctions readbacks.
-- [ ] `ActivateRewardCustody` run + record ×3.
+- [ ] Reward custody read back as active ×3, and its record names the new Diamond (`configure` activates it).
 - [ ] KEEPER_ROLE (+ others as decided); `keeperAddress`; sanctions records; settings restored.
 - [ ] (Optional) ToS; broadcast budget.
 - [ ] Base: fund pool → anchor (Base, then mirrors, same ts) → arm D* → wait → `launch` Base.
@@ -1183,12 +1209,12 @@ then take `main` at that point as the deploy's commit (§1.1).
    Recompute it at deploy time; if the file changed, stop and ask. Read
    `getCurrentTos()` before (expect 0) and after (expect 1 and the hash).
 6. **Keeper: arm the same passes as are armed now, plus the hourly price
-   checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `WATCHER_ROLE` and
-   `NOTIF_BILLER_ROLE`.** Before the deploy, record the flags currently set
+   checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `NOTIF_BILLER_ROLE`, and
+   `WATCHER_ROLE` only to the auto-pause watcher's own account (§5.2).** Before the deploy, record the flags currently set
    in the keeper machine's `/etc/vaipakam/keeper.env` (KeeperMachine.md), so
-   the same set is re-armed one at a time afterwards (§7.5). Grant the two
-   roles on every chain to the bot keys that run those services (§5.2); if
-   either service has no key of its own yet, ask which wallet before
+   the same set is re-armed one at a time afterwards (§7.5). Grant the
+   notification biller role on every chain to the bot key that runs that
+   service (§5.2); if it has no key of its own yet, ask which wallet before
    granting.
 7. **Sanctions delisting route: rewire it after all three chains exist, as
    last time** (§5.1), and re-record the standalone sanctions contracts in

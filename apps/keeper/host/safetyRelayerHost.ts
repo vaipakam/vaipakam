@@ -127,19 +127,20 @@ export function createRelayerTick(deps: {
     // the guard in its statement, so it lands only while the indexer is
     // settled on the Diamond this run was started for (epochFence.ts).
     armEpochFence(db, configs);
+    const holdLease = async (): Promise<boolean> => {
+      const renewed = await claimRelayerLease(keeperDb, vars, deps.hostname);
+      if (!renewed.held) deps.log(`[safety-relayer] lease lost mid-run: ${renewed.reason}`);
+      return renewed.held;
+    };
     const chains = configs.map((c) =>
-      safetyRelayerChain({ chainId: c.id, providers: c.providers, diamond: c.diamond as Address, privateKey: key }),
+      safetyRelayerChain({ chainId: c.id, providers: c.providers, diamond: c.diamond as Address, privateKey: key, holdLease }),
     );
     await runSafetyRelayer({
       db,
       keeperDb,
       chains,
       armed: relayerArmed(vars),
-      holdLease: async () => {
-        const renewed = await claimRelayerLease(keeperDb, vars, deps.hostname);
-        if (!renewed.held) deps.log(`[safety-relayer] lease lost mid-run: ${renewed.reason}`);
-        return renewed.held;
-      },
+      holdLease,
       nowSec: () => Math.floor(Date.now() / 1000),
       log: deps.log,
     });

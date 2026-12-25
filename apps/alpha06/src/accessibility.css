@@ -1,0 +1,75 @@
+.app .skipNav {
+  position: fixed;
+  inset-inline-start: 1rem;
+  top: 1rem;
+  z-index: 1000;
+  background: var(--green);
+  color: var(--bg);
+}
+.app .skipNav:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+#alpha06-content { scroll-margin-block-start: 6rem; }
+.app :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.app :is(a, button, input, select, summary) { scroll-margin-block: 6rem; }
+@media (pointer: coarse) {
+  .app dialog button.icon { min-width: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app, .app *, .app *::before, .app *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .app :focus-visible { outline: 2px solid Highlight !important; }
+}
+.app dialog .icon,.app .skipNav { min-width:44px; min-height:44px; }
+.app :is(button,a,summary):focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+
+/* Keep one visible ring. Adjacent controls such as Max retain their own focus. */
+@supports selector(:has(input:focus-visible)) {
+  .app :is(.input,.search):has(> input:focus-visible:not([type=checkbox],[type=radio])),
+  .app .sort:has(> select:focus-visible) {
+    outline:2px solid var(--green);
+    outline-offset:2px;
+  }
+  .app :is(.input,.search) > input:focus-visible:not([type=checkbox],[type=radio]),
+  .app .sort > select:focus-visible { outline:none !important }
+  @media (forced-colors:active) {
+    .app :is(.input,.search,.sort):has(> :is(input,select):focus-visible:not([type=checkbox],[type=radio])) {
+      outline-color:Highlight;
+    }
+  }
+}
+
+/* Let enlarged labels wrap inside the available space. An overflowing control can
+   widen the layout viewport on mobile and push even a fixed dialog off-screen. */
+.jumpBook, .bookTop .aprTrigger, .dateOffers button,
+header .primary, header nav a, .guidePanel > button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+}
+.app .skipNav { min-width: 44px; max-width: calc(100% - 2rem); white-space: normal; overflow-wrap: anywhere; }
+header .wrap.between { height: auto; min-height: 72px; padding-block: .45rem; }
+header .navigation + .row { max-width: calc(100% - 42px); }
+header nav { min-width: 0; flex-shrink: 1; flex-wrap: wrap; }
+header nav a { line-height: 1.35; }
+.dateOffers button { text-align: start; }
+.orderDifferences dl > div { display: grid; grid-template-columns: minmax(0,1fr) max-content; }
+.guidePanel > .timingRows:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+.guidePanel > .between { flex-wrap: nowrap; align-items: flex-start; }
+.guidePanel > .between strong { align-self: center; min-width: 0; }
+@media (max-width:850px) {
+  header .wrap.between { min-height: 62px; }
+  header nav { align-items: stretch; }
+  header nav a { flex: 1 0 5.25em; justify-content: start; text-align: center; }
+  html[lang] .app main { padding-bottom: max(100px, 7em); }
+}

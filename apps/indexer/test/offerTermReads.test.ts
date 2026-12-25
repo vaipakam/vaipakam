@@ -61,4 +61,26 @@ export const d = (o: O) => ({ durationDays: String(o.durationDays), dueBy: o.due
       expect.stringMatching(/^1: an offer shape with duration_days but no due_by/),
     ]);
   });
+
+  it('refuses an offer built without the date its shape carries', () => {
+    const shape = `interface Row { offerType: number; durationDays: number; dueBy?: number | null }\n`;
+    expect(run('built', `${shape}export const f = (): Row => ({ offerType: 1, durationDays: 30 });\n`)).toEqual([
+      expect.stringMatching(/^2: builds an offer with durationDays but does not state its dueBy/),
+    ]);
+    expect(run('built-ok', `${shape}export const f = (r: Row): Row[] => [{ offerType: 1, durationDays: 30, dueBy: null }, { ...r, offerType: 1, durationDays: 30 }];\n`)).toEqual([]);
+  });
+
+  it('refuses a term read from an untyped chain record unless its date goes with it', () => {
+    const body = (rest: string) => `${RULE}\nexport const f = (o: Record<string, unknown>) => ({ durationDays: o.durationDays as bigint${rest} });\n`;
+    expect(run('raw', body(''))).toEqual([expect.stringMatching(/^3: o\.durationDays reads a possibly dated offer's stored term/)]);
+    expect(run('raw-dated', body(', dueBy: o.dueBy as bigint'))).toEqual([]);
+  });
+
+  it('a type that allows a date does not vouch for a copy that leaves it out', () => {
+    const bad = run('dropped', `interface O { durationDays: bigint; dueBy: bigint }
+interface Row { durationDays: number; dueBy?: number | null }
+export const f = (o: O): Row => ({ durationDays: Number(o.durationDays) });
+`);
+    expect(bad).toEqual([expect.stringMatching(/^3: o\.durationDays reads a possibly dated offer's stored term/)]);
+  });
 });

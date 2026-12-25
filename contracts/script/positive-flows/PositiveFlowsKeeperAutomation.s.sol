@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {console} from "forge-std/console.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
+import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
@@ -11,8 +12,9 @@ import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 /**
  * @title PositiveFlowsKeeperAutomation
  * @notice Keeper authority (#848 Phase 1): the user's master keeper switch, a
- *         keeper approved for one action on one loan, and that keeper
- *         executing it.
+ *         keeper approved for one action and enabled on one loan, an action
+ *         the platform no longer delegates refused, that keeper repaying the
+ *         loan (which needs no approval), and the revocation.
  *
  *         The scenario takes three steps (#3574): the first posts the
  *         lender's offer; the second, once its terms have stood the minimum
@@ -36,10 +38,13 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
     /// @dev Recorded with the keeper's address: put back means the borrower
     ///      no longer approves it.
     string private constant KEEPER_APPROVAL = "keeperApproval";
-    /// @dev `ProfileFacet` action bit the keeper is granted: the in-place
-    ///      extension, a borrower-side loan action. The early close itself is
-    ///      the holder's own since K1, so its bit is retired.
-    uint16 private constant EXTEND = 1 << 5;
+    /// @dev The delegable action the keeper is granted: filling the user's
+    ///      own standing offer where the user asks for a named keeper.
+    uint16 private constant SIGNED_FILL = LibVaipakam.KEEPER_ACTION_SIGNED_FILL;
+    /// @dev The in-place extension's retired bit (K3): anyone may run an
+    ///      extension by the holder's own instruction, so it is no longer a
+    ///      thing to delegate, and approving a keeper for it is refused.
+    uint16 private constant RETIRED_EXTEND = 1 << 5;
 
     function moduleName() public pure override returns (string memory) {
         return "PositiveFlowsKeeperAutomation";
@@ -47,12 +52,12 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
 
     function scenarios() public pure override returns (Scenario[] memory list) {
         list = new Scenario[](1);
-        list[0] = Scenario("PF-300", "User enables keeper access, approves a keeper for one action, keeper executes it",
-            "PF-300, PF-303");
+        list[0] = Scenario("PF-300", "User enables keeper access, approves a keeper for one action, and revokes it; the keeper repays the loan",
+            "PF-300");
     }
 
     /// @dev Post the offer; open the loan and grant the keeper; the keeper
-    ///      precloses.
+    ///      repays the loan and is revoked.
     function _stepCount(uint256) internal pure override returns (uint256) {
         return 3;
     }
@@ -65,7 +70,7 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
             _keep(LOAN, loanId);
             return _grantKeeper(loanId);
         }
-        _keeperPrecloses(_kept(LOAN));
+        _keeperRepays(_kept(LOAN));
     }
 
     // ─── Settings to put back ─────────────────────────────────────────────
@@ -87,8 +92,9 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
 
     // ─── PF-300 ───────────────────────────────────────────────────────────
 
-    /// @dev The borrower delegates one action, the in-place extension, to a
-    ///      keeper (`newBorrower`, any wallet the borrower trusts). The keeper
+    /// @dev The borrower delegates one action, the signed fill, to a
+    ///      keeper (`newBorrower`, any wallet the borrower trusts); a retired
+    ///      action is refused first. The keeper
     ///      gate needs three switches on: the borrower's master switch
     ///      (`setKeeperAccess`), the per-loan opt-in (`setLoanKeeperEnabled`)
     ///      and the per-action approval (`approveKeeper`). The keeper then
@@ -105,17 +111,25 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
         // would be refused on the broadcast pass (#1646).
         bool alreadyApproved = ProfileFacet(diamond).isApprovedKeeper(borrower, keeper);
         _toRestore(KEEPER_APPROVAL, uint256(uint160(keeper)));
+        _requireRefused(
+            borrower,
+            abi.encodeCall(ProfileFacet.approveKeeper, (keeper, RETIRED_EXTEND)),
+            abi.encodeWithSelector(IVaipakamErrors.InvalidKeeperActions.selector),
+            "PF-300: a retired action should not be delegable (InvalidKeeperActions)"
+        );
         vm.startBroadcast(borrowerKey);
         ProfileFacet(diamond).setKeeperAccess(true);
         if (alreadyApproved) ProfileFacet(diamond).revokeKeeper(keeper);
-        ProfileFacet(diamond).approveKeeper(keeper, EXTEND);
+        ProfileFacet(diamond).approveKeeper(keeper, SIGNED_FILL);
         ProfileFacet(diamond).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopBroadcast();
-        console.log("Borrower approved the keeper to extend in place on loan:", loanId);
+        require(ProfileFacet(diamond).getKeeperActions(borrower, keeper) == SIGNED_FILL,
+            "PF-300: the keeper should hold exactly the granted action");
+        console.log("Borrower approved the keeper for one action and enabled it on loan:", loanId);
     }
 
     /// @dev The keeper repays the loan, then the borrower revokes it.
-    function _keeperPrecloses(uint256 loanId) internal {
+    function _keeperRepays(uint256 loanId) internal {
         address keeper = newBorrower;
 
         // K1 took keepers out of the early close: the keeper pays the loan
@@ -135,6 +149,7 @@ contract PositiveFlowsKeeperAutomation is PositiveFlowsStaged {
         vm.startBroadcast(borrowerKey);
         ProfileFacet(diamond).revokeKeeper(keeper);
         vm.stopBroadcast();
+        require(!ProfileFacet(diamond).isApprovedKeeper(borrower, keeper), "PF-300: the revoked keeper should hold nothing");
         console.log("Borrower revoked the keeper");
     }
 }

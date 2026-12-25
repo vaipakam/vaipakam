@@ -16,6 +16,7 @@
 import { encodeAbiParameters, keccak256, parseEther, type Address, type Hex } from 'viem';
 import { TOKEN_ABI, type Party, type ScenarioChain } from './scenarioChain';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { termAtFill } from '@vaipakam/lib/dueBy';
 import { acceptTypedData } from '@vaipakam/lib/acceptCommitment';
 import { createOfferSigned, vaultOf, type OfferParams } from './offerPost';
 
@@ -62,6 +63,8 @@ export interface OfferTerms {
   fullTermInterest?: boolean;
   /** Whether the loan may be repaid in part; true when left out. */
   allowsPartialRepay?: boolean;
+  /** When the offer lapses, in chain seconds; never when left out. */
+  expiresAt?: bigint;
 }
 
 /** The lender posts a lender offer, escrowing the principal it wrapped from
@@ -96,7 +99,7 @@ export async function postLenderOffer(sc: ScenarioChain, t: OfferTerms): Promise
       interestRateBpsMax: BigInt(t.rateMaxBps ?? t.rateBps),
       collateralAmountMax: collateral,
       periodicInterestCadence: t.cadence ?? 0,
-      expiresAt: 0n,
+      expiresAt: t.expiresAt ?? 0n,
       fillMode: 0,
       allowsPrepayListing: false,
       allowsParallelSale: false,
@@ -248,7 +251,8 @@ export async function acceptPostedOffer(sc: ScenarioChain, who: Party, offerId: 
     amount: o.amountMax as bigint,
     collateralAmount: o.collateralAmount as bigint,
     interestRateBps: o.interestRateBps as bigint,
-    durationDays: o.durationDays as bigint,
+    // The term this fill binds: on a dated request, the whole days left.
+    durationDays: termAtFill(BigInt(o.durationDays as bigint | number), BigInt(o.dueBy as bigint | number), chainNow),
     tokenId: o.tokenId as bigint,
     collateralTokenId: o.collateralTokenId as bigint,
     quantity: o.quantity as bigint,

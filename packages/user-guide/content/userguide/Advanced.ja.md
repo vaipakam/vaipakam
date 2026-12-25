@@ -263,7 +263,6 @@ asset、side、status、その他の axes で filter できます。Filters は
 に分類されます。専用 Expired チップは別の UI フォローアップ
 としてキューに入っています。
 
-
 <a id="offer-book.lender-offers"></a>
 
 ### Lender Offers
@@ -696,7 +695,6 @@ fill モードを自動的に `Aon` にピン留めします — parallel-sale
   オファーをキャンセルするとクリアされます)。競合のための
   専用 UI サーフェスは別の UX フォローアップとしてキューに
   入っています。
-
 
 <a id="chapter.claim-center"></a>
 
@@ -1339,11 +1337,15 @@ Alerts は advisory です — funds は move しません。
 
 ### Telegram、プッシュ、警告
 
+> Push 通知はまだ提供していません。Push では何も送信されず、料金もかかりません。このセクションの Push に関する説明は、提供開始後に適用されます。同じ通知を Telegram で無料で受け取れます。
+
 変更はどれも、操作、ウォレット、ネットワーク、時刻を記した平文メッセージへの EIP-191 署名です。アラートサービスは署名付きリクエストを 10 分以内に 1 回だけ受け付け、保存には変更する設定だけが含まれます。サービスはウォレット、ネットワーク、設定、連携後は Telegram のチャット ID を保存しますが、それを返さないため、各カードはこのブラウザーで行ったことを示します。Telegram の連携は、テストアラートがチャットに届いたときにだけ証明されます。通常のウォレットで連携を解除するとすべてのネットワークが解除され、スマートアカウントは署名したネットワークだけを解除し、保護モードが有効なネットワークでは保護の待機期間が過ぎるまでチャットが残ります。プッシュは、両方の送信元が 1 つのチャンネルで送信できるとサービスの状態が示すときだけ表示されます。リマインダーの送信元だけを対象とする場合、警告はプッシュに届かないことがあります。3 本のヘルスラインの既定値は 1.5、1.2、1.05 で、ここで変更でき、それぞれ次の値より上、最後は 1.0 より上にします。Telegram の連携とプッシュの有効化では先に規約を求めますが、オフにするときは求めません。
 
 <a id="alerts-paid-push"></a>
 
 ### 有料のプッシュアラート
+
+> Push 通知はまだ提供していません。Push では何も送信されず、料金もかかりません。このセクションの Push に関する説明は、提供開始後に適用されます。同じ通知を Telegram で無料で受け取れます。
 
 同意はオンチェーンに保存される上限で、ローンの各側につき支払う VPFI の最大額です。カードには、それが今の手数料をまかなうかについての、コントラクト自身の判定とともに表示されます。Basic では今の手数料で同意し、Advanced では手数料からプロトコルの上限 50 VPFI までの金額を入力できます。上限で同意すると、ガバナンスが設定しうるどの手数料も受け入れることになります。同意できるのは、アラートサービスが手数料をかけると答えたネットワークだけで、制裁チェックで指摘されたウォレットには表示されず、先に利用規約を確認します。最初に確認画面とドライランがあり、ウォレットが開く直前に手数料をもう一度読みます。変わっていれば何も送信しません。取り消しは上限をゼロにするもので、上限が保存されていればいつでも表示されます。プロトコルが一時停止中でも、アラートサービスに問い合わせられなくても同じです。同意の記録を持たないデプロイでは、どちらも表示せず、それでも手数料をかけうるかをカードで伝えます。
 
@@ -1361,6 +1363,8 @@ band より上に戻ると re-arm されます。default: 1.5 → 1.3 → 1.1。
 <a id="alerts.delivery-channels"></a>
 
 ### Delivery Channels
+
+> Push 通知はまだ提供していません。Push では何も送信されず、料金もかかりません。このセクションの Push に関する説明は、提供開始後に適用されます。同じ通知を Telegram で無料で受け取れます。
 
 2 つの rails:
 
@@ -2076,14 +2080,6 @@ factor を示し、価格のないものは件数を示します。
 
 Borrow は、ERC-20 担保に対する ERC-20 の貸し手オファー（`offerType` 0）を `acceptOffer(offerId, terms, signature)` で直接受けます。1回のトランザクションで、借り手のボールトがなければ開設し、担保をそこへ移し、組成手数料を差し引いた元本をウォレットに渡し、`LoanInitiated` を発行します。借り手はリクエスト（`offerType` 1）を出すこともできます。NFT の側、ペアの同意、詳細オプションは今後のアップデートで追加されます。
 
-<a id="borrow-pair"></a>
-
-### Borrow: トークンを選ぶ
-
-各トークンの区分はその場で読み取ります。まず `getAssetPriceStatus(asset)`（Divergent は信頼されていないと読み、新規ローンを止めます）、次に `checkLiquidityOnActiveNetwork(asset)`（0 は流動、1 は非流動）。`OraclePriceDivergence` または `OracleCrossCheckDivergence` での revert は信頼されていないと読み、それ以外の失敗は理由とともに読み取り不能と表示します。提案リストはデプロイ記録のラップドネイティブトークンとテストトークンで、貼り付けたアドレスは形式のみ確認します。
-
-信頼階層はインデックスから `GET /assets/rankings?chainId=<token chain>` を読みます。インデックスは keeper が毎日取得する2つの公開時価総額リスト（各上位500）を提供し、アドレスごとに各リストの順位・名前・シンボルを1件にまとめ、各リストの `listFetchedAt` と最後の実行結果も返します。アプリは小文字のアドレスをキーにし、リスト間で最も良い順位を採ります。順位 ≤ 20 で `getAssetPriceStatus(asset)` が priced ならブルーチップ、次に ≤ 100、200、300、500 です。別のリストが同じシンボルを別のアドレスに載せ、どちらのリストも両方のアドレスを載せていない場合、そのトークンは未確認になります。ランク外のトークンで `symbol()` か `name()` がランク入りのシンボルや名前と一致するものはコピーの可能性、それ以外はランク外です。デプロイ記録のテストトークンはテストと表示され、保存済みリストのないチェーンはテストネットではテストネットワーク、メインネットではリストなしとして扱われます。`listFetchedAt` より後に失敗した `lastRun` は明示されます。階層は表示のみで、オンチェーンの扱いは何も変えません。検索はランク入りのシンボルと名前を部分一致で照合し、最良順位を先に、その後に推奨トークンをシンボルで並べます。`0x` で始まる文字列はアドレスとして解釈されます。
-
 <a id="borrow-offers"></a>
 
 ### Borrow: オファーを選ぶ
@@ -2264,16 +2260,6 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 進行中の ERC-20 ローンの貸し手側の保有者について、ページは `lenderHoldDiscountView(loanId, wallet)` を読みます: 記録されたエントリー（保有者、ティア、割引、時刻）、ウォレットの現在のティアと割引、そしてエントリーがそのウォレットを指す場合は両者の低いほう、それ以外は 0 となる `holdBps` です。この view を持たない Diamond は `FunctionDoesNotExist` で revert し、ページはそれをゼロではなく未報告として表示します。同じブロックで `getVPFIDiscountConsent`（オンのときだけ保有分が適用されます）、`getVPFIDiscountConfig`（割引の与え方）、`getFeeEntitlement(loanId).lenderMode`（Full は 50% の上限内で 10 ポイントを加えます）を読みます。
 
-<a id="repay"></a>
-
-### 全額返済: 金額の決め方
-
-この操作は 1 つのルールに従います: `repayLoan` は、Active または FallbackPending の ERC-20 ローンについて、`loan.lender` でも `ownerOf(lenderTokenId)` でもない任意のウォレットに提示されます（`LenderCannotRepayOwnLoan`）。Active のローンでは実効的な猶予期間の終了後に止まり（`RepaymentPastGracePeriod`）、借り手ポジションの開いているルートが `SwapToRepayIntent` の間も止まります（Diamond 上の `positionRoute(borrowerTokenId)`）。貸し手の売却出品、借り換えリクエスト、全体の一時停止では止まりません。レンタルはまだここでは提示しません。
-
-確認画面は `calculateRepaymentAmount(loanId)` を最新ブロックで読み、さらにブロック時刻を `min(now + 30 分, 猶予期間の終了)` に上書きして読みます。同じリクエストで実行時のブロック時刻も読み、上書きを無視した接続は使いません。承認額は 2 つ目の数値ちょうどで、ウォレットを開く前に呼び出しをシミュレーションします。受領後は、返済がローンを残した状態をその `LoanRepaid` ログから読み（ブロック時点の状態ではありません。同じブロックの後続の請求で既に清算済みになっている場合があるためです）、支払額を `Transfer` ログから測り、allowance が承認額から支払額を引いた値を示す場合は以前の値に戻します。その数値を超える allowance（無制限を含む）も同じ数値まで下げます。`repayLoan(loanId)` には上限も期限もないためです。戻す処理では、その後に元の大きい値に戻します。
-
-猶予期間中（`getLoanDeadlines` による `maturity ≤ now ≤ graceEnd`）、全額返済と一部返済の確認画面はチェーンの時計で `graceEnd` までカウントダウンします。チェーンの時刻は、確認画面が読んだブロックのタイムスタンプにその後の経過秒数を足して推定します。`block.timestamp > graceEnd` になると `repayLoan` と `repayPartial` は `RepaymentPastGracePeriod` でリバートし、以後 `triggerDefault` は誰でも呼べるため、遅れた返済はデフォルトと競争になります。残り1時間以下では、今すぐ送るよう表示します。表示のみであり、送信前に読み直す判定がゲートです。一時停止は `graceEnd` を後ろへずらします。ブロックを埋めて返済を猶予期間後まで遅らせる攻撃は、脅威モデルで許容する低リスクとして記録しています。
-
 <a id="interest-schedule"></a>
 
 ### 利息スケジュール: 読み取り方
@@ -2282,22 +2268,6 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 プレビューの `canSettleNow` はスイッチと一時停止を考慮しないため、カードは `settlePeriodicInterest` 自身の順序でそれらを組み合わせます: オフ（`PeriodicInterestDisabled`）、一時停止（`whenNotPaused`）、次に期間の時刻（`graceEndsAt` より前は `PeriodicSettleNotDue`）。売却を告げるのは、スイッチがオンでプロトコルが停止していないときだけです。読み取れなかったスイッチや一時停止は不明と表示します。不足がゼロなら、精算はチェックポイントを進めるだけです。キーパーの `PERIODIC_SETTLE` の有効化はアプリに報告されないため、カードは精算が誰にでも開かれていること、キーパーの状態は不明であることを表示します。
 
-<a id="partial-repay"></a>
-
-### ローンの一部を返済する: 金額の決まり方
-
-`repayPartial(loanId, amount)` は元本 `amount` と、`interestAccrualStart` 以降に発生した利息(定期クレジット控除後)を受け取ります。利息はまず、売却前の利息がまだ未払いの以前の保有者に支払い(`paySellersFirst`)、次に現在の貸し手ポジション保有者に支払い、トレジャリーの取り分を分け(プロトコルが凍結すべき保有者の場合、その取り分は代わりに貸し手のボールトへロックして預けられます。`freezeOrPayActiveLenderFromPayer`)、`principal` を減らし、利息の時計を再開し、現在の期間に計上します。満期は動きません。猶予期間の終了後、`principal × minPartialBps / 10000`(`getAssetRiskParams`)未満、元本全額以上(`PartialWouldRetireFullPrincipal`)、有効なインテントコミットや借り換えリクエストがあるとき、そして流動性のあるローンでヘルスファクターが悪化するときは拒否します。
-
-呼び出し前に一部返済の利息を返すビューはないため(#3299)、確認画面では今と少し先の時点で読んだ `calculateRepaymentAmount` から `principal` を引いた値を使います。満期までの日割りローンでは正確ですが、`useFullTermInterest` では残り期間の最低利息、満期後は延滞料を含むため「最大」と表示します。承認額は返済額とその上限値の合計ちょうどです。完了カードは、支払い自身の `PartialRepaid` ログの `newPrincipal`（ブロック時点の `principal` ではありません。同じブロックの後続トランザクションで変わりうるためです）、ウォレットからの流出、その後の `previewPeriodicSettle` を測定します。レビューがウォレットを止めるのは、部分額、または部分額と正確な利息に残高が足りないときだけです。上限の数字だけが残高を超える場合は、支払いを送る直前のドライランが判断します。
-
-<a id="add-collateral"></a>
-
-### 担保の追加：何が確認されるか
-
-`addCollateral(loanId, amount)` は、ローン自身の担保トークンをちょうど `amount` だけ呼び出し元から借り手のボールトへ引き出し、`collateralAmount` と担保リーエンを増やし、新しいヘルスファクターと LTV を含む `CollateralAdded` を発行します。進行中の swap-to-repay コミット、`ownerOf(borrowerTokenId)` 以外の呼び出し元、Active でも FallbackPending でもないローン、レンタル、一時停止中の担保資産（`isAssetPaused`）、`checkLiquidity` が Liquid と報告しない担保を拒否します。`whenNotPaused` は付いていません。入金先は記録された `loan.borrower` のボールトです。Active のローンは先に移転済みポジションを保有者へ統合する(`consolidateToHolder`)ため保有者のボールトになり、FallbackPending のローンは回復するまで統合されないため、レビューは記録されたボールトを示します。追加したトークンは清算やデフォルトで消費される `collateralAmount` に含まれ、レビューはそのことを伝えます。
-
-アプリはこれらの入力を読み取り、資産の 2 つの確認はローン開始時の区分ではなく現在の状態で行い、ドライランがプロトコルの最終判断となります。追加後のヘルスファクターを返すビューはないため、確認画面は現在の `calculateHealthFactor` と `calculateLTV` を示し、完了カードは取引の `CollateralAdded` ログから新しい数値を読み取ります。FallbackPending のローンでは、新しいヘルスファクターがローンの最低値に達し、LTV が開始時の上限内に収まると追加によって回復します。完了カードは `LoanCuredFromFallback` を確認します。金額以上の既存の承認はそのまま残します。引き出されるのはちょうどその金額だからです。小さい承認はちょうどその金額まで上げ、追加が成立しなければ元に戻します。
-
 <a id="take-back-collateral"></a>
 
 ### 担保の引き出し: 確認される内容
@@ -2305,16 +2275,6 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 `partialWithdrawCollateral(loanId, amount)` は借り手のボールトから呼び出し元のウォレットへ担保を `amount` 送り、`collateralAmount` と担保リーエンを減らし、新しいヘルスファクターとLTVを含む `PartialCollateralWithdrawn` を発行します。`whenNotPaused` が付いており、次の順に拒否します: 制裁対象の呼び出し元、有効なスワップ返済コミット、有効なリファイナンス依頼(`RefinanceRequestOpen`)、紐づいた売却出品(`SaleListingActive`)、`ownerOf(borrowerTokenId)` 以外の呼び出し元、Active でないローン、担保を超える金額、`checkLiquidity` が Liquid と報告しない担保、最低ヘルスファクターを下回るか開始時のLTV上限を超える結果。
 
 フォームは金額を `calculateMaxWithdrawable` と照合します。これは Active でないローンや非流動的な担保ではゼロで、利息の発生とともに下がります。紐づいた売却出品を返すビューはないため、確認画面で引き出しをドライランし、その拒否を表示します。送信時にも再度実行します。完了カードは、残った担保と新しい数値をトランザクションの `PartialCollateralWithdrawn` ログから、受け取った金額をウォレットへのトークンの `Transfer` から読み取ります。保護アカウントモードの呼び出し元の場合、ボールトの支払いゲートは引き出しを支払わずにアカウントの遅延期間だけキューに入れる(`PayoutQueued`)ため、レビューは `getProtectedAccount` を読み、完了カードはそのログを読みます。
-
-<a id="collect-a-payout"></a>
-
-### 支払いを受け取る: 確認される内容
-
-`claimAsLender(loanId)` と `claimAsBorrower(loanId)` には `whenNotPaused` が付いており、その側に記録された当事者(`loan.lender` / `loan.borrower`)のボールトから呼び出し元へ支払います。呼び出し元はその側のポジショントークンの `ownerOf` でなければなりません。貸し手は Repaid、Defaulted、FallbackPending、InternalMatched のローンで請求でき、借り手は Repaid、Defaulted、InternalMatched のみです。貸し手の請求は、請求済みの行(`AlreadyClaimed`)を保有者確認の前に、未払いのない側(`NothingToClaim`)をその後に拒否します。強制クローズがゼロで記録した行も実行され、ポジションを閉じます。借り手の請求は担保の行と余剰の行の両方が空か請求済みのときだけ拒否し、それぞれを各自のフラグで支払います。別のトークンでローンのリーエン下に残る担保も合わせて支払われます。
-
-確認画面は `getClaimable`(貸し手の行は過去の売り手分を差し引き済みで、`getSellersShareOfLenderClaim` を併記)、`getBorrowerSurplusClaim`、`getLoanCollateralLien` を読み、請求をドライランします。ドライランでは制裁チェックも適用されます。一覧はポジショントークンに従います。`getUserDashboardClaimables` は記録された当事者の請求を列挙するため、列挙された行はウォレットがその側を保有している間だけ残り、他人から受け取った終了済みローンのポジションは請求を直接読みます。完了カードは `LenderFundsClaimed` / `BorrowerFundsClaimed`、`BorrowerSurplusClaimed`、`LoanSettled` と、ウォレットへのトークン送金を読みます。保護アカウントモードの呼び出し元の場合は `PayoutQueued`(アカウント自身のボールト)、`PayoutHeldInVault`(ロック中またはキューが満杯)、`PaymentCreditedToVault`(他の当事者のボールト)を読みます。FallbackPending のローンでは貸し手の請求が請求時の内部マッチを実行して行を書き換えることがあるため、完了カードは送金をプロトコル自身の記録と比較します。
-
-「Claim and withdraw」は二つの取引です。請求は保有者自身の保管庫に入金します。各移動は `VaultOutflow` としてクラス PositionHolder、`to` は保有者の保管庫、`ref` はローン ID、`delivered` は届いた額で記録されます。請求がマイニングされると、アプリは請求したローンについて資産ごと(NFT ならトークン ID ごと)に `delivered` を合計し、その額で `withdrawFromVault` を資産ごとに一つずつ開きます。読み取りと試行実行は保管庫の出金そのものと同じで、`withdrawableNow` が上限となり、保護モードは引き続きキューに入れます。「すべてを受け取る」はローンの呼び出しについてのみ同じことを行います。「Ready to claim」は請求の判定が今開いている各側の支払いを合計し、待っている側や読み取れなかった側は別に数えます。
 
 <a id="claim-everything"></a>
 
@@ -2333,12 +2293,6 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 ### 売却したポジションの利息：確認される内容
 
 売却は、売り手が得てまだ支払われていない利息を請求として記録します。`getInterestLedger(loanId)` は未決の請求を古い順に、それぞれの総額とともに一覧します。`claimAsSeller(loanId)` には `whenNotPaused` と制裁チェックがあります。請求が残る Repaid、Defaulted、Settled、InternalMatched のローンでは、まず貸し手の回収額（`getSellersShareOfLenderClaim`）を分配し、各請求に純額（総額からローンの `treasuryFeeBpsAtInit` の取り分を引いて切り捨て。記録がないローンは従来の 1%）まで支払って、すべてを閉じます。FallbackPending のローンは分配しません。その後、元本トークン、および異なる場合は貸し手請求のトークンについて、`getSellerInterestHeld(loanId, seller, asset)` を売り手自身のボールトから売り手のウォレットへ引き出し、ゼロなら `NothingToClaimAsSeller` で拒否します。アプリは、売り手としてウォレットに紐づくインデックスのアクティビティ（`SellerInterestClaimRecorded`、`SellerInterestPaid`、`SellerInterestClaimClosed`、`SellerInterestWithdrawn`）からローンを一覧し、番号での検索はチェーンだけを読みます。元本トークンでは、レビューは分配額からウォレットの取り分を正確に算出します。別のトークンでは分配は価値ベースで、実行時に決まると明記します。引き出しはレビューでドライランし、送信時にも再度実行します。完了カードは `SellerInterestClaimClosed`（支払額、入金額、全額支払い）と `SellerInterestWithdrawn` を読み、保護モードが支払いをキューに入れた、または保持した場合は `PayoutQueued` または `PayoutHeldInVault` も読みます。
-
-<a id="frozen-proceeds"></a>
-
-### 凍結された支払い：何が確認されるか
-
-アプリは `getSanctionsOracle`（ゼロならこのチェーンにスクリーニングなし）、`sanctionsStatus(wallet)`（Clean、Flagged、またはスクリーニングがリバートしたときの Unavailable）、`isSanctionsConfirmedFlagged(wallet)`（`refreshSanctionsFlag` が確定的な読み取りから同期する登録簿）を読み取ります。Flagged、またはウォレットが登録済みの Unavailable は凍結と読みます。未登録の Unavailable はそう読みません。`claimAsLender` と `claimAsBorrower` は `whenNotPaused` の後に呼び出し元をスクリーニングし、障害は通します。プロトコルが記録した当事者のために支払いを凍結した側は fail-closed で解放され、その当事者が Clean と読まれるまで、その時点で誰がポジションを持っていても `SanctionedAddress` または `SanctionsOracleUnavailable` でリバートします。プロトコルはその記録された当事者を参照するビューを持たないため、アプリはそこではドライランに頼り、その拒否を同じ言葉で伝えます。`claimAsSeller` はフラグ付きの売り手を、また障害中は登録済みの売り手を拒否します。ローンの進行中、フラグ付きの保有者のために保留された貸し手の取り分は `getClaimable(loanId, true)` の `heldForLender` に加算され、貸し手のクレームが支払うまで記録上の貸し手のボールトに確保されます。フラグ付きの借り手でも返済はできますが、担保の追加はできません。
 
 <a id="extension-reserves"></a>
 
@@ -2362,7 +2316,7 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 ### ボールトからの引き出し
 
-引き出しは `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` で、`account` と `recipient` はどちらも接続中のウォレットです。上限は `withdrawableNow(account, kind, asset, tokenId)`（超えると `AmountExceedsFree`）で、`requireManager(account)` を確認し、呼び出し元（Tier-1）と受取人を審査します。一時停止中は、保護アカウントで `isEscapeOpen` が真の場合を除き拒否されます。レビューは1つのブロックで `getUserVaultAddress`、`paused`、`isEscapeOpen`、制裁ステータス、`getProtectedAccount(wallet)`、`withdrawableNow` を読み、その後呼び出しをドライランします。保護モードがオフならボールトのルートがすぐにウォレットへ支払い、オンなら `LibProtectedAccount.queuePayout` が `delaySeconds` のあいだ支払いをキューに入れ、`ProtectedVaultLocked`、`RecipientNotAllowlisted`、`TooManyPendingRows` を拒否します。完了カードは `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`、`PayoutQueued`、ボールトからウォレットへのトークン自身の転送ログを読みます。入金記録がトークンIDなしで示すコレクションは、トークンIDを入力して引き出し、フォームの上限はそのトークンの `withdrawableNow` で、ブロックごとに読み直します。
+引き出しは `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` で、`account` と `recipient` はどちらも接続中のウォレットです。上限は `withdrawableNow(account, kind, asset, tokenId)`（超えると `AmountExceedsFree`）で、`requireManager(account)` を確認し、呼び出し元（Tier-1）と受取人を審査します。一時停止中は、保護アカウントで `isEscapeOpen` が真の場合を除き拒否されます。レビューは1つのブロックで `getUserVaultAddress`、`paused`、`isEscapeOpen`、制裁ステータス、`getProtectedAccount(wallet)`、`withdrawableNow` を読み、その後呼び出しをドライランします。保護モードがオフならボールトのルートがすぐにウォレットへ支払い、オンなら `LibProtectedAccount.queuePayout` が `delaySeconds` のあいだ支払いをキューに入れ、`ProtectedVaultLocked`、`RecipientNotAllowlisted`、`TooManyPendingRows` を拒否します。`OutflowLimitFacet.wouldWait(account, kind, asset, amount)` が理由を返す場合は、どちらのモードでも全額がキューに入り、`delaySeconds` と上限の待機時間のうち長い方を待ちます。完了カードは `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`、`PayoutQueued`、ボールトからウォレットへのトークン自身の転送ログを読みます。入金記録がトークンIDなしで示すコレクションは、トークンIDを入力して引き出し、フォームの上限はそのトークンの `withdrawableNow` で、ブロックごとに読み直します。
 
 <a id="vault-safety"></a>
 
@@ -2374,7 +2328,7 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 ### プロトコルが一時停止しているとき
 
-通知は同じブロックで `paused`、`VaultPayoutFacet.isEscapeOpen`、`escapeOpensAt`（手動一時停止の開始時刻に、開始時のエスケープ期間を足したもの。有効な一時停止がない場合や Diamond が一度も開始されていない場合はゼロ）、`getProtectedAccount(wallet)` を読み、ブロック時刻に対してカウントダウンします。ルートが閉じたまま一時停止中は `withdrawFromVault` が `EnforcedPause` でリバートし、レビューは一時停止が止めていると伝えます。`isEscapeOpen` が真になると、保護されたアカウントは引き続き `withdrawFromVault` を使い、キューへの登録が続きます。それ以外のウォレットの引き出しは `escapeWithdraw(kind, asset, tokenId, amount)` を呼びます。これは保護されたアカウントを拒否し（`EscapeNotForProtected`）、禁止された受取人を拒否し、ウォレット自身の入金残高と自由な数値で上限が決まり、呼び出し元に支払います。完了カードは `EscapeWithdrawal(account, asset, tokenId, amount)` と、ボールトからウォレットへのトークン自体の移転を読みます。一時停止、ルート、またはルートが開いている場合のモードが読めなければ、引き出しは送信されません。
+通知は同じブロックで `paused`、`VaultPayoutFacet.isEscapeOpen`、`escapeOpensAt`（手動一時停止の開始時刻に、開始時のエスケープ期間を足したもの。有効な一時停止がない場合や Diamond が一度も開始されていない場合はゼロ）、`getProtectedAccount(wallet)` を読み、ブロック時刻に対してカウントダウンします。ルートが閉じたまま一時停止中は `withdrawFromVault` が `EnforcedPause` でリバートし、レビューは一時停止が止めていると伝えます。`isEscapeOpen` が真になると、保護されたアカウントは引き続き `withdrawFromVault` を使います。これは有効な復旧用アドレスへすぐに支払い、ない場合は拒否します（`NoPayoutQueuedInPause`）。それ以外のウォレットの引き出しは `escapeWithdraw(kind, asset, tokenId, amount)` を呼びます。これは保護されたアカウントを拒否し（`EscapeNotForProtected`）、禁止された受取人を拒否し、ウォレット自身の入金残高と自由な数値で上限が決まり、呼び出し元に支払います。`escapeWithdraw` も、有効な復旧用アドレスがあれば呼び出し元ではなくそのアドレスに支払います。完了カードは `EscapeWithdrawal(account, asset, tokenId, amount)` と、ボールトからウォレットへのトークン自体の移転を読みます。一時停止、ルート、またはルートが開いている場合のモードが読めなければ、引き出しは送信されません。
 
 <a id="protection-addresses"></a>
 
@@ -2410,13 +2364,7 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 ### オファーのページ
 
-`/offers/:id` は1つのブロックで `OfferCancelFacet.getOffer(id)`、`MetricsFacet.getOfferState(id)`、`getOfferLinkedLoanId(id)` を読みます。接続したウォレット経由で読み、ウォレットを接続する前は何も読みません。作成者がゼロなら、記録が削除された（何も成立せずに取り消された）か、書かれたことがないかのどちらかです。プロトコルはオファー数を保持しないため、ページはどちらかを述べません。ゼロ以外の紐付きローンはローン売却（借り手のオファー）またはオフセット（貸し手のオファー）を示し、借り手のオファーの `refinanceTargetLoanId` は借り換えリクエストを示します。受けるときは共有の `acceptOffer` フロー（署名済み `AcceptTerms`、正確な承認、ドライラン、計測結果）を専用のストアキーで実行し、取り消しと片付けは共有の `cancelOffer` フローで行います。レンタル、NFT担保、ローン売却、オフセットは現在のアプリにリンクします。読者が出した公開・通常・トークン対トークンのオファーについて、ページはインデクサーの `GET /offers/:id/nearest?chainId&limit=5` にペアの反対側で最も近い公開オファー（まず金利の差、次に期間の差）を尋ね、それぞれとマッチングのスイッチを同じブロックで読み、公開されている各ペアについて `OfferMatchFacet.previewMatch(lenderId, borrowerId, sender, sender)` を問い合わせます。示される差は最も近いものに対するプレビューの最初の `MatchError` で、`Ok` を返すペアは今マッチ可能と示され、マッチ済みとは示されません（#3623）。
-
-<a id="offer-cancel"></a>
-
-### オファーを取り消す
-
-確認画面は1つのブロックで `getOffer(id)`、`getOffersWithState([id])`、`getOfferLinkedLoanId(id)`、`paused()` と作成者の `getProtectedAccount` を読み、`OfferCancelFacet.cancelOffer(id)` を試行実行します。ファセットは作成者のマネージャーにはいつでも、`expiresAt` を過ぎれば誰にでも取消を認めます。`OfferAlreadyAccepted`、`OfferAlreadyConsumedBySale` を拒否し、`amountFilled == 0` のオファーが300秒未満で期限内なら `CancelCooldownActive` を返し、`whenNotPaused` です。返却額はファセット自身の分岐で算出します。ERC-20の貸付オファーは貸付資産の `(amountMax または amount) - amountFilled`、NFTの貸付オファーはそのトークンまたはERC-1155の数量、借入リクエストは未使用の担保 `(collateralAmountMax または collateralAmount) - collateralAmountFilled` またはそのNFT（`refinanceCarryOver` で担保がローンに残る場合はなし）、レンタルリクエストは `amount × durationDays` に `rentalBufferBpsAtCreate` のバッファを加えた額です。`getOfferLinkedLoanId` でローンに結びつくオファーや、記録されたバッファがゼロのレンタルリクエスト（その場合プロトコルは現行率を使う）は署名前に算出しません。返却はすべてボールト出金を通じて作成者のボールトから出るため、保護モードではキューに入るか、ロック中はボールトに留まります。ポジショントークンは廃止されます。完了カードは `OfferCanceled(offerId, creator)`、作成者へのプロトコルの支払い記録、作成者へのトークン自身の送金を読みます。
+`/offers/:id` は1つのブロックで `OfferCancelFacet.getOffer(id)`、`MetricsFacet.getOfferState(id)`、`getOfferLinkedLoanId(id)` を読みます。接続したウォレット経由で読み、ウォレットを接続する前は何も読みません。作成者がゼロなら、記録が削除された（何も成立せずに取り消された）か、書かれたことがないかのどちらかです。プロトコルはオファー数を保持しないため、ページはどちらかを述べません。ゼロ以外の紐付きローンはローン売却（借り手のオファー）またはオフセット（貸し手のオファー）を示し、借り手のオファーの `refinanceTargetLoanId` は借り換えリクエストを示します。受けるときは共有の `acceptOffer` フロー（署名済み `Accept`、正確な承認、ドライラン、計測結果）を専用のストアキーで実行し、取り消しと片付けは共有の `cancelOffer` フローで行います。レンタル、NFT担保、ローン売却、オフセットは現在のアプリにリンクします。読者が出した公開・通常・トークン対トークンのオファーについて、ページはインデクサーの `GET /offers/:id/nearest?chainId&limit=5` にペアの反対側で最も近い公開オファー（まず金利の差、次に期間の差）を尋ね、それぞれとマッチングのスイッチを同じブロックで読み、公開されている各ペアについて `OfferMatchFacet.previewMatch(lenderId, borrowerId, sender, sender)` を問い合わせます。示される差は最も近いものに対するプレビューの最初の `MatchError` で、`Ok` を返すペアは今マッチ可能と示され、マッチ済みとは示されません（#3623）。
 
 <a id="offer-edit"></a>
 
@@ -2460,25 +2408,11 @@ Vaipakam はウォレットを作成も保管もしません。必要なのは�
 
 同意の手順の上に、プロンプトは6つの主なリスクを表示します（#3661）。ローンやレンタルを開始するすべての確認画面には「問題が起きた場合」の一行が付き、側と決済方法で選ばれます。両方の資産が流動的と読める場合は売却、どちらかが非流動的と読める場合は現物、掲載したオファーやリクエスト、署名済み注文では約定時にプロトコルが資産を再分類するため、どちらの場合にも当てはまる一行です。リンク先は `/risks` で、フッターからも開ける公開ページです。この一覧はバージョン2から利用規約の本文に含まれるため、そのバージョンへの同意で記録されます。
 
-<a id="settings"></a>
-
-### 設定
-
-設定には、一度決めておく項目がまとまっています。モードとテーマはこのサイト用にブラウザのストレージに保存され、言語はそこと、プラットフォームの各サイトで共有する `vaipakam_lang` クッキーに保存されます。ページ自体の言語属性は、翻訳が公開されるまで英語のままです。利用規約の行は、接続中のネットワークで `getCurrentTos` とウォレットの同意状況を読みます。適用中の規約なし、バージョンと本文のフィンガープリント付きで同意済み、または適用中で未同意のいずれかで、未同意なら制限のある最初の操作で確認します。読み取りに失敗した場合は「確認できませんでした」と再試行を表示し、「未同意」とは表示しません。手数料割引の切り替えは `setVPFIDiscountConsent` で、ホームと同じ流れです。このビルドには診断情報の収集は含まれていません。ブラウザには、既読のアラート、アラートチャネルの記録、最後に署名したアラート要求の時刻、最後に選んだトークンの組み合わせ、閉じた初回カード、ウォレットコネクタの最後の接続も保存されますが、鍵や署名は保存しません。ダウンロードでは、アプリ自身の記録（`app.` または `alpha05.` で始まるキーと言語）を JSON ファイルに書き出し、それらの記録がひも付くウォレットアドレスを明記し、ウォレットコネクタのセッション項目とこのサイトのデータベースは数だけを記載してコピーしません。消去では、コネクタが記録を書き戻さないよう最初にすべてのウォレット接続を切り、次にこのサイトのローカルストレージとタブごとのストレージを削除し、ブラウザが一覧を出せる場合はデータベースを削除し、`vaipakam_lang` クッキーを設定されうるすべてのドメインで期限切れにします。その後ページを再読み込みし、そのタブに、削除した内容とブラウザが拒否した項目を理由とともに表示します。ウォレットコネクタの「切断済み」マーカーだけを書き戻すため、このサイトをまだ許可しているウォレットが再読み込みで再接続されることはありません。ブラウザがレポートを再読み込みまで保持しない場合、ページは再読み込みせずにその場でレポートを表示します。
-
-リスクアクセスは一つのブロックで `getVaultRiskTier`、`getEffectiveRiskTier`、レベルの条件バージョンと `getCurrentRiskTermsVersion`、`getRiskTierUnlockAt`、`getRiskAccessUnlockCooldown`、`getRiskStrictMode`、`getStrictModeStrictUntil`、`getRiskAccessGateEnabled` を読みます。数えられるレベルと、それが選んだレベルと異なる理由を示します。まだ待機中の引き上げ（数えられる時刻付き）か、条件の変更（確認するまでブルーチップとして数えられる）です。レベルの変更は `setVaultRiskTierChecked` で、読んだ変更カウンターと条件バージョンを指定するため、別の場所からの書き込みや新しい条件があれば拒否され、何も変わりません。引き上げは期間を待ち、待機中に再び提示されることはありません。引き下げは即時です。チェックは成立時にのみ適用されるため、引き下げはそれより上のペアを新しいオファーとリクエストに対して閉じ（あなた自身の未成立のものは受諾できなくなります）、既存のローンには触れません。厳格モードは `setRiskStrictMode` で、オンは即時、オフにしても期間中は適用が続き、ページはいつまでかを示します。チェックがオフのネットワークでは、変更は保存され、チェックがオンになったときにのみ数えられます。ペアごとの同意と確認は、それを必要とするフローに残ります。
-
-承認では、一つのブロックで各 ERC-20 の `allowance(wallet, Diamond)`、Permit2 が展開されている場合はその `allowance(wallet, token, Diamond)`（期限切れのものは一覧に出しません）、各 NFT コレクションの `isApprovedForAll(wallet, Diamond)`、ポジションが示しウォレットがまだ保有する各 ERC-721 トークンの `getApproved` を読みます。確認する資産は、提案された資産、`getDepositoryAssets` の各資産、`getUserLoansPaginated` の各ローンと `getUserOffersPaginated` の各オファーの両側、各常設オファーの貸出資産、そしてあなたが追加したコントラクトです。2^255 以上（Permit2 経由では 2^159 以上）の承認は無制限として表示します。取り消しでは `approve(Diamond, 0)`、Permit2 の `approve(token, Diamond, 0, 0)`、`setApprovalForAll(Diamond, false)`、または `approve(0x0, tokenId)` を送ります。行はウォレットを開く前と明細のブロックで読み直します。最後まで読めなかった記録や応答しない資産はそう明示し、承認なしとして表示することはありません。常設オファーの担保資産も確認され、ウォレットが保有するのに `getApproved` が応答しないトークンは不明として数えられます。受領書は行と同じブロックで同じ資産のもう一方の承認（1 つのトークンには `isApprovedForAll`、コレクションには見つかったトークンの `getApproved`、ERC-20 には Permit2 の `allowance`、Permit2 の承認には ERC-20 の `allowance`）を読み、それが残ることを示すか、不明であると示します。ウォレットが開く前にそれが変わると署名は止まります。
-
-キーパーの項目は、1 つのブロックで `getKeeperAccess`、`getApprovedKeepers`、および承認済みの各キーパー（最大 5 件）の `getKeeperActions` を読み取ります。アクションはプロトコルのビットです。貸し手ポジションの売却の完了（0x01）、オフセットによる早期終了の完了（0x02）、貸し手ポジションの売却の開始（0x04）、早期終了の開始（0x08）、合意した範囲内での延長（0x20）は、ローンまたはオファーがそのキーパーも有効にしている場合にだけローンに作用します。キーパーを必要とする常設の貸付オファーの約定（0x40）、返済されたお金の常設オファーへの再投入（0x80）、保護アカウントのロック（0x100）は、アクセスがオンになればアカウント全体に作用します。ビット 0x10 は廃止済みで拒否されます。変更は `setKeeperAccess`、`approveKeeper`、`setKeeperActions`、`revokeKeeper` のいずれかを送ります。キーパーに多く与える変更は、有効な版があれば規約を求め、取り消しは求めません。プロトコルの一時停止中は、削除を含むすべての変更が拒否されます。このアプリのキーパーはデプロイ記録から示されます。
-
-アプリは 4 つのショートカットとマスカブルアイコンを含む Web マニフェスト（`/manifest.webmanifest`）を備えています。設定 › アプリをインストールでは、ブラウザが `beforeinstallprompt` イベントを発火したあとにだけボタンが表示され、そのプロンプトを開きます。そうでなければ、ページは状況（インストール済み、iOS、提供されていない）を示します。デプロイされたビルドは、そのビルドの出力から書かれた `/sw.js` を登録します。これはページがビルドのハッシュ付き `/assets/` ファイルを初めて取得したときにそのコピーを保持し、以後のそのファイルの要求にはコピーで応え、引き継ぐ際に以前のビルドのストアを削除し、ナビゲーション、別オリジンへの要求、リストにないファイルには決して応えません。「このブラウザ内のデータ」はこれらのストアを数えて消去します。
-
 <a id="rent-review"></a>
 
 ### レンタル：NFTを借りる
 
-確認画面は出品を `getOffer`（その `rentalBufferBpsAtCreate`）で、プロトコルの判定と日額料金を `previewAccept` で読み、自分のバッファを記録していない出品に限り `getRiskConfig` を読みます。合計は `amount × durationDays` にその割合を足し、プロトコルと同じく切り捨てたもので、試行が両者の一致を確かめます。レンタルは `acceptOffer` で、署名済みの `AcceptTerms` がNFTを承認済みの非流動側として示し、担保側はありません。利用権は受領ブロックで所有者のボールトから `vaultGetNFTUserOf`（ERC-1155 なら `vaultGetNFTQuantity`）で読み戻します。
+確認画面は出品を `getOffer`（その `rentalBufferBpsAtCreate`）で、プロトコルの判定と日額料金を `previewAccept` で読み、自分のバッファを記録していない出品に限り `getRiskConfig` を読みます。合計は `amount × durationDays` にその割合を足し、プロトコルと同じく切り捨てたもので、試行が両者の一致を確かめます。レンタルは `acceptOffer` で、署名済みの `Accept` がNFTを承認済みの非流動側として示し、担保側はありません。利用権は受領ブロックで所有者のボールトから `vaultGetNFTUserOf`（ERC-1155 なら `vaultGetNFTQuantity`）で読み戻します。
 
 <a id="rent-risks"></a>
 
@@ -2504,17 +2438,11 @@ Vaipakam はウォレットを作成も保管もしません。必要なのは�
 
 フォームはコレクションの規格を ERC-165 の `supportsInterface` で、最長期間を `getProtocolConfigBundle` から読みます。確認画面はトークンの保有者を `ownerOf` で（ERC-1155 には保有者の一覧がありません）、支払いトークンの区分を `getAssetPriceStatus` と流動性チェックで、支払いトークンのウォレットの `balanceOf` と `allowance`、バッファの割合を `getRiskConfig` から、猶予期間を `getEffectiveGraceSeconds` から読み、その後 `createOffer` をドライランします。`offerType` は 1、`assetType` は 1 か 2、`amount` と `amountMax` はどちらも日額料金、担保と金利の欄はすべて 0、`prepayAsset` は支払いトークンです。投稿すると `rentalBufferBpsAtCreate` が記録され、日額料金×期間にその割合を加えた額が借り手のボールトへ引き出されます。結果はトランザクションの `OfferCreated` ログと、ボールトへの支払いトークンの `Transfer` ログから読みます。
 
-<a id="rent-request-risks"></a>
-
-### レンタル：レンタル希望のリスク
-
-希望が開いている間、レンタル料とバッファはあなたのボールトに留まり、取り消すか希望が終わるまで引き出せません。まだどのオーナーも受けていなければ、最初の5分を過ぎた後に希望のページから取り消せ、両方ともウォレットに戻ります。受けたオーナーは、まさにこの条件ですぐレンタルを開始します。あなたが持つのはNFTを使う権利で、NFTそのものではありません。合意したすべての日が精算されると（精算は誰でもできます）、レンタルは自動で終わり、バッファを請求できます。それまではポジションのページから終えてください。遅れて終えるとバッファから延滞料が引かれ、デフォルトになるとレンタル料はオーナーへ、バッファはプロトコルへ渡ります。期限切れの希望は、閉じられるまでレンタル料とバッファをボールトに残します。バッファの割合は、希望がチェーンに記録される時点のプロトコル設定です。確認後に変わった場合、ウォレットがちょうどこの金額を承認していれば高い割合は拒否され、以前の承認でまかなえれば引き落とされます。結果には実際に動いた額が示されます。
-
 <a id="rent-take"></a>
 
 ### レンタル：借り手の希望を受ける
 
-確認画面は希望を `getOffer`（その `rentalBufferBpsAtCreate`）で、プロトコルの判定を `previewAccept` から、双方のリスク設定、猶予期間を `getEffectiveGraceSeconds` から、プロトコルの取り分を `getTreasuryFeeBps` から読み、バッファを記録していない希望に限り `getRiskConfig` を読みます。`previewAccept` は誰がNFTを持っているかを確かめないため、アプリが `ownerOf`、`getApproved`、`isApprovedForAll`（ERC-1155 では `balanceOf` と `isApprovedForAll`）で読みます。受けることは署名済みの `AcceptTerms` を伴う `acceptOffer` です。プロトコルはNFTを所有者のウォレットから所有者のボールトへ移し、期間の終わりまで借り手を利用者として記録します。結果はトランザクションのログ（この希望から開かれたレンタルと、所有者のボールトへのNFTの `Transfer` または `TransferSingle`）と、レシートのブロックでの `vaultGetNFTUserOf` から読みます。終わった日の分は `autoDeductDaily(loanId)` が支払い、プロトコルが一時停止していない間は誰でも呼び出せます。支払い先は所有者ポジションNFTの保有者のボールトで、残りは終了時に請求します。
+確認画面は希望を `getOffer`（その `rentalBufferBpsAtCreate`）で、プロトコルの判定を `previewAccept` から、双方のリスク設定、猶予期間を `getEffectiveGraceSeconds` から、プロトコルの取り分を `getTreasuryFeeBps` から読み、バッファを記録していない希望に限り `getRiskConfig` を読みます。`previewAccept` は誰がNFTを持っているかを確かめないため、アプリが `ownerOf`、`getApproved`、`isApprovedForAll`（ERC-1155 では `balanceOf` と `isApprovedForAll`）で読みます。受けることは署名済みの `Accept` を伴う `acceptOffer` です。プロトコルはNFTを所有者のウォレットから所有者のボールトへ移し、期間の終わりまで借り手を利用者として記録します。結果はトランザクションのログ（この希望から開かれたレンタルと、所有者のボールトへのNFTの `Transfer` または `TransferSingle`）と、レシートのブロックでの `vaultGetNFTUserOf` から読みます。終わった日の分は `autoDeductDaily(loanId)` が支払い、プロトコルが一時停止していない間は誰でも呼び出せます。支払い先は所有者ポジションNFTの保有者のボールトで、残りは終了時に請求します。
 
 <a id="rent-take-risks"></a>
 
@@ -2543,12 +2471,6 @@ NFTはレンタルの間ずっとあなたのボールトに留まり、レン�
 リワードページの最上部にある一文が、あなたのネットワークでリワードプログラムが動いているかを示します：動いていてリワードを支払うためのVPFIを保有している、動いているが今は支払うものを何も保有していない、開始日がない、示された時刻に開始する、またはネットワークがリワードネットワークを離れたため、そこでは新たに請求できるものが生じない、のいずれかです。請求は、そのネットワークでリワード用にすでに保有されているVPFIからのみ支払われます。VPFIのホームネットワークから資金を受けるネットワークでは、特定の日のために送られたVPFIもその日のリワードを支払えます。この一文はそれを数えないため、そこでは支払えるものが何もないとは決して言いません。この一文の根拠となる事実を読み取れない場合、ページはそう伝え、プログラムを動いているとは決して表示しません。プロトコルが一時停止しているときは、ページはそれも伝えます：リワードの請求と引き出しは止まり、全額返済と部分返済、担保の追加は引き続き利用できます。リワードはあなた自身のプロトコル利用に対するリベートであり、VPFIを保有することへの利回りではありません。
 
 アドバンストモードは、その一文が何に基づくかを一覧にします：このネットワークのリワード上の役割（リワードを集計し資金を出すVPFIのホームネットワーク、ホームネットワークに報告しそこから資金を受けるネットワーク、役割が設定されておらず、設定されるまでリワード日を確定できないネットワーク、または切り離されたネットワーク）、恒久的に退役したネットワークであれば残りのリワードVPFIの行き先とこれまでに送られた量、プログラムの開始時刻、今の請求が引き出せる、リワード用に届けられたVPFIと手数料から再利用されたVPFI（それぞれ保留中の精算が予約した分を差し引いたもの）、リワードVPFIが別のカストディ契約にあるかプロトコル自身の残高にあるか、そして未請求のリワードが削除されうるか、どれだけ後か、です。このネットワークの契約が提供しない事実は、そのように明記されます。ある日のリワードを請求可能にする日次締めが実行されているかどうかは、ページは読み取りません。誰でも実行でき、あなたの請求額が今の請求で支払われる額を示します。リワード用に届けられた分、またはプログラムの残りのプールを超えて保有されているVPFIは、支払い可能額の横に表示され、支払い可能とは数えられません。請求はこの両方の範囲内でしか支払わないためです。
-
-<a id="rewards-vpfi"></a>
-
-### リワード：ボールトの VPFI
-
-ページは `getVPFIToken` でトークンを読み、ゼロアドレスはそのネットワークで VPFI が設定されていないことを意味します。1 つのブロックで、ウォレットの `balanceOf`、`getUserVaultAddress` からボールト、`getTrackedVPFIBalance` から計上済み VPFI、`withdrawableNow` から自由な額、ボールト自身の `balanceOf` を読みます。保留中は計上済みから自由な額を引いたもの、未計上はボールト残高のうち計上済みを超える分です。「VPFI を入金」はボールトの汎用 `depositToVault`、「VPFI を引き出す」はその `withdrawFromVault`（プロトコルが一時停止中で緊急退出ルートが開いている間、保護モードでないアカウントでは `escapeWithdraw`）で、VPFI 専用の入口ではありません。汎用ルートもティアのために VPFI を同じように記録し、緊急退出ルートを持つのは汎用ルートだけです。各確認画面は自身のブロックで `getTrackedVPFIBalance` と `getVPFIDiscountConsent` を読み、結果はトランザクションから測定されます。あわせて `isCanonicalVpfiChain` を読みます。VPFI のホームネットワークだけが自身の計上済み VPFI からティアを算出し、他のネットワークはそのティアのキャッシュされたコピーを適用するため、そこではページと各受領書が、操作でティアは変わらないと示します。
 
 <a id="rewards-vpfi-risks"></a>
 

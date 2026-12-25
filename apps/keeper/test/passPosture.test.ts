@@ -14,6 +14,7 @@ import { disarmEpochFence } from '../src/epochFence';
 import { armPassPosture, reportPassPosture, disarmPassPosture } from '../src/passPosture';
 import { KEEPER_PASSES } from '../src/passSchedule';
 import { createKeeperD1, createSharedD1 } from './helpers/schemas';
+import { readKeeperHealth } from '../../indexer/src/keeperHealth';
 import { settleIndexer } from './helpers/epochFence';
 
 const CHAIN = 84532;
@@ -52,6 +53,30 @@ describe('reportPassPosture', () => {
     disarmPassPosture();
     await reportPassPosture('graceDefault', true, 60);
     expect(touched).not.toHaveBeenCalled();
+  });
+
+  it('is what the public health route states, on and off alike, for its own interval and this deployment', async () => {
+    settleIndexer(shared, CHAIN, DIAMOND);
+    armPassPosture(shared.d1 as unknown as D1Database, [CHAIN], () => 'keeper@abc', () => NOW);
+    await reportPassPosture('exitRunner', false, 60);
+    await reportPassPosture('protectedAccount', true, 3600);
+    await reportPassPosture('matcher', false, 60);
+    // An older step report never turns the later "off" back on.
+    shared.db
+      .prepare('INSERT INTO keeper_step_status (chain_id, pass, step, diamond, observed_at, armed) VALUES (?, ?, ?, ?, ?, 1)')
+      .run(CHAIN, 'matcher', 'roll', DIAMOND.toLowerCase(), NOW - 60);
+    const read = async (now: number) =>
+      Object.fromEntries((await readKeeperHealth(shared.d1 as never, CHAIN, now)).rows.map((r) => [r.pass, [r.armed, r.reportedAt, r.build]]));
+    expect(await read(NOW)).toEqual({
+      exitRunner: ['absent', NOW, 'keeper@abc'],
+      matcher: ['absent', NOW, 'keeper@abc'],
+      protectedAccount: ['present', NOW, 'keeper@abc'],
+    });
+    const later = await read(NOW + 1_000);
+    expect(later.exitRunner[0]).toBe('unknown');
+    expect(later.protectedAccount[0]).toBe('present');
+    shared.db.prepare('UPDATE indexer_deployment SET reset_pending = 1').run();
+    expect(await read(NOW)).toEqual({});
   });
 
   it('writes one row per pass per network, and replaces it on the next report', async () => {

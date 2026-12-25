@@ -209,6 +209,7 @@ export const CLASSIFICATION = {
   swap_to_repay_intents: { class: 'replay-derived', reason: 'chainIndexer-only writes (#1450 r32)' },
   grace_sale_orders: { class: 'replay-derived', reason: 'grace-period sale orders from GraceSaleOrderPosted / GraceSaleOrderEnded and the intent fill and cancel events (#3334); chainIndexer-only writes' },
   grace_sale_relay: { class: 'replay-derived', reason: 'the agent\'s relay status per grace-period sale order (#3334); cleared, the agent\'s pass hands every live order to the relay again (an idempotent submission) and records the answer afresh, and an ended order needs no status' },
+  offer_refund_holds: { class: 'replay-derived', reason: 'offer amounts kept for a position token holder, from OfferRefundHeld, OfferRefundCollected and Transfer (#3744)' },
   position_side_moves: { class: 'replay-derived', reason: 'chainIndexer-only writes from position-NFT Transfer logs (#3205)' },
   loan_orphans: {
     class: 'born-off-chain',

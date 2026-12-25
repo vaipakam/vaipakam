@@ -179,3 +179,18 @@ export function ClaimChoice({ testId, onStart, label }: { testId: string; onStar
     </div>
   );
 }
+
+/** The one start of a claim made for an account the reader manages: the
+ *  payout is that account's and stays in its vault, so no withdrawal is
+ *  offered beside it. */
+export function ManagedClaimStart({ testId, onStart, label }: { testId: string; onStart: () => void; label?: string }) {
+  const { text } = useCopy();
+  return (
+    <div className="position-action-row claim-choice">
+      {label !== undefined && <p className="row-head">{label}</p>}
+      <button type="button" className="btn btn-primary" onClick={onStart} data-testid={testId}>
+        {text('loanClaim.mCollect')}
+      </button>
+    </div>
+  );
+}

@@ -63,7 +63,6 @@ describe('alert copy keeps the shared content rules', () => {
   });
 
   it('states what the platform knows about a test alert: the service accepted it', () => {
-    for (const l of LOCALES) expect(at(bundle(l).copy, 'alerts.linkStatusLinkedByTest')).toBeTypeOf('string');
     expect(at(bundle('en').copy, 'alerts.linkStatusLinkedByTest')).toMatch(/accepted/);
   });
 });

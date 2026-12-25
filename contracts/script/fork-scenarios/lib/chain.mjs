@@ -33,7 +33,14 @@ export const RPC_URL = process.env.FORK_RPC_URL ?? 'http://127.0.0.1:8545';
 export const CHAIN_SLUG = process.env.FORK_CHAIN_SLUG ?? 'base-sepolia';
 
 const ABI_DIR = path.join(REPO, 'packages/contracts/src/abis');
-const ARTIFACT = path.join(REPO, 'contracts/deployments', CHAIN_SLUG, 'addresses.json');
+// Inside a deploy rehearsal the fork's records are the run's own, under the
+// scratch root every rehearsal step reads; otherwise the committed ones.
+const REHEARSAL_ROOT = process.env.VAIPAKAM_REHEARSAL_ROOT || null;
+const ARTIFACT = path.join(REPO, 'contracts', REHEARSAL_ROOT ?? 'deployments', CHAIN_SLUG, 'addresses.json');
+/** Where the run's ledger goes: beside the driver, or with a rehearsal's other reports. */
+export const LEDGER_FILE = REHEARSAL_ROOT
+  ? path.join(REPO, 'contracts', REHEARSAL_ROOT, 'reports', `fork-scenarios-${CHAIN_SLUG}.json`)
+  : path.join(HERE, '..', 'last-run.json');
 
 /** Load a facet ABI from the committed per-facet export, composed with the
  *  errors and events the facets share (`_shared.json`, #4443), so a scenario
@@ -70,6 +77,9 @@ export const pub = createPublicClient({ chain: forkChain, transport: http(RPC_UR
 // mine past it. Scenarios read it inside `run()`, so the live binding holds
 // the resolved value by then.
 export let TREASURY = null;
+/** The position token's own contract (#3205): it owns, transfers and lists
+ *  every position token; the Diamond keeps their status and route. */
+export let POSITION_NFT = null;
 export let ADMIN = null;
 // ERC-173 ownership and ADMIN_ROLE can be held by DIFFERENT addresses:
 // setters gated on ownership (e.g. the sanctions oracle) act through OWNER,
@@ -90,6 +100,7 @@ const ADMIN_ROLE = keccak256(toBytes('ADMIN_ROLE'));
 export async function resolveLive() {
   const readD = (abiItem, args = []) => pub.readContract({ address: DIAMOND, abi: [abiItem], functionName: abiItem.name, args });
   TREASURY = await readD(view('getTreasury', [], 'address'));
+  POSITION_NFT = await readD(view('positionNFT', [], 'address'));
   // Whoever holds ADMIN_ROLE on the live Diamond NOW: the Diamond's owner
   // first, then the artifact's admin. Neither holding it is artifact drift the
   // run cannot act through, so it stops here — naming both — rather than
@@ -219,6 +230,23 @@ export async function fundActors() {
     if (set.error) throw new Error(`fork node refused hardhat_setBalance: ${set.error.message}`);
     const code = await pub.getCode({ address: a.address });
     if (code && code !== '0x') throw new Error(`actor ${a.address} has code on the fork (${code.slice(0, 12)}…) — not a plain wallet`);
+  }
+  await acceptTermsInForce();
+}
+
+const TERMS = [
+  { type: 'function', name: 'getCurrentTos', inputs: [], outputs: [{ type: 'uint32' }, { type: 'bytes32' }], stateMutability: 'view' },
+  { type: 'function', name: 'isTermsCurrent', inputs: [{ type: 'address' }], outputs: [{ type: 'bool' }], stateMutability: 'view' },
+  { type: 'function', name: 'acceptTerms', inputs: [{ type: 'uint32' }, { type: 'bytes32' }], outputs: [], stateMutability: 'nonpayable' },
+];
+
+/** Where the deployment has Terms in force, an actor opens nothing until it
+ *  has accepted them (#3734); each accepts the version the Diamond names. */
+async function acceptTermsInForce() {
+  const [version, hash] = await pub.readContract({ address: DIAMOND, abi: TERMS, functionName: 'getCurrentTos' });
+  for (const a of [lender, borrower, outsider]) {
+    if (await pub.readContract({ address: DIAMOND, abi: TERMS, functionName: 'isTermsCurrent', args: [a.address] })) continue;
+    await tx(a, { address: DIAMOND, abi: TERMS, functionName: 'acceptTerms', args: [version, hash] }, 'acceptTerms');
   }
 }
 

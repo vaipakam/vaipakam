@@ -21,7 +21,7 @@ import { Link, useParams } from 'react-router-dom';
 import { CircleCheck, LoaderCircle, ShieldMinus, ShieldPlus, ShieldQuestion } from 'lucide-react';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BaseError, formatUnits, type Log } from 'viem';
+import { BaseError, formatUnits } from 'viem';
 import { copy } from '../content/copy';
 import { useScrollToFragment } from '../lib/useScrollToFragment';
 import { isPositiveDecimal, captureTxError } from '../lib/errors';
@@ -35,11 +35,10 @@ import { FEE_MODE_FULL, FEE_MODE_HOLD_ONLY, useFeeEntitlement } from '../data/ta
 import { VPFI_DECIMALS } from '../data/vpfi';
 import { useLoanRisk, healthView, liquidationPriceText } from '../data/risk';
 import { formatRemaining, useGraceSeconds } from '../data/grace';
-import { assertWalletNotSanctionedLive, useSanctionsCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, readRecipientBarred, useRecipientBarCheck } from '../data/sanctions';
 import {
   assertErc20BalanceLive,
   assertPositionNftHeldLive,
-  isAssetIlliquidLive,
   readGraceSecondsLive,
 } from '../contracts/preflights';
 import {
@@ -57,7 +56,8 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { useMode } from '../app/ModeContext';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { readPositionHolder, readPositionOwner, readPositionRoute } from '../contracts/positionNft';
-import { ensureAllowance, useTokenBalance, useTokenMeta, trackApproval } from '../contracts/erc20';
+import { ensureAllowance, useTokenBalance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
   formatBpsAsPercent,
   formatDate,
@@ -93,8 +93,8 @@ import {
 import { useForcedCloseReads } from '../data/useForcedClose';
 import { probeClaim, useLoanClaim } from '../data/claimables';
 import { receiptPayout, useClaimPayoutText } from '../data/useClaimPayout';
-import { payoutOutcomes, useOwnPayoutRoute, useProtectedAccount, vaultManagerLookup } from '../data/protectedAccount';
-import { payoutOutcomesText, payoutRouteText } from '../lib/payoutRouteText';
+import { useProtectedAccount, vaultManagerLookup } from '../data/protectedAccount';
+import { positionPayoutText } from '../lib/payoutRouteText';
 import { initiatedPrincipal, lockedCollateralLine } from '../lib/positionAmounts';
 import {
   classifyMaxWithdrawable,
@@ -112,6 +112,7 @@ import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
 import { borrowerClaimableStatus } from '../data/basketRestHeld';
 import { BasketSlicesCard } from '../components/BasketSlicesCard';
 import { sliceOutcome } from '../data/basketSlices';
+import { healthKnownAfterTopUp } from '../data/collateralAdded';
 import {
   probeSaleHoldLive,
   useSaleListingHold,
@@ -123,6 +124,7 @@ import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
 import { BasketTopUpCard } from '../components/BasketTopUpCard';
+import { amountTokens, assertCollateralTokenLive, sameCollateral, useLoanTokens, withLoanTokens } from '../data/loanTokens';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -181,14 +183,6 @@ type ConfirmSurface =
   | 'forced-close';
 
 
-/** #2406 r4 — a flow stopped after its approval mined gives the approval
- *  back (`trackApproval().unwind`); when that cleanup itself fails, the
- *  failure is APPENDED to the reason the flow stopped — never swallowed,
- *  never replacing it. */
-async function withCleanup(unwound: Promise<boolean>, message: string): Promise<string> {
-  return (await unwound) ? message : `${message} ${copy.errors.approvalCleanupFailed}`;
-}
-
 /** #2406 r3 — what a surface a refinance request would strand shows in
  *  place of its action while the page does not KNOW whether one is open
  *  (`refinanceInterlock`'s check). One component, so every such surface
@@ -241,7 +235,16 @@ function feeModeWord(mode: number): string {
 
 function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined }) {
   const loanId = Number(loanIdParam);
-  const loan = useLoan(Number.isFinite(loanId) ? loanId : undefined);
+  const loanRead = useLoan(Number.isFinite(loanId) ? loanId : undefined);
+  // The loan's tokens come from its own record on chain, and every amount on
+  // this page, shown or typed, is in those tokens' units. Until that read
+  // answers no token details are asked for, so no amount can be typed.
+  const loanTokens = useLoanTokens(loanRead.data ? loanRead.data.loanId : undefined);
+  const loanData = useMemo(
+    () => withLoanTokens(loanRead.data, loanTokens.data),
+    [loanRead.data, loanTokens.data],
+  );
+  const loan = { ...loanRead, data: loanData };
   // #1355 — the loan's stamped fee-entitlement record (per-party VPFI
   // fee modes + absorbed tariffs). Zero-default for a loan that never
   // touched the tariff path; the display keys off the Full stamps.
@@ -255,22 +258,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   // the wallet, and the result reads it from the receipt.
   const { address: payeeAddress } = useActiveChain();
   const ownProtection = useProtectedAccount(payeeAddress ?? undefined);
-  // A claim pays out of the RECORDED party's vault, which is not the
-  // claimant's own for a transferred position, so each route is read
-  // against its source.
-  const lenderPayoutRouteNote = payoutRouteText(useOwnPayoutRoute(loan.data?.lender));
-  const borrowerPayoutRouteNote = payoutRouteText(useOwnPayoutRoute(loan.data?.borrower));
-  // A collateral release first consolidates the position to its holder
-  // (the caller), so it pays out of the caller's own vault and its own gate.
-  const collateralPayoutRouteNote = payoutRouteText(useOwnPayoutRoute());
-  const withPayoutOutcome = (done: string, logs: readonly Log[], source: string | undefined) => {
-    const note = payoutOutcomesText(
-      payoutOutcomes(logs, payeeAddress, source),
-      payeeAddress,
-      vaultManagerLookup([{ address: payeeAddress, snap: ownProtection.data, readFailed: ownProtection.isError }], payeeAddress),
-    );
-    return note ? `${done} ${note}` : done;
-  };
+  // A claim and a collateral release both pay the vault of the position's
+  // holder, the wallet acting here; an account moved to a new wallet has
+  // another manager, who alone can withdraw from it.
+  const holderVaultManager = payeeAddress
+    ? vaultManagerLookup([{ address: payeeAddress, snap: ownProtection.data, readFailed: ownProtection.isError }], payeeAddress)(payeeAddress)
+    : null;
+  const claimPaysText = positionPayoutText(holderVaultManager);
+  const releaseManagedText = holderVaultManager ? ` ${claimPaysText}` : '';
   const queryClient = useQueryClient();
 
   const { isAdvanced, setMode } = useMode();
@@ -326,17 +321,35 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     loan.data !== null &&
     loan.data !== undefined &&
     loan.data.assetType !== AssetType.ERC20;
-  const principalMeta = useTokenMeta(
-    loanIsRental ? undefined : loan.data?.lendingAsset,
-  );
   // NFT collateral (ERC-721/1155) has no ERC-20 metadata to read.
   const collateralIsNft =
     loan.data !== null &&
     loan.data !== undefined &&
     loan.data.collateralAssetType !== AssetType.ERC20;
-  const collateralMeta = useTokenMeta(
-    collateralIsNft ? undefined : (loan.data?.collateralAsset ?? undefined),
-  );
+  const amountToken = amountTokens(loanTokens.data);
+  // An amount typed for one collateral token says nothing about another: when
+  // the loan's collateral token changes, the typed amounts and an open review
+  // of them go with it.
+  const [typedFor, setTypedFor] = useState(amountToken.collateral);
+  if (amountToken.collateral !== undefined && typedFor !== amountToken.collateral) {
+    setTypedFor(amountToken.collateral);
+    if (typedFor !== undefined) {
+      setCollateralInput('');
+      setWithdrawInput('');
+      setConfirmingSurface(null);
+    }
+  }
+  const principalDetails = useTokenMeta(amountToken.principal);
+  const collateralDetails = useTokenMeta(amountToken.collateral);
+  // Unread tokens are unread details: a card that waits for them says so.
+  const principalMeta = {
+    data: principalDetails.data,
+    isError: principalDetails.isError || loanTokens.isError,
+  };
+  const collateralMeta = {
+    data: collateralDetails.data,
+    isError: collateralDetails.isError || loanTokens.isError,
+  };
 
   // Claim rights and role permissions travel with the POSITION NFTs,
   // not the original addresses — a wallet that bought/received a
@@ -524,6 +537,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         // pre-match collateral as still locked.
         principal: live.principal,
         collateralAmount: live.collateralAmount,
+        // The collateral that amount is of: the two are only shown together.
+        collateralAsset: live.collateralAsset as string,
+        collateralAssetType: live.collateralAssetType,
       };
     },
   });
@@ -635,8 +651,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   // chain — gate them BEFORE the approval/click so a flagged wallet
   // never pays gas for a doomed tx. Repay/close stays open (Tier-2
   // wind-down is deliberately unscreened).
-  const sanctions = useSanctionsCheck();
-  const sanctionsClear = sanctions.ready && !sanctions.flagged;
+  const sanctions = useRecipientBarCheck();
+  const sanctionsClear = sanctions.ready && !sanctions.barred;
 
   // Page-owned pending-refinance state — deliberately independent of
   // the strategy cards' mount gates. A live request interlocks the
@@ -1388,7 +1404,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     liveRead
       ? {
           principal: liveRead.principal.toString(),
-          collateralAmount: liveRead.collateralAmount.toString(),
+          // The row's token comes from its own read; an amount read under
+          // another token is left out until both reads agree.
+          ...(sameCollateral(liveRead, loan.data)
+            ? { collateralAmount: liveRead.collateralAmount.toString() }
+            : {}),
         }
       : null;
   const row = {
@@ -1977,7 +1997,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       isLenderHolder &&
       !soldThisSession &&
       !isRental &&
-      !(sanctions.ready && sanctions.flagged),
+      !(sanctions.ready && sanctions.barred),
     saleAttemptable,
     principal: { ready: Boolean(principal), failed: principalMeta.isError },
     sanctionsReady: sanctions.ready,
@@ -2129,18 +2149,15 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     return null;
   })();
 
+  // What the end of a step that approved says and holds (`withApprovals`).
+  const approvalUi = { setError, setBusy: (on: boolean) => setPhase(on ? 'pending' : null) };
+
   async function run(kind: Exclude<Action, null>) {
-    const flow = beginFlow();
+    await withApprovals(approvalUi, (flow) => runSteps(flow, kind));
+  }
+
+  async function runSteps(flow: ApprovalFlow, kind: Exclude<Action, null>) {
     if (!address || !walletChain || !walletClient || !publicClient) return;
-    // #2406 r4 — what the repay's approval did, so a late gate that stops
-    // the write after it mined gives it back (`trackApproval`).
-    const approval = trackApproval();
-    const unwindClients = {
-      publicClient,
-      walletClient,
-      owner: address,
-      spender: walletChain.diamondAddress,
-    };
     // Accepted-sale completion window (Codex #1511 r4 P1 + r5 P1): a
     // repay here terminalizes the loan and permanently strands the
     // buyer's recovery completion. Cached fast-path, then a LIVE
@@ -2228,7 +2245,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             owner: address,
             spender: walletChain.diamondAddress,
             amount: plan.pull.approve,
-            ...approval.hooks(plan.pull.token),
           });
         }
         setPhase('submitting');
@@ -2241,7 +2257,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           const blockedLate = await assertSaleSettlementSafe();
           if (blockedLate) {
             setPhase(null);
-            setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
+            setError(blockedLate);
             return;
           }
         }
@@ -2255,7 +2271,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       } else if (kind === 'claim-borrower') {
         // Claims screen msg.sender on-chain and the page's gate is a
         // CACHED read — re-screen live before the wallet prompt.
-        await assertWalletNotSanctionedLive(
+        await assertRecipientNotBarredLive(
           publicClient,
           walletChain.diamondAddress,
           address,
@@ -2283,13 +2299,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           }
         }
         setPhase('submitting');
-        const { receipt: claimReceipt } = await write(flow, 'claimAsBorrower', [BigInt(row.loanId)]);
+        await write(flow, 'claimAsBorrower', [BigInt(row.loanId)]);
         setClaimed((c) => ({ ...c, borrower: true }));
-        // Where the payment landed, read from the receipt (protection may
-        // have queued it or kept it in the vault), never assumed.
-        setDoneMessage(withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.borrower));
+        setDoneMessage(`${copy.claims.claimed} ${claimPaysText}`);
       } else {
-        await assertWalletNotSanctionedLive(
+        await assertRecipientNotBarredLive(
           publicClient,
           walletChain.diamondAddress,
           address,
@@ -2301,7 +2315,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         // recorded for the lender's side; the claim is not complete while
         // one remains, so the receipt's own record says so.
         const slices = sliceOutcome(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId));
-        const lenderDone = withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.lender);
+        const lenderDone = `${copy.claims.claimed} ${claimPaysText}`;
         setDoneMessage(
           slices.kept.length > 0 ? `${lenderDone} ${copy.basketSlices.keptAtClaim}` : lenderDone,
         );
@@ -2319,8 +2333,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
       void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
     } catch (err) {
-      // A no-op unless the repay's approval mined (claims approve nothing).
-      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
+      setError(captureTxError(err));
     } finally {
       setPhase(null);
     }
@@ -2343,7 +2356,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     ? `${formatTokenAmountExact(interest, principal.decimals)} ${principal.symbol}`
     : '…';
   async function runAddCollateral() {
-    const flow = beginFlow();
+    await withApprovals(approvalUi, runAddCollateralSteps);
+  }
+
+  async function runAddCollateralSteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !walletClient || !publicClient || !collateralMeta.data) return;
     // #2390 — the exact amount the receipt showed; never re-parsed here.
     const wei = collateralInputWei;
@@ -2353,17 +2369,24 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     try {
       // addCollateral screens msg.sender — re-screen live before the
       // approval (the page gate is a cached read).
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,
       );
-      // Three independent live gates, one round-trip: addCollateral
+      // Two independent live gates, one round-trip: addCollateral
       // authorizes the CURRENT borrower-position holder
-      // (requireBorrowerNftOwner), approve() ignores balances, and the
-      // contract rejects top-ups on unpriced collateral
-      // (IlliquidAsset; fail-open read — the contract still guards).
-      const [, , collateralIlliquid] = await Promise.all([
+      // (requireBorrowerNftOwner), and approve() ignores balances. The
+      // price is not a gate: a loan's own ERC-20 collateral can be added
+      // whether or not it can be valued now (#5015).
+      await assertCollateralTokenLive({
+        client: publicClient,
+        diamond: walletChain.diamondAddress,
+        loanId: Number(row.loanId),
+        expected: row,
+        onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+      });
+      await Promise.all([
         assertPositionNftHeldLive({
           publicClient,
           diamondAddress: walletChain.diamondAddress,
@@ -2377,16 +2400,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           amount: wei,
           symbol: collateralMeta.data.symbol,
         }),
-        isAssetIlliquidLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: row.collateralAsset,
-        }),
       ]);
-      if (collateralIlliquid) {
-        setError(copy.errors.collateralNotPriced);
-        return;
-      }
       await ensureAllowance({ flow,
             onPrompt: () => setPhase('approving'),
         publicClient,
@@ -2397,8 +2411,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         amount: wei,
       });
       setPhase('submitting');
-      await write(flow, 'addCollateral', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
-      setDoneMessage(copy.positions.details.done.collateralAdded);
+      const { receipt } = await write(flow, 'addCollateral', [BigInt(row.loanId), wei], {
+        loanStep: feeLoanStep,
+      });
+      setDoneMessage(
+        healthKnownAfterTopUp(receipt.logs, walletChain.diamondAddress, BigInt(row.loanId))
+          ? copy.positions.details.done.collateralAdded
+          : copy.positions.details.done.collateralAddedHealthUnknown,
+      );
       setCollateralInput('');
       setConfirmingSurface(null);
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
@@ -2449,12 +2469,19 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       // the CURRENT borrower-position holder — re-check both live. The
       // sanctions read fails CLOSED here: every pre-check follows one
       // rule, and an unanswered one sends nothing.
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,
         { failClosed: true },
       );
+      await assertCollateralTokenLive({
+        client: publicClient,
+        diamond: walletChain.diamondAddress,
+        loanId: Number(row.loanId),
+        expected: row,
+        onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+      });
       [, saleState, swapOrder, liveMax, paused, liveRefi] = await Promise.all([
         assertPositionNftHeldLive({
           publicClient,
@@ -2559,10 +2586,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         return;
       }
       setPhase('submitting');
-      const { receipt: releaseReceipt } = await write(flow, 'partialWithdrawCollateral', [BigInt(row.loanId), wei], {
+      await write(flow, 'partialWithdrawCollateral', [BigInt(row.loanId), wei], {
         loanStep: feeLoanStep,
       });
-      setDoneMessage(withPayoutOutcome(copy.positions.details.done.collateralWithdrawn, releaseReceipt.logs, undefined));
+      setDoneMessage(`${copy.positions.details.done.collateralWithdrawn}${releaseManagedText}`);
       setWithdrawInput('');
       setConfirmingSurface(null);
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
@@ -2577,17 +2604,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   }
 
   async function runPartialRepay() {
-    const flow = beginFlow();
+    await withApprovals(approvalUi, runPartialRepaySteps);
+  }
+
+  async function runPartialRepaySteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !walletClient || !publicClient || !principalMeta.data) return;
-    // #2406 r4 — what this attempt's approval did, so the late gate (or
-    // a failed write) gives it back rather than leaving it standing.
-    const approval = trackApproval();
-    const unwindClients = {
-      publicClient,
-      walletClient,
-      owner: address,
-      spender: walletChain.diamondAddress,
-    };
     // #2390 — the exact amount the receipt showed; never re-parsed here.
     const wei = partialInputWei;
     if (wei === null) return;
@@ -2693,14 +2714,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         BigInt(row.lenderTokenId),
       ).catch(() => null)) as string | null;
       if (lenderHolder) {
-        const lenderFlagged = await publicClient
-          .readContract({
-            address: walletChain.diamondAddress,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'isSanctionedAddress',
-            args: [lenderHolder as `0x${string}`],
-          })
-          .catch(() => false);
+        const lenderFlagged = await readRecipientBarred(
+          publicClient,
+          walletChain.diamondAddress,
+          lenderHolder as `0x${string}`,
+        ).catch(() => false);
         if (lenderFlagged) {
           setError(copy.errors.lenderBlockedPartial);
           return;
@@ -2738,7 +2756,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         owner: address,
         spender: walletChain.diamondAddress,
         amount: required,
-        ...approval.hooks(row.lendingAsset as `0x${string}`),
       });
       setPhase('submitting');
       // LATE re-gate (Codex #1511 r10 P1): the entry gate ran before
@@ -2750,8 +2767,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         const blockedLate = await assertBorrowerSettlementSafe();
         if (blockedLate) {
           setPhase(null);
-          // #2406 r4 — the approval above has mined: give it back.
-          setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
+          setError(blockedLate);
           return;
         }
       }
@@ -2769,24 +2785,18 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['loanRisk'] });
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
     } catch (err) {
-      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
+      setError(captureTxError(err));
     } finally {
       setPhase(null);
     }
   }
 
   async function runPreclose() {
-    const flow = beginFlow();
+    await withApprovals(approvalUi, runPrecloseSteps);
+  }
+
+  async function runPrecloseSteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !walletClient || !publicClient || !principalMeta.data) return;
-    // #2406 r4 — what this attempt's approval did, so the late gate (or
-    // a failed write) gives it back rather than leaving it standing.
-    const approval = trackApproval();
-    const unwindClients = {
-      publicClient,
-      walletClient,
-      owner: address,
-      spender: walletChain.diamondAddress,
-    };
     // NOTE deliberately NO guard for a LIVE/expired listing here
     // (Codex #1511 r2): `precloseDirect` carries no
     // `loanToSaleOfferId` check on-chain — the listing's hold is on
@@ -2840,7 +2850,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           owner: address,
           spender: walletChain.diamondAddress,
           amount: plan.pull.approve,
-          ...approval.hooks(plan.pull.token),
         });
       }
       setPhase('submitting');
@@ -2853,8 +2862,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         const blockedLate = await assertBorrowerSettlementSafe();
         if (blockedLate) {
           setPhase(null);
-          // #2406 r4 — the approval above has mined: give it back.
-          setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
+          setError(blockedLate);
           return;
         }
       }
@@ -2870,7 +2878,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
     } catch (err) {
-      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
+      setError(captureTxError(err));
     } finally {
       setPhase(null);
     }
@@ -3052,7 +3060,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             youMayOwe: copy.positions.details.receipt.nothing,
             youCanLose: copy.positions.details.receipt.nothing,
             fees: copy.positions.details.receipt.feesNone,
-            whenThisEnds: borrowerPayoutRouteNote ?? copy.positions.details.receipt.endsClaim,
+            whenThisEnds: `${copy.positions.details.receipt.endsClaim} ${claimPaysText}`,
           }
         : action === 'claim-lender'
           ? {
@@ -3082,7 +3090,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                 : isRental
                   ? copy.positions.details.receipt.feesRental
                   : copy.positions.details.receipt.feesNone,
-              whenThisEnds: lenderPayoutRouteNote ?? copy.positions.details.receipt.endsClaim,
+              whenThisEnds: `${copy.positions.details.receipt.endsClaim} ${claimPaysText}`,
             }
           : null;
 
@@ -3697,7 +3705,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   youReceive:
                     row.status === 'fallback_pending'
                       ? copy.positions.details.addCollateral.receiveFallbackCure
-                      : copy.positions.details.addCollateral.receiveSafer,
+                      : risk.data?.priced && !risk.isError
+                        ? copy.positions.details.addCollateral.receiveSafer
+                        : copy.positions.details.addCollateral.receiveMoreCollateral,
                   youLock: copy.positions.details.addCollateralReceipt(collateralInput, collateral.symbol),
                   youMayOwe: copy.positions.details.addCollateral.oweNothingMore,
                   youCanLose:
@@ -3708,6 +3718,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   whenThisEnds: copy.positions.details.addCollateral.endsImmediately,
                 }}
               >
+                {row.status === 'active' && risk.data && !risk.data.priced ? (
+                  <p className="muted" style={{ margin: '0 0 12px' }}>
+                    {copy.positions.details.addCollateral.healthUnknown}
+                  </p>
+                ) : null}
                 {row.status === 'fallback_pending' ? (
                   // A fallback-pending top-up CURES only if it restores
                   // the loan's required health thresholds — a partial
@@ -3938,7 +3953,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                       youMayOwe: copy.positions.details.withdrawCollateral.oweNothingMore,
                       youCanLose: copy.positions.details.withdrawCollateral.lose,
                       fees: copy.positions.details.receipt.feesNone,
-                      whenThisEnds: collateralPayoutRouteNote ?? copy.positions.details.withdrawCollateral.ends,
+                      whenThisEnds: `${copy.positions.details.withdrawCollateral.ends}${releaseManagedText}`,
                     }}
                   />
                 </div>
@@ -4091,7 +4106,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       !closedThisSession &&
       !isRental &&
       principal &&
-      !(sanctions.ready && sanctions.flagged) ? (
+      !(sanctions.ready && sanctions.barred) ? (
         !loanLive.data ||
         !sanctions.ready ||
         feeEnt.data === undefined ||
@@ -4499,7 +4514,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       ) &&
       !soldThisSession &&
       !isRental &&
-      !(sanctions.ready && sanctions.flagged) ? (
+      !(sanctions.ready && sanctions.barred) ? (
         <LenderExitOptionsCard
           isAdvanced={isAdvanced}
           onSwitchToAdvanced={() => setMode('advanced')}
@@ -4646,7 +4661,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           // for read.
           saleToolsSettled={[
             feeEnt,
-            principalMeta,
+            loanTokens,
+            principalDetails,
             loanLive,
             liveStatus,
             bannerTerms,
@@ -4952,7 +4968,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           active={row.status === 'active' && !closedThisSession}
           isRental={isRental}
           cadence={pageCadence}
-          principalAsset={row.lendingAsset as `0x${string}`}
+          principalAsset={amountToken.principal}
+          tokensUnread={loanTokens.isError}
           busy={busy}
           setBusy={setBusy}
         />
@@ -4964,6 +4981,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           to any viewer of an active ERC-20 loan; holder actions need a fresh
           ownership read. */}
       <GraceSaleCard
+        // What was typed is in one token's units: another collateral token
+        // starts the form again.
+        key={typedFor ?? 'unread'}
         loanId={row.loanId}
         active={row.status === 'active' && !closedThisSession}
         erc20Pair={!isRental && !collateralIsNft}
@@ -4972,6 +4992,15 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         collateralAmount={BigInt(row.collateralAmount ?? '0')}
         principalMeta={principalMeta.data}
         collateralMeta={collateralMeta.data}
+        assertCollateralToken={() =>
+          assertCollateralTokenLive({
+            client: readClient!,
+            diamond: readChain.diamondAddress,
+            loanId: Number(row.loanId),
+            expected: row,
+            onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+          })
+        }
         busy={busy}
         setBusy={setBusy}
       />

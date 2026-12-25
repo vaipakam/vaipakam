@@ -43,6 +43,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     lendingClass: 'liquid',
     collateralClass: 'liquid',
     stampBasis: null,
+    openLimitBps: null,
     risk: {
       direct: { kind: 'value', bps: 5_000n },
       largest: null,
@@ -54,6 +55,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     },
     maxDurationDays: 365n,
     graceSeconds: 86_400n,
+    lateFee: { firstDayBps: 100n, perDayBps: 50n, capBps: 500n },
     periodGraceSeconds: null,
     tariff: null,
     guardPriced: null,
@@ -164,6 +166,9 @@ describe('postReceipt', () => {
     const receipt = postReceipt(review({ collateralClass: 'illiquid', risk: { ...review().risk, direct: { kind: 'unpriced' } } }), null, copy);
     expect(receipt.consequences).toContain('accept.loseIlliquidCollateral');
     expect(receipt.consequences).not.toContain('accept.loseLiquidation');
+  });
+  it('says the classes are decided again when a token-backed loan opens', () => {
+    expect(postReceipt(review(), null, copy).consequences).toContain('request.classAtOpening');
   });
 });
 

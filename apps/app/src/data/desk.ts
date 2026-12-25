@@ -381,6 +381,8 @@ export function useDeskSignedBook(
       /** #3411 — orders a reorg rebuild of the offer book is re-reading
        *  (0 from a Worker that predates the count: it cannot rebuild). */
       awaitingReplay: number;
+      /** Rows left out because this release can't read their order. */
+      unreadable: number;
     } | null> => {
       if (!indexerConfigured()) return null;
       const res = await fetchSignedOffers(
@@ -395,7 +397,6 @@ export function useDeskSignedBook(
       if (res === null) return null;
       // A response for another chain is not this market's book.
       if (res.chainId !== readChain.chainId) return null;
-      if (!Array.isArray(res.offers)) return null;
       // Codex #1269 r2 — carry the per-side truncation flag so the
       // own-orders view can say when a maker's set was clipped instead
       // of rendering a partial page as "all your orders".
@@ -406,6 +407,7 @@ export function useDeskSignedBook(
           typeof res.awaitingReplay === 'number' && Number.isFinite(res.awaitingReplay) && res.awaitingReplay > 0
             ? res.awaitingReplay
             : 0,
+        unreadable: res.unreadable,
       };
     },
   });

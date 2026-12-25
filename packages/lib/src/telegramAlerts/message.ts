@@ -67,7 +67,9 @@ export type AutoStep = (typeof AUTO_STEPS)[number];
  *  same reads the keeper's passes act on). `waiting` means nothing the
  *  contract reports holds it back and the service that runs it is running;
  *  `notRunning` means the platform's automation service is not running that
- *  step on this network now; `unread` means the reason could not be read. */
+ *  step on this network now; `noRequest`, `requestEnded` and `requestBlocked`
+ *  are a refinance with no request posted, with one that is no longer open,
+ *  and with one that cannot be accepted as things stand; `unread` means the reason could not be read. */
 export const AUTO_STEP_REASONS = [
   'waiting',
   'unread',
@@ -78,6 +80,9 @@ export const AUTO_STEP_REASONS = [
   'terms',
   'refused',
   'noMatch',
+  'noRequest',
+  'requestEnded',
+  'requestBlocked',
   'tokenMoved',
   'reserveEmpty',
   'reserveShort',
@@ -776,8 +781,13 @@ export interface RenderedPush {
  * owner's vault alerts (outflow, vault code, delegation), whose full text
  * lists every movement or version: their Push body is a short pointer to the
  * page the link opens, written here once rather than by each sender.
+ *
+ * A Push notification cannot be answered, so it never offers a reply of LOCK:
+ * an alert that carries that hint for the chat is rendered here without it,
+ * and says to lock the vault in the app instead.
  */
-export function renderPushAlert(m: AddressedAlert, ctx: RenderContext): RenderedPush {
+export function renderPushAlert(alert: AddressedAlert, ctx: RenderContext): RenderedPush {
+  const m = withoutReplyHint(alert);
   const r = renderTelegramAlert(m, ctx);
   const link = /^https?:\/\//.test(r.link) ? r.link : null;
   const network = ctx.chainName;
@@ -791,6 +801,12 @@ export function renderPushAlert(m: AddressedAlert, ctx: RenderContext): Rendered
     default:
       return { title: r.title, body: r.text, link };
   }
+}
+
+/** `m` with no hint to answer the message itself. Keyed on the field, so an
+ *  alert kind that gains the hint is covered without a change here. */
+function withoutReplyHint(m: AddressedAlert): AddressedAlert {
+  return 'lockHint' in m.alert ? { ...m, alert: { ...m.alert, lockHint: false } } : m;
 }
 
 function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; title: string } {
@@ -1253,6 +1269,9 @@ const AUTO_REASON_WORDS: Readonly<Record<AutoStepReason, string>> = {
   terms: 'a party has not accepted the current Terms of use',
   refused: 'the platform refuses the extension now; the loan page says why',
   noMatch: 'no lender offer has filled your refinance request yet',
+  noRequest: 'you have set your limits but posted no refinance request, so no lender can take it',
+  requestEnded: 'your refinance request is no longer open (it expired, was cancelled or its position moved), so no lender can take it',
+  requestBlocked: 'your refinance request is open but cannot be accepted as things stand',
   tokenMoved: "the loan's borrower position moved",
   reserveEmpty: 'the payment reserve is empty',
   reserveShort: 'the payment reserve is short of the whole repayment',
@@ -1267,6 +1286,9 @@ const AUTO_REASON_WORDS: Readonly<Record<AutoStepReason, string>> = {
   checkpointMissing: 'a price checkpoint the step needs is missing',
   collateralShort: 'even the whole collateral cannot cover it',
 };
+
+/** The reasons under which a step will not run until someone acts. */
+const WILL_NOT_RUN: ReadonlySet<AutoStepReason> = new Set(['notRunning', 'noRequest', 'requestEnded']);
 
 /** The words of an automatic-step notice (#4425): which steps have not run
  *  and why, what still can happen, and what the borrower can do by hand. No
@@ -1284,11 +1306,12 @@ export function formatAutomationNotRun(
   // Every listed step off on this network: say none of them will run by itself,
   // never that it "may still run" (Codex #4449 r1), and claim nothing about
   // steps not listed: the standing repayment can still run in its window.
-  const noneTried = a.steps.every((x) => x.reason === 'notRunning');
+  // A refinance with no open request is the same: nothing can fill it.
+  const noneTried = a.steps.every((x) => WILL_NOT_RUN.has(x.reason));
   const after = noneTried
     ? a.stage === 'repaymentOpen'
-      ? `None of these steps is being tried on this network now, so none of them will run by itself. You can act yourself before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
-      : `None of these steps is being tried on this network now, so none of them will run by itself. You can act yourself, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`
+      ? `As things stand, none of these steps will run by itself. You can act yourself before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
+      : `As things stand, none of these steps will run by itself. You can act yourself, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`
     : a.stage === 'repaymentOpen'
       ? `It may still run before the due date, or in the grace period with the late fee, until ${at(a.graceEndAt)}.`
       : `A step may still run, with the late fee, until the grace period ends at ${at(a.graceEndAt)}. After that the loan can be defaulted.`;

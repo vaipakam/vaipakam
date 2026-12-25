@@ -2,91 +2,57 @@
  * This Worker's Push rail configuration, read from its env in ONE place so the
  * sender (`periodicPreNotify`) and the status the app reads (`GET
  * /push/status`, `PUT /thresholds`) can never consult different settings
- * (#2251). The rail itself is the shared `@vaipakam/push` (#2248). Since
- * #2667 the status also covers the keeper's rail, as the keeper publishes it.
+ * (#2251). The rail itself is the shared `@vaipakam/push` (#2248).
  */
-import {
-  pushRailStatus,
-  readPublishedRail,
-  type PublishedRailStatus,
-  type PushRailConfig,
-  type PushRailUnavailableReason,
-} from '@vaipakam/push';
-import { readPublishedPushRail } from './db';
+import { isPushOffered, pushRailStatus, type PushRailConfig, type PushRailUnavailableReason } from '@vaipakam/push';
 import type { Env } from './env';
 
-export function pushRailConfigOf(env: Pick<Env, 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>): PushRailConfig {
-  return { channelPk: env.PUSH_CHANNEL_PK, channelAddress: env.PUSH_CHANNEL_ADDRESS };
+/** The settings the rail reads. */
+type PushEnv = Pick<Env, 'PUSH_ALERTS_OFFERED' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>;
+
+export function pushRailConfigOf(env: PushEnv): PushRailConfig {
+  return { offered: env.PUSH_ALERTS_OFFERED, channelPk: env.PUSH_CHANNEL_PK, channelAddress: env.PUSH_CHANNEL_ADDRESS };
 }
-
-/** How long the keeper's published row is trusted (#2667). Its watcher
- *  publishes every tick (one minute); this leaves room for a restart or a
- *  release, and no more — a row this old says the sender has stopped. */
-export const KEEPER_RAIL_FRESH_SEC = 15 * 60;
-
-/** A row stamped this far ahead of the agent's clock is not trusted either:
- *  it would otherwise stay "fresh" for as long as the skew lasts. */
-const KEEPER_RAIL_MAX_SKEW_SEC = 60;
 
 /**
- * What `GET /push/status` answers, and what a new opt-in is judged against.
- *
- * `scope: 'service'` covers BOTH senders: the agent's rail (payment
- * reminders) and the keeper's (risky-loan warnings), the latter as the
- * keeper last published it (#2667). It is `available` only when both can
- * issue a request on the SAME channel, since a subscriber opts in to one
- * channel. When the keeper's row is missing, unreadable, stale or malformed,
- * nothing is known about that rail, and the answer falls back to `scope:
- * 'agent'` — this Worker's own rail, which the app already presents with a
- * caveat that it does not cover the warnings. It never borrows the agent's
- * answer for the keeper.
- *
- * `rail` names which sender is down when one is (`agent` or `keeper`); a
- * channel disagreement is `reason: 'channel-mismatch'` and names neither.
+ * Whether this deployment means to send Push: Push alerts are offered and the
+ * signer or the channel is set. Not offered, or with both unset, Push is off
+ * on purpose. With either set, a rail that
+ * cannot send is a fault in our own settings, which somebody will fix, and
+ * never an answer about the recipient.
  */
-export type ServicePushStatus =
-  | { usable: true; channel: string; scope: 'agent' | 'service' }
-  | {
-      usable: false;
-      reason: PushRailUnavailableReason | 'channel-mismatch';
-      rail?: 'agent' | 'keeper';
-      scope: 'agent' | 'service';
-    };
-
-export async function servicePushStatus(
-  env: Pick<Env, 'DB' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>,
-  nowSec: number = Math.floor(Date.now() / 1000),
-): Promise<ServicePushStatus> {
-  const agent = pushRailStatus(pushRailConfigOf(env));
-  const keeper = await keeperRail(env.DB, nowSec);
-  if (keeper === undefined) {
-    return agent.usable
-      ? { usable: true, channel: agent.channel, scope: 'agent' }
-      : { usable: false, reason: agent.reason, rail: 'agent', scope: 'agent' };
-  }
-  if (!agent.usable) return { usable: false, reason: agent.reason, rail: 'agent', scope: 'service' };
-  if (!keeper.usable) return { usable: false, reason: keeper.reason, rail: 'keeper', scope: 'service' };
-  if (keeper.channel.toLowerCase() !== agent.channel.toLowerCase()) {
-    return { usable: false, reason: 'channel-mismatch', scope: 'service' };
-  }
-  return { usable: true, channel: agent.channel, scope: 'service' };
+export function pushMeant(env: PushEnv): boolean {
+  return isPushOffered(pushRailConfigOf(env)) && Boolean(env.PUSH_CHANNEL_PK || env.PUSH_CHANNEL_ADDRESS?.trim());
 }
 
-/** The keeper's published rail, or `undefined` when nothing trustworthy is
- *  known about it. A read failure (the table not migrated yet, a D1 outage)
- *  is unknown too: this answer must tolerate the previous schema. */
-async function keeperRail(db: D1Database, nowSec: number): Promise<PublishedRailStatus | undefined> {
-  let row;
-  try {
-    row = await readPublishedPushRail(db, 'keeper');
-  } catch {
-    return undefined;
-  }
-  const published = readPublishedRail(row);
-  if (published === undefined) return undefined;
-  const age = nowSec - published.observedAt;
-  if (age > KEEPER_RAIL_FRESH_SEC || age < -KEEPER_RAIL_MAX_SKEW_SEC) return undefined;
-  return published.status;
+/** The key a sender may use: none while Push alerts are not offered. */
+export function pushSignerOf(env: PushEnv): string | undefined {
+  return isPushOffered(pushRailConfigOf(env)) ? env.PUSH_CHANNEL_PK || undefined : undefined;
+}
+
+/**
+ * Whose Push messages the answer speaks for. `agent`: this Worker's own, and
+ * the apps then say that warnings about a risky loan may not reach Push,
+ * because the keeper still sends those itself. It becomes `service` in the
+ * same change that makes the keeper ask for Push through `POST /keeper/alerts`.
+ */
+export const PUSH_STATUS_SCOPE: 'agent' | 'service' = 'agent';
+
+/**
+ * What `GET /push/status` answers, and what a new opt-in is judged against:
+ * this Worker's own rail.
+ *
+ * It speaks for what is sent from here, {@link PUSH_STATUS_SCOPE}; `rail:
+ * 'agent'` names the sender that is down. Both fields are in the answer
+ * because the apps read them.
+ */
+export type ServicePushStatus =
+  | { usable: true; channel: string }
+  | { usable: false; reason: PushRailUnavailableReason };
+
+export function servicePushStatus(env: PushEnv): ServicePushStatus {
+  const rail = pushRailStatus(pushRailConfigOf(env));
+  return rail.usable ? { usable: true, channel: rail.channel } : { usable: false, reason: rail.reason };
 }
 
 /**
@@ -107,38 +73,33 @@ export const PUSH_BILLED_CHAIN_IDS: readonly number[] = [];
 
 /**
  * `GET /push/status` — whether Push can be sent, for the app to read BEFORE
- * it offers the opt-in (#2251, #2667), and on which chains it is billed
+ * it offers the opt-in (#2251), and on which chains it is billed
  * (`billedChainIds`, #2723) — the latter in every answer, whatever the
  * rail's state, because consent can be withdrawn while the rail is down.
  *
  * The app used to offer the Push rail on its own build-time channel address
  * alone, so a deployment whose signer was unset or malformed said "Push
- * delivery is on" and sent nothing. The answer here comes from the rails
- * themselves, without any key leaving its Worker: `available` and the channel
- * posted as, or `available: false` and the reason code. Its `scope` says
- * whose rails it covers; see `servicePushStatus`.
+ * delivery is on" and sent nothing. The answer here comes from the rail
+ * itself, without the key leaving this Worker: `available` and the channel
+ * posted as, or `available: false` and the reason code (`not-offered` when
+ * this service does not offer Push alerts, which the app words as a choice and
+ * never as a fault); see
+ * `servicePushStatus` for what it covers.
  *
  * `available` is "can issue a request", not "Push will accept it": a channel
  * Push does not recognise, or a signer that is not the channel's delegate, is
  * refused per send. Nothing local can answer that, and the copy does not
  * claim it.
  */
-export async function handlePushStatus(
-  env: Pick<Env, 'DB' | 'PUSH_CHANNEL_PK' | 'PUSH_CHANNEL_ADDRESS'>,
+export function handlePushStatus(
+  env: PushEnv,
   corsOrigin: string,
-  nowSec?: number,
-): Promise<Response> {
-  const status = await servicePushStatus(env, nowSec);
+): Response {
+  const status = servicePushStatus(env);
   const billedChainIds = [...PUSH_BILLED_CHAIN_IDS];
   const body = status.usable
-    ? { available: true, channel: status.channel, scope: status.scope, billedChainIds }
-    : {
-        available: false,
-        reason: status.reason,
-        ...(status.rail ? { rail: status.rail } : {}),
-        scope: status.scope,
-        billedChainIds,
-      };
+    ? { available: true, channel: status.channel, scope: PUSH_STATUS_SCOPE, billedChainIds }
+    : { available: false, reason: status.reason, rail: 'agent', scope: PUSH_STATUS_SCOPE, billedChainIds };
   return new Response(JSON.stringify(body), {
     status: 200,
     headers: {

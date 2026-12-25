@@ -218,8 +218,8 @@ describe('the heal lane writes the tag it reads', () => {
     seedOffer(h, { offer_id: 1, is_stub: 0, collateral_range_stale: 0 });
     // Terminal with an unread tag: not on the Offer Book, stays unknown.
     seedOffer(h, { offer_id: 2, status: 'cancelled', is_stub: 0, collateral_range_stale: 0 });
-    // Active with the tag already read: nothing to do.
-    seedOffer(h, { offer_id: 3, is_stub: 0, collateral_range_stale: 0, refinance_target_loan_id: 0 });
+    // Active with everything already read: nothing to do.
+    seedOffer(h, { offer_id: 3, is_stub: 0, collateral_range_stale: 0, refinance_target_loan_id: 0, due_by: 0, min_term_days: 1 });
     const reads: number[] = [];
     const budget = createBudget('test', { external: 1_000, d1Queries: 1_000 });
     await refreshStubOffers(
@@ -238,5 +238,43 @@ describe('the heal lane writes the tag it reads', () => {
     expect(reads).toEqual([1]);
     expect(target(h, CHAIN, 1)).toBe(9);
     expect(target(h, CHAIN, 2)).toBeNull();
+  });
+
+  it('reads an ACTIVE row whose due date or shortest term is unread, once, and one the chain no longer has', async () => {
+    const h = createSqliteD1(migrations());
+    const healed = { is_stub: 0, collateral_range_stale: 0, refinance_target_loan_id: 0 };
+    seedOffer(h, { offer_id: 1, ...healed, due_by: undefined, min_term_days: 1 });
+    seedOffer(h, { offer_id: 2, ...healed, due_by: 0, min_term_days: undefined });
+    seedOffer(h, { offer_id: 3, ...healed, due_by: undefined, min_term_days: undefined });
+    seedOffer(h, { offer_id: 4, ...healed, status: 'cancelled', due_by: undefined, min_term_days: undefined });
+    const pass = async () => {
+      const reads: number[] = [];
+      const budget = createBudget('test', { external: 1_000, d1Queries: 1_000 });
+      await refreshStubOffers(
+        {
+          async readContract({ args }: { args: [bigint] }) {
+            const id = Number(args[0]);
+            reads.push(id);
+            // Offer 3 is gone from the chain: an all-zero record.
+            if (id === 3) return { creator: '0x' + '00'.repeat(20) };
+            return { ...(detail(0n) as Record<string, unknown>), dueBy: 1_800_000_000n, periodicInterestCadence: 1 };
+          },
+        } as never,
+        '0x0' as never,
+        CHAIN,
+        meterEnv({ DB: h.d1 } as unknown as Env, budget) as unknown as Env,
+        budget,
+        1n,
+      );
+      return reads;
+    };
+    expect(await pass()).toEqual([1, 2, 3]);
+    expect(h.db.prepare('SELECT offer_id AS id, due_by AS due, min_term_days AS term FROM offers ORDER BY offer_id').all()).toEqual([
+      { id: 1, due: 1_800_000_000, term: 31 },
+      { id: 2, due: 1_800_000_000, term: 31 },
+      { id: 3, due: 0, term: 1 },
+      { id: 4, due: null, term: null },
+    ]);
+    expect(await pass()).toEqual([]);
   });
 });

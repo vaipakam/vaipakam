@@ -1,0 +1,370 @@
+.rentalMarket,
+.rentEditor,
+.rentSummary,
+.rentToken div,
+.rentRecord {
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rentCreate,
+.rentCreate label,
+.rentAction,
+.rentFilters,
+.rentFilters > div,
+.rentFilters label,
+.rentToken,
+.rentRow > span,
+.rentHeading,
+.rentHeading h2,
+.rentSummary h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.rentCreate {
+  margin-block-start: 6px;
+}
+.rentCreate label {
+  color: var(--muted);
+  margin-inline-end: auto;
+}
+.rentAction,
+.rentFilters label {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  border-radius: 12px;
+  min-height: 46px;
+}
+.rentAction {
+  justify-content: center;
+  font-weight: 600;
+  flex-wrap: nowrap;
+}
+.rentAction svg,
+.rentToken i {
+  flex: none;
+}
+.rentAction:hover,
+.rentFilters label:focus-within {
+  border-color: var(--green);
+}
+.rentFilters,
+.rentHeading {
+  justify-content: space-between;
+}
+.rentFilters {
+  padding: 18px 22px;
+}
+.rentFilters > div {
+  gap: 4px;
+  padding: 4px;
+  background: var(--input);
+  border-radius: 13px;
+}
+.rentFilters button {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 8px 14px;
+  flex: auto;
+}
+.rentFilters button[aria-pressed='true'],
+.rentToken i {
+  background: var(--tint);
+  color: var(--green);
+}
+.rentFilters button span {
+  margin-inline-start: 5px;
+  font-size: 0.88em;
+}
+.rentFilters label {
+  color: var(--muted);
+  background: var(--input);
+  width: min(100%, 320px);
+}
+.rentFilters input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 0;
+}
+.rentBook > p {
+  padding: 18px 22px;
+  color: var(--muted);
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.rentFoot {
+  font-size: 13px;
+}
+.rentRow {
+  display: grid;
+  grid-template-columns: 1.45fr 1.15fr 1fr 0.72fr 1.1fr auto;
+  gap: 16px;
+  align-items: center;
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+  padding: 20px 22px;
+}
+.rentAlternative {
+  grid-template-columns: 1.15fr 1fr 0.72fr 1.1fr auto;
+  padding-inline: 0;
+  margin-top: 10px;
+}
+.rentRow:hover {
+  background: var(--input);
+  text-decoration: none;
+}
+.rentRow > div {
+  min-width: 0;
+}
+.rentRow small,
+.rentSummary small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.rentRow > span {
+  color: var(--green);
+  justify-content: end;
+  max-width: 155px;
+}
+.rentToken {
+  flex-wrap: nowrap;
+}
+.rentToken div {
+  gap: 3px;
+}
+.rentToken i {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+.rentToken strong {
+  font-size: 16px;
+}
+.rentToken .chainTag {
+  margin: 0;
+  display: flex;
+  white-space: normal;
+}
+.rentHeading h2,
+.rentSummary h3,
+.rentEditor > p {
+  margin: 0;
+}
+.rentEditor > p:empty {
+  display: none;
+}
+.rentFields {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.rentFields .assetForm {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.rentFields .assetForm label:first-child {
+  grid-column: 1/-1;
+}
+.rentFields .assetForm label {
+  min-width: 0;
+  align-content: end;
+}
+.rentFields .assetForm :disabled {
+  opacity: 1;
+  color: var(--ink);
+  -webkit-text-fill-color: currentColor;
+}
+.rentFields .assetForm input {
+  direction: ltr;
+  font-size: 16px;
+}
+.rentSummary {
+  background: var(--input);
+  border: 1px solid var(--line);
+  padding: 18px;
+  border-radius: 14px;
+  gap: 10px;
+}
+.rentSummary h3 {
+  flex-wrap: nowrap;
+  font-size: 16px;
+  justify-content: space-between;
+}
+.rentRecord {
+  gap: 3px;
+  border-top: 1px solid var(--line);
+  padding-block-start: 12px;
+}
+.rentFigures {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.rentFigures > div {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.rentFigures dt {
+  color: var(--muted);
+}
+.rentFigures dd {
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rentSummary .rentFigures > div:last-child {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.rentSummary .rentFigures > div:last-child dd {
+  color: var(--green);
+}
+.rentAddresses summary {
+  color: var(--muted);
+  cursor: pointer;
+  padding: 10px 0;
+}
+.rentEditor > button {
+  justify-self: start;
+  min-width: min(100%, 220px);
+}
+.rentEditor > .primary {
+  justify-self: stretch;
+}
+[dir='rtl'] .rentRow > span svg {
+  transform: scaleX(-1);
+}
+@media (max-width: 1000px) {
+  .rentRow {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 780px) {
+  .rentFields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .rentFilters > div,
+  .rentFilters label {
+    width: 100%;
+  }
+  .rentCreate label {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .rentAction {
+    flex: 1 1 140px;
+    padding: 10px 8px;
+    text-align: center;
+  }
+  .rentCreate {
+    align-items: stretch;
+  }
+  .rentFilters,
+  .rentRow,
+  .rentBook > p,
+  .rentSummary {
+    padding: 14px;
+  }
+  .rentFilters button {
+    padding: 7px 8px;
+  }
+}
+@media (max-width: 620px) {
+  .rentRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .rentToken {
+    grid-column: 1/-1;
+  }
+  .rentRow > span {
+    grid-column: 1/-1;
+    max-width: none;
+    justify-content: start;
+  }
+  .rentFields .assetForm {
+    gap: 12px;
+  }
+  .rentFields .assetForm label {
+    grid-column: 1/-1;
+  }
+}
+
+.rentSummary h3 .topicInfo {
+  flex-shrink: 0;
+}
+.rentSummary .rentRecord span {
+  color: var(--green);
+}
+.rentIdentity bdi {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.rentEditor > .rentAddresses p {
+  margin-block: 5px;
+  font-size: 13px;
+}
+@media (min-width: 781px) {
+  .rentFields .assetForm label:nth-child(4):last-child {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 620px) {
+  .rentFilters > div {
+    align-items: stretch;
+  }
+  .rentFilters button {
+    flex: 1 1 max-content;
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+}
+
+.rentFields output {
+  display: block;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 550;
+  padding-block: 5px;
+  border-bottom: 1px solid var(--line);
+}
+.rentEditor > .nftStored {
+  padding: 12px 16px;
+  background: var(--input);
+  border-inline-start: 3px solid var(--green);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.nftStored bdi {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}

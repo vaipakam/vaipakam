@@ -41,6 +41,7 @@ import {
   CONTRACTS_DIR,
   REPO_ROOT,
   addressGetters,
+  governedSwitches,
   canonicalOf,
   derivedLanes,
   derivedRewardSources,
@@ -48,7 +49,10 @@ import {
   loaderValues,
   readDesired,
   settingChains,
+  refusalAnswer,
+  settingExpect,
   settingReads,
+  switchChains,
   termsVersions,
   validate,
 } from './deploy-plan.mjs';
@@ -61,6 +65,9 @@ export const INFO = 'info';
 export const AWAITING = 'awaiting ruling';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
+/** Where the launch gate is made: LaunchGateDeployment.sol's factory and salt text. */
+const CREATE2_FACTORY = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
+const LAUNCH_GATE_SALT_TEXT = 'vaipakam.launch-gate';
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 
 export const row = (id, chain, expected, found, result, by) => ({ id, chain, expected: String(expected), found: String(found), result, by });
@@ -144,6 +151,52 @@ export function createdAddresses(dir, since) {
   return byChain;
 }
 
+/** The three code contracts a vault code set names, and the vault code beside it. */
+const CODE_SET_PARTS = ['LEDGER()(address)', 'OUTSIDE_CALLS()(address)', 'COMMITMENTS()(address)'];
+/** The two companions a launch gate creates in its constructor. */
+const LAUNCH_GATE_PARTS = ['crossChainChecks()(address)', 'priceChecks()(address)'];
+
+/**
+ * The addresses among `left` (created, not recorded) that are accounted for by
+ * something the records or this build already name:
+ *   - the one-use step of a same-address deploy (AddressPlan.sol, CREATE3): the
+ *     address whose first created contract is a recorded one;
+ *   - the vault code set and its three parts, when the recorded vault code
+ *     answers the same three addresses as the set;
+ *   - the launch gate, when it sits at the address this build's gate has
+ *     (LaunchGateDeployment.predicted), and the two companions it names.
+ * A read that fails, or an answer that differs, leaves the address unaccounted.
+ */
+export function madeWithRecorded(s, left, known, rec, ctx) {
+  const out = new Set();
+  const parts = (at, sigs) => {
+    try {
+      const got = sigs.map((g) => words(ctx.call(s, at, g, []))[0]);
+      return got.every((a) => ADDR_RE.test(a) && a !== ZERO) ? got : undefined;
+    } catch { return undefined; }
+  };
+  for (const c of left) {
+    const a = c.address.toLowerCase();
+    if (ctx.firstCreated) {
+      let first;
+      try { first = ctx.firstCreated(a).toLowerCase(); } catch { /* not computable: unaccounted */ }
+      if (first && known.has(first)) { out.add(a); continue; }
+    }
+    if (c.name === 'VaultCodeSet' && rec.vaultImpl) {
+      const set = parts(a, CODE_SET_PARTS);
+      const used = parts(rec.vaultImpl, CODE_SET_PARTS);
+      if (set && used && set.join() === used.join()) [a, ...set].forEach((x) => out.add(x));
+    }
+    if (c.name === 'LaunchGate' && ctx.launchGateAddress) {
+      let gate;
+      try { gate = ctx.launchGateAddress().toLowerCase(); } catch { /* no artifact: unaccounted */ }
+      const companions = gate === a ? parts(a, LAUNCH_GATE_PARTS) : undefined;
+      if (companions) [a, ...companions].forEach((x) => out.add(x));
+    }
+  }
+  return out;
+}
+
 /** Every address string anywhere in a JSON value, lower-cased. */
 export function addressesIn(v, out = new Set()) {
   if (typeof v === 'string' && ADDR_RE.test(v)) out.add(v.toLowerCase());
@@ -204,9 +257,35 @@ export function readback(d, ctx) {
     }
     for (const st of d.settings ?? []) {
       if (!settingChains(st, d).includes(s)) continue;
+      if (st.refusal) {
+        const id = `setting.${st.setter.split('(')[0]}`;
+        const [want] = settingExpect(st);
+        let answer;
+        try {
+          call(s, D, st.refusal.call, st.refusal.args);
+          answer = 'the call was not refused';
+        } catch (e) {
+          const text = String(e.message ?? e);
+          const v = refusalAnswer(st.refusal, text);
+          if (v !== undefined) { R.push(row(id, s, want, v, v === want ? MET : NOT_MET, `setting ${st.setter}, by refusal`)); continue; }
+          answer = text.split('\n')[0];
+        }
+        R.push(row(id, s, want, answer, UNREADABLE, `setting ${st.setter}, by refusal`));
+        continue;
+      }
       for (const rd of settingReads(st)) {
         cmp(`setting.${st.getter.split('(')[0]}${rd.getterArgs.length ? `[${rd.getterArgs.join(',')}]` : ''}`, s, `setting ${st.setter}`, D, st.getter, rd.getterArgs, rd.expect);
       }
+    }
+    // The switches no settings row carries: read against the stated value, or
+    // shown while a ruling is awaited.
+    for (const [sw, e] of Object.entries(d.switches ?? {})) {
+      if (!switchChains(e, d).includes(s)) continue;
+      const id = `switch.${sw.split('(')[0]}`;
+      if (e.kind !== 'awaitingRuling') { cmp(id, s, `switch (${e.kind})`, D, e.getter, [], e.expect); continue; }
+      const why = `awaiting a ruling: ${e.reason}`;
+      const r = e.getter ? ask(s, D, e.getter) : { ok: true, w: ['the Diamond has no read for it'] };
+      R.push(r.ok ? row(id, s, why, r.w[0], AWAITING, 'switch') : row(id, s, why, r.err, UNREADABLE, 'switch'));
     }
 
     // ── Roles ───────────────────────────────────────────────────────────
@@ -229,6 +308,7 @@ export function readback(d, ctx) {
 
     // ── Rewards ─────────────────────────────────────────────────────────
     cmp('rewards.role', s, 'reward role (0 canonical, 1 mirror)', D, 'getRewardRole()(uint8)', [], [s === canon ? '0' : '1']);
+    cmp('rewards.vpfiCanonical', s, 'the chain VPFI is minted on', D, 'isCanonicalVpfiChain()(bool)', [], [String(s === canon)]);
     cmp('rewards.custody', s, 'reward custody activated', D, 'rewardCustodyActivated()(bool)', [], ['true']);
     {
       const r = ask(s, D, 'getInteractionLaunchTimestamp()(uint256)');
@@ -347,8 +427,9 @@ export function readback(d, ctx) {
     }
     // Accounted for: an address the records name, the implementation behind a
     // recorded proxy, one the Diamond's swap registry names (DeployUniV3Adapter
-    // registers its adapter there and writes no record), or a contract the
-    // file lists by name with a reason.
+    // registers its adapter there and writes no record), what one of those was
+    // made with (madeWithRecorded), or a contract the file lists by name with
+    // a reason.
     const known = addressesIn(rec);
     for (const a of swapAdapters) known.add(a);
     if (!created) R.push(row('records.created', s, 'every created address recorded or listed', unscoped, UNREADABLE, 'broadcast journals'));
@@ -366,6 +447,12 @@ export function readback(d, ctx) {
             if (/^0x[0-9a-f]{64}$/.test(w) && !/^0x0{64}$/.test(w)) known.add(`0x${w.slice(26)}`);
           } catch { /* not readable: the address stays unaccounted for */ }
         }
+        unrecorded = made.filter((c) => !listed(c));
+      }
+      // What a recorded contract was made with or carries, proven from the
+      // chain or by address arithmetic (madeWithRecorded), never by name alone.
+      if (unrecorded.length) {
+        for (const a of madeWithRecorded(s, unrecorded, known, rec, ctx)) known.add(a);
         unrecorded = made.filter((c) => !listed(c));
       }
       R.push(row('records.created', s, 'every created address recorded or listed', unrecorded.length ? unrecorded.map((c) => `${c.name || '?'} ${c.address}`).join('; ') : `${made.length} created, all accounted for`, unrecorded.length ? NOT_MET : MET, 'broadcast journals'));
@@ -421,7 +508,7 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   try { ({ d } = readDesired(file)); } catch (e) { err(`  ✗ cannot read ${file}: ${e.message}`); return 1; }
   const terms = termsVersions();
   const getters = addressGetters();
-  const problems = validate(d, { flags: keeperFlags(), terms, getters });
+  const problems = validate(d, { flags: keeperFlags(), terms, getters, switches: governedSwitches() });
   for (const p of problems) err(`  ✗ ${p}`);
   if (problems.length) return 1;
 
@@ -467,6 +554,14 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
     return keccakCache.get(t);
   };
 
+  // The address of the first contract `a` creates (nonce 1).
+  const firstCreated = (a) => run(['compute-address', '--nonce', '1', a]).match(/0x[0-9a-fA-F]{40}/)[0];
+  // LaunchGateDeployment.predicted(), from this build's artifact.
+  const launchGateAddress = () => {
+    const init = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'out/LaunchGate.sol/LaunchGate.json'), 'utf8')).bytecode.object;
+    return run(['create2', '--deployer', CREATE2_FACTORY, '--salt', keccak(LAUNCH_GATE_SALT_TEXT), '--init-code-hash', run(['keccak', init])]).match(/0x[0-9a-fA-F]{40}/)[0];
+  };
+
   const readJson = (p) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : undefined);
   const records = Object.fromEntries(slugs.map((s) => [s, readJson(join(recordsRoot, s, 'addresses.json'))]));
   const prior = Object.fromEntries(slugs.map((s) => {
@@ -479,7 +574,7 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   const a = arg(rest, '--anchor');
 
   const rows = readback(d, {
-    call, code, storageAt, keccak, records, prior, env: values, terms,
+    call, code, storageAt, keccak, firstCreated, launchGateAddress, records, prior, env: values, terms,
     roles: grantableRoles(),
     getters: [...getters],
     selectors: expectedSelectors(),

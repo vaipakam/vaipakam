@@ -179,8 +179,8 @@ describe('a match marks the borrower offer’s fills unread (#2382 r2)', () => {
   it('nulls only the named offers’ fills, which re-queues them for the refresh lane', async () => {
     const h = createSqliteD1(migrations());
     // Refinance tag already read (#2528), so only the fill marker can queue a row.
-    seed(h, { offer_id: '1', collateral_amount_max: '400', collateral_amount_filled: '0', collateral_range_stale: 0, refinance_target_loan_id: 0 });
-    seed(h, { offer_id: '2', collateral_amount_max: '400', collateral_amount_filled: '0', collateral_range_stale: 0, refinance_target_loan_id: 0 });
+    seed(h, { offer_id: '1', collateral_amount_max: '400', collateral_amount_filled: '0', collateral_range_stale: 0, refinance_target_loan_id: 0, due_by: 0, min_term_days: 1 });
+    seed(h, { offer_id: '2', collateral_amount_max: '400', collateral_amount_filled: '0', collateral_range_stale: 0, refinance_target_loan_id: 0, due_by: 0, min_term_days: 1 });
     await markBorrowerFillsUnread({ DB: h.d1 } as unknown as Env, 84532, [[1, { block: 900, txIndex: 2, logIndex: 7 }]]);
     const rows = h.db
       .prepare('SELECT offer_id, collateral_amount_filled AS f FROM offers ORDER BY offer_id')
@@ -306,7 +306,7 @@ describe('the heal lanes run LAST in the pass (#2382 r2/r6)', () => {
     const p = fn('async function processOfferLogs(');
     // Creation: the companion event's link goes into both inserts (detail and stub).
     expect(p).toContain("if (log.eventName === 'OfferCreatedDetails') {");
-    expect(p).toContain('createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));');
+    expect(p).toContain('createdLink.set(a.offerId as bigint, Number(fields.linkKind));');
     expect(p.split('createdLink.get(o.offerId) ?? null,').length - 1).toBe(2);
     expect(p).toContain('refinance_target_loan_id, due_by, min_term_days, link_kind,');
     expect(p).toContain('is_stub, link_kind,');

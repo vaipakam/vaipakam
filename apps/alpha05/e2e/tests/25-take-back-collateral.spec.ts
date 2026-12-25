@@ -65,6 +65,8 @@ test('the borrower takes back collateral: the amount checked against the protoco
   await expect(receipt).toContainText('Your vault, as your own funds, free to withdraw');
   await expect(receipt).toContainText('Most you can take back now');
   await expect(receipt).toContainText('Health factor now');
+  await expect(receipt).toContainText(/Health factor after\s*\d/);
+  await expect(receipt.getByTestId('risk-bar')).toBeVisible();
   await expect(receipt).toContainText('so it moves closer to liquidation');
   await expect(receipt).toContainText('If prices move first and the amount no longer fits, it is refused and nothing moves.');
   await expect(receipt).toContainText('If the protocol pauses before this confirms, it is refused and nothing moves.');

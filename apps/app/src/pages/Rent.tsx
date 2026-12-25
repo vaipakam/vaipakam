@@ -26,7 +26,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData, type Address } from 'viem';
 import { copy } from '../content/copy';
 import {
-  disablePermit2ForSession,
+  permit2SendFailed,
   usePermit2Signing,
 } from '../contracts/usePermit2Signing';
 import { AmountPrecisionHint } from '../components/AmountPrecisionHint';
@@ -41,7 +41,7 @@ import {
   offerStake,
   signOfferPostProof,
 } from '../contracts/offerPostProof';
-import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
+import { acceptLoanStep } from '../data/networkFeeConfirm';
 import { SimulationPreview } from '../components/SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
 import { PREVIEW_VALID_UNTIL, readTxValidUntil } from '../contracts/txDeadline';
@@ -55,7 +55,9 @@ import {
 } from '../contracts/acceptReview';
 import { LifecycleTermsList } from '../components/LifecycleTermsList';
 import { ensureAllowance, isAddressLike, useTokenBalance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
+  permit2RouteOpen,
   makeStepper,
   plannedApprovePrompts,
   readAllowance,
@@ -82,11 +84,7 @@ import {
 } from '../data/protocol';
 import { useProtocolFees, readLiveProtocolFees } from '../data/fees';
 import { readVpfiTokenLive, useVpfi } from '../data/vpfi';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
-import {
-  assertAssetNotPausedLive,
-  assertErc20BalanceLive,
-} from '../contracts/preflights';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import type { IndexedOffer } from '../data/indexer';
 import {
   OFFER_DURATION_BUCKETS_DAYS,
@@ -116,7 +114,6 @@ import { useEligibility } from '../components/useEligibility';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { FailedReadNote } from '../components/ServiceReference';
 import { offerTermNow } from '../lib/dueBy';
-import { beginFlow } from '../chainOnly/walletReads';
 
 type Path = 'own' | 'want' | null;
 
@@ -364,7 +361,19 @@ function ListNftFlow() {
     !busy;
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError,
+        setBusy: (on) => {
+          submitLockRef.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -389,13 +398,6 @@ function ListNftFlow() {
     // The listing is signed too (the owner's commitment, #3379 B3 part 2c).
     const stepper = makeStepper(alreadyApproved === true ? 2 : 3, setProgress);
     try {
-      // The checklist's sanctions item is a CACHED read — re-screen
-      // the wallet live before setApprovalForAll can mine.
-      await assertWalletNotSanctionedLive(
-        publicClient,
-        walletChain.diamondAddress,
-        address,
-      );
       // The receipt quoted the CACHED fee config and the duration was
       // validated against the cached cap — re-read live and force a
       // re-review on any move, BEFORE the NFT approval can mine.
@@ -422,29 +424,27 @@ function ListNftFlow() {
       if (liveVpfiToken.toLowerCase() === prepayAsset.toLowerCase()) {
         throw new Error(copy.rent.vpfiPrepayNotAllowed);
       }
-      // Ownership was checked from a CACHED read — re-read live so an
-      // NFT transferred/sold since review fails BEFORE the
-      // collection-wide setApprovalForAll can mine.
-      const [stillOwns] = await Promise.all([
-        readNftOwnershipLive({
-          publicClient,
-          contract: contract as `0x${string}`,
-          standard: standardEnum,
-          tokenId,
-          quantity,
-          owner: address,
-        }),
-        // createOffer rejects paused collections (requireAssetNotPaused)
-        // — checked in the same round-trip, before setApprovalForAll.
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: contract as `0x${string}`,
-        }),
-      ]);
-      if (!stillOwns) {
-        throw new Error(copy.rent.checkNotOwner);
-      }
+      // The wallet's screen, the collection's pause and the NFT's owner were
+      // checked from CACHED reads: read live before the collection-wide
+      // approval can mine, and again before every later prompt.
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        assets: [contract as `0x${string}`],
+        pulls: [],
+        also: async () => {
+          const stillOwns = await readNftOwnershipLive({
+            publicClient,
+            contract: contract as `0x${string}`,
+            standard: standardEnum,
+            tokenId,
+            quantity,
+            owner: address,
+          });
+          if (!stillOwns) throw new Error(copy.rent.checkNotOwner);
+        },
+      });
       // #4431 rule C — the opening rule before the collection approval, so
       // the copy never approves the NFT for a listing it would refuse (a
       // non-curated prepayment token). The write asks again at send time.
@@ -1030,7 +1030,19 @@ function RentNftFlow() {
     !busy;
 
   async function submit() {
-    const flow = beginFlow();
+    await withApprovals(
+      {
+        setError,
+        setBusy: (on) => {
+          submitLockRef.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -1069,26 +1081,6 @@ function RentNftFlow() {
       // listing was selected (deep link → connect the owner wallet).
       if (selected.creator.toLowerCase() === address.toLowerCase()) {
         throw new Error(copy.match.ownOffer);
-      }
-      // Re-screen the CONNECTED wallet live — the checklist's
-      // sanctions item is a cached read.
-      await assertWalletNotSanctionedLive(
-        publicClient,
-        walletChain.diamondAddress,
-        address,
-      );
-      // acceptOffer screens BOTH parties — if the owner was flagged
-      // after listing, abort before any signature or prepay approval.
-      const ownerFlagged = await publicClient
-        .readContract({
-          address: walletChain.diamondAddress,
-          abi: DIAMOND_ABI_VIEM,
-          functionName: 'isSanctionedAddress',
-          args: [selected.creator as `0x${string}`],
-        })
-        .catch(() => false); // fail-open, mirroring useSanctionsCheck
-      if (ownerFlagged) {
-        throw new Error(copy.match.counterpartyBlocked);
       }
       // Reviewed terms go INTO the signer — the canonical-vs-reviewed
       // comparison (incl. ERC-1155 quantity and asset type) runs
@@ -1134,6 +1126,54 @@ function RentNftFlow() {
         // it records no liquidation line or discount and binds none.
         openingStamp: null,
       };
+      // What the rental takes, on the reviewed terms: the signer holds the
+      // signed ones to these.
+      const reviewedTotal = totalRentalPrepay(
+        reviewedRentTerms.amount,
+        Number(reviewedRentTerms.durationDays),
+        bufferBps,
+      );
+      // Everything acceptOffer refuses that an approval would be paid for
+      // first, read live before the signature and again before every later
+      // prompt: both parties' screens, the NFT's and the prepayment token's
+      // pauses, the balance, and the two settings the receipt was built on.
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        others: [{ offerId: BigInt(selected.offerId) }],
+        assets: [reviewedRentTerms.lendingAsset, reviewedRentTerms.prepayAsset],
+        pulls: [
+          {
+            token: reviewedRentTerms.prepayAsset,
+            amount: reviewedTotal,
+            symbol: prepayMeta.data?.symbol,
+          },
+        ],
+        also: async () => {
+          // The buffer is part of what the user is asked to approve: a
+          // changed one is reviewed again.
+          const liveBufferBps = await readRentalBufferBps(
+            publicClient,
+            walletChain.diamondAddress,
+          );
+          if (liveBufferBps !== bufferBps) {
+            void queryClient.invalidateQueries({ queryKey: ['rentalBufferBps'] });
+            throw new Error(copy.match.termsChanged);
+          }
+          // A legacy listing can carry the (now-disallowed) VPFI token as
+          // its prepay asset (VpfiNotAllowedAsRentalPrepay). Fails closed
+          // when the token can't be read: nothing has been sent yet.
+          const vpfiToken = await readVpfiTokenLive(
+            publicClient,
+            walletChain.diamondAddress,
+            copy.rent.vpfiCheckRetry,
+          );
+          if (vpfiToken.toLowerCase() === reviewedRentTerms.prepayAsset.toLowerCase()) {
+            throw new Error(copy.rent.vpfiPrepayListing);
+          }
+        },
+      });
       let signed: Awaited<ReturnType<typeof signAcceptTerms>>;
       try {
         stepper.next('sign');
@@ -1153,63 +1193,13 @@ function RentNftFlow() {
         throw err;
       }
       const { terms, signature } = signed;
-      // Renter's pull is dailyFee × days × (1 + buffer) in prepayAsset.
-      // Fee terms come from the SIGNED canonical terms; the buffer is
-      // read LIVE right now — never a default that may lag governance.
-      const liveBufferBps = await readRentalBufferBps(
-        publicClient,
-        walletChain.diamondAddress,
-      );
-      // The receipt and balance check used the cached buffer — if
-      // governance changed it since review, the user would be asked to
-      // approve MORE than the receipt showed. Force a re-review.
-      if (liveBufferBps !== bufferBps) {
-        void queryClient.invalidateQueries({ queryKey: ['rentalBufferBps'] });
-        throw new Error(copy.match.termsChanged);
-      }
-      // A legacy listing can carry the (now-disallowed) VPFI token as
-      // its prepay asset — acceptOffer reverts VpfiNotAllowedAsRental-
-      // Prepay AFTER the approval would have been mined. Check the
-      // SIGNED terms against the live VPFI token first, and fail
-      // CLOSED when the read itself fails: proceeding unchecked is
-      // exactly the wasted-approval path this guard exists to prevent
-      // (nothing has been sent yet — retrying is free).
-      const vpfiToken = await readVpfiTokenLive(
-        publicClient,
-        walletChain.diamondAddress,
-        copy.rent.vpfiCheckRetry,
-      );
-      if (vpfiToken.toLowerCase() === terms.prepayAsset.toLowerCase()) {
-        throw new Error(copy.rent.vpfiPrepayListing);
-      }
+      // Renter's pull is dailyFee × days × (1 + buffer) in prepayAsset, from
+      // the SIGNED canonical terms and the buffer the step's check holds live.
       const canonicalTotal = totalRentalPrepay(
         terms.amount,
         Number(terms.durationDays),
-        liveBufferBps,
+        bufferBps,
       );
-      // acceptOffer enforces requireAssetNotPaused on the listed NFT
-      // (and the prepay leg), and approve() succeeds regardless of
-      // balance — re-check all three live, in ONE round-trip, before
-      // the approval can mine.
-      await Promise.all([
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: terms.lendingAsset,
-        }),
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: terms.prepayAsset,
-        }),
-        assertErc20BalanceLive({
-          publicClient,
-          token: terms.prepayAsset,
-          owner: address,
-          amount: canonicalTotal,
-          symbol: prepayMeta.data?.symbol,
-        }),
-      ]);
       // Permit2 first (#1038) — same rules as the offer flows: the
       // classic path must actually need an approval AND the wallet
       // must hold a standing prepay-token→Permit2 approval covering
@@ -1222,27 +1212,15 @@ function RentNftFlow() {
       // acceptOfferWithPermit shape by the facet's own gate.)
       let hash: `0x${string}` | null = null;
       if (permit2.canSign) {
-        const [cur, permit2Cur] = await Promise.all([
-          readAllowance({
-            publicClient,
-            token: terms.prepayAsset,
-            owner: address,
-            spender: walletChain.diamondAddress,
-          }),
-          readAllowance({
-            publicClient,
-            token: terms.prepayAsset,
-            owner: address,
-            spender: permit2.permit2Address,
-          }),
-        ]);
-        // Zero-only (not merely short): a non-zero-but-short allowance
-        // routes classic so its zero-first reset clears the stale
-        // approval instead of leaving it standing.
-        const freshApprovalNeeded = cur === undefined || cur === 0n;
-        const permit2Funded =
-          permit2Cur !== undefined && permit2Cur >= canonicalTotal;
-        if (freshApprovalNeeded && permit2Funded) {
+        const viaPermit2 = await permit2RouteOpen({
+          publicClient,
+          token: terms.prepayAsset,
+          owner: address,
+          spender: walletChain.diamondAddress,
+          permit2: permit2.permit2Address,
+          amount: canonicalTotal,
+        });
+        if (viaPermit2) {
           // Phase 1 — the permit signature: any failure is
           // pre-transaction, fall to classic unconditionally; the
           // consumed step is added back to the plan (#1037 honesty).
@@ -1280,9 +1258,7 @@ function RentNftFlow() {
                 { loanStep: acceptLoanStep(terms) },
               ));
             } catch (permitErr) {
-              // #4321 — a cancel on the network fee card sent nothing, so
-              // it says nothing about Permit2.
-              if (!(permitErr instanceof NetworkFeeCancelledError)) disablePermit2ForSession();
+              permit2SendFailed(flow, permitErr);
               throw permitErr;
             }
           }

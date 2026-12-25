@@ -249,3 +249,31 @@ test('the request is a step wizard: one decision per step, nothing chosen for th
   await fitsWidth(page);
   expect(flags.sentTransactions).toBe(0);
 });
+
+test('a short term states what does not shrink with it, and a borrower’s interest by time says they may repay any day', async ({ launchWallet }) => {
+  const sc = scenario();
+  const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
+  await sc.write('borrower', tliq, MINT_ABI, 'mint', [accountFor('borrower').address, parseEther('2000')]);
+  const { page } = await launchWallet('borrower');
+  await openForm(page, tliq);
+  await (await formField(page, 'request-amount')).fill('0.25');
+  await (await formField(page, 'request-collateral')).fill('2000');
+  await (await formField(page, 'request-rate')).fill('7.25');
+  await expect((await formField(page, 'request-duration')).getByRole('radio', { name: '1 day', exact: true })).toBeVisible();
+  await chooseTerm(page, '3 days');
+  await (await formField(page, 'request-prorata')).check();
+  await expect(page.getByTestId('request-repay-any-day')).toContainText('You pay interest only up to the moment you repay.');
+  await (await formField(page, 'request-review')).click();
+
+  const receipt = page.locator('.post-request .receipt');
+  const short = receipt.getByTestId('receipt-section').filter({ hasText: 'What a short term changes' });
+  await expect(short).toContainText(/the grace period for this term is .+ under today’s settings\./, { timeout: 60_000 });
+  await expect(short).toContainText('The late fee does not shrink with the term. On 0.25 WETH it is 0.0025 WETH (1%)');
+  await expect(short).toContainText('at most 0.0125 WETH (5%)');
+  await expect(short).toContainText('The initiation fee is set by the full term when the loan opens');
+  const due = receipt.getByTestId('receipt-section').filter({ hasText: 'What you repay, and by when' });
+  await expect(due).toContainText(/WETH/);
+  await expect(due).toContainText('3 days');
+  await expect(receipt.getByTestId('risk-bar')).toBeVisible();
+  await fitsWidth(page);
+});

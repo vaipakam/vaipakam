@@ -18,7 +18,7 @@ import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { RiskPreviewFacetABI } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
 import type { StoredOffer } from '../offers/acceptTerms';
-import { OFFER_PREVIEW, previewFrom, type AcceptPreview } from '../offers/reads';
+import { OFFER_PREVIEW, previewFrom, withOpeningScreen, type AcceptPreview } from '../offers/reads';
 import { pairFrom, type RiskPair } from '../risk/riskAccess';
 import { SIGNED_OFFER } from './mySignedOrders';
 import type { BookSignedOrder } from './signedBook';
@@ -35,6 +35,12 @@ const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
  *  taker (`SignedOfferTakerNotAllowed`); the review states that refusal
  *  rather than sending a fill that would fail on the chain. */
 export const NO_FILL_AUTH: FillAuthStruct = { validUntil: 0n, coSignature: '0x', takerProof: [] };
+
+/** #4811 — the authorisation a fill of `o` sends: no co-signature, and the
+ *  taker's own list proof when the link it was sent carries one. */
+export function fillAuth(o: Pick<BookSignedOrder, 'takerProof'>): FillAuthStruct {
+  return o.takerProof === undefined ? NO_FILL_AUTH : { ...NO_FILL_AUTH, takerProof: o.takerProof };
+}
 
 /** #3327 part 2 — the set argument every fill and preview of `o` sends:
  *  its placement in the set its maker signed, or the empty placement the
@@ -56,6 +62,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
   return {
     id: 0n,
     creator: o.signer as Hex,
+    positionTokenId: 0n,
     offerType: Number(o.offerType),
     assetType: Number(o.assetType),
     collateralAssetType: Number(o.collateralAssetType),
@@ -116,14 +123,16 @@ export function signedPreviewFrom(raw: Raw): SignedFillPreview {
 }
 
 export async function readSignedPreview(c: PublicClient, diamond: Hex, o: BookSignedOrder, acceptor: Hex, b?: AtBlock): Promise<SignedFillPreview> {
-  const raw = (await c.readContract({
+  const fill = c.readContract({
     address: diamond,
     abi: OFFER_PREVIEW,
     functionName: 'previewSignedOfferAccept',
-    args: [typedMessage(o.order), o.signature, setArg(o), acceptor, NO_FILL_AUTH],
+    args: [typedMessage(o.order), o.signature, setArg(o), acceptor, fillAuth(o)],
     ...(b ? { blockNumber: b.blockNumber } : {}),
-  })) as Raw;
-  return signedPreviewFrom(raw);
+  }).then((raw) => signedPreviewFrom(raw as Raw));
+  // The order is stored with its signer holding it, so the signer is its whole side.
+  const accept = await withOpeningScreen(c, diamond, Promise.resolve([acceptor, o.order.signer as Hex]), fill.then((f) => f.accept), b);
+  return { ...(await fill), accept };
 }
 
 /** #3577 — the risk-access gate a fill of `o` by `acceptor` faces, as the
@@ -156,7 +165,7 @@ export function signedFillCall(
   terms: unknown,
   termsSignature: Hex,
 ): { abi: Abi; functionName: 'acceptSignedOffer'; args: readonly unknown[] } {
-  return { abi: SIGNED_OFFER, functionName: 'acceptSignedOffer', args: [typedMessage(o.order), o.signature, setArg(o), terms, termsSignature, NO_FILL_AUTH] };
+  return { abi: SIGNED_OFFER, functionName: 'acceptSignedOffer', args: [typedMessage(o.order), o.signature, setArg(o), terms, termsSignature, fillAuth(o)] };
 }
 
 /** The offer and loan the fill of `orderHash` created, from the Diamond's

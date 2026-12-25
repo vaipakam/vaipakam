@@ -20,6 +20,7 @@
 // on-chain (`setRewardRemittanceKeeper`, or ADMIN).
 
 import { type Abi, type Address, type PublicClient } from 'viem';
+import { sendChecked, withAttempt } from './attempt';
 import { ownReceipt } from './ownReceipt';
 import {
   RewardRemittanceFacetABI,
@@ -41,6 +42,7 @@ import { redactedError } from '@vaipakam/lib/errorDescription';
 import { classify, revertArgs } from './callErrors';
 import { resolveOpsAlert, sendOpsAlert } from './opsAlert';
 import { readClient } from './providers';
+import { messageFeeHeld } from './signingGuard';
 
 const REMIT_ABI = RewardRemittanceFacetABI as Abi;
 /** `getDayClosedByRemitId` lives on the read-only lens facet. */
@@ -490,7 +492,14 @@ async function remitFromCanonical(env: Env, chain: ChainConfig, deadlineMs: numb
           }
         : undefined;
       const sizing: RemitSizing = { baseChainId: localChainId, mirror, minPart };
-      if (await remitToMirror(publicClient, ctx, diamond, mirrorId, currentDay, lookback, laneCap, armedFromDay, readCutoff, sizing)) {
+      // One provider for a mirror's plan, its fee quote and its send (#4921).
+      // The plan only chooses and sizes the days: the contract sizes them
+      // again as it sends and refuses what is not owed, so the gas estimate is
+      // the last check. The mirror's own reads are another network's.
+      const settled = await withAttempt(ctx, { cutoffMs: readCutoff }, (on) =>
+        remitToMirror(on.client, on, diamond, mirrorId, currentDay, lookback, laneCap, armedFromDay, readCutoff, sizing),
+      );
+      if (settled) {
         covered += 1;
         // Nothing left owed at the source: any refusal reported for this lane
         // has cleared, so a recurrence alerts at once.
@@ -808,16 +817,16 @@ export async function remitToMirror(
   // nothing is dispatched on-chain, the fee is 0, and the send just closes
   // the days + retires their commitments. If it races an admin close the
   // send reverts NothingToRemit, caught benignly below.
+  // Above the ceiling: nothing is sent and the days stay owed.
+  if (messageFeeHeld(ctx.chainId, 'remitRewardBudget', fee)) return false;
 
-  const hash = await ctx.wallet.writeContract({
+  const hash = await sendChecked(ctx, {
     address: diamond,
     abi: REMIT_ABI,
     functionName: 'remitRewardBudget',
     args: [mirrorId, batch, partCap],
     value: fee,
-    chain: undefined,
-    account: ctx.wallet.account ?? null,
-  } as never);
+  });
   // Wait for the tx to mine BEFORE returning: `remitRewardBudget` marks the
   // (chain, day) pairs only when mined, so a still-pending tx would let a later
   // remit (in this or a subsequent tick) re-quote the same state. Cross-tick

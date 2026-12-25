@@ -148,6 +148,12 @@ RH_OFFCHAIN_SUMMARY="${RH_OFFCHAIN_SUMMARY:-$SCRIPT_DIR/rehearsal-offchain-summa
 # (space-separated module names) for looking into one; a narrowed run's
 # verdict is never green. Unset, every staged module runs.
 RH_SMOKE_RUN="${RH_SMOKE_RUN:-$SCRIPT_DIR/lib/rehearsal-smoke-module.sh}"
+# RH_FORK_SCENARIOS=1 also runs the fork-scenarios driver, once, on each fork
+# whose records carry the testnet fixtures it drives, before the flows change
+# the fork. Needs `npm ci` in script/fork-scenarios first. Its result is a
+# line of the report and does not decide the verdict: it is the check the
+# deploy guide runs again on the live deployment, read by a person.
+RH_SCENARIOS_RUN="${RH_SCENARIOS_RUN:-node $SCRIPT_DIR/fork-scenarios/run-all.mjs}"
 RH_FLOWS_DIR="${RH_FLOWS_DIR:-$SCRIPT_DIR/positive-flows}"
 RH_CLOCK_CMD="${RH_CLOCK_CMD:-bash $SCRIPT_DIR/lib/rehearsal-clock.sh}"
 RH_CAST="${RH_CAST:-cast}"
@@ -469,9 +475,6 @@ for c in "${CHAINS[@]}"; do
   fi
 done
 [ -f "$CONTRACTS_DIR/deployments/archive-manifest.json" ] && cp "$CONTRACTS_DIR/deployments/archive-manifest.json" "$SCRATCH/"
-# The exporter's chain allow-list: without it the export falls back to every
-# directory with records, so the run's bundle would name retired chains.
-[ -f "$CONTRACTS_DIR/deployments/.active-chains" ] && cp "$CONTRACTS_DIR/deployments/.active-chains" "$SCRATCH/"
 # Records of chains outside the plan stay readable (ConfigureCcip reads each
 # lane's peer); they are copied too, so a step reads the scratch copy and the
 # committed file is never opened for writing.
@@ -739,6 +742,45 @@ if [ "$NETWORK" = mainnet ]; then
   log "  ! smoke not run: a mainnet fork keeps the feed registry's and price guard's delays (#4295)"
   smoke_chains=()
 fi
+# The fork scenarios run on every fork before the first flow module: the flows'
+# waits move every fork's clock (up to a month), and the scenarios read the
+# real price feeds, which would be stale by then. Each fork is put back after.
+if [ "${RH_FORK_SCENARIOS:-}" = 1 ]; then
+  for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
+    url="${FORK_URL[$c]}"
+    slog="$LOGS/fork-scenarios-$c.log"
+    if ! jq -e '.testnetMocks.mockSwapAdapter // empty' "$SCRATCH/$c/addresses.json" >/dev/null 2>&1; then
+      SMOKE_ROWS+=("| $c | fork scenarios (does not decide the verdict) | not run: no testnet fixtures here | |")
+      log "  - $c: fork scenarios not run (its records carry no testnet fixtures)"
+    else
+      # The driver restores the fork after each file; this restores what it
+      # sets up before the first one, so the flows start from the same fork.
+      snap=$($RH_CAST rpc --rpc-url "$url" evm_snapshot 2>/dev/null | tr -d '"' || true)
+      [ -n "$snap" ] || { FAILED_STAGE="smoke (a snapshot of $c before the fork scenarios)"; exit 1; }
+      if (cd "$CONTRACTS_DIR" && FORK_RPC_URL="$url" FORK_CHAIN_SLUG="$c" $RH_SCENARIOS_RUN) 2>&1 | rh_redact > "$slog"; then
+        outcome=passed; log "  ✓ $c: fork scenarios"
+      else
+        outcome="**not clean, read the log**"
+        log "  ! $c: the fork scenarios were not clean (logs/$(basename "$slog")); this does not decide the verdict"
+      fi
+      SMOKE_ROWS+=("| $c | fork scenarios (does not decide the verdict) | $outcome | logs/$(basename "$slog") |")
+      [ "$($RH_CAST rpc --rpc-url "$url" evm_revert "$snap" 2>/dev/null || true)" = true ] \
+        || { FAILED_STAGE="smoke (restoring $c after the fork scenarios)"; exit 1; }
+    fi
+  done
+fi
+# smoke_result LOG — reads a module's own result line and its skip lines, and
+# prints how the report shows a module that exited cleanly: "passed", or
+# "passed, N skipped: [id] reason; ...". A skipped scenario checked nothing, so
+# it is never shown as passed. Fails when the log carries no result line.
+smoke_result() {
+  local line skipped reasons
+  line=$(grep -oE '\(staged\): [0-9]+ passed, [0-9]+ skipped' "$1" | tail -1) || return 1
+  skipped="${line##*passed, }"; skipped="${skipped%% *}"
+  if [ "$skipped" = 0 ]; then echo passed; return 0; fi
+  reasons=$(grep -oE '\[[A-Z]+-[0-9]+[^]]*\] SKIP .*' "$1" | sort -u | sed 's/\] SKIP /] /; s/|/\//g' | paste -sd ';' | sed 's/;/; /g')
+  echo "passed, **$skipped skipped**: ${reasons:-the log names no reason}"
+}
 for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
   url="${FORK_URL[$c]}"
   # Keys made for this chain's run. Exported under *_PRIVATE_KEY names so the
@@ -764,9 +806,9 @@ for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
   for m in "${smoke_modules[@]}"; do
     mlog="$LOGS/smoke-$c-$m.log"
     if (cd "$CONTRACTS_DIR" && RH_ENV_FILE="$RH_ENV_FILE" RH_CLOCK_URLS="$clock_urls" STAGED_CLOCK_CMD="$RH_CLOCK_CMD" \
-          $RH_SMOKE_RUN "$url" "$m") 2>&1 | rh_redact > "$mlog"; then
-      SMOKE_ROWS+=("| $c | $m | passed | logs/$(basename "$mlog") |")
-      log "  ✓ $c: $m"
+          $RH_SMOKE_RUN "$url" "$m") 2>&1 | rh_redact > "$mlog" && outcome=$(smoke_result "$mlog"); then
+      SMOKE_ROWS+=("| $c | $m | $outcome | logs/$(basename "$mlog") |")
+      log "  ✓ $c: $m $outcome"
     else
       SMOKE_ROWS+=("| $c | $m | **failed** | logs/$(basename "$mlog") |")
       smoke_failed+=("$c:$m")

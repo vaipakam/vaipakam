@@ -29,6 +29,7 @@ import {
   dryRunProof,
   offerPostCommitment,
   offerStake,
+  permitCanCarry,
   permitProofTypedData,
   predictVaultAddress,
   randomCommitmentNonce,
@@ -39,11 +40,12 @@ import {
   type VaultProof,
 } from '@vaipakam/lib/offerPostCommitment';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
+import { runStepCheck } from './approvalFlow';
 import { DIAMOND_ABI_VIEM } from './diamond';
 import { PREVIEW_VALID_UNTIL } from './txDeadline';
 
 export type { VaultProof, OfferStake };
-export { offerStake };
+export { offerStake, permitCanCarry };
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 
@@ -108,6 +110,7 @@ export async function signOfferPostProof(input: SignPostInput): Promise<VaultPro
     input.takeoverLoanId,
   );
   const td = signatureProofTypedData(c, input.chainId, input.vault);
+  await runStepCheck(input.flow);
   assertFiguresReadThroughWallet(input.walletClient, input.flow);
   const sig = (await input.walletClient.signTypedData({
     ...(td as unknown as Parameters<WalletClient['signTypedData']>[0]),
@@ -129,17 +132,13 @@ export async function signOfferPostPermitProof(input: SignPostInput): Promise<Va
     input.takeoverLoanId,
   );
   const td = permitProofTypedData(c, input.chainId, input.vault);
+  await runStepCheck(input.flow);
   assertFiguresReadThroughWallet(input.walletClient, input.flow);
   const sig = (await input.walletClient.signTypedData({
     ...(td as unknown as Parameters<WalletClient['signTypedData']>[0]),
     account: input.owner,
   })) as Hex;
   return vaultProof(c, PROOF_PERMIT, sig);
-}
-
-/** Whether a post's stake can travel by Permit2 (an ERC-20 above zero). */
-export function permitCanCarry(stake: OfferStake): boolean {
-  return stake.tokenId === 0n && stake.amount > 0n;
 }
 
 /**

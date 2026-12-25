@@ -64,6 +64,8 @@ import type {
   PendingAutoStep,
 } from '@vaipakam/lib/telegramAlerts/message';
 import { batchedRead, chunkedRead, type BatchResult, type ReadClient } from './batchRead';
+import { revertName } from './callErrors';
+import { stillSo } from './dueNoticeState';
 import { fundingVerdict } from './autoLifecycle';
 import { TERMS_REFUSAL } from './termsRefusal';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond } from './positionNft';
@@ -80,6 +82,8 @@ const CLOCK_ABI = LoanClockFacetABI as Abi;
 const LOAN_ABI = LoanFacetABI as Abi;
 const PLAN_ABI = StandingInstructionPlanFacetABI as Abi;
 const ADMIN_ABI = AdminFacetABI as Abi;
+/** The whole Diamond's ABI, so a refusal from any facet decodes to its name. */
+const REFINANCE_ABI = DIAMOND_ABI_VIEM as Abi;
 
 /** Most notices one run sends per chain; the rest go on the next run. */
 export const MAX_NOTICES_PER_RUN = 50;
@@ -204,6 +208,15 @@ export function refusalName(data: `0x${string}`): string | null {
   }
 }
 
+/** Why a standing refinance request has not been filled, from the acceptance
+ *  check: unfilled when it could be accepted, blocked when the contract names
+ *  a reason it could not. A failure that names none is a value not read. */
+export function requestReason(check: BatchResult | undefined): AutoStepReason {
+  if (check?.status === 'success') return 'noMatch';
+  const name = revertName(check?.error);
+  return name === undefined || name === 'FunctionDoesNotExist' ? 'unread' : 'requestBlocked';
+}
+
 /** One notice's key. */
 export interface DueNoticeKey {
   chainId: number;
@@ -271,6 +284,9 @@ export interface DueNoticeReport {
   /** The same, where no channel can take one as things stand (no chat linked
    *  or Push subscription, or a channel off): it goes once one can. */
   unreachable: number;
+  /** Notices whose loan changed, or could not be read again, between being
+   *  assembled and being sent: neither sent nor recorded. */
+  changed: number;
   unread: string[];
   capped: number;
 }
@@ -284,6 +300,7 @@ export function describeDueNoticeReport(r: DueNoticeReport): string {
     `opted-out=${r.optedOut}`,
     `retry=${r.retry}`,
     `no-channel=${r.unreachable}`,
+    `changed=${r.changed}`,
   ];
   if (r.capped > 0) parts.push(`left-for-next-run=${r.capped}`);
   if (r.unread.length > 0) parts.push(`unread: ${r.unread.slice(0, 5).join('; ')}${r.unread.length > 5 ? ` (+${r.unread.length - 5})` : ''}`);
@@ -293,6 +310,10 @@ export function describeDueNoticeReport(r: DueNoticeReport): string {
 /** What a run needs; the chain reads go through `client`. */
 export interface DueNoticeDeps {
   client: ReadClient;
+  /** The block the watcher read its loan list and refinance caps at. Every
+   *  read a notice is assembled from is made there, so a notice never joins
+   *  one holder's plan to another's address. */
+  blockNumber: bigint;
   /** The active loans the watcher listed. */
   loanIds: readonly bigint[];
   /** The loans whose auto-refinance caps the watcher read as enabled. */
@@ -323,7 +344,7 @@ const ok = (r: BatchResult | undefined): r is BatchResult & { status: 'success' 
  * for loans in a notice window, the holder and the reasons.
  */
 export async function automationNoticesOnce(chainId: number, diamond: Address, d: DueNoticeDeps): Promise<DueNoticeReport> {
-  const report: DueNoticeReport = { chainId, planned: 0, staged: 0, sent: 0, already: 0, optedOut: 0, retry: 0, unreachable: 0, unread: [], capped: 0 };
+  const report: DueNoticeReport = { chainId, planned: 0, staged: 0, sent: 0, already: 0, optedOut: 0, retry: 0, unreachable: 0, changed: 0, unread: [], capped: 0 };
   const label = `${chainId} automation notices`;
   if (d.loanIds.length === 0) return report;
 
@@ -336,6 +357,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
     ]),
     (c) => c,
     `${label} plan`,
+    d.blockNumber,
   );
   const extendOn = new Map<bigint, boolean>();
   const borrowingOf = new Map<bigint, bigint>();
@@ -364,6 +386,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
     borrowings,
     (b) => ({ address: diamond, abi: BORROWING_ABI, functionName: 'getBorrowing', args: [b] }),
     `${label} borrowing`,
+    d.blockNumber,
   );
   const repayAtDue = new Map<bigint, boolean>();
   borrowings.forEach((b, i) => {
@@ -393,6 +416,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
     planned,
     (loanId) => ({ address: diamond, abi: CLOCK_ABI, functionName: 'getDueWindow', args: [loanId] }),
     `${label} due window`,
+    d.blockNumber,
   );
   const now = BigInt(d.nowSec);
   const staged: { loanId: bigint; stage: DueNoticeStage; w: DueWindow; steps: AutoStep[] }[] = [];
@@ -417,9 +441,10 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
     staged,
     (s) => ({ address: diamond, abi: LOAN_ABI, functionName: 'getLoanDetails', args: [s.loanId] }),
     `${label} details`,
+    d.blockNumber,
   );
   const surface = positionNftForDiamond(diamond);
-  const holderCalls: { i: number; calls: ReturnType<typeof positionHolderCalls> }[] = [];
+  const holderCalls: { i: number; tokenId: bigint; calls: ReturnType<typeof positionHolderCalls> }[] = [];
   staged.forEach((s, i) => {
     const r = detailReads[i];
     if (!ok(r)) {
@@ -428,15 +453,16 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
     }
     const loan = r.result as { status: number; borrowerTokenId: bigint };
     if (Number(loan.status) !== 0 /* Active */) return;
-    holderCalls.push({ i, calls: positionHolderCalls(surface, loan.borrowerTokenId) });
+    holderCalls.push({ i, tokenId: loan.borrowerTokenId, calls: positionHolderCalls(surface, loan.borrowerTokenId) });
   });
   const holderReads = await chunkedRead(
     d.client,
     holderCalls.flatMap((h) => [h.calls.owner, h.calls.retired]),
     (c) => c,
     `${label} holder`,
+    d.blockNumber,
   );
-  const candidates: { s: (typeof staged)[number]; holder: Address }[] = [];
+  const candidates: { s: (typeof staged)[number]; holder: Address; tokenId: bigint }[] = [];
   holderCalls.forEach((h, j) => {
     const owner = holderReads[2 * j];
     const retired = holderReads[2 * j + 1];
@@ -447,7 +473,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
     }
     const holder = positionHolderFrom(owner.result as Address, retired.result as boolean);
     if (holder === 'gone') return;
-    candidates.push({ s, holder: holder as Address });
+    candidates.push({ s, holder: holder as Address, tokenId: h.tokenId });
   });
 
   // 4. Drop what went already or what the holder opted out of, then cap.
@@ -455,7 +481,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   // list, so notices that keep failing to send, or that nobody can receive,
   // cannot hold the rest past the cap (Codex #4449).
   const rotated = walkFrom(candidates, Math.floor(d.nowSec / 60));
-  const todo: { s: (typeof staged)[number]; holder: Address; key: DueNoticeKey }[] = [];
+  const todo: { s: (typeof staged)[number]; holder: Address; tokenId: bigint; key: DueNoticeKey }[] = [];
   for (const c of rotated) {
     const sub = d.subsByWallet.get(c.holder.toLowerCase());
     if (sub && sub.notify_maturity_approaching === 0) {
@@ -476,11 +502,34 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   }
   if (todo.length === 0) return report;
 
-  // 5. Each step's reason, as the contract states it now.
-  const reasons = await readReasons(d.client, diamond, todo.map((t) => ({ loanId: t.s.loanId, holder: t.holder, steps: t.s.steps, borrowingId: borrowingOf.get(t.s.loanId) ?? 0n })), d.running, d.extendCaller, label);
+  // 5. Each step's reason, as the contract stated it at the same block.
+  const reasons = await readReasons(d.client, diamond, todo.map((t) => ({ loanId: t.s.loanId, holder: t.holder, steps: t.s.steps, borrowingId: borrowingOf.get(t.s.loanId) ?? 0n })), d.running, d.extendCaller, d.blockNumber, label);
 
-  // 6. Send; a notice is recorded only once a channel took it.
+  // 6. Send what still holds; a notice is recorded only once a channel took it.
   for (const t of todo) {
+    const plan = plans.get(t.s.loanId)!;
+    const borrowingId = borrowingOf.get(t.s.loanId) ?? 0n;
+    // eslint-disable-next-line no-await-in-loop
+    const holds = await stillSo(
+      d.client,
+      diamond,
+      [
+        {
+          loanId: t.s.loanId,
+          maturity: t.s.w.maturity,
+          recipient: { borrowerTokenId: t.tokenId, holder: t.holder },
+          refinance: plan.refinance,
+          extend: plan.extend,
+          borrowingId,
+        },
+      ],
+      borrowingId === 0n ? [] : [{ borrowingId, repayAtDue: plan.repay }],
+      `${label} loan ${t.s.loanId}`,
+    );
+    if (!holds) {
+      report.changed += 1;
+      continue;
+    }
     const notice: DueNotice = {
       holder: t.holder,
       loanId: t.s.loanId,
@@ -510,6 +559,7 @@ async function readReasons(
   loans: readonly { loanId: bigint; holder: Address; steps: readonly AutoStep[]; borrowingId: bigint }[],
   running: DueNoticeDeps['running'],
   extendCaller: Address,
+  blockNumber: bigint,
   label: string,
 ): Promise<Map<bigint, Map<AutoStep, AutoStepReason>>> {
   const out = new Map<bigint, Map<AutoStep, AutoStepReason>>();
@@ -524,14 +574,42 @@ async function readReasons(
   }
 
   // Refinance: it completes inside the accept or match that fills the
-  // borrower's request, so a loan still open is one no offer has filled.
-  for (const l of loans) if (l.steps.includes('refinance')) out.get(l.loanId)!.set('refinance', 'noMatch');
+  // borrower's request. The limits alone post none, so the loan's recorded
+  // request is read, then, for one that stands, whether it could be accepted.
+  const ref = loans.filter((l) => l.steps.includes('refinance'));
+  const requests = await chunkedRead(
+    client,
+    ref,
+    (l) => ({ address: diamond, abi: REFINANCE_ABI, functionName: 'getRefinanceRequest', args: [l.loanId] }),
+    `${label} refinance request`,
+    blockNumber,
+  );
+  const standing: { loanId: bigint; offerId: bigint }[] = [];
+  ref.forEach((l, i) => {
+    const r = requests[i];
+    if (!ok(r)) {
+      out.get(l.loanId)!.set('refinance', 'unread');
+      return;
+    }
+    const [offerId, live] = r.result as readonly [bigint, boolean];
+    if (offerId === 0n) out.get(l.loanId)!.set('refinance', 'noRequest');
+    else if (!live) out.get(l.loanId)!.set('refinance', 'requestEnded');
+    else standing.push({ loanId: l.loanId, offerId });
+  });
+  const checks = await chunkedRead(
+    client,
+    standing,
+    (x) => ({ address: diamond, abi: REFINANCE_ABI, functionName: 'checkRefinanceRequest', args: [x.loanId, x.offerId] }),
+    `${label} refinance check`,
+    blockNumber,
+  );
+  standing.forEach((x, i) => out.get(x.loanId)!.set('refinance', requestReason(checks[i])));
 
   // Extension: the switch once, then per loan the lender's consent, the
   // preview's refusal and the funding of the holder's vault.
   const ext = running.extend ? loans.filter((l) => l.steps.includes('extend')) : [];
   if (ext.length > 0) {
-    const [sw] = await batchedRead(client, [{ address: diamond, abi: ADMIN_ABI, functionName: 'getAutoExtendEnabled', args: [] }], `${label} switch`);
+    const [sw] = await batchedRead(client, [{ address: diamond, abi: ADMIN_ABI, functionName: 'getAutoExtendEnabled', args: [] }], `${label} switch`, blockNumber);
     const switchOn = ok(sw) ? Boolean(sw.result) : null;
     const reads = await chunkedRead(
       client,
@@ -542,6 +620,7 @@ async function readReasons(
       ]),
       (c) => c,
       `${label} extension`,
+      blockNumber,
     );
     ext.forEach((l, i) => {
       const lender = reads[3 * i];
@@ -569,6 +648,7 @@ async function readReasons(
       bIds,
       (b) => ({ address: diamond, abi: PLAN_ABI, functionName: 'previewPayments', args: [b] }),
       `${label} payments`,
+      blockNumber,
     );
     const skipsOf = new Map<bigint, readonly { loanId: bigint; reason: number; instruction: number }[] | null>();
     bIds.forEach((b, i) => {

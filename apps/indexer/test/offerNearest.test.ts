@@ -70,6 +70,13 @@ async function nearest(env: Env, id: number, limit?: number) {
 }
 
 describe('/offers/:id/nearest (#3623)', () => {
+  it('lists no offer that still waits for its own chain read', async () => {
+    const env = setup([{ id: 1, type: 0, rate: 600 }, { id: 2, type: 1, rate: 600 }, { id: 3, type: 1, rate: 700 }]);
+    await env.DB.prepare('UPDATE offers SET is_stub = 1 WHERE offer_id = 2').run();
+    const { body } = await nearest(env, 1);
+    expect(body).toMatchObject({ oppositeOpen: 1, candidates: [{ offerId: 3 }] });
+  });
+
   it('ranks the other side by rate gap, then term distance, and counts them all', async () => {
     const env = setup([
       { id: 1, type: 0, rate: 600 }, // my lender offer at 6%
@@ -153,5 +160,13 @@ describe('/intents/nearest (#3660)', () => {
     const bad = await handleIntentNearest(new Request(`https://x/intents/nearest?chainId=${CHAIN}&owner=0x1&lending=${LEND}&collateral=${COLL}&minRateBps=1&maxDurationDays=1`), env);
     expect(bad.status).toBe(400);
     expect((await forSlot(env, -1, 30)).status).toBe(400);
+  });
+
+  it('refuses the zero address, which stands for baskets and names no pair', async () => {
+    const env = setup([]);
+    const q = `chainId=${CHAIN}&owner=${OWNER}&lending=${LEND}&collateral=0x${'00'.repeat(20)}&minRateBps=1&maxDurationDays=1`;
+    const res = await handleIntentNearest(new Request(`https://x/intents/nearest?${q}`), env);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'basket-not-a-pair' });
   });
 });

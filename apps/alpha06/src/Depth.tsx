@@ -1,3 +1,7 @@
+import { useDisplayText } from './displayContext.ts'
+import {utcStamp} from './datedOrder.ts'
+import { DateSources } from './DateSources.tsx'
+import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
@@ -13,7 +17,7 @@ import { direct } from './Trade.tsx'
 import { directGap, displayLevels, ladder, type PickRate, type Floor as Level } from './orderBook.ts'
 import type { Trade } from './protocol.ts'
 
-type Budget = { apr: number; amount: bigint }
+import type { MarketIntent, TermSnapshot } from './termComparison.ts'
 
 type Capacity = { termDays: number; total: string; lenders: number; levels: Level[]; judgedAt: number }
 
@@ -49,7 +53,7 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
         termDays: String(days),
       })
       try {
-        const response = await fetch(indexer + '/market/lend-book?' + query, {
+        const response = await indexed(networkId, indexer + '/market/lend-book?' + query, {
           signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
         })
         if (!response.ok) throw Error()
@@ -99,6 +103,10 @@ function useCapacity(pair: Pair, days: number, account?: Address) {
 }
 
 export function Depth({
+  date,
+  lend,
+  snapshot,
+  setDate,
   budget,
   pair,
   rows,
@@ -108,7 +116,11 @@ export function Depth({
   viewer,
   pick,
 }: {
-  budget: Budget
+  date: string
+  lend: boolean
+  snapshot: TermSnapshot
+  setDate: (date: string) => void
+  budget: MarketIntent
   pair: Pair
   rows: Quote[]
   days: number
@@ -118,6 +130,7 @@ export function Depth({
   pick: (x: PickRate) => void
 }) {
   const [choosing, choose] = useState(false)
+  const text = useDisplayText()
   const [view, setView] = useState('Both')
   const [step, group] = useState(1)
   const { enabled, result } = useCapacity(pair, days, account)
@@ -141,13 +154,13 @@ export function Depth({
   return (
     <>
       <div className="between bookTop">
-        <strong>{days ? days + ' days · if funded today' : 'All terms'}<Help topic="markets/order-book"/></strong>
+        <strong>{days ? days + ' days · if funded today' : text('All terms')}<Help topic="markets/order-book"/></strong>
         <button type="button" className="aprTrigger" aria-haspopup="dialog" onClick={() => choose(true)}>
-          <Layers3 aria-hidden /> Group APR <strong>{pct(step)}</strong>
+          <Layers3 aria-hidden /> {text('Group APR')} <strong>{pct(step)}</strong>
           <ChevronDown aria-hidden />
         </button>
         {choosing && (
-          <Dialog topic="markets/order-book" title="Group APR" close={() => choose(false)}>
+          <Dialog topic="markets/apr-groups" title={text('Group APR')} close={() => choose(false)}>
             <p>Combine nearby rates in the order book. This only changes how offers are displayed.</p>
             <div className="aprChoices">
               {[1, 10, 25, 50, 100].map((n) => (
@@ -168,9 +181,11 @@ export function Depth({
           </Dialog>
         )}
       </div>
+      {budget.mode !== 'auto' && <DateSources lend={lend} snapshot={snapshot} setDate={setDate} intent={budget} bookDays={days} pair={pair} date={date} account={account} viewer={viewer}
+        auto={auto ? autoTotal : undefined}/>}
       <div className="bookViews" role="group" aria-label="Order book sides">
         {['Both', 'Lend offers', 'Borrow requests'].map(label =>
-          <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>{label}</button>
+          <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>{text(label)}</button>
         )}
       </div>
       <div className="bookLine bookHeader">
@@ -254,7 +269,8 @@ function BookSide({ pair, giving, orders, floors, step, pick, review, days, now 
   const levels = ladder(orders, floors, giving, step)
   const highest = levels.at(-1)?.cumulative || 1n
   const side = giving ? 'Lend' : 'Borrow'
-  const title = giving ? 'Borrow requests' : 'Lend offers'
+  const text = useDisplayText()
+  const title = text(giving ? 'Borrow requests' : 'Lend offers')
   const more = levels.length > 12 && (
     <button className="moreLevels" onClick={() => setCount(count >= levels.length ? 12 : count + 12)}>
       {count >= levels.length ? 'Show nearest 12' : 'Show more · ' + (levels.length - count) + ' remaining'}
@@ -299,7 +315,7 @@ function BookSide({ pair, giving, orders, floors, step, pick, review, days, now 
                     <span>
                       #{o.id} · {exact(o.direct)} {pair.coin} · {o.days}d
                       <small>
-                        Due {utcDate(now, o.days)} · {exact(o.collateral)} {pair.pledge} collateral
+                        {o.dueBy ? 'Due by '+utcStamp(o.dueBy) : 'Due '+utcDate(now, o.days)} · {exact(o.collateral)} {pair.pledge} collateral
                       </small>
                       {o.direct < o.open && (
                         <small>

@@ -1094,18 +1094,20 @@ const KNOWN_STATES = new Set([
   'blocked-no-consent',
   'ready-unpriced-fallback',
   'blocked-price-distrusted',
+  'value-unread',
   'blocked-paused',
   'blocked-kyc',
   'unknown',
   'not-applicable',
 ]);
 /**
- * The two states that are the PAGE's answer rather than a decision the
+ * The states that are the PAGE's answer rather than a decision the
  * chain makes: `unknown` is what it shows while a read has not settled,
- * and `not-applicable` unmounts the card. Neither can be compared with
+ * `value-unread` says one figure can't be read, and `not-applicable`
+ * unmounts the card. None can be compared with
  * what the chain says at a block.
  */
-const PAGE_ANSWERS = new Set(['unknown', 'not-applicable']);
+const PAGE_ANSWERS = new Set(['unknown', 'value-unread', 'not-applicable']);
 
 /** The facts that were read, in the rule's terms, for a `why`. */
 function readFactsText(facts) {
@@ -1441,6 +1443,17 @@ export function reconcileEligibility(pinned, later) {
   return { lenderHoldsActive, saleLocked };
 }
 
+/** The receipt family the body the card paints calls for. A body that names
+ *  none is held to the standard receipt. */
+function receiptFamilyOf(stateText, readyCopy) {
+  const named = Object.entries(readyCopy ?? {}).find(([, sentences]) =>
+    sentences.some((s) => typeof s === 'string' && s !== '' && stateText.includes(s)),
+  );
+  return named ? named[0] : 'standard';
+}
+/** How a report names a receipt family. */
+const receiptName = (family) => (family === 'standard' ? 'collateral' : family);
+
 /**
  * The receipt faults that NO STATE CHANGE CAN EXPLAIN (round 59 P2).
  *
@@ -1484,12 +1497,9 @@ function receiptRowFault(obs, copy) {
     // PR keeps being caught by.
     const stateText =
       obs.bodyVisibleText ?? obs.bodyText ?? obs.visibleText ?? obs.text ?? '';
-    const isRental =
-      typeof copy.rentalReadyCopy === 'string' &&
-      copy.rentalReadyCopy !== '' &&
-      stateText.includes(copy.rentalReadyCopy);
-    const expected = isRental ? routeSets.rental : routeSets.standard;
-    const other = isRental ? routeSets.standard : routeSets.rental;
+    const family = receiptFamilyOf(stateText, copy.receiptReadyCopy);
+    const expected = routeSets[family];
+    const others = Object.entries(routeSets).filter(([name]) => name !== family);
     // ROUND 54 P2 — PAIRED WITH THEIR LABELS, not merely all present.
     //
     // Round 53 checked the value SET, so the six right values under the
@@ -1541,30 +1551,35 @@ function receiptRowFault(obs, copy) {
     // values. Its three tests caught it. A receipt showing the wrong
     // route is that defect and is named that way; this arm is for the
     // one that says both.
-    if (covers(expected) && Array.isArray(other) && other.length === 6) {
-      const strayIndex = rowsSeen.findIndex((rowText) =>
-        other.some(
-          (value) =>
-            typeof value === 'string' &&
-            value !== '' &&
-            !expected.includes(value) &&
-            rowText.includes(value),
-        ),
-      );
-      if (strayIndex !== -1) {
-        return {
-          verdict: 'fail',
-          failKind: 'observed',
-          why: `the confirmation's receipt carries terms from BOTH settlement routes — row ${strayIndex + 1} states the ${isRental ? 'collateral' : 'rental'} outcome beside the ${isRental ? 'rental' : 'collateral'} one, so the lender is reading two incompatible sets of funds terms on one panel`,
-        };
+    if (covers(expected)) {
+      for (const [name, set] of others) {
+        if (!Array.isArray(set) || set.length !== 6) continue;
+        // A line two receipts share says nothing about which one this is.
+        const strayIndex = rowsSeen.findIndex((rowText) =>
+          set.some(
+            (value) =>
+              typeof value === 'string' &&
+              value !== '' &&
+              !expected.some((own) => own.includes(value)) &&
+              rowText.includes(value),
+          ),
+        );
+        if (strayIndex !== -1) {
+          return {
+            verdict: 'fail',
+            failKind: 'observed',
+            why: `the confirmation's receipt carries terms from BOTH settlement routes — row ${strayIndex + 1} states the ${receiptName(name)} outcome beside the ${receiptName(family)} one, so the lender is reading two incompatible sets of funds terms on one receipt`,
+          };
+        }
       }
     }
     if (!covers(expected)) {
-      if (covers(other)) {
+      const shown = others.find(([, set]) => covers(set));
+      if (shown) {
         return {
           verdict: 'fail',
           failKind: 'observed',
-          why: `the card renders the ${isRental ? 'rental' : 'collateral'} route and its confirmation shows the ${isRental ? 'collateral' : 'rental'} receipt — the lender is being asked to confirm one transaction while reading the terms of another`,
+          why: `the card renders the ${receiptName(family)} route and its confirmation shows the ${receiptName(shown[0])} receipt — the lender is being asked to confirm one transaction while reading the terms of another`,
         };
       }
       // UNRECOGNISED copy is reported by the CALLER, below the
@@ -1672,6 +1687,41 @@ function chainAt(obs, block) {
   return at && typeof at === 'object' ? at : undefined;
 }
 
+/** The bodies `stateCopy` gives one state: a state whose body depends on the
+ *  sale route has several. */
+const sentencesOf = (entry) => (typeof entry === 'string' ? [entry] : Array.isArray(entry) ? entry : []);
+/** Every [state, body] pair in `stateCopy`. */
+const statedPairs = (stateCopy) =>
+  Object.entries(stateCopy).flatMap(([state, entry]) => sentencesOf(entry).map((s) => [state, s]));
+
+/**
+ * Why a render's `sentence` is NOT backed by the chain at the block that
+ * render named, or null where it is: the render declares the state the
+ * sentence belongs to, names its block, and the facts there resolve to it.
+ */
+function undatedWhy(obs, r, stateCopy, sentence) {
+  if (typeof r.declaredState !== 'string') {
+    return 'the card declared no state, so there is no decision to check';
+  }
+  if (!sentencesOf(stateCopy[r.declaredState]).includes(sentence)) {
+    return `the render declared "${r.declaredState}", which is not the state that sentence belongs to`;
+  }
+  if (typeof r.declaredBlock !== 'string') return 'the render named no block';
+  const facts = chainAt(obs, r.declaredBlock);
+  if (!facts) {
+    const unreadWhy =
+      r.declaredBlock === obs.declaredBlock
+        ? obs.declaredChainWhy
+        : obs.renderChainWhy && typeof obs.renderChainWhy === 'object'
+          ? obs.renderChainWhy[r.declaredBlock]
+          : undefined;
+    return typeof unreadWhy === 'string' ? unreadWhy : `the chain was not read at block ${r.declaredBlock}`;
+  }
+  const agreement = declaredStateConsistent(r.declaredState, facts);
+  if (agreement.judged && agreement.consistent) return null;
+  return agreement.why ?? 'the chain at that block contradicts it';
+}
+
 /**
  * Every refusal the card SHOWED while withholding the action, and whether
  * the chain at that render's own block makes that refusal (#2133).
@@ -1710,30 +1760,7 @@ export function withheldRefusalClaims(obs, copy) {
     if (r.offered || typeof r.text !== 'string') continue;
     const sentence = copy.refusalStateCopy.find((s) => typeof s === 'string' && s !== '' && r.text.includes(s));
     if (!sentence) continue;
-    let why = null;
-    if (typeof r.declaredState !== 'string') {
-      why = 'the card declared no state, so there is no decision to check';
-    } else if (stateCopy[r.declaredState] !== sentence) {
-      why = `the render declared "${r.declaredState}", which is not the state that sentence belongs to`;
-    } else if (typeof r.declaredBlock !== 'string') {
-      why = 'the render named no block';
-    } else {
-      const facts = chainAt(obs, r.declaredBlock);
-      if (!facts) {
-        const unreadWhy =
-          r.declaredBlock === obs.declaredBlock
-            ? obs.declaredChainWhy
-            : obs.renderChainWhy && typeof obs.renderChainWhy === 'object'
-              ? obs.renderChainWhy[r.declaredBlock]
-              : undefined;
-        why = typeof unreadWhy === 'string' ? unreadWhy : `the chain was not read at block ${r.declaredBlock}`;
-      } else {
-        const agreement = declaredStateConsistent(r.declaredState, facts);
-        if (!(agreement.judged && agreement.consistent)) {
-          why = agreement.why ?? 'the chain at that block contradicts it';
-        }
-      }
-    }
+    const why = undatedWhy(obs, r, stateCopy, sentence);
     claims.push({ sentence, verified: why === null, why });
   }
   return claims;
@@ -1762,8 +1789,10 @@ export function wrongRouteForAsset(obs, copy) {
   ];
   for (const text of texts) {
     if (typeof text !== 'string') continue;
-    for (const [state, sentence] of Object.entries(stateCopy)) {
+    for (const [state, sentence] of statedPairs(stateCopy)) {
       if (possible.has(state) || state === 'unknown') continue;
+      // Said of an ERC-20 loan only: a rental's rule reads no loan-to-value.
+      if (state === 'value-unread' && obs.loanAssetType === 'erc20') continue;
       if (typeof sentence !== 'string' || sentence === '' || !text.includes(sentence)) continue;
       return {
         verdict: 'fail',
@@ -1828,9 +1857,8 @@ function judgeDeclared(obs, copy) {
   const stateCopy = copy?.stateCopy && typeof copy.stateCopy === 'object' ? copy.stateCopy : null;
   const paintedStateOtherThan = (state, painted) => {
     if (!stateCopy) return null;
-    const own = stateCopy[state];
-    if (typeof own === 'string' && own && painted.includes(own)) return null;
-    for (const [other, sentence] of Object.entries(stateCopy)) {
+    if (sentencesOf(stateCopy[state]).some((own) => own && painted.includes(own))) return null;
+    for (const [other, sentence] of statedPairs(stateCopy)) {
       if (other === state) continue;
       if (typeof sentence === 'string' && sentence && painted.includes(sentence)) return other;
     }
@@ -3159,7 +3187,7 @@ function forcedCloseVerdictBody(obs, copy) {
     return {
       verdict: 'blocked',
       blockedKind: 'incomplete',
-      why: 'the confirmation rendered six rows this drive could not identify as either receipt — its copy may have moved ahead of this drive, so nothing is claimed about what they say',
+      why: 'the confirmation rendered six rows this drive could not identify as any receipt the card has — its copy may have moved ahead of this drive, so nothing is claimed about what they say',
     };
   }
   if (!obs.settled) {
@@ -3398,12 +3426,16 @@ function forcedCloseVerdictBody(obs, copy) {
       // one of them when this list was shared out (round 74).
       cardText: obs.visibleText ?? obs.text,
       offered: actionOffered,
+      declaredState: obs.declaredState,
+      declaredBlock: obs.declaredBlock,
     },
     ...(Array.isArray(obs.seenRenders)
       ? obs.seenRenders.map((r) => ({
           visibleText: r?.bodyVisibleText ?? r?.bodyText ?? r?.visibleText ?? r?.text,
           cardText: r?.visibleText ?? r?.text,
           offered: offeredIn(r),
+          declaredState: r?.declaredState,
+          declaredBlock: r?.declaredBlock,
         }))
       : []),
   ];
@@ -3426,11 +3458,21 @@ function forcedCloseVerdictBody(obs, copy) {
   // `cardText`, which is what this test has always read. The refusal and
   // route arms read the body; keeping both on the list means sharing it
   // out did not quietly switch either.
-  const readyOfferedIn = (r) =>
+  //
+  // A SALE IS LEFT OUT. The simulation sends no exchange route, which is
+  // exactly what an in-kind close-out, a match, a rental and an unpriced
+  // fallback send, and what a sale never does: the protocol refuses the empty
+  // list there and accepts the quoted one. So its answer is about a
+  // transaction the sale card does not offer; the check on
+  // `routedCopy` below holds each such render to the chain at its own block.
+  const offers = (r, sentences) =>
     r.offered &&
-    Array.isArray(copy?.readyCopy) &&
-    copy.readyCopy.some((sentence) => paintedIn(r.cardText, sentence));
-  const readyOffered = capturedRenders.some(readyOfferedIn);
+    Array.isArray(sentences) &&
+    sentences.some((sentence) => paintedIn(r.cardText, sentence));
+  const sendsRoutes = (sentence) => (copy?.routedCopy ?? []).includes(sentence);
+  const readyOffered = capturedRenders.some((r) =>
+    offers(r, copy?.readyCopy?.filter?.((s) => !sendsRoutes(s))),
+  );
   const bracketDisagrees =
     'defaultableBefore' in obs &&
     obs.defaultableBefore !== undefined &&
@@ -3957,6 +3999,23 @@ function forcedCloseVerdictBody(obs, copy) {
       blockedKind: 'incomplete',
       why: 'the card offers a READY action but the transaction it offers could not be simulated — whether the protocol would accept it went unestablished',
     };
+  }
+  // A sale the lender could confirm stands on the chain facts at the block the
+  // card named: that the loan is overdue, that it has to be sold, and that
+  // nothing refuses it. Every render that offered one is held to its own
+  // block, whatever the card settled on. Where those facts were not
+  // established, nothing here vouches for the action.
+  for (const r of capturedRenders) {
+    const sentence = r.offered && copy?.routedCopy?.find((s) => paintedIn(r.cardText, s));
+    if (!sentence) continue;
+    const why = undatedWhy(obs, r, copy?.stateCopy ?? {}, sentence);
+    if (why !== null) {
+      return {
+        verdict: 'blocked',
+        blockedKind: 'incomplete',
+        why: `a render this drive read offers a sale, and the chain facts behind it were not established at its own block (${why}) — a simulation without the quoted routes cannot stand in for them`,
+      };
+    }
   }
   // ROUND 54 P2 — AN UNREADABLE OUTER SUBMIT IS ONE TOO.
   //

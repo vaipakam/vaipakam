@@ -71,7 +71,7 @@ test('direct principal uses role-specific endpoint, excludes stale and unrelated
     makerTerms: { state: 'current' },
   }
   assert.equal(quote(row, 10)?.direct, 9n)
-  assert.equal(quote({ ...row, offerType: 1 }, 10)?.direct, 3n)
+  assert.equal(quote({ ...row, dueBy: 0, offerType: 1 }, 10)?.direct, 3n)
   for (const extra of [
     { makerTerms: null },
     { expiresAt: 9 },
@@ -102,4 +102,55 @@ test('history stays bounded as settled loans accumulate', async () => {
   })
   assert.equal(calls, 1)
   assert.equal(loans[0].loanId, 5001)
+})
+
+import { assetMatch, recordMarket, marketMatches, readMarketPreference, persistMarketPreference } from '../src/marketPreferences.ts'
+test('market discovery matches multiple fields and tolerates unavailable browser storage', () => {
+  assert.ok(marketMatches('arb mUSDC / tliq', ['Arbitrum Sepolia', 'mUSDC-tLIQ']))
+  assert.equal(marketMatches('base 0x23', ['Base','0x12']), false)
+  assert.deepEqual(readMarketPreference('watch'), [])
+  assert.equal(persistMarketPreference('watch',['pair']), false)
+})
+
+test('asset filters are directional and combine with each other', () => {
+  const pair = {coin:'mUSDC', pledge:'mWETH'}
+  assert.ok(assetMatch(pair,'',''))
+  assert.ok(assetMatch(pair,'mUSDC',''))
+  assert.ok(assetMatch(pair,'','mWETH'))
+  assert.ok(assetMatch(pair,'mUSDC','mWETH'))
+  assert.ok(!assetMatch(pair,'mWETH','mUSDC'))
+  assert.ok(!assetMatch(pair,'mUSDC','tLIQ'))
+})
+
+test('sort and watchlist persist separately from ten network-specific recent pairs', () => {
+  const storage = () => {
+    const map = new Map<string,string>()
+    return { getItem:(k:string)=>map.get(k), setItem:(k:string,v:string)=>map.set(k,v) }
+  }
+  const keys = ['sessionStorage','localStorage'] as const
+  const prior = keys.map(k=>Object.getOwnPropertyDescriptor(globalThis,k))
+  try {
+    for (const key of keys) Object.defineProperty(globalThis,key,{configurable:true,value:storage()})
+    const pair = 'mUSDC-mWETH', other = '97:'+pair
+    assert.ok(persistMarketPreference('watch',[pair,other]))
+    assert.ok(persistMarketPreference('alpha06:sort',['Recent loans']))
+    for(let i=0;i<12;i++) recordMarket('pair'+i)
+    recordMarket(pair)
+    recordMarket(other)
+    recordMarket(pair)
+    const list = readMarketPreference('alpha06:opened')
+    assert.equal(list.length,10)
+    assert.equal(new Set(list).size,10)
+    assert.deepEqual(list.slice(0,3), [pair,other,'pair11'])
+    assert.equal(list.at(-1),'pair4')
+    assert.equal(localStorage.getItem('alpha06:opened'), undefined)
+    assert.deepEqual(readMarketPreference('watch'),[pair,other])
+    assert.deepEqual(readMarketPreference('alpha06:sort'),['Recent loans'])
+  } finally {
+    keys.forEach((k,i)=>{
+      const descriptor = prior[i]
+      if (descriptor) Object.defineProperty(globalThis,k,descriptor)
+      else Reflect.deleteProperty(globalThis,k)
+    })
+  }
 })

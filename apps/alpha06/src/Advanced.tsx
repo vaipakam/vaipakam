@@ -1,9 +1,12 @@
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
+import { repaymentText } from './repaymentCopy.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { ArrowLeftRight } from 'lucide-react'
 import { NumberLookup } from './PortfolioPanel.tsx'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { zeroAddress, type Address, type Hex } from 'viem'
 import { exact, parse, names, pct, type SymbolName } from './model.ts'
 import { explorer, type Holding, type Trade } from './protocol.ts'
@@ -30,6 +33,10 @@ export function Workflow({
   close: () => void
   children: (review: (t: Task) => void) => ReactNode
 }) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
+  const locale = useContext(DisplayLanguage)
+  const r = repaymentText(locale)
   const [ack, accept] = useState(false),
     [task, set] = useState<Task>(),
     [busy, lock] = useState(false),
@@ -39,16 +46,16 @@ export function Workflow({
   async function confirm() {
     if (!task || busy || (task.warning && !ack)) return
     lock(true)
-    status('Checking the latest state…')
+    status(r('Checking the latest state…'))
     link(undefined)
     try {
       await task.run((message, h) => {
         status(message)
         if (h) link(h)
       })
-      status('Confirmed. Check the updated details below.')
+      status(r('Confirmed. Check the updated details below.'))
     } catch {
-      status('Could not confirm. Check the latest settings, receipts and any token approvals before trying again.')
+      status(r('Could not confirm. Check the latest settings, receipts and any token approvals before trying again.'))
     } finally {
       set(undefined)
       reload((n) => n + 1)
@@ -60,17 +67,17 @@ export function Workflow({
       <div className="automation">
         {msg && (
           <p role="status">
-            {msg}{' '}
+            {txText(msg)}{' '}
             {hash && (
               <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-                View receipt ↗
+                {txText('View receipt')} ↗
               </a>
             )}
           </p>
         )}
         {task ? (
           <>
-            <h3>Review on {network.name}</h3>
+            <h3>{a('review')} · {network.name}</h3>
             <p>{task.label}</p>
             {task.warning && (
               <label>
@@ -78,10 +85,10 @@ export function Workflow({
               </label>
             )}
             <button className="primary" disabled={busy || (!!task.warning && !ack)} onClick={confirm}>
-              Confirm in wallet
+              {txText('Confirm in wallet')}
             </button>
             <button disabled={busy} onClick={() => set(undefined)}>
-              Back
+              {a('back')}
             </button>
           </>
         ) : (
@@ -92,7 +99,7 @@ export function Workflow({
               status('')
               link(undefined)
             })}
-            <button onClick={() => reload((n) => n + 1)}>Refresh details</button>
+            <button onClick={() => reload((n) => n + 1)}>{r('Refresh details')}</button>
           </div>
         )}
       </div>
@@ -100,31 +107,34 @@ export function Workflow({
   )
 }
 export function RefinanceLookup({ account, refresh }: { account: Address; refresh: () => void }) {
+  const txText = useTransactionText()
+  const locale = useContext(DisplayLanguage)
+  const r = repaymentText(locale)
   const selectedProvider = useWalletProvider()
   const [id, set] = useState(''),
     [trade, open] = useState<Trade>(),
     [msg, say] = useState('')
   async function check() {
-    say('Checking request…')
+    say(r('Checking request…'))
     try {
       open(await findRequest(parse(id, 0), account, selectedProvider!))
       say('')
     } catch {
-      say('No supported refinance request found. Check the order number and network.')
+      say(r('No supported refinance request found. Check the order number and network.'))
     }
   }
   return (
     <NumberLookup topic="borrowing/refinance"
       icon={ArrowLeftRight}
-      title="Fund a refinance request"
-      help="Enter the request number shared by the borrower to review the rate and collateral before lending."
-      label="Request number"
+      title={r('Fund a refinance request')}
+      help={r('Enter the request number shared by the borrower to review the rate and collateral before lending.')}
+      label={r('Request number')}
       value={id}
       change={set}
       submit={check}
-      action="Check request"
+      action={r('Check request')}
     >
-      {msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{txText(msg)}</p>}
       {trade && (
         <ReviewDialog
           account={account}
@@ -141,9 +151,12 @@ export function RefinanceLookup({ account, refresh }: { account: Address; refres
 }
 type Props = { d: Details; review: (t: Task) => void }
 export function Alternatives({ p, close }: { p: Holding; close: () => void }) {
+  const locale = useContext(DisplayLanguage)
+  const r = repaymentText(locale)
+  const t = useDisplayText()
   const [swap, choose] = useState(true)
   return (
-    <Workflow title={'Loan #' + p.id + ' · Repayment options'} close={close}>
+    <Workflow title={t('Loan') + ' #' + p.id + ' · ' + r('Repayment options')} close={close}>
       {(review) => <Options p={p} review={review} swap={swap} choose={choose} />}
     </Workflow>
   )
@@ -159,6 +172,9 @@ function Options({
   swap: boolean
   choose: (swap: boolean) => void
 }) {
+  const locale = useContext(DisplayLanguage)
+  const r = repaymentText(locale)
+  const t = useDisplayText()
   const [d, set] = useState<Details>(),
     [error, fail] = useState(false)
   useEffect(() => {
@@ -175,19 +191,19 @@ function Options({
     }
   }, [p])
   if (!d)
-    return <p>{error ? 'Active loan unavailable. Refresh Portfolio to check settlement.' : 'Reading loan terms…'}</p>
+    return <p>{error ? r('Active loan unavailable. Refresh Portfolio to check settlement.') : r('Reading loan terms…')}</p>
   return (
     <>
       <strong>
         {exact(d.old.principal)} {p.pair.coin} · {pct(Number(d.old.interestRateBps))} APR
       </strong>
-      <p>Due {stamp(d.s.loan!.due)}</p>
+      <p>{t('Due')} {stamp(d.s.loan!.due)}</p>
       <div className="switch">
         <button aria-pressed={swap} onClick={() => choose(true)}>
-          Convert & repay
+          {r('Convert & repay')}
         </button>
         <button aria-pressed={!swap} onClick={() => choose(false)}>
-          Refinance
+          {r('Refinance')}
         </button>
       </div>
       {swap ? <Sale d={d} review={review} /> : <Refinance d={d} review={review} />}
@@ -195,6 +211,7 @@ function Options({
   )
 }
 function Sale({ d, review }: Props) {
+  const a = useAdvancedText()
   const {
     p: {
       pair: { pledge, coin },
@@ -203,6 +220,8 @@ function Sale({ d, review }: Props) {
     hold,
     old,
   } = d
+  const locale = useContext(DisplayLanguage)
+  const r = repaymentText(locale)
   const [asset, pick] = useState<SymbolName>(pledge),
     [amount, set] = useState(''),
     [error, fail] = useState(false)
@@ -210,20 +229,20 @@ function Sale({ d, review }: Props) {
   const blocked = !!hold[0] || !d.routes.length || d.s.paused !== false
   return (
     <>
-      <p>Close the loan by selling tokens on {network.name}. Only the registered test swap adapter is supported.</p>
+      <p>{r('Close the loan by selling tokens on {network}. Only the registered test swap adapter is supported.',{network:network.name})}</p>
       {blocked && (
         <p role="alert">
           {hold[0] === 2
-            ? 'Conversion unlocks ' + stamp(hold[1]) + '. You can still pay from your wallet.'
-            : 'No verified route available right now.'}
+            ? r('Conversion unlocks {time}. You can still pay from your wallet.',{time:stamp(hold[1])})
+            : r('No verified route available right now.')}
         </p>
       )}
-      <h3>Use pledged collateral<Help topic="borrowing/conversion"/></h3>
+      <h3>{r('Use pledged collateral')}<Help topic="borrowing/conversion"/></h3>
       {sale ? (
         <>
           <p>
-            Estimated sale · {exact(sale[0])} of {exact(old.collateralAmount)} {pledge} for {exact(sale[2])} {coin}{' '}
-            owed. The sale limit includes up to 1% extra for price changes.
+            {r('Estimated sale')} · {exact(sale[0])} / {exact(old.collateralAmount)} {pledge} · {r('Payoff now')} · {exact(sale[2])} {coin}.{' '}
+            {r('The sale limit includes up to 1% extra for price changes.')}
           </p>
           <button
             disabled={blocked}
@@ -231,29 +250,21 @@ function Sale({ d, review }: Props) {
               review(
                 action(
                   d,
-                  'Sell up to ' +
-                    exact(cap) +
-                    ' ' +
-                    pledge +
-                    ' to repay in full. Current minimum proceeds ' +
-                    exact(sale[1]) +
-                    ' ' +
-                    coin +
-                    '. The protocol recalculates the amount at execution. Claim remaining collateral after settlement.',
+                  a('sale',{amount:exact(cap)+' '+pledge, net:exact(sale[1])+' '+coin}),
                   { name: 'swapToRepayFull', args: [d.s.id, d.routes, cap, d.now + 300n] },
                 ),
               )
             }
           >
-            Review collateral sale
+            {a('reviewSale')}
           </button>
         </>
       ) : (
-        <p>No full payoff quote for this collateral.</p>
+        <p>{r('No full payoff quote for this collateral.')}</p>
       )}
-      <h3>Use available vault funds<Help topic="portfolio/vault"/></h3>
+      <h3>{r('Use available vault funds')}<Help topic="portfolio/vault"/></h3>
       <label>
-        Sell from vault{' '}
+        {r('Sell from vault')}{' '}
         <select
           value={asset}
           onChange={(e) => {
@@ -269,27 +280,32 @@ function Sale({ d, review }: Props) {
         </select>
       </label>
       <label className="input">
-        Amount
+        {r('Amount')}
         <input inputMode="decimal" value={amount} onChange={(e) => set(e.target.value)} />
         {asset}
       </label>
       <button
         disabled={blocked || !parse(amount)}
         onClick={() =>
-          vaultSale(d, asset, parse(amount))
+          vaultSale(d, asset, parse(amount), locale)
             .then(review)
             .catch(() => fail(true))
         }
       >
-        Preview vault sale
+        {r('Preview vault sale')}
       </button>
       {error && (
-        <p role="alert">Check your vault balance and enter enough to cover the debt. A reliable price is required.</p>
+        <p role="alert">{r('Check your vault balance and enter enough to cover the debt. A reliable price is required.')}</p>
       )}
     </>
   )
 }
 function Refinance({ d, review }: Props) {
+  const a = useAdvancedText()
+  const txText = useTransactionText()
+  const locale = useContext(DisplayLanguage)
+  const r = repaymentText(locale)
+  const t = useDisplayText()
   const { s, p, old, caps, offerId, live, offer, payment, approval } = d,
     coin = p.pair.coin
   const [checking, check] = useState(false),
@@ -306,57 +322,54 @@ function Refinance({ d, review }: Props) {
   return (
     <>
       <p>
-        Replace this loan with a new fixed-rate loan. The same principal and collateral carry over. Your wallet pays
-        interest and any fee shortfall. Existing automation does not transfer.
+        {a('carry')}
       </p>
       <p>
-        Payoff now · {exact(payment[1])} {coin}. Wallet share now · {exact(payment[3])} {coin}.
+        {r('Payoff now')} · {exact(payment[1])} {coin}. {r('Wallet share now')} · {exact(payment[3])} {coin}.
       </p>
-      {!d.auto && <p>Automatic matching is off. A lender can accept a shared request directly.</p>}
+      {!d.auto && <p>{r('Automatic matching is off. A lender can accept a shared request directly.')}</p>}
       {caps.enabled && (
         <p>
-          Current limit · {pct(caps.maxRateBps)} APR through {stamp(caps.maxNewExpiry)}
+          {r('Current limit')} · {pct(caps.maxRateBps)} APR · {r('Latest new end (UTC)')} · {stamp(caps.maxNewExpiry)}
         </p>
       )}
       {!!offerId && offer ? (
         <>
-          <h3>Request #{String(offerId)}</h3>
+          <h3>{r('Request')} #{String(offerId)}</h3>
           <p>
-            {live ? 'Open' : 'Inactive'} · {pct(Number(offer.interestRateBps))} APR · {String(offer.durationDays)} days
-            · expires {stamp(offer.expiresAt)}. Use Orders you hold to cancel.
+            {live ? r('Open') : r('Inactive')} · {pct(Number(offer.interestRateBps))} APR · {String(offer.durationDays)} {t('days')}
+            · {r('Expires')} {stamp(offer.expiresAt)}. {r('Cancellation')} · {t('Orders you hold')}
           </p>
           {!offer.refinanceCarryOver && (
-            <p>This request uses separate collateral. Authorization here requires a carry-over request.</p>
+            <p>{r('This request uses separate collateral. Authorization here requires a carry-over request.')}</p>
           )}
           {live && (
             <>
               <p>
-                Maximum wallet share through expiry · {exact(payment[4])} {coin}.
+                {r('Maximum wallet share through expiry')} · {exact(payment[4])} {coin}.
               </p>
               {authorized ? (
                 approval < payment[3] || s.funds[0].balance < payment[3] ? (
                   <p>
-                    Insufficient wallet funds or Permit2 approval. Restore funds or remove permission and authorize
-                    again.
+                    {r('Insufficient wallet funds or Permit2 approval. Restore funds or remove permission and authorize again.')}
                   </p>
                 ) : (
-                  <p>Share request #{String(offerId)} with a lender. Keep the payoff funds available.</p>
+                  <p>{r('Share request #{id} with a lender. Keep the payoff funds available.',{id:String(offerId)})}</p>
                 )
               ) : (
                 payment[5] === zeroAddress &&
                 offer.refinanceCarryOver && (
                   <>
                     <p>
-                      Approve the exact maximum for Permit2, sign once for this request, then attach the signature. The
-                      loan remains due until filled.
+                      {r('Approve the exact maximum for Permit2, sign once for this request, then attach the signature. The loan remains due until filled.')}
                     </p>
                     <button
                       disabled={s.funds[0].balance < payment[4] || (!!approval && approval !== payment[4])}
-                      onClick={() => review(permitTask(d))}
+                      onClick={() => review({...permitTask(d),label:a('permit',{amount:exact(payment[4])+' '+coin,id:String(offerId)})})}
                     >
-                      Review payoff authorization
+                      {a('review')} · {a('authorization')}
                     </button>
-                    {s.funds[0].balance < payment[4] && <p>Insufficient {coin} in wallet.</p>}
+                    {s.funds[0].balance < payment[4] && <p>{r('Insufficient {coin} in wallet.',{coin})}</p>}
                   </>
                 )
               )}
@@ -366,22 +379,20 @@ function Refinance({ d, review }: Props) {
                     review(
                       action(
                         d,
-                        'Remove payoff permission from request #' +
-                          offerId +
-                          '. This does not reset the token approval.',
+                        a('remove',{id:String(offerId)}),
                         { name: 'clearRefinancePayoffPermit', args: [offerId] },
                       ),
                     )
                   }
                 >
-                  Review removing permission
+                  {a('review')} · {a('turnOff')} · {a('authorization')}
                 </button>
               )}
             </>
           )}
         </>
       ) : s.group?.instructions.repayAtDue ? (
-        <p>Turn off automatic full repayment before setting limits.</p>
+        <p>{r('Turn off automatic full repayment before setting limits.')}</p>
       ) : (
         <>
           <label className="input">
@@ -389,7 +400,7 @@ function Refinance({ d, review }: Props) {
             <input inputMode="decimal" value={rate} onChange={(e) => set(e.target.value)} />%
           </label>
           <label className="input">
-            Latest new end (UTC)
+            {r('Latest new end (UTC)')}
             <input type="date" value={end} onChange={(e) => date(e.target.value)} />
           </label>
           <button
@@ -398,28 +409,23 @@ function Refinance({ d, review }: Props) {
               review(
                 action(
                   d,
-                  'Allow refinance requests up to ' +
-                    pct(bps) +
-                    ' APR ending by ' +
-                    stamp(limit) +
-                    '. This only sets limits.',
+                  a('bounds',{ rate:pct(bps), date:stamp(limit) }),
                   { name: 'setAutoRefinanceCaps', args: [s.id, true, bps, limit] },
                 ),
               )
             }
           >
-            Review rate and date limits
+            {a('reviewLimits')}
           </button>
           {caps.enabled && (
             <>
               <label className="input">
-                New term
+                {r('New term')}
                 <input value={term} inputMode="numeric" onChange={(e) => days(e.target.value)} />
-                days
+                {t('days')}
               </label>
               <p>
-                Enter 1–365 days within your limit. Requests stay open for up to two days. Cancel the request before
-                changing this loan.
+                {r('Enter 1–365 days within your limit. Requests stay open for up to two days. Cancel the request before changing this loan.')}
               </p>
               <button
                 className="primary"
@@ -432,42 +438,35 @@ function Refinance({ d, review }: Props) {
                     bps,
                     Number(term),
                     until!,
-                    'Post a single-fill refinance request for ' +
-                      exact(old.principal) +
-                      ' ' +
-                      coin +
-                      ' at ' +
-                      pct(bps) +
-                      ' APR for ' +
-                      term +
-                      ' days using ' +
-                      exact(old.collateralAmount) +
-                      ' ' +
-                      p.pair.pledge +
-                      '. Pro-rata interest and partial repayment allowed. Expires ' +
-                      stamp(until!) +
-                      '. Payoff permission may still be required. An open request blocks renewal.',
+                    [
+                      r('Single-fill refinance request'), exact(old.principal)+' '+coin,
+                      pct(bps)+' APR', term+' '+t('days'),
+                      t('Collateral')+' '+exact(old.collateralAmount)+' '+p.pair.pledge,
+                      r('Expires')+' '+stamp(until!),
+                      r('Pro-rata interest and partial repayment allowed. Payoff permission may still be required. An open request blocks renewal.'),
+                    ].join(' · '),
+                    locale,
                   )
                     .then(review)
                     .catch(() => fail(true))
                     .finally(() => check(false))
                 }}
               >
-                {checking ? 'Checking rate…' : 'Review request'}
+                {checking ? a('checkRate') : txText('Review request')}
               </button>
-              {failed && <p role="alert">Unable to verify the rate. Refresh the loan and try again.</p>}
-              {!!s.funds[1].allowance && <p>Reset the protocol collateral approval in Portfolio first.</p>}
+              {failed && <p role="alert">{r('Unable to verify the rate. Refresh the loan and try again.')}</p>}
+              {!!s.funds[1].allowance && <p>{r('Reset the protocol collateral approval in Portfolio first.')}</p>}
               <button
                 onClick={() =>
                   review(
-                    action(d, 'Turn off refinancing limits for this loan.', {
+                    action(d, a('turnOff') + ' · ' + a('limits'), {
                       name: 'setAutoRefinanceCaps',
                       args: [s.id, false, 0, 0n],
                     }),
                   )
                 }
               >
-                Review disabling limits
+                {a('review')} · {a('turnOff')} · {a('limits')}
               </button>
             </>
           )}
@@ -479,18 +478,14 @@ function Refinance({ d, review }: Props) {
             review(
               action(
                 d,
-                'Reset the entire Permit2 approval of ' +
-                  exact(approval) +
-                  ' ' +
-                  coin +
-                  '. This also affects other applications.',
+                a('permitReset',{amount:exact(approval)+' '+coin}),
                 { name: 'approve', args: [permit2, 0n] },
                 s.tokens[0],
               ),
             )
           }
         >
-          Review resetting Permit2 approval
+          {a('review')} · Permit2 · {txText('Reset token allowance to zero')}
         </button>
       )}
     </>

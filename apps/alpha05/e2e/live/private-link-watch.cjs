@@ -46,7 +46,7 @@ async function session(b, opts, label) {
   } else {
     await t
       .getByTestId('desk-ticket-mode')
-      .getByRole('radio', { name: /For one wallet you know/ })
+      .getByRole('radio', { name: /For wallets you know/ })
       .check();
     const blocker = t.getByTestId('desk-ticket-blocker');
     await t.getByTestId('desk-ticket-amount').fill('0.001');

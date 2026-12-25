@@ -45,6 +45,7 @@ import {
 } from '@vaipakam/contracts/abis';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { MULTICALL3_ADDRESS } from '../src/multicall3';
+import { createSharedD1 } from './helpers/schemas';
 import { armHeldFence } from './helpers/epochFence';
 
 const AGGREGATE3 = {
@@ -284,6 +285,10 @@ function install(
       });
       if (req.method === 'eth_chainId') return ok('0x14a34');
       if (req.method === 'eth_blockNumber') return ok('0x1312d00');
+      // The head the hold's gate is pinned to.
+      if (req.method === 'eth_getBlockByNumber') {
+        return ok({ number: '0x1312d00', timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}`, transactions: [] });
+      }
       if (req.method !== 'eth_call') return ok(null);
       const call = (req.params?.[0] ?? {}) as { to?: string; data?: string };
       const to = (call.to ?? '').toLowerCase();
@@ -330,7 +335,12 @@ function db(): unknown {
 /** No random start in these tests: the reads, not the timing, are under test. */
 const NO_WAIT = { sleep: async () => {}, random: () => 0 };
 
-async function run(deadlineMs: number = Date.now() + 60_000, keeperDb: unknown = db()): Promise<void> {
+async function run(
+  deadlineMs: number = Date.now() + 60_000,
+  keeperDb: unknown = db(),
+  env: Record<string, unknown> = {},
+  scheduledTimeMs?: number,
+): Promise<void> {
   const { runLiquidityConfidence } = await import('../src/liquidityConfidence');
   // The fence holds for the chain the pass resolves (#2569 r5).
   armHeldFence([{ id: 84532, diamond: getDeployment(84532)!.diamond }]);
@@ -338,7 +348,8 @@ async function run(deadlineMs: number = Date.now() + 60_000, keeperDb: unknown =
     DB: db(),
     KEEPER_DB: keeperDb,
     RPC_BASE_SEPOLIA: 'https://mock-rpc.invalid/base-sepolia',
-  } as never, { scheduledTimeMs: undefined, deadlineMs }, NO_WAIT);
+    ...env,
+  } as never, { scheduledTimeMs, deadlineMs }, NO_WAIT);
 }
 
 /** How many times `x` appears in `xs`. */
@@ -498,7 +509,7 @@ describe('liquidityConfidence read budget (#1896)', () => {
 
 describe('liquidity-tier asset discovery under the read cutoff (#2572 r8)', () => {
   it('reads no page once the cutoff has passed, and says it was cut short', async () => {
-    const { activeCollateralAssets } = await import('../src/liquidityConfidence');
+    const { activeLoanAssets } = await import('../src/liquidityConfidence');
     const calls: string[] = [];
     const client = {
       readContract: async (req: { functionName: string }) => {
@@ -507,8 +518,240 @@ describe('liquidity-tier asset discovery under the read cutoff (#2572 r8)', () =
         throw new Error(`unexpected read ${req.functionName}`);
       },
     };
-    const out = await activeCollateralAssets(client as never, '0x0000000000000000000000000000000000000001', 3, Date.now() - 1);
-    expect(out).toEqual({ assets: [], cutShort: true });
+    const out = await activeLoanAssets(client as never, '0x0000000000000000000000000000000000000001', 3, Date.now() - 1);
+    expect(out).toEqual({ assets: [], cutShort: true, unread: 0 });
     expect(calls).toEqual(['getActiveLoansCount']);
+  });
+});
+
+describe('which assets the confidence pass covers', () => {
+  const asset = (n: number): string => `0x${n.toString(16).padStart(40, '0')}`;
+  const CHAIN = 84532;
+
+  it('takes both ERC-20 sides of an active loan once each, and counts a loan that does not answer', async () => {
+    const { activeLoanAssets } = await import('../src/liquidityConfidence');
+    const loan = (lent: string, lentType: number, pledged: string, pledgedType: number, status = 0) =>
+      ({ principalAsset: lent, assetType: lentType, collateralAsset: pledged, collateralAssetType: pledgedType, status });
+    const book = [
+      loan(asset(1), 0, asset(2), 0),
+      loan(asset(1), 0, asset(3), 1), // NFT collateral: only the lent side
+      loan(asset(4), 1, asset(5), 0), // NFT rental: only the ERC-20 side
+      loan(asset(6), 0, asset(0), 0), // no single collateral asset
+      loan(asset(7), 0, asset(8), 0, 1), // closed since the page was read
+      null, // did not answer
+    ];
+    const client = {
+      readContract: async (req: { functionName: string }) =>
+        req.functionName === 'getActiveLoansCount' ? BigInt(book.length) : book.map((_, i) => BigInt(i)),
+      multicall: async (req: { contracts: { args: readonly [bigint] }[] }) =>
+        req.contracts.map((c) => {
+          const r = book[Number(c.args[0])];
+          return r === null ? { status: 'failure', error: new Error('no answer') } : { status: 'success', result: r };
+        }),
+    };
+    const out = await activeLoanAssets(client as never, asset(99) as `0x${string}`);
+    expect([...out.assets].sort()).toEqual([1, 2, 5, 6].map(asset));
+    expect(out.unread).toBe(1);
+  });
+
+  it('takes both sides of open offers and funded Auto-lend slots, and what a basket slot accepts', async () => {
+    const { bookAssets } = await import('../src/liquidityConfidence');
+    const h = createSharedD1();
+    const offer = (id: number, status: string, at: number, ct: number, stub = 0, chain = CHAIN) =>
+      h.db
+        .prepare(
+          `INSERT INTO offers (chain_id, offer_id, status, creator, offer_type, lending_asset, collateral_asset,
+             asset_type, collateral_asset_type, expires_at, is_stub, amount, interest_rate_bps, collateral_amount,
+             duration_days, first_seen_block, first_seen_at, updated_at)
+           VALUES (?, ?, ?, '0xc', 0, ?, ?, ?, ?, 0, ?, '1', 500, '1', 30, 1, 1, 1)`,
+        )
+        .run(chain, id, status, asset(id * 2), asset(id * 2 + 1), at, ct, stub);
+    offer(10, 'active', 0, 0); // 20, 21
+    offer(11, 'active', 0, 1); // 22 only
+    offer(12, 'cancelled', 0, 0);
+    offer(13, 'active', 0, 0, 1); // details not fetched yet
+    offer(14, 'active', 0, 0, 0, 97); // another chain
+    const slot = (lent: number, pledged: number, n: number, active: number) =>
+      h.db
+        .prepare('INSERT INTO auto_lend_slot (chain_id, owner, lending_asset, collateral_asset, slot, active, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1)')
+        .run(CHAIN, '0xo', asset(lent), asset(pledged), n, active);
+    const accepts = (lent: number, n: number, leg: number, a: number) =>
+      h.db
+        .prepare(
+          `INSERT INTO basket_slot_assets (chain_id, owner, lending_asset, slot, leg_index, asset, lender_cap_bps, terms_block, terms_log, updated_at)
+           VALUES (?, '0xo', ?, ?, ?, ?, 5000, 1, 1, 1)`,
+        )
+        .run(CHAIN, asset(lent), n, leg, asset(a));
+    const funds = (lent: number, balance: string) =>
+      h.db
+        .prepare(`INSERT INTO lending_balance (chain_id, owner, lending_asset, balance, open_room, block_number, log_index, updated_at) VALUES (?, '0xo', ?, ?, '0', 1, 1, 1)`)
+        .run(CHAIN, asset(lent), balance);
+    const smallestFill = (lent: number, min: string) =>
+      h.db.prepare('UPDATE auto_lend_slot SET min_fill = ? WHERE lending_asset = ?').run(min, asset(lent));
+    for (const lent of [40, 42, 44, 47]) funds(lent, '1000');
+    slot(50, 51, 0, 1); // no lending balance at all
+    slot(52, 53, 0, 1);
+    funds(52, '0'); // emptied
+    slot(54, 55, 0, 1);
+    smallestFill(54, '1000');
+    funds(54, '999'); // below the slot's smallest fill
+    slot(56, 57, 0, 1);
+    smallestFill(56, '999');
+    funds(56, '1000'); // above it, though it sorts below it as text
+    slot(40, 41, 0, 1);
+    slot(42, 43, 0, 0); // cancelled
+    slot(44, 0, 1, 1); // a basket slot
+    accepts(44, 1, 0, 45);
+    accepts(44, 1, 1, 46);
+    slot(47, 0, 0, 0); // a cancelled basket slot
+    accepts(47, 0, 0, 48);
+    const got = await bookAssets({ DB: h.d1 } as never, CHAIN);
+    expect([...got].sort()).toEqual([20, 21, 22, 40, 41, 44, 45, 46, 56, 57].map(asset).sort());
+  });
+
+  it('keeps the offers when the slots cannot be read', async () => {
+    const { bookAssets } = await import('../src/liquidityConfidence');
+    const DB = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          all: async () => {
+            if (sql.includes('auto_lend_slot')) throw new Error('D1 down');
+            return { results: [{ asset: asset(20) }] };
+          },
+        }),
+      }),
+    };
+    expect(await bookAssets({ DB } as never, CHAIN)).toEqual([asset(20)]);
+  });
+
+  it('refuses an extra entry of neither shape instead of guessing', async () => {
+    const { extraConfidenceAssets } = await import('../src/liquidityConfidence');
+    expect(extraConfidenceAssets(`x:${asset(1)},0x12,${asset(2)},`, CHAIN)).toEqual({ assets: [asset(2)], refused: [`x:${asset(1)}`, '0x12'] });
+    expect(extraConfidenceAssets(`97:${asset(1)}, ${CHAIN}:${asset(2)}`, CHAIN).assets).toEqual([asset(2)]);
+    expect(extraConfidenceAssets(undefined, CHAIN)).toEqual({ assets: [], refused: [] });
+  });
+
+  it('covers a bounded number of book assets, each for a whole turn, and reaches all by turns', async () => {
+    const { bookTurn, MAX_BOOK_ASSETS: MAX, resetHourReadings } = await import('../src/liquidityConfidence');
+    resetHourReadings();
+    const HOUR = 3_600_000;
+    const TURN = 48;
+    const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => asset(from + i) as `0x${string}`);
+    const book = many(100, 5 * MAX);
+    const t0 = 1000 * TURN * HOUR;
+    const at = (chain: number, list: `0x${string}`[], ms: number) => bookTurn(chain, list, ms, TURN);
+    const first = at(CHAIN, book, t0);
+    expect(first.covered).toHaveLength(MAX);
+    expect(first.waiting).toBe(4 * MAX);
+    // More assets put on the book change nothing, in this hour or later in the turn.
+    expect(at(CHAIN, [...many(1, 90), ...book], t0 + HOUR - 1).covered).toEqual(first.covered);
+    // Swapping the whole book inside the hour does not buy a wider hour.
+    expect(at(CHAIN, many(5000, 50), t0 + HOUR - 1).covered).toEqual([]);
+    for (let h = 1; h < TURN; h++) expect(at(CHAIN, [...many(1, 90), ...book], t0 + h * HOUR).covered).toEqual(first.covered);
+    // Another chain has its own turn.
+    expect(at(97, many(5000, 3), t0).covered).toHaveLength(3);
+    const reached = new Set(first.covered);
+    for (let t = 1; t < 5; t++) for (const a of at(CHAIN, book, t0 + t * TURN * HOUR).covered) reached.add(a);
+    expect(reached.size).toBe(book.length);
+    // A free place is taken by an asset that arrives inside the turn.
+    const quiet = t0 + 10 * TURN * HOUR;
+    expect(at(CHAIN, many(1, 2), quiet).covered).toHaveLength(2);
+    expect(at(CHAIN, many(1, 3), quiet + 60_000).covered).toHaveLength(3);
+    // A place whose asset left the book is free again from the next hour.
+    expect(at(CHAIN, many(50, 40), quiet + 2 * 60_000).covered).toHaveLength(MAX - 3);
+    expect(at(CHAIN, many(50, 40), quiet + HOUR).covered).toHaveLength(MAX);
+    resetHourReadings();
+  });
+
+  it('gives each of many book assets the hours a first step needs, inside its window', async () => {
+    const { bookTurn, bookTurnHours, resetHourReadings } = await import('../src/liquidityConfidence');
+    resetHourReadings();
+    const HOUR = 3_600_000;
+    const book = Array.from({ length: 36 }, (_, i) => asset(100 + i) as `0x${string}`);
+    for (const need of [24, 30]) {
+      const turn = bookTurnHours(CHAIN, need);
+      // A run that cannot read the setting keeps the turn's length.
+      expect(bookTurnHours(CHAIN, null)).toBe(turn);
+      const hours = new Map<string, number[]>();
+      for (let h = 0; h < 3 * turn; h++) {
+        for (const a of bookTurn(CHAIN, book, h * HOUR, turn).covered) hours.set(a, [...(hours.get(a) ?? []), h]);
+      }
+      expect(hours.size).toBe(book.length);
+      for (const hs of hours.values()) {
+        expect(hs.some((h) => hs.filter((x) => x >= h && x < h + 2 * need).length >= need)).toBe(true);
+      }
+      resetHourReadings();
+    }
+    expect(bookTurnHours(CHAIN, null)).toBe(48);
+  });
+
+  it('reads the named assets first, then the loans, then the book, on every run', async () => {
+    const { resetHourReadings } = await import('../src/liquidityConfidence');
+    const { restore } = install();
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((l: unknown) => void lines.push(String(l)));
+    const named = [asset(0x901), asset(0x902)];
+    const offered = Array.from({ length: 40 }, (_, i) => asset(0x10 + i)); // all sort below the rest
+    const DB = db() as { prepare: (sql: string) => unknown };
+    const plain = DB.prepare;
+    DB.prepare = (sql: string) =>
+      sql.includes('FROM offers') ? { bind: () => ({ all: async () => ({ results: offered.map((a) => ({ asset: a })) }) }) } : plain(sql);
+    try {
+      for (const minute of [0, 1, 2]) {
+        resetHourReadings();
+        lines.length = 0;
+        // eslint-disable-next-line no-await-in-loop
+        await run(Date.now() + 60_000, db(), { DB, CONFIDENCE_EXTRA_ASSETS: named.join(',') }, minute * 60_000);
+        const order: string[] = [];
+        for (const l of lines) {
+          const a = / asset=(0x[0-9a-f]{40}) held=/.exec(l)?.[1];
+          if (a !== undefined && !order.includes(a)) order.push(a);
+        }
+        expect(order.slice(0, 2).sort()).toEqual(named);
+        expect(order.slice(2, 4).sort()).toEqual([...ASSETS].sort());
+        expect(order).toHaveLength(2 + 2 + 12);
+        expect(order.slice(4).every((a) => offered.includes(a))).toBe(true);
+      }
+    } finally {
+      log.mockRestore();
+      restore();
+      resetHourReadings();
+    }
+  });
+
+  it('still covers every group in time when the turn setting never answers', async () => {
+    const { resetHourReadings } = await import('../src/liquidityConfidence');
+    const { SEND_RESERVE_MS } = await import('../src/runWindow');
+    const { toFunctionSelector } = await import('viem');
+    resetHourReadings();
+    const { restore } = install();
+    const answered = globalThis.fetch;
+    const sel = toFunctionSelector('getConfidenceTierConfig()').slice(2);
+    let stalled = 0;
+    globalThis.fetch = ((url: string, init?: { body?: unknown }) => {
+      if (!String(init?.body ?? '').includes(sel)) return answered(url, init as never);
+      stalled += 1;
+      return new Promise(() => {});
+    }) as typeof fetch;
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((l: unknown) => void lines.push(String(l)));
+    const named = asset(0x901);
+    const offered = Array.from({ length: 40 }, (_, i) => asset(0x10 + i));
+    const DB = db() as { prepare: (sql: string) => unknown };
+    const plain = DB.prepare;
+    DB.prepare = (sql: string) =>
+      sql.includes('FROM offers') ? { bind: () => ({ all: async () => ({ results: offered.map((a) => ({ asset: a })) }) }) } : plain(sql);
+    try {
+      await run(Date.now() + SEND_RESERVE_MS + 1_000, db(), { DB, CONFIDENCE_EXTRA_ASSETS: named });
+      const covered = new Set(lines.flatMap((l) => / asset=(0x[0-9a-f]{40}) held=/.exec(l)?.[1] ?? []));
+      expect(stalled).toBeGreaterThan(0);
+      expect(covered.has(named)).toBe(true);
+      expect(covered.size).toBe(1 + 2 + 12);
+    } finally {
+      globalThis.fetch = answered;
+      log.mockRestore();
+      restore();
+      resetHourReadings();
+    }
   });
 });

@@ -21,9 +21,10 @@
 //     the chain's per-transaction ceiling. This is the bound on an inflated
 //     gas limit, which no per-gas ceiling catches.
 //
-// The value a transaction carries is not in the cost ceiling: the RPC does
-// not choose it (the pass does), and a paid CCIP fee is bounded by that
-// pass's own ceiling (`feeCeiling.ts`, #2627). An OP-stack chain's L1 data
+// The value a transaction carries is the fee of a cross-chain message, quoted
+// by a messenger the keeper does not control. It is held to its own ceiling
+// here too (`messageFees.ts`): a call that carries value and is not listed
+// there, or carries more than its ceiling, is not signed. An OP-stack chain's L1 data
 // fee is charged on top by the chain itself, from L1 prices, and is not a
 // field of the transaction.
 //
@@ -44,6 +45,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { decodeFunctionData, type Hex, type LocalAccount } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { chainWeiEntry } from './feeCeiling';
+import { messageFeeRefusal, type MessageFeeVars, type PaidFunction } from './messageFees';
 
 const GWEI = 10n ** 9n;
 /** 10^18 wei: one whole native token. */
@@ -144,6 +146,7 @@ export interface PreparedFees {
   maxPriorityFeePerGas?: bigint;
   to?: Hex | null;
   data?: Hex;
+  value?: bigint;
 }
 
 /** Thrown in place of a signature; nothing was signed or sent. */
@@ -220,33 +223,39 @@ export function describeAction(request: PreparedFees): string {
 /** How often one chain's held-send alert may repeat: once per ten minutes. */
 export const SIGNING_GUARD_ALERT_INTERVAL_SEC = 600;
 
+/** How often one held message's alert may repeat: once per six hours. */
+export const MESSAGE_FEE_ALERT_INTERVAL_SEC = 6 * 60 * 60;
+
 /** Where a refusal is reported. Armed per tick; a test or script has none. */
 export interface SigningGuardEvents {
-  held(chainId: number, line: string): Promise<void>;
+  held(chainId: number, line: string, messageFee?: string): Promise<void>;
 }
 
-let armedVars: GasCeilingVars = {};
+/** Every variable the guard reads a ceiling from. */
+export type SigningGuardVars = GasCeilingVars & MessageFeeVars;
+
+let armedVars: SigningGuardVars = {};
 let armedEvents: SigningGuardEvents | null = null;
-/** Chains whose held-send alert is being posted right now. */
-const alertsInFlight = new Set<number>();
+/** Held-send alerts being posted right now, by chain and by what is held. */
+const alertsInFlight = new Set<string>();
 
 /**
  * Arm the guard for this tick: the variables to read ceilings from and where
  * a refusal is reported. Unarmed, the guard still enforces the built-in
  * ceilings; it only has nowhere to raise an alert.
  */
-export function armSigningGuard(vars: GasCeilingVars, events: SigningGuardEvents | null): void {
+export function armSigningGuard(vars: SigningGuardVars, events: SigningGuardEvents | null): void {
   armedVars = vars;
   armedEvents = events;
 }
 
-/** Back to the unarmed state (tests). */
 /** The gas ceiling the guard holds `chainId`'s sends to now (chain-only mode's
  *  spend cap is counted in its max fee per send, #4850). */
 export function armedGasCeiling(chainId: number): ResolvedGasCeiling {
   return resolveGasCeiling(armedVars, chainId);
 }
 
+/** Back to the unarmed state (tests). */
 export function resetSigningGuard(): void {
   armedVars = {};
   armedEvents = null;
@@ -261,25 +270,66 @@ export function resetSigningGuard(): void {
  */
 export function guardBeforeSigning<R extends object>(chainId: number, request: R): R & { chainId: number } {
   const fees = request as PreparedFees;
+  const refuse = (reason: string, messageFee?: string): never => {
+    reportHeld(chainId, `held ${describeAction(fees)}: ${reason}. Nothing was signed.`, messageFee);
+    throw new SigningRefused(chainId, reason);
+  };
   const reason = signingRefusal(fees, chainId, resolveGasCeiling(armedVars, chainId));
-  if (reason === null) return { ...request, chainId };
-  const line = `held ${describeAction(fees)}: ${reason}. Nothing was signed.`;
+  if (reason !== null) return refuse(reason);
+  const value = fees.value ?? 0n;
+  if (value !== 0n) {
+    const called = calledFunction(fees);
+    const held = messageFeeRefusal(armedVars, chainId, called, value);
+    if (held !== null) return refuse(held, called ?? 'unlisted');
+  }
+  return { ...request, chainId };
+}
+
+/** The Diamond function a request calls, or null when it is none of them. */
+function calledFunction(request: PreparedFees): string | null {
+  if (!request.data) return null;
+  try {
+    return decodeFunctionData({ abi: DIAMOND_ABI_VIEM, data: request.data }).functionName;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the message fee `fee`, just quoted for a call of `functionName`, is
+ * above what the keeper may pay on `chainId`. A pass asks before it sends, so
+ * a held message costs nothing and takes no place in the run; it is logged
+ * and alerted as a refused signature is, and the message stays owed until the
+ * quote falls or the ceiling is raised. {@link guardBeforeSigning} applies the
+ * same rule to every signature.
+ */
+export function messageFeeHeld(chainId: number, functionName: PaidFunction, fee: bigint): boolean {
+  const reason = messageFeeRefusal(armedVars, chainId, functionName, fee);
+  if (reason === null) return false;
+  reportHeld(chainId, `held ${functionName}: ${reason}. Nothing was signed.`, functionName);
+  return true;
+}
+
+/** Log a held send and raise its alert. `messageFee` names the call when what
+ *  held it is its message fee: a quote can stay high for days, so that alert
+ *  has its own place and never stands in for a gas ceiling's. */
+function reportHeld(chainId: number, line: string, messageFee?: string): void {
   console.warn(`[signing-guard] chain=${chainId} ${line}`);
   const events = armedEvents;
-  // One alert in flight per chain. The alert hook's interval is recorded only
+  // One alert in flight per chain and kind. The alert hook's interval is recorded only
   // once its post succeeds, so refusals landing while the first post is
   // still out would each read the old record and post again; a chain-wide
   // spike refuses every send on the chain at once.
-  if (events && !alertsInFlight.has(chainId)) {
-    alertsInFlight.add(chainId);
+  const inFlight = `${chainId}:${messageFee ?? ''}`;
+  if (events && !alertsInFlight.has(inFlight)) {
+    alertsInFlight.add(inFlight);
     void events
-      .held(chainId, line)
+      .held(chainId, line, messageFee)
       .catch((err: unknown) => {
         console.warn(`[signing-guard] chain=${chainId} could not raise the held-send alert (${err instanceof Error ? err.name : 'error'})`);
       })
-      .finally(() => alertsInFlight.delete(chainId));
+      .finally(() => alertsInFlight.delete(inFlight));
   }
-  throw new SigningRefused(chainId, reason);
 }
 
 /**

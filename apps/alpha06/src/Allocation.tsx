@@ -1,3 +1,8 @@
+import { useTransactionText } from './transactionContext.ts'
+import { useContext } from 'react'
+import { DisplayLanguage } from './displayContext.ts'
+import { matchText } from './matchText.ts'
+import { durationLabel } from './calendar.ts'
 import { Help } from './help/Guide.tsx'
 import { Lender } from './LoanParts.tsx'
 import type { Pair } from './model.ts'
@@ -17,63 +22,51 @@ export function Allocation({
   plan: ReturnType<typeof allocate>
   review: (trade: Trade) => void
 }) {
-  if (!plan)
-    return (
-      <small>
-        No exact direct combination found. We check all eligible single offers and pairs. Three-loan searches use
-        up to {tripleLimit} offers ranked by estimated cost per unit. Check instant rates separately for Auto-lend
-        and shorter pro-rata terms where available.
-      </small>
-    )
+  const language = useContext(DisplayLanguage)
+  const msg = matchText(language)
+  const tx = useTransactionText()
+  const searchLimit = <small>{msg('searchLimit')} · {tripleLimit}</small>
+  if (!plan) return (
+    <section className="match allocation">
+      <strong>{msg('noRoute')}</strong>
+      {searchLimit}
+    </section>
+  )
   const coin = ' ' + pair.coin
   return (
     <section className="match allocation">
-      <b>
-        {plan.orders.length === 1 ? 'Single offer' : plan.orders.length + ' loans'} · {pct(plan.apr)} weighted APR<Help topic="borrowing/weighted"/>
-      </b>
-      <p>
-        {{ balanced: 'Cost and loan count', cost: 'Lowest estimated cost', fewest: 'Fewest loans' }[plan.preference]} among direct routes checked.{' '}
-        {plan.limited && 'Three-loan searches use the ' + tripleLimit + ' lowest estimated costs per unit.'}
-      </p>
+      <strong>{msg('direct')} · {plan.orders.length}</strong>
+      <div>{tx('Weighted APR')} · <bdi dir="ltr">{pct(plan.apr)}</bdi><Help topic="borrowing/weighted"/></div>
+      <small>{msg('routing')} · {msg(plan.preference)}</small>
+      {plan.limited && searchLimit}
       <dl>
         {[
-          ['Borrow', exact(plan.amount) + coin],
-          ['Receive after fees', exact(plan.amount - plan.fee) + coin],
-          ['Lock', exact(plan.collateral) + ' ' + pair.pledge],
-          ['Opening fees', exact(plan.fee) + coin],
-          ['Interest', estimate(plan.interest) + coin],
-          ['Total cost', estimate(plan.cost) + coin],
+          [tx('Borrow'), exact(plan.amount) + coin],
+          [msg('net'), exact(plan.amount - plan.fee) + coin],
+          [tx('Lock'), exact(plan.collateral) + ' ' + pair.pledge],
+          [tx('Opening fees'), exact(plan.fee) + coin],
+          [tx('Interest'), estimate(plan.interest) + coin],
+          [tx('Total cost'), estimate(plan.cost) + coin],
         ].map(([k, v]) => (
           <div className="between" key={k}>
             <dt>{k}</dt>
-            <dd>{v}</dd>
+            <dd><bdi dir="ltr">{v}</bdi></dd>
           </div>
         ))}
       </dl>
-      <small>
-        Assumes repayment at maturity and list fees before discounts. Gas excluded. Rates are weighted by
-        principal. Each term starts when funded.
-      </small>
+      <small>{msg('estimate')}</small>
       {plan.legs.map(({ o, interest, fee }) => (
         <div key={o.id} className="leg">
-          <b>
-            #{o.id} · {exact(o.direct) + coin} at {pct(o.rate)}
-          </b>
-          <small>
-            <Lender address={o.owner}/> · {o.days} days · {exact(o.collateral)} {pair.pledge} collateral
-          </small>
-          <small>
-            Fee {exact(fee)} · Interest {estimate(interest) + coin}
-          </small>
+          <strong><bdi dir="ltr">#{o.id} · {exact(o.direct) + coin} · {pct(o.rate)} APR</bdi></strong>
+          <small><Lender address={o.owner}/> · {durationLabel(language, o.days)}</small>
+          <small>{tx('Collateral')} · <bdi dir="ltr">{exact(o.collateral)} {pair.pledge}</bdi></small>
+          <small>{tx('Opening fee')} · <bdi dir="ltr">{exact(fee) + coin}</bdi></small>
+          <small>{tx('Interest')} · <bdi dir="ltr">{estimate(interest) + coin}</bdi></small>
         </div>
       ))}
       {plan.orders.length > 1 && (
         <>
-          <p>
-            {plan.orders.length === 3 && 'Three loans may exceed the network gas limit. '}
-            All or nothing opens every loan in one transaction. Each loan still needs its own signature. Repay
-            together only if the loans belong to one verified borrowing.
-          </p>
+          <p>{plan.orders.length === 3 && msg('gas')+' '}{msg('atomic')}</p>
           <button
             type="button"
             className="primary"
@@ -84,16 +77,13 @@ export function Allocation({
               })
             }
           >
-            Review all or nothing
+            {msg('together')}
           </button>
-          <p>
-            Prefer separate transactions? Confirm each loan separately. If you stop or another offer becomes
-            unavailable, earlier loans remain open. You may receive less than requested.
-          </p>
+          <p>{msg('separate')}</p>
         </>
       )}
       <button type="button" onClick={() => review(routeStep(pair, plan.orders, 0))}>
-        {plan.orders.length > 1 ? 'Review separately' : 'Review loan'}
+        {msg(plan.orders.length > 1 ? 'apart' : 'single')}
       </button>
     </section>
   )

@@ -21,6 +21,7 @@ import {
   TAKEOVER_POST_TYPES,
   offerPostCommitment,
   offerStake,
+  permitCanCarry,
   permitProofTypedData,
   predictVaultAddress,
   signatureProofTypedData,
@@ -156,12 +157,13 @@ describe('struct hash equals the vault rebuild', () => {
 
 describe('offerStake mirrors LibOfferCreate.creatorStake', () => {
   it('lender ERC-20: amountMax, else amount', () => {
-    expect(offerStake(params())).toEqual({ asset: USDC, tokenId: 0n, amount: 1_000n });
+    expect(offerStake(params())).toEqual({ asset: USDC, erc20: true, tokenId: 0n, amount: 1_000n });
     expect(offerStake(params({ amountMax: 3_000n })).amount).toBe(3_000n);
   });
   it('lender NFT: one ERC-721, or the ERC-1155 quantity', () => {
     expect(offerStake(params({ lendingAsset: NFT, assetType: 1, tokenId: 9n, quantity: 0n }))).toEqual({
       asset: NFT,
+      erc20: false,
       tokenId: 9n,
       amount: 1n,
     });
@@ -169,13 +171,13 @@ describe('offerStake mirrors LibOfferCreate.creatorStake', () => {
   });
   it('rental request: prepay total plus the buffer in force', () => {
     const p = params({ offerType: 1, lendingAsset: NFT, assetType: 1, prepayAsset: USDC, amount: 10n, durationDays: 7n });
-    expect(offerStake(p, { rentalBufferBps: 500n })).toEqual({ asset: USDC, tokenId: 0n, amount: 73n });
+    expect(offerStake(p, { rentalBufferBps: 500n })).toEqual({ asset: USDC, erc20: true, tokenId: 0n, amount: 73n });
     expect(() => offerStake(p)).toThrow(/rental buffer/);
   });
   it('borrower NFT collateral', () => {
     expect(
       offerStake(params({ offerType: 1, collateralAsset: NFT, collateralAssetType: 2, collateralTokenId: 3n, collateralQuantity: 5n })),
-    ).toEqual({ asset: NFT, tokenId: 3n, amount: 5n });
+    ).toEqual({ asset: NFT, erc20: false, tokenId: 3n, amount: 5n });
   });
   it('borrower ERC-20 collateral: collateralAmountMax, else collateralAmount; carry-over sets nothing aside', () => {
     expect(offerStake(params({ offerType: 1 })).amount).toBe(2n);
@@ -223,6 +225,17 @@ describe('proof typed data', () => {
     );
     expect(hashStruct({ data: td.message, primaryType: td.primaryType, types: td.types })).toBe(structHash);
     expect(() => hashTypedData(td)).not.toThrow();
+  });
+
+  it('refuses a Permit2 proof of an NFT whose token id is 0', () => {
+    for (const assetType of [1, 2]) {
+      const nft = params({ lendingAsset: NFT, assetType, tokenId: 0n, quantity: 1n });
+      const stake = offerStake(nft);
+      expect(stake).toMatchObject({ asset: NFT, erc20: false, tokenId: 0n, amount: 1n });
+      expect(permitCanCarry(stake)).toBe(false);
+      expect(() => permitProofTypedData(offerPostCommitment(nft, stake, { nonce: 1n, deadline: 1n }), 1, VAULT)).toThrow();
+    }
+    expect(permitCanCarry(offerStake(p))).toBe(true);
   });
 
   it('refuses a Permit2 proof of an NFT or of nothing', () => {

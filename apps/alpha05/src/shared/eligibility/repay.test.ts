@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCK_SWAP_INTENT, repayVerdict, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, type RepayInputs } from './repay';
+import { LOCK_SWAP_INTENT, repayVerdict, repayWindowOpen, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, type RepayInputs } from './repay';
 
 const copy = { text: (k: string) => k, format: (k: string) => k } as never;
 const PAYER = '0x00000000000000000000000000000000000000aa' as const;
@@ -15,6 +15,21 @@ const base: RepayInputs = {
   borrowerLock: 0,
 };
 const verdict = (over: Partial<RepayInputs>, payer: `0x${string}` = PAYER) => repayVerdict({ ...base, ...over }, payer, copy, 1);
+
+describe('repayWindowOpen', () => {
+  it('takes a running loan to the last second of its grace period', () => {
+    expect(repayWindowOpen(STATUS_ACTIVE, 2_000n, 2_000n)).toBe(true);
+    expect(repayWindowOpen(STATUS_ACTIVE, 2_000n, 2_001n)).toBe(false);
+  });
+  it('sets no date for a loan in fallback, and is closed for an ended one', () => {
+    expect(repayWindowOpen(STATUS_FALLBACK_PENDING, 2_000n, 9_999n)).toBe(true);
+    expect(repayWindowOpen(STATUS_FALLBACK_PENDING, null, 9_999n)).toBe(true);
+    expect(repayWindowOpen(1, 2_000n, 1_000n)).toBe(false);
+  });
+  it('does not guess while the date is unread', () => {
+    expect(repayWindowOpen(STATUS_ACTIVE, null, 1_000n)).toBeNull();
+  });
+});
 
 describe('repayVerdict', () => {
   it('is open for anyone but the lender on a running loan inside its grace period', () => {
@@ -40,6 +55,12 @@ describe('repayVerdict', () => {
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: false }).refusals[0]?.reason).toBe('repay.swapOrder');
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: null }).refusals[0]?.reason).toBe('repay.swapOrderUnread');
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT }).refusals[0]?.reason).toBe('repay.swapOrder');
+  });
+  it('is held by the holder’s own order, not by one anyone posted in the grace period', () => {
+    const at = (orderByAnyone: boolean | null) => verdict({ borrowerLock: LOCK_SWAP_INTENT, orderByAnyone });
+    expect(at(true).state).toBe('open');
+    expect(at(false).refusals[0]?.code).toBe('LiveIntentCommit');
+    expect(at(null).state).toBe('unknown');
   });
   it('does not hold for a lender listing (repayment is never held by one)', () => {
     // LockReason.EarlyWithdrawalSale sits on the LENDER token; the borrower

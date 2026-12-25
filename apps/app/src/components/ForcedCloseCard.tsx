@@ -763,7 +763,7 @@ export function ForcedCloseCard({
       // position appearing settles the loan that way instead.
       matchRace: true,
       actionBlock: true,
-      outcomeNote: copy.forcedClose.outcomeNoteFallback,
+      outcomeNote: copy.forcedClose.fallbackDivision,
       claimNote: copy.forcedClose.claimNoteFallback,
       receipt: 'fallback',
       // No sale, so no sale incentive; no match, so no matcher fee.
@@ -776,6 +776,18 @@ export function ForcedCloseCard({
       // The match dispatch returns before the route rule reverts, so a
       // match can still settle this loan.
       matchRace: true,
+      actionBlock: false,
+      outcomeNote: null,
+      claimNote: null,
+      receipt: 'standard',
+      incentive: null,
+    },
+    'value-unread': {
+      body: copy.forcedClose.valueUnread,
+      // Reached only after `defaultable` answered true.
+      overdue: true,
+      // The body names no outcome, so there is none for a match to change.
+      matchRace: false,
       actionBlock: false,
       outcomeNote: null,
       claimNote: null,

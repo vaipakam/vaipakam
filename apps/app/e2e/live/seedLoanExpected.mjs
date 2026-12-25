@@ -128,7 +128,7 @@ export function expectedRequestCreateOfferCall(intent, proof) {
  *  collateral, `collateralAmountMax` (= the typed collateral; the app's
  *  `offerStake`, no refinance tag so no carry-over). */
 export function requestStake(intent) {
-  return { asset: intent.collateralAsset, tokenId: 0n, amount: intent.collateralAmount };
+  return { asset: intent.collateralAsset, erc20: true, tokenId: 0n, amount: intent.collateralAmount };
 }
 
 /** The CreateOfferParams the intent maps to — shared by the createOffer

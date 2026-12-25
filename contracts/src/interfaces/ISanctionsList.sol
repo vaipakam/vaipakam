@@ -18,7 +18,7 @@ pragma solidity ^0.8.29;
  *
  *      Where no oracle is configured, `sanctionsOracle = address(0)`
  *      disables the check entirely (see `LibVaipakam.isSanctionedAddress`).
- *      That is fail-OPEN by design — the alternative is blocking every
+ *      That passes every wallet by design — the alternative is blocking every
  *      user on a chain with no source — so a retail deploy must not
  *      route real value while it is zero.
  */
@@ -27,4 +27,21 @@ interface ISanctionsList {
     ///         oracle's sanctions programme data. Pure view, no gas
     ///         impact beyond the surrounding tx.
     function isSanctioned(address addr) external view returns (bool);
+}
+
+/**
+ * @title  IPlatformSanctionsList
+ * @author Vaipakam Developer Team
+ * @notice The list a Diamond may be pointed at: it answers for the whole screen
+ *         ({ISanctionsList.isSanctioned}, its own record and any second screen
+ *         beside it) and for its own record alone.
+ * @dev    PLT-067: only an opening step asks the whole screen. Every other step
+ *         asks the own record, so a second screen that fails, stalls or answers
+ *         wrongly cannot hold back a close-out, a claim or a withdrawal. A
+ *         second screen itself needs only {ISanctionsList}.
+ */
+interface IPlatformSanctionsList is ISanctionsList {
+    /// @notice Whether the list's own record flags `who`. Never reads a second
+    ///         screen.
+    function listedByOwnList(address who) external view returns (bool);
 }
