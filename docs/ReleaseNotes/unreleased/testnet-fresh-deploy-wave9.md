@@ -26,4 +26,8 @@ walk may read, the other asked the feed registry for the wrong name of ETH. The
 priority fork test now also proves, on each of the three networks, that a wallet
 which has not accepted the Terms is refused by name and passes once it has.
 
+Alpha06 recognises a test token by its address and a fingerprint of its code. Its
+list now names the nine new test tokens, read from the three live networks; the
+wrapped tokens are the same as before.
+
 > Caveat: the arb-sepolia and bnb-testnet provenance stamps read "(dirty)" because the phases ran one after another and the first chain's uncommitted records counted; the source tree was clean.
