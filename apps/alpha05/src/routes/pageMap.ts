@@ -63,6 +63,7 @@ export const PAGES: readonly PageEntry[] = [
   { path: '/checkup', name: 'Security checkup', tier: 'basic', rows: 'protection level and security checkup (#3345)', order: 27, built: true, nav: false, currentApp: null },
   { path: '/private', name: 'Private offer', tier: 'basic', rows: 'private loan by link (#4204)', order: 26, built: true, nav: false, currentApp: null },
   { path: '/list', name: 'Shared list', tier: 'basic', rows: 'shared list of wallets by link (#4811)', order: 31, built: true, nav: false, currentApp: null },
+  { path: '/move', name: 'Move between borrowings', tier: 'basic', rows: 'move value between own borrowings (#4533)', order: 32, built: true, nav: false, currentApp: null },
 ];
 
 /** The current app's address for the same job, with this route's params

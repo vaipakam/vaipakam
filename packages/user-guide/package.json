@@ -18,6 +18,10 @@
       "types": "./src/sections.d.mts",
       "default": "./src/sections.mjs"
     },
+    "./segments": {
+      "types": "./src/segments.d.mts",
+      "default": "./src/segments.mjs"
+    },
     "./paths": {
       "types": "./src/paths.d.mts",
       "default": "./src/paths.mjs"

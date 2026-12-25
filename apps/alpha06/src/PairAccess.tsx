@@ -1,4 +1,6 @@
-import { useTransactionText } from './displayContext.ts'
+import { useTransactionText } from './transactionContext.ts'
+import { marketText } from './help/marketText.ts'
+import { DisplayLanguage } from './displayContext.ts'
 import { WalletAction } from './walletContext.ts'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -71,6 +73,7 @@ export function PairAccess({
   connect?: () => void
 }) {
   const txText = useTransactionText()
+  const m = marketText(useContext(DisplayLanguage))
   const terms = useContext(TermsContext)
   const { data, ready, failed, refresh } = state
   const [review, select] = useState<AccessSnapshot>()
@@ -103,7 +106,7 @@ export function PairAccess({
     return (
       <button className="access" onClick={connect}>
         <ShieldCheck />
-        <WalletAction fallback="Connect to check market access" />
+        <WalletAction fallback={m('connect')} />
       </button>
     )
   return (

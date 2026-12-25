@@ -1,3 +1,4 @@
+import { termSnapshot, type MarketIntent } from './termComparison.ts'
 import { useDisplayText } from './displayContext.ts'
 import {useOrderClock} from './useOrderClock.ts'
 import {currentOrders, utcStamp} from './datedOrder.ts'
@@ -133,7 +134,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                 <Icon />
                 {t(label)}
               </span>
-              <strong>{n}</strong>
+              <strong>{books.length ? n : '—'}</strong>
             </div>
           ))}
         </div>
@@ -318,7 +319,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
             <option key={x} value={x}>{t(x)}</option>
           ))}
         </select>
-        <select value={term} aria-label={t('Loan term')} onChange={(e) => days(e.target.value)}>
+        <div className="termFilter"><select value={term} aria-label={t('Loan term')} onChange={(e) => days(e.target.value)}>
           <option value="">{t('All terms')}</option>
           {[...new Set(rows.map((o) => o.days))]
             .sort((a, b) => a - b)
@@ -328,6 +329,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
               </option>
             ))}
         </select>
+        <Help topic="markets/order-term" /></div>
         <select value={sort} aria-label={t('Sort orders')} onChange={(e) => order(e.target.value)}>
           {['APR by side', 'Newest', 'Shortest term'].map((x) => (
             <option key={x} value={x}>{t(x)}</option>
@@ -481,18 +483,18 @@ export function Market({
   }
   const current = verified ? mergeMarket(feed, verified.changes, verified.snapshot) : feed
   useOrderClock(current.orders)
-  const orders = currentOrders(current.orders).filter((x) => x.pair === pair.id),
+  const now = Date.now()
+  const orders = currentOrders(current.orders, now / 1000).filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [picked, copy] = useState<PickRate>()
   const text = useDisplayText()
   const [tab, choose] = useState('Order book')
   const [date, setDate] = useState('')
-  const [budget, setBudget] = useState({ apr: 0, amount: 0n })
+  const [budget, setBudget] = useState<MarketIntent>({ apr: 0, amount: 0n, mode: 'find' })
   const [lend, setLend] = useState(initialLend)
   // Re-evaluate the UTC term even if the market feed is idle.
   const [, refreshTerm] = useState(0)
   useEffect(() => {
-    if (!date) return
     const refresh = () => refreshTerm(value => value + 1)
     const timer = setInterval(refresh, 15000)
     document.addEventListener('visibilitychange', refresh)
@@ -500,8 +502,9 @@ export function Market({
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [date])
-  const days = termDays(date, Date.now())
+  }, [])
+  const days = termDays(date, now)
+  const snapshot = termSnapshot(orders, pair.id, now, viewer ?? account, lend, days, budget.draft, feed.time)
   return (
     <>
       <a href="#/markets" className="back">
@@ -509,8 +512,8 @@ export function Market({
         {text('All markets')}
       </a>
       <div className="between">
-        <h1>
-          <Identity pair={pair} />
+        <h1 className="pairHeading">
+          <Identity pair={pair} /><Help topic="markets/pair" />
         </h1>
         <span className="tag"><Badge id={networkId} /></span>
       </div>
@@ -520,7 +523,7 @@ export function Market({
       </div>
       {!orders.some(o=>!o.expiry||o.expiry>Date.now()/1000)&&<div className="panel pad">
         <strong>{text('No open direct orders in this snapshot')}</strong>
-        <p>Check Auto-lend for other liquidity or post your own terms. Funding depends on matching. Cancel an unfilled order to release its reserved funds.</p>
+        <p>Auto-lend and posted orders have separate availability. Funding depends on matching. Cancelling an unfilled order releases its reserved funds.</p>
         <div className="networks"><a href={'#/markets/'+pair.id+'/post-lend'}>{text('Post lending offer')}</a><a href={'#/markets/'+pair.id+'/post-borrow'}>{text('Post borrowing request')}</a></div>
       </div>}
       {account && (
@@ -572,6 +575,9 @@ export function Market({
                   document.querySelector('.ticket')?.scrollIntoView({ block: 'start' })
                 }}
                 budget={budget}
+                lend={lend}
+                snapshot={snapshot}
+                setDate={setDate}
                 pair={pair}
                 rows={orders}
                 account={account}
@@ -617,7 +623,7 @@ export function Market({
             </section>
           )}
         </div>
-        <Ticket initialPost={initialPost}
+        <Ticket initialPost={initialPost} snapshot={snapshot}
           compareTerm={() => {
             choose('Order book')
             requestAnimationFrame(() => {

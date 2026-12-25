@@ -176,3 +176,30 @@ test('vault sending status is separate from storage support', () => {
   assert.equal(vaultAvailability({fields, sending: {'vault-outflow': false}}), 'disabled')
   assert.equal(vaultAvailability({fields, sending: {'vault-outflow': true}}), 'enabled')
 })
+
+import { preferenceResult } from '../src/alertPreferences.ts'
+
+test('preference saves require a matching service response and distinguish refusals from a lost reply', () => {
+  assert.equal(preferenceResult(200, {ok:true}), 'saved')
+  assert.equal(preferenceResult(200, {ok:true,push:'unchanged'}), 'saved')
+  for (const [code,error,expected] of [
+    [400,'invalid-json','invalid'], [400,'invalid-payload','invalid'], [413,'body-too-large','invalid'],
+    [400,'chain-not-configured','network'], [400,'verification_failed','expired'],
+    [401,'signature-required','signature'], [401,'verification_failed','signature'],
+    [409,'request-superseded','superseded'], [409,'request-already-used','repeat'],
+    [409,'push-unavailable','push'], [429,'rate-limited','limited'], [429,'verification_failed','limited'],
+    [503,'verification-unavailable','unverified'], [503,'order-unavailable','unavailable'],
+    [503,'outflow-unavailable','unavailable'], [503,'optout-unavailable','unavailable'],
+    [503,'rate-limit-binding-missing','unavailable'], [503,'rate-limit-unavailable','unavailable'],
+  ] as const) {
+    assert.equal(preferenceResult(code, {error,reason:'not display copy'}),expected)
+    assert.equal(preferenceResult(502,{error}), 'unknown')
+    assert.equal(preferenceResult(code,{ok:true,error}), 'unknown')
+  }
+  for (const body of [undefined,null,[],{},'OK',{ok:'true'},{ok:true,error:'oops'}]) {
+    assert.equal(preferenceResult(200,body),'unknown')
+  }
+  assert.equal(preferenceResult(202,{ok:true}),'unknown')
+  assert.equal(preferenceResult(409,{error:['request-superseded']}),'unknown')
+  assert.equal(preferenceResult(503,{error:'unexpected'}),'unknown')
+})

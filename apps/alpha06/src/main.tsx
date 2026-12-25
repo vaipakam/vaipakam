@@ -6,9 +6,10 @@ import { AccountNotices, useAccountNotices } from './AccountNotices.tsx'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
+import { prepareGuide } from './help/useGuide.ts'
 import { Guide, Help } from './help/Guide.tsx'
 import { recentLoans } from './discovery.ts'
-import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
+import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters, NetworkStatus } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
 import { network } from './chains.ts'
 import { initial, remember, languages, translate, label } from './language.ts'
@@ -18,7 +19,7 @@ import { listen } from './marketPush.ts'
 import { indexer, supportedNetwork } from './network.ts'
 import { pendingReview } from './walletSession.ts'
 import type { Renewal } from './planning.ts'
-import { useWallet, WalletRoot, WalletPicker } from './wallet.tsx'
+import { useWallet, WalletRoot, WalletSession } from './wallet.tsx'
 import { routeStep } from './routing.ts'
 import { useWalletMarket } from './useWalletMarket.ts'
 import { Welcome, TermsContext } from './Welcome.tsx'
@@ -26,7 +27,7 @@ import { lazy, Suspense } from 'react'
 import { subscribe } from './confirmations.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, Bell, BriefcaseBusiness, Settings, LayoutGrid, RefreshCw, Wallet, Layers3 } from 'lucide-react'
+import { Activity, Bell, BriefcaseBusiness, Settings, LayoutGrid, RefreshCw, Wallet, X, Layers3 } from 'lucide-react'
 import { load, pairs, short, type Feed } from './model.ts'
 import { Dialog, History, Identity } from './ui.tsx'
 const ChannelSettings = lazy(() => import('./Channels.tsx').then(m => ({ default: m.ChannelSettings })))
@@ -80,7 +81,7 @@ function Root() {
   }, [])
   const light = appearance === 'system' ? system : appearance === 'light'
   return (
-    <WalletPicker light={light}>
+    <WalletSession>
       <App
         light={light}
         appearance={appearance}
@@ -91,7 +92,7 @@ function Root() {
           } catch {}
         }}
       />
-    </WalletPicker>
+    </WalletSession>
   )
 }
 function App({ light, appearance, theme }: { light: boolean; appearance: string; theme: (value: string) => void }) {
@@ -105,12 +106,17 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     openError,
     open,
     cancelPairing,
+    picker,
+    pickerFailed,
+    loadingPicker,
+    cancelLoading,
     status,
     restoring,
     isPending,
     error: switchError,
-  } = useWallet()
+  } = useWallet(light)
   const [lang, setLang] = useState(initial)
+  useEffect(() => prepareGuide(lang), [lang])
   const t = (key: string) => translate(lang, key)
   const [[path, id, payload, listLink], go] = useState(route),
     [feed, data] = useState<Feed>(),
@@ -180,6 +186,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
 
   const section = sections.find(([key]) => key === id)?.[0] ?? 'positions'
   const switching = status === 'switch'
+  const localMenu = safe || switching || (pickerFailed && !!account)
   useEffect(() => showWalletMenu(false), [status, viewing])
   const privatePage = page === 'portfolio' && id === 'private'
   const inbox = page === 'activity' && id === 'alerts',
@@ -238,15 +245,16 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const directory = browse && !(itemPage && payload)
   const showCurrent = (!directory && !marketLog) || networks.ids.includes(networkId)
   const needsWallet = (page === 'portfolio' && section !== 'networks') || inbox || pair || (itemPage && payload)
+  const walletNetwork = chains.find(c => c.id === chainId)?.name ?? (chainId === undefined ? t('Unknown network') : String(chainId))
   const switchPanel = (
     <section className="walletRoute panel">
       <Mark id={networkId} />
       <div>
-        <strong>Actions on {network.name}</strong>
-        <small>Wallet on {chains.find(c => c.id === chainId)?.name ?? ('chain ' + chainId)}. Browsing works across networks.</small>
-        {switchError && <small role="alert">Switch in your wallet or try again here.</small>}
+        <strong>{t('Actions on {network}').replace('{network}', network.name)}</strong>
+        <small>{t('Wallet on {network}. Browsing works across networks.').replace('{network}', walletNetwork)}</small>
+        {switchError && <small role="alert">{t('Network switch not confirmed.')}</small>}
       </div>
-      <button onClick={connect} disabled={isPending}>{isPending ? 'Switching…' : 'Switch to ' + network.name}</button>
+      <button onClick={connect} disabled={isPending}>{isPending ? t('Switching…') : t('Switch to {network}').replace('{network}', network.name)}</button>
     </section>
   )
   const portfolioPath = section === 'positions' ? 'portfolio' : 'portfolio/' + section
@@ -298,20 +306,22 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </button>
             <button
               className="primary"
-              onClick={safe || switching ? () => showWalletMenu(true) : connect}
-              aria-label={switching ? 'Wallet network options' : undefined}
-              disabled={status === 'checking' || isPending}
+              onClick={cancelLoading ?? (localMenu ? () => showWalletMenu(true) : connect)}
+              aria-label={loadingPicker ? t('Cancel opening the wallet menu') : switching ? t('Wallet network options') : undefined}
+              disabled={!loadingPicker && (status === 'checking' || isPending)}
             >
-              <Wallet />
-              {account
-                ? short(account)
-                : status === 'switch'
-                  ? viewing ? short(viewing) : 'Wallet'
-                  : restoring
-                    ? 'Restoring wallet…'
-                    : status === 'checking'
-                      ? 'Checking…'
-                      : t('Connect wallet')}
+              {loadingPicker ? (
+                <>{t('Loading…')}<X aria-hidden className="cancelMenuLoad" /></>
+              ) : (
+                <>
+                  <Wallet />
+                  {viewing ? <bdi>{short(viewing)}</bdi>
+                    : switching ? t('Wallet')
+                    : restoring ? t('Restoring wallet…')
+                    : status === 'checking' ? t('Checking…')
+                    : t('Connect wallet')}
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -344,7 +354,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   ))}
                 </div>
               </details>
-              {lang !== 'en' && <small>{t('Some transaction details and signing requests remain in English.')}</small>}
+              {lang !== 'en' && <small className="languageNotice">{t('Some transaction details and signing requests remain in English.')}</small>}
               {account && (
                 <>
                   <button
@@ -400,22 +410,28 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             }}
           />
         )}
-        {lang !== 'en' && <small>{t('Some transaction details and signing requests remain in English.')}</small>}
+        {lang !== 'en' && <small className="languageNotice">{t('Some transaction details and signing requests remain in English.')}</small>}
+        {pickerFailed && (
+          <div role="alert" className="walletLoadNotice">
+            <span>{t('The wallet menu could not load. Reloading clears unsaved edits.')}</span>
+            <Help topic="start/wallet" />
+          </div>
+        )}
         {cancelPairing && (
-          <div className="between risk" role="status">
-            Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
-            <button onClick={cancelPairing}>Cancel and reload</button>
+          <div className="walletWaiting risk" role="status">
+            <span>{t('Connection pending. Reloading stops this page waiting and clears unsaved edits.')}</span>
+            <button onClick={cancelPairing}>{t('Cancel and reload')}</button>
           </div>
         )}
         {openError && !account && (
-          <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
+          <p role="alert">{t('Could not connect to the host wallet on {network}.').replace('{network}', network.name)}</p>
         )}
         {switching && !walletMenu && (needsWallet || switchError) && switchPanel}
         {status === 'failed' && (
           <div role="alert" className="alertNote">
-            Could not verify this wallet.
+            {t('Could not verify this wallet.')}
             <button onClick={connect} disabled={isPending}>{t('Retry')}</button>
-            <button onClick={() => disconnect()}>Disconnect</button>
+            <button onClick={() => disconnect()}>{t('Disconnect')}</button>
           </div>
         )}
         {showCurrent && feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
@@ -442,7 +458,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </p>
         )}
         {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
-        {showCurrent && error && (
+        {showCurrent && error && !directory && !marketLog && (
           <p role="alert">
             {network.name} · {t('Market data could not refresh. The index may be catching up with this deployment.')} {feed ? t('Showing an older snapshot. Verify orders before signing.') : ''}{' '}
             <button onClick={refresh}>{t('Retry')}</button>
@@ -459,6 +475,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>}
           </div>
         )}
+        {directory && <NetworkStatus data={networks} refresh={refresh} stale={!!feed}/>}
             {account && notices.page && <Suspense fallback={null}><RecentEvents key={account} wallet={account} rows={notices.page.events} visible={inbox}/></Suspense>}
         {page === 'activity' && (
           <>
@@ -474,6 +491,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 {t('Needs attention')}
               </a>
             </div>
+            {marketLog && <NetworkStatus data={networks} refresh={refresh} stale={!!feed}/>}
             {marketLog && <NetworkFilters data={networks} all={t('All networks')} hint="Filter market activity. Your wallet network stays unchanged."/>}
             {personal && viewing && <>
               <NetworkFilters data={historyNetworks} all={t('All networks')} hint="The indexer checks this address on each selected network."/>
@@ -699,11 +717,11 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           />
         )
       )}
-      {(safe || switching) && walletMenu && (
-        <Dialog topic="start/wallet" title="Connected wallet" close={() => showWalletMenu(false)}>
-          <p className="walletAddress">{viewing}</p>
+      {localMenu && walletMenu && (
+        <Dialog topic="start/wallet" title={t('Connected wallet')} close={() => showWalletMenu(false)}>
+          <p className="walletAddress" dir="ltr">{viewing}</p>
           {switching && switchPanel}
-          <button onClick={() => disconnect()}>Disconnect</button>
+          <button onClick={() => disconnect()}>{t('Disconnect')}</button>
         </Dialog>
       )}
       {help && (
@@ -727,7 +745,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       )}
     </div>
   )
-  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}><NoticeLanguage.Provider value={lang}><DisplayLanguage.Provider value={lang}>{layout}</DisplayLanguage.Provider></NoticeLanguage.Provider></SwitchTarget.Provider></TermsContext.Provider>
+  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}><NoticeLanguage.Provider value={lang}><DisplayLanguage.Provider value={lang}>{layout}{picker}</DisplayLanguage.Provider></NoticeLanguage.Provider></SwitchTarget.Provider></TermsContext.Provider>
 }
 createRoot(document.getElementById('root')!).render(
   !supportedNetwork ? (

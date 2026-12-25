@@ -275,6 +275,10 @@ test('hand steps sign through vk_cast_send and never carry a key or a literal RP
     assert.doesNotMatch(l, /https?:\/\//);
     assert.doesNotMatch(l, /#/);
   }
+  // Each names its chain, so its sends take that chain's gas price.
+  for (const l of cmds.filter((x) => /vk_cast_send|--broadcast/.test(x))) {
+    assert.ok(l.includes(` VK_CHAIN=${l.split(' ')[1]}; `), l);
+  }
   assert.ok(cmds.filter((l) => / R=/.test(l)).every((l) => /R="\$\{RPC:-\$[A-Z_]+_RPC_URL\}"/.test(l)));
 });
 
@@ -493,4 +497,19 @@ test('a step armed without the pass it sits in is refused on any network', () =>
   const d = real();
   for (const l of Object.values(d.keeper.armed)) l.splice(l.indexOf('REWARD_HORIZON_HEARTBEAT_ENABLED'), 1);
   assert.match(armedProblems(d).join('\n'), /REWARD_ENTRY_SETTLE_ENABLED arms a step of a pass that REWARD_HORIZON_HEARTBEAT_ENABLED gates/);
+});
+
+test('the plan reads the reward custody back and never activates it: configure does that', () => {
+  const spell = readFileSync(new URL('../../../contracts/script/DiamondConfigSpell.s.sol', import.meta.url), 'utf8');
+  assert.match(spell, /custody\.fresh\(\)/, 'the configure spell activates the custody');
+  const d = real();
+  const lines = plan(d).split('\n');
+  assert.ok(!lines.some((l) => l.includes('ActivateRewardCustody.s.sol')), 'no hand activation in the plan');
+  for (const s of Object.keys(d.chains)) {
+    const at = lines.findIndex((l) => l.startsWith(`cmd ${s} -- `) && l.includes("'rewardCustodyActivated()(bool)'"));
+    assert.ok(at > lines.indexOf(`step ${s} configure`), `${s}: read back after configure`);
+    const rec = lines[at + 1];
+    assert.ok(rec.startsWith(`cmd ${s} -- set -eo pipefail; `), `${s}: both comparisons decide`);
+    assert.ok(rec.includes(`/${s}/reward-custody-activated.json`) && rec.includes('.diamond') && rec.includes('.holder'));
+  }
 });

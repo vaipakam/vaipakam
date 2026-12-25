@@ -15,6 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseGuide, guideFileName } from '@vaipakam/user-guide/sections';
+import { completeGuides } from '@vaipakam/user-guide/segments';
 import { GUIDE_DIR } from '@vaipakam/user-guide/paths';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,10 +30,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 export function checkGuideTopics(registry, guides) {
   const problems = [];
   const byMode = { Basic: [], Advanced: [] };
+  // As the sheet shows them: a section with no translation yet is the English one.
+  const shown = completeGuides(Object.fromEntries(guides.map((g) => [g.file, g.text])));
   for (const g of guides) {
     const name = guideFileName(g.file);
     if (!name) continue;
-    const { sections } = parseGuide(g.text);
+    const { sections } = parseGuide(shown[g.file]);
     byMode[name.mode].push({ locale: name.locale, sections: new Map(sections.map((s) => [s.anchor, s])) });
   }
   for (const mode of ['Basic', 'Advanced']) {

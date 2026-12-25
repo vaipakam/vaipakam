@@ -1,19 +1,3 @@
-# Vaipakam — Benutzerhandbuch (Basic-Modus)
-
-Verständliche, alltagssprachliche Erklärungen zu jeder Karte in der
-App. Jeder Abschnitt entspricht einem `(i)`-Info-Symbol neben einem
-Karten-Titel.
-
-> **Sie lesen die Basic-Version.** Sie entspricht dem **Basic**-Modus
-> der App (die einfachere Ansicht mit weniger Steuerelementen und
-> sichereren Voreinstellungen). Für eine technischere, detailliertere
-> Anleitung wechseln Sie die App in den **Advanced**-Modus — öffnen
-> Sie Einstellungen (Zahnrad-Symbol oben rechts) → **Modus** →
-> **Advanced**. Die "Mehr erfahren"-Links (i) in der App öffnen dann
-> das Advanced-Handbuch.
-
----
-
 <a id="chapter.dashboard"></a>
 
 ## Dashboard
@@ -530,22 +514,6 @@ angesammelt haben. Nichts davon ändert sich, sobald der Loan
 eröffnet ist. (Wenn andere Konditionen gebraucht werden,
 refinanzieren — die App erstellt einen frischen Loan und zahlt
 diesen in derselben Transaktion ab.)
-
-<a id="loan-details.collateral-risk"></a>
-
-### Collateral & Risiko
-
-Das Collateral auf diesem Loan, plus die Live-Risikozahlen —
-Health Factor und LTV. **Health Factor** ist ein einziger
-Sicherheitsscore: über 1 bedeutet, dass das Collateral den Loan
-bequem deckt; nahe 1 bedeutet, dass es riskant ist und der Loan
-liquidiert werden könnte. **LTV** ist "wie viel wurde geliehen vs.
-dem Wert dessen, was hinterlegt wurde". Die Schwellen, an denen
-die Position unsicher wird, stehen auf derselben Karte.
-
-Wenn das Collateral illiquid ist (ein NFT oder ein Token ohne
-Live-Preisfeed), können diese Zahlen nicht berechnet werden. Beide
-Seiten haben diesem Ergebnis bei der Offer-Erstellung zugestimmt.
 
 <a id="loan-details.collateral-risk:lender"></a>
 
@@ -1091,33 +1059,6 @@ Sicherheit (oder was davon übrig ist) für den Leihenden, oder ein
 NFT, das am Ende einer Miete zurückkommt. Home listet sie zuerst
 und schickt dich zu Claims, wo jeder Betrag vor dem Abholen steht.
 
-<a id="home-loans"></a>
-
-### Home: Deine Loans
-
-Jeder laufende Loan zeigt deine Seite, seine Bedingungen, seine
-Sicherheit und seine nächste Frist, die dringendste zuerst. Ein
-Loan ist an seinem Fälligkeitsdatum fällig. Danach läuft eine
-Kulanzfrist, in der der Leihende noch mit einer Verspätungsgebühr
-zurückzahlen kann. Endet sie, kann jeder den Default auslösen, der
-den Loan aus der Sicherheit begleicht. Der Health Factor vergleicht
-den Wert der Sicherheit mit der Schuld: unter 1 kann der Loan
-liquidiert werden. Ein Loan in einem Asset ohne Preis hat keinen
-Health Factor. Loans aus einem deiner Angebote werden zusammen
-gezeigt.
-
-Ein Loan mit periodischer Zinszahlung hat zusätzlich Stichtage, bis einschließlich seines Fälligkeitsdatums. Zinsen, die nach der Kulanzfrist eines Stichtags noch offen sind, können durch den Verkauf von Sicherheiten bezahlt werden, und der Loan bleibt offen; Home zeigt den nächsten Stichtag und stellt einen offenen nach vorn, auch wenn er auf das Fälligkeitsdatum fällt, weil seine Kulanzfrist vor der des Loans enden kann. Das Protokoll kann diese Abrechnung abschalten; Home sagt dann, dass an einem Stichtag keine Sicherheit verkauft wird.
-
-<a id="home-exposure"></a>
-
-### Home: Verliehen und geliehen
-
-Wenn du verleihst und leihst, vergleicht Home beide Seiten nach dem
-heutigen Wert. Loans, die nicht bewertet werden können, etwa NFTs
-oder Assets ohne Preis, werden gezählt und herausgelassen, und Home
-nennt die größere Seite nur, wenn sie das Ergebnis nicht ändern
-könnten.
-
 <a id="home-faucet"></a>
 
 ### Home: Test-Assets
@@ -1192,12 +1133,6 @@ Die Eröffnung eines Kredits kostet einen kleinen Anteil des Betrags, einmalig, 
 
 Ein Kredit kann dich deine Sicherheit kosten. Hast du bis zum Ende der Nachfrist nicht zurückgezahlt, fällt der Kredit aus und der Verleiher wird aus deiner Sicherheit bezahlt: für ihn verkauft, wo das Protokoll es kann, unverändert übergeben, wo nicht. Bei liquider Sicherheit kann jeder den Kredit liquidieren, wenn ihr Wert fällt, bis der Health Factor unter 1 sinkt, und du verlierst Sicherheit. Bei Zinsen für die volle Laufzeit schuldest du die Zinsen der ganzen Laufzeit auch bei früher Rückzahlung. Mit einem Zinsplan wird eine verpasste Periode durch den Verkauf eines Teils deiner Sicherheit bezahlt. Deine Sicherheit bleibt gesperrt, bis der Kredit zurückgezahlt oder abgewickelt ist.
 
-<a id="borrow-request"></a>
-
-### Borrow: Eine eigene Anfrage stellen
-
-Passt kein Angebot, kannst du für deine beiden Tokens eine eigene Kreditanfrage stellen: den genauen Betrag, den Zinssatz, den du zahlst, die Laufzeit und die Sicherheit, die du sperrst. Beim Stellen wandert die Sicherheit aus deiner Wallet in deinen eigenen Vault und bleibt dort, solange die Anfrage offen ist. Ein Verleiher, der sie annimmt, eröffnet den Kredit sofort zu deinen Bedingungen, ohne dich noch einmal zu fragen; der Betrag, abzüglich der Eröffnungsgebühr, kommt in deiner Wallet an. Ab fünf Minuten nach dem Stellen kannst du stornieren, und die Sicherheit kehrt in deine Wallet zurück. Eine abgelaufene Anfrage kann nicht mehr angenommen werden; ihre Sicherheit bleibt in deinem Vault, bis du oder jemand anderes sie schließt, und geht dann nur an deine Wallet zurück. Solange die Angebotsseite der nächsten App noch nicht gebaut ist, verfolgst, stornierst und schließt du eine Anfrage auf der Angebotsseite der aktuellen App; die Prüfung sagt das, bevor etwas gesperrt wird. Unter jedem Betrag, den du eingibst, zeigt das Formular, wie hoch das Protokoll ihn jetzt bewertet, in seiner eigenen Einheit; für ein Asset ohne Preis sagt es das statt einer Zahl.
-
 <a id="borrow-request-terms"></a>
 
 ### Borrow: Die Bedingungen der Anfrage
@@ -1215,12 +1150,6 @@ Passt ein offenes Angebot eines Verleihers schon zu deiner Anfrage, zeigt die Ap
 ### Borrow: Ein NFT als Sicherheit
 
 Eine Anfrage kann statt eines Tokens ein NFT sperren. Wählen Sie die Sammlung als das, was Sie sperren (die Test-Sammlungen sind als NFTs gekennzeichnet, oder fügen Sie eine Adresse ein); ob eine Adresse ein Token oder eine NFT-Sammlung ist, wird aus ihrem Vertrag gelesen. Geben Sie dann die Nummer des NFT ein, seine Token-ID, die Ihre Wallet oder die Seite der Sammlung zeigt; das Formular sagt sofort, ob Ihre Wallet es hält. Das Protokoll bewertet ein NFT mit null, egal wofür es anderswo verkauft wird: Ein Darlehen darauf hat keinen Beleihungswert und keine preisbasierte Liquidation, und zahlen Sie bis zum Ende der Kulanzfrist nicht zurück, erhält der Kreditgeber das NFT selbst. Beim Stellen bittet die App Ihre Wallet, dem Protokoll nur dieses eine NFT freizugeben, nie den Rest Ihrer Sammlung, und die Übertragung in Ihren Tresor hebt diese Freigabe von selbst auf; stoppt die Anfrage nach der Freigabe, bittet die App, sie zurückzusetzen, und sagt, ob das geschah. NFTs, die in Stückzahlen vorkommen (Multi-Token-Sammlungen), funktionieren genauso, mit einer Menge: Geben Sie die Nummer des Tokens ein und wie viele davon Sie sperren, und das Formular sagt, wie viele Ihre Wallet hält. Eine solche Sammlung kann kein einzelnes Token freigeben, nur alle Ihre Tokens darin; daher erteilt das Einstellen diese Freigabe nur für diese Anfrage und nimmt sie danach in einem weiteren Wallet-Schritt zurück, ob die Anfrage durchging oder nicht; eine Freigabe, die Sie schon vorher erteilt hatten, bleibt, wie Sie sie gesetzt haben. Das Annehmen eines Kreditgeberangebots, das ein NFT verlangt, geschieht vorerst weiterhin in der aktuellen App.
-
-<a id="borrow-request-range"></a>
-
-### Borrow: Eine Betragsspanne (Erweitert)
-
-Im erweiterten Modus kann eine Anfrage eine Spanne annehmen: den kleinsten und den größten Betrag, den ein Kreditgeber verleihen darf, zu Ihrem einen Zinssatz, und auf Wunsch eine kleinere Sicherheit für den kleinsten Kredit. Ein Kreditgeber, der die Anfrage direkt annimmt, verleiht den kleinsten Betrag und sperrt nur die dafür festgelegte Sicherheit; der Rest geht an Ihre Wallet zurück. Matches dürfen mehr verleihen, bis zum größten Betrag, solange das Matching im Netzwerk eingeschaltet ist; die Prüfung sagt, ob es das ist, und dass die Spanne bei ausgeschaltetem Matching nur einmal gefüllt wird. Das Protokoll lehnt einen größten Betrag ab, den Ihre Sicherheit zu heutigen Preisen nicht trägt, und die Prüfung nennt das Höchste, was sie trägt. Die Prüfung zeigt den Beleihungswert an beiden Enden und warnt, wenn ein Kreditgeber die Anfrage zu heutigen Preisen nicht direkt annehmen könnte. Im erweiterten Modus gesetzte Optionen gelten weiter, wenn Sie zu Basis wechseln: Das Formular sagt es und lässt Sie sie löschen. Ein Match sperrt nur die Sicherheit, die sein Kreditgeber verlangt, mindestens aber den Boden; daher nennt die Prüfung den größten Match von deiner ganzen Sicherheit bis hinunter zum Boden und warnt, dass ein gematchter Kredit riskanter starten kann als ein direkter. Solange das Matching eingeschaltet ist, bleibt die Sicherheit, die ein Match nicht sperrt, für spätere Matches bei der Anfrage und kommt erst an Ihre Wallet zurück, wenn die Anfrage schließt oder Sie sie stornieren.
 
 <a id="borrow-request-fill"></a>
 
@@ -1270,12 +1199,6 @@ Die Eröffnungsgebühr trägt der Kreditnehmer: ein kleiner Anteil des Betrags, 
 
 Beim Verleihen können Sie Geld verlieren. Hat der Kreditnehmer bis zum Ende der Nachfrist nicht zurückgezahlt, fällt der Kredit aus und Sie werden aus den Sicherheiten bezahlt: für Sie verkauft, wo das Protokoll es kann, unverändert übergeben, wo nicht; ein Verkauf kann weniger einbringen, als Ihnen geschuldet wird. Bei liquiden Sicherheiten kann jeder den Kredit liquidieren, sobald sein Health Factor unter 1 fällt; der Verkauf zahlt Sie zuerst, aber ein starker Kursrückgang kann weniger übrig lassen, als Ihnen geschuldet wird. Ein illiquider Token wird mit null bewertet, daher gibt es keine preisbasierte Liquidation, und bei einem Ausfall erhalten Sie alle Sicherheiten, was immer sie wert sind. Sie können den Betrag nicht vor Ende des Kredits zurücknehmen; früher aussteigen heißt, Ihre Position an einen anderen Kreditgeber zu verkaufen. Bei anteiligen Zinsen bringt eine vorzeitige Rückzahlung Ihnen weniger. Eine Pause verschiebt das Fälligkeitsdatum nach hinten, und die Zinsen laufen währenddessen weiter.
 
-<a id="lend-offer"></a>
-
-### Lend: Ein eigenes Angebot veröffentlichen
-
-Passt keine Anfrage, können Sie für Ihre zwei Token ein eigenes Kreditangebot veröffentlichen: den genauen Betrag, den Sie verleihen, den Zinssatz, den Sie verlangen, die Laufzeit und die Sicherheit, die ein Kreditnehmer sperren muss. Beim Veröffentlichen wandert der Betrag aus Ihrer Wallet in Ihren eigenen Vault und bleibt dort gesperrt, solange das Angebot offen ist. Ein Kreditnehmer, der es annimmt, eröffnet den Kredit sofort zu Ihren Bedingungen, ohne Sie erneut zu fragen: Er erhält den Betrag abzüglich seiner Eröffnungsgebühr, und seine Sicherheit wird in seinem Vault für Sie gesperrt. Solange das Matching im Netzwerk eingeschaltet ist, kann jeder Ihr Angebot außerdem mit der Anfrage eines Kreditnehmers zusammenführen; ohne Teile verleiht ein solcher Kredit Ihren gesamten Betrag zu Ihrem Zinssatz, gegen mindestens die Sicherheit, die Sie verlangen. Die Prüfung sagt, ob das Matching gerade eingeschaltet ist. Ab fünf Minuten nach dem Veröffentlichen können Sie stornieren, und der Betrag kehrt in Ihre Wallet zurück. Ein abgelaufenes Angebot kann nicht mehr angenommen werden; sein Betrag bleibt in Ihrem Vault, bis Sie oder irgendjemand es schließt, und kehrt dann nur in Ihre Wallet zurück. Bis die Angebotsseite der nächsten App gebaut ist, verfolgen, stornieren und schließen Sie ein Angebot auf der Angebotsseite der aktuellen App; die Prüfung sagt das, bevor etwas gesperrt wird. Passt eine offene Kreditanfrage schon zu Ihrem Angebot, zeigt die App sie zuerst: Finanzieren Sie sie jetzt, zu ihren eigenen Bedingungen und innerhalb jeder Grenze, die Sie gesetzt haben, oder stellen Sie Ihr Angebot trotzdem ein.
-
 <a id="lend-offer-terms"></a>
 
 ### Lend: Die Bedingungen des Angebots
@@ -1293,12 +1216,6 @@ Unter dem Zinssatz zeigt die App auf beiden Formularen, dem Angebot eines Verlei
 ### Netzwerke mit öffentlicher Warteschlange
 
 Auf Ethereum, BNB Chain und Polygon (und dem BNB Testnet sowie Polygon Amoy) wartet eine gesendete Transaktion in einer öffentlichen Warteschlange, bevor sie aufgenommen wird, und wer diese Warteschlange beobachtet, auch Bots, kann sie sehen und zuerst handeln: ein Angebot annehmen, bevor Ihre Stornierung ankommt, oder auf einen Kredit reagieren, bevor Ihre Rückzahlung ankommt. Auf diesen Netzwerken sagt die Prüfung beim Einstellen, Annehmen oder Stornieren eines Angebots, beim Zurückzahlen und beim Nachlegen von Sicherheiten das deshalb, bevor sich Ihre Wallet öffnet. Manche Wallets können eine Transaktion stattdessen privat senden; sehen Sie in den Netzwerk- oder Sicherheitseinstellungen Ihrer Wallet nach. Die App kann diesen Weg nicht für Sie wählen, und der übliche Weg ändert nur, wer die Transaktion sieht, bevor sie ankommt. Base, Arbitrum und Optimism haben keine öffentliche Warteschlange, dort wird nichts angezeigt.
-
-<a id="lend-offer-parts"></a>
-
-### Lend: Ein Angebot in Teilen (Erweitert)
-
-Im Advanced-Modus kann ein Kreditangebot in Teilen verliehen werden. Der eingegebene Betrag bleibt der ganze Betrag: Beim Veröffentlichen wird alles gesperrt, und ein Kreditnehmer, der Ihr Angebot direkt annimmt, leiht alles. Sie geben den kleinsten Teil an, den ein Match verleihen darf. Solange das Matching im Netzwerk eingeschaltet ist, dürfen Matcher Ihr Angebot an mehrere Kreditnehmer verleihen, jeden Kredit zwischen dem kleinsten Teil und dem Rest, zu Ihrem Zinssatz. Jeder verlangt mindestens den Anteil Ihrer Sicherheit, der zu seinem Teil passt, abgerundet, und die Prüfung zeigt, was der kleinste Teil verlangt. Hat ein Match einen Teil verliehen, kann kein Kreditnehmer den Rest direkt annehmen; nur weitere Matches können das, und Sie können das Angebot stornieren, um den Rest zurückzunehmen. Bleibt weniger als der kleinste Teil übrig, gibt das Protokoll ihn an Ihre Wallet zurück und schließt das Angebot. Die Prüfung sagt, ob das Matching gerade eingeschaltet ist; solange es aus ist, eröffnet nur ein Kreditnehmer, der alles annimmt, einen Kredit. Der Ausführungsmodus wirkt wie bei einer Anfrage: standardmäßig teilweise, alles oder nichts für einen Kredit über den ganzen Betrag (also keine Teile) oder sofort oder storniert, was einen Ablauf braucht; er lässt sich nach dem Veröffentlichen nicht ändern. Das Protokoll lehnt ein Angebot ab, das weniger Sicherheit verlangt, als der ganze Betrag zu heutigen Preisen braucht, und die Prüfung nennt das Mindeste, das es verlangt. Im Advanced-Modus gesetzte Optionen gelten weiter, wenn Sie zu Basic wechseln: Das Formular sagt das und lässt Sie sie löschen. Ohne Teile wird ein Angebot immer nur ganz gefüllt, daher wird es als All or none eingestellt; Partial und Immediate or cancel brauchen Teile.
 
 <a id="lend-offer-schedule"></a>
 
@@ -1344,16 +1261,6 @@ Darunter folgen die Daten des Kredits (das Fälligkeitsdatum der aktuellen Laufz
 
 Halten Sie die Verleiher-Seite eines laufenden Kredits, zeigt die Seite auch Ihren Gebührenrabatt darauf: den Rabatt auf den Anteil des Protokolls an Ihren Zinsen. Er ist der niedrigere Wert aus Ihrem Rabatt bei Übernahme der Position und Ihrem Rabatt bei jeder Abrechnung, und die Seite sagt, wenn der erste ihn begrenzt. Er zählt nur, solange Ihre Gebührenrabatt-Einstellung an ist, und die Seite sagt, wenn sie aus ist. Der erweiterte Modus zeigt zusätzlich beide Werte, wie dieses Netzwerk den Rabatt gewährt und ob ein Full-Gebührentarif hinzukommt. Melden die Verträge dieses Netzwerks ihn noch nicht, sagt die Seite das, statt keinen Rabatt anzuzeigen.
 
-<a id="repay"></a>
-
-### Vollständig zurückzahlen
-
-Bei einem laufenden Kredit bietet die Seite an, ihn vollständig zurückzuzahlen. Zurückzahlen darf jeder außer dem Kreditgeber. Halten Sie die Kreditnehmerposition nicht, gibt Ihnen die Zahlung kein Recht auf die Sicherheit: Nur deren Inhaber kann sie abholen. Die Rückzahlung ist angehalten, sobald die Kulanzfrist abgelaufen ist (der Kredit geht dann in den Ausfall), und solange ein Swap-to-Repay-Auftrag offen ist.
-
-Der geschuldete Betrag wächst mit jeder Sekunde, und das Protokoll nimmt den Betrag zum Zeitpunkt, an dem Ihre Rückzahlung bestätigt wird. Die Prüfung zeigt zwei Zahlen: was es jetzt kostet und was es etwa dreißig Minuten später kosten würde. Ihre Wallet genehmigt genau die zweite Zahl. Hatten Sie schon mehr genehmigt, auch unbegrenzt, wird die Genehmigung für die Rückzahlung auf diese Zahl gesenkt, denn die Rückzahlung kennt selbst keinen Höchstbetrag. Die Genehmigung begrenzt den Betrag, nicht die Zeit: Eine später bestätigte Rückzahlung geht nur durch, solange der geschuldete Betrag noch hineinpasst, sonst wird sie abgelehnt und nichts bewegt sich. Bei einem Kredit, der die volle Laufzeit berechnet, wächst der Betrag vor dem Fälligkeitsdatum nicht, sodass auch eine spätere Rückzahlung noch durchgehen kann. Was die Rückzahlung von der Genehmigung nicht verbraucht, wird danach zurückgesetzt. Dann holt der Kreditnehmer die Sicherheit und der Kreditgeber Kapital und Zinsen unter Claims ab.
-
-Ist der Kredit über sein Fälligkeitsdatum hinaus und in der Nachfrist, zählt die Prüfung nach der Uhr der Chain bis zum Ende der Nachfrist herunter. Danach lehnt das Protokoll eine Rückzahlung ab und jeder kann einen Ausfall melden; die Transaktion, die zuerst gemined wird, gewinnt. Senden Sie die Rückzahlung also rechtzeitig; bei einer Stunde oder weniger sagt die Prüfung, dass Sie jetzt senden sollen. Eine Teilzahlung zeigt denselben Countdown.
-
 <a id="interest-schedule"></a>
 
 ### Zinsplan
@@ -1370,14 +1277,6 @@ Der Inhaber der Kreditnehmerposition kann auf der Seite eines laufenden Kredits 
 
 Die Prüfung zeigt den Teil, die Zinsen, das verbleibende Kapital und was die Freigabe abdeckt. Bei einem Pro-rata-Kredit vor seinem Fälligkeitsdatum sind die Zinsen exakt. Bei einem Kredit mit voller Laufzeitverzinsung oder nach dem Fälligkeitsdatum steht dort „höchstens“: Die Protokollzahl, die die App liest, enthält auch den Rest der Laufzeit oder eine Verzugsgebühr, die eine Teilzahlung nicht berechnet. Eine Teilzahlung wird zurückgehalten, solange eine Refinanzierungsanfrage für den Kredit oder ein Offset-Angebot auf der Kreditnehmerposition aktiv ist, und sobald die Nachfrist abgelaufen ist.
 
-<a id="add-collateral"></a>
-
-### Sicherheiten hinzufügen
-
-Wer die Kreditnehmerposition hält, kann einem laufenden Kredit auf dessen Seite Sicherheiten hinzufügen. Das erhöht den Health Factor des Kredits und senkt seinen Beleihungsauslauf, sodass er weiter von einer Liquidation entfernt ist. Sie fügen mehr vom selben Token hinzu, den der Kredit bereits hält: Das Protokoll nimmt keinen anderen. Das geht unabhängig davon, ob sich sein Preis lesen lässt; solange nicht, sind Health Factor und Beleihungsauslauf nicht bekannt, und ein Kredit im Fallback läuft nicht wieder an. Ein Kredit mit einem NFT als Sicherheit lässt sich nicht aufstocken. Geben Sie den Betrag ein; das Formular zeigt, was Ihre Wallet hält.
-
-Die Prüfung zeigt die Sicherheiten jetzt und danach, wo sie liegen (in Ihrem Tresor, bis zum Ende des Kredits an ihn gebunden), sowie Health Factor und Beleihungsauslauf des Kredits jetzt. Ihre Wallet genehmigt genau den Betrag, falls Ihre Genehmigung ihn nicht schon abdeckt, und die App probiert die Aufstockung zuerst als Testlauf. Danach zeigt die App Health Factor und Beleihungsauslauf, wie das Protokoll sie nach der Aufstockung berechnet. Das Hinzufügen bleibt auch möglich, während das Protokoll pausiert ist. Ein Kredit im Fallback läuft wieder normal, wenn die Aufstockung die Eröffnungsgrenzen des Protokolls wiederherstellt; andernfalls werden die Sicherheiten hinzugefügt und der Kredit bleibt im Fallback. Hinzugefügte Sicherheiten können mit den übrigen verloren gehen, wenn der Kredit liquidiert wird oder ausfällt. Haben Sie die Kreditnehmerposition übernommen und ist der Kredit im Fallback, geht die Aufstockung in den Vault des im Kredit vermerkten Kreditnehmers und wechselt nur dann in Ihren, wenn sie den Kredit wieder laufen lässt.
-
 <a id="take-back-collateral"></a>
 
 ### Sicherheiten zurücknehmen
@@ -1385,14 +1284,6 @@ Die Prüfung zeigt die Sicherheiten jetzt und danach, wo sie liegen (in Ihrem Tr
 Solange ein Kredit läuft, kann wer die Kreditnehmerposition hält auf dessen Seite Sicherheiten zurücknehmen, die über das hinausgehen, was der Kredit braucht. Das Protokoll berechnet den Höchstbetrag so, dass der Health Factor mindestens beim Minimum des Kredits und der Beleihungsauslauf innerhalb seiner Obergrenze bei Eröffnung bleibt. Diese Grenze ändert sich mit den Preisen und mit auflaufenden Zinsen, und das Formular zeigt sie bei der Eingabe an. Das Zurücknehmen bringt den Kredit näher an eine Liquidation.
 
 Die Prüfung zeigt die Sicherheiten jetzt und danach, dass sie aus Ihrem Vault in Ihre Wallet gehen, die aktuelle Grenze sowie Health Factor und Beleihungsauslauf jetzt. Eine Freigabe ist nicht nötig, daher fragt Ihre Wallet einmal, nachdem die App die Entnahme als Probelauf getestet hat. Das Protokoll prüft seine Grenzen erneut, wenn die Entnahme bestätigt wird: Haben sich die Preise bewegt und passt der Betrag nicht mehr, wird sie abgelehnt und nichts bewegt sich. Eine Protokollpause, ein offener Swap-to-Repay-Auftrag, eine bestehende Refinanzierungsanfrage oder ein Verkaufsangebot des Kreditgebers hält sie auf, und das Protokoll lässt Sicherheiten nur für einen Token zurücknehmen, den es bepreist. Ist für Ihr Konto der geschützte Modus aktiv, wartet die Sicherheit in dessen Auszahlungswarteschlange für die Verzögerung des Kontos, bevor sie Ihre Wallet erreicht, und die Überprüfung sagt das.
-
-<a id="collect-a-payout"></a>
-
-### Eine Auszahlung abholen
-
-Wenn ein Kredit endet, hält das Protokoll fest, was jeder Seite zusteht, und der Inhaber jeder Position holt es auf der Seite des Kredits oder unter „Claims“ ab. Es zahlt an den, der die Position jetzt hält; eine gekaufte Position zahlt also an Sie. Die Auszahlung des Kreditgebers ist Kapital und Zinsen oder das, was ein Ausfall oder eine Liquidation erlöst hat, dazu für den Kreditgeber zurückgehaltene Mittel und bei einer Vermietung das vermietete NFT. Die Auszahlung des Kreditnehmers ist die zurückgegebene Sicherheit oder der Rest, dazu ein für den Kreditnehmer gehaltener Überschuss. Das Abholen verbrennt Ihr Positions-Token, und sobald beide Seiten abgeholt haben, ist der Kredit abgewickelt.
-
-Die Prüfung listet jede Zahlung auf, die die Forderung leistet, und was frühere Verkäufer einer Kreditgeberposition zuerst erhalten (verdiente, nicht gezahlte Zinsen). Eine Forderung zahlt in Ihren eigenen Tresor, als Ihr Guthaben gezählt, daher wählen Sie vorab: „Claim and withdraw“ oder „Claim to my vault“, um das Geld erneut zu verleihen oder als Sicherheit zu nutzen. Bei „Claim and withdraw“ öffnet die App nach der Bestätigung der Forderung die Auszahlung genau dessen, was in Ihrem Tresor angekommen ist, und Ihre Wallet fragt ein zweites Mal; mit aktivem Schutzmodus wartet diese Auszahlung die Verzögerung Ihres Kontos ab. Wird eine Auszahlung abgelehnt oder schließen Sie sie, bleibt die Forderung bestehen und das Geld in Ihrem Tresor, von wo Sie es erneut auszahlen können. Es ist keine Genehmigung nötig, und jeder Schritt wird zuerst als Probelauf versucht. Eine Pause des Protokolls stoppt jede Forderung. Solange ein Kredit im Fallback ist, wartet die Auszahlung des Kreditnehmers, bis der Kreditgeber abholt, und das Abholen des Kreditgebers beendet den Fallback: Der Kreditnehmer kann ihn nicht mehr heilen. Die Abschlusskarte zeigt, was die Transaktion tatsächlich gezahlt hat. „Claims“ und die Startseite beginnen mit „Ready to claim“: der Summe je Token aller Auszahlungen, die Sie jetzt abholen können; noch wartende oder nicht gelesene Auszahlungen werden genannt, nicht hinzugerechnet.
 
 <a id="claim-everything"></a>
 
@@ -1478,29 +1369,11 @@ Bei eingeschaltetem Schutzmodus listet die Protection-Seite auch Ihre Zweitsigni
 
 Angebote listet jedes Angebot, das Sie im verbundenen Netzwerk erstellt haben, und jedes Angebot, dessen Positions-Token Sie gerade halten, das neueste zuerst. Jedes zeigt den Status, den das Protokoll meldet: offen, erfüllt, verkauft, abgelaufen oder storniert, und die Filter über der Liste zählen jeden Status. Eine Kreditanfrage gilt als verkauft, wenn ihre Sicherheit über ihr Marktplatz-Angebot verkauft wurde, bevor jemand sie angenommen hat: Es wurde kein Kredit eröffnet, und der Verkaufserlös ging in den Vault ihres Erstellers. Ein offenes Angebot hält, was es verleiht oder verpfändet, in Ihrem Vault, bis es erfüllt oder storniert wird; ein abgelaufenes hält es dort, bis es aufgeräumt wird. Storniert das Protokoll ein Angebot, das noch nichts erfüllt hat, löscht es dessen Bedingungen, daher zeigt die Seite nur Nummer und Status. Hält eine andere Wallet den Positions-Token eines Angebots, das Sie erstellt haben, können Sie es trotzdem stornieren, und die Rückgabe geht an Sie; halten Sie eines, das eine andere Wallet erstellt hat, kann nur diese es vor Ablauf stornieren. Unter Ihren Angeboten folgt das Orderbuch, das als Nächstes beschrieben wird.
 
-<a id="offer-book"></a>
-
-### Das Orderbuch
-
-Unter Ihren Angeboten listet das Orderbuch jedes offene Angebot im Netzwerk, das neueste zuerst; es wird erst gelesen, wenn Sie eine Wallet verbinden. Reiter trennen Kredite eines Tokens von NFT-Mieten, ein Filter zeigt Angebote von Kreditgebern, Anfragen von Kreditnehmern oder beides, und nach dem Verbinden können Sie Ihre eigenen Angebote ausblenden. Ältere Angebote laden mit „Ältere Angebote anzeigen“; die Filter gelten für das bisher Gelesene, und die Zählzeile sagt, wie viel das ist. Das Buch stammt aus dem Index des Protokolls, der der Chain einige Minuten hinterherhinken kann; es weist Sie also nur auf Angebote hin: Öffnen Sie eines, um es so zu sehen, wie die Chain es hält. Ein Angebot nach seinem Ablauf ist als abgelaufen markiert; jeder darf es aufräumen, und was es gesperrt hat, geht an seinen Ersteller zurück. Kann der Index nicht gelesen werden, sagt das Buch das, statt keine Angebote zu zeigen.
-
 <a id="offer-detail"></a>
 
 ### Die Seite eines Angebots
 
 Jedes Angebot hat seine eigene Seite, die aus der Chain gelesen wird, sobald eine Wallet verbunden ist. Sie zeigt, wer es eingestellt hat, den Betrag, was bereits gefüllt ist, die Sicherheit, die Laufzeit und wann das Angebot verfällt. Von dort können Sie ein offenes Kreditangebot ganz annehmen, über dieselbe Prüfung und Zustimmung wie bei Leihen und Verleihen: von einem Angebot eines Kreditgebers leihen oder die Anfrage eines Kreditnehmers finanzieren. Stornieren und Aufräumen funktionieren dort wie bei Ihren Angeboten. Mieten, Angebote mit NFT-Sicherheit, Verkäufe eines laufenden Kredits und Angebote zur vorzeitigen Schließung werden vorerst in der aktuellen App angenommen, und die Seite verlinkt dorthin. Ein Angebot ist nicht reserviert, während Sie es prüfen; jemand anderes kann es zuerst annehmen oder stornieren. Bei einem offenen Token-gegen-Token-Angebot, das Sie eingestellt haben, erklärt ein Abschnitt, warum es noch nicht zusammengeführt wird: die nächstgelegenen offenen Angebote auf der anderen Seite des Paars und das Erste, was das Protokoll selbst beim nächstgelegenen ablehnt, etwa den Zinssatz, die Laufzeit oder eine Rückzahlungsoption. Er kann auch sagen, dass ein Paar jetzt zusammenpassen würde und nur darauf wartet, dass jemand die Zusammenführung sendet, oder dass auf der anderen Seite nichts steht. Er verspricht nie eine Zusammenführung. Eine Zinslücke hat eine Schaltfläche, die die Änderung des Angebots mit dem Zinssatz öffnet, der die Lücke schließt; eine Lücke bei der Laufzeit oder einer Rückzahlungsoption verlangt, das Angebot zu stornieren und neu einzustellen, da sich diese nicht ändern lassen.
-
-<a id="offer-cancel"></a>
-
-### Ein Angebot stornieren
-
-Stornieren bei einem offenen Angebot, das Sie erstellt haben, nimmt es aus dem Buch und gibt zurück, was es noch in Ihrem Vault sperrt: den nicht verliehenen Betrag oder das NFT eines Leihangebots, die ungenutzte Sicherheit einer Anfrage oder die vorausbezahlte Gebühr samt Puffer einer Mietanfrage. Ein Angebot, das noch nichts erfüllt hat, kann in seinen ersten fünf Minuten nicht storniert werden, damit eine Stornierung nie mit einer Annahme konkurriert; die Prüfung nennt den Zeitpunkt und hebt die Sperre von selbst auf. Ein bereits erfüllter Teil bleibt erfüllt. Ein abgelaufenes Angebot hat die Schaltfläche Aufräumen, die ebenso zurückgibt, was es sperrte; jeder darf ein abgelaufenes Angebot aufräumen, und die Rückgabe geht immer an seinen Ersteller. Die Prüfung sagt, was zurückkommt und wohin: ohne geschützten Modus sofort an Ihre Wallet; mit ihm wartet es die Verzögerung Ihres Kontos in der Auszahlungswarteschlange ab oder bleibt in Ihrem Vault, solange das Konto gesperrt ist. Kann die App die Rückgabe nicht beziffern, etwa bei einem Angebot, das an einen laufenden Kredit gebunden ist, sagt die Prüfung das, und die Abschlusskarte zeigt, was bewegt wurde. Solange das Protokoll pausiert ist, ist das Stornieren geschlossen. Nichts verlässt Ihre Wallet und keine Freigabe wird verlangt, daher fragt Ihre Wallet einmal.
-
-<a id="offer-edit"></a>
-
-### Ein Angebot ändern
-
-Mit „Dieses Angebot ändern“ auf der Seite eines offenen Kreditangebots oder einer Anfrage, die Sie eingestellt haben, ändern Sie dessen Zinsspanne, Betragsspanne oder Sicherheit, ohne es zu stornieren. Laufzeit und Rückzahlungsoptionen bleiben wie eingestellt; um diese zu ändern, stornieren Sie und stellen neu ein. Eine Refinanzierungsanfrage kann nur ihren Zinssatz ändern, und ein Verkaufs- oder Frühablösungsangebot lässt sich nicht ändern. Das Formular beginnt mit den eigenen Zahlen des Angebots. Die Prüfung zeigt jede Zahl vorher und nachher und was sich bewegt: Erhöhen Sie, was das Angebot bindet, wandert die Differenz aus Ihrer Wallet in Ihren Vault, nach einer Freigabe über genau diesen Betrag; senken Sie es, kommt die Differenz in Ihre Wallet zurück oder bei aktivem Schutzmodus in Ihre Auszahlungswarteschlange. Eine Zinsänderung bewegt nichts. Nach einer Änderung kann das Angebot eine kurze Wartezeit lang nicht angenommen werden, damit niemand es zu Bedingungen annimmt, die er nicht gesehen hat. Nimmt jemand vorher das ganze Angebot an, wird die Änderung abgelehnt und nichts bewegt sich. Solange das Protokoll pausiert ist, sind Änderungen geschlossen.
 
 <a id="lend-auto"></a>
 
@@ -1538,20 +1411,6 @@ Wo eine Version der Nutzungsbedingungen gilt, bittet dich die App, sie vor einer
 
 Die Abfrage zeigt über dem Schritt zum Akzeptieren außerdem eine kurze Liste der wichtigsten Risiken, damit Sie vor dem Akzeptieren lesen, was schiefgehen kann. Jede Prüfung, die einen Kredit oder eine Miete eröffnet, enthält eine Zeile „Wenn etwas schiefgeht“, die sagt, was mit Ihrer Seite dieses Kredits geschieht, mit einem Link zur Seite „Wichtigste Risiken“. Diese Seite ist auch in der Fußzeile verlinkt und braucht keine Wallet.
 
-<a id="settings"></a>
-
-### Einstellungen
-
-Die Einstellungen findest du unten im Menü. Modus, Design und Sprache brauchen keine Wallet und bleiben in diesem Browser. Das Design folgt deinem Gerät, bis du eines wählst, und eine noch nicht übersetzte Sprache zeigt Englisch, bis sie übersetzt ist. Mit verbundener Wallet zeigen die Einstellungen, welche Version der Nutzungsbedingungen du in diesem Netzwerk akzeptiert hast oder dass eine Version gilt, die du noch nicht akzeptiert hast; du wirst bei der ersten Aktion gefragt, die sie braucht, nie dort. Die Einstellung zum Gebührenrabatt ist dieselbe wie auf der Startseite. Die Einstellungen sagen auch, was dieser Browser für die App speichert, dass nichts Geheimes gespeichert wird und dass die App keine Fehlerberichte oder Diagnosedaten sendet. Die Einstellungen können außerdem die Datensätze der App in diesem Browser als Datei herunterladen oder alles löschen, was diese Website hier speichert. Vor dem Löschen sagen sie, wie viele Einträge entfernt werden; das Löschen trennt deine Wallet, setzt Modus, Design und Sprache zurück und zeigt danach, was entfernt wurde. Deine Positionen on-chain, deine Hinweiseinstellungen beim Hinweisdienst, die Marketing-Website und deine Wallet-App bleiben unberührt.
-
-Die Einstellungen zeigen außerdem in Worten deine Risikostufe in diesem Netzwerk, ob dieses Netzwerk sie durchsetzt und ob der strenge Modus an ist. Haben neue Risikobedingungen deine Stufe außer Kraft gesetzt, kannst du sie dort mit einem Wallet-Schritt erneut bestätigen. Um deine Stufe anzuheben oder zu senken oder den strengen Modus ein- oder auszuschalten, wechsle in den **Advanced**-Modus: Jede Änderung ist eine Wallet-Bestätigung mit eigenem Beleg und bewegt keine Mittel. Das Senken wirkt sofort und schließt Paare oberhalb der neuen Stufe für neue Angebote und Anfragen, auch für deine eigenen offenen; bestehende Kredite sind nicht betroffen. Das Anheben kann die Wartezeit des Protokolls abwarten, und die App zeigt, ab wann es zählt.
-
-Die Einstellungen listen außerdem die dauerhaften Freigaben, die deine Wallet dem Protokoll in diesem Netzwerk erteilt: wie viel eines Tokens es bewegen darf, ohne dich erneut zu fragen, oder eine Freigabe für eine ganze NFT-Sammlung oder ein einzelnes NFT. Jede lässt sich mit einer Wallet-Bestätigung zurückziehen, die keine Mittel bewegt. Die Liste prüft die vorgeschlagenen Assets und jedes Asset, das deine Einlagen, Kredite und Angebote hier nennen, und du kannst ein weiteres Token prüfen lassen; eine Freigabe für ein anderes Token wird dort nicht gefunden, den Rest kann deine Wallet zeigen. Deckt eine weitere Freigabe dasselbe Asset ab, etwa die der ganzen Sammlung für ein NFT, nennt die Prüfung, dass sie nach dem Zurückziehen bestehen bleibt.
-
-Die Einstellungen zeigen außerdem, ob Keeper in diesem Netzwerk für deine Wallet handeln dürfen und welche Keeper du freigegeben hast. Anfangs ist alles aus. Ein Keeper handelt nur, solange der Keeper-Zugang an ist und er die Aktion besitzt; ein Schritt bei einem Kredit verlangt zusätzlich, dass dieser Kredit oder dieses Angebot den Keeper nennt. Ein Keeper erhält nie deine Mittel und kann nichts beanspruchen, abheben oder übertragen. Den Keeper-Zugang ausschalten oder einen Keeper entfernen kannst du in beiden Modi mit einer Wallet-Bestätigung; um den Zugang einzuschalten, einen Keeper freizugeben oder seine Aktionen zu ändern, wechsle in den **Advanced**-Modus.
-
-Du kannst die App auch auf deinem Handy oder Computer installieren; dann öffnet sie sich vom Startbildschirm oder aus der App-Liste, mit Verknüpfungen zu Angebote, Positionen, Tresor und Benachrichtigungen. Nutze dafür die Option „App installieren“ oder „Zum Startbildschirm“ deines Browsers (auf iPhone oder iPad: Safari, dann Teilen, dann Zum Home-Bildschirm), oder im **Advanced**-Modus „App installieren“ in den Einstellungen, wo dein Browser es anbietet. Die App behält Kopien ihrer eigenen Code-Dateien, damit sie schneller startet; deine Positionen und jeder Betrag werden immer aus dem Netzwerk gelesen.
-
 <a id="rent-review"></a>
 
 ### Mieten: Ein NFT mieten
@@ -1581,12 +1440,6 @@ Das NFT bleibt in Ihrem Vault, solange das Angebot offen ist und solange es verm
 ### Mieten: Ein NFT zur Miete anfragen
 
 Unter Mieten öffnet Mietanfrage stellen dasselbe kurze Formular wie ein Angebot, formuliert für Sie als Mieter: die Sammlung und die Nummer des Tokens (bei einer Multi-Token-Sammlung auch die Menge), der Token, in dem Sie zahlen, die Tagesgebühr als eine einzige Zahl, die Laufzeit in Tagen, die Mietregel und wie lange die Anfrage offen bleibt. Die Prüfung zeigt, dass die Miete für die ganze Laufzeit und ein Puffer jetzt von Ihrer Wallet in Ihren eigenen Vault gehen, den Pufferanteil, den diese Anfrage zur heutigen Einstellung festlegt, dass die Laufzeit beginnt, wenn ein Eigentümer die Anfrage annimmt, und dass ein Eigentümer, der sie annimmt, die Miete sofort startet, ohne weiteren Schritt von Ihnen. Hält Ihre Wallet zu wenig oder schon genau dieses NFT, sagt die Prüfung das vor jedem Wallet-Schritt; ein Token, den es noch nicht gibt, wird vermerkt. Danach genehmigt Ihre Wallet genau die Miete und den Puffer und stellt die Anfrage, die die App zuerst als Probelauf prüft. Anschließend prüft die App auf der Chain, dass die Anfrage erfasst wurde und Miete und Puffer in Ihrem Vault angekommen sind, und verlinkt die Seite der Anfrage.
-
-<a id="rent-request-risks"></a>
-
-### Mieten: Risiken einer Mietanfrage
-
-Miete und Puffer bleiben in Ihrem Vault, solange die Anfrage offen ist, und Sie können sie erst abheben, wenn Sie sie stornieren oder sie endet. Solange kein Eigentümer sie angenommen hat, können Sie die Anfrage nach ihren ersten fünf Minuten auf ihrer Seite stornieren, und beides kommt in Ihre Wallet zurück. Ein Eigentümer, der sie annimmt, startet die Miete sofort zu genau diesen Bedingungen: Sie halten das Recht, das NFT zu nutzen, nie das NFT selbst. Sobald jeder vereinbarte Tag abgerechnet ist, was jeder tun darf, endet die Miete von selbst, und Sie können Ihren Puffer zurückfordern; bis dahin beenden Sie sie auf ihrer Positionsseite. Wer zu spät beendet, zahlt eine Verspätungsgebühr aus dem Puffer, und bei einem Ausfall geht die Miete an den Eigentümer und der Puffer an das Protokoll. Eine abgelaufene Anfrage lässt Miete und Puffer in Ihrem Vault, bis sie geschlossen wird. Der Pufferanteil ist die Einstellung des Protokolls, wenn die Anfrage auf der Chain landet: Ändert sie sich nach Ihrer Prüfung, wird ein höherer Anteil abgelehnt, wenn Ihre Wallet genau diesen Betrag freigegeben hat, und eingezogen, wenn eine frühere Freigabe ihn deckt; das Ergebnis nennt, was bewegt wurde.
 
 <a id="rent-take"></a>
 
@@ -1647,12 +1500,6 @@ Ihre Gebührenrabattstufe wird im Heimnetzwerk von VPFI ermittelt, und jedes and
 ### Belohnungen: Signieren statt Genehmigen
 
 Wenn Ihre Wallet Permit2 für VPFI bereits genehmigt hat, einen gemeinsamen Vertrag, über den viele Apps Token per Signatur bewegen, bietet die Prüfung der VPFI-Einzahlung „Signieren statt genehmigen“ an. Sie signieren dann eine einmalige Übertragung von genau dem Betrag, 30 Minuten gültig, und senden die Einzahlung: zwei Wallet-Schritte und keine Genehmigung an das Protokoll. Die Signatur kann einmal verwendet werden, nur von einer Transaktion, die Ihre eigene Wallet sendet, und nur in Ihren eigenen Tresor; ungenutzt verfällt sie. Die App bittet Sie nie, Permit2 selbst zu genehmigen, denn diese Genehmigung ist unbefristet und wird mit anderen Apps geteilt. Ohne sie bleibt die Prüfung bei der üblichen Genehmigung von genau dem Betrag. In einem Netzwerk ohne Permit2 wird die Wahl nicht angeboten.
-
-<a id="desk-markets"></a>
-
-### Rate desk: Märkte und Zinsleitern
-
-Der Rate desk, im Menü unter Erweitert, zeigt die offenen Token-Kreditangebote in diesem Netzwerk, gruppiert in Märkte: ein verliehener Token gegen einen Token als Sicherheit, für eine Laufzeit. Jeder Markt zeigt, wie viele Angebote von Kreditgebern und Anfragen von Kreditnehmern er enthält, und den besten Zinssatz auf jeder Seite. Wählen Sie einen Markt, sehen Sie seine Zinsleiter: Angebote von Kreditgebern vom niedrigsten Satz aufwärts, Anfragen von Kreditnehmern vom höchsten Satz abwärts. Jeder Satz zeigt, wie viele Angebote auf ihm stehen, und ihre offenen Beträge zusammengezählt. Diese Summe ist Tiefe, kein Betrag, den Sie auf einmal nehmen können: Jedes Angebot wird weiterhin einzeln angenommen, mit eigener Sicherheit und eigenen Bedingungen. Der mittlere Satz liegt in der Mitte zwischen den beiden besten Sätzen; die App berechnet ihn, das Protokoll meldet ihn nicht. Der Desk liest den Index des Protokolls, der der Chain einige Minuten hinterherhinken kann, und die eigene Seite eines Angebots prüft es auf der Chain, bevor Sie es annehmen. Signierte Orders werden in den Märkten gezählt und unter der Leiter getrennt von ihr aufgeführt. Im Basic-Modus sagt eine Karte oben, was die Seite ist, und verlinkt Borrow und Lend, die dieselbe Aufgabe Schritt für Schritt erledigen.
 
 <a id="desk-signed-book"></a>
 

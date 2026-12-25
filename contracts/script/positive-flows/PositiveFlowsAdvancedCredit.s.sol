@@ -27,6 +27,8 @@ import {LibSaleSolvency} from "../../src/libraries/LibSaleSolvency.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {AutoLifecycleSettingsFacet} from "../../src/facets/AutoLifecycleSettingsFacet.sol";
 import {MetricsFacet} from "../../src/facets/MetricsFacet.sol";
+import {ServiceCapacityFacet} from "../../src/facets/ServiceCapacityFacet.sol";
+import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
 import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {LibAutoRefinanceCheck} from "../../src/libraries/LibAutoRefinanceCheck.sol";
 import {LibOfferMatchExecute} from "../../src/libraries/LibOfferMatchExecute.sol";
@@ -380,6 +382,8 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         _keep(LOAN, oldLoanId);
         _keep(REQUEST, requestId);
         _keep(OTHER_OFFER, lenderOfferId);
+        // The matcher of the next step may have matched in an earlier scenario.
+        _waitForMatchAllowance(newBorrower);
     }
 
     function _setAutoRefinance(bool enabled) internal {
@@ -414,8 +418,9 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
     ///      midpoint computation; each child loan's terms; the matcher's
     ///      exact kickback; dust close.
     ///
-    ///      Steps: post the ranged offer and borrower 1's; match it and post
-    ///      borrower 2's; match that.
+    ///      Steps: post the ranged offer and both borrowers'; match borrower
+    ///      1's, and see the matcher refused a second match at once; once its
+    ///      allowance has refilled, match borrower 2's.
     function _rangeMatchAndPartialFill(uint256 step) internal {
         uint256 rateMin = 400;
         uint256 rateMax = 600;
@@ -426,16 +431,14 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         vm.startBroadcast(newBorrowerKey);
         LibOfferMatch.MatchResult memory preview2 =
             MatchPreviewFacet(diamond).previewMatch(lenderOfferId, borrowerOffer2, newBorrower, newBorrower);
-        // newBorrower also doubles as the matcher here — fine, the
-        // matcher just gets paid the LIF kickback regardless of
-        // identity overlap with the borrower (no self-deal guard
-        // needed: kickback comes from treasury share of LIF).
+        // newBorrower also doubles as the matcher here. That is allowed, and
+        // as a party to the loan it is paid no matcher's share.
         uint256 loanFromMatch2 =
             OfferMatchFacet(diamond).matchOffers(lenderOfferId, borrowerOffer2);
         vm.stopBroadcast();
         console.log("Match 2 -> loanId:", loanFromMatch2);
-        // The matcher is also this loan's borrower, so its wallet nets the
-        // principal and the kickback together; PF-057 is checked on match 1.
+        // The matcher's share (PF-057) is checked on match 1, where the
+        // matcher is no party.
         _requireChildLoan(loanFromMatch2, newBorrower, 2_000e6, preview2.reqCollateral, rateMin, rateMax);
 
         LibVaipakam.Offer memory lenderState2 = OfferCancelFacet(diamond).getOffer(lenderOfferId);
@@ -494,9 +497,29 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         console.log("Borrower offer 1 (matchable):", borrowerOffer1);
         _keep(OFFER, lenderOfferId);
         _keep(REQUEST, borrowerOffer1);
+
+        // ── Phase C: Borrower 2 posts a smaller matchable offer ──────
+        // It stands from the start, so by the first match it is as old as the
+        // offers matched there. After that match,
+        // remaining = 5000 - 2500 = 2500. Borrower 2 wants 2000 → match
+        // succeeds, leaving 500 (< amountMin 2000) which triggers
+        // dust auto-close + refund of the residual to the lender.
+        // 2.5 WETH @ $2k = $5k, ceiling at HF≥1.5 ≈ $5k * 0.85 / 1.5 =
+        // $2833 — comfortably above the 2k principal target.
+        vm.startBroadcast(newBorrowerKey);
+        uint256 b2Collateral = (COLLATERAL_AMOUNT * 25) / 10; // 2.5 WETH
+        weth.approve(diamond, b2Collateral);
+        uint256 borrowerOffer2 = OfferPostCommit.post(newBorrowerKey, diamond, 
+            _matchableBorrowerOfferAs(newBorrower, 2_000e6, 500, b2Collateral),
+            type(uint64).max
+        );
+        vm.stopBroadcast();
+        console.log("Borrower offer 2 (matchable):", borrowerOffer2);
+        _keep(OTHER_OFFER, borrowerOffer2);
     }
 
-    /// @dev PF-053's second step: Phase B's match, then Phase C's post.
+    /// @dev PF-053's second step: Phase B's match, and the matcher's own
+    ///      immediate second match refused.
     function _firstRangeMatch(uint256 rateMin, uint256 rateMax) internal {
         uint256 lenderOfferId = _kept(OFFER);
         uint256 borrowerOffer1 = _kept(REQUEST);
@@ -538,22 +561,39 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         require(!lenderState1.accepted, "PF-053: lender offer should still be open after partial fill");
         console.log("Lender amountFilled:", lenderState1.amountFilled);
 
-        // ── Phase C: Borrower 2 posts a smaller matchable offer ──────
-        // remaining = 5000 - 2500 = 2500. Borrower 2 wants 2000 → match
-        // succeeds, leaving 500 (< amountMin 2000) which triggers
-        // dust auto-close + refund of the residual to the lender.
-        // 2.5 WETH @ $2k = $5k, ceiling at HF≥1.5 ≈ $5k * 0.85 / 1.5 =
-        // $2833 — comfortably above the 2k principal target.
-        vm.startBroadcast(newBorrowerKey);
-        uint256 b2Collateral = (COLLATERAL_AMOUNT * 25) / 10; // 2.5 WETH
-        weth.approve(diamond, b2Collateral);
-        uint256 borrowerOffer2 = OfferPostCommit.post(newBorrowerKey, diamond, 
-            _matchableBorrowerOfferAs(newBorrower, 2_000e6, 500, b2Collateral),
-            type(uint64).max
+        // One wallet may match only as often as the matching allowance lets it
+        // (#1219); borrower 2's offer waits for the refill.
+        _requireSecondMatchWaits(matcher, lenderOfferId, _kept(OTHER_OFFER));
+    }
+
+    /// @dev Each wallet has an allowance of matches that refills with time
+    ///      (#1219), starting at one. When `matcher` has none left right after
+    ///      a match, its next match must be refused by name now, and the next
+    ///      step waits until the allowance has refilled. The figures are the
+    ///      Diamond's own; where no limit is set nothing waits.
+    function _requireSecondMatchWaits(address matcher, uint256 lenderOfferId, uint256 borrowerOfferId) internal {
+        if (!_waitForMatchAllowance(matcher)) return;
+        _requireRefusedWithSelector(
+            matcher,
+            abi.encodeCall(OfferMatchFacet.matchOffers, (lenderOfferId, borrowerOfferId)),
+            IVaipakamErrors.ServiceCapacityExhausted.selector,
+            "PF-053: an immediate second match by the same wallet should be refused (ServiceCapacityExhausted)"
         );
-        vm.stopBroadcast();
-        console.log("Borrower offer 2 (matchable):", borrowerOffer2);
-        _keep(OTHER_OFFER, borrowerOffer2);
+        console.log("The same wallet's immediate second match was refused; the next step waits for its allowance");
+    }
+
+    /// @dev Has the next step wait until `matcher` may match once more. False
+    ///      when it may already, or no limit is set.
+    function _waitForMatchAllowance(address matcher) internal returns (bool waits) {
+        uint8 solver = uint8(LibVaipakam.ServiceCapacityRole.Solver);
+        ServiceCapacityFacet capacity = ServiceCapacityFacet(diamond);
+        (uint256 has, uint256 rate,, bool dark) = capacity.previewCapacity(solver, matcher);
+        if (dark) return false;
+        uint256 cost = capacity.getCapacityCurve(solver).classCost;
+        if (has >= cost) return false;
+        require(rate > 0, "the matching allowance should refill with time");
+        _nextStepNotBefore(block.timestamp + (cost - has + rate - 1) / rate);
+        return true;
     }
 
     /// @dev PF-055: a fill of a partial-fill offer opens its own loan, with

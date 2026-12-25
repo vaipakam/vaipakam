@@ -1,24 +1,30 @@
-import { useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
+import type { MarketIntent, TermSnapshot } from './termComparison.ts'
+import { matchText, differenceLabels, preferenceNotes } from './matchText.ts'
+import { Lender } from './LoanParts.tsx'
+import { marketText } from './help/marketText.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import {dueWindow,utcStamp} from './datedOrder.ts'
 import { DraftRisk } from './DraftRisk.tsx'
 import { WalletAction } from './walletContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import type { Renewal } from './planning.ts'
-import { schedule, usable, displayTime } from './calendar.ts'
+import { ruleText } from './ruleCopy.ts'
+import { schedule, usable, durationLabel, localCutoff, timeRemaining } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
 import { Allocation } from './Allocation.tsx'
 import { allocate, type Preference } from './routing.ts'
 import { suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
-import { useState, useEffect } from 'react'
+import { useContext, useId, useState, useEffect, useLayoutEffect } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { type Address } from 'viem'
-import { type Pair, type Quote, exact, number, units, parse } from './model.ts'
+import { type Pair, type Quote, compactBalance, exact, number, units, parse } from './model.ts'
 import { MarketAuto } from './Auto.tsx'
 import { EndDate } from './EndDate.tsx'
-import { smallerLoan, matches, exclusion, alternatives, utcDate } from './planning.ts'
+import { smallerLoan, directSearch, alternatives, utcDate } from './planning.ts'
 import { Token, Pages } from './ui.tsx'
 import { type Trade } from './protocol.ts'
 
@@ -26,7 +32,7 @@ function approx(n: bigint) {
   const text = number(units(n))
   return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
 }
-export function Ticket({initialPost, compareTerm,
+export function Ticket({initialPost, compareTerm, snapshot,
   draft,
   picked,
   setBudget,
@@ -41,10 +47,11 @@ export function Ticket({initialPost, compareTerm,
   connect,
   review,
 }: {
+  snapshot: TermSnapshot
   compareTerm: () => void
   initialPost:boolean; draft?: Renewal
   picked?: PickRate
-  setBudget: (x: { apr: number; amount: bigint }) => void
+  setBudget: (x: MarketIntent) => void
   pair: Pair
   lend: boolean
   set: (value: boolean) => void
@@ -57,6 +64,14 @@ export function Ticket({initialPost, compareTerm,
   review: (trade: Trade) => void
 }) {
   const txText = useTransactionText()
+  const advanced = useAdvancedText()
+  const language = useContext(DisplayLanguage)
+  const m = marketText(language)
+  const msg = matchText(language)
+  const rule = ruleText(language)
+  const t = useDisplayText()
+  const timingId = useId()
+  const aprId = useId()
   const access = useAccess(pair, account)
   const [preference, prefer] = useState<Preference>('balanced')
   const [find, mode] = useState(!draft&&!initialPost)
@@ -97,7 +112,9 @@ export function Ticket({initialPost, compareTerm,
     return () => clearInterval(timer)
   }, [dated])
   const windowEnd = dated && !by ? schedule(date, d, before) : undefined
-  const openWindow = by ? deadline && deadline.expiry > Date.now()/1000 : windowEnd && usable(windowEnd, d, BigInt(Math.floor(Date.now() / 1000)), 0n)
+  const now = Date.now() / 1000
+  const openWindow = by ? deadline && deadline.expiry > now
+    : windowEnd && usable(windowEnd, d, BigInt(Math.floor(now)), 0n)
   const ok =
     (!dated || openWindow) &&
     validMinimum &&
@@ -116,9 +133,14 @@ export function Ticket({initialPost, compareTerm,
     Number.isInteger(d) &&
     d >= 0 &&
     d <= 365
-  useEffect(() => {
-    setBudget({ apr: valid && !lend ? r : 0, amount: valid && !lend ? a : 0n })
-  }, [r, a, valid, lend, setBudget])
+  useLayoutEffect(() => {
+    const posting = !find && !auto && valid && a > 0n && r > 0 && validMinimum && a >= floor
+    setBudget({
+      apr: valid && !lend ? r : 0, amount: valid && !lend ? a : 0n,
+      mode: auto ? 'auto' : find ? 'find' : 'post',
+      draft: posting ? {amount: a, minimum: partial ? minimum : a, rate: r} : undefined,
+    })
+  }, [r, a, valid, lend, setBudget, auto, find, validMinimum, floor, minimum, partial])
   const query = {
     lend,
     pair: pair.id,
@@ -128,21 +150,15 @@ export function Ticket({initialPost, compareTerm,
     apr: r,
     days: d || (lend ? Infinity : 0),
   }
-  const now = Date.now() / 1000
   const directPlan =
     find && !lend && valid && account && a && access.data?.fee
       ? allocate(orders, query, now, access.data.fee, preference)
       : undefined
-  const list = find && valid ? matches(orders, query, now) : []
+  const {list, reasons, checked, skipped} = directSearch(find && valid ? orders : [], query, now)
+  const hasSnapshot = !!snapshot.stamp || checked > 0
+  const canEstimate = (access.data?.fee?.length ?? 0) >= 3
   const smaller = find && valid && !list.length ? smallerLoan(orders, query, now) : undefined
-  const nearby = !lend && valid && (dated || (find && !list.length)) ? alternatives(orders, query, now) : []
-  const reasons = new Map<string, number>()
-  if (find && valid)
-    for (const o of orders) {
-      if (o.lender === lend || o.pair !== pair.id) continue
-      const why = exclusion(o, query, now)
-      if (why) reasons.set(why, (reasons.get(why) ?? 0) + 1)
-    }
+  const nearby = !lend && valid && find && !list.length ? alternatives(orders, query, now) : []
   return (
     <aside className="panel ticket">
       <div className="switch">
@@ -162,7 +178,7 @@ export function Ticket({initialPost, compareTerm,
               }
             }}
           >
-            {l ? 'Lend' : 'Borrow'}
+            {t(l ? 'Lend' : 'Borrow')}
           </button>
         ))}
       </div>
@@ -178,7 +194,7 @@ export function Ticket({initialPost, compareTerm,
               mode(x)
             }}
           >
-            {x ? 'Find matches' : lend ? 'One-time' : 'Set rate'}
+            {m(x ? 'find' : lend ? 'once' : 'set')}
           </button>
         ))}
         {lend && (
@@ -201,14 +217,14 @@ export function Ticket({initialPost, compareTerm,
           <>
             <p>One balance can fund multiple requests up to your deadline.</p>
             <button className="primary" onClick={connect}>
-              <WalletAction />
+              <WalletAction fallback={t('Connect wallet')} />
             </button>
           </>
         )
       ) : (
         <>
           <h2>
-            {find ? 'Find a ' + (lend ? 'borrower' : 'lender') : lend ? 'New lending offer' : 'New borrow request'}<Help topic={lend ? 'lending/offers' : 'borrowing/routes'}/>
+            {m(find ? (lend ? 'findBorrower' : 'findLender') : lend ? 'newLend' : 'newBorrow')}<Help topic={lend ? 'lending/offers' : 'borrowing/routes'}/>
           </h2>
           {(pair.pledge === 'WETH' || pair.coin === 'WETH') && (
             <small>WETH is the configured wrapped asset on {network.name}. Mock mWETH is a separate token.</small>
@@ -240,53 +256,58 @@ export function Ticket({initialPost, compareTerm,
             }}
           >
             {!lend && !find && (
-              <div className="switch">
+              <div className="timingChoice">
+                <strong>{m('timing')}<Help topic="borrowing/timing" /></strong>
+                <div className="switch" role="group" aria-label={m('timing')} aria-describedby={timingId}>
                 {['Due by','Due on','Fixed term'].map(label=>
                   <button key={label} type="button" aria-pressed={termMode===label}
                     onClick={()=>setTermMode(label)}>{txText(label)}</button>)}
+                </div>
+                <small id={timingId} aria-live="polite">
+                  {m(by ? 'by' : dated ? 'on' : 'fixed')}
+                </small>
               </div>
             )}
-            {!lend && valid && (dated || (find && !list.length)) && orders.length > 0 && (
+            {!lend && valid && find && !list.length && orders.length > 0 && (
               <details className="dateOffers">
-                <summary>Compare posted amounts by due date</summary>
-                <small>
-                  Direct offers if funded today (UTC). Totals can require several loans. Amount, collateral and
-                  eligibility are checked at review.{' '}
-                  {find ? 'Picking a date sets the minimum term.' : 'Picking a date sets the requested due day.'}
-                </small>
+                <summary>{msg('dates')}</summary>
+                <small>{msg('dateNote')}</small>
                 {nearby.map((row) => (
                   <button type="button" key={row.days} onClick={() => setDate(utcDate(Date.now(), row.days))}>
                     <span>
-                      {utcDate(Date.now(), row.days)} · {row.days}d
+                      <bdi dir="ltr">{utcDate(Date.now(), row.days)}</bdi> · {durationLabel(language,row.days)}
                     </span>
-                    <strong>From {row.best / 100}% APR</strong>
+                    <strong>{msg('lowest')} · <bdi dir="ltr">{row.best / 100}%</bdi></strong>
                     <small>
-                      {approx(row.total)} {pair.coin} posted
+                      <bdi dir="ltr">{approx(row.total)} {pair.coin}</bdi>
                     </small>
                   </button>
                 ))}
-                {!nearby.length && <p>No compatible direct offers. Try adjusting your rate or collateral.</p>}
+                {!nearby.length && <p>{msg(hasSnapshot ? 'none' : 'missing')}</p>}
               </details>
             )}
             <EndDate
               optional={find}
+              topic={find ? 'markets/search-term' : lend ? 'lending/loan-term' : 'borrowing/timing'}
+              showHelp={find || lend}
               date={date}
               setDate={setDate}
               label={
                 find
                   ? lend
-                    ? 'Funds due by'
-                    : 'Borrow until at least'
+                    ? m('due')
+                    : m('until')
                   : dated
                     ? txText(termMode)
-                    : 'Target repayment date'
+                    : m(lend ? 'maxTerm' : 'target')
               }
             />
-            {!find && !lend && d > 0 && <button type="button" className="compareTerm" onClick={compareTerm}>
-              Compare funding for {d}d ↓
+            {Number.isInteger(d) && <button type="button" className="compareTerm" onClick={compareTerm}>
+              <span>{m(lend ? 'compareRequests' : 'compareFunding')}{d > 0 && ' · '+(language === 'en' ? d+'d' : durationLabel(language, d))} <ArrowRight aria-hidden /></span>
+              {d > 0 && snapshot.stamp && <small>{compactBalance(snapshot.total)} {pair.coin} · {m('termOnly')}</small>}
             </button>}
             <label>
-              {find && lend ? 'Up to · ' : ''}Amount to {lend ? 'lend' : 'borrow'}
+              {m(lend ? find ? 'upTo' : 'toLend' : 'toBorrow')}
               <span className="input">
                 <input
                   inputMode="decimal"
@@ -300,12 +321,12 @@ export function Ticket({initialPost, compareTerm,
             </label>
             {!find && !!floor && (
               <small>
-                Minimum order · {exact(floor)} {pair.coin}
+                {m('minOrder')} · <bdi dir="ltr">{exact(floor)} {pair.coin}</bdi>
               </small>
             )}
             {lend && access.data && (
               <Slider
-                label={pair.coin + ' wallet balance'}
+                label={pair.coin + ' · ' + txText('Wallet balance')}
                 value={principal}
                 set={amount}
                 min={!find && floor ? floor : 1n}
@@ -313,8 +334,8 @@ export function Ticket({initialPost, compareTerm,
               />
             )}
             <label>
-              {find ? (lend ? 'Minimum collateral' : 'Maximum collateral') : 'Collateral'}{' '}
-              {!find && (lend ? 'required' : 'to lock')}
+              {find ? m(lend ? 'minCollateral' : 'maxCollateral')
+                : lend ? m('required') : txText('Collateral to lock')}
               <span className="input">
                 <input
                   inputMode="decimal"
@@ -328,54 +349,45 @@ export function Ticket({initialPost, compareTerm,
             </label>
             {!lend && access.data && (
               <Slider
-                label={pair.pledge + ' wallet balance'}
+                label={pair.pledge + ' · ' + txText('Wallet balance')}
                 value={security}
                 set={lock}
                 max={access.data.pledge}
               />
             )}
             {!pair.collectible && <DraftRisk key={[account,pair.id,lend,find].join(":")} account={account} pair={pair} lend={lend} a={a} c={c} find={find} setLoan={amount} setPledge={lock}/>}
-            <label>
-              {lend ? 'Minimum APR' : 'Maximum APR'}
+            <div className="rateLimit">
+              <label htmlFor={aprId}>{lend ? m('minRate') : txText('Maximum APR')}</label><Help topic="markets/interest" />
               <span className="input">
-                <input inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />
+                <input id={aprId} inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />
                 %
               </span>
-            </label>
-            <Slider label="Annual rate" value={apr} set={rate} max={10000n} unit="%" />
+            </div>
+            <Slider label={m('rate')} value={apr} set={rate} max={10000n} unit="%" />
             {find ? (
               <>
-                <p>
-                  Lender offers start with the lowest APR. Borrower requests start with the highest APR. Each review takes one order on its own terms.{' '}
-                  {lend
-                    ? 'A direct take can close a request at its minimum.'
-                    : 'Early repayment reduces interest only on pro-rata loans. Each loan has a due date, even when you search any term.'}
-                </p>
                 {!lend && (
                   <details className="routingOptions">
-                    <summary>Routing · {preference === 'balanced' ? 'Cost and loan count' : preference === 'fewest' ? 'Fewest loans' : 'Lowest cost'}</summary>
-                    <div className="row">
-                      {(['balanced', 'cost', 'fewest'] as const).map((value, i) => (
+                    <summary>{msg('routing')} · {msg(preference)}</summary>
+                    <div className="routeChoices" role="group" aria-label={msg('routing')}>
+                      {(['balanced', 'cost', 'fewest'] as const).map(value => (
                         <button type="button" key={value} aria-pressed={value === preference}
-                          className={value === preference ? 'primary' : ''} onClick={() => prefer(value)}>
-                          {['Cost and loan count', 'Lowest cost', 'Fewest loans'][i]}
-                        </button>
+                          onClick={() => prefer(value)}>{msg(value)}</button>
                       ))}
                     </div>
-                    <small>Applies to complete direct and instant routes. Cost and loan count favors fewer loans when each avoided loan costs up to 0.01% of principal extra. Lowest cost compares interest and opening fees. Fewer loans can save gas but may cost more in interest. Gas is estimated after signing.</small>
+                    <small>{msg('compare')}</small>
+                    <p aria-live="polite">{msg(preferenceNotes[preference])}</p>
                   </details>
                 )}
                 {!lend &&
                   valid &&
                   a > 0n &&
                   account &&
-                  (access.data?.fee ? (
+                  hasSnapshot && (canEstimate ? (
                     <Allocation pair={pair} plan={directPlan} review={review} />
                   ) : (
                     <small>
-                      {access.data || access.failed
-                        ? 'Combined estimate unavailable. Check individual offers.'
-                        : 'Checking fees for combined offers…'}
+                      {msg(access.data || access.failed ? 'noFees' : 'checking')}
                     </small>
                   ))}
                 {!lend && account && (
@@ -388,67 +400,45 @@ export function Ticket({initialPost, compareTerm,
                     review={review}
                   />
                 )}
-                {smaller && (
-                  <div className="match">
-                    <b>
-                      {exact(smaller.direct)} {pair.coin} at {smaller.rate / 100}% APR for {smaller.days} days
-                    </b>
-                    <p>
-                      {exact(a - smaller.direct)} {pair.coin} less than requested. Requires{' '}
-                      {exact(smaller.collateral)} {pair.pledge} collateral.
-                    </p>
-                    <button type="button" onClick={() => review(direct(pair, smaller))}>
-                      Review smaller loan
-                    </button>
-                    <button type="button" onClick={() => mode(false)}>
-                      Set rate for original amount
-                    </button>
-                  </div>
-                )}
-                {reasons.size > 0 && (
-                  <details className="match">
-                    <summary>Why some orders don’t match individually</summary>
-                    <small>First difference per order in this book</small>
-                    <dl>
-                      {[...reasons].map(([label, count]) => (
-                        <div key={label}>
-                          <dt>{label}</dt>
-                          <dd>{count}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        amount('')
-                        lock('')
-                        rate('')
-                        setDate('')
-                      }}
-                    >
-                      Clear limits and date
-                    </button>
-                  </details>
-                )}
-                {!lend && valid && d > 0 && (
-                  <p>
-                    Auto-lend estimates appear in the order book. Choose Set rate to reach those lenders. A request may remain unmatched.
-                  </p>
-                )}
-                {valid && !list.length && !smaller && (
-                  <button type="button" onClick={() => mode(false)}>
-                    Set a rate with these limits
-                  </button>
-                )}
-                {!valid ? (
-                  <p role="alert">Check amounts, APR (up to 100%) and term (1–365 days).</p>
-                ) : smaller ? null : !list.length ? (
-                  <p>No single offer matches. Adjust your limits or post an order for matching.</p>
-                ) : (
-                  <>
-                    <b>
-                      {list.length} potential {list.length === 1 ? 'match' : 'matches'}
-                    </b>
+                {!valid ? <p role="alert">{msg('invalid')}</p> :
+                  !hasSnapshot ? <p role="status">{msg('missing')}</p> : (
+                  <section className="directResults">
+                    <div className="between" role="status">
+                      <strong>{msg(lend ? 'requests' : 'offers')}</strong>
+                      <bdi dir="ltr">{list.length}</bdi>
+                    </div>
+                    <small>{msg('checked')} · {checked}{snapshot.stamp && <> · <bdi dir="ltr">{snapshot.stamp}</bdi></>}</small>
+                    {list.length ? <p>{msg(lend ? 'requestNote' : 'offerNote')}</p> : <p>{msg('none')}</p>}
+                    {skipped > 0 && (
+                      <details className="orderDifferences">
+                        <summary>{msg('differences')} · {skipped}</summary>
+                        <small>{msg(lend ? 'differenceRequests' : 'differenceOffers')}</small>
+                        <dl>
+                          {[...reasons].map(([reason, count]) => (
+                            <div key={reason}><dt>{msg(differenceLabels[reason])}</dt><dd>{count}</dd></div>
+                          ))}
+                        </dl>
+                        {(principal || security || apr || date) && <button type="button" onClick={() => {
+                          amount('')
+                          lock('')
+                          rate('')
+                          setDate('')
+                        }}>{msg('clear')}</button>}
+                      </details>
+                    )}
+                    {smaller && (
+                      <div className="match">
+                        <strong><bdi dir="ltr">{exact(smaller.direct)} {pair.coin} · {smaller.rate / 100}% APR</bdi> · {durationLabel(language, smaller.days)}</strong>
+                        <small><Lender address={smaller.owner}/></small>
+                        <dl>
+                          <div><dt>{msg('shortfall')}</dt><dd><bdi dir="ltr">{exact(a - smaller.direct)} {pair.coin}</bdi></dd></div>
+                          <div><dt>{txText('Collateral')}</dt><dd><bdi dir="ltr">{exact(smaller.collateral)} {pair.pledge}</bdi></dd></div>
+                        </dl>
+                        <button type="button" onClick={() => review(direct(pair, smaller))}>{msg('smaller')}</button>
+                      </div>
+                    )}
+                    {!list.length && <button type="button" onClick={() => mode(false)}>{msg(smaller ? 'original' : 'post')}</button>}
+                    {!lend && d > 0 && <small>{msg('auto')}</small>}
                     <Pages
                       key={[principal, security, apr, date, lend].join('/')}
                       rows={list}
@@ -458,60 +448,72 @@ export function Ticket({initialPost, compareTerm,
                           <div className="match" key={q.id}>
                             <div className="between">
                               <b>
-                                {q.rate / 100}% APR · {q.days} days{q.dueBy && <small>Due by {utcStamp(q.dueBy)}</small>}
+                                <bdi dir="ltr">{q.rate / 100}% APR</bdi> · {durationLabel(language, q.days)}
+                                {q.dueBy && <small>{txText('Due by')} <bdi dir="ltr">{utcStamp(q.dueBy)}</bdi></small>}
                               </b>
                               <button type="button" onClick={() => review(direct(pair, q))}>
-                                Review #{q.id}
+                                {msg('review')} <bdi dir="ltr">#{q.id}</bdi>
                               </button>
                             </div>
-                            {exact(q.direct)} {pair.coin} · {exact(q.collateral)} {pair.pledge} collateral
+                            {!lend && <small><Lender address={q.owner}/></small>}
+                            <bdi dir="ltr">{exact(q.direct)} {pair.coin}</bdi> · {txText('Collateral')} <bdi dir="ltr">{exact(q.collateral)} {pair.pledge}</bdi>
                           </div>
                         ))
                       }
                     />
-                  </>
+                  </section>
                 )}
               </>
             ) : (
               <>
                 {by ? (
                   <div className="dueWindow">
-                    <p>{txText('Each fill uses the whole days left. Loans can fall due earlier and at different times.')}</p>
                     {deadline && openWindow && d > 0 ? <small>
-                      {txText('Funding closes')} <bdi dir="ltr">{utcStamp(deadline.expiry)}</bdi> · {txText('Term now')} {d} {txText('days')}
-                      {d > 1 && ' · '+txText('After midnight UTC')+' '+(d-1)+' '+txText('days')}
+                      {txText('Funding closes')} <bdi dir="ltr">{utcStamp(deadline.expiry)}</bdi> · {txText('Term now')} {durationLabel(language, d)}
+                      {d > 1 && ' · ' + txText('After midnight UTC') + ' ' + durationLabel(language, d - 1)}
                     </small> : <small role="status">{txText('Choose a date with at least one whole day left.')}</small>}
                   </div>
                 ) : dated ? (
-                  <div>
+                  <div className="dueWindow">
                     <label>
-                      Stop funding earlier today · UTC (optional)
+                      {m('earlier')}
                       <span className="input">
                         <input type="time" value={before} onChange={(e) => cutoff(e.target.value)} />
                       </span>
                     </label>
                     {openWindow && windowEnd ? (
-                      <p>
-                        Accept funding before {displayTime(windowEnd.cutoff)}. Every fill is scheduled for {date}{' '}
-                        UTC, at its own funding time.{' '}
-                        <time>{Math.ceil((Number(windowEnd.cutoff) - now) / 60)} min left</time>.
-                      </p>
+                      <div className="fundingWindow">
+                        <dl>
+                          <dt>{txText('Funding closes')}</dt>
+                          <dd>
+                            <time dir="ltr" dateTime={new Date(Number(windowEnd.cutoff) * 1000).toISOString()}>
+                              {utcStamp(Number(windowEnd.cutoff))}
+                            </time>
+                          </dd>
+                          <dt>{m('localTime')}</dt>
+                          <dd>{localCutoff(language, windowEnd.cutoff)}</dd>
+                          <dt>{m('left')}</dt>
+                          <dd>≈ {timeRemaining(language, Number(windowEnd.cutoff) - now)}</dd>
+                        </dl>
+                        <small><bdi dir="ltr">{date}</bdi> · {m('atFunding')}</small>
+                      </div>
+                    ) : date ? (
+                      <small role="alert">{m('invalidCutoff')}</small>
                     ) : (
-                      <p role="alert">Choose a future repayment day and a funding cutoff later today.</p>
+                      <small role="status">{rule('Choose a date in the next 365 days.')}</small>
                     )}
                   </div>
                 ) : (
                   <p>
                     {d > 0 && d <= 365
-                      ? 'The ' +
-                        d +
-                        '-day term starts at funding. A later fill can move repayment past your target.'
-                      : 'Choose a date in the next 365 days.'}
+                      ? <>{m('fromFunding')} · {durationLabel(language, d)}. {m('later')}</>
+                      : rule('Choose a date in the next 365 days.')}{' '}
+                    {lend && advanced('shorter')}
                   </p>
                 )}
                 <div className="summary between">
-                  Interest at your limit, full size{' '}
-                  <b>{ok ? approx((a * BigInt(r * d)) / 3650000n) + ' ' + pair.coin : '—'}</b>
+                  <span>{m('interestLimit')}</span>
+                  <bdi dir="ltr"><b>{ok ? approx((a * BigInt(r * d)) / 3650000n) + ' ' + pair.coin : '—'}</b></bdi>
                 </div>
                 <div className="fillChoice">
                   <div className="between"><label className="check">
@@ -521,12 +523,12 @@ export function Ticket({initialPost, compareTerm,
                       disabled={!access.data?.split}
                       onChange={(e) => toggle(e.target.checked)}
                     />{' '}
-                    Allow partial fills · pre-selected when available
+                    {m('allowPart')}{access.data?.split && allow && <small>{m('preset')}</small>}
                   </label><Help topic="markets/terms"/></div>
                   {split && a > 0n && (
                     <>
                       <label>
-                        Minimum per loan
+                        {rule('Minimum per loan')}
                         <span className="input">
                           <input
                             inputMode="decimal"
@@ -538,7 +540,7 @@ export function Ticket({initialPost, compareTerm,
                         </span>
                       </label>
                       <Slider
-                        label="Minimum fill"
+                        label={txText('Minimum per fill')}
                         min={floor || 1n}
                         max={a}
                         value={custom || exact(minimum)}
@@ -546,27 +548,29 @@ export function Ticket({initialPost, compareTerm,
                       />
                       {!validMinimum ? (
                         <small role="alert">
-                          Enter a positive minimum within the order size and protocol limits.
+                          {m('invalidMin')}
                         </small>
                       ) : partial ? (
                         <small>
-                          From {exact(minimum)} {pair.coin} per fill. You may {lend ? 'lend' : 'receive'} less than
-                          requested. Each fill creates a separate loan.{' '}
-                          {!lend && 'A lender can take just the minimum and close this request.'}
+                          {txText('Minimum per fill')} · <bdi dir="ltr">{exact(minimum)} {pair.coin}</bdi>.{' '}
+                          {m(lend ? 'partLend' : 'partBorrow')}
                         </small>
                       ) : (
-                        <small>Minimum equals the full amount. Only a full fill can match.</small>
+                        <small>{m('entire')}</small>
                       )}
                     </>
                   )}
+                  {partial && validMinimum && valid && a >= floor && r > 0 && d > 0 && snapshot.stamp && (
+                    <small className="fillOverlap">
+                      {m('fit')} · {m('wholeSize')} {snapshot.whole} · {m('smaller')} {snapshot.fits}.
+                      {snapshot.unchecked > 0 && ' '+m('unchecked')+' · '+snapshot.unchecked}
+                      {' '}{m('limits')}
+                    </small>
+                  )}
                   {!split && (
                     <small>
-                      One full fill.
-                      {access.data?.split === false
-                        ? ' Partial matching is off.'
-                        : !access.data?.split
-                          ? ' Connect to check partial matching.'
-                          : ''}
+                      {access.data?.split === undefined && allow ? m('unknownSplit') : m('fullOnly')}
+                      {access.data?.split === false && ' ' + rule('Partial fills are off.')}
                     </small>
                   )}
                   <small>
@@ -574,7 +578,7 @@ export function Ticket({initialPost, compareTerm,
                   </small>
                 </div>
                 <button className="primary" disabled={!!account && (!access.ready || !ok)}>
-                  {!account ? <WalletAction /> : txText(lend ? 'Review offer' : 'Review request')}
+                  {!account ? <WalletAction fallback={t('Connect wallet')} /> : txText(lend ? 'Review offer' : 'Review request')}
                   <ArrowRight />
                 </button>
               </>

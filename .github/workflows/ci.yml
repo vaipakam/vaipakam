@@ -1522,6 +1522,11 @@ jobs:
       - name: Unit tests — packages/i18n (translation scripts)
         run: pnpm --filter @vaipakam/i18n test
 
+      # Text not translated yet ships in English and fails nothing; the job
+      # summary lists it. `--require-all` is the gate before mainnet.
+      - name: What is not translated yet
+        run: pnpm --silent --filter @vaipakam/i18n untranslated >> "$GITHUB_STEP_SUMMARY"
+
       - name: Typecheck — packages/push
         run: pnpm --filter @vaipakam/push typecheck
 

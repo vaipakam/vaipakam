@@ -32,7 +32,7 @@ export function RiskBar({ risk }: { risk: ReceiptRisk }) {
   const line = marks.find((m) => m.mark === 'line')!;
   return (
     <div className="risk-bar" aria-hidden="true" data-testid="risk-bar">
-      <p>{text('riskBar.title')}</p>
+      <p>{risk.of === undefined ? text('riskBar.title') : format('riskBar.titleOf', { loan: risk.of })}</p>
       <div className="risk-track">
         <span className="risk-past" style={{ insetInlineStart: `${line.at}%` }} />
         {marks.map((m) => (

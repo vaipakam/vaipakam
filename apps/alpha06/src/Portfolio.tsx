@@ -1,5 +1,8 @@
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
+import { useNftLoanText } from './nftLoanCopy.ts'
+import { NftRows } from './NftRows.tsx'
 import { repaymentLabels, windowLabels } from './advancedText.ts'
-import { DisplayLanguage, useDisplayText, useAdvancedText, useTransactionText } from './displayContext.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import {utcStamp} from './datedOrder.ts'
 import { payoffParts } from './positionRules.ts'
 import {DraftFields} from "./managementDraft.ts"
@@ -7,7 +10,6 @@ import { PartialCost, Release } from "./LoanPreview.tsx"
 import {PositionTarget} from "./PositionTarget.tsx"
 import {healthTextAtOpen} from "./ltv.ts"
 import { omission } from './holders.ts'
-import {ManageItem} from './ItemPosition.tsx'
 import { Management } from './LenderOptions.tsx'
 import { manage, reviewManagement, submitManagement, type State, type Intent, type Review } from './management.ts'
 import { localTime } from './waitTime.ts'
@@ -83,6 +85,7 @@ export function Portfolio({
     [l.lender, l.borrower, l.lenderCurrentOwner, l.borrowerCurrentOwner].some(own),
   )
   const recent = useSyncExternalStore(subscribe, () => confirmations(account))
+  const nftText = useNftLoanText()
   const [items, update] = useState<Awaited<ReturnType<typeof inventory>>>()
   const [error, fail] = useState(false),
     [nonce, reload] = useState(0)
@@ -277,14 +280,12 @@ export function Portfolio({
           </div>
           </>}
           {section==='positions' && !error && !!items?.nftPositions.length && <>
-            <div className="between section"><h2>NFT positions <Help topic="nfts/collateral"/></h2></div>
-            <section className="panel"><Pages rows={items.nftPositions} render={rows=>rows.map(l=>
-              <article key={account+l.id+String(l.borrower)} className="accountRow">
-                <strong>{l.rent?l.borrower?'Renting':'Rented out':l.borrower?'NFT collateral · Borrowing':'NFT collateral · Lending'}</strong>
-                <div className="rowFacts"><span>#{l.id} · {['Active','Repaid','Defaulted','Settled'][l.status]??'Check position'}</span>
-                <small>{l.contract.slice(0,8)}…{l.contract.slice(-6)}</small></div>
-                <div className="rowControls"><ManageItem id={l.id} borrower={l.borrower} account={account}/></div>
-              </article>)}/></section>
+            <div className="between section"><h2>{nftText('positions')} <Help topic={items.nftPositions.every(l=>l.rent)?'nfts/renting':'nfts/collateral'}/></h2></div>
+            <section className="panel">
+              <Pages rows={items.nftPositions} render={rows =>
+                <NftRows rows={rows} blockNumber={items.blockNumber} account={account} />
+              } />
+            </section>
           </>}
           {section === 'positions' && <div className="between section">
             <h2>{t('Current positions')}<Help topic="borrowing/repayment"/></h2>

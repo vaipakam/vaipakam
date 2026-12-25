@@ -47,3 +47,29 @@
     }
   }
 }
+
+/* Let enlarged labels wrap inside the available space. An overflowing control can
+   widen the layout viewport on mobile and push even a fixed dialog off-screen. */
+.jumpBook, .bookTop .aprTrigger, .dateOffers button,
+header .primary, header nav a, .guidePanel > button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+}
+.app .skipNav { min-width: 44px; max-width: calc(100% - 2rem); white-space: normal; overflow-wrap: anywhere; }
+header .wrap.between { height: auto; min-height: 72px; padding-block: .45rem; }
+header .navigation + .row { max-width: calc(100% - 42px); }
+header nav { min-width: 0; flex-shrink: 1; flex-wrap: wrap; }
+header nav a { line-height: 1.35; }
+.dateOffers button { text-align: start; }
+.orderDifferences dl > div { display: grid; grid-template-columns: minmax(0,1fr) max-content; }
+.guidePanel > .timingRows:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+.guidePanel > .between { flex-wrap: nowrap; align-items: flex-start; }
+.guidePanel > .between strong { align-self: center; min-width: 0; }
+@media (max-width:850px) {
+  header .wrap.between { min-height: 62px; }
+  header nav { align-items: stretch; }
+  header nav a { flex: 1 0 5.25em; justify-content: start; text-align: center; }
+  html[lang] .app main { padding-bottom: max(100px, 7em); }
+}

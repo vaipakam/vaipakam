@@ -68,11 +68,15 @@ try {
           assert.equal(req.method(), 'PUT')
           const {wallet, chain_id, issuedAt, signature, requestKey, ...changes} = data
           assert.match(message, /Vaipakam — Save alert settings/)
-          if (++saves === 1) {
+          if (++saves <= 5) {
             assert.deepEqual(changes, { notify_maturity_approaching: false })
             assert.match(message, /Due-date payment reminders: off/)
             assert.match(message, /Health-factor alerts: unchanged/)
-            return route.fulfill({headers, status: 409, json: {error: 'request-superseded'}})
+            if (saves === 1) return route.fulfill({headers, status: 409, json: {error: 'request-superseded'}})
+            if (saves === 2) return route.fulfill({headers, status: 400, json: {error:'chain-not-configured', reason:'internal detail'}})
+            if (saves === 3) return route.fulfill({headers, status: 409, json: {error:'request-already-used'}})
+            if (saves === 4) return route.fulfill({headers, status: 502, body:'not JSON'})
+            return route.fulfill({headers, status: 200, json: {ok:true, error:'request-superseded'}})
           }
           assert.deepEqual(changes, {warn_hf: 2, alert_hf: 1.5, critical_hf: 1.1, notify_vault_outflow: null})
           assert.match(message, /warn at 2, alert at 1.5, critical at 1.1/)
@@ -137,8 +141,10 @@ try {
     await toggles.last().click()
     await card.locator('input[type=checkbox]:checked').nth(1).waitFor()
     await card.getByText('Device settings saved.').waitFor()
+    assert.equal(message, '')
     await button('Check status').click()
     await card.getByText('No linked chat on this network.').waitFor()
+    assert.ok(message, 'Reading the wallet’s chat link must request a signature')
     await button('Link chat').click()
     await card.getByText(/did not provide a valid code/).waitFor()
     assert.equal(await card.locator('a').count(), 0)
@@ -184,10 +190,34 @@ try {
     assert.equal(await due.inputValue(), 'unchanged')
     assert.ok(await review.isDisabled())
     await due.selectOption('off')
+    await editor.getByRole('button',{name:'About Saving alert preferences'}).press('Enter')
+    await page.locator('.guidePanel.brief').waitFor()
+    await page.keyboard.press('Escape')
+    assert.equal(await due.inputValue(), 'off')
     await review.click()
     assert.equal(saves, 0)
     await button('Sign and save').click()
     await editor.getByText(/newer request was saved/).waitFor()
+    for (const [index, expected] of [
+      /does not support this network/, /already used/, /Save unconfirmed/, /Save unconfirmed/,
+    ].entries()) {
+      const edit = editor.getByRole('button', {name: 'Edit'})
+      await edit.click()
+      assert.equal(await due.inputValue(), 'off')
+      await review.click()
+      assert.equal(saves, index + 1)
+      await button('Sign and save').click()
+      const status = editor.getByRole('status')
+      await status.filter({hasText:expected}).waitFor()
+      await page.waitForFunction(() => document.activeElement?.matches('.alertPreferences [role=status]'))
+      assert.doesNotMatch(await status.innerText(), /internal detail|Saved on/)
+      assert.ok(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1))
+      assert.equal(saves, index + 2)
+      if (process.env.ALPHA06_CHANNEL_SHOTS && index < 3) {
+        const name = ['refused','repeat','unconfirmed'][index]
+        await page.screenshot({path: join(process.env.ALPHA06_CHANNEL_SHOTS, name + '-' + width + (light ? '-light' : '-dark') + '.png')})
+      }
+    }
     await editor.getByRole('button', {name: 'Edit'}).click()
     assert.equal(await due.inputValue(), 'off')
     await due.selectOption('unchanged')
@@ -218,7 +248,7 @@ try {
     await button('Sign and save').click()
     await editor.getByText(/stopped before submission/).waitFor()
     assert.ok(wrongChain)
-    assert.equal(saves, 2)
+    assert.equal(saves, 6)
     assert.deepEqual(errors, [])
     assert.ok(await card.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
     await page.close()

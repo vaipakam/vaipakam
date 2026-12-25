@@ -22,6 +22,7 @@ import {OracleAdminFacet} from "../../src/facets/OracleAdminFacet.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardConfig} from "../lib/PriceGuardConfig.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
+import {LegalFacet} from "../../src/facets/LegalFacet.sol";
 import {RiskFacet} from "../../src/facets/RiskFacet.sol";
 import {RiskAccessFacet} from "../../src/facets/RiskAccessFacet.sol";
 import {LibRiskAccess} from "../../src/libraries/LibRiskAccess.sol";
@@ -381,7 +382,26 @@ abstract contract PositiveFlowsBase is Script {
     function _deployFixture() internal {
         _deployMocks();
         _pointDiamond();
+        _acceptTermsInForce();
         _prepareRiskAccess();
+    }
+
+    /// @dev Where the Diamond has Terms in force, a wallet opens nothing until
+    ///      it has accepted them (#3734). Each actor that has not accepts the
+    ///      version and hash the Diamond names, from its own key, as a user
+    ///      does in the app. A Diamond with no Terms published asks nobody.
+    function _acceptTermsInForce() private {
+        LegalFacet legal = LegalFacet(diamond);
+        (uint32 version, bytes32 hash) = legal.getCurrentTos();
+        uint256[4] memory keys = [lenderKey, borrowerKey, newLenderKey, newBorrowerKey];
+        address[4] memory who = [lender, borrower, newLender, newBorrower];
+        for (uint256 a = 0; a < who.length; a++) {
+            if (legal.isTermsCurrent(who[a])) continue;
+            vm.startBroadcast(keys[a]);
+            legal.acceptTerms(version, hash);
+            vm.stopBroadcast();
+            console.log("Terms accepted by / version:", who[a], version);
+        }
     }
 
     /// @notice A one-pass run under `--broadcast` reached the fixture's risk

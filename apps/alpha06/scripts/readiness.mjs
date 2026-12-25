@@ -2,6 +2,7 @@
 import { createPublicClient, erc20Abi, formatEther, http, isAddress, keccak256, parseAbi } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 import { chains, tokens } from '../src/chains.ts'
+import { registeredActions, registrationReport } from './deploymentActions.mjs'
 import { fingerprint } from '../src/tokenChecks.ts'
 
 const endpoints = {
@@ -26,6 +27,9 @@ async function check(chain) {
   if ((await client.getChainId()) !== id) throw Error()
   const blockNumber = await client.getBlockNumber()
   const address = deployments[id].diamond
+  const routes = registrationReport(await registeredActions(client, address, blockNumber))
+  console.log(chain.name, address, blockNumber, routes.summary)
+  if (!routes.complete) process.exitCode = 1
   const read = (functionName, ...args) => client.readContract({ address, abi, blockNumber, functionName, args })
   const [paused, auto, partial] = await Promise.all([
     read('paused'),

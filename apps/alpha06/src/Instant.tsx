@@ -1,12 +1,13 @@
-import { useAdvancedText, useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText, useLiquidationText, useTokenNotice } from './transactionContext.ts'
+import { instantText } from './instantCopy.ts'
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { Notice } from './Notice.tsx'
 import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
-import { stampText } from './openingStamp.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
-import { useState, useEffect } from 'react'
+import { useContext, useState, useEffect } from 'react'
 import type { Address, Hex } from 'viem'
 import { Dialog, Identity, GateNotice } from './ui.tsx'
 import { UnlockTime } from './UnlockTime.tsx'
@@ -44,6 +45,8 @@ function explain(e: unknown) {
 }
 
 function useProgress() {
+  const locale = useContext(DisplayLanguage)
+  const translate = instantText(locale)
   const txText = useTransactionText()
   const [busy, wait] = useState(false),
     [error, fail] = useState(''),
@@ -61,7 +64,10 @@ function useProgress() {
     try {
       await fn()
     } catch (e) {
-      fail(explain(e))
+      const reason=explain(e)
+      fail(reason==='The rule changed. Refresh before continuing.' ? 'Rule changed. Refresh Auto-lend.'
+        : reason==='Manage renewal and takeover permissions together in the original client.'
+          ? 'Renewal or takeover permission is active. These permissions cannot be edited here.' : reason)
       status('Check your receipts before trying again.')
     } finally {
       wait(false)
@@ -69,19 +75,24 @@ function useProgress() {
   }
   const info = (
     <>
-      {message && <p role="status"><Notice text={txText(message)}/></p>}
+      {message && <p role="status"><Notice text={translate(txText(message))}/></p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           {txText('View transaction')} ↗
         </a>
       )}
-      {error && <p role="alert"><Notice text={error}/></p>}
+      {error && <p role="alert"><Notice text={translate(error)}/></p>}
     </>
   )
   return { busy, error, report, run, info }
 }
 
 export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; changed: () => void }) {
+  const locale = useContext(DisplayLanguage)
+  const translate = instantText(locale)
+  const tokenNotice = useTokenNotice()
+  const t = useDisplayText()
+  const a = useAdvancedText()
   const pair = pairs.find((p) => p.coin === data.coin && p.pledge === symbol(rule.collateralAsset))
   const [view, set] = useState<Awaited<ReturnType<typeof permission>>>(),
     [done, finish] = useState(false)
@@ -103,12 +114,12 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
           })
         }
       >
-        Instant lending settings
+        {translate('Instant lending settings')}
       </button>
       {!view && info}
       {view && (
         <Dialog
-          topic="lending/instant" title="Instant lending"
+          topic="lending/instant" title={translate('Instant lending')}
           close={
             busy
               ? undefined
@@ -118,36 +129,35 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
                 }
           }
         >
+          <div className="instantPermission">
           <Identity pair={pair} />
           <p>
-            Rule {rule.slot + 1} · {short(data.account)} · {network.name}
+            {a('rule')} {rule.slot + 1} · {short(data.account)} · {network.name}
           </p>
           {!done && (
             <>
               <p>
-                Instant fills are <strong>{on ? 'on' : 'off'}</strong>. Borrowers can use your lending balance
-                directly at the rule’s effective minimum APR, without waiting for a keeper or another signature.
+                <strong>{translate(on ? 'Instant fills enabled.' : 'Instant fills disabled.')}</strong>{' '}{translate('When enabled, borrowers can use your lending balance directly at the rule’s effective minimum APR, without waiting for a keeper or another signature.')}
               </p>
+              <dl className="reviewFigures">
+                <div><dt>{translate('Minimum APR')}</dt><dd>{pct(Number(rule.minRateBps))}</dd></div>
+                <div><dt>{translate('Exposure limit')}</dt><dd><bdi>{exact(rule.maxExposure)} {pair.coin}</bdi></dd></div>
+                <div><dt>{translate('Maximum term')}</dt><dd>{rule.maxDurationDays} {t('days')}</dd></div>
+              </dl>
               <p>
-                {pct(Number(rule.minRateBps))} minimum APR · {exact(rule.maxExposure)} {pair.coin} exposure limit ·
-                Up to {rule.maxDurationDays} days
-              </p>
-              <p>
-                Interest accrues for time borrowed. Loans can default. Changing this setting leaves existing loans
-                and ordinary matching in place. Replacing the rule clears instant permissions.
+                {translate('Interest accrues for time borrowed. Loans can default. Changing this setting leaves existing loans and ordinary matching in place. Replacing the rule clears instant permissions.')}
               </p>
               {on && view.ready > view.now && <UnlockTime at={view.ready} />}
-              {view.tokenWarning && <p role="alert">Token risks · {view.tokenWarning}</p>}
-              {view.reason && <p>{view.reason}</p>}
+              {view.tokenWarning && <p role="alert">{tokenNotice(view.tokenWarning)}</p>}
+              {view.reason && <p>{translate(view.reason)}</p>}
               {view.consent.renewal || view.consent.takeover ? (
-                <p>Manage renewal and takeover permissions in the original client.</p>
+                <p>{translate('Renewal or takeover permission is active. These permissions cannot be edited here.')}</p>
               ) : (
                 (on || !view.reason) && (
                   <>
                     {!on && (
                       <p>
-                        Allow at least {String(view.age)} seconds after confirmation. By enabling, you accept the
-                        loan terms and risks for this rule.
+                        {translate('Allow at least {seconds} seconds after confirmation. By enabling, you accept the loan terms and risks for this rule.',{seconds:String(view.age)})}
                       </p>
                     )}
                     <button
@@ -161,11 +171,11 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
                           report(on ? 'Instant fills disabled.' : 'Instant fills enabled.')
                           const live = await permission(k, rule.slot)
                           if (live.consent.fills)
-                            report('Instant fills enabled. Earliest access · ' + localTime(live.ready))
+                            report(translate('Instant fills enabled.')+' '+translate('Earliest access')+' · '+localTime(live.ready,locale))
                         })
                       }
                     >
-                      {on ? 'Disable instant fills' : 'Enable instant fills'}
+                      {translate(on ? 'Disable instant fills' : 'Enable instant fills')}
                     </button>
                   </>
                 )
@@ -173,6 +183,7 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
             </>
           )}
           {info}
+          </div>
         </Dialog>
       )}
     </>
@@ -186,6 +197,8 @@ export function InstantBorrow({
   directPlan,
   review,
 }: Comparison & { access?: AccessSnapshot; terms: Terms; ready: boolean }) {
+  const locale = useContext(DisplayLanguage)
+  const translate = instantText(locale)
   const [reason, stop] = useState<string>(),
     [open, show] = useState<{ terms: Terms; access: AccessSnapshot } & Comparison>()
   useEffect(() => {
@@ -216,7 +229,7 @@ export function InstantBorrow({
       />
     )
   if (!access) return null
-  if (reason !== '') return <small>{reason ?? 'Checking instant access…'}</small>
+  if (reason !== '') return <small>{translate(reason ?? 'Checking instant access…')}</small>
   const valid =
     terms.days > 0 &&
     terms.days <= 365 &&
@@ -226,20 +239,19 @@ export function InstantBorrow({
     !!terms.collateral
   return (
     <section className="match">
-      <b>Compare instant routes</b>
+      <b>{translate('Compare instant routes')}</b>
       <p>
-        Check Auto-lend and pro-rata orders for your chosen term. A combined route needs one exact direct order,
-        one slot and wallet collateral.{' '}
-        {valid
+        {translate('Check Auto-lend and pro-rata orders for your chosen term. A combined route needs one exact direct order, one slot and wallet collateral.')}{' '}
+        {translate(valid
           ? 'This uses your full collateral entry.'
-          : 'Choose a date and enter the amount, collateral and maximum APR.'}
+          : 'Choose a date and enter the amount, collateral and maximum APR.')}
       </p>
       <button
         type="button"
         disabled={!ready || !valid}
         onClick={() => show({ terms, access, directPlan, review })}
       >
-        Check instant rate
+        {translate('Check instant rate')}
       </button>
     </section>
   )
@@ -260,6 +272,10 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const locale = useContext(DisplayLanguage)
+  const translate = instantText(locale)
+  const tokenNotice = useTokenNotice()
+  const stampText = useLiquidationText()
   const a = useAdvancedText()
   const txText = useTransactionText()
   const [openingHash, rememberOpening] = useState<Hex>()
@@ -280,7 +296,7 @@ function InstantReview({
     compareRoutes(terms.preference ?? 'cost', amount, directPlan.cost - q.cost, directPlan.orders.length - q.sources.length) < 0
   const alternative = directPlan && (
     <details>
-      <summary>Direct route · {estimate(directPlan.cost) + coin} estimated cost</summary>
+      <summary>{translate('Direct route')} · {estimate(directPlan.cost) + coin} {a('cost')}</summary>
       <Allocation
         pair={pair}
         plan={directPlan}
@@ -376,7 +392,7 @@ function InstantReview({
             {a('quote',{time:localTime(q.until)})} {a('fees')} {txText('Partial repayment allowed.')} {txText('Early repayment reduces interest.')}
           </p>
           {!directFirst && alternative}
-          {q.tokenWarning && <p role="alert">Token risks · {q.tokenWarning}</p>}
+          {q.tokenWarning && <p role="alert">{tokenNotice(q.tokenWarning)}</p>}
           {q.direct?.review.warning && <p role="alert">{q.direct.review.warning}</p>}
           {!q.gate && <GateNotice />}
           <p className="risk">
@@ -427,6 +443,10 @@ function InstantReview({
                       if (guide) offerGroup(mixedParts(loan.loans))
                       finish(true)
                       report(
+                        locale !== 'en' ?
+                          loan.loans.map(l=>translate('Loan opened')+' #'+l.loanId+' · '+pct(Number(l.rateBps))+' APR').join(' / ')+
+                          ' · '+translate('Locked from wallet')+' · '+exact(loan.fromWallet)+token+
+                          ' · '+translate('Locked from vault')+' · '+exact(loan.collateral-loan.fromWallet)+token :
                         (loan.loans.length > 1
                           ? 'Loans ' +
                             loan.loans.map((l) => '#' + l.loanId + ' at ' + pct(Number(l.rateBps))).join(' and ') +
@@ -455,15 +475,12 @@ function InstantReview({
       {error && !done && <button type="button" onClick={close}>{a('back')}</button>}
       {done && parts && (
         <section>
-          <h3>Step 2 of 2 · Manage both loans together</h3>
+          <h3>{translate('Step 2 of 2 · Manage both loans together')}</h3>
           <p>
-            Add loan #{String(parts.direct)} to borrowing #{String(parts.group)} with loan #
-            {String(parts.auto)} for one due reminder and a single repayment option. You can still pay each
-            loan separately.
+            {translate('Add loan #{direct} to borrowing #{group} with loan #{auto} for one due reminder and a single repayment option. You can still pay each loan separately.',{direct:String(parts.direct),group:String(parts.group),auto:String(parts.auto)})}
           </p>
           <p>
-            Both parts will share reserves and automation settings. Grouping takes another transaction and
-            costs gas. Close to keep them separate.
+            {translate('Both parts will share reserves and automation settings. Grouping takes another transaction and costs gas. Close to keep them separate.')}
           </p>
           <button
             type="button"
@@ -480,14 +497,14 @@ function InstantReview({
               })
             }
           >
-            Group both loans
+            {translate('Group both loans')}
           </button>
-          <button type="button" disabled={busy} onClick={close}>Keep separate</button>
+          <button type="button" disabled={busy} onClick={close}>{translate('Keep separate')}</button>
         </section>
       )}
       {!busy && !done && (!q || error) && (
         <button type="button" onClick={check}>
-          Recheck
+          {translate('Recheck')}
         </button>
       )}
     </Dialog>

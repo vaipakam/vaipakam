@@ -1,3 +1,6 @@
+import { security, setting } from '../src/protection.ts'
+import { protectionView } from '../src/protectionView.ts'
+import { items } from './items.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import { createWalletClient, encodeFunctionData } from 'viem'
 import { balances, estimate, move } from '../src/funds.ts'
@@ -25,7 +28,7 @@ import {
   sender,
 } from '../src/protocol.ts'
 import { exerciseLifecycle, type Visit } from './direct.ts'
-export async function run(url: string, deployed: Address, refresh: () => Promise<void>, visit: Visit) {
+export async function run(url: string, deployed: Address, refresh: () => Promise<void>, visit: Visit, rentals = false, collateral = false) {
   assert.equal(url, 'http://127.0.0.1:8548')
   assert.equal(deployed.toLowerCase(), diamond.toLowerCase())
   const c = createPublicClient({ transport: http(url, { retryCount: 0 }) })
@@ -49,6 +52,13 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
         return call(method, params)
       },
     }) as EIP1193Provider
+  if (rentals || collateral) {
+    const [owner, renter] = accounts
+    assert.ok(owner && renter && owner !== renter)
+    for (const account of [owner, renter]) await call('anvil_impersonateAccount', [account])
+    const actor = (account: Address) => ({ account, provider: forAccount(account), pair })
+    return items(actor(owner), actor(renter), visit, rentals, collateral)
+  }
   for (const [i, account] of accounts.slice(0, 3).entries()) {
     // The harness changes chain ID after deploying. Anvil's unlocked
     // transaction signer still uses 31337. Use local node dispatch for
@@ -419,6 +429,21 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await assert.rejects(estimate(claimFunds))
     await checkClaim()
     console.log('Verified claim retained after refused withdrawal')
+    const lockedState = await security(lender, lender, lp)
+    assert.ok(lockedState)
+    assert.equal(protectionView(lockedState).state, 'Locked')
+    await setting(lockedState, 'Unlock', 'requestUnlock').run(console.log)
+    const pending = await security(lender, lender, lp)
+    assert.ok(pending && pending.pending[2] > pending.now)
+    assert.equal(protectionView(pending).canApply, false)
+    await call('evm_setNextBlockTimestamp', [Number(pending.pending[2])])
+    await call('evm_mine')
+    const due = await security(lender, lender, lp)
+    assert.ok(due && protectionView(due).canApply)
+    await setting(due, 'Apply', 'finalizeSettings').run(console.log)
+    const applied = await security(lender, lender, lp)
+    assert.ok(applied && !applied.core[1] && applied.core[0] && !applied.pending[2])
+    console.log('Verified delayed unlock and application')
   } finally {
     assert.ok(await call('evm_revert', [locked]))
     await call('anvil_mine', ['0xa'])

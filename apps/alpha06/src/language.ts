@@ -1,3 +1,4 @@
+import { walletLabels } from './walletLabels.ts'
 import { controlLabels } from './controlLabels.ts'
 import { readCookie, writeCookie, LANG_COOKIE } from '../../../packages/lib/src/crossDomainPref.ts'
 import { LOCALE_NATIVE_LABELS } from '../../../packages/i18n/src/localeDisplay.ts'
@@ -67,6 +68,7 @@ export function remember(lang: Language) {
 // Display labels only. Stable English keys keep filter values independent of locale.
 export const displayLabels = {
   ...controlLabels,
+  ...walletLabels,
   "Could not verify wallet terms.": ["No se pudieron verificar las condiciones de la cartera.", "Impossible de vérifier les conditions du portefeuille.", "Die Wallet-Bedingungen konnten nicht geprüft werden.", "வாலட்டின் விதிமுறைகளைச் சரிபார்க்க முடியவில்லை.", "वॉलेट की शर्तें सत्यापित नहीं हो सकीं।", "无法验证钱包条款。", "ウォレットの規約を確認できませんでした。", "지갑 약관을 확인할 수 없습니다.", "تعذّر التحقق من شروط المحفظة."],
   "Checking wallet terms\u2026": ["Verificando las condiciones de la cartera…", "Vérification des conditions du portefeuille…", "Wallet-Bedingungen werden geprüft…", "வாலட்டின் விதிமுறைகள் சரிபார்க்கப்படுகின்றன…", "वॉलेट की शर्तें जाँची जा रही हैं…", "正在验证钱包条款…", "ウォレットの規約を確認中…", "지갑 약관 확인 중…", "جارٍ التحقق من شروط المحفظة…"],
   "Check again": ["Volver a comprobar", "Revérifier", "Erneut prüfen", "மீண்டும் சரிபார்க்க", "फिर जाँचें", "重新检查", "再確認", "다시 확인", "تحقق مجددًا"],
@@ -85,6 +87,10 @@ export const displayLabels = {
   "Loading alert preferences\u2026": ["Cargando preferencias de alertas…", "Chargement des préférences d’alerte…", "Benachrichtigungseinstellungen werden geladen…", "விழிப்பூட்டல் விருப்பங்கள் ஏற்றப்படுகின்றன…", "अलर्ट की प्राथमिकताएँ लोड हो रही हैं…", "正在加载提醒偏好设置…", "通知設定を読み込んでいます…", "알림 설정을 불러오는 중…", "جارٍ تحميل تفضيلات التنبيهات…"],
   "Cannot check wallet actions.": ["No se pueden consultar las acciones de la cartera.", "Impossible de vérifier les actions du portefeuille.", "Wallet-Aktionen konnten nicht geprüft werden.", "வாலட் செயல்களைச் சரிபார்க்க முடியவில்லை.", "वॉलेट की कार्रवाइयाँ जाँची नहीं जा सकीं।", "无法检查钱包操作。", "ウォレットの操作を確認できません。", "지갑 작업을 확인할 수 없습니다.", "تعذّر التحقق من إجراءات المحفظة."],
   "Wallet alerts unavailable": ["Alertas de la cartera no disponibles", "Alertes du portefeuille indisponibles", "Wallet-Benachrichtigungen nicht verfügbar", "வாலட் விழிப்பூட்டல்கள் கிடைக்கவில்லை", "वॉलेट अलर्ट उपलब्ध नहीं हैं", "钱包提醒不可用", "ウォレットの通知を取得できません", "지갑 알림을 사용할 수 없습니다", "تنبيهات المحفظة غير متاحة"],
+  "Refresh failed": ["No se pudo actualizar","Échec de l’actualisation","Aktualisierung fehlgeschlagen","புதுப்பிக்க முடியவில்லை","अपडेट विफल","刷新失败","更新失敗","새로고침 실패","تعذر التحديث"],
+  "Fetched": ["Actualizado","Données reçues","Abgerufen","பெறப்பட்டது","प्राप्त","获取时间","取得時刻","수신 시각","وقت الجلب"],
+  "The wallet menu could not load. Reloading clears unsaved edits.": ["No se pudo cargar el menú de la cartera. Al recargar se pierden los cambios sin guardar.", "Le menu du portefeuille n’a pas pu se charger. Actualiser la page efface les modifications non enregistrées.", "Das Wallet-Menü konnte nicht geladen werden. Beim Neuladen gehen ungespeicherte Änderungen verloren.", "பணப்பை மெனுவை ஏற்ற முடியவில்லை. பக்கத்தை மீண்டும் ஏற்றினால் சேமிக்காத மாற்றங்கள் நீங்கும்.", "वॉलेट का मेन्यू लोड नहीं हो सका। पेज फिर से लोड करने पर बिना सहेजे बदलाव मिट जाएँगे।", "无法加载钱包菜单。重新加载页面会清除未保存的更改。", "ウォレットメニューを読み込めませんでした。ページを再読み込みすると、未保存の変更は失われます。", "지갑 메뉴를 불러오지 못했습니다. 페이지를 새로 고치면 저장하지 않은 변경 사항이 사라집니다.", "تعذّر تحميل قائمة المحفظة. تؤدي إعادة تحميل الصفحة إلى فقدان التغييرات غير المحفوظة."],
+  "Loading…": ["Cargando…","Chargement…","Wird geladen…","ஏற்றப்படுகிறது…","लोड हो रहा है…","加载中…","読み込み中…","로딩 중…","جارٍ التحميل…"],
   "Retry": ["Reintentar", "Réessayer", "Erneut versuchen", "மீண்டும் முயல்க", "फिर कोशिश करें", "重试", "再試行", "다시 시도", "إعادة المحاولة"],
   "Indexed deadlines": ["Fechas límite indexadas", "Échéances indexées", "Indexierte Fristen", "குறியீட்டில் உள்ள காலக்கெடுகள்", "इंडेक्स में दर्ज समय सीमाएँ", "已索引的截止时间", "インデックスに記録された期限", "색인된 기한", "المواعيد النهائية المفهرسة"],
   "Positions and orders": ["Posiciones y órdenes", "Positions et ordres", "Positionen und Aufträge", "கடன் நிலைகளும் ஆர்டர்களும்", "पोज़िशन और ऑर्डर", "仓位和订单", "ポジションと注文", "포지션 및 주문", "المراكز والطلبات"],

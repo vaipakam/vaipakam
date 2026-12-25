@@ -1,5 +1,5 @@
 import { indexed } from './indexAgreement.ts'
-import {networkId,network} from './chains.ts'
+import { networkId, network } from './chains.ts'
 import { indexer } from './network.ts'
 import { observation } from './keeperScans.ts'
 import protection from '@vaipakam/contracts/abis/ProtectedAccountFacet.json'
@@ -18,7 +18,7 @@ import {
   type EIP1193Provider,
 } from 'viem'
 import { clients, diamond, sender } from './protocol.ts'
-import { assets, names } from './model.ts'
+import { assets, names, exact } from './model.ts'
 import type { Task } from './replaceLoan.ts'
 const abi = [...protection, ...factory, ...clawback] as Abi
 const inventory = names.map((name) => ({ kind: 0, asset: assets[name], tokenId: 0n }))
@@ -31,13 +31,15 @@ async function alertCoverage() {
     ? observation(await result.json().catch(() => undefined), diamond, 'owner alerts', Math.floor(Date.now() / 1000))
     : undefined
   return (
-    '' + network.name + ' recovery claim alerts · ' +
+    '' +
+    network.name +
+    ' recovery claim alerts · ' +
     (!scan
       ? 'coverage unknown.'
       : scan.scanned
         ? 'recent alert scan. Subscription and delivery are unverified.'
         : 'owner alerts off.') +
-    ' Alpha06 browser alerts do not cover claims. Check this screen regularly so you can cancel an unexpected claim.'
+    ' Alpha06 browser alerts do not cover claims. An open claim can be canceled before execution.'
   )
 }
 export async function security(owner: Address, account: Address, provider: EIP1193Provider) {
@@ -53,9 +55,9 @@ export async function security(owner: Address, account: Address, provider: EIP11
       args,
       blockNumber: block.number,
     }) as Promise<T>
-  const [vault] = await read<[Address, boolean, bigint]>('getProtection', [owner])
+  const [vault, cosign, cosignOffAt] = await read<[Address, boolean, bigint]>('getProtection', [owner])
   if (vault === zeroAddress) return null
-  const [creator, platform, core, pending, backup, claim, epoch, bounds, movable] = await Promise.all([
+  const [creator, platform, core, pending, backup, claim, epoch, bounds, movable, roles] = await Promise.all([
     read<Address>('vaultCreationOwner', [], vault),
     read<Address>('vaultDiamond', [], vault),
     read<[boolean, boolean, number, Address, boolean]>('protectionCore', [], vault),
@@ -69,6 +71,9 @@ export async function security(owner: Address, account: Address, provider: EIP11
     read<bigint>('protectionEpoch', [], vault),
     read<[bigint, bigint]>('getProtectedDelayBounds', []),
     read<[bigint[], Address, boolean]>('recoveryMovable', [owner, inventory]).catch(() => undefined),
+    read<[boolean, boolean, number, bigint, Address, Address[], Address[]]>('protectionState', [], vault).catch(
+      () => undefined,
+    ),
   ])
   if (
     !isAddressEqual(owner, creator) ||
@@ -86,6 +91,9 @@ export async function security(owner: Address, account: Address, provider: EIP11
     account,
     provider,
     vault,
+    cosign,
+    cosignOffAt,
+    roles,
     core,
     pending,
     backup,
@@ -146,7 +154,13 @@ export function recoverTask(s: Security, asBackup: boolean) {
   const name = s.backup[3] ? 'sweepRecovered' : asBackup ? 'runRecoveryClaim' : 'clawback'
   return setting(
     s,
-    'Transfer all available mUSDC, mWETH, WETH and tLIQ at execution to ' +
+    'Snapshot · ' +
+      names
+        .map((name, i) => name + ' ' + (s.movable?.[0][i] ? exact(s.movable[0][i]) : 'zero or unreadable'))
+        .join(' · ') +
+      '. Transfer available amounts of these assets at execution from vault ' +
+      s.vault +
+      ' to ' +
       s.backup[0] +
       '. ' +
       (s.backup[3]

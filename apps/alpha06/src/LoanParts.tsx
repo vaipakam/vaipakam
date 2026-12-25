@@ -1,4 +1,4 @@
-import { useAdvancedText, useTransactionText } from './displayContext.ts'
+import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import { confirmations } from './confirmations.ts'
 import { exact, pct, short } from './model.ts'
 import type { Holding } from './protocol.ts'

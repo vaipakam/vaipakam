@@ -94,12 +94,22 @@ cat > "$WORK/bin/smoke" <<'S'
 #!/usr/bin/env bash
 echo "SMOKE url=$1 module=$2 clock=$STAGED_CLOCK_CMD urls=$RH_CLOCK_URLS root=$VAIPAKAM_REHEARSAL_ROOT"
 echo "LENDER KEY $SMOKE_LENDER_PRIVATE_KEY"
+echo "smoke $2" >> "$STUB_CAST_LOG"
 [ "${STUB_SMOKE_FAIL:-}" = "$2" ] && { echo "stage reverted"; exit 1; }
+[ "${STUB_SMOKE_SILENT:-}" = "$2" ] && exit 0
+if [ "${STUB_SMOKE_SKIP:-}" = "$2" ]; then
+  # A staged run prints a skip in the stage that met it and again at the end.
+  echo "  [PF-250] SKIP not set here | nothing to check"; echo "  [PF-250] SKIP not set here | nothing to check"
+  echo "  === $2 (staged): 2 passed, 1 skipped ==="
+else
+  echo "  === $2 (staged): 3 passed, 0 skipped ==="
+fi
 exit 0
 S
 cat > "$WORK/bin/scenarios" <<'S'
 #!/usr/bin/env bash
 echo "SCENARIOS url=$FORK_RPC_URL chain=$FORK_CHAIN_SLUG root=$VAIPAKAM_REHEARSAL_ROOT"
+echo "scenarios $FORK_CHAIN_SLUG" >> "$STUB_CAST_LOG"
 [ -z "${STUB_SCENARIOS_FAIL:-}" ]
 S
 mkdir -p "$WORK/flows"
@@ -216,6 +226,8 @@ grep -q "SCENARIOS url=http://127.0.0.1:1 chain=base-sepolia root=deployments/.f
   && ok "the fork scenarios drive the run's own records and the fork is restored for the flows" || bad "fork scenarios: $(cat "$RUNDIR/logs/fork-scenarios-base-sepolia.log" 2>&1 | head -1)"
 [ "$RC" -eq 0 ] && grep -q "| base-sepolia | fork scenarios (does not decide the verdict) | \*\*not clean, read the log\*\* |" "$RUNDIR/report.md" \
   && ok "scenarios that were not clean are reported and do not decide the verdict" || bad "scenarios not clean: rc $RC"
+[ "$(grep -E '^(scenarios|smoke) ' "$WORK/cast.log" | head -3 | paste -sd,)" = "scenarios base-sepolia,scenarios arb-sepolia,smoke FlowsA" ] \
+  && ok "every fork's scenarios run before the first flow moves the clocks" || bad "order: $(grep -E '^(scenarios|smoke) ' "$WORK/cast.log" | paste -sd,)"
 drive scenrevert "$GOOD" RH_FORK_SCENARIOS=1 STUB_REVERT=false
 [ "$RC" -ne 0 ] && grep -q '"failedStage": "smoke (restoring base-sepolia' "$RUNDIR/verdict.json" \
   && ok "a fork that is not restored after the scenarios stops the run" || bad "an unrestored fork passed: rc $RC"
@@ -225,6 +237,15 @@ drive smokefail "$GOOD" STUB_SMOKE_FAIL=FlowsA
   && [ -f "$RUNDIR/logs/smoke-arb-sepolia-FlowsB.log" ] \
   && ok "a failing flow fails the run, named by chain and module, after every flow ran" || bad "a failing flow: rc $RC $(grep failedStage "$RUNDIR/verdict.json")"
 grep -q "| base-sepolia | FlowsA | \*\*failed\*\* |" "$RUNDIR/report.md" && ok "the report marks the failed flow" || bad "failed flow not marked"
+
+drive smokeskip "$GOOD" STUB_SMOKE_SKIP=FlowsB
+[ "$RC" -eq 0 ] && grep -qF "| base-sepolia | FlowsB | passed, **1 skipped**: [PF-250] not set here / nothing to check |" "$RUNDIR/report.md" \
+  && grep -q "| base-sepolia | FlowsA | passed |" "$RUNDIR/report.md" \
+  && ok "a skipped scenario is shown as skipped, with its reason" || bad "skips: rc $RC $(grep FlowsB "$RUNDIR/report.md")"
+
+drive smokesilent "$GOOD" STUB_SMOKE_SILENT=FlowsB
+[ "$RC" -ne 0 ] && grep -q "| base-sepolia | FlowsB | \*\*failed\*\* |" "$RUNDIR/report.md" \
+  && ok "a module that prints no result line is not a pass" || bad "a silent module passed: rc $RC"
 
 drive narrowed "$GOOD" RH_SMOKE_MODULES=FlowsA
 [ "$RC" -ne 0 ] && grep -q "the smoke stage ran only the modules RH_SMOKE_MODULES named (FlowsA)" "$RUNDIR/report.md" \

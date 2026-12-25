@@ -1,42 +1,30 @@
 /**
- * Guardrail (#1560, #1362): fail if a locale advertised in
- * `TRANSLATED_LOCALES` has fallen behind `locales/en.json`, or if one of
- * its strings mangles an interpolation token.
+ * Guardrail (#1560, #1362): every translation the app ships is a sound
+ * translation of `locales/en.json` as it stands.
  *
  *     pnpm --filter @vaipakam/app i18n:coverage
  *
- * TWO different questions, because one of them stayed invisible after
- * the other was answered. Does the locale HAVE the key, and does it
- * hold anything other than the English string? Key presence went to
- * zero gaps and read as "fully translated" while `hi` alone still
- * rendered 283 English leaves — `missingSubtree` compares presence, so
- * it goes quiet the moment a key exists, whatever is in it (#1596).
+ * A string a language does not have is NOT TRANSLATED YET, and that is no
+ * fault: i18next falls back per key, so its readers get the English. New
+ * and changed English therefore ships without waiting for the other
+ * languages. `i18n:template` takes a translation out when its English
+ * changes, so absence is the only form "not yet" has. What is missing is
+ * counted here and listed by `pnpm --filter @vaipakam/i18n untranslated`,
+ * whose `--require-all` is the gate before mainnet.
  *
- * `enTemplate.test.ts` guards copy.ts → en.json. NOTHING guarded
- * en.json → <locale>.json, and the gap was not theoretical: nine
- * locales had silently drifted 291 keys behind, including every string
- * on the stuck-token recovery page. i18next falls back to the English
- * `defaultValue` per key, so the app never breaks — a user who picked
- * Tamil just gets a page that switches to English partway down. That is
- * precisely the kind of failure a build should catch instead of a user,
- * and it is invisible in review because every bundle looks complete.
+ * A string a language HAS is refused when it is not sound: a key the
+ * English no longer has, the English text itself (`hi` once held 283 of
+ * those while reading as complete, #1596), a mangled interpolation token,
+ * an empty or letterless value, a wrong type, a foreign character, or a
+ * lost literal the app compares typed input against.
  *
- * WHY A SCRIPT, NOT A VITEST. `typecheck` IS a required status check,
- * so a script wired into it gates. The vitest suite does not: it runs
- * in `app-vitest.yml` (renamed from `defi-vitest.yml` in #1854), which
- * branch protection does not require (#1962). It is a script because it belongs next to
- * `check-hardcoded-strings.mjs`, the guardrail for the sibling failure
- * (a string never reaching the catalog at all): same command surface,
- * same place to look, and one consolidated report across every locale
- * instead of a per-locale assertion that stops at the first arm. It is
- * also runnable on its own — `pnpm --filter @vaipakam/app
- * i18n:coverage` — which is what you
- * want mid-translation, without booting a test runner.
+ * WHY A SCRIPT, NOT A VITEST. `typecheck` IS a required status check, so a
+ * script wired into it gates; the vitest suite is not required (#1962). It
+ * also gives one consolidated report across every locale, and runs on its
+ * own without booting a test runner.
  *
  * The `{}` placeholder bundles for locales OUTSIDE `TRANSLATED_LOCALES`
- * are deliberate and out of scope: they exist so URL routing and the
- * language picker have a file to resolve, and English fallback is the
- * documented behaviour there.
+ * are deliberate and out of scope.
  */
 
 import crypto from 'node:crypto';
@@ -51,6 +39,7 @@ import {
   missingSubtree,
   placeholderDrift,
   requiredLiteralProblems,
+  unknownKeys,
   type Bundle,
 } from '@vaipakam/i18n';
 import { TRANSLATED_LOCALES } from '../src/i18n/localeConfig.ts';
@@ -77,38 +66,6 @@ const LOCALES_DIR = path.resolve(
   'i18n',
   'locales',
 );
-
-/**
- * The exact `(key, locale)` pairs still untranslated, tracked as #1560
- * follow-up. Generated — regenerate with `pnpm --filter @vaipakam/app i18n:coverage -- --prune`,
- * which can only REMOVE entries.
- *
- * Per-PAIR, not per-section, and that precision is the point (Codex
- * #1563 r2). A section-prefix allowlist stayed active until the LAST
- * locale finished it, so during the ordinary window where one locale is
- * done and the others aren't, deleting a key from the finished locale
- * was still excused — the guard passed while that locale silently
- * regressed to English. A pair excuses exactly one locale's one key and
- * nothing else, so filling a section for `fr` immediately protects `fr`
- * from losing it again, even while `ta` is still pending.
- *
- * Shrink it — never grow it. A newly shipped surface belongs in the
- * translation pass that ships it, not here.
- */
-const BASELINE_PATH = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'src',
-  'i18n',
-  'untranslated-baseline.json',
-);
-const KNOWN_GAPS: Readonly<Record<string, readonly string[]>> = JSON.parse(
-  fs.readFileSync(BASELINE_PATH, 'utf8'),
-) as Record<string, string[]>;
-
-/** Is this locale's missing key one of the recorded, still-open gaps? */
-const isKnownGap = (code: string, key: string): boolean =>
-  KNOWN_GAPS[key]?.includes(code) ?? false;
 
 /**
  * The `(key, locale)` pairs where the key EXISTS but still holds the
@@ -271,8 +228,8 @@ const REQUIRED_LITERALS: Readonly<Record<string, readonly string[]>> =
  * languages, against a contract change that is itself rare and
  * deliberate.
  *
- * WHEN THIS FAILS: re-author `ackTextTranslation` in all nine locale
- * bundles against the new declaration, then update this hash. Updating
+ * WHEN THIS FAILS: take `ackTextTranslation` out of the bundles, or
+ * translate it against the new declaration, then update this hash. Updating
  * the hash alone silences the guard and reinstates exactly the bug it
  * exists to catch.
  */
@@ -439,6 +396,7 @@ function invariantViolations(): string[] {
       const bundle = bundleByLocale.get(code);
       if (bundle === undefined) continue; // unreadable/missing — reported elsewhere
       const value = leafOrElement(bundle, key);
+      if (value === undefined) continue; // not translated yet: the English shows
       if (value !== entry.source) {
         out.push(`${code}:${key} is ${JSON.stringify(value)}, must be ${JSON.stringify(entry.source)}`);
       }
@@ -482,6 +440,7 @@ function unusedPolicyScopes(alreadyReported: ReadonlySet<string>): string[] {
       // to delete that record is the last thing to do.
       if (alreadyReported.has(`${code}:${key}`)) continue;
       const value = leafOrElement(bundle, key);
+      if (value === undefined) continue; // not translated yet: the entry waits
       // Against the ACCEPTED value, not the English one. An entry whose
       // recorded French is reworded has had its judgement overtaken,
       // and that is precisely when it should stop excusing anything.
@@ -643,7 +602,7 @@ function unapprovedWordlessLocalizations(): string[] {
       const bundle = bundleByLocale.get(code);
       if (bundle === undefined) continue; // unreadable/missing — reported elsewhere
       const value = leafOrElement(bundle, key);
-      if (typeof value !== 'string') continue; // missing key — the other baseline
+      if (typeof value !== 'string') continue; // not translated yet
       if (stillEnglish(source, value)) continue; // the baseline's business
       const exemption = ACCEPTED_AS_TRANSLATED[key];
       // An invariant that has moved is reported by `invariantViolations`
@@ -959,12 +918,13 @@ for (const code of translated) {
   const missing = missingSubtree(en, bundle);
   const missingKeys = new Set(missing ? leafPaths(missing) : []);
   missingByLocale.set(code, missingKeys);
-  const unexplained = [...missingKeys].filter((key) => !isKnownGap(code, key));
-  if (unexplained.length > 0) {
+
+  const unknown = unknownKeys(en, bundle);
+  if (unknown.length > 0) {
     problems.push(
-      `${code}: missing ${unexplained.length} key(s) — ${unexplained
+      `${code}: ${unknown.length} key(s) the English does not have — ${unknown
         .slice(0, 8)
-        .join(', ')}${unexplained.length > 8 ? ', …' : ''}`,
+        .join(', ')}${unknown.length > 8 ? ', …' : ''}. Remove them.`,
     );
   }
 
@@ -1091,12 +1051,16 @@ const ackTextHash = crypto
   .createHash('sha256')
   .update(RECOVERY_ACK_TEXT, 'utf8')
   .digest('hex');
-if (ackTextHash !== ACK_TEXT_TRANSLATED_AGAINST) {
+const ackTranslated = [...bundleByLocale.values()].some(
+  (bundle) => leafAt(bundle, 'copy.recover.ackTextTranslation') !== undefined,
+);
+if (ackTextHash !== ACK_TEXT_TRANSLATED_AGAINST && ackTranslated) {
   problems.push(
     'the recovery declaration changed — every locale\'s ' +
       'copy.recover.ackTextTranslation is now a translation of the OLD text ' +
       'while the page labels it as saying what the user is signing. ' +
-      're-author it in all nine bundles, THEN set ' +
+      'Take it out of every bundle (the page then hides the aid) or ' +
+      'translate it again, THEN set ' +
       `ACK_TEXT_TRANSLATED_AGAINST to ${ackTextHash}`,
   );
 }
@@ -1122,7 +1086,7 @@ if (ackTextHash !== ACK_TEXT_TRANSLATED_AGAINST) {
  * bundles are COMPLETE here, so no `partial` exemption applies.
  */
 function checkRequiredLiterals(code: string, bundle: Bundle): void {
-  for (const line of requiredLiteralProblems(bundle, REQUIRED_LITERALS)) {
+  for (const line of requiredLiteralProblems(bundle, REQUIRED_LITERALS, { complete: code === 'en' })) {
     problems.push(`${code}: ${line}`);
   }
 }
@@ -1141,9 +1105,9 @@ function checkRequiredLiterals(code: string, bundle: Bundle): void {
 const staleExemptions: string[] = [];
 for (const [pair, entry] of Object.entries(ALLOWED_OMISSIONS)) {
   const [code] = pair.split(':');
-  // A locale whose file is unreadable or absent was never scanned —
-  // nothing observed there is evidence of anything.
-  if (!missingByLocale.has(code)) continue;
+  // A locale whose file is unreadable or absent was never scanned, and a
+  // string not translated yet keeps its exemption until it is.
+  if (missingByLocale.get(code)?.has(pair.slice(code.length + 1)) !== false) continue;
   for (const token of entry.tokens) {
     if (!observedDropped.has(`${pair}:${token}`)) {
       staleExemptions.push(`omission ${pair}:${token} (the locale no longer drops it)`);
@@ -1152,7 +1116,7 @@ for (const [pair, entry] of Object.entries(ALLOWED_OMISSIONS)) {
 }
 for (const pair of Object.keys(ALLOWED_EMPTY)) {
   const [code] = pair.split(':');
-  if (!missingByLocale.has(code)) continue;
+  if (missingByLocale.get(code)?.has(pair.slice(code.length + 1)) !== false) continue;
   if (!observedEmpty.has(pair)) {
     staleExemptions.push(`empty ${pair} (the locale no longer leaves it blank)`);
   }
@@ -1166,25 +1130,6 @@ if (staleExemptions.length > 0) {
   );
 }
 
-// A recorded gap a locale has since FILLED must leave the baseline, or
-// the exemption quietly re-opens that key to regression for that
-// locale. Checked per pair, so a section finished for one language is
-// protected there while it is still pending elsewhere.
-const stalePairs: string[] = [];
-for (const [key, codes] of Object.entries(KNOWN_GAPS)) {
-  for (const code of codes) {
-    if (!translated.includes(code as (typeof translated)[number])) {
-      stalePairs.push(`${code}:${key} (not a translated locale)`);
-      continue;
-    }
-    // No entry = the locale's file is missing (already reported above),
-    // so its gaps are unrefuted, not stale.
-    const missing = missingByLocale.get(code);
-    if (missing !== undefined && !missing.has(key)) {
-      stalePairs.push(`${code}:${key}`);
-    }
-  }
-}
 // A changed English source is reported BEFORE the stale sweep, and
 // suppresses it for those keys: "the English moved" and "the locale was
 // translated" are different events that look identical from here, and
@@ -1233,17 +1178,6 @@ for (const [key, entry] of Object.entries(ENGLISH_VALUED)) {
 }
 
 const pruning = process.argv.includes('--prune');
-// In prune mode the stale pairs are about to be REMOVED, so they aren't
-// a problem — but every other problem still is (see below).
-if (stalePairs.length > 0 && !pruning) {
-  problems.push(
-    `${stalePairs.length} baseline entr(y/ies) already translated — run ` +
-      `\`pnpm --filter @vaipakam/app i18n:coverage -- --prune\`: ` +
-      `${stalePairs.slice(0, 6).join(', ')}` +
-      (stalePairs.length > 6 ? ', …' : ''),
-  );
-}
-
 if (needsReaudit.size > 0) {
   problems.push(
     `${needsReaudit.size} english-valued baseline entr(y/ies) record an ` +
@@ -1303,40 +1237,10 @@ if (staleEnglishValued.length > 0 && !pruning) {
   );
 }
 
-// `--prune` rewrites the baseline with the still-missing pairs only. It
-// can only SHRINK: every pair it writes was independently observed
-// missing just now, so it cannot be used to paper over a regression the
-// way a hand-edited allowlist could.
+// `--prune` rewrites the English-valued baseline with the pairs still
+// observed in English only, so it can only SHRINK the record, never excuse
+// a fresh regression the way a hand-edited allowlist could.
 if (pruning) {
-  const pruned: Record<string, string[]> = {};
-  for (const code of translated) {
-    const missing = missingByLocale.get(code);
-    if (missing === undefined) {
-      // File missing entirely — nothing was observed, so carry this
-      // locale's baseline through untouched rather than pruning every
-      // pair on the strength of a bundle we never read.
-      for (const [key, codes] of Object.entries(KNOWN_GAPS)) {
-        if (codes.includes(code)) (pruned[key] ??= []).push(code);
-      }
-      continue;
-    }
-    for (const key of missing) {
-      if (!isKnownGap(code, key)) continue; // a NEW gap is a failure, not a baseline entry
-      (pruned[key] ??= []).push(code);
-    }
-  }
-  const sorted = Object.fromEntries(
-    Object.keys(pruned)
-      .sort()
-      .map((k) => [k, pruned[k].sort()]),
-  );
-  fs.writeFileSync(BASELINE_PATH, JSON.stringify(sorted, null, 2) + '\n');
-  const pairs = Object.values(sorted).flat().length;
-  console.log(`[check-locale-coverage] pruned baseline → ${Object.keys(sorted).length} key(s), ${pairs} pair(s)`);
-
-  // The English-valued baseline prunes on exactly the same rule: every
-  // pair written was independently OBSERVED still-English just now, so
-  // this can only shrink the record, never excuse a fresh regression.
   const prunedEnglish: Record<string, string[]> = {};
   for (const code of translated) {
     const observed = englishValuedByLocale.get(code);
@@ -1376,7 +1280,7 @@ if (pruning) {
   );
   // Deliberately NOT exiting here. Pruning fixes exactly one class of
   // problem — stale baseline entries — and every other finding above
-  // (a new missing key, leaf-type drift, a malformed placeholder, a
+  // (an unknown key, leaf-type drift, a malformed placeholder, a
   // lost CONFIRM literal) is still real. Exiting 0 from the documented
   // maintenance command would have reported a broken locale as healthy
   // at precisely the moment someone is editing translations (Codex
@@ -1387,41 +1291,18 @@ if (problems.length > 0) {
   console.error('[check-locale-coverage] FAILED\n');
   for (const problem of problems) console.error(`  ${problem}`);
   console.error(
-    '\nFill the gaps rather than widening KNOWN_GAPS:\n' +
-      '  pnpm --filter @vaipakam/i18n translate -- \\\n' +
-      '    --locales-dir apps/app/src/i18n/locales --missing-only\n' +
-      'or merge hand-authored patches with `merge-patch`. See\n' +
+    '\nTake a string that is wrong out of its bundle: readers get the English\n' +
+      'until it is translated again. If a string rightly reads the same in that\n' +
+      'language, give it an `acceptedAsTranslated` entry with a reason AND the\n' +
+      'English it was granted against, in src/i18n/translation-policy.json. See\n' +
       'src/i18n/locales/README.md.',
   );
-  // A key that HOLDS the English string is present, so `--missing-only`
-  // walks straight past it — the advice above is the right advice for
-  // the wrong failure, and following it would report "nothing to do"
-  // on a locale this guard just failed (#1596).
-  if (problems.some((p) => p.includes('hold the English string'))) {
-    console.error(
-      '\nThose keys are PRESENT — they just still read in English, so\n' +
-        '`--missing-only` skips every one of them. Do NOT simply drop that\n' +
-        'flag: with no locale codes the translator targets bundles that are\n' +
-        'missing or `{}`, i.e. the untranslated stubs, and not the locale\n' +
-        'that just failed. Either hand-author the strings and merge them\n' +
-        'with `merge-patch`, or name the locale explicitly:\n' +
-        '  pnpm --filter @vaipakam/i18n translate -- \\\n' +
-        '    --locales-dir apps/app/src/i18n/locales <code>\n' +
-        'which OVERWRITES and re-translates that entire bundle — paid, and\n' +
-        'it discards existing wording, so prefer merge-patch for a handful.\n' +
-        'Prune the baseline as they land. If a leaf genuinely reads the\n' +
-        'same in that language — or is built from the same words in a\n' +
-        'different order, which is a real translation the word comparison\n' +
-        'cannot tell from a rearranged English sentence — give it an\n' +
-        '`acceptedAsTranslated` entry with a reason AND the English it was\n' +
-        'granted against, in src/i18n/translation-policy.json. Where the\n' +
-        'locale value is not the English one, record it under `values`.',
-    );
-  }
   process.exit(1);
 }
 
+const waiting = [...missingByLocale.values()].reduce((sum, keys) => sum + keys.size, 0);
 console.log(
-  `[check-locale-coverage] OK — ${translated.length} translated locale(s) cover en.json ` +
-    'and keep every interpolation token.',
+  `[check-locale-coverage] OK — every string ${translated.length} locale(s) translate is sound; ` +
+    `${waiting} not translated yet, shown in English` +
+    (waiting > 0 ? ' (list: pnpm --filter @vaipakam/i18n untranslated).' : '.'),
 );

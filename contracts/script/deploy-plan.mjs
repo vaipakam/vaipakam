@@ -561,12 +561,12 @@ export function envDisagreements(d, env) {
   return p;
 }
 
-const PAUSABLE_SLOT = '0x2160e84a745d8897ad2778886d40d3563c8bc30c059c5f2173e21e9d47057400';
 const VPFI_DECIMALS = 18n;
 
-/** The prefix every hand step on a chain starts with: its Diamond and its RPC. */
+/** The prefix every hand step on a chain starts with: its name (which the
+ *  shared send helpers pin the chain's gas price by), its Diamond and its RPC. */
 function on(slug) {
-  return `D=$(jq -r .diamond "\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${slug}/addresses.json"); R="\${RPC:-$${CHAINS[slug].prefix}_RPC_URL}";`;
+  return `VK_CHAIN=${slug}; D=$(jq -r .diamond "\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${slug}/addresses.json"); R="\${RPC:-$${CHAINS[slug].prefix}_RPC_URL}";`;
 }
 
 /** The ordered plan as text. Pure over its arguments. */
@@ -597,10 +597,15 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   for (const s of ordered) step(s, 'testnet-mocks');
   for (const s of ordered) step(s, 'configure');
 
-  say('Reward custody activation, under the born-paused state (guide 5.4).');
+  // The configure phase switches it on itself and writes the record (#3971,
+  // DiamondConfigSpell), so the plan only reads both back. `set -eo pipefail`
+  // is in the text: the second line holds two comparisons, and each decides.
+  say('Reward custody: the configure phase activated and recorded it; read both back (guide 5.4).');
   for (const s of ordered) {
-    cmd(s, `${on(s)} E=$(cast to-dec $(cast shr $(cast storage "$D" ${PAUSABLE_SLOT} --rpc-url "$R") 136)); REWARD_CUSTODY_PAUSE_EPOCH="$E" forge script script/ActivateRewardCustody.s.sol --rpc-url "$R" --broadcast --slow`);
-    cmd(s, `${on(s)} forge script script/ActivateRewardCustody.s.sol --sig 'record()' --rpc-url "$R"`);
+    const f = `"\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${s}/reward-custody-activated.json"`;
+    const lower = `tr 'A-F' 'a-f'`;
+    cmd(s, `${on(s)} test "$(cast call "$D" 'rewardCustodyActivated()(bool)' --rpc-url "$R")" = true`);
+    cmd(s, `set -eo pipefail; ${on(s)} test "$(jq -er .diamond ${f} | ${lower})" = "$(echo "$D" | ${lower})"; test "$(jq -er .holder ${f} | ${lower})" = "$(cast call "$D" 'rewardCustodyHolder()(address)' --rpc-url "$R" | ${lower})"`);
   }
 
   say('Bot roles, and the keeper address record the app reads (guide 5.2).');

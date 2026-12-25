@@ -2,6 +2,7 @@ import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'
 const health=()=>Response.json({chains:[{chainId:97,deployment:{diamond:deployments[97].diamond,resetPending:false}}]})
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { walletLabels } from '../src/walletLabels.ts'
 import { detect, translate, languages, missingLabels } from '../src/language.ts'
 import { chains, tokens, configuredChain, destination } from '../src/chains.ts'
 import { snapshot, pairOf, marketPath } from '../src/model.ts'
@@ -187,4 +188,129 @@ test('portfolio principal, earned interest and borrowing cost stay distinct', ()
   assert.deepEqual(rows.map(key => translate('ko',key)), [
     '대여 원금', '수수료 차감 전 발생 이자', '차입 원금', '현재 차입 비용',
   ])
+})
+
+test('opening bounds and slider labels keep unknown, at-cap and over-cap states separate', () => {
+  for (const lang of languages) {
+    for (const group of [
+      ['Target LTV', 'Target Health factor', 'Adjust LTV', 'Adjust health'],
+      ['Above cap', 'At cap', 'Within 10 points of cap', 'Below cap', 'Unset'],
+      ['Checking amounts…', 'Outside opening limits', 'Amount bounds checked', 'Amount bounds unavailable'],
+      ['LTV limits unavailable', 'Checking opening limits…', 'Prices unavailable', 'Opening unavailable'],
+    ]) {
+      const labels = group.map(key => translate(lang, key))
+      assert.equal(new Set(labels).size, group.length, lang)
+      if (lang !== 'en') labels.forEach((label,i) => assert.notEqual(label,group[i],lang+' '+label))
+    }
+  }
+})
+
+import { fixedRental, rentalInterface, termRent } from '../src/rental.ts'
+import { toFunctionSelector } from 'viem'
+
+test('fixed rental terms use one daily price across units and exact, bounded token IDs',()=>{
+  const o={offerId:1, creator:'0x'+'1'.repeat(40), assetType:2, amount:'101', amountMax:'101', amountFilled:'0',
+    durationDays:3,tokenId:'0',quantity:'5',interestRateBps:0,interestRateBpsMax:0,dueBy:0} as import('../src/model.ts').AssetOrder
+  assert.ok(fixedRental(o))
+  assert.equal(termRent(BigInt(o.amount),String(o.durationDays)),303n)
+  assert.equal(termRent(1n,'365'),365n)
+  for(const days of ['0','-1','1.1','1e2','366','']) assert.equal(termRent(10n,days),undefined)
+  assert.equal(termRent(2n**128n,'1'),undefined)
+  assert.ok(fixedRental({...o,assetType:1,quantity:'1'}))
+  for(const patch of [{assetType:1},{amountMax:'200'},{amount:'-'},{amountFilled:'x'},{amountFilled:'1'},
+    {dueBy:15},{tokenId:'-1'},{quantity:'0'},{quantity:String(2n**256n)},{interestRateBps:1},{durationDays:366}]){
+    assert.ok(!fixedRental({...o,...patch}))
+  }
+})
+
+test('renter record check follows the vault interface including its explicit ERC-165 function',()=>{
+  const selectors=['setUser(uint256,address,uint64)','userOf(uint256)','userExpires(uint256)','supportsInterface(bytes4)']
+  const id=selectors.reduce((acc,f)=>acc^BigInt(toFunctionSelector(f)),0n)
+  assert.equal(rentalInterface,'0x'+id.toString(16))
+})
+
+import { borrowerPayout, nftUnits, fixedNftLoan, loanDraft, termLoan } from '../src/nftLoan.ts'
+import type { AssetOrder } from '../src/model.ts'
+
+test('NFT loans use gross simple interest for the entire pledge, including explicit zero APR', () => {
+  const amount = 100n * 10n ** 18n
+  assert.deepEqual(loanDraft('100', '3', '5'), {
+    principal: amount, rate: 500, interest: 41095890410958904n, total: amount + 41095890410958904n,
+  })
+  assert.equal(loanDraft('100', '365', '0.00')?.total, amount)
+  assert.equal(loanDraft('100', '365', '100')?.total, 2n * amount)
+  assert.equal(loanDraft('0.000000000000000001', '1', '5.01')?.interest, 0n)
+  for (const bad of ['', '0.001', '-1', '100.01', 'abc', '1e1'])
+    assert.equal(loanDraft('100', '3', bad), undefined)
+  for (const bad of ['0', '366', '2.5', '3e1']) assert.equal(loanDraft('1',bad,'1'), undefined)
+  assert.equal(termLoan(2n ** 128n, 1, 0), undefined)
+  assert.equal(loanDraft('', '1', '0'), undefined)
+})
+
+test('ERC-721 units differ from stored fields, ERC-1155 quantities stay exact', () => {
+  for (const stored of [0n, 1n, 2n, 2n**256n-1n]) assert.equal(nftUnits(1,stored),1n)
+  assert.equal(nftUnits(2,4n),4n)
+  assert.equal(nftUnits(2,2n**256n-1n),2n**256n-1n)
+})
+
+test('fixed NFT loans reject ranges, missing quantities, dated orders and partial fills', () => {
+  const row = {
+    offerId: 42, creator: '0x'+'a'.repeat(40), amount:'12', amountMax:'12', amountFilled:'0',
+    interestRateBps:500, interestRateBpsMax:500, durationDays:3, dueBy:0,
+    collateralAssetType:1, collateralTokenId:'0', collateralAmount:'0', collateralQuantity:'1',
+  } as AssetOrder
+  assert.equal(fixedNftLoan(row), true)
+  for (const raw of ['0', '2', String(2n**256n - 1n)])
+    assert.equal(fixedNftLoan({...row, collateralQuantity:raw}), true, 'stored ERC-721 quantity '+raw)
+  assert.equal(fixedNftLoan({...row, collateralAssetType:2, collateralQuantity:'4'}), true)
+  for (const change of [{amount:'1'}, {amountFilled:'1'}, {dueBy:100}, {interestRateBpsMax:550},
+    {collateralAssetType:2,collateralQuantity:'0'}, {collateralQuantity:'-1'}, {collateralQuantity:String(2n**256n)}, {collateralTokenId:'-1'}, {collateralTokenId:String(2n**256n)},
+    {collateralQuantity:undefined}, {collateralLegs:[]}, {durationDays:0}, {amount:'x',amountMax:'x'}])
+    assert.equal(fixedNftLoan({...row, ...change} as AssetOrder), false)
+})
+
+test('a borrower claim requires collateral or unpaid surplus, not just an unclaimed flag', () => {
+  assert.equal(borrowerPayout(false, 0, 0n, false, 0n).empty, true)
+  assert.equal(borrowerPayout(false, 1, 0n, false, 0n).empty, false)
+  assert.equal(borrowerPayout(false, 2, 0n, false, 0n).empty, false)
+  assert.equal(borrowerPayout(false, 0, 1n, true, 4n).empty, false)
+  assert.deepEqual(borrowerPayout(true, 1, 0n, false, 4n), { surplus: 4n, empty: false })
+  assert.deepEqual(borrowerPayout(true, 1, 0n, true, 4n), { surplus: 0n, empty: true })
+})
+
+import { visibleUnits, currentUnits, type NftHolding, type NftDetail } from '../src/nftUnits.ts'
+test('Portfolio reads only visible ERC-1155 loan IDs once and keeps missing units unknown', async () => {
+  const contract = '0x1234'
+  const loan: NftHolding = {id:41, status:0, standard:2, rent:false, contract, itemId:5n, positionToken:13n, borrower:true}
+  const rent = {...loan,id:42,rent:true,borrower:false,positionToken:9n}
+  const one = {...loan,id:40,standard:1}
+  const detail: NftDetail = {id:41n,status:0,borrowerTokenId:13n,lenderTokenId:9n,assetType:0,
+    principalAsset:'0xabcd',tokenId:0n,quantity:1n,collateralAssetType:2,collateralAsset:contract,
+    collateralTokenId:5n,collateralQuantity:4n}
+  const other = {...detail,id:42n,principalAsset:contract,tokenId:5n,assetType:2,quantity:15n,collateralAssetType:0}
+  let calls=0
+  const run = async (ids: bigint[]) => {
+    calls++
+    assert.deepEqual(ids,[41n,42n])
+    return [detail,other]
+  }
+  assert.deepEqual(await visibleUnits([one],run),[1n])
+  assert.equal(calls,0)
+  const rows=[one,loan,rent,{...loan,borrower:false,positionToken:9n}]
+  assert.deepEqual(await visibleUnits(rows,run),[1n,4n,15n,4n])
+  assert.equal(calls,1)
+  assert.deepEqual(await visibleUnits(rows,async()=>[undefined,other]),[1n,undefined,15n,undefined])
+  assert.deepEqual(await visibleUnits(rows,async()=>{throw Error('offline')}),[1n,undefined,undefined,undefined])
+  for (const change of [{id:42n},{status:1},{borrowerTokenId:14n},{collateralAsset:'0x0000' as const},
+    {collateralAssetType:1},{collateralTokenId:6n},{collateralQuantity:0n},{collateralQuantity:2n**256n}])
+    assert.equal(currentUnits(loan,{...detail,...change}),undefined)
+})
+
+test('wallet notices preserve the selected network in every language', () => {
+  for (const key of Object.keys(walletLabels)) for (const language of languages) {
+    const text = translate(language, key)
+    if (language !== 'en' && key !== 'Wallet') assert.notEqual(text, key, language + ' / ' + key)
+    assert.deepEqual(text.match(/\{[^}]*\}/g), key.match(/\{[^}]*\}/g))
+    if (key.includes('WalletConnect')) assert.ok(text.includes('WalletConnect'))
+  }
 })

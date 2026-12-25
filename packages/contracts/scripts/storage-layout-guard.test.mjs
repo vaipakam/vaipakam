@@ -612,6 +612,15 @@ test('the guard builds its own artifacts, apart from the shared out/', () => {
   assert.equal(flag('--extra-output'), 'storageLayout');
   assert.equal(flag('--out'), BUILD_OUT_DIR);
   assert.equal(flag('--cache-path'), BUILD_CACHE_DIR);
+  // forge lets the variable win over the flag, and a rehearsal exports it.
+  const before = process.env.FOUNDRY_CACHE_PATH;
+  process.env.FOUNDRY_CACHE_PATH = '/the/rehearsal/cache';
+  try {
+    assert.equal(buildCommand().env.FOUNDRY_CACHE_PATH, BUILD_CACHE_DIR);
+  } finally {
+    if (before === undefined) delete process.env.FOUNDRY_CACHE_PATH;
+    else process.env.FOUNDRY_CACHE_PATH = before;
+  }
   // Neither output is configured in foundry.toml: setting one there changes
   // CI's forge cache key for every forge job (#2600).
   const toml = readFileSync(join(dirname(GOLDEN_FILE), '..', 'foundry.toml'), 'utf8');

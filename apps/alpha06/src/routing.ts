@@ -1,3 +1,5 @@
+import { tripleLimit } from './routeOptions.ts'
+export { tripleLimit }
 import { fees, type Quote, type Pair } from './model.ts'
 import { matches } from './planning.ts'
 import type { Trade } from './protocol.ts'
@@ -23,7 +25,6 @@ export function compareRoutes(preference: Preference, principal: bigint, costDel
   return Number(costDelta * 10000n + (preference === 'balanced' ? principal * BigInt(partsDelta) : 0n)) || partsDelta
 }
 
-export const tripleLimit = 512
 export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], now: number, settings: bigint[], preference: Preference = 'cost') {
   const target = query.amount
   if (query.lend || !query.account || target <= 0n || settings.length < 3) return

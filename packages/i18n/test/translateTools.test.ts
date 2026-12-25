@@ -23,7 +23,8 @@ import {
   withoutLeaves,
   writeSourceRecord,
 } from '../scripts/staleOps.ts';
-import { joinSegments, segmentProblems, segments, unwrap } from '../scripts/translate-guides.ts';
+import { joinSegments, segments } from '@vaipakam/user-guide/segments';
+import { segmentProblems, unwrap } from '../scripts/translate-guides.ts';
 
 test('changedLeaves keeps only leaves whose English changed', () => {
   const old = { a: { b: 'one', c: 'two' }, d: 'three', gone: 'x' };

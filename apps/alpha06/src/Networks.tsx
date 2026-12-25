@@ -101,6 +101,35 @@ export function useAccountNetworks(currentOnly = false) {
   const states = chains.map(c => ({ ...c, state: ids.includes(c.id) ? 'Selected' : '' }))
   return { ids, change: (next: Network[]) => change(next), states }
 }
+// Keep status outside the toolbar so the filter and order actions stay aligned.
+export function NetworkStatus({data,refresh,stale}:{
+  data:ReturnType<typeof useNetworks>
+  refresh:()=>void
+  stale:boolean
+}) {
+  const t=useDisplayText()
+  const selected=data.states.filter(n=>data.ids.includes(n.id))
+  const failed=selected.filter(n=>n.state==='Refresh failed'||n.state==='Unavailable')
+  const loading=selected.some(n=>n.state==='Loading…')
+  if(!failed.length&&!loading)return null
+  return <div className="networkStatus">
+    {!!failed.length && <div role="alert">
+      {failed.map(n=><div key={n.id} className="networkFailure">
+        <Mark id={n.id}/>
+        <div>
+          <strong>{n.name}</strong>
+          <small>{t(n.state)}</small>
+          {n.id===networkId && <small>{t('Market data could not refresh. The index may be catching up with this deployment.')}
+            {stale && ' '+t('Showing an older snapshot. Verify orders before signing.')}</small>}
+        </div>
+        <button type="button" aria-label={t('Retry')+' '+n.name}
+          onClick={()=>n.id===networkId ? refresh() : data.retry(n.id)}>{t('Retry')}</button>
+      </div>)}
+    </div>}
+    {loading && <small role="status">{t('Loading network data…')}</small>}
+  </div>
+}
+
 export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof useAccountNetworks> & {retry?: (id:Network)=>void}; all: string; hint?: string }) {
   const t = useDisplayText()
   const { states, ids, change } = data
@@ -120,7 +149,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
     .sort((a, b) => (visits[b.id] || 0) - (visits[a.id] || 0))
   return (
     <div className="scopeBar">
-      <div className="networkShortcuts" role="group" aria-label="Filter results by network">
+      <div className="networkShortcuts" role="group" aria-label={t('Choose networks')}>
         <button aria-pressed={ids.length === states.length} onClick={() => change(states.map(n=>n.id))}>{all}</button>
         {visibleNetworks(states, visits, ids).map(n =>
           <button key={n.id} aria-pressed={ids.length !== states.length && ids.includes(n.id)}
@@ -143,13 +172,6 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
         <span className="scopeCount">{t('Filter')} · {ids.length}/{chains.length}</span>
         <ChevronDown size={16} />
       </button>
-      {selected.some((n) => n.state.includes('failed') || n.state === 'Unavailable') && (
-        <small role="alert">{selected.filter(n=>n.state.includes('failed') || n.state==='Unavailable').map(n=>n.name+' · '+n.state).join(' / ')}</small>
-      )}
-      {data.retry && selected.filter(n=>n.state==='Unavailable').map(n=>
-        <button key={n.id} type="button" onClick={()=>data.retry?.(n.id)}>{t('Retry')} {n.name}</button>
-      )}
-      {selected.some((n) => n.state === 'Loading…') && <small role="status">{t('Loading network data…')}</small>}
       {open && (
         <Dialog topic="settings/networks" title={t('Choose networks')} close={() => show(false)}>
           <div className="automation networkPicker">
@@ -182,7 +204,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
                   <Mark id={id} />
                   <span>
                     {name}
-                    <small>{t(state || 'Outside current filter')} · ID {id}</small>
+                    <small>{state.startsWith('Fetched ') ? t('Fetched')+' '+state.slice(8) : t(state || 'Outside current filter')} · ID {id}</small>
                   </span>
                 </label>
                 <button aria-label={t('Only')+' '+name} onClick={()=>{change([id]);show(false)}}>{t('Only')}</button>

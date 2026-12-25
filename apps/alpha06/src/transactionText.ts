@@ -1,3 +1,4 @@
+import { timingLabels } from './timingLabels.ts'
 // English source text identifies display copy only. Never pass calldata, signed
 // messages, addresses or asset symbols through this catalogue.
 import type { Language } from './language.ts'
@@ -190,39 +191,7 @@ export const transactionText: Record<string, Record<Exclude<Language, 'en'>, str
     ko: "자금 제공 마감",
     ar: "انتهاء التمويل",
   },
-  "Fixed term": {
-    es: "Plazo fijo",
-    fr: "Durée fixe",
-    de: "Feste Laufzeit",
-    ta: "நிலையான காலம்",
-    hi: "निश्चित अवधि",
-    zh: "固定期限",
-    ja: "固定期間",
-    ko: "고정 기간",
-    ar: "مدة ثابتة",
-  },
-  "Due on": {
-    es: "Vence el",
-    fr: "Échéance le",
-    de: "Fällig am",
-    ta: "செலுத்த வேண்டிய நாள்",
-    hi: "नियत तारीख",
-    zh: "还款日",
-    ja: "返済日",
-    ko: "상환일",
-    ar: "تاريخ الاستحقاق",
-  },
-  "Due by": {
-    es: "Vence a más tardar el",
-    fr: "Échéance au plus tard le",
-    de: "Fällig spätestens am",
-    ta: "இறுதித் தவணை நாள்",
-    hi: "भुगतान की अंतिम तारीख",
-    zh: "最迟还款日",
-    ja: "返済期限",
-    ko: "최종 상환일",
-    ar: "آخر موعد للسداد",
-  },
+  ...timingLabels,
   "The transaction uses an existing permission. A separate vault signature authorizes these terms.": {
     es: "La transacción usa un permiso existente. Otra firma de la bóveda autoriza estas condiciones.",
     fr: "La transaction utilise une autorisation existante. Une signature distincte du coffre autorise ces conditions.",
