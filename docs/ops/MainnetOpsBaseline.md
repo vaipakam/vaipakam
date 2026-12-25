@@ -99,10 +99,10 @@ What the mainnet host adds:
       allows it.
 - [ ] **Each environment's branch rule is set on GitHub** as
       [`ProjectProcedures.md`](../procedures/ProjectProcedures.md) §7.7 lists
-      it: `main-only`, `site-production` and `alpha06-release` admit `main`
-      only, and `release-gate` admits only the release branches and tags. No
-      workflow can read this setting, so the owner opens Settings →
-      Environments, looks at "Deployment branches and tags" of each one and
+      it: `main-only`, `site-production`, `alpha06-release` and
+      `github-pages` admit `main` only, and `release-gate` admits only the
+      release branches and tags. No workflow can read this setting, so the
+      owner opens Settings → Environments, looks at "Deployment branches and tags" of each one and
       keeps a dated screenshot as the proof. "No restriction" on any of them
       means this line is not met. Look again after adding an environment.
 - [ ] **No secret stands at repository level.** Every secret a workflow reads
