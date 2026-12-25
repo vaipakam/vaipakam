@@ -1,3 +1,5 @@
+import { security, setting } from '../src/protection.ts'
+import { protectionView } from '../src/protectionView.ts'
 import { items } from './items.ts'
 import { previewClaims, submitClaims } from '../src/claimBatch.ts'
 import { createWalletClient, encodeFunctionData } from 'viem'
@@ -427,6 +429,21 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await assert.rejects(estimate(claimFunds))
     await checkClaim()
     console.log('Verified claim retained after refused withdrawal')
+    const lockedState = await security(lender, lender, lp)
+    assert.ok(lockedState)
+    assert.equal(protectionView(lockedState).state, 'Locked')
+    await setting(lockedState, 'Unlock', 'requestUnlock').run(console.log)
+    const pending = await security(lender, lender, lp)
+    assert.ok(pending && pending.pending[2] > pending.now)
+    assert.equal(protectionView(pending).canApply, false)
+    await call('evm_setNextBlockTimestamp', [Number(pending.pending[2])])
+    await call('evm_mine')
+    const due = await security(lender, lender, lp)
+    assert.ok(due && protectionView(due).canApply)
+    await setting(due, 'Apply', 'finalizeSettings').run(console.log)
+    const applied = await security(lender, lender, lp)
+    assert.ok(applied && !applied.core[1] && applied.core[0] && !applied.pending[2])
+    console.log('Verified delayed unlock and application')
   } finally {
     assert.ok(await call('evm_revert', [locked]))
     await call('anvil_mine', ['0xa'])

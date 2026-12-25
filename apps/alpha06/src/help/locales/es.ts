@@ -295,7 +295,7 @@ export default {
     "settings/withdrawals": [
       "Controles de retiro",
       "La cuenta puede limitar retiros o aplazar pagos.",
-      "Los ajustes muestran límites y permisos de recuperación. Un retiro en espera puede necesitar liberación posterior. Recuperar la cuenta puede cambiar el destino.",
+      "La cuenta muestra la dirección de recuperación activa y los cambios pendientes. La cartera de respaldo firma una prueba para la cartera original. El titular revisa la dirección. Mientras esté pendiente se puede activar la demora de retiro, pero la nueva dirección aún no recibe fondos. La recuperación por pérdida necesita un permiso aparte. Desbloquear, acortar o desactivar la demora exige otra transacción tras la espera. La recuperación definitiva bloquea la cuenta y puede transferir fondos disponibles a la dirección activa.",
     ],
     "settings/alerts": [
       "Alertas y actividad",
