@@ -1,4 +1,4 @@
-## Thread — Token arrivals in a vault, for "Unrecognised items" (PR #TBD)
+## Thread — Token arrivals in a vault, for "Unrecognised items" (PR #5212)
 
 The indexer can now say which tokens have arrived in a vault, whatever sent them. It reads the token contracts' own ERC-20, ERC-721 and ERC-1155 transfer records whose receiver is the vault, from the block the vault was created, and keeps one candidate per asset, standard and token id with the first and last block it was seen. It keeps nothing a token says about itself, and no sender or amount. The new route is `/vaults/<chainId>/<owner>/unrecognised`; the app decides which candidates the protocol's own records already explain.
 
