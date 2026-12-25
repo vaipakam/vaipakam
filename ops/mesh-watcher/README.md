@@ -199,7 +199,7 @@ plan's §M7 records it. Three things it deliberately is **not**:
   due in the window satisfies both halves legitimately — commitments stay
   reserved until a user or horizon event retires them. The
   settlement-EXPECTED qualifier that would make this pageable is open
-  design work on **#1442**. Shipping it as a pager today would train the
+  design work on **#5184**. Shipping it as a pager today would train the
   operator to ignore it.
 
 **Both halves come from the same ledger.** When the chain is reachable,
