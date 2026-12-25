@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildReport } from '../../../contracts/script/review-coverage.mjs';
-import { limitAt, recordProblems, secondRoundAsked, secondRoundReport, treeReader, verdict } from '../../../contracts/script/second-round.mjs';
+import { gitFacts, limitAt, recordProblems, secondRoundAsked, secondRoundReport, treeReader, verdict } from '../../../contracts/script/second-round.mjs';
 import { coverageVerdict } from '../../../.github/scripts/review-findings-check.mjs';
 
 const OLD = '0'.repeat(40);
@@ -33,6 +33,7 @@ const LINE = ['v0.9-pre-refactor', OLD, FROZEN, FIXED, HEAD];
 const git = {
   isAncestor: (a, b) => LINE.includes(a) && LINE.includes(b) && LINE.indexOf(a) <= LINE.indexOf(b),
   tags: () => ['v0.9-pre-refactor'],
+  ledgers: () => [],
 };
 const judge = ({ rec = record(), ledger = { entries: {}, plantedRuns: PROVED }, trees = {}, g = git } = {}) =>
   verdict({ record: rec, ledger, head: HEAD, declsAt: (c) => trees[c] ?? TREE, git: g });
@@ -111,6 +112,21 @@ test('a run by a first-round thread, or under a first-round review number, is re
     refused({ ledger: { entries, plantedRuns: PROVED } }, /took part in round 1/);
   }
   refused({ ledger: { entries: { other: { reviewer: 'S1', commit: OLD } }, plantedRuns: PROVED } }, /round 1 review number/);
+});
+
+test('a first-round reader whose mark is gone from the ledger is still not fresh', () => {
+  const past = { entries: { x: { secondRead: 'S1', secondReaderThread: 't-new' } } };
+  refused({ g: { ...git, ledgers: () => [past] } }, /took part in round 1/);
+  refused({ g: { ...git, ledgers: () => [past] } }, /S1: is a round 1 review number/);
+  refused({ g: { ...git, ledgers: () => { throw new Error('this clone has no full history'); } } }, /who took part in round 1 cannot be read \(this clone has no full history\)/);
+});
+
+test('the committed versions of the ledger are read, or the read is refused', () => {
+  try {
+    assert.ok(gitFacts.ledgers().every((l) => typeof l.entries === 'object'));
+  } catch (e) {
+    assert.match(e.message, /no full history|no committed version/); // CI checks out one commit
+  }
 });
 
 test('history: runs read the freeze or later, in the tagged line, after the reference tag', () => {

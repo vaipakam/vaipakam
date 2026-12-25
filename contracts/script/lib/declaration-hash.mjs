@@ -361,8 +361,10 @@ export function declarationHashes(units, read, leftOut) {
   };
   of.relied = (node) => {
     namesIn(node.id);
+    // In the order the declaration names them, so each text stays with its name:
+    // two library functions that swap bodies change what the caller does.
     const ids = [...reliedOn.get(node.id)];
-    return ids.length ? sha(ids.map(textHash).sort().join('\n')) : null;
+    return ids.length ? sha(ids.map(textHash).join('\n')) : null;
   };
   return of;
 }

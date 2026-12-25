@@ -13,6 +13,12 @@ library LibY {
     }
 }
 
+contract Both {
+    function chain(uint256 x) external pure returns (uint256) {
+        return LibX.f(LibY.f(x));
+    }
+}
+
 library LibBound {
     function capped(uint256 x) internal pure returns (uint256) {
         return x > 100 ? 100 : x;

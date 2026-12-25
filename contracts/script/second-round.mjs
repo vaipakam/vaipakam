@@ -25,7 +25,9 @@
  *   - a run is not made by a thread that read or fixed ANY code in round 1:
  *     code changed, moved or renamed since has another hash and another name,
  *     so which code a thread has met cannot be told, and only a thread with no
- *     part in round 1 is fresh. It does not reuse a round 1 review number.
+ *     part in round 1 is fresh. It does not reuse a round 1 review number. Who
+ *     took part is read from every committed version of the ledger, because a
+ *     planted-fault miss or a new read takes marks out of the present one.
  *
  * This repository is public: the output is counts by area and the names of
  * declarations still to read, never a finding.
@@ -39,7 +41,7 @@
  * Exit 0 pass, 1 refuse, 2 usage.
  */
 import { spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findSolc } from './check-signer-seam.mjs';
 import {
@@ -107,8 +109,9 @@ export function limitAt(plantedRuns, at) {
 /**
  * Problems with the record itself. `declsAt(commit)` returns the declarations
  * of that commit with their line counts; it throws on a commit it cannot read.
+ * `pastLedgers()` returns every committed version of the ledger, or throws.
  */
-export function recordProblems(record, ledger, declsAt) {
+export function recordProblems(record, ledger, declsAt, pastLedgers) {
   const problems = [];
   const runs = record?.runs;
   if (!record || !Array.isArray(runs) || !record.accepted || typeof record.accepted !== 'object') {
@@ -122,9 +125,15 @@ export function recordProblems(record, ledger, declsAt) {
   if (record.frozenCommit === null) problems.push('runs are recorded, but no frozen commit is named');
 
   const planted = ledger?.plantedRuns ?? [];
-  const entries = ledger?.entries ?? {};
-  const firstRound = new Set(Object.values(entries).flatMap((e) => MARKS.map((m) => e[m]).filter(Boolean)));
-  const firstThreads = new Set(Object.values(entries).flatMap((e) => THREAD_FIELDS.map((f) => e[f]).filter(Boolean)));
+  let entries;
+  try {
+    entries = [ledger, ...pastLedgers()].flatMap((l) => Object.values(l?.entries ?? {}));
+  } catch (e) {
+    return [...problems, `who took part in round 1 cannot be read (${e.message.split('\n')[0]})`];
+  }
+  const named = (fields) => new Set(entries.flatMap((e) => fields.map((f) => e[f]).filter(Boolean)));
+  const firstRound = named(MARKS);
+  const firstThreads = named(THREAD_FIELDS);
   const seen = new Set();
   for (const run of runs) {
     const name = `run ${isText(run?.review) ? run.review : '(no review number)'}`;
@@ -233,7 +242,7 @@ export function historyProblems(record, head, git) {
 
 /** The whole verdict for HEAD: `{ problems, report }`. A record with problems is not counted. */
 export function verdict({ record, ledger, head, declsAt, git }) {
-  const problems = recordProblems(record, ledger, declsAt);
+  const problems = recordProblems(record, ledger, declsAt, git.ledgers);
   if (!problems.length) problems.push(...historyProblems(record, head, git));
   if (problems.length) return { problems, report: null };
   let report;
@@ -247,7 +256,7 @@ export function verdict({ record, ledger, head, declsAt, git }) {
   return { problems, report };
 }
 
-const gitFacts = {
+export const gitFacts = {
   isAncestor(a, b) {
     const r = spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd: CONTRACTS_DIR });
     return r.status === 0; // an unknown commit is not an ancestor
@@ -255,6 +264,19 @@ const gitFacts = {
   tags() {
     const r = spawnSync('git', ['tag', '--list', 'v0.9-pre-refactor*'], { cwd: CONTRACTS_DIR, encoding: 'utf8' });
     return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+  },
+  /** Every committed version of the ledger, side branches included. A clone without the full history is refused. */
+  ledgers() {
+    const git = (...args) => {
+      const r = spawnSync('git', args, { cwd: CONTRACTS_DIR, encoding: 'utf8', maxBuffer: 1 << 28 });
+      if (r.status !== 0) throw new Error(`git ${args[0]} failed`);
+      return r.stdout;
+    };
+    if (git('rev-parse', '--is-shallow-repository').trim() !== 'false') throw new Error('this clone has no full history');
+    const path = relative(git('rev-parse', '--show-toplevel').trim(), LEDGER_FILE);
+    const commits = git('log', '--full-history', '--diff-filter=AMR', '-m', '--format=%H', '--', LEDGER_FILE).split('\n').filter(Boolean);
+    if (!commits.length) throw new Error('the ledger has no committed version');
+    return [...new Set(commits)].map((c) => JSON.parse(git('show', `${c}:${path}`)));
   },
 };
 
@@ -304,7 +326,7 @@ export function main(argv = process.argv.slice(2)) {
   const solc = opt.solc ?? findSolc();
   if (cmd === 'gate') return gateHead({ ref: opt.ref, solc }) ? 0 : 1;
   const record = readJson(SECOND_ROUND_FILE, null);
-  const problems = recordProblems(record, readJson(LEDGER_FILE, null), treeReader(solc));
+  const problems = recordProblems(record, readJson(LEDGER_FILE, null), treeReader(solc), gitFacts.ledgers);
   for (const p of problems) console.error(`  ✗ ${p}`);
   if (!problems.length) console.log(`  ✓ second round record: ${record.runs.length} run(s)`);
   return problems.length ? 1 : 0;

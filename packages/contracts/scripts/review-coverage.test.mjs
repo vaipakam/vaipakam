@@ -605,9 +605,9 @@ test('a slice of one declaration over the limit is refused, never reviewed whole
 
 // ─── The dependency-aware hash (#4007, design §2.1) and struct parts (#4008, §3.2) ──
 
-const tree = (name) => {
+const tree = (name, edit = (text) => text) => {
   const root = join(HERE, 'fixtures', 'declaration-hash', name);
-  return unitDeclarations(Object.values(JSON.parse(readFileSync(join(root, 'ast.json'), 'utf8')).units), (p) => readFileSync(join(root, p)));
+  return unitDeclarations(Object.values(JSON.parse(readFileSync(join(root, 'ast.json'), 'utf8')).units), (p) => Buffer.from(edit(readFileSync(join(root, p), 'utf8'))));
 };
 const BEFORE = tree('before');
 const EDITED = tree('edited');
@@ -676,6 +676,9 @@ test('hash: what a declaration calls by its full name is answered apart, by the 
   assert.notEqual(relied(EDITED, 'Four.named(uint256)'), relied(BEFORE, 'Four.named(uint256)'), 'LibX.f was edited');
   assert.match(relied(BEFORE, 'Four.named(uint256)'), /^[0-9a-f]{64}$/);
   assert.equal(relied(BEFORE, 'LibX.f(uint256)'), null);
+  // `LibX.f(LibY.f(x))` with the two bodies swapped: the same texts, each under the other's name.
+  const swapped = tree('before', (text) => text.replace(/x \+ ([79]);/g, (_, n) => `x + ${n === '7' ? 9 : 7};`));
+  assert.notEqual(relied(swapped, 'Both.chain(uint256)'), relied(BEFORE, 'Both.chain(uint256)'), 'the swap changes what the caller does');
 });
 
 test('hash: code moved to another file, with what it names unchanged, keeps its hash (§10.1)', () => {

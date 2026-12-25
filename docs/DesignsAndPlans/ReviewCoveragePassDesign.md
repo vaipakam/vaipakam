@@ -971,7 +971,9 @@ first round, and both must be full before the audit tag.
 - **Fresh.** A run is refused if its thread read or fixed any code in the first
   round, or if it reuses a first-round review number. It is any code, not that
   code: the refactor edits, moves and renames, so no record can say which of
-  today's code a thread has met before. The reader is
+  today's code a thread has met before. Who took part is read from every
+  committed version of the ledger, since a planted-fault miss or a newer read
+  takes marks out of the present one. The reader is
   given the unit, the rules and the approved statements, and none of the first
   round's findings. That last point is a working rule: no check can prove it.
 - **The size and the measured proof** are the first round's: the limit in force
@@ -987,7 +989,8 @@ first round, and both must be full before the audit tag.
   function whose own text did not change is read again as part of its own unit,
   and that read answers for its callers. A type named that way is left out: a
   change its users can notice either stops them compiling or is a change of
-  stored layout, which the storage-layout guard refuses.
+  stored layout, which the storage-layout guard refuses. Each text counts under
+  the name that calls it, so two library functions that swap bodies void it too.
 - **An exception** is the owner's alone, recorded by declaration with the
   reason and the owner's own words.
 
@@ -996,6 +999,33 @@ writes a tag's record refuses to make an audit or mainnet tag, the release gate
 asks again when the tag is pushed, and the mainnet deploy asks before it sends
 anything. Its output is counts and the names still to read, never a finding.
 It is row A10 of the register.
+
+**Root check.**
+
+1. *The root.* No check knew at which commit a piece of code was read. The one
+   rule is the verdict in `second-round.mjs`, over one record bound to commits.
+2. *Can it take the fix?* Yes. Every caller asks that verdict and none has a
+   copy of it.
+3. *Downstream, found by searching the tree for the script's name and for every
+   user of the functions it changed:*
+   - `baseline-record.mjs` (writes a tag's record): changed, it asks the verdict
+     and writes nothing on a refusal.
+   - `mainnet-gate.yml`, the release gate: changed, one step asks it with the
+     ref. The job already has the full history, the libraries and the compiler.
+   - `deploy-mainnet.sh`: changed, it asks before the first broadcast.
+   - `predeploy-check.sh`: changed, it asks only whether the record is well
+     formed. With no run recorded that reads no commit, so a shallow clone
+     passes. Once runs are recorded, it needs the full history.
+   - `review-coverage.mjs`, the first round: works unchanged. It shares the
+     reader of several commits (`treesAt`), which was its own code before. The
+     ledger's hash is unchanged; the text of what is called by a full name is a
+     separate answer that only the second round reads. Its names now show an
+     array's length, so a review record written under an old name of such a
+     function is refused by name, and derived again.
+   - `review-findings-check.mjs`, the launch verdict: works unchanged. It reads
+     the coverage report, whose fields are the same.
+   - The apps, the keeper and the indexer read none of these.
+4. *Path fixes:* none.
 
 **Alternatives considered.** Clearing the ledger at the freeze was rejected: it
 would destroy the first round's proof, which the audit pack states. A second
