@@ -231,6 +231,31 @@ contract AddressPlanTest is Test {
         assertEq(_status(token, planCaller.addr), "differs", "code that is not this build's passes");
     }
 
+    /// The compiler's metadata hash names the folder a tree was built in, so
+    /// the same source built elsewhere passes; any other byte that differs,
+    /// the marker around the hash included, does not.
+    function test_LaunchCheckIgnoresOnlyTheMetadataHash() public pure {
+        // Code, a nested contract's metadata, code, the contract's own metadata.
+        bytes memory meta1 = abi.encodePacked(hex"a2646970667358221220", bytes32(uint256(1)), hex"64736f6c634300081d0033");
+        bytes memory meta2 = abi.encodePacked(hex"a2646970667358221220", bytes32(uint256(2)), hex"64736f6c634300081d0033");
+        bytes memory built = abi.encodePacked(hex"6001600201", meta1, hex"600300", meta1);
+        assertTrue(LaunchAddressPlan.sameButMetadataHash(built, abi.encodePacked(hex"6001600201", meta2, hex"600300", meta2)));
+
+        uint256 ignored;
+        for (uint256 i; i < built.length; ++i) {
+            bytes memory live = bytes.concat(built);
+            live[i] ^= 0x01;
+            if (LaunchAddressPlan.sameButMetadataHash(built, live)) ++ignored;
+        }
+        assertEq(ignored, 64, "only the two hashes may differ");
+
+        // A hash the live code claims where this build has none counts as code.
+        bytes memory plain = abi.encodePacked(hex"a2646970667358221220", bytes32(uint256(1)), hex"64736f6c634400081d0033");
+        bytes memory other = abi.encodePacked(hex"a2646970667358221220", bytes32(uint256(2)), hex"64736f6c634400081d0033");
+        assertFalse(LaunchAddressPlan.sameButMetadataHash(plain, other));
+        assertFalse(LaunchAddressPlan.sameButMetadataHash(built, bytes.concat(built, hex"00")));
+    }
+
     /// A plan caller not recorded yet is unknown, never a pass.
     function test_LaunchCheckUnknownWithoutCaller() public {
         vm.chainId(421614);
