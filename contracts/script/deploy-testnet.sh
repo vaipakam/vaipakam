@@ -1881,21 +1881,23 @@ EOF
   echo "deploy-testnet.sh — handover  ($CHAIN_SLUG)"
   echo "═══════════════════════════════════════════════════════════════"
 
-  # #944 — the three bot roles move to their own keys in this same
-  # ceremony and the admin key renounces every role. Each holder must be
+  # #944 — the bot roles move to their own keys in this same ceremony
+  # and the admin key renounces every role. The notification-billing role
+  # stays unheld: nothing bills, and Handover.s.sol refuses a holder
+  # (HandoverPlan.NOTIFICATIONS_BILLED). Each other holder must be
   # SET (the zero address leaves that role unheld on purpose), so a
   # forgotten variable stops here rather than as a mid-script revert.
   local unset_bots=()
-  for v in KEEPER_ADDRESS WATCHER_ADDRESS NOTIF_BILLER_ADDRESS; do
+  for v in KEEPER_ADDRESS WATCHER_ADDRESS; do
     [ -n "${!v:-}" ] || unset_bots+=("$v")
   done
   if [ ${#unset_bots[@]} -gt 0 ]; then
     cat >&2 <<EOF
 Refusing --phase handover: bot-role holder(s) unset: ${unset_bots[*]}
 
-Handover gives KEEPER_ROLE, WATCHER_ROLE and NOTIF_BILLER_ROLE to their
-bot keys and the admin key renounces every role. Set each variable to
-its bot EOA (KEEPER_ADDRESS is the keeper's signer, the same EOA as
+Handover gives KEEPER_ROLE and WATCHER_ROLE to their bot keys, leaves
+NOTIF_BILLER_ROLE unheld, and the admin key renounces every role. Set
+each variable to its bot EOA (KEEPER_ADDRESS is the keeper's signer, the same EOA as
 KEEPER_BOT_OWNER), or to 0x0000000000000000000000000000000000000000 to
 leave that role unheld until a Timelock proposal grants it.
 EOF

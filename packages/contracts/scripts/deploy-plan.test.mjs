@@ -91,6 +91,10 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.rewards.anchor = 1795305601; }, /00:00 UTC/],
     [(d) => { d.roles.bots.keeper.roles = ['keeper']; }, /\*_ROLE names/],
     [(d) => { d.roles.bots.keeper.roles.push('WATCHER_ROLE'); }, /roles.bots.keeper: the account holding WATCHER_ROLE may hold no other role/],
+    [(d) => { d.roles.bots.keeper.roles.push('NOTIF_BILLER_ROLE'); }, /roles.bots.keeper: NOTIF_BILLER_ROLE is under roles.unheld/],
+    [(d) => { d.roles.unheld.DEFAULT_ADMIN_ROLE = { reason: 'x' }; }, /DEFAULT_ADMIN_ROLE is not a grantable role the admin can give up/],
+    [(d) => { d.roles.unheld.NOT_A_ROLE = { reason: 'x' }; }, /NOT_A_ROLE is not a grantable role/],
+    [(d) => { d.roles.unheld.NOTIF_BILLER_ROLE.reason = ' '; }, /reason must say why nobody holds it/],
     [(d) => { d.records.keeperAddress = 'nobody'; }, /not under roles.bots/],
     [(d) => { d.sanctionsClearance.timelocks = ['bnb-testnet']; }, /sanctionsClearance.timelocks/],
     [(d) => { delete d.settings[0].source; }, /source must say where the value comes from/],
@@ -438,6 +442,18 @@ test('a promised pass is required wherever what it serves is offered', () => {
   d.keeper.lockByChat = true;
   d.settings.find((s) => s.setter === 'setAutoExtendEnabled(bool)').value = 'false';
   assert.deepEqual([asked('LOCK_X'), asked('EXTEND_X'), asked('ALERT_X')], [3, 0, 3]);
+});
+
+test('the admin gives up each role nobody may hold, on every chain, and the handover plan says the same', () => {
+  const lines = plan().split('\n');
+  for (const s of Object.keys(real().chains)) {
+    const at = lines.findIndex((l) => l.startsWith(`cmd ${s} `) && l.includes("'renounceRole(bytes32,address)' $(cast keccak NOTIF_BILLER_ROLE) \"$(vk_role_address ADMIN)\""));
+    assert.ok(at > 0, s);
+    assert.match(lines[at + 1], /hasRole.*NOTIF_BILLER_ROLE.*= false$/);
+  }
+  assert.ok(!lines.some((l) => /grantRole.*NOTIF_BILLER_ROLE/.test(l)));
+  const sol = readFileSync(new URL('../../../contracts/script/lib/HandoverPlan.sol', import.meta.url), 'utf8');
+  assert.match(sol, /NOTIFICATIONS_BILLED = false;/, 'billing started: take the role out of roles.unheld');
 });
 
 test('the watcher rule reads the account, however many entries name it', () => {

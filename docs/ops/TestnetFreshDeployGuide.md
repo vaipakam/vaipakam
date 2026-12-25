@@ -153,8 +153,9 @@ Keys and accounts:
 - `TIMELOCK_MIN_DELAY` (optional; testnet floor 1h, default 48h; the restart wait),
   `TIMELOCK_STANDARD_DELAY` (optional; default 7 days, never below the restart wait),
   `TIMELOCK_EXECUTOR` (leave unset = open execution).
-- `KEEPER_ADDRESS`, `WATCHER_ADDRESS`, `NOTIF_BILLER_ADDRESS` — bot EOAs;
-  required only by the `handover` phase. `KEEPER_BOT_OWNER` (same EOA as the
+- `KEEPER_ADDRESS`, `WATCHER_ADDRESS` — bot EOAs; required only by the
+  `handover` phase. Leave `NOTIF_BILLER_ADDRESS` unset: nobody holds that
+  role. `KEEPER_BOT_OWNER` (same EOA as the
   keeper).
 - `CCIP_ROUTER_<SLUG>`, `CCIP_RMN_PROXY_<SLUG>` (contracts phase),
   `CCIP_TOKEN_ADMIN_REGISTRY_<SLUG>`, `CCIP_REGISTRY_MODULE_OWNER_CUSTOM_<SLUG>`
@@ -666,14 +667,18 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   `cast send $D 'grantRole(bytes32,address)' $(cast keccak KEEPER_ROLE) <keeper EOA> --private-key "$ADMIN_PRIVATE_KEY" --rpc-url "$<RPC_VAR>"`
   (`LibAccessControl.KEEPER_ROLE = keccak256("KEEPER_ROLE")`). Gates the mirror
   commitment report, the asset-tier relay and a `ClaimFacet` keeper path.
-- `NOTIF_BILLER_ROLE` (`markNotifBilled`) to its bot key — **granted on this
-  deploy** (owner decision, §12 item 6), the same `grantRole` call with
-  `$(cast keccak NOTIF_BILLER_ROLE)`.
 - `WATCHER_ROLE` (gates `AdminFacet.autoPause`) goes only to the auto-pause
   watcher's own account, which may hold no other role (#4190,
   KeeperMachine.md section 4c). The deploy waits for no such account: while
   there is none, no bot gets the role, and the admin grants it later with the
   same call.
+- `NOTIF_BILLER_ROLE` (`markNotifBilled`): **to nobody.** Nothing bills a
+  notification and push alerts are off. The admin holds the role from the
+  Diamond's initialization, so it gives it up on every chain (`roles.unheld`
+  in `testnets.desired.json`; the deploy plan prints the step):
+  `cast send $D 'renounceRole(bytes32,address)' $(cast keccak NOTIF_BILLER_ROLE) "$ADMIN_ADDRESS" --private-key "$ADMIN_PRIVATE_KEY" --rpc-url "$<RPC_VAR>"`,
+  then read `hasRole` back as false. `readback.mjs` fails while any account
+  holds it, the admin included. Undo: the admin grants it again.
 - Base: the remittance keeper = keeper wallet (precedent; setter name
   **UNVERIFIED** — see AdminConfigurableKnobsAndSwitches.md reward sections).
 - **`keeperAddress`** in each `contracts/deployments/<slug>/addresses.json`
@@ -812,8 +817,8 @@ bash contracts/script/deploy-testnet.sh <slug> --phase handover --confirm-i-have
 `Handover.s.sol` (header and `HandoverPlan.sol`): DEFAULT_ADMIN_ROLE →
 Timelock; EMERGENCY_REVOKER_ROLE → governance Safe; ADMIN/KYC/ORACLE/RISK/
 VAULT/UNPAUSER → Timelock; PAUSER → Pauser Safe; ERC-173 → Timelock;
-KEEPER/WATCHER/NOTIF_BILLER → `KEEPER_ADDRESS`/`WATCHER_ADDRESS`/
-`NOTIF_BILLER_ADDRESS` (zero = unheld); first leg of every owned contract's
+KEEPER/WATCHER → `KEEPER_ADDRESS`/`WATCHER_ADDRESS` (zero = unheld); NOTIF_BILLER
+unheld; first leg of every owned contract's
 transfer (CCIP stack, VPFI token, feedRegistry, vaultBeacon, positionNFT,
 protocolRegistry, priceGuard, swap adapters, satellites, sanctions contracts)
 → Timelock; guardians → Pauser Safe (`_rotateGuardians`); CCT admin
@@ -1209,13 +1214,12 @@ then take `main` at that point as the deploy's commit (§1.1).
    Recompute it at deploy time; if the file changed, stop and ask. Read
    `getCurrentTos()` before (expect 0) and after (expect 1 and the hash).
 6. **Keeper: arm the same passes as are armed now, plus the hourly price
-   checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `NOTIF_BILLER_ROLE`, and
-   `WATCHER_ROLE` only to the auto-pause watcher's own account (§5.2).** Before the deploy, record the flags currently set
+   checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `WATCHER_ROLE` only to the
+   auto-pause watcher's own account (§5.2).** Before the deploy, record the flags currently set
    in the keeper machine's `/etc/vaipakam/keeper.env` (KeeperMachine.md), so
-   the same set is re-armed one at a time afterwards (§7.5). Grant the
-   notification biller role on every chain to the bot key that runs that
-   service (§5.2); if it has no key of its own yet, ask which wallet before
-   granting.
+   the same set is re-armed one at a time afterwards (§7.5).
+   `NOTIF_BILLER_ROLE` goes to nobody (2026-12-23; it was on this list
+   before): push alerts are off, and nothing bills.
 7. **Sanctions delisting route: rewire it after all three chains exist, as
    last time** (§5.1), and re-record the standalone sanctions contracts in
    each `addresses.json`.
