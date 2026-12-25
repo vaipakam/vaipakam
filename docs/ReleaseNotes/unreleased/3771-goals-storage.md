@@ -1,4 +1,4 @@
-## Thread — A wallet's goals are kept by the agent (PR #TBD)
+## Thread — A wallet's goals are kept by the agent (PR #5209)
 
 The agent now keeps a wallet's goals. A goal is a name, a target amount of one asset and a date, attached to one of the wallet's Auto-lend slots or to loans the wallet made. It is the user's own note: it locks nothing, moves nothing and changes nothing on chain.
 

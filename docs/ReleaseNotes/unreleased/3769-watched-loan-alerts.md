@@ -1,4 +1,4 @@
-## Thread — Alerts for a loan the wallet does not hold (PR #TBD)
+## Thread — Alerts for a loan the wallet does not hold (PR #5209)
 
 A wallet can now watch any active loan by its id and get Telegram alerts about it on the chat it linked for that network. It is told when the health level falls into a worse band, when the final due date is three days away or has passed, and when the loan is repaid or otherwise closed, which also ends the watch. A loan waiting in settlement is still open, so its watch stays until the loan ends. Every message says the wallet is watching and holds no position in the loan. A wallet that holds a side of the loan is refused, because its own holder alerts already cover it.
 
