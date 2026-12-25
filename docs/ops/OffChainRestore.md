@@ -1757,6 +1757,8 @@ DELETE FROM basket_slot_assets; \
 DELETE FROM auction_holds; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
+DELETE FROM vault_arrival_scan; \
+DELETE FROM vault_arrival_candidates; \
 DELETE FROM loan_participants; \
 DELETE FROM loan_lifecycle_state; \
 DELETE FROM loan_lifecycle_violation; \

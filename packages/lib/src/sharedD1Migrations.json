@@ -141,5 +141,6 @@
   "0168_slot_history_indexes.sql",
   "0169_offer_refund_holds.sql",
   "0170_indexer_replay_state.sql",
-  "0171_offer_refund_hold_offer_index.sql"
+  "0171_offer_refund_hold_offer_index.sql",
+  "0172_vault_arrivals.sql"
 ]
