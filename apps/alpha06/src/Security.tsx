@@ -16,7 +16,7 @@ import { security, setting, signProof, createVault, register, recoverTask, type 
 const lockEffect =
   'Locking stops withdrawals immediately. Platform processing cancels queued payouts, scheduled payments and pending changes, and resets the Ready balance. Unlocking takes a separate request and wait. Debts still accrue.'
 const switchOffEffect =
-  'Switch-off removes signers and listed destinations, ends claims and the Ready balance, cancels pending changes and keeps the active recovery address.'
+  'If switch-off applies, it removes signers and listed destinations, ends claims and the Ready balance, cancels pending changes and keeps the active recovery address.'
 type Review = (task: Task) => void
 export function ProtectionCenter({
   account,
@@ -167,6 +167,10 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
   const edit = (label: string, name: string, args: unknown[] = []) => review(setting(s, label, name, args))
   const { owner, has, changing, backup, changes } = view
   const manage = owner && !recovered
+  const switchOffPending = changes.some((c) => c.id === 3)
+  const application =
+    'All requests eligible at execution apply together.' +
+    (switchOffPending ? ' Queued payouts can prevent switch-off. ' + switchOffEffect : '')
   return (
     <>
       <section className="vaultCard">
@@ -306,25 +310,20 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
               )}
             </div>
           ))}
-          {changes.length > 0 && (
-            <p>
-              Delay, unlock and switch-off requests need another transaction. All eligible changes apply together.
-              Queued payouts can hold up switch-off.
-            </p>
-          )}
+          {changes.length > 0 && <p>These requests need another transaction. {application}</p>}
           {manage && view.canApply && (
             <button
               onClick={() =>
                 edit(
-                  'Apply all eligible changes at execution. Pending requests · ' +
+                  'Pending requests · ' +
                     changes
                       .map(
                         (c) =>
                           c.label + (c.id === 2 ? ' to ' + s.pending[0] / day + ' days' : '') + ' from ' + stamp(c.at),
                       )
                       .join(' · ') +
-                    '. Queued payouts can delay switch-off. ' +
-                    switchOffEffect,
+                    '. ' +
+                    application,
                   'finalizeSettings',
                 )
               }
@@ -345,32 +344,34 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
       {enabled && (
         <details>
           <summary>Signers and destinations</summary>
-          <p>
-            Additional payout signature setting · {s.cosign ? 'On' : 'Off'}. Individual destinations can have other
-            requirements.
-          </p>
-          {!!s.cosignOffAt && <p>Switch-off requested · earliest application {stamp(s.cosignOffAt)}</p>}
-          {s.roles ? (
-            <>
-              {locked && s.roles[4] !== zeroAddress && (
-                <p>
-                  Locked by <bdi>{s.roles[4]}</bdi>
-                </p>
-              )}
-              <strong>Additional signers · {s.roles[5].length}</strong>
-              <p>Signers can lock the account and trigger permanent recovery to the active recovery address.</p>
-              {s.roles[5].map((a) => (
-                <bdi key={a}>{a}</bdi>
-              ))}
-              <strong>Listed payout destinations · {s.roles[6].length}</strong>
-              {s.roles[6].map((a) => (
-                <bdi key={a}>{a}</bdi>
-              ))}
-            </>
-          ) : (
-            <p>Signer and destination lists unavailable.</p>
-          )}
-          <small>These lists are read-only here.</small>
+          <div className="vaultSection">
+            <p>
+              Additional payout signature setting · {s.cosign ? 'On' : 'Off'}. Individual destinations can have other
+              requirements.
+            </p>
+            {!!s.cosignOffAt && <p>Switch-off requested · earliest application {stamp(s.cosignOffAt)}</p>}
+            {s.roles ? (
+              <>
+                {locked && s.roles[4] !== zeroAddress && (
+                  <p>
+                    Locked by <bdi>{s.roles[4]}</bdi>
+                  </p>
+                )}
+                <strong>Additional signers · {s.roles[5].length}</strong>
+                <p>Signers can lock the account and trigger permanent recovery to the active recovery address.</p>
+                {s.roles[5].map((a) => (
+                  <bdi key={a}>{a}</bdi>
+                ))}
+                <strong>Listed payout destinations · {s.roles[6].length}</strong>
+                {s.roles[6].map((a) => (
+                  <bdi key={a}>{a}</bdi>
+                ))}
+              </>
+            ) : (
+              <p>Signer and destination lists unavailable.</p>
+            )}
+            <small>These lists are read-only here.</small>
+          </div>
         </details>
       )}
       {manage && !locked && !changing && <AddressForm s={s} review={review} />}
@@ -426,63 +427,66 @@ function AddressForm({ s, review }: FormProps) {
   return (
     <details>
       <summary>{s.backup[0] !== zeroAddress ? 'Change recovery address' : 'Set up a recovery address'}</summary>
-      <p>
-        The recovery address can receive funds during permanent recovery. Adding it does not enable lost-wallet claims.
-      </p>
-      <ol>
-        <li>In the separate wallet, open Account controls on {network.name} and choose “I’m a backup”.</li>
-        <li>Enter the original wallet address and sign the backup proof.</li>
-        <li>
-          Back in the original wallet, enter the backup address and proof. The proof expires 30 minutes after its
-          network snapshot.
-        </li>
-      </ol>
-      <label>
-        Backup wallet address
-        <input
-          className="input"
-          autoComplete="off"
-          dir="ltr"
-          disabled={busy}
-          value={backup}
-          onChange={(e) => {
-            address(e.target.value.trim())
-            fail(false)
+      <div className="vaultSection">
+        <p>
+          The recovery address can receive funds during permanent recovery. Adding it does not enable lost-wallet
+          claims.
+        </p>
+        <ol>
+          <li>In the separate wallet, open Account controls on {network.name} and choose “I’m a backup”.</li>
+          <li>Enter the original wallet address and sign the backup proof.</li>
+          <li>
+            Back in the original wallet, enter the backup address and proof. The proof expires 30 minutes after its
+            network snapshot.
+          </li>
+        </ol>
+        <label>
+          Backup wallet address
+          <input
+            className="input"
+            autoComplete="off"
+            dir="ltr"
+            disabled={busy}
+            value={backup}
+            onChange={(e) => {
+              address(e.target.value.trim())
+              fail(false)
+            }}
+          />
+        </label>
+        {backup && !valid && <p role="alert">A different, valid wallet address is required.</p>}
+        <label>
+          Signed proof
+          <textarea
+            className="input"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+            value={code}
+            onChange={(e) => {
+              enter(e.target.value.trim())
+              fail(false)
+            }}
+          />
+        </label>
+        <small>Only the signed proof belongs here. Never enter a private key or seed phrase.</small>
+        {error && <p role="alert">Check the backup address, signature and expiration.</p>}
+        <button
+          disabled={!valid || !code || busy}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              review(await register(s, backup as Address, code))
+            } catch {
+              fail(true)
+            } finally {
+              setBusy(false)
+            }
           }}
-        />
-      </label>
-      {backup && !valid && <p role="alert">A different, valid wallet address is required.</p>}
-      <label>
-        Signed proof
-        <textarea
-          className="input"
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy}
-          value={code}
-          onChange={(e) => {
-            enter(e.target.value.trim())
-            fail(false)
-          }}
-        />
-      </label>
-      <small>Only the signed proof belongs here. Never enter a private key or seed phrase.</small>
-      {error && <p role="alert">Check the backup address, signature and expiration.</p>}
-      <button
-        disabled={!valid || !code || busy}
-        onClick={async () => {
-          setBusy(true)
-          try {
-            review(await register(s, backup as Address, code))
-          } catch {
-            fail(true)
-          } finally {
-            setBusy(false)
-          }
-        }}
-      >
-        Verify and review
-      </button>
+        >
+          Verify and review
+        </button>
+      </div>
     </details>
   )
 }
@@ -549,68 +553,70 @@ function DelayForm({ s, review }: FormProps) {
   return (
     <details>
       <summary>Withdrawal delay · {enabled ? current / day + ' days' : 'Off'}</summary>
-      <p>
-        Withdrawals to your wallet wait for release. Immediate commitments use the Ready balance. Payments owed to
-        others are still due.
-      </p>
-      <label className="input">
-        Delay in days
-        <input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
-      </label>
-      <small>
-        Whole days · {min}–{max} on {network.name}
-      </small>
-      {days && !seconds && <p role="alert">Enter a whole number within the network limits.</p>}
-      {seconds && seconds !== current && (
+      <div className="vaultSection">
         <p>
-          {effect}
-          {!!s.pending[1] && ' This replaces the pending delay change.'}
+          Withdrawals to your wallet wait for release. Immediate commitments use the Ready balance. Payments owed to
+          others are still due.
         </p>
-      )}
-      <button
-        disabled={!seconds || seconds === current}
-        onClick={() =>
-          review(
-            setting(
-              s,
-              'Set the withdrawal delay to ' +
-                days +
-                ' days. ' +
-                effect +
-                (s.pending[1] ? ' This replaces the pending delay change.' : '') +
-                ' Immediate commitments use the Ready balance. Debts remain due.',
-              enabled ? 'setDelay' : 'enable',
-              [seconds],
-            ),
-          )
-        }
-      >
-        Review {enabled ? 'delay' : 'enabling a withdrawal delay'}
-      </button>
-      {enabled && !s.pending[3] && (
-        <>
+        <label className="input">
+          Delay in days
+          <input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+        </label>
+        <small>
+          Whole days · {min}–{max} on {network.name}
+        </small>
+        {days && !seconds && <p role="alert">Enter a whole number within the network limits.</p>}
+        {seconds && seconds !== current && (
           <p>
-            Switch-off waits the current delay and needs a separate transaction. Queued payouts can delay it.{' '}
-            {switchOffEffect}
+            {effect}
+            {!!s.pending[1] && ' This replaces the pending delay change.'}
           </p>
-          <button
-            onClick={() =>
-              review(
-                setting(
-                  s,
-                  'Request switch-off after ' +
-                    current / day +
-                    ' days. Queued payouts can delay it. ' +
-                    switchOffEffect,
-                  'requestDisable',
-                ),
-              )
-            }
-          >
-            Review disabling the withdrawal delay
-          </button>
-        </>
-      )}
+        )}
+        <button
+          disabled={!seconds || seconds === current}
+          onClick={() =>
+            review(
+              setting(
+                s,
+                'Set the withdrawal delay to ' +
+                  days +
+                  ' days. ' +
+                  effect +
+                  (s.pending[1] ? ' This replaces the pending delay change.' : '') +
+                  ' Immediate commitments use the Ready balance. Debts remain due.',
+                enabled ? 'setDelay' : 'enable',
+                [seconds],
+              ),
+            )
+          }
+        >
+          Review {enabled ? 'delay' : 'enabling a withdrawal delay'}
+        </button>
+        {enabled && !s.pending[3] && (
+          <>
+            <p>
+              Switch-off waits the current delay and needs a separate transaction. Queued payouts can delay it.{' '}
+              {switchOffEffect}
+            </p>
+            <button
+              onClick={() =>
+                review(
+                  setting(
+                    s,
+                    'Request switch-off after ' +
+                      current / day +
+                      ' days. Queued payouts can delay it. ' +
+                      switchOffEffect,
+                    'requestDisable',
+                  ),
+                )
+              }
+            >
+              Review disabling the withdrawal delay
+            </button>
+          </>
+        )}
+      </div>
     </details>
   )
 }
@@ -621,58 +627,60 @@ function ClaimForm({ s, review }: FormProps) {
   return (
     <details>
       <summary>Lost-wallet recovery</summary>
-      <p>
-        The active backup can request permanent recovery only with this permission. The owner can cancel an open request
-        before execution.
-      </p>
-      <p className="vaultNotice">{s.alerts}</p>
-      {protectionView(s).canEnableClaims ? (
-        <>
-          <p>
-            Permission starts after the current withdrawal delay. The claim wait starts separately when the backup
-            requests recovery.
-          </p>
-          <label className="input">
-            Wait in days
-            <input inputMode="numeric" value={wait} onChange={(e) => setWait(e.target.value)} />
-          </label>
-          <small>Whole days · 30–365</small>
+      <div className="vaultSection">
+        <p>
+          The active backup can request permanent recovery only with this permission. The owner can cancel an open
+          request before execution.
+        </p>
+        <p className="vaultNotice">{s.alerts}</p>
+        {protectionView(s).canEnableClaims ? (
+          <>
+            <p>
+              Permission starts after the current withdrawal delay. The claim wait starts separately when the backup
+              requests recovery.
+            </p>
+            <label className="input">
+              Wait in days
+              <input inputMode="numeric" value={wait} onChange={(e) => setWait(e.target.value)} />
+            </label>
+            <small>Whole days · 30–365</small>
+            <button
+              disabled={!seconds}
+              onClick={() =>
+                review(
+                  setting(
+                    s,
+                    'Allow the recovery address to permanently lock this account and move available assets after a ' +
+                      wait +
+                      ' day claim wait. Permission starts after the withdrawal delay.',
+                    'setRecoveryClaim',
+                    [true, seconds],
+                  ),
+                )
+              }
+            >
+              Review enabling claims
+            </button>
+          </>
+        ) : s.claim[0] || !!s.claim[3] ? (
           <button
-            disabled={!seconds}
             onClick={() =>
               review(
                 setting(
                   s,
-                  'Allow the recovery address to permanently lock this account and move available assets after a ' +
-                    wait +
-                    ' day claim wait. Permission starts after the withdrawal delay.',
+                  'Disable recovery claims and cancel any pending permission and open claim.',
                   'setRecoveryClaim',
-                  [true, seconds],
+                  [false, 0],
                 ),
               )
             }
           >
-            Review enabling claims
+            Review switching off claims
           </button>
-        </>
-      ) : s.claim[0] || !!s.claim[3] ? (
-        <button
-          onClick={() =>
-            review(
-              setting(
-                s,
-                'Disable recovery claims and cancel any pending permission and open claim.',
-                'setRecoveryClaim',
-                [false, 0],
-              ),
-            )
-          }
-        >
-          Review switching off claims
-        </button>
-      ) : (
-        <p>Enabling claims requires an unlocked account and an active or pending recovery address.</p>
-      )}
+        ) : (
+          <p>Enabling claims requires an unlocked account and an active or pending recovery address.</p>
+        )}
+      </div>
     </details>
   )
 }
@@ -690,47 +698,52 @@ function RecoveryForm({ s, review }: FormProps) {
   return (
     <details>
       <summary>{recovered ? 'Move remaining funds' : 'Permanent recovery'}</summary>
-      <p>
-        Destination wallet
-        <br />
-        <bdi>{active}</bdi>
-      </p>
-      {!amounts ? (
-        <p role="alert">Recovery amounts unavailable. Recovery cannot be reviewed.</p>
-      ) : (
-        <>
-          <dl className="vaultFacts">
-            {names.map((n, i) => (
-              <div key={n}>
-                <dt>{n}</dt>
-                <dd>{amounts[i] ? exact(amounts[i]) : 'Zero or unreadable'}</dd>
-              </div>
-            ))}
-          </dl>
-          <p>
-            These are current estimates for the listed assets. Queued payouts may become available. Pledged assets stay
-            committed. Execution amounts can change.
-          </p>
-          <p className="vaultNotice">
-            {recovered
-              ? 'Later releases go to the same address.'
-              : 'Recovery permanently locks the account and cancels queued payouts. This cannot be undone, even if nothing moves.'}
-          </p>
-          {recovered && !amounts.some(Boolean) ? (
-            <p>No amount confirmed for transfer.</p>
-          ) : (
-            <>
-              <label>
-                Type RECOVER to continue
-                <input className="input" autoComplete="off" value={confirm} onChange={(e) => type(e.target.value)} />
-              </label>
-              <button disabled={confirm !== 'RECOVER'} onClick={() => review(recoverTask(s, !protectionView(s).owner))}>
-                Review recovery
-              </button>
-            </>
-          )}
-        </>
-      )}
+      <div className="vaultSection">
+        <p>
+          Destination wallet
+          <br />
+          <bdi>{active}</bdi>
+        </p>
+        {!amounts ? (
+          <p role="alert">Recovery amounts unavailable. Recovery cannot be reviewed.</p>
+        ) : (
+          <>
+            <dl className="vaultFacts">
+              {names.map((n, i) => (
+                <div key={n}>
+                  <dt>{n}</dt>
+                  <dd>{amounts[i] ? exact(amounts[i]) : 'Zero or unreadable'}</dd>
+                </div>
+              ))}
+            </dl>
+            <p>
+              These are current estimates for the listed assets. Queued payouts may become available. Pledged assets
+              stay committed. Execution amounts can change.
+            </p>
+            <p className="vaultNotice">
+              {recovered
+                ? 'Later releases go to the same address.'
+                : 'Recovery permanently locks the account and cancels queued payouts. This cannot be undone, even if nothing moves.'}
+            </p>
+            {recovered && !amounts.some(Boolean) ? (
+              <p>No amount confirmed for transfer.</p>
+            ) : (
+              <>
+                <label>
+                  Type RECOVER to continue
+                  <input className="input" autoComplete="off" value={confirm} onChange={(e) => type(e.target.value)} />
+                </label>
+                <button
+                  disabled={confirm !== 'RECOVER'}
+                  onClick={() => review(recoverTask(s, !protectionView(s).owner))}
+                >
+                  Review recovery
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </div>
     </details>
   )
 }

@@ -32,8 +32,8 @@ window.show=(theme,state)=>{
  const owner=address(1),backup=address(2),none=address(0),now=1800000000n
  const locked=state==='locked'
  const s={owner,account:['backup','claim'].includes(state)?backup:owner,vault:address(3),now,
- core:[state!=='setup',locked,172800,owner,false],bounds:[172800n,432000n],
- pending:[0,0n,locked?now:0n,0n,locked?now-172800n:0n],
+ core:[state!=='setup',locked,259200,owner,false],bounds:[172800n,432000n],
+ pending:[172800,state==='shorter'||state==='mixed'?now:0n,locked?now:0n,state==='mixed'?now+60n:state==='off'?now:0n,locked?now-172800n:0n],
  backup:[['setup','backup','pending'].includes(state)?none:backup,state==='pending'?backup:none,now+345600n,false,0n],
  claim:state==='claim'?[true,2592000,0,0n,backup,now-2592000n,now,now+86400n,0n]:[false,0,0,0n,none,0n,0n,0n,0n],
  roles:[true,false,172800,0n,none,[address(5)],[address(7)]],cosign:true,cosignOffAt:0n,alerts:'Recovery claim alerts · coverage unknown.',
@@ -64,7 +64,20 @@ try {
   for (const width of [390, 1366])
     for (const theme of ['dark', 'light']) {
       await page.setViewportSize({ width, height: 844 })
-      for (const state of ['setup', 'backup', 'pending', 'locked', 'claim', 'unknown', 'delay', 'claims', 'roles']) {
+      for (const state of [
+        'setup',
+        'backup',
+        'pending',
+        'locked',
+        'claim',
+        'unknown',
+        'delay',
+        'claims',
+        'roles',
+        'shorter',
+        'mixed',
+        'off',
+      ]) {
         await page.evaluate(
           async (args) => {
             window.show(...args)
@@ -86,7 +99,16 @@ try {
         }
         if (state === 'backup') await button('Sign backup proof').waitFor()
         if (state === 'pending') assert.equal(await panel.getByText('Permanent recovery', { exact: true }).count(), 0)
-        if (state === 'locked') await button('Review applying ready changes').waitFor()
+        if (['locked', 'shorter', 'mixed', 'off'].includes(state)) {
+          await button('Review applying ready changes').click()
+          const message = await page.evaluate(() => window.review)
+          if (state === 'mixed' || state === 'off') {
+            assert.match(message, /Queued payouts can prevent switch-off/)
+            assert.match(message, /If switch-off applies, it removes signers/)
+          } else assert.doesNotMatch(message, /switch.off|removes signers/i)
+          if (state === 'locked') assert.match(message, /Unlock from/)
+          if (state === 'shorter' || state === 'mixed') assert.match(message, /Shorter delay to 2 days/)
+        }
         if (state === 'unknown' || state === 'claim') {
           await panel.getByText('Permanent recovery', { exact: true }).click()
           if (state === 'unknown') assert.equal(await button('Review recovery').count(), 0)
@@ -106,14 +128,19 @@ try {
           const review = button(state === 'delay' ? 'Review delay' : 'Review enabling claims')
           await input.fill(state === 'delay' ? '6' : '29')
           assert.ok(await review.isDisabled())
-          await input.fill(state === 'delay' ? '3' : '30')
+          await input.fill(state === 'delay' ? '4' : '30')
           assert.ok(await review.isEnabled())
+        }
+        const section = panel.locator('details[open] .vaultSection')
+        if (await section.count()) {
+          assert.equal(await section.evaluate((el) => getComputedStyle(el).display), 'grid')
+          await section.evaluate((el) => el.closest('details').scrollIntoView({ block: 'start' }))
         }
         assert.ok(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), state)
         if (directory) await page.screenshot({ path: resolve(directory, [state, width, theme].join('-') + '.png') })
       }
     }
-  console.log('36 protection screen checks passed')
+  console.log('48 protection screen checks passed')
 } finally {
   await browser.close()
 }
