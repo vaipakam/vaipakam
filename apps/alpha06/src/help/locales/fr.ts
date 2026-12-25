@@ -295,7 +295,7 @@ export default {
     "settings/withdrawals": [
       "Contrôles des retraits",
       "Le compte peut plafonner ou différer les retraits.",
-      "Les réglages indiquent limites et permissions de récupération. Un retrait en attente peut demander une libération ultérieure. La récupération peut changer la destination.",
+      "Les paramètres affichent l’adresse de récupération active et les changements en attente. Le portefeuille de secours signe une preuve pour le portefeuille initial. Le titulaire vérifie l’adresse. Une adresse en attente permet d’activer le délai de retrait, mais ne peut pas encore recevoir de fonds. La récupération en cas de perte exige une autorisation distincte. Débloquer le compte, raccourcir ou désactiver le délai exige une autre transaction après l’attente. La récupération définitive bloque le compte et peut transférer les fonds disponibles à l’adresse active.",
     ],
     "settings/alerts": [
       "Alertes et activité",

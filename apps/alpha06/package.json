@@ -43,7 +43,8 @@
     "test:panels": "node --experimental-strip-types --test tests/panels.test.ts && node scripts/panelBudget.mjs",
     "test:keyboard": "node scripts/accessibility.mjs",
     "rehearse:services": "node scripts/rehearse.mjs --services",
-    "rehearse": "node scripts/rehearse.mjs"
+    "rehearse": "node scripts/rehearse.mjs",
+    "test:protection": "node --experimental-strip-types --test tests/protectionView.test.ts && node scripts/protectionScreens.mjs"
   },
   "dependencies": {
     "@vaipakam/wallet-lists": "workspace:*",

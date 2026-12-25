@@ -295,7 +295,7 @@ export default {
     "settings/withdrawals": [
       "Auszahlungsregeln",
       "Kontoregeln können Auszahlungen begrenzen oder verzögern.",
-      "Kontoeinstellungen zeigen Limits und Wiederherstellungsrechte. Wartende Zahlungen können eine Freigabe brauchen. Wiederherstellung kann das Ziel ändern.",
+      "Die Kontoeinstellungen zeigen die aktive Wiederherstellungsadresse und ausstehende Änderungen. Die Ersatzwallet signiert einen Nachweis für die ursprüngliche Wallet. Der Inhaber prüft die Adresse. Solange die Adresse aussteht, kann die Auszahlungsfrist aktiviert werden, die Adresse kann aber noch kein Geld erhalten. Anträge bei Verlust brauchen eine eigene Erlaubnis. Entsperren, Verkürzen oder Abschalten der Frist erfordert nach der Wartezeit eine weitere Transaktion. Eine endgültige Wiederherstellung sperrt das Konto und kann verfügbare Beträge an die aktive Adresse übertragen.",
     ],
     "settings/alerts": [
       "Hinweise und Aktivität",
