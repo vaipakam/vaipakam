@@ -53,6 +53,7 @@ export const PLATFORM_CONTRACT_KEYS: ReadonlySet<string> = new Set([
   'rateReferenceReads',
   'priceGuardReader',
   'sequencerOutageClock',
+  'sequencerOutageRecord',
   'serviceCapacityEscrow',
   'vaultRecovery',
 ]);

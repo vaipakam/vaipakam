@@ -278,6 +278,8 @@ Filter both assets, search by network and symbol, then star a pair. Verify netwo
 
 Run npm run test:access for fee and impersonation flags, wrong network, wallet read failure, changed bytecode, provider outage, cached refusals and exact contract listing matches. The browser rehearsal injects a selling restriction during market discovery. The remaining fork journeys exercise configured tokens without external coverage. In both themes on phone and desktop, expand Token risks, verify both contract links, status and fallback, then check the access tier remains separate. A simulated report tests the UI and does not establish live provider coverage.
 
+After a fresh testnet deployment, read the code and decimals of the three test tokens and the wrapped asset on each network and replace the recorded fingerprints in src/tokenChecks.ts. `npm test` fails while a current token has no fingerprint or a retired one still has one. A matching fingerprint identifies the test token. It is no contract audit and does not show that the services follow the new deployment.
+
 A null counterfeit match must allow a completed report to clear a previous refusal. Missing critical sell checks remain unknown. During Auto-lend review, change an advisory inside the browsing cache window. Assert no transaction is sent and require a new review with the updated warning before proceeding.
 
 ### Shared wallet lists
