@@ -148,7 +148,7 @@ function GroupReview({ group, close }: { group: Borrowing; close: () => void }) 
               </strong>
             </p>
           ))}
-          <FundFlow amount={'Total now · '+exact(quote.due)+' '+coin} from="Your wallet" to="Listed loan repayments" effect="The debit can change as interest accrues. The approval limit is separate."/>
+          <FundFlow caption="Total now" amount={exact(quote.due)+' '+coin} from="Your wallet" to="Listed loan repayments" effect="The debit can change as interest accrues. The approval limit is separate."/>
           <p>
             In wallet · {exact(quote.balance)} {coin}
           </p>

@@ -83,6 +83,10 @@
       "types": "./src/cadenceTerm.d.mts",
       "default": "./src/cadenceTerm.mjs"
     },
+    "./vaultPay": {
+      "types": "./src/vaultPay.ts",
+      "default": "./src/vaultPay.ts"
+    },
     "./borrowingTarget": {
       "types": "./src/borrowingTarget.ts",
       "default": "./src/borrowingTarget.ts"
@@ -461,7 +465,7 @@
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
     "micromark-util-decode-numeric-character-reference": "2.0.2",
-    "parse5": "8.0.1"
+    "parse5": "8.1.1"
   },
   "peerDependencies": {
     "viem": "^2.0.0"

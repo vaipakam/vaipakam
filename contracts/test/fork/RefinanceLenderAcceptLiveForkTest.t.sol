@@ -14,6 +14,7 @@ import {OwnershipFacet} from "../../src/facets/OwnershipFacet.sol";
 import {LibAcceptTestSigner} from "../helpers/LibAcceptTestSigner.sol";
 import {RefinancePayoffPermitHelper} from "../helpers/RefinancePayoffPermitHelper.sol";
 import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
+import {LibTestTerms} from "../helpers/LibTestTerms.sol";
 
 /**
  * @title  RefinanceLenderAcceptLiveForkTest
@@ -85,6 +86,9 @@ contract RefinanceLenderAcceptLiveForkTest is Test {
         (address borrower, uint256 borrowerPk) = makeAddrAndKey("forkRefiBorrower");
         (address lenderA, uint256 lenderAPk) = makeAddrAndKey("forkRefiLenderA");
         (address lenderB, uint256 lenderBPk) = makeAddrAndKey("forkRefiLenderB");
+        LibTestTerms.accept(diamond, borrower);
+        LibTestTerms.accept(diamond, lenderA);
+        LibTestTerms.accept(diamond, lenderB);
 
         // 1. Open the loan to be refinanced: the borrower posts a request,
         //    lender A accepts it. Collateral sized at ~3.3x the principal's

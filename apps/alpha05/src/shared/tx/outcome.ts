@@ -48,8 +48,12 @@ export type TxPhase =
    *  went away): the transaction may still execute, so the hash is kept and
    *  shown, tracking can resume, and no new review starts from here. */
   | { kind: 'receipt-unknown'; hash: `0x${string}`; at: number; message: string; viaAccount?: true }
-  /** The wallet refused or failed before anything was submitted. */
-  | { kind: 'failed'; message: string };
+  /** The flow stopped at the wallet, with no hash. `maybeSent`: the wallet had
+   *  the step and did not say whether it sent it, so nothing was put back;
+   *  `approvalLeft` when an approval made for it stands.
+   *  Otherwise nothing was sent, and `unwound` is what the clean-up did about
+   *  the steps before it, as in `superseded`. */
+  | { kind: 'failed'; message: string; maybeSent?: true; approvalLeft?: true; unwound?: readonly LegOutcome[] };
 
 export type SupersededReason = 'cancelled' | 'replaced' | 'account-cancelled' | 'account-failed';
 

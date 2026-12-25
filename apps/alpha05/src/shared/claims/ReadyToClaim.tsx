@@ -6,9 +6,9 @@ import { assetName, useTokenMeta } from '../reads/tokens';
 import type { OwnRead } from '../reads/useOwnRead';
 import type { FrozenState } from '../sanctions/posture';
 import { useNow } from '../ui/useNow';
-import { ASSET_ERC20, isFallback } from './loanClaim';
+import { ASSET_ERC20 } from './loanClaim';
 import type { LoanClaimRows } from './loanClaimRows';
-import { readyToClaim, type ReadyInput } from './claimWithdraw';
+import { readyState, readyToClaim, type ReadyInput } from './claimWithdraw';
 
 type Hex = `0x${string}`;
 
@@ -110,13 +110,12 @@ export function useReadySum(claims: OwnRead<LoanClaimRows>, frozen: FrozenState 
   const inputs: ReadyInput[] = (data?.rows ?? []).map((r) => {
     if (r.loan === null || r.claim === null) return { lanes: r.lanes, state: 'unknown' };
     const v = claimVerdict(
-      { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: data!.paused, holder: r.holder, claim: r.claim, frozen },
+      { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: data!.paused, holder: r.holder, manager: r.manager, claim: r.claim, frozen },
       account,
       copy,
       nowMs,
     );
-    if (v.state === 'open' && r.side === 'lender' && isFallback(Number(r.loan.status))) return { lanes: r.lanes, state: 'contingent' };
-    return { lanes: r.lanes, state: v.state === 'open' ? 'open' : v.state === 'unknown' ? 'unknown' : 'closed' };
+    return { lanes: r.lanes, state: readyState(r, v.state === 'open' || v.state === 'unknown' ? v.state : 'closed', account) };
   });
   return readyToClaim(inputs);
 }

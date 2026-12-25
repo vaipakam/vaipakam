@@ -1,6 +1,32 @@
 {
-  "_readme": "Review coverage ledger (#3936, ReviewCoveragePassDesign \u00a72, \u00a74). Each key is the hash of what one declaration means: its code with comments and spacing removed, and the hash of everything its unqualified names resolve to, in the contract that carries it (contracts/script/review-coverage.mjs hashes prints them). A struct over the size limit has one entry for each part, which also names the whole struct's hash (of) and its fields (fields: first and last, counted from 1); its cross review is one read of the whole and sits on the struct's own entry. Each entry holds marks only: reader, reviewer, specification and crossReview are opaque review numbers (a declaration is covered only with all four), contracts names the contract each mark was made in, commit is the commit the hash was taken at, and readerThread / fixThread / crossReviewThread / recordedAt feed the entry check. Never a finding or a description. Written by the tool, checked in CI: an entry whose hash matches no declaration at its commit is refused.",
-  "sizeLimit": null,
-  "plantedRuns": [],
+  "_readme": "Review coverage ledger (#3936, ReviewCoveragePassDesign §2, §4). Each key is the hash of what one declaration means: its code with comments and spacing removed, and the hash of everything its unqualified names resolve to, in the contract that carries it (contracts/script/review-coverage.mjs hashes prints them). A struct over the size limit has one entry for each part, which also names the whole struct's hash (of) and its fields (fields: first and last, counted from 1); its cross review is one read of the whole and sits on the struct's own entry. Each entry holds marks only: firstRead, secondRead, reviewer, specification and crossReview are opaque review numbers (a declaration is covered only with all five), contracts names the contract each mark was made in, commit is the commit the hash was taken at, and firstReaderThread / secondReaderThread / secondReadBy / fixThread / crossReviewThread / secondReadAt (when the second read was handed in) feed the entry check. plantedRuns holds each run's unit, size and counts, never what a fault was. Never a finding or a description. Written by the tool, checked in CI: an entry whose hash matches no declaration at its commit is refused.",
+  "sizeLimit": {
+    "lines": 1000,
+    "setBy": "P3"
+  },
+  "plantedRuns": [
+    {
+      "id": "P3",
+      "unit": "LenderAdvanceFacet, LibLenderSide",
+      "at": "2026-12-23T04:15:37Z",
+      "size": 944,
+      "planted": 6,
+      "missed": 1,
+      "missingRule": 3,
+      "lenses": [],
+      "depths": []
+    },
+    {
+      "id": "P4",
+      "unit": "EarlyWithdrawalSettleFacet",
+      "at": "2026-12-23T04:32:23Z",
+      "size": 582,
+      "planted": 3,
+      "missed": 0,
+      "missingRule": 3,
+      "lenses": [],
+      "depths": []
+    }
+  ],
   "entries": {}
 }

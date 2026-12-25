@@ -28,6 +28,20 @@ test('the shell loads with the derived Basic navigation and the under-constructi
   await expect(page.locator('footer').getByText(/^Build \S+ · /)).toHaveCount(0);
 });
 
+test('what the app does is said once per browser, until it is closed', async ({ launchWallet }) => {
+  const { page } = await launchWallet('visitor');
+  await page.goto('/');
+  const note = page.getByTestId('first-visit');
+  await expect(note).toContainText('Your wallet asks you to sign every step.');
+  await expect(note.getByRole('link', { name: 'Read the guide' })).toHaveAttribute('href', 'https://vaipakam.com/help/basic');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await note.getByTestId('first-visit-close').click();
+  await expect(note).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(note).toHaveCount(0);
+});
+
 test('Advanced mode adds the advanced primary pages and the mode line follows', async ({ launchWallet }) => {
   const { page } = await launchWallet('visitor', { advanced: true });
   await page.goto('/');

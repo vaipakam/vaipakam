@@ -721,6 +721,19 @@ describe('content rules over every alert (#4889)', () => {
     }
   });
 
+  it('never tells the reader of a Push notice to answer it with LOCK, in any language', () => {
+    const hinted = parsed.filter((m) => 'lockHint' in m.alert && m.alert.lockHint);
+    expect(new Set(hinted.map((m) => m.alert.kind))).toEqual(new Set(['payout', 'change', 'protectionStep']));
+    for (const locale of [...SUPPORTED_LOCALES, null]) {
+      for (const m of hinted) {
+        const where = `${JSON.stringify(m.alert)} ${locale}`;
+        expect(renderTelegramAlert(m, { ...ctx, locale }).text, where).toContain('LOCK');
+        const p = renderPushAlert(m, { ...ctx, locale });
+        expect(`${p.title}\n${p.body}`, where).not.toContain('LOCK');
+      }
+    }
+  });
+
   it('gives a Push notice no link, and no link in its body, when the configured origin is not a plain https origin', () => {
     for (const appOrigin of ['', 'https://app.example/path', 'https://app.example?x=1', 'javascript:alert(1)']) {
       for (const m of parsed) {

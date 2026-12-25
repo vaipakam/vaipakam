@@ -102,10 +102,14 @@ import {FixedRateSwapAdapter} from "../mocks/FixedRateSwapAdapter.sol";
 abstract contract PositiveFlowsStaged is PositiveFlowsBase {
     /// @dev The record's format. Raised whenever a record written before
     ///      the change would be read differently after it, so the old record
-    ///      is refused by name instead of misread. 3: a swap adapter a
+    ///      is refused by name instead of misread. A scenario whose steps
+    ///      change (their number, or what one keeps for the next) is such a
+    ///      change. 3: a swap adapter a
     ///      scenario registers is recorded as `swapAdapter_<index>` (the
-    ///      timed module's `settlementAdapter` entry is retired).
-    uint256 private constant RECORD_VERSION = 3;
+    ///      timed module's `settlementAdapter` entry is retired). 4: the timed module's cancel scenarios and the
+    ///      swap-to-repay scenarios have a third step, and the range match
+    ///      records both borrower offers in its first.
+    uint256 private constant RECORD_VERSION = 4;
 
     /// @notice `run()` under `--broadcast` reached a wait between two steps.
     ///         A broadcast cannot wait between its own transactions; use the

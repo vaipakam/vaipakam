@@ -1534,7 +1534,7 @@ mainnet deploy.
 
 | Row | Test or review | Written down in | Card | Closed when | Gate |
 | --- | --- | --- | --- | --- | --- |
-| A1 | The review coverage pass: every line of contract code through a reader pass and a converged reviewer loop | The coverage design, the review ledger | #3938, #3939 | Coverage complete; no finding open | Tag for coverage, mainnet for findings |
+| A1 | The review coverage pass: every line of contract code through two security reads and the outside reviewer's converged pass | The coverage design, the review ledger | #3938, #3939 | Coverage complete; no finding open | Tag for coverage, mainnet for findings |
 | A2 | The canonical specification, every domain complete | This folder | #3947 | Every section approved, every domain closed (section 4) | Tag |
 | A3 | The code checked against the specification, statement by statement | The trace table | #3939, #3948 | "Code holds the specification" complete, nothing on the silent list | Tag |
 | A4 | The cross review in a second cut, with the closing whole-file read | The review ledger's cross-review mark | #3939 | The mark on every declaration | Tag |

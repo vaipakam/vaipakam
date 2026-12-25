@@ -1,3 +1,4 @@
+import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
 import { BorrowingCards } from './BorrowingCards.tsx'
@@ -6,7 +7,7 @@ import { stressedHealth } from './rules.ts'
 import { walletActions } from './actions.ts'
 import { diamond } from './protocol.ts'
 
-import { useState, useEffect } from 'react'
+import { useContext, useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { ChannelSettings } from './Channels.tsx'
 import { CircleCheck, CalendarClock, CircleAlert, ArrowRight } from 'lucide-react'
@@ -15,7 +16,10 @@ import { health, outstanding } from './planning.ts'
 import type { Holding, HeldOffer, inventory } from './protocol.ts'
 import { Pages } from './ui.tsx'
 type Snapshot = Awaited<ReturnType<typeof inventory>>
-const date = (at: bigint) => new Date(Number(at) * 1000).toLocaleString()
+function useDate() {
+  const locale = useContext(DisplayLanguage)
+  return (at: bigint) => new Date(Number(at) * 1000).toLocaleString(locale)
+}
 export function Alerts({
   items,
   automate,
@@ -31,6 +35,8 @@ export function Alerts({
   badge: HTMLSpanElement | null
   select: (item: Holding | HeldOffer) => void
 }) {
+  const date = useDate()
+  const t = useDisplayText()
   const { actions, unknown } = walletActions(items.loans, items.orders, items.time)
   const keys = JSON.stringify(actions.map((a) => a.key))
   const store = (networkId===84532?'alpha06:alerts:':'alpha06:alerts:'+networkId+':') + account.toLowerCase()
@@ -116,11 +122,11 @@ export function Alerts({
           <span
             className="bellBadge"
             title={
-              count + (count === 1 ? ' action' : ' actions') + (unknown.length ? ' · Some checks unavailable' : '')
+              count + (' ' + t(count === 1 ? 'action' : 'actions')) + (unknown.length ? ' · ' + t('Some checks unavailable') : '')
             }
           >
             {count ? (count > 99 ? '99+' : count) : '!'}
-            <span className="bellLabel">{count === 1 ? ' action' : ' actions'}</span>
+            <span className="bellLabel">{' ' + t(count === 1 ? 'action' : 'actions')}</span>
           </span>,
           badge,
         )}
@@ -129,10 +135,10 @@ export function Alerts({
           <div className="inboxToolbar">
             <strong role="status">
               {count
-                ? count + (count === 1 ? ' action' : ' actions')
+                ? count + (' ' + t(count === 1 ? 'action' : 'actions'))
                 : unknown.length
-                  ? 'Some checks unavailable'
-                  : 'No open wallet actions'}
+                  ? t('Some checks unavailable')
+                  : t('No open wallet actions')}
             </strong>
             <span>Updated {date(items.time)}<Help topic="settings/alerts"/></span>
           </div>
@@ -227,12 +233,13 @@ export function Alerts({
   )
 }
 export function Insights({ items, select, automate }: { automate: (l: Holding) => void; items: Snapshot; select: (l: Holding) => void }) {
+  const t = useDisplayText()
   const active = items.loans.filter((l) => outstanding(l.status))
   // The receipt refresh can close the final loan before its confirmation paints.
   // Keep the review mounted until dismissed even when its card disappears.
   return (
     <>
-      {!!active.length && <h2 className="section">Open loans</h2>}
+      {!!active.length && <h2 className="section">{t('Open loans')}</h2>}
       <BorrowingCards automate={automate} loans={active} time={items.time} select={select} />
       {!!active.length && <LoanSummary active={active} items={items} />}
     </>
@@ -240,26 +247,27 @@ export function Insights({ items, select, automate }: { automate: (l: Holding) =
 }
 
 function LoanSummary({ active, items }: { active: Holding[]; items: Snapshot }) {
+  const t = useDisplayText()
+  const date = useDate()
   const days = repaymentDays(active)
   return (
     <>
       {!!days.length && (
         <details className="panel pad">
           <summary>
-            Repayment calendar · {days.length} UTC {days.length === 1 ? 'day' : 'days'}
+            {t('Repayment calendar')} · {days.length} {t(days.length === 1 ? 'day' : 'days')} UTC
           </summary>
           <p>
-            Scheduled maturities only. Check earlier interest payments separately. Saved reminders won’t update when
-            deadlines change.
+            {t('Scheduled maturities only. Earlier interest payments are separate. Saved reminders won’t update when deadlines change.')}
           </p>
           {days.map(({ day, rows }) => (
             <details key={day}>
               <summary>
-                {day} · {rows.length} {rows.length === 1 ? 'loan' : 'loans'}
+                {day} · {t('Loan')} × {rows.length}
               </summary>
               {rows.map((l) => (
                 <p key={l.id}>
-                  Loan #{l.id} · {exact(l.principal)} {l.pair.coin} principal · {displayTime(l.due!)}{' '}
+                  {t('Loan')} #{l.id} · {t('Loan principal')} · {exact(l.principal)} {l.pair.coin} · {displayTime(l.due!)}{' '}
                   {!l.borrowingId && l.due! > items.time && (
                     <a
                       download={'repayment-' + l.id + '.ics'}
@@ -267,7 +275,7 @@ function LoanSummary({ active, items }: { active: Holding[]; items: Snapshot }) 
                         'data:text/calendar;charset=utf-8,' + encodeURIComponent(reminder(l.id, l.due!, items.time))
                       }
                     >
-                      Save reminder
+                      {t('Save reminder')}
                     </a>
                   )}
                 </p>
@@ -277,8 +285,7 @@ function LoanSummary({ active, items }: { active: Holding[]; items: Snapshot }) 
         </details>
       )}
       <p>
-        At {date(items.time)} · Gross interest follows the current lender position before fees. Borrowing cost shows the
-        amount above principal to repay now. These figures exclude past payments.
+        {date(items.time)} · {t('Gross interest follows the current lender position before fees. Borrowing cost shows the amount above principal to repay now. These figures exclude past payments.')}
       </p>
       <section className="funds">
         {names.flatMap((coin) => {
@@ -294,7 +301,7 @@ function LoanSummary({ active, items }: { active: Holding[]; items: Snapshot }) 
                     ? r.payoff - r.principal
                     : undefined
                   : r.gross
-              if (value === undefined) return 'Unavailable'
+              if (value === undefined) return t('Unavailable')
               total += value
             }
             return compactBalance(total)
@@ -305,7 +312,7 @@ function LoanSummary({ active, items }: { active: Holding[]; items: Snapshot }) 
               <dl>
                 {['Lent', 'Gross interest earned', 'Borrowed', 'Borrowing cost now'].map((label, i) => (
                   <div key={label}>
-                    <dt>{label}</dt>
+                    <dt>{t(label)}</dt>
                     <dd>{sum(i >= 2, i % 2 === 1)}</dd>
                   </div>
                 ))}
@@ -315,13 +322,14 @@ function LoanSummary({ active, items }: { active: Holding[]; items: Snapshot }) 
         })}
       </section>
       <p>
-        Health below 1 can trigger liquidation. We flag values below 1.2 for early attention. Partial liquidation and
-        other protocol rules may apply above 1. Check deadlines even when prices are unavailable.
+        {t('Health below 1 can trigger liquidation. Values below 1.2 are flagged. Partial liquidation and other rules can apply above 1. Deadlines still apply when prices are unavailable.')}
       </p>
     </>
   )
 }
 export function Health({ l }: { l: Holding }) {
+  const date = useDate()
+  const t = useDisplayText()
   const stress = l.borrower && l.status === 0 ? stressedHealth(l.hf) : undefined
   if (!outstanding(l.status)) return null
   return (
@@ -337,11 +345,11 @@ export function Health({ l }: { l: Holding }) {
       )}
       {l.checkpoint === undefined && <span>Interest checkpoint unavailable</span>}
       <b>
-        {health(l.hf)} {l.hf !== undefined && '· ' + compactBalance(l.hf)}
+        {t(health(l.hf))} {l.hf !== undefined && '· ' + compactBalance(l.hf)}
       </b>
       {stress !== undefined && (
         <details>
-          <summary>What if collateral falls 10%?</summary>
+          <summary>{t('What if collateral falls 10%?')}</summary>
           <p>
             Estimated health factor {exact(stress)} if the collateral price falls 10% against the loan asset, with
             unchanged debt and threshold and no top-up. Below 1 can trigger liquidation.
@@ -353,14 +361,14 @@ export function Health({ l }: { l: Holding }) {
         </details>
       )}
       <span>
-        Loan to value · {l.ltv === undefined ? 'Unavailable' : pct(Number(l.ltv))} · Liquidation threshold{' '}
-        {l.threshold ? pct(l.threshold) : 'unavailable'}
+        {t('Loan to value')} · {l.ltv === undefined ? 'Unavailable' : pct(Number(l.ltv))} · {t('Liquidation threshold')}{' '}
+        {l.threshold ? pct(l.threshold) : t('Unavailable')}
       </span>
       <span>
-        {exact(l.principal)} {l.pair.coin} at {pct(l.rate)} APR · {exact(l.collateral)} {l.pair.pledge} collateral
+        {exact(l.principal)} {l.pair.coin} · {pct(l.rate)} APR · {t('Collateral')} {exact(l.collateral)} {l.pair.pledge}
       </span>
       <span>
-        Maturity · {l.due ? date(l.due) : 'Unavailable'}
+        {t('Maturity')} · {l.due ? date(l.due) : 'Unavailable'}
         {l.checkpoint ? ' · Interest checkpoint ' + date(l.checkpoint) : ''}
       </span>
     </div>

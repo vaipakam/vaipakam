@@ -23,7 +23,7 @@ import {
   type OfferState,
 } from './reads';
 import { refusalFromError } from '../eligibility/refusal';
-import { readAssetClass } from './assets';
+import { readOpeningClass } from './assets';
 import type { PositionFlowReader } from './positionFlow';
 
 type Hex = `0x${string}`;
@@ -84,7 +84,7 @@ export async function readMatches(
     readPairOfferIds(client, diamond, lending, collateral, MATCH_PAGE),
     // The pair's classes decide whether a ratio applies at all: read once,
     // and a class that cannot be read leaves the ratio unstated, with why.
-    Promise.all([readAssetClass(client, diamond, lending), readAssetClass(client, diamond, collateral)]).then(
+    Promise.all([readOpeningClass(client, diamond, lending), readOpeningClass(client, diamond, collateral)]).then(
       (classes): Ltv | null => (classes.includes('illiquid') ? { kind: 'illiquid' } : null),
       (e): Ltv => ({ kind: 'not-worked-out', reason: message(e) }),
     ),

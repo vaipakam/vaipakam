@@ -170,6 +170,8 @@ test('a wallet the service holds no chat for reads not linked, and the old recor
   const stored = await page.evaluate((k) => localStorage.getItem(k), `app.alerts.${CHAIN_ID}.${wallet.toLowerCase()}`);
   expect(JSON.parse(stored ?? '{}').telegramLinked).toBe(false);
   await expect(page.getByRole('button', { name: /link telegram/i })).toBeVisible();
+  // What signing leads to is said beside the button, before anything is signed.
+  await expect(page.getByTestId('telegram-link-effect')).toContainText(/will receive this wallet.s alerts/i);
 });
 
 test('a link with a removal waiting under protected mode is stated with its end time', async ({ launchWallet }) => {
@@ -178,6 +180,9 @@ test('a link with a removal waiting under protected mode is stated with its end 
   await openAlertsRememberingLink(page, accountFor('lender').address);
   await page.getByTestId('telegram-link-status-check').click();
   await expect(page.getByTestId('telegram-link-status-linked')).toContainText(/telegram is linked/i, { timeout: 15_000 });
+  // Since when, from the service's own date.
+  const since = await page.evaluate(() => new Date(1_700_000_000 * 1000).toLocaleString());
+  await expect(page.getByTestId('telegram-link-status-since')).toContainText(since);
   const pending = page.getByTestId('telegram-link-status-pending');
   await expect(pending).toHaveAttribute('data-kind', 'unlink');
   await expect(pending).toContainText(/a removal is waiting/i);

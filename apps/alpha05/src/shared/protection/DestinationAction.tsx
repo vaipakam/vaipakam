@@ -90,7 +90,7 @@ export function DestinationActionFlow({ chain, own, choice, saved, onClose }: Pr
       const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account }));
       if (dry.kind === 'reverted') return stop(format('safety.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text(STEP[action]) }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text(STEP[action]) }));
       return sendWrite(config, { ...call, chainId: chain.chainId, account } as never);
     },
     measure: async (receipt) => (review ? measureDestination(review, receipt.logs, diamond, copy) : []),
@@ -118,9 +118,9 @@ export function DestinationActionFlow({ chain, own, choice, saved, onClose }: Pr
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.action === b.action && a.destination.toLowerCase() === b.destination.toLowerCase(),
-    changed: (before, next) => destinationChanged(before, next, copy) !== null,
+    changed: (before, next) => destinationChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
+import { bucketsWithin } from '../post/postModel';
 import { readMaxDurationDays } from '../post/postReview';
 import { assetName, type TokenMetaMap } from '../reads/tokens';
 import { useOwnRead } from '../reads/useOwnRead';
@@ -120,7 +121,22 @@ export function BorrowNowForm({ chain, lending, collateral, meta, disabled, onRe
         <button type="button" aria-pressed={input.date !== undefined} onClick={() => { if (input.date === undefined) set({ date: '' }); }}>{text('borrowNow.useDate')}</button>
       </div>
       {input.date === undefined ? (
-        field('days', text('borrowNow.daysLabel'), format('borrowNow.daysHint', { max: String(maxDays ?? '…') }), input.days, (v) => set({ days: v }), 'numeric')
+        <>
+          {maxDays !== null && (
+            <fieldset className="choice-group">
+              <legend>{text('request.durationLabel')}</legend>
+              <div className="chips" data-testid="borrownow-term-picks">
+                {bucketsWithin(BigInt(maxDays)).map((d) => (
+                  <label key={d} className="chip">
+                    <input type="radio" name="borrownow-term-pick" value={d} checked={input.days.trim() === String(d)} onChange={() => set({ days: String(d) })} />
+                    <span>{format('request.durationDays', { days: String(d) })}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {field('days', text('borrowNow.daysLabel'), format('borrowNow.daysHint', { max: String(maxDays ?? '…') }), input.days, (v) => set({ days: v }), 'numeric')}
+        </>
       ) : (
         <FormField label={text('borrowNow.byDate')} hint={text('borrowNow.byHint')}
           error={expired && (asked || input.date !== '') ? text('borrowNow.dateError') : errorText('days', errors.days)}>

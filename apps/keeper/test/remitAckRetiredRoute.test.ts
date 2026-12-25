@@ -187,6 +187,8 @@ type Book = {
   revertReceiptIds?: number[];
   /** These RPCs answer the fee quote (default: every quote reverts). */
   quoteOkRpcs?: string[];
+  /** What a quote answers with on each RPC (default 1 wei). */
+  quoteWei?: Record<string, bigint>;
   /** Make the keeper database's scan-state read fail. */
   failScanState?: boolean;
 };
@@ -249,7 +251,7 @@ function install(book: Book): { routeReads: () => number; routeIds: number[]; po
     }
     // The configured mirror holds no receipt for remittance 1 unless the book
     // says it does.
-    if (s === SEL.quote && book.quoteOkRpcs?.includes(rpc)) return { ok: enc(F.quote, 1n) };
+    if (s === SEL.quote && book.quoteOkRpcs?.includes(rpc)) return { ok: enc(F.quote, book.quoteWei?.[rpc] ?? 1n) };
     if (s === SEL.received) {
       const { args } = decodeFunctionData({ abi: [F.received] as Abi, data: data as `0x${string}` });
       const id = Number((args as readonly unknown[]).find((a) => typeof a === 'bigint'));
@@ -483,6 +485,22 @@ describe('remitAck and a remittance with no receipt on the configured mirror (#2
     });
     expect(t.sendRpcs).toContain(BNB_RPC);
     expect(t.sendRpcs.filter((r) => r === ARB_RPC).length).toBeLessThanOrEqual(4);
+  });
+
+  it('acknowledgements quoted above the fee ceiling are not sent and leave their slots to another mirror', async () => {
+    const t = await tick({
+      status: 1,
+      nonce: 7,
+      receiptIds: [1, 2, 3, 4, 5, 6, 7],
+      dstById: { 6: BNB, 7: BNB },
+      bnb: true,
+      route: { sent: NEW, live: NEW },
+      quoteOkRpcs: [ARB_RPC, BNB_RPC],
+      quoteWei: { [ARB_RPC]: 2n * 10n ** 15n + 1n, [BNB_RPC]: 2n * 10n ** 15n },
+    });
+    expect(t.sendRpcs).toContain(BNB_RPC);
+    expect(t.sendRpcs).not.toContain(ARB_RPC);
+    expect(t.warns.join('\n')).toMatch(/chain=421614 held sendRemitAck: its message fee of 2000000000000001 wei is above the ceiling/);
   });
 
   it('Pending acknowledgements whose quotes fail leave their slots to a late one on a healthy mirror', async () => {

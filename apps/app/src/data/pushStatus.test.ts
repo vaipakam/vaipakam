@@ -1,5 +1,5 @@
 /**
- * #2251 — the agent's `GET /push/status` body is read strictly. Only the two
+ * #2251 — the agent's `GET /push/status` body is read strictly. Only the
  * documented shapes mean anything; every other answer is `unknown`, which the
  * Alerts card states rather than reading as "available" or "unavailable".
  */
@@ -23,6 +23,13 @@ describe('parsePushStatus', () => {
       kind: 'unavailable',
       scope: 'agent',
     });
+  });
+
+  it('tells an alert channel that is not offered from one that is broken', () => {
+    expect(parsePushStatus({ available: false, reason: 'not-offered', scope: 'service' })).toEqual({
+      kind: 'not-offered',
+    });
+    expect(parsePushStatus({ available: false, reason: 'not-offered' })).toEqual({ kind: 'unknown' });
   });
 
   // Codex #2665 r1 — the answer covers ONE sender's rail; whose is kept, and

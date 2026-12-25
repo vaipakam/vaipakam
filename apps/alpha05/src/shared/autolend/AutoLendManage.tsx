@@ -4,7 +4,7 @@ import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { legVerdict, moved } from '../offers/acceptOutcome';
 import { readVault } from '../offers/reads';
 import { parseAmount } from '../post/postModel';
@@ -152,13 +152,12 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       if (!review) throw new Error('no step under review');
       const d = review.draft;
       approvalLeft.current = null;
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run is asked at or after it.
       let approvedAt: bigint | null = null;
       let n = 0;
       // The approvals, the commitment's signature when adding, the send.
       const total = review.approvalSteps + (d.kind === 'add' ? 2 : 1);
-      const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
+      const say = (what: string) => setStep(format('flow.stepOf', { n: String(++n), total: String(total), what }));
       if (d.kind === 'add') {
         // The approval, when needed: exactly the wallet's part of the amount
         // added (the vault's spendable money pays first, #3811), read again
@@ -172,14 +171,11 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
           const since = await approveExactly(io, lending, walletPart, prior);
           approvedAt = since;
           approvalLeft.current = { prior, amount: walletPart, since };
-          putItBack = () => putBack(lending, prior, walletPart, since);
         }
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'ManageStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'ManageStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('ManageStopped', reason);
       };
       // An addition carries the owner's LendingBalance commitment (#3379 B3
       // part 2c-3a): the wallet signs exactly the amount and the renewal
@@ -220,9 +216,10 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('autoLend.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('ManageStopped', e, (reason) => format('autoLend.stoppedAfterApproval', { reason }));
       }
     },
+    approvalStands: () => approvalLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
@@ -330,9 +327,9 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
     review,
     read: (before) => read(before.draft, before.identity),
     sameSubject: (a, b) => a.draft === b.draft,
-    changed: (before, next) => manageKey(before) !== manageKey(next) || manageRouteChanged(before, next),
+    changed: (before, next) => (manageKey(before) !== manageKey(next) || manageRouteChanged(before, next) ? text('autoLend.changed') : null),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   // Open the review once a draft is confirmed.

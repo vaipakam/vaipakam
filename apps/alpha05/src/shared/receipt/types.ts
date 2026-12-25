@@ -65,7 +65,20 @@ export interface ReceiptRow {
 /** A titled statement on a review. */
 export interface ReceiptSection {
   title: string;
-  body: readonly string[];
+  body: readonly ReceiptText[];
+}
+
+/** #4531 — a loan's loan-to-value before and after the step, beside its
+ *  opening limit and liquidation line, in basis points: the figures the bar
+ *  draws. The rows state the same figures in words. */
+export interface ReceiptRisk {
+  /** null when the step opens the loan. */
+  nowBps: bigint | null;
+  afterBps: bigint;
+  limitBps: bigint | null;
+  lineBps: bigint;
+  /** #4533 — which loan the bar is for, on a review that changes two. */
+  of?: string;
 }
 
 export interface Receipt {
@@ -81,6 +94,8 @@ export interface Receipt {
    *  (what "no end date" means here, how funds come back), tier A, shown
    *  after the "if things go wrong" line and before the consequences. */
   sections?: readonly ReceiptSection[];
+  /** #4531 — drawn under the rows when every figure was read. */
+  risk?: ReceiptRisk | readonly ReceiptRisk[];
   /** The wallet prompts this flow needs (RB-CLICKS: one where possible). */
   prompts: number;
   /** Prompts that may follow once the flow took effect, to put back what it

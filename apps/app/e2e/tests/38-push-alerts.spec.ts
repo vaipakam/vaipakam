@@ -63,7 +63,7 @@ const AGENT_CHANNEL = '0x6F5847A0CA1F2cB1bbEf944124cE5995988a1D6b';
 let appServer: ChildProcess | undefined;
 let agentStub: http.Server | undefined;
 /** What `GET /push/status` answers. */
-let statusMode: 'available' | 'unavailable' | 'error' = 'available';
+let statusMode: 'available' | 'unavailable' | 'not-offered' | 'error' = 'available';
 /** What `PUT /thresholds` does with a NEW Push opt-in: store it, or refuse
  *  the whole save with the agent's 409. */
 let putPush: 'stored' | 'refuse' = 'stored';
@@ -132,6 +132,9 @@ test.beforeAll(async () => {
     };
     if (req.url === '/push/status' && req.method === 'GET') {
       if (statusMode === 'error') return json(500, { error: 'boom' });
+      if (statusMode === 'not-offered') {
+        return json(200, { available: false, reason: 'not-offered', rail: 'agent', scope: 'service', billedChainIds: [] });
+      }
       const billedChainIds = billedMode === 'here' ? [CHAIN_ID] : [];
       return json(
         200,
@@ -272,6 +275,25 @@ test('an unavailable rail is stated, with nothing offered', async ({ launchWalle
   ).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: /enable push delivery/i })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /open the push channel/i })).toHaveCount(0);
+});
+
+test('Push alerts that are not offered are said to be just that, with nothing to switch on', async ({
+  launchWallet,
+}) => {
+  statusMode = 'not-offered';
+  const { page } = await launchWallet('lender');
+  await page.goto(`${APP_BASE}/settings`, { waitUntil: 'domcontentloaded' });
+  await connectWallet(page);
+  const note = page.getByTestId('push-not-offered');
+  await expect(note).toContainText(/push alerts aren.t offered yet/i, { timeout: 30_000 });
+  // The service has not said whether a chat is linked, so nothing is claimed.
+  await expect(note).not.toContainText(/reach you only here/i);
+  await expect(page.getByText(/push can.t be switched on right now/i)).toHaveCount(0);
+  await expect(page.getByText('Prefer app push instead?')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /enable push delivery/i })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /open the push channel/i })).toHaveCount(0);
+  // No consent stored: the paid fee is not advertised either.
+  await expect(page.getByTestId('paid-push')).toHaveCount(0);
 });
 
 test('an opt-in the agent refuses at save stays off, and the card says why', async ({
