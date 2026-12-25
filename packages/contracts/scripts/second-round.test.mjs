@@ -75,6 +75,17 @@ test('an edit to a function a declaration calls by its full name voids that run 
   assert.deepEqual(v.report.unread, [k('A.f'), k('A.g')]);
 });
 
+test('two contracts that exchange what an inherited declaration means void the run it is in', () => {
+  const inherited = (...hashes) => [{ ...d('A.f'), hashes: hashes.map(([hash, ...contracts]) => ({ hash, contracts })) }, d('A.g'), d('A.h')];
+  const then = inherited(['m-1', 'One'], ['m-2', 'Two']);
+  const v = judge({ trees: { [FROZEN]: then, [HEAD]: inherited(['m-2', 'One'], ['m-1', 'Two']) } });
+  assert.deepEqual(v.report.voided, ['unit-S1']);
+  assert.deepEqual(v.report.unread, [k('A.f'), k('A.g')]);
+  assert.deepEqual(judge({ trees: { [FROZEN]: then, [HEAD]: then } }).problems, []);
+  // One meaning everywhere: one more contract that inherits it changes nothing read.
+  assert.deepEqual(judge({ trees: { [FROZEN]: inherited(['m-1', 'One']), [HEAD]: inherited(['m-1', 'One', 'Two']) } }).problems, []);
+});
+
 test('two declarations under one name are refused, in a run and in the code being tagged', () => {
   const twice = [...TREE, d('A.f', 'h-other')];
   refused({ trees: { [FROZEN]: twice } }, /two declarations share the name src\/facets\/A\.sol:A\.f/);

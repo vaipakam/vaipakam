@@ -190,12 +190,20 @@ export function recordProblems(record, ledger, declsAt, pastLedgers) {
 }
 
 /**
+ * All a run answers for in one declaration: what it means, the text it names
+ * in full, and, where it means different things in different contracts, which
+ * contract has which meaning. The combined hash alone leaves the last out, so
+ * two contracts that exchange meanings would look unchanged.
+ */
+const meaningOf = (d) => JSON.stringify([d.hash, d.relied ?? null, d.hashes?.length > 1 ? d.hashes.map((h) => [h.hash, h.contracts]) : null]);
+
+/**
  * How much of `tree` (the declarations of the commit being tagged) the runs
  * that still hold have read. A run is void as a whole once any declaration it
  * read has changed or gone. Pure.
  */
 export function secondRoundReport(record, tree, declsAt) {
-  const meant = (decls) => byKey(decls, (d) => `${d.hash} ${d.relied ?? ''}`);
+  const meant = (decls) => byKey(decls, meaningOf);
   const now = meant(tree);
   const read = new Set();
   const voided = [];

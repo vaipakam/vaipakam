@@ -991,6 +991,9 @@ first round, and both must be full before the audit tag.
   change its users can notice either stops them compiling or is a change of
   stored layout, which the storage-layout guard refuses. Each text counts under
   the name that calls it, so two library functions that swap bodies void it too.
+  Where an inherited declaration means different things in different contracts,
+  which contract has which meaning counts as well, so two contracts that
+  exchange meanings void it.
 - **An exception** is the owner's alone, recorded by declaration with the
   reason and the owner's own words.
 
