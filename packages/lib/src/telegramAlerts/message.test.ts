@@ -4,6 +4,7 @@
  * wording. These tests pin the parser's refusals (no free text that could
  * carry a link) and the rendering from the shared catalogues.
  */
+import { WATCH_CLOSED_STATUSES } from '../watchedLoans';
 import { describe, expect, it } from 'vitest';
 import {
   CHANGE_KINDS,
@@ -62,6 +63,7 @@ describe('parseAddressedAlert', () => {
       { kind: 'gather', loanId: 7, borrowingId: 2, by: OTHER, effectiveAt: 1_800_000_000 },
       payout().alert,
       ...CHANGE_KINDS.map((k) => changeOf(k).alert),
+      { kind: 'watchedLoan', loanId: 3, event: { kind: 'repaid' } },
     ];
     for (const alert of shapes) {
       const m = parseAddressedAlert({ chainId: 84532, wallet: WALLET, to: OTHER, alert });
@@ -592,6 +594,26 @@ describe('the automatic-step notice (#4425)', () => {
 
 // ─── #4889 — the content rules over every alert ─────────────────────────────
 
+describe('watched-loan alerts (#3769)', () => {
+  const parse = (loanId: unknown, event: unknown) => parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'watchedLoan', loanId, event } });
+
+  it('refuse a band that is not the figure\'s own, an unknown status and a loan id of zero', () => {
+    expect(parse(3, { kind: 'band', band: 'warn', hf: 1.04 })).toBeNull();
+    expect(parse(3, { kind: 'band', band: 'healthy', hf: 3 })).toBeNull();
+    expect(parse(3, { kind: 'closed', status: 'see evil.example' })).toBeNull();
+    expect(parse(3, { kind: 'due', dueAt: 10, graceEnd: 9, now: 1 })).toBeNull();
+    expect(parse(0, { kind: 'repaid' })).toBeNull();
+    expect(parse(3, { kind: 'repaid' })).not.toBeNull();
+  });
+
+  it('link the loan\'s own page, in the text and as the Push link', () => {
+    const r = renderTelegramAlert(parse(12, { kind: 'repaid' })!, ctx);
+    expect(r.link).toBe(`${ctx.appOrigin}/loans/12`);
+    expect(r.text.endsWith(r.link)).toBe(true);
+    expect(r.title).toBe('A loan you watch');
+  });
+});
+
 describe('content rules over every alert (#4889)', () => {
   const AT = 1_800_000_000;
   /** One well-formed alert of every kind and shape the renderer has. */
@@ -629,6 +651,18 @@ describe('content rules over every alert (#4889)', () => {
     },
     { kind: 'delegation', delegate: OTHER, previous: null },
     { kind: 'delegation', delegate: null, previous: OTHER },
+    // #3769 — every event of a watched loan.
+    ...[
+      { kind: 'band', band: 'warn', hf: 1.4 },
+      { kind: 'band', band: 'alert', hf: 1.18 },
+      { kind: 'band', band: 'critical', hf: 1.04 },
+      { kind: 'band', band: 'critical', hf: 0.97 },
+      { kind: 'due', dueAt: AT, graceEnd: AT + 86_400, now: AT - 60 },
+      { kind: 'due', dueAt: AT, graceEnd: AT + 86_400, now: AT + 60 },
+      { kind: 'due', dueAt: AT, graceEnd: AT + 86_400, now: AT + 90_000 },
+      { kind: 'repaid' },
+      ...WATCH_CLOSED_STATUSES.map((status) => ({ kind: 'closed', status })),
+    ].map((event) => ({ kind: 'watchedLoan', loanId: 12, event })),
     // #4890 — every protection step kind in every phase, and the steps that
     // carry figures, settings and later times, so the rules cover every line.
     ...PROTECTION_STEP_KINDS.flatMap((step) =>
@@ -675,7 +709,7 @@ describe('content rules over every alert (#4889)', () => {
 
   it('covers every alert kind and every change kind', () => {
     const kinds = new Set(parsed.map((m) => m.alert.kind));
-    for (const k of ['hf', 'preGrace', 'preGraceBorrowing', 'automationNotRun', 'fallbackEnd', 'lock', 'locked', 'replacement', 'gather', 'payout', 'change', 'termsAnnounced', 'outflow', 'delegation', 'vaultCode']) {
+    for (const k of ['hf', 'preGrace', 'preGraceBorrowing', 'automationNotRun', 'fallbackEnd', 'lock', 'locked', 'replacement', 'gather', 'payout', 'change', 'termsAnnounced', 'outflow', 'delegation', 'vaultCode', 'watchedLoan']) {
       expect(kinds.has(k as AddressedAlert['alert']['kind']), k).toBe(true);
     }
     const changes = new Set(parsed.flatMap((m) => (m.alert.kind === 'change' ? [m.alert.change] : [])));

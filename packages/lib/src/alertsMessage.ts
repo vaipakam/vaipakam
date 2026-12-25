@@ -108,9 +108,10 @@ export function alertRequestUnused(status: number, error: unknown): boolean {
   return false;
 }
 
-/** The lines every alert message ends with: who, where, when, and the
- *  request key's hash. */
-function trailer(wallet: string, chainId: number, issuedAt: number, keyHash: string): string[] {
+/** The lines every signed message to the agent ends with: who, where, when,
+ *  and the request key's hash. The goal and watched-loan messages end with
+ *  the same lines. */
+export function trailer(wallet: string, chainId: number, issuedAt: number, keyHash: string): string[] {
   return [
     `Wallet: ${wallet.toLowerCase()}`,
     `Chain id: ${chainId}`,
