@@ -1,5 +1,0 @@
-## Thread — Deploy plan reads the reward custody back, and a rehearsal compiles once
-
-The configure phase of a fresh deploy switches on the platform's keeping of reward tokens and writes its record. The generated deploy plan still carried the older separate steps for the same thing, and the contract refuses a second activation, so a rehearsal stopped there. The plan now only reads the result back on every network: the Diamond reports the keeping as active, and the record names that Diamond and its holder. The testnet guide says the same.
-
-A deploy rehearsal keeps its own compile index and names it through an environment variable. The storage-layout check builds the contracts for itself into its own folder, but the compiler let the variable win over the folder the check named, so the check overwrote the rehearsal's index and every later deploy script compiled the contracts again. That took hours in a rehearsal of three networks. The check now sets the variable for its own build. A real deploy never exports it and was not affected.
