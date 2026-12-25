@@ -110,6 +110,11 @@
   margin-block-end: 0;
 }
 
+/* No ladder to state and no goals section: no empty box is drawn. */
+.position-tools:empty {
+  display: none;
+}
+
 .position-tools > :first-child {
   margin-block-start: 0;
 }
