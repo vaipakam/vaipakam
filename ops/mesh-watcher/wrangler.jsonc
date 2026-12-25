@@ -108,7 +108,9 @@
   //                      the token), but it lives beside the token so the
   //                      pair has one home.
   //   RPC_<chainId>    — one per reward chain, keyed by EVM chain id and
-  //                      bound to the store's slug-named secret. A mirror
+  //                      bound to this Worker's OWN store entry
+  //                      (`RPC_MESH_<NETWORK>`), never another service's,
+  //                      so its use shows apart at the provider. A mirror
   //                      newly wired into `getExpectedSourceChainIds()`
   //                      needs one more binding here. A chain with no RPC
   //                      bound is reported as a COVERAGE GAP, never
@@ -116,9 +118,9 @@
   "secrets_store_secrets": [
     { "binding": "TG_OPS_BOT_TOKEN", "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "TG_OPS_BOT_TOKEN" },
     { "binding": "TG_OPS_CHAT_ID",   "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "TG_OPS_CHAT_ID" },
-    { "binding": "RPC_84532",        "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_BASE_SEPOLIA" },
-    { "binding": "RPC_421614",       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_ARB_SEPOLIA" },
-    { "binding": "RPC_97",           "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_BNB_TESTNET" },
+    { "binding": "RPC_84532",        "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_MESH_BASE_SEPOLIA" },
+    { "binding": "RPC_421614",       "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_MESH_ARB_SEPOLIA" },
+    { "binding": "RPC_97",           "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_MESH_BNB_TESTNET" },
   ],
   "vars": {
     // EVENT_ALERTS_ENABLED is deliberately NOT here (#3239, #3237). Under

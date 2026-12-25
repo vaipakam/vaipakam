@@ -101,6 +101,10 @@
   // Local `wrangler dev` needs the same secrets created WITHOUT the
   // `--remote` flag. `RPC_ZKEVM` is omitted (Polygon zkEVM is out
   // of scope); `RPC_POLYGON` is not used by the indexer.
+  // On every network with a deployment the `RPC_*` entries below are the
+  // indexer's own: the agent (`RPC_AGENT_*`), the mesh watcher
+  // (`RPC_MESH_*`) and the apps' proxy (`RPC_PROXY_*`) read entries of
+  // their own (apps/agent/test/rpcEntries.test.ts holds it).
   "secrets_store_secrets": [
     { "binding": "RPC_BASE",         "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_BASE" },
     { "binding": "RPC_ETH",          "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_ETH" },

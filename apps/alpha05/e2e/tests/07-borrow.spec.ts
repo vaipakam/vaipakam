@@ -50,7 +50,7 @@ test('a borrower takes a lender offer whole: signed terms, an exact approval, an
   await expect(row).toContainText(`Offer #${offerId}: borrow 0.4`);
   await expect(row).toContainText('4.5% a year for 30 days');
   await expect(row).toContainText('Collateral asked: 2,000');
-  await expect(row).toContainText('Pro-rata interest');
+  await expect(row).toContainText('Repay any day before the due date.');
   await expect(row).toContainText('Partial repayment allowed.');
   await expect(row).toContainText('You would receive');
   await fitsWidth(page);

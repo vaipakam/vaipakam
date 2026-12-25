@@ -34,9 +34,9 @@ import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
  *         S6 -- a Repaid loan has made its lender whole: the lender's net in the principal asset
  *               is not negative.
  *         S7 -- origination and on-time repayment are exact (counters kept by the handler): the
- *               borrower is charged the Loan Initiation Fee for the loan's term, the acceptor
- *               gets the matcher share of the part above the treasury floor, the Diamond keeps
- *               the rest (all read from the settings in force), and an on-time full repayment pays
+ *               borrower is charged the Loan Initiation Fee for the loan's term (read from the
+ *               settings in force), the Diamond keeps all of it (a party's own accept earns no
+ *               matcher share, PLT-003), and an on-time full repayment pays
  *               exactly the interest the spec formula gives, rounded down once.
  *
  *         S8 -- a periodic-interest settlement whose period is paid moves nothing; one that sells
@@ -362,6 +362,7 @@ contract LoanSettlementBoundInvariant is Test {
         ledger.warp(5 days);
         ledger.refinanceRequest(0, 800, 30);
         ledger.acceptBorrowerOffer(2, 0);
+        assertEq(ledger.inner().refinancesRefused(), 0, ledger.inner().lastRefinanceRefusal());
         assertEq(ledger.refinanceLanded(), 1, "refinance did not close the original loan");
         assertEq(ledger.bookedLoanCount(), 2, "the replacement loan was not booked");
         assertEq(ledger.interestChecks(), checksBefore + 1, "the original's payoff was not checked exactly");

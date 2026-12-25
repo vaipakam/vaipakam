@@ -23,6 +23,11 @@
  *  - A warning when a covering consent stands on a billed network and the
  *    vault's free VPFI is below the fee; the bill itself stays authoritative.
  *
+ * While the service does not offer Push alerts (`offered` false) the section
+ * appears only for what is still the wallet's to act on: a stored cap, with
+ * its withdrawal, or a read that failed, since a cap may stand behind it. The
+ * fee is not advertised and agreeing is never offered.
+ *
  * On a network whose Diamond predates the consent record, it says so, offers
  * neither, and states whether that older version can still charge the fee —
  * never that the wallet "can't be charged" when a billing call is routed.
@@ -77,6 +82,8 @@ function BillingLine({ billed, chainName }: { billed: PaidPushBilled; chainName:
 
 interface PaidPushConsentProps {
   billing: PushBillingState | undefined;
+  /** Whether the service offers Push alerts at all. */
+  offered: boolean;
 }
 
 export function PaidPushConsent(props: PaidPushConsentProps) {
@@ -84,7 +91,7 @@ export function PaidPushConsent(props: PaidPushConsentProps) {
   return <PaidPushConsentFor key={paidPushConsentScope(readChain.chainId, address)} {...props} />;
 }
 
-function PaidPushConsentFor({ billing }: PaidPushConsentProps) {
+function PaidPushConsentFor({ billing, offered }: PaidPushConsentProps) {
   const { readChain, address, onSupportedChain } = useActiveChain();
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
@@ -136,6 +143,7 @@ function PaidPushConsentFor({ billing }: PaidPushConsentProps) {
   // a cached fee or cap is not presented as the chain's current record.
   let body: React.ReactNode;
   if (!consentQuery.data) {
+    if (!offered && !consentQuery.isError) return null;
     body = consentQuery.isError ? (
       <p className="muted" role="status" style={{ margin: 0 }}>
         {copy.alerts.paidReadFailed}
@@ -179,6 +187,8 @@ function PaidPushConsentFor({ billing }: PaidPushConsentProps) {
       stale,
     });
     const fee = vpfi(consent.feeVpfi);
+    const offerAgree = offered && view.offerAgree;
+    if (!offered && view.consent === 'none' && !stale && !notice && !error) return null;
     body = (
       <>
         {stale ? (
@@ -186,9 +196,11 @@ function PaidPushConsentFor({ billing }: PaidPushConsentProps) {
             <span className="banner-body">{copy.alerts.paidStale(chainName)}</span>
           </div>
         ) : null}
-        <p className="muted" style={{ margin: 0 }}>
-          {copy.alerts.paidFee(chainName, fee)}
-        </p>
+        {offered ? (
+          <p className="muted" style={{ margin: 0 }}>
+            {copy.alerts.paidFee(chainName, fee)}
+          </p>
+        ) : null}
         <BillingLine billed={view.billed} chainName={chainName} />
         <p style={{ margin: 0 }} data-testid="paid-push-consent">
           {view.consent === 'none'
@@ -197,17 +209,17 @@ function PaidPushConsentFor({ billing }: PaidPushConsentProps) {
               ? copy.alerts.paidConsentCovers(vpfi(consent.capVpfi), chainName)
               : copy.alerts.paidConsentBelow(vpfi(consent.capVpfi), chainName)}
         </p>
-        {view.lowVaultBalance && snapshot ? (
+        {offered && view.lowVaultBalance && snapshot ? (
           <div className="banner banner-warn" role="alert">
             <span className="banner-body">
               {copy.alerts.paidLowVault(vpfi(snapshot.freeBalance), fee)}
             </span>
           </div>
         ) : null}
-        {view.offerAgree || view.offerWithdraw ? (
+        {offerAgree || view.offerWithdraw ? (
           onSupportedChain ? (
             <div className="cluster">
-              {view.offerAgree ? (
+              {offerAgree ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -232,7 +244,7 @@ function PaidPushConsentFor({ billing }: PaidPushConsentProps) {
             <p className="muted" style={{ margin: 0 }}>{copy.vpfi.switchToChange}</p>
           )
         ) : null}
-        {view.offerAgree || view.consent === 'covers' ? (
+        {offerAgree || (offered && view.consent === 'covers') ? (
           <p className="muted" style={{ margin: 0 }}>{copy.alerts.paidRaiseNote}</p>
         ) : null}
         {view.offerWithdraw ? (

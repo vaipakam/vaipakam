@@ -301,20 +301,23 @@ describe('historyClaims', () => {
   });
 
   it('says the history is empty only when all of it is known and nothing is pending', () => {
-    expect(historyClaims([page()], false, 0)).toEqual({ empty: true, end: false });
-    expect(historyClaims([page()], false, 3)).toEqual({ empty: false, end: true });
+    expect(historyClaims([page()], false, 0, true)).toEqual({ empty: true, end: false });
+    expect(historyClaims([page()], false, 3, true)).toEqual({ empty: false, end: true });
   });
 
   it('claims neither while older history, loan endings or the newest blocks may be missing', () => {
     const none = { empty: false, end: false };
-    expect(historyClaims([page({ walletComplete: false })], false, 0)).toEqual(none);
-    expect(historyClaims([page({ walletComplete: null })], false, 2)).toEqual(none);
-    expect(historyClaims([page({ repairsKnown: false })], false, 2)).toEqual(none);
-    expect(historyClaims([page()], true, 2)).toEqual(none);
-    expect(historyClaims(undefined, false, 0)).toEqual(none);
-    expect(historyClaims([page({ pending: null })], false, 0).empty).toBe(false);
-    expect(historyClaims([page({ pending: { ...lane, complete: false } })], false, 0).empty).toBe(false);
-    expect(historyClaims([page({ pending: { ...lane, events: [ev({ final: false })] } })], false, 0).empty).toBe(false);
-    expect(historyClaims([page({ unreadable: 1 })], false, 0).empty).toBe(false);
+    // The index cannot say that it holds all of the network's records.
+    expect(historyClaims([page()], false, 0, false)).toEqual(none);
+    expect(historyClaims([page()], false, 3, false)).toEqual(none);
+    expect(historyClaims([page({ walletComplete: false })], false, 0, true)).toEqual(none);
+    expect(historyClaims([page({ walletComplete: null })], false, 2, true)).toEqual(none);
+    expect(historyClaims([page({ repairsKnown: false })], false, 2, true)).toEqual(none);
+    expect(historyClaims([page()], true, 2, true)).toEqual(none);
+    expect(historyClaims(undefined, false, 0, true)).toEqual(none);
+    expect(historyClaims([page({ pending: null })], false, 0, true).empty).toBe(false);
+    expect(historyClaims([page({ pending: { ...lane, complete: false } })], false, 0, true).empty).toBe(false);
+    expect(historyClaims([page({ pending: { ...lane, events: [ev({ final: false })] } })], false, 0, true).empty).toBe(false);
+    expect(historyClaims([page({ unreadable: 1 })], false, 0, true).empty).toBe(false);
   });
 });

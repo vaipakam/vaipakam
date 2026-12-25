@@ -40,7 +40,7 @@ describe('#4100 Start again drops what was not sent', () => {
     expect(store.value(`${AUTOLEND_KEY}:input`)).toBeNull();
   });
   it('waits while any Lend page transaction, a flow or a step inside one, is with the wallet or the chain or may still be running', () => {
-    const at = (kind: TxPhase['kind']): TxEntry => ({ phase: { kind } as TxPhase, frozen: null, submission: null, note: null, shown: 0 });
+    const at = (kind: TxPhase['kind']): TxEntry => ({ phase: { kind } as TxPhase, frozen: null, submission: null, note: null, moved: null, shown: 0 });
     expect(startAgainWaits([[LEND_TERMS_KEY, at('signing')]])).toBe(true);
     expect(startAgainWaits([[`${AUTOLEND_KEY}.risk`, at('submitted')]])).toBe(true);
     expect(startAgainWaits([[LEND_OFFER_KEY, at('mined')]])).toBe(true);

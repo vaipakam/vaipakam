@@ -18,6 +18,10 @@
  */
 
 import { DurableObject } from 'cloudflare:workers';
+import type { GoalInput } from '@vaipakam/lib/goals';
+import { GoalStore, type Goal, type GoalDeleteOutcome, type GoalLimits, type GoalSaveOutcome } from './goals';
+import type { OwnerRequest } from './ownerLists';
+import { WatchStore, type WatchAddOutcome, type WatchedLoan, type WatchLimits, type WatchRemoveOutcome, type WatchRow, type WatchUpdate } from './watches';
 import {
   TelegramStateStore,
   type AlertMark,
@@ -32,6 +36,7 @@ import {
   type PendingChange,
   type RequestOrder,
   type SqlLike,
+  type TxRunner,
   type UnansweredLock,
 } from './store';
 
@@ -47,11 +52,18 @@ export function stateStub(env: TelegramStateBinding): DurableObjectStub<Telegram
 
 export class TelegramState extends DurableObject {
   private readonly store: TelegramStateStore;
+  private readonly goals: GoalStore;
+  private readonly watches: WatchStore;
 
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env as never);
     const storage = ctx.storage;
-    this.store = new TelegramStateStore(storage.sql as unknown as SqlLike, (fn) => storage.transactionSync(fn));
+    const sql = storage.sql as unknown as SqlLike;
+    const tx: TxRunner = (fn) => storage.transactionSync(fn);
+    // First: it brings the schema of all three stores to the current version.
+    this.store = new TelegramStateStore(sql, tx);
+    this.goals = new GoalStore(sql, tx);
+    this.watches = new WatchStore(sql, tx);
   }
 
   // ─── Handshake codes ──────────────────────────────────────────────────
@@ -171,5 +183,31 @@ export class TelegramState extends DurableObject {
   }
   takeUnansweredLocks(sentBefore: number, now: number, limit: number): UnansweredLock[] {
     return this.store.takeUnansweredLocks(sentBefore, now, limit);
+  }
+
+  // ─── The wallet's own lists: goals (#3771), watched loans (#3769) ─────
+  saveGoal(r: OwnerRequest, id: number | null, goal: GoalInput, limits: GoalLimits): GoalSaveOutcome {
+    return this.goals.save(r, id, goal, limits);
+  }
+  deleteGoal(r: OwnerRequest, id: number, limits: GoalLimits): GoalDeleteOutcome {
+    return this.goals.delete(r, id, limits);
+  }
+  listGoals(wallet: string, deps: ChainDeployment[]): Goal[] {
+    return this.goals.list(wallet, deps);
+  }
+  watchLoan(r: OwnerRequest, loanId: number, limits: WatchLimits): WatchAddOutcome {
+    return this.watches.add(r, loanId, limits);
+  }
+  unwatchLoan(r: OwnerRequest, loanId: number, limits: WatchLimits): WatchRemoveOutcome {
+    return this.watches.remove(r, loanId, limits);
+  }
+  watchedLoans(wallet: string, deps: ChainDeployment[]): WatchedLoan[] {
+    return this.watches.list(wallet, deps);
+  }
+  dueWatches(dep: ChainDeployment, limit: number): WatchRow[] {
+    return this.watches.due(dep, limit);
+  }
+  recordWatches(dep: ChainDeployment, updates: WatchUpdate[], now: number): void {
+    this.watches.record(dep, updates, now);
   }
 }

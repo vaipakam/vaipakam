@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAccount } from 'wagmi';
+import { FirstVisit } from './FirstVisit';
 import { developerVisible } from './developer';
 import { useMode } from './ModeContext';
 import { useTheme } from './ThemeContext';
@@ -13,6 +14,7 @@ import { HelpPanel } from '../shared/help/HelpPanel';
 import { InboxBell } from '../shared/inbox/InboxBell';
 import { WhyLink } from '../shared/help/WhyLink';
 import { useWorldRail } from '../shared/reads/world/WorldRailContext';
+import { indexCurrent } from '../shared/reads/world/ingestHealth';
 import { FreshnessStamp } from '../shared/ui/FreshnessStamp';
 import { ControlIcon, PlaceIcon } from '../shared/ui/Icon';
 import { OutstandingTx } from '../shared/tx/OutstandingTx';
@@ -58,7 +60,7 @@ export function Shell() {
   const developer = developerVisible(address, status, typeof __DEVELOPER_DIGESTS__ === 'undefined' ? [] : __DEVELOPER_DIGESTS__);
   const world = useWorldRail();
   const { freshness } = world;
-  const indexWarning = freshness.kind !== 'fresh' || freshness.refreshError !== null || freshness.halted !== null;
+  const indexWarning = !indexCurrent(freshness);
   const marketStatus = (
     <div className="stamp-row">
       <FreshnessStamp freshness={freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />
@@ -316,6 +318,7 @@ export function Shell() {
         </div>
       )}
       <div id="main">
+        <FirstVisit />
         <TermsAtConnect />
         <PasskeyConfirm />
         <OtherNetworksTerms />

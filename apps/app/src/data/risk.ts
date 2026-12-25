@@ -11,7 +11,7 @@
  * one block, and a revert is told from a provider failure by the slot's
  * own status rather than by error class.
  *
- * HF and LTV are 1e18-scaled ratios.
+ * The health factor is 1e18-scaled; the LTV is in basis points.
  */
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
@@ -19,7 +19,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { tipAware } from '../chain/railHealth';
 import { readAggregate } from '../contracts/aggregate';
 import { copy } from '../content/copy';
-import { formatTokenAmountUp } from '../lib/format';
+import { formatBpsAsPercent, formatTokenAmountUp } from '../lib/format';
 import { freshData } from '../lib/freshData';
 import {
   loanRiskFromSlots,
@@ -104,7 +104,7 @@ export interface HealthView {
   badge: 'ok' | 'warn' | 'danger';
   /** e.g. "1.82" */
   ratio: string;
-  /** e.g. "55%" */
+  /** The loan-to-value, which the protocol reports in basis points, e.g. "55%". */
   ltvPct: string;
   /** How far the collateral's VALUE can fall before liquidation
    *  (health factor 1.0) — e.g. "45%". Health scales linearly with
@@ -132,7 +132,7 @@ export function healthView(risk: LoanRisk): HealthView {
     label,
     badge,
     ratio: (Number(hf) / 1e18).toFixed(2),
-    ltvPct: `${Math.round(Number(risk.ltv) / 1e16)}%`,
+    ltvPct: formatBpsAsPercent(Number(risk.ltvBps)),
     // Suppressed below 1% — "falls about 0%" next to a non-liquidatable
     // badge reads as a contradiction exactly for the borrower hovering
     // at the line, who needs clarity most.

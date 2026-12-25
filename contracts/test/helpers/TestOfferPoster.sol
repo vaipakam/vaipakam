@@ -192,7 +192,12 @@ library LibTestOfferPost {
     address internal constant POSTER = address(uint160(uint256(keccak256("vaipakam.test.offer-poster"))));
 
     function poster() internal returns (TestOfferPoster) {
-        if (POSTER.code.length == 0) vm.etch(POSTER, type(TestOfferPoster).runtimeCode);
+        if (POSTER.code.length == 0) {
+            vm.etch(POSTER, type(TestOfferPoster).runtimeCode);
+            // The poster pranks as the owner. In fork mode forge gives cheatcodes
+            // only to the test contract and what it deploys, never to etched code.
+            vm.allowCheatcodes(POSTER);
+        }
         return TestOfferPoster(POSTER);
     }
 

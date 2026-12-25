@@ -18,7 +18,7 @@ import type { Env } from '../src/env';
 import { tableToBatch } from '../../../ops/offchain-data-warm/scripts/restore-from-archive.mjs';
 import { legalRecordRefusal } from '../../../ops/offchain-data-warm/src/archiveRules.mjs';
 
-const MIGRATIONS = ['0003_diag_errors.sql', '0013_diag_erasure.sql'].map((f) =>
+const MIGRATIONS = ['0003_diag_errors.sql', '0013_diag_erasure.sql', '0076_signed_request_use.sql'].map((f) =>
   readFileSync(new URL(`../../indexer/migrations/${f}`, import.meta.url), 'utf8'),
 );
 const CORS = 'https://app.vaipakam.com';
@@ -29,7 +29,6 @@ const ADMIN: PrivateKeyAccount = privateKeyToAccount(
 const HELD: PrivateKeyAccount = privateKeyToAccount(
   '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d',
 );
-const isAdmin = async (_env: Env, a: string) => a.toLowerCase() === ADMIN.address.toLowerCase();
 
 type SqlValue = number | string | null;
 
@@ -43,7 +42,11 @@ function sqliteD1(beforeBatch?: (db: DatabaseSync) => void) {
     bind: (...a: SqlValue[]) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
-    __exec: () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+    // A statement with RETURNING answers its rows, as D1's batch does.
+    __exec: () =>
+      /RETURNING/.test(sql)
+        ? { results: db.prepare(sql).all(...args), meta: { changes: 0 } }
+        : { meta: { changes: Number(db.prepare(sql).run(...args).changes) } },
   });
   const d1 = {
     prepare: (sql: string) => stmt(sql),
@@ -65,6 +68,7 @@ function sqliteD1(beforeBatch?: (db: DatabaseSync) => void) {
   const env = {
     DB: d1,
     DIAG_WALLET_HMAC_KEY: 'unit-test-hmac-key',
+    LEGAL_HOLD_OPERATORS: ADMIN.address,
     DIAG_LEGAL_DOCS: { put: async (key: string, bytes: ArrayBuffer) => void documents.set(key, bytes) },
     FRONTEND_ORIGIN: CORS,
   } as unknown as Env;
@@ -111,7 +115,6 @@ async function place(env: Env): Promise<Response> {
     new Request('https://agent.test/diag/legal-hold', { method: 'POST', body: form }),
     env,
     CORS,
-    isAdmin,
   );
 }
 
@@ -124,7 +127,6 @@ async function act(env: Env, req: Parameters<typeof signed>[0]): Promise<Respons
     }),
     env,
     CORS,
-    isAdmin,
   );
 }
 

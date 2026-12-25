@@ -8,7 +8,7 @@
  * repay leaves standing until the borrower claims.
  */
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, STATUS, approveDiamond, createOffer, acceptOffer, delta, expectPosition, lifSplit, lifStampBps, liveFees, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, readPositionNft, STATUS, approveDiamond, createOffer, acceptOffer, delta, expectPosition, lifSplit, lifStampBps, liveFees, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { cannotContinue, check, expectEq, expectLedger } from '../lib/report.mjs';
 
@@ -147,7 +147,7 @@ export async function run() {
   // --- position NFTs at terminalization, BEFORE the claim
   for (const [side, tokenId, holder] of [['lender', repaid.lenderTokenId, lender.address], ['borrower', repaid.borrowerTokenId, borrower.address]]) {
     let owner = null; let why = '';
-    try { owner = await pub.readContract({ address: DIAMOND, abi: ABIS.nft, functionName: 'ownerOf', args: [tokenId] }); }
+    try { owner = await readPositionNft('ownerOf', [tokenId]); }
     catch (e) { why = String(e.shortMessage ?? e.message).split('\n')[0].slice(0, 120); }
     check(`A2.14.${side}`, `at terminalization the ${side} position NFT still resolves, to its holder — status-updated, not burned`,
       owner !== null && owner.toLowerCase() === holder.toLowerCase(), owner ? `tokenId=${tokenId} owner=${owner}` : why);
@@ -166,7 +166,7 @@ export async function run() {
   //     claimed. So the borrower's receipt is spent by this claim, and the
   //     lender's — whose side has not claimed — still resolves to the lender.
   const ownerOrNull = async (tokenId) => {
-    try { return await pub.readContract({ address: DIAMOND, abi: ABIS.nft, functionName: 'ownerOf', args: [tokenId] }); } catch { return null; }
+    try { return await readPositionNft('ownerOf', [tokenId]); } catch { return null; }
   };
   const borrowerNftAfter = await ownerOrNull(repaid.borrowerTokenId);
   check('A2.16.borrower', 'the borrower\'s claim BURNS the borrower position NFT — redeeming the claim spends the receipt',

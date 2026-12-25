@@ -63,6 +63,8 @@ export interface OfferTerms {
   fullTermInterest?: boolean;
   /** Whether the loan may be repaid in part; true when left out. */
   allowsPartialRepay?: boolean;
+  /** When the offer lapses, in chain seconds; never when left out. */
+  expiresAt?: bigint;
 }
 
 /** The lender posts a lender offer, escrowing the principal it wrapped from
@@ -97,7 +99,7 @@ export async function postLenderOffer(sc: ScenarioChain, t: OfferTerms): Promise
       interestRateBpsMax: BigInt(t.rateMaxBps ?? t.rateBps),
       collateralAmountMax: collateral,
       periodicInterestCadence: t.cadence ?? 0,
-      expiresAt: 0n,
+      expiresAt: t.expiresAt ?? 0n,
       fillMode: 0,
       allowsPrepayListing: false,
       allowsParallelSale: false,

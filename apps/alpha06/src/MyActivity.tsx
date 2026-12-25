@@ -4,7 +4,7 @@ import { Help } from './help/Guide.tsx'
 import {chains, networkId, type Network} from './chains.ts'
 import { indexer } from './network.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { subscribe, confirmations, unindexed } from './confirmations.ts'
+import { subscribe, confirmations, receiptRevision, unindexed } from './confirmations.ts'
 import { ArrowUpRight, History, CircleCheck } from 'lucide-react'
 import { reinvestments, transactions, personalEvents, type WalletPage } from './activity.ts'
 import { Badge } from './Networks.tsx'
@@ -17,6 +17,8 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
   const recent = useSyncExternalStore(subscribe, () => confirmations(account))
   const [cursor, go] = useState(''),
     [retry, reload] = useState(0)
+  // Refresh only the first page. Re-fetching a cursor would append it twice.
+  const revision = !cursor && chain === networkId ? receiptRevision(recent) : ''
   const [entries, set] = useState<ReturnType<typeof personalEvents>>([])
   const [next, more] = useState<string | null>(null),
     [complete, coverage] = useState(true),
@@ -70,7 +72,7 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [account, chain, cursor, retry])
+  }, [account, chain, cursor, retry, revision])
   const [query, search] = useState('')
   const [reserves, filter] = useState(false)
   const returns = reinvestments(entries, account, chain)

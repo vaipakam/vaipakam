@@ -6,6 +6,7 @@ import type { SupportedChain } from '../../chain/chains';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../../shared/copy/useCopy';
 import {
+  freshSignCheck,
   identityOf,
   listSignedOrder,
   openToAllTime,
@@ -37,6 +38,7 @@ import { useMode } from '../../app/ModeContext';
 import { isPrivateOrder, namesList } from '../../shared/desk/privateLink';
 import { keepPrivateOffer } from '../../shared/desk/privateOffers';
 import { PrivateLinks } from '../../shared/desk/PrivateLinks';
+import { takerSentence } from '../../shared/desk/takerText';
 import { useContacts } from '../../shared/contacts/contacts';
 import { withNickname } from '../../shared/contacts/contactText';
 import { scheduleOnBook, type ScheduleAnswer } from '../../shared/desk/publication';
@@ -51,6 +53,10 @@ type Hex = `0x${string}`;
  *  second signature or edit offered while the first may still complete, and
  *  the answer once it comes back. No step stored is the review. */
 type Step =
+  /** The chain read again before the wallet is asked; it stopped the
+   *  signature, for a rule or because it gave no answer. */
+  | { orderHash: Hex; step: 'checking' }
+  | { orderHash: Hex; step: 'stopped'; blockers: SignBlocker[]; unread: string | null }
   | { orderHash: Hex; step: 'signing' }
   | { orderHash: Hex; step: 'not-signed'; reason: string }
   | { orderHash: Hex; step: 'listing' }
@@ -115,11 +121,15 @@ export function SignOrder({
   const [consentFor, setConsentFor] = useStoredValue<string>(`${flowKey}:signConsent`);
   const [stored, setStep] = useStoredValue<Step>(`${flowKey}:signStep`);
   const step = stored !== null && stored.orderHash === sign.orderHash ? stored : null;
-  const busy = step?.step === 'signing' || step?.step === 'listing' || step?.step === 'scheduling';
+  const busy = step?.step === 'checking' || step?.step === 'signing' || step?.step === 'listing' || step?.step === 'scheduling';
 
   const read = useOwnRead(['deskSign', sign.orderHash], (c) => readSignReview(c, diamond, sign.order), { enabled: identity === sign.identity });
   const review = read.data;
-  const blockers = signBlockers(sign, review, { identity, bookConfigured: world.indexer.origin !== null });
+  const ctx = { identity, bookConfigured: world.indexer.origin !== null };
+  // What the last check before signing found stands until the ticket is
+  // edited: an order past its time never comes back within it.
+  const found = signBlockers(sign, review, ctx);
+  const blockers = step?.step === 'stopped' ? [...new Set([...found, ...step.blockers])] : found;
   const consented = consentFor === sign.orderHash;
   /** #4204/#4811 — an order reserved for one wallet or a list travels by
    *  link, not the book. */
@@ -146,6 +156,12 @@ export function SignOrder({
 
   const signAndList = async () => {
     if (!consented || blockers.length > 0 || review == null || busy) return;
+    setStep({ orderHash: sign.orderHash, step: 'checking' });
+    const fresh = await freshSignCheck(async () => (await own.read((c) => readSignReview(c, diamond, sign.order))).value, sign, ctx);
+    if (!fresh.ok) {
+      setStep({ orderHash: sign.orderHash, step: 'stopped', blockers: 'blockers' in fresh ? fresh.blockers : [], unread: 'unread' in fresh ? fresh.unread : null });
+      return;
+    }
     setStep({ orderHash: sign.orderHash, step: 'signing' });
     let signature: Hex;
     try {
@@ -210,13 +226,19 @@ export function SignOrder({
           {text(namesList(sign.order) ? 'privateLink.madeTitleList' : 'privateLink.madeTitle')}
         </h3>
         <Notice tone="ok" tier="A">
-          {text(namesList(sign.order) ? 'privateLink.madeList' : 'privateLink.made')}
+          {namesList(sign.order) ? text('privateLink.madeList') : `${text('privateLink.made')} ${takerSentence(sign.order, copy)}`}
         </Notice>
         <PrivateLinks offer={{ chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature: step.signature }} listed={sign.listed} copy={copy} />
         <Notice tone={step.kept ? 'info' : 'warn'} tier={step.kept ? 'B' : 'A'}>
           {text(step.kept ? 'privateLink.keptHere' : 'privateLink.notKeptHere')}
         </Notice>
-        {step.schedule !== undefined && <ScheduleResult answer={step.schedule} opensAt={openToAllTime(sign.order)} copy={copy} />}
+        {step.schedule !== undefined ? (
+          <ScheduleResult answer={step.schedule} opensAt={openToAllTime(sign.order)} copy={copy} />
+        ) : (
+          <p className="tier-b" data-testid="desk-private-unlisted">
+            {text('privateLink.bookNotHeld')}
+          </p>
+        )}
         <p className="actions">
           <button type="button" className="btn" onClick={() => close(true)} data-testid="desk-sign-done">
             {text('signNew.done')}
@@ -292,6 +314,13 @@ export function SignOrder({
           {text(BLOCKER_TEXT[b])}
         </Notice>
       ))}
+      {step?.step === 'stopped' && step.unread !== null && (
+        <div data-testid="desk-sign-unread">
+          <Notice tone="danger" tier="A">
+            {format('signNew.clockUnread', { reason: step.unread })}
+          </Notice>
+        </div>
+      )}
       {step?.step === 'not-signed' && (
         <Notice tone="danger" tier="A">
           {format('signNew.notSigned', { reason: step.reason })}
@@ -323,7 +352,7 @@ export function SignOrder({
       )}
       {busy && (
         <p className="tier-b" aria-live="polite" data-testid="desk-sign-step">
-          {text(step?.step === 'signing' ? 'signNew.stepSign' : step?.step === 'scheduling' ? 'signNew.stepConsent' : 'signNew.stepList')}
+          {text(step?.step === 'checking' ? 'signNew.stepCheck' : step?.step === 'signing' ? 'signNew.stepSign' : step?.step === 'scheduling' ? 'signNew.stepConsent' : 'signNew.stepList')}
         </p>
       )}
       <div className="thumb-action">

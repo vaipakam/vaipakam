@@ -62,6 +62,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
   return {
     id: 0n,
     creator: o.signer as Hex,
+    positionTokenId: 0n,
     offerType: Number(o.offerType),
     assetType: Number(o.assetType),
     collateralAssetType: Number(o.collateralAssetType),

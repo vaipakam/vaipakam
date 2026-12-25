@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { setAllowance, type AllowanceIo } from './approval';
+import { SubmissionUnknown } from './submission';
 
 type Hex = `0x${string}`;
 const H = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as Hex;
@@ -80,5 +81,10 @@ describe('setAllowance', () => {
   it('keeps the amount of an open step, which on a zero-first token can be the step to zero', async () => {
     const t = token(10n, { zeroFirst: true, land: () => false, unreadable: 0 });
     expect(await setAllowance(t.io, 50n)).toMatchObject({ ok: false, why: 'not-set', sent: 1, now: 10n, pending: { hash: H(1), amount: 0n } });
+  });
+  it('states a step the wallet may have sent as open, with no hash and never as refused', async () => {
+    const t = token(10n);
+    const lost: AllowanceIo = { ...t.io, send: async () => Promise.reject(new SubmissionUnknown('It may have been sent.', new Error('timeout'))) };
+    expect(await setAllowance(lost, 50n)).toMatchObject({ ok: false, why: 'not-set', now: 10n, pending: { hash: null, amount: 50n } });
   });
 });

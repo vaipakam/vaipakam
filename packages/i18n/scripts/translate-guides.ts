@@ -49,6 +49,7 @@ import {
 } from '@vaipakam/claude-jobs';
 import { guideFileName, headingDepths, parseGuide } from '@vaipakam/user-guide/sections';
 import { GUIDE_DIR, PACKAGE_ROOT } from '@vaipakam/user-guide/paths';
+import { PREAMBLE, joinSegments, segments, type Segment } from '@vaipakam/user-guide/segments';
 import {
   GLOSSARY_KEEP_VERBATIM,
   GLOSSARY_STYLE_NOTES,
@@ -61,41 +62,6 @@ const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const RECORD_FILE = path.join(PACKAGE_ROOT, 'translation-source.json');
 const ANCHOR_LINE_RE = /^<a id="([^"]+)"><\/a>\s*$/;
 const FENCE_RE = /^\s*(```|~~~)/;
-/** The key of the text before the first anchor. */
-const PREAMBLE = '';
-
-/** One piece of a guide: its anchor ('' for the preamble) and its text. */
-export interface Segment {
-  readonly key: string;
-  readonly text: string;
-}
-
-/**
- * Cut a guide at its anchor lines. Anchors inside fenced code are text.
- * Throws on an anchor used twice (the guide check refuses that too).
- */
-export function segments(text: string): Segment[] {
-  const out: { key: string; lines: string[] }[] = [{ key: PREAMBLE, lines: [] }];
-  let fenced = false;
-  for (const line of text.split('\n')) {
-    if (FENCE_RE.test(line)) fenced = !fenced;
-    const m = fenced ? null : ANCHOR_LINE_RE.exec(line);
-    if (m) {
-      if (out.some((s) => s.key === m[1])) throw new Error(`anchor #${m[1]} is used twice`);
-      out.push({ key: m[1], lines: [] });
-    }
-    out[out.length - 1].lines.push(line);
-  }
-  return out
-    .map((s) => ({ key: s.key, text: s.lines.join('\n').trim() }))
-    .filter((s) => s.key !== PREAMBLE || s.text !== '');
-}
-
-/** Join segments back into a guide file. */
-export function joinSegments(segs: readonly Segment[]): string {
-  return segs.map((s) => s.text).join('\n\n') + '\n';
-}
-
 function outsideFences(text: string): string[] {
   let fenced = false;
   return text.split('\n').filter((line) => {

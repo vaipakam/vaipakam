@@ -8,7 +8,7 @@
  * consent as it is. A protected account's withdrawal is queued, and the
  * protocol books it against the counted VPFI only when the payout is
  * released (a cancelled one never is), so its notes put each tier effect
- * on that release; when the route was not read they say so instead of
+ * on that release; a withdrawal a pause closes changes no tier; when the route was not read they say so instead of
  * naming either. Away from VPFI's home network a move there changes no
  * tier (the tier is a copy of the home network's), and the notes say so;
  * when that could not be read, they say that instead of a tier effect.
@@ -33,8 +33,9 @@ export function vpfiWithdrawNotes(f: VpfiFacts, amount: bigint, route: PayoutRou
   const { text } = copy;
   if (f.home === false) return [text('rewardsVault.withdrawAway'), text('rewardsVault.consentStays')];
   if (f.home === null) return [text('rewardsVault.homeUnread'), text('rewardsVault.consentStays')];
+  if (route === 'closed') return [text('rewardsVault.consentStays')];
   const queued = route === 'queued' || route === 'held';
-  if (!queued && route !== 'wallet') return [text('rewardsVault.withdrawRouteUnread'), text('rewardsVault.consentStays')];
+  if (!queued && route !== 'wallet' && route !== 'recovery') return [text('rewardsVault.withdrawRouteUnread'), text('rewardsVault.consentStays')];
   const empties = emptiesTier(f, amount);
   return [
     text(queued ? 'rewardsVault.withdrawQueuedTier' : 'rewardsVault.withdrawTier'),

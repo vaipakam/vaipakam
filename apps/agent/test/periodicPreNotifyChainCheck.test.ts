@@ -74,6 +74,7 @@ vi.mock('@vaipakam/push', () => ({
     return attempt;
   }),
   pushRailStatus: vi.fn(() => ({ usable: false, reason: 'signer-malformed' })),
+  isPushOffered: (config: { offered?: string }) => config.offered === 'true',
 }));
 vi.mock('../src/telegram', () => ({
   sendMessage: vi.fn(async (_t: string, chat: string) => {
@@ -652,6 +653,7 @@ function env(extra: Record<string, unknown> = {}) {
       RPC_BASE_SEPOLIA: 'https://stub-84532.invalid',
       // Both rails configured, so a reminded loan costs the full four sends
       // the lane reserves for one.
+      PUSH_ALERTS_OFFERED: 'true',
       PUSH_CHANNEL_PK: '0xpk',
       TG_BOT_TOKEN: 'bot-token',
       FRONTEND_ORIGIN: 'https://app.example',
@@ -2293,6 +2295,19 @@ describe('the invocation spends a bounded allowance, nearest deadline first', ()
     // Telegram still worked, so this is a disclosure and not an outage.
     expect(sends.some((x) => x.startsWith('tg:'))).toBe(true);
     expect(sends.some((x) => x.startsWith('push:'))).toBe(false);
+  });
+
+  it('sends no Push and reports no fault while Push alerts are not offered', async () => {
+    // A choice made in the configuration, not a rail that is broken: with a
+    // usable signer still in place nothing leaves on Push, nobody is owed
+    // another try for it, and Telegram carries the reminder.
+    loanRows = tenLoans().slice(-2);
+    const { said, stamped } = await run({ PUSH_ALERTS_OFFERED: 'false' });
+    expect(sends.some((x) => x.startsWith('push:'))).toBe(false);
+    expect(sends.some((x) => x.startsWith('tg:'))).toBe(true);
+    expect(said).not.toContain('cannot send Push');
+    expect(said).not.toContain('Push channel set');
+    expect(stamped).toHaveLength(2);
   });
 
   it('reports a COMPLETED scan that reached nobody', async () => {
