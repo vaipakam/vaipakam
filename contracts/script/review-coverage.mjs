@@ -95,7 +95,7 @@ const typeText = (t) => {
     case 'UserDefinedTypeName':
       return t.pathNode?.name ?? t.name ?? '?';
     case 'ArrayTypeName':
-      return `${typeText(t.baseType)}[]`;
+      return `${typeText(t.baseType)}[${t.length ? t.length.value ?? t.length.name ?? '?' : ''}]`;
     case 'Mapping':
       return `mapping(${typeText(t.keyType)}=>${typeText(t.valueType)})`;
     case 'FunctionTypeName':

@@ -69,6 +69,21 @@ export const secondRoundAsked = (ref) => !REFERENCE_TAG.test(String(ref ?? '').r
 /** A declaration's key: where it is and what it is called. */
 export const keyOf = (d) => `${d.path}:${d.label}`;
 
+/**
+ * `value(d)` for each declaration, by its key. Two declarations under one key
+ * are refused: the later would hide the earlier, and a change to the hidden
+ * one would void nothing.
+ */
+export function byKey(decls, value) {
+  const m = new Map();
+  for (const d of decls) {
+    const k = keyOf(d);
+    if (m.has(k)) throw new Error(`two declarations share the name ${k}: rename one`);
+    m.set(k, value(d));
+  }
+  return m;
+}
+
 const isText = (v) => typeof v === 'string' && v.trim().length > 0;
 const timeOf = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? Date.parse(v) : NaN);
 
@@ -134,7 +149,7 @@ export function recordProblems(record, ledger, declsAt) {
     }
     let tree;
     try {
-      tree = new Map(declsAt(run.commit).map((d) => [keyOf(d), d]));
+      tree = byKey(declsAt(run.commit), (d) => d);
     } catch (e) {
       bad(`commit ${run.commit} cannot be read (${e.message.split('\n')[0]})`);
       continue;
@@ -154,6 +169,7 @@ export function recordProblems(record, ledger, declsAt) {
       const cut = read.length === 1 ? partsOf(read[0], limit.lines) : [];
       if (run.parts !== undefined) {
         if (cut.length < 2) bad('parts is only for one struct longer than the size limit; a function that long is split in the code');
+        else if (cut.some((p) => p.lines > limit.lines)) bad(`one field of its struct is over the ${limit.lines}-line limit on its own: shorten it in the code`);
         else if (run.parts !== cut.length) bad(`states ${run.parts} parts, but the ${limit.lines}-line limit cuts this struct in ${cut.length}`);
       } else if (lines > limit.lines) bad(`read ${lines} lines, over the ${limit.lines}-line limit then in force`);
     }
@@ -169,7 +185,7 @@ export function recordProblems(record, ledger, declsAt) {
  * read has changed or gone. Pure.
  */
 export function secondRoundReport(record, tree, declsAt) {
-  const meant = (decls) => new Map(decls.map((d) => [keyOf(d), `${d.hash} ${d.relied ?? ''}`]));
+  const meant = (decls) => byKey(decls, (d) => `${d.hash} ${d.relied ?? ''}`);
   const now = meant(tree);
   const read = new Set();
   const voided = [];
@@ -220,7 +236,12 @@ export function verdict({ record, ledger, head, declsAt, git }) {
   const problems = recordProblems(record, ledger, declsAt);
   if (!problems.length) problems.push(...historyProblems(record, head, git));
   if (problems.length) return { problems, report: null };
-  const report = secondRoundReport(record, declsAt(head), declsAt);
+  let report;
+  try {
+    report = secondRoundReport(record, declsAt(head), declsAt);
+  } catch (e) {
+    return { problems: [e.message.split('\n')[0]], report: null };
+  }
   if (!report.total) problems.push('no declaration was read from the code being tagged');
   if (report.unread.length) problems.push(`${report.unread.length} of ${report.total} declarations have no complete clean run on the text being tagged`);
   return { problems, report };

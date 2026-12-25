@@ -1133,7 +1133,10 @@ round was done was rejected: it is not a proof the check can read.
     name: that one is void too.
 39. A second-round run is refused when it reads a commit from before the
     freeze, when its thread took part in the first round, when it is over
-    the size limit in force, and when the next planted-fault run has a miss.
+    the size limit in force (a struct's part counts by itself, so one field over
+    the limit is refused), and when the next planted-fault run has a miss. Two
+    declarations under one name in a file are refused too: one would hide the
+    other.
 
 ## 11. Residuals
 

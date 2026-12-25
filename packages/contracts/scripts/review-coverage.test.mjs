@@ -70,6 +70,14 @@ test('every kind of declaration is listed, and a contract header is its own entr
   assert.ok(decls('src/Iface.sol').some((d) => d.label === 'LibText.using LibText for uint256'));
 });
 
+test('overloads that differ only in an array length have names of their own', () => {
+  const text = 'contract C{function f()public{}function f()public{}}';
+  const array = (length) => ({ nodeType: 'ArrayTypeName', baseType: { nodeType: 'ElementaryTypeName', name: 'uint256' }, ...(length && { length: { nodeType: 'Literal', value: length } }) });
+  const f = (at, type) => ({ nodeType: 'FunctionDefinition', kind: 'function', name: 'f', src: `${at}:20:0`, parameters: { parameters: [{ typeName: type }] } });
+  const contract = { nodeType: 'ContractDefinition', name: 'C', contractKind: 'contract', src: `0:${text.length}:0`, nodes: [f(11, array('1')), f(31, array('2')), f(31, array())] };
+  assert.deepEqual(declarationsOf('src/C.sol', { nodes: [contract] }, Buffer.from(text)).map((d) => d.label), ['C (header)', 'C.f(uint256[1])', 'C.f(uint256[2])', 'C.f(uint256[])']);
+});
+
 test('the report: code with all five marks over all code, each mark beside it, exclusions with reasons (design §2.1, §10.6, §10.11, §10.21, §10.26)', () => {
   const all = [...decls('src/Original.sol'), ...decls('src/Iface.sol')];
   const add = all.find((d) => d.label === 'Original.add(uint256)');

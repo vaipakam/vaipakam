@@ -71,6 +71,12 @@ test('an edit to a function a declaration calls by its full name voids that run 
   assert.deepEqual(v.report.unread, [k('A.f'), k('A.g')]);
 });
 
+test('two declarations under one name are refused, in a run and in the code being tagged', () => {
+  const twice = [...TREE, d('A.f', 'h-other')];
+  refused({ trees: { [FROZEN]: twice } }, /two declarations share the name src\/facets\/A\.sol:A\.f/);
+  refused({ trees: { [HEAD]: twice } }, /two declarations share the name/);
+});
+
 test('a removed declaration voids its run; an added one is unread', () => {
   assert.deepEqual(judge({ trees: { [HEAD]: [d('A.g'), d('A.h')] } }).report.unread, [k('A.g')]);
   assert.deepEqual(judge({ trees: { [HEAD]: [...TREE, d('A.new')] } }).report.unread, [k('A.new')]);
@@ -134,6 +140,9 @@ test('the size limit: proved by two planted-fault runs before, held to, and no m
   refused({ rec: parts(2), trees: long }, /parts is only for one struct/);
   refused({ rec: parts(2) }, /parts is only for one struct/);
   refused({ rec: parts(2, ['A.f', 'A.g']), trees: struct }, /parts is only for one struct/);
+  // A field over the limit on its own cannot be cut: the part is refused too.
+  const wide = { [FROZEN]: [{ ...long[FROZEN][0], lineStart: 1, lines: 1300, fields: [field('a', 1, 1200), field('b', 1201, 1300)] }, d('A.g'), d('A.h')] };
+  refused({ rec: parts(2), trees: wide }, /one field of its struct is over the 1000-line limit/);
   const miss = planted('P3', '2027-02-02T00:00:00Z', { missed: 1 });
   refused({ ledger: { entries: {}, plantedRuns: [...PROVED, miss] } }, /P3\) has a miss/);
 });
