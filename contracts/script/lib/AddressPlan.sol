@@ -113,27 +113,33 @@ library AddressPlan {
         s = Signers.roleOr("PLAN_CALLER");
         // A test may stand in for a production chain with the deploy key alone
         // (it sends nothing); a real run never does.
-        bool production =
-            Deployments.requiresProductionGovernance() && !VM.isContext(VmSafe.ForgeContext.TestGroup);
+        bool test = VM.isContext(VmSafe.ForgeContext.TestGroup);
+        bool production = Deployments.requiresProductionGovernance() && !test;
         if (s.addr == address(0)) {
             require(!production, "AddressPlan: a production chain needs PLAN_CALLER (the cold plan key) for the same-address deploys");
             s = deployer;
         } else if (production) {
             require(s.addr != deployer.addr, "AddressPlan: PLAN_CALLER must not be the everyday deploy key");
         }
-        // Once the plan records the namespace's caller, only that key may
-        // deploy plan rows there: another key would put them at other
-        // addresses than every other network of the namespace.
+        // A test sends nothing and signs with its own keys, so the recorded
+        // caller binds real runs only.
         string memory ns = namespace();
-        if (!_eq(ns, "local")) {
-            string memory recorded = VM.parseJsonString(_plan(), string.concat(".namespaces.", ns, ".caller"));
-            if (bytes(recorded).length != 0) {
-                require(
-                    s.addr == VM.parseAddress(recorded),
-                    string.concat("AddressPlan: PLAN_CALLER is not the plan caller the plan records for ", ns)
-                );
-            }
+        if (!test && !_eq(ns, "local")) {
+            requireRecordedCaller(VM.parseJsonString(_plan(), string.concat(".namespaces.", ns, ".caller")), s.addr, ns);
         }
+    }
+
+    /// @notice Refuses `signer` when the plan records another caller for `ns`.
+    ///         Once the plan records the namespace's caller, only that key may
+    ///         deploy plan rows there: another key would put them at other
+    ///         addresses than every other network of the namespace. An empty
+    ///         `recorded` (no caller recorded yet) refuses nobody.
+    function requireRecordedCaller(string memory recorded, address signer, string memory ns) internal pure {
+        if (bytes(recorded).length == 0) return;
+        require(
+            signer == VM.parseAddress(recorded),
+            string.concat("AddressPlan: PLAN_CALLER is not the plan caller the plan records for ", ns)
+        );
     }
 
     /// @notice Deploy the plan row `label`: `artifact`'s creation code with

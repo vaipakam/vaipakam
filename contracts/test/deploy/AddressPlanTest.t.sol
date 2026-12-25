@@ -183,6 +183,21 @@ contract AddressPlanTest is Test {
         assertEq(AddressPlan.namespace(), "local");
     }
 
+    /// Once the plan records a caller, every other key is refused; before
+    /// that, nobody is.
+    function test_OnlyTheRecordedCallerDeploys() public {
+        address recorded = vm.addr(PLAN_KEY);
+        this.requireRecorded(vm.toString(recorded), recorded);
+        this.requireRecorded("", vm.addr(OTHER_KEY));
+        vm.expectRevert(bytes("AddressPlan: PLAN_CALLER is not the plan caller the plan records for testnet"));
+        this.requireRecorded(vm.toString(recorded), vm.addr(OTHER_KEY));
+    }
+
+    /// The external call `expectRevert` needs around the library's check.
+    function requireRecorded(string calldata recorded, address signer) external pure {
+        AddressPlan.requireRecordedCaller(recorded, signer, "testnet");
+    }
+
     // ─── The launch check ─────────────────────────────────────────────
 
     /// A planned token proxy on a mirror testnet passes; a record naming
