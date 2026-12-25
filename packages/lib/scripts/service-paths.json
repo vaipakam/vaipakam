@@ -1,12 +1,6 @@
 {
   "requests": ["getJson", "postJson", "fetch", "fetchImpl", "serviceFetch", "offChainFetch", "offChainSocket", "newAlertRequest", "postSigned", "request", "indexed"],
   "gaps": [
-    {"app": "alpha05", "path": "/watch/loans/add", "issue": 3769},
-    {"app": "alpha05", "path": "/watch/loans/remove", "issue": 3769},
-    {"app": "alpha05", "path": "/watch/loans/list", "issue": 3769},
-    {"app": "alpha05", "path": "/goals/save", "issue": 3771},
-    {"app": "alpha05", "path": "/goals/delete", "issue": 3771},
-    {"app": "alpha05", "path": "/goals/list", "issue": 3771},
     {"app": "alpha05", "path": "/vaults/*/*/unrecognised", "issue": 3435}
   ],
   "joined": [
