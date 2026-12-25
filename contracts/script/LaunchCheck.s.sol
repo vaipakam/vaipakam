@@ -382,8 +382,8 @@ contract LaunchCheck is HandoverGate {
 
     /// @dev #4365 — every must-match row of the address plan: the recorded
     ///      address is the plan's prediction (so equal on every network of
-    ///      the namespace) and holds this build's code. Counts only on the
-    ///      public line; the addresses with `LAUNCH_CHECK_DETAIL=true`.
+    ///      the namespace) and holds this build's code, the compiler's metadata
+    ///      hash aside. Counts only on the public line; the addresses with `LAUNCH_CHECK_DETAIL=true`.
     ///      The governance Safe row reads the handover record beside the
     ///      deployment record; the path is resolved here, not passed, to keep
     ///      `run`'s frame within the stack.
