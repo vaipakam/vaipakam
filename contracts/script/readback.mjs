@@ -84,6 +84,17 @@ export function words(out) {
     .map((w) => w.toLowerCase());
 }
 
+/**
+ * The accounts `logs` (the Diamond's role events) grant `role` to. `counted`
+ * is the Diamond's own number of role changes: another number of events means
+ * the answer is not whole, so it throws instead of leaving a holder out.
+ */
+export function grantsOf(logs, grantedTopic, role, counted) {
+  if (logs.length !== counted) throw new Error(`${logs.length} role events read, but the Diamond counts ${counted} role changes`);
+  const same = (x, y) => x?.toLowerCase() === y.toLowerCase();
+  return logs.filter((l) => same(l.topics[0], grantedTopic) && same(l.topics[1], role)).map((l) => `0x${l.topics[2].slice(26)}`);
+}
+
 /** Every selector the facets in diamond-facets.json carry, from their compiled artifacts. */
 export function expectedSelectors(root = REPO_ROOT, out = join(CONTRACTS_DIR, 'out')) {
   const manifest = JSON.parse(readFileSync(join(root, 'packages/contracts/scripts/diamond-facets.json'), 'utf8'));
@@ -572,25 +583,27 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   // Every account the Diamond's RoleGranted events name for a role since its
   // deploy block. RPCs cap a query's block range differently, so the range is
   // asked whole and halved until the RPC answers; the size found is kept.
+  // The Diamond counts its own role changes (`roleEpoch`), so an answer that
+  // left an event out is told from a full one.
   const roleGrants = (s, D, role, from) => {
     if (!Number.isInteger(from)) throw new Error('the record states no deployBlock');
+    const [granted, revoked, adminChanged] = ['RoleGranted(bytes32,address,address)', 'RoleRevoked(bytes32,address,address)', 'RoleAdminChanged(bytes32,bytes32,bytes32)'].map(keccak);
     const head = Number(run(['block-number', '--rpc-url', rpcOf(s)]));
-    const accounts = [];
+    const hex = (n) => `0x${n.toString(16)}`;
+    const logs = [];
     for (let at = from, size = head - from + 1; at <= head;) {
       const to = Math.min(at + size - 1, head);
       try {
-        const out = run(['logs', '--json', '--address', D, '--from-block', String(at), '--to-block', String(to),
-          'RoleGranted(bytes32 indexed,address indexed,address indexed)', role, '--rpc-url', rpcOf(s)]);
-        accounts.push(...JSON.parse(out).map((l) => `0x${l.topics[2].slice(26)}`));
+        const filter = { address: D, fromBlock: hex(at), toBlock: hex(to), topics: [[granted, revoked, adminChanged]] };
+        logs.push(...JSON.parse(run(['rpc', 'eth_getLogs', JSON.stringify(filter), '--rpc-url', rpcOf(s)])));
         at = to + 1;
       } catch (e) {
         if (size <= 1000) throw new Error(`this RPC does not answer event queries over ${size} blocks, pass one that does (--rpc ${s}=<url>): ${e.message}`);
         size = Math.ceil(size / 2);
       }
     }
-    // The deploy itself gives every role once: none read means a cut answer.
-    if (!accounts.length) throw new Error('no grant of the role was read, though the deploy makes one');
-    return accounts;
+    const counted = Number(words(run(['call', D, 'roleEpoch()(uint64)', '--block', String(head), '--rpc-url', rpcOf(s)]))[0]);
+    return grantsOf(logs, granted, role, counted);
   };
   const keccakCache = new Map();
   const keccak = (t) => {

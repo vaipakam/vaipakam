@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingReads, termsVersions, validate, grantableRoles, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
-import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, madeWithRecorded, readback, words } from '../../../contracts/script/readback.mjs';
+import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantsOf, madeWithRecorded, readback, words } from '../../../contracts/script/readback.mjs';
 
 // The committed file, with the rate model's entry taken out so each test
 // states the getter rule it exercises on its own.
@@ -253,6 +253,19 @@ test('grants that cannot be read never count as held by nobody, and a known hold
   assert.deepEqual(of(readback(d, fakeCtx(d, w, down))), [UNREADABLE, UNREADABLE, UNREADABLE]);
   w.roles['base-sepolia'].add(`NOTIF_BILLER_ROLE|${ADMIN}`);
   assert.deepEqual(of(readback(d, fakeCtx(d, w, down))), [NOT_MET, UNREADABLE, UNREADABLE]);
+});
+
+test('role events count as read only when they are as many as the Diamond counts', () => {
+  const topic = (a) => `0x${'0'.repeat(24)}${a.slice(2)}`;
+  const [granted, revoked, role, other] = ['g', 'r', 'role', 'other'].map(fakeKeccak);
+  const logs = [
+    { topics: [granted, role, topic(ADMIN), topic(DEPLOYER)] },
+    { topics: [granted, other, topic(TREASURY), topic(DEPLOYER)] },
+    { topics: [revoked, role, topic(DEPLOYER), topic(DEPLOYER)] },
+  ];
+  assert.deepEqual(grantsOf(logs, granted, role, 3), [ADMIN.toLowerCase()]);
+  assert.throws(() => grantsOf(logs.slice(1), granted, role, 3), /2 role events read, but the Diamond counts 3/);
+  assert.throws(() => grantsOf([], granted, role, 3), /0 role events read/);
 });
 
 test('an unset admin variable is unreadable, never met', () => {
