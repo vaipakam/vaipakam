@@ -13,7 +13,7 @@
  *    That is worth observing rather than trusting.
  */
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, STATUS, approveDiamond, txValidUntil, createOfferArgs, attachPayoffPermitIfRouted, ZERO, acceptOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, lifSplit, liveFees, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, readPositionNft, STATUS, approveDiamond, txValidUntil, createOfferArgs, attachPayoffPermitIfRouted, ZERO, acceptOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, lifSplit, liveFees, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
 import { chainNow, f18 } from '../lib/chain.mjs';
 import { simulate } from '../lib/errors.mjs';
 import { cannotContinue, check, expectEq, expectLedger, expectRefusal } from '../lib/report.mjs';
@@ -201,7 +201,7 @@ export async function run() {
         const resolved = [];
         for (const [label, tokenId] of tokenIds) {
           try {
-            const owner = await pub.readContract({ address: DIAMOND, abi: ABIS.nft, functionName: 'ownerOf', args: [tokenId] });
+            const owner = await readPositionNft('ownerOf', [tokenId]);
             resolved.push(`${label}#${tokenId}=${owner.slice(0, 10)}`);
           } catch {
             resolved.push(`${label}#${tokenId}=BURNED`);

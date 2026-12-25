@@ -13,8 +13,8 @@
  *    offer in one transaction, split into its own facet (#1780) and worth
  *    exercising for that reason alone.
  */
-import { DIAMOND, MOCKS, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, ANY, NO_DRIFT_SALE_BOUNDS, acceptStoredOffer, txValidUntil, approveDiamond, createOffer, delta, expectPosition, mint, openLoan, positionNftOwner, positionOf, read, snapshot, vaultAddressFor, NFT_LOCK } from '../lib/flow.mjs';
+import { DIAMOND, MOCKS, POSITION_NFT, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
+import { ABIS, readPositionNft, ANY, NO_DRIFT_SALE_BOUNDS, acceptStoredOffer, txValidUntil, approveDiamond, createOffer, delta, expectPosition, mint, openLoan, positionNftOwner, positionOf, read, snapshot, vaultAddressFor, NFT_LOCK } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { simulate } from '../lib/errors.mjs';
 import { parseEventLogs } from 'viem';
@@ -34,7 +34,7 @@ async function forfeitedAtSale(loan, receipt) {
 // loan's cached `lender` field — so a sale is only a sale if the buyer holds
 // the lender position NFT the loan now names.
 async function lenderNftHolder(loan) {
-  try { return await pub.readContract({ address: DIAMOND, abi: ABIS.nft, functionName: 'ownerOf', args: [loan.lenderTokenId] }); }
+  try { return await readPositionNft('ownerOf', [loan.lenderTokenId]); }
   catch { return null; }
 }
 const isBuyer = (a) => a !== null && a.toLowerCase() === outsider.address.toLowerCase();
@@ -87,7 +87,7 @@ export async function run() {
         loanId, prePos, { lenderNftLock: NFT_LOCK.EarlyWithdrawalSale });
       // A transfer lock: the seller sending their own token to a plain wallet
       // is refused by nothing else.
-      const lockedMove = await simulate(DIAMOND, ABIS.nft, 'transferFrom',
+      const lockedMove = await simulate(POSITION_NFT, ABIS.positionNft, 'transferFrom',
         [lender.address, outsider.address, before.lenderTokenId], lender.address);
       expectRefusal('A8.1d', 'while the sale offer is live the lender position NFT cannot be transferred', lockedMove, 'ERC721Locked');
 

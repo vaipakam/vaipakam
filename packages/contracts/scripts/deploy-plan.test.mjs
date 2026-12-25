@@ -275,6 +275,10 @@ test('hand steps sign through vk_cast_send and never carry a key or a literal RP
     assert.doesNotMatch(l, /https?:\/\//);
     assert.doesNotMatch(l, /#/);
   }
+  // Each names its chain, so its sends take that chain's gas price.
+  for (const l of cmds.filter((x) => /vk_cast_send|--broadcast/.test(x))) {
+    assert.ok(l.includes(` VK_CHAIN=${l.split(' ')[1]}; `), l);
+  }
   assert.ok(cmds.filter((l) => / R=/.test(l)).every((l) => /R="\$\{RPC:-\$[A-Z_]+_RPC_URL\}"/.test(l)));
 });
 

@@ -24,9 +24,11 @@
 #   - resolve where records and forge's outputs go (RECORDS_ROOT, BROADCAST_ROOT);
 #   - send a transaction from the shell (vk_cast_send) or name a role's address
 #     (vk_role_address);
+#   - pin the gas price of a chain whose own estimate cannot be trusted
+#     (vk_pin_gas_price);
 #   - run `forge script` (the `forge` function, which adds forge's unlocked
-#     sending to a broadcasting script in a rehearsal and changes nothing in a
-#     real run).
+#     sending to a broadcasting script in a rehearsal and, in a plan's hand
+#     step, the chain's gas price; otherwise it changes nothing).
 #
 # Nothing here prints a key, an RPC URL or a value read from `.env`.
 
@@ -207,6 +209,53 @@ vk_role_address() {
   printf '%s\n' "$derived"
 }
 
+# vk_pin_gas_price CHAIN_SLUG — exports the gas price and priority tip every
+# broadcast on that chain uses, where one is set or needed; says so on stderr.
+#
+# #2548: on 2026-10-18 forge estimated a 1-wei legacy gas price on BNB testnet
+# (the node's minimum is 0.1 gwei), and the transaction sat unmined until it
+# was replaced by hand. forge and cast both read ETH_GAS_PRICE, so one export
+# covers every broadcast. `<CHAIN>_GAS_PRICE_WEI` in .env sets it for any chain
+# (BNB_TESTNET_GAS_PRICE_WEI); BNB testnet defaults to 1 gwei when nothing is
+# set. An ETH_GAS_PRICE already in the environment wins.
+#
+# Pinning the price alone is not enough (FreshDeployHardeningPlan lesson 8):
+# forge sends EIP-1559 transactions, takes the pin as the MAX fee, and offered
+# a 1 wei priority tip, which that node refused. So a pinned price pins the tip
+# too: `<CHAIN>_PRIORITY_GAS_PRICE_WEI`, else the pinned price itself. An
+# ETH_PRIORITY_GAS_PRICE already in the environment wins.
+vk_pin_gas_price() {
+  local prefix price_var tip_var
+  prefix=$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')
+  price_var="${prefix}_GAS_PRICE_WEI"
+  tip_var="${prefix}_PRIORITY_GAS_PRICE_WEI"
+  if [ -z "${ETH_GAS_PRICE:-}" ]; then
+    if [ -n "${!price_var:-}" ]; then
+      export ETH_GAS_PRICE="${!price_var}"
+    elif [ "$1" = bnb-testnet ]; then
+      export ETH_GAS_PRICE=1000000000
+    fi
+  fi
+  [ -n "${ETH_GAS_PRICE:-}" ] || return 0
+  if [ -z "${ETH_PRIORITY_GAS_PRICE:-}" ]; then
+    export ETH_PRIORITY_GAS_PRICE="${!tip_var:-$ETH_GAS_PRICE}"
+  fi
+  echo "  gas price pinned for this run: ${ETH_GAS_PRICE} wei (priority tip ${ETH_PRIORITY_GAS_PRICE} wei)" >&2
+  if [ "$ETH_PRIORITY_GAS_PRICE" -gt "$ETH_GAS_PRICE" ] 2>/dev/null; then
+    echo "Error: the priority tip (${ETH_PRIORITY_GAS_PRICE} wei) is above the pinned max fee (${ETH_GAS_PRICE} wei)." >&2
+    return 1
+  fi
+}
+
+# vk_pin_hand_step — the pin for one send of a plan's hand step. Such a step
+# runs outside deploy-testnet.sh, so it names its chain in VK_CHAIN
+# (deploy-plan.mjs) and each send pins for itself, in a subshell, so nothing
+# carries over to a step on another chain. Without VK_CHAIN it does nothing:
+# the deploy script has pinned the whole run already.
+vk_pin_hand_step() {
+  [ -z "${VK_CHAIN:-}" ] || vk_pin_gas_price "$VK_CHAIN"
+}
+
 # vk_cast_send ROLE cast-send-args... — the one way the deploy scripts send a
 # transaction from the shell. A real run signs with <ROLE>_PRIVATE_KEY; a
 # rehearsal sends from <ROLE>_ADDRESS, which the fork has impersonated.
@@ -214,11 +263,14 @@ vk_cast_send() {
   local role="$1" key_var="${1}_PRIVATE_KEY" addr
   shift
   addr=$(vk_role_address "$role") || return 1
-  if [ "$REHEARSE" = 1 ]; then
-    cast send --unlocked --from "$addr" "$@"
-  else
-    cast send --private-key "${!key_var}" "$@"
-  fi
+  (
+    vk_pin_hand_step || exit 1
+    if [ "$REHEARSE" = 1 ]; then
+      cast send --unlocked --from "$addr" "$@"
+    else
+      cast send --private-key "${!key_var}" "$@"
+    fi
+  )
 }
 
 # rehearsal_copy_contracts_pkg PACKAGE_DIR COPY_DIR — the rehearsal's own copy
@@ -249,16 +301,24 @@ rehearsal_copy_contracts_pkg() {
 # a rehearsal, a broadcasting `forge script` gets forge's unlocked sending with
 # the deployer as the default sender; the script's own Signers calls choose
 # each transaction's sender among the impersonated role addresses, and the
-# fork refuses any other. Every other forge call, and every call in a real
-# run, passes through unchanged.
+# fork refuses any other. A broadcasting script in a plan's hand step also gets
+# its chain's gas price (vk_pin_hand_step), in a rehearsal and a real run
+# alike. Every other forge call passes through unchanged.
 forge() {
   local a broadcasting=0
-  if [ "$REHEARSE" = 1 ] && [ "${1:-}" = script ]; then
+  if [ "${1:-}" = script ]; then
     for a in "$@"; do [ "$a" = "--broadcast" ] && broadcasting=1; done
-    if [ "$broadcasting" = 1 ]; then
-      command forge "$@" --unlocked --sender "$DEPLOYER_ADDRESS"
-      return
-    fi
   fi
-  command forge "$@"
+  if [ "$broadcasting" = 0 ]; then
+    command forge "$@"
+    return
+  fi
+  (
+    vk_pin_hand_step || exit 1
+    if [ "$REHEARSE" = 1 ]; then
+      command forge "$@" --unlocked --sender "$DEPLOYER_ADDRESS"
+    else
+      command forge "$@"
+    fi
+  )
 }

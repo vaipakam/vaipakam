@@ -563,9 +563,10 @@ export function envDisagreements(d, env) {
 
 const VPFI_DECIMALS = 18n;
 
-/** The prefix every hand step on a chain starts with: its Diamond and its RPC. */
+/** The prefix every hand step on a chain starts with: its name (which the
+ *  shared send helpers pin the chain's gas price by), its Diamond and its RPC. */
 function on(slug) {
-  return `D=$(jq -r .diamond "\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${slug}/addresses.json"); R="\${RPC:-$${CHAINS[slug].prefix}_RPC_URL}";`;
+  return `VK_CHAIN=${slug}; D=$(jq -r .diamond "\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${slug}/addresses.json"); R="\${RPC:-$${CHAINS[slug].prefix}_RPC_URL}";`;
 }
 
 /** The ordered plan as text. Pure over its arguments. */

@@ -742,9 +742,12 @@ if [ "$NETWORK" = mainnet ]; then
   log "  ! smoke not run: a mainnet fork keeps the feed registry's and price guard's delays (#4295)"
   smoke_chains=()
 fi
-for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
-  url="${FORK_URL[$c]}"
-  if [ "${RH_FORK_SCENARIOS:-}" = 1 ]; then
+# The fork scenarios run on every fork before the first flow module: the flows'
+# waits move every fork's clock (up to a month), and the scenarios read the
+# real price feeds, which would be stale by then. Each fork is put back after.
+if [ "${RH_FORK_SCENARIOS:-}" = 1 ]; then
+  for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
+    url="${FORK_URL[$c]}"
     slog="$LOGS/fork-scenarios-$c.log"
     if ! jq -e '.testnetMocks.mockSwapAdapter // empty' "$SCRATCH/$c/addresses.json" >/dev/null 2>&1; then
       SMOKE_ROWS+=("| $c | fork scenarios (does not decide the verdict) | not run: no testnet fixtures here | |")
@@ -764,7 +767,22 @@ for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
       [ "$($RH_CAST rpc --rpc-url "$url" evm_revert "$snap" 2>/dev/null || true)" = true ] \
         || { FAILED_STAGE="smoke (restoring $c after the fork scenarios)"; exit 1; }
     fi
-  fi
+  done
+fi
+# smoke_result LOG — reads a module's own result line and its skip lines, and
+# prints how the report shows a module that exited cleanly: "passed", or
+# "passed, N skipped: [id] reason; ...". A skipped scenario checked nothing, so
+# it is never shown as passed. Fails when the log carries no result line.
+smoke_result() {
+  local line skipped reasons
+  line=$(grep -oE '\(staged\): [0-9]+ passed, [0-9]+ skipped' "$1" | tail -1) || return 1
+  skipped="${line##*passed, }"; skipped="${skipped%% *}"
+  if [ "$skipped" = 0 ]; then echo passed; return 0; fi
+  reasons=$(grep -oE '\[[A-Z]+-[0-9]+[^]]*\] SKIP .*' "$1" | sort -u | sed 's/\] SKIP /] /; s/|/\//g' | paste -sd ';' | sed 's/;/; /g')
+  echo "passed, **$skipped skipped**: ${reasons:-the log names no reason}"
+}
+for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
+  url="${FORK_URL[$c]}"
   # Keys made for this chain's run. Exported under *_PRIVATE_KEY names so the
   # redactor knows their values; the module helper hands them to the actors
   # after rehearsal_enter pins every key variable to zero.
@@ -788,9 +806,9 @@ for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
   for m in "${smoke_modules[@]}"; do
     mlog="$LOGS/smoke-$c-$m.log"
     if (cd "$CONTRACTS_DIR" && RH_ENV_FILE="$RH_ENV_FILE" RH_CLOCK_URLS="$clock_urls" STAGED_CLOCK_CMD="$RH_CLOCK_CMD" \
-          $RH_SMOKE_RUN "$url" "$m") 2>&1 | rh_redact > "$mlog"; then
-      SMOKE_ROWS+=("| $c | $m | passed | logs/$(basename "$mlog") |")
-      log "  ✓ $c: $m"
+          $RH_SMOKE_RUN "$url" "$m") 2>&1 | rh_redact > "$mlog" && outcome=$(smoke_result "$mlog"); then
+      SMOKE_ROWS+=("| $c | $m | $outcome | logs/$(basename "$mlog") |")
+      log "  ✓ $c: $m $outcome"
     else
       SMOKE_ROWS+=("| $c | $m | **failed** | logs/$(basename "$mlog") |")
       smoke_failed+=("$c:$m")
