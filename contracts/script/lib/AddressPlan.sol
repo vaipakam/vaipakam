@@ -5,6 +5,7 @@ import {Vm, VmSafe} from "forge-std/Vm.sol";
 import {AddressPlanFactory} from "../../src/deploy/AddressPlanFactory.sol";
 import {Signer, Signers} from "./Signers.sol";
 import {Deployments} from "./Deployments.sol";
+import {carriesLocalNodeMarker, rehearsalMode} from "./ArtifactRoot.sol";
 
 /**
  * @title  AddressPlan — deploying the contracts that sit at one address everywhere (#4365)
@@ -121,12 +122,21 @@ library AddressPlan {
         } else if (production) {
             require(s.addr != deployer.addr, "AddressPlan: PLAN_CALLER must not be the everyday deploy key");
         }
-        // A test sends nothing and signs with its own keys, so the recorded
-        // caller binds real runs only.
         string memory ns = namespace();
-        if (!test && !_eq(ns, "local")) {
+        if (!_eq(ns, "local") && recordedCallerBinds(test, carriesLocalNodeMarker(), !test && rehearsalMode())) {
             requireRecordedCaller(VM.parseJsonString(_plan(), string.concat(".namespaces.", ns, ".caller")), s.addr, ns);
         }
+    }
+
+    /// @notice Whether the plan's recorded caller binds this run. It binds
+    ///         every run against a real chain, and a rehearsal, which must
+    ///         show what the real deploy would do. It does not bind a test,
+    ///         or a browser-test node that presents a real chain's id: both
+    ///         sign with throwaway keys and their addresses are never
+    ///         launch-checked. A real chain can't carry the local-node marker
+    ///         (`ArtifactRoot.sol`), so no real run can pass for one.
+    function recordedCallerBinds(bool test, bool marker, bool rehearsal) internal pure returns (bool) {
+        return !test && (rehearsal || !marker);
     }
 
     /// @notice Refuses `signer` when the plan records another caller for `ns`.

@@ -193,6 +193,15 @@ contract AddressPlanTest is Test {
         this.requireRecorded(vm.toString(recorded), vm.addr(OTHER_KEY));
     }
 
+    /// Real chains and rehearsals are bound; tests and browser-test nodes,
+    /// which sign with throwaway keys, are not.
+    function test_RecordedCallerBindsRealRunsAndRehearsals() public pure {
+        assertTrue(AddressPlan.recordedCallerBinds(false, false, false), "a real chain is not bound");
+        assertTrue(AddressPlan.recordedCallerBinds(false, true, true), "a rehearsal is not bound");
+        assertFalse(AddressPlan.recordedCallerBinds(false, true, false), "a browser-test node is bound");
+        assertFalse(AddressPlan.recordedCallerBinds(true, false, false), "a test is bound");
+    }
+
     /// The external call `expectRevert` needs around the library's check.
     function requireRecorded(string calldata recorded, address signer) external pure {
         AddressPlan.requireRecordedCaller(recorded, signer, "testnet");
