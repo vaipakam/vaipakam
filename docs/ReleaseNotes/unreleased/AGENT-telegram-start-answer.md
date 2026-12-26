@@ -1,4 +1,4 @@
-## Thread — The Telegram bot answers a plain start (PR #TBD)
+## Thread — The Telegram bot answers a plain start (PR #5234)
 
 The alerts bot answered only a link code from the app, LOCK and CANCEL. Somebody who opened the bot and pressed Start without a code, or wrote help, got no answer and could not tell a quiet bot from a broken one.
 
