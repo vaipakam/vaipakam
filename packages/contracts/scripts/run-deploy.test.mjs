@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { INDEXES, buildDigest, buildFiles } from '../../../contracts/script/build-output.mjs';
-import { liveWorld, localWorld, main, masker, maySent, planChains, planLines, Progress, readAnswer, requireSigned, requireUnusedSenders, runLogged, runPlan } from '../../../contracts/script/run-deploy.mjs';
+import { liveWorld, localWorld, main, masker, planChains, planLines, Progress, readAnswer, requireSigned, requireUnusedSenders, runLogged, runPlan, sendingSince } from '../../../contracts/script/run-deploy.mjs';
 
 const PLAN = `# written by deploy-plan.mjs
 chains base-sepolia arb-sepolia
@@ -176,7 +176,7 @@ test('the age and the counts are asked again until a broadcast has begun', () =>
     const state = temp();
     const p = new Progress(state);
     for (const [line, event] of events) p.write({ line, event });
-    return { state, sent: () => maySent({ text: plan, state }) };
+    return { state, sent: () => sendingSince({ text: plan, state }) !== null };
   };
   assert.equal(asked().sent(), false);
   assert.equal(asked([2, 'done']).sent(), false);
@@ -191,6 +191,29 @@ test('the age and the counts are asked again until a broadcast has begun', () =>
   assert.equal(failed.sent(), true);
   assert.equal(asked([5, 'failed']).sent(), true, 'a hand command keeps no ledger');
   assert.equal(asked([4, 'start']).sent(), true);
+});
+
+test('a network whose turn comes after a stop is told since when the deploy has been sending', async () => {
+  const plan = 'chains base-sepolia arb-sepolia\nstep base-sepolia contracts --fresh\nstep arb-sepolia contracts --fresh\n';
+  const state = temp();
+  const told = [];
+  const w = (sends) => ({ mask: (s) => s, step: async (line, c) => {
+    told.push([line.n, c.sendingSince]);
+    if (sends) writeFileSync(join(c.dir, 'DeployDiamond-1-1.json'), '{"state":"done"}');
+    return line.n === 3 ? 1 : 0;
+  } });
+  const run = (world, answer) => runPlan({ text: plan, state, world, answer: readAnswer(answer), say: () => {} });
+  assert.equal(await run(w(true)), 1);
+  const began = Math.floor(Date.parse(JSON.parse(readFileSync(join(state, 'progress.jsonl'), 'utf8').split('\n')[0]).at) / 1000);
+  assert.deepEqual(told, [[2, null], [3, began]], 'the first network itself has to be fresh');
+  // Two days later the second network goes on with the same moment.
+  const old = readFileSync(join(state, 'progress.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => { const e = JSON.parse(l); return JSON.stringify({ ...e, at: new Date(Date.parse(e.at) - 172_800_000).toISOString() }); });
+  writeFileSync(join(state, 'progress.jsonl'), `${old.join('\n')}\n`);
+  await run(w(true), 'line 3 repeat');
+  assert.deepEqual(told[2], [3, began - 172_800]);
+  const { calls, w: live } = fakeLive();
+  await live.step(planLines(plan)[1], { ...ctx(), sendingSince: began });
+  assert.equal(calls[0].env.DEPLOY_SENDING_SINCE, String(began));
 });
 
 test('a wait sends nothing, so it goes on without an answer', async () => {

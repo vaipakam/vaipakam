@@ -23,8 +23,8 @@
 #   rehearsal_gate_check <network> <chain> [<unix time>]
 #       At the top of the contracts phase of a fresh deploy, in a real run.
 #       Refuses (returns 1) or sets REHEARSAL_GATE_RESULT to one JSON line.
-#       The time is given only for a phase that goes on after a stop: the
-#       forks' age is judged at the time that phase began to send.
+#       The time is given only once a deploy has begun to send, on any of its
+#       networks: the forks' age is judged at that time.
 #   rehearsal_gate_build
 #       Right after the check, from contracts/, before the phase's first
 #       `forge script`: makes sure there is a build to deploy from. A deploy

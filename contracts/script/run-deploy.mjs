@@ -84,6 +84,8 @@ export class Progress {
     mkdirSync(state, { recursive: true, mode: 0o700 });
     this.file = join(state, 'progress.jsonl');
     this.last = new Map();
+    /** When each line was started for the first time. */
+    this.first = new Map();
     if (!existsSync(this.file)) return;
     const lines = readFileSync(this.file, 'utf8').split('\n');
     lines.forEach((l, i) => {
@@ -97,22 +99,29 @@ export class Progress {
         if (lines.slice(i + 1).some(Boolean)) throw new Error('progress.jsonl is damaged; a person has to read it');
         return;
       }
-      if (e.line) this.last.set(e.line, e);
+      this.keep(e);
     });
   }
 
-  write(event) {
+  keep(e) {
+    if (!e.line) return;
+    this.last.set(e.line, e);
+    if (!this.first.has(e.line)) this.first.set(e.line, e.at);
+  }
+
+  write(what) {
+    const event = { ...what, at: new Date().toISOString() };
     // An entry a power cut left half written is taken off, not built upon.
     const text = existsSync(this.file) ? readFileSync(this.file, 'utf8') : '';
     if (text && !text.endsWith('\n')) writeDurable(this.file, text.slice(0, text.lastIndexOf('\n') + 1));
     const fd = openSync(this.file, 'a', 0o600);
     try {
-      appendFileSync(fd, `${JSON.stringify({ ...event, at: new Date().toISOString() })}\n`);
+      appendFileSync(fd, `${JSON.stringify(event)}\n`);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
-    if (event.line) this.last.set(event.line, event);
+    this.keep(event);
   }
 
   isDone(n) {
@@ -218,7 +227,7 @@ done < '${resolve(list)}'`, ctx),
       }
       const args = [join(SCRIPT_DIR, 'deploy-testnet.sh'), chain, '--phase', phase, ...rest];
       if (phase === 'contracts') args.push('--plan', planFile, '--signed', tag);
-      return run('bash', args, { cwd: REPO_ROOT, env: { ...clean, DEPLOY_LEDGER_DIR: ctx.dir }, log: ctx.log, mask });
+      return run('bash', args, { cwd: REPO_ROOT, env: { ...clean, DEPLOY_LEDGER_DIR: ctx.dir, ...(ctx.sendingSince ? { DEPLOY_SENDING_SINCE: String(ctx.sendingSince) } : {}) }, log: ctx.log, mask });
     },
     cmd: ({ text }, ctx) => bash(text, ctx),
     /** A rehearsal moves its clock; a live network's is waited for. */
@@ -279,7 +288,7 @@ export function localWorld({ url, deployScript = join(SCRIPT_DIR, 'deploy-testne
 const lineName = (line) => `${String(line.n).padStart(3, '0')}-${line.words.slice(0, 3).filter((w) => /^[a-z0-9-]+$/i.test(w) && w !== '--').join('-')}`;
 
 /** One line with its position. Returns true when it is done, false when the run has to stop. */
-export async function runLine(line, { state, progress, world, chains = [], say = console.log, keepLog = true }) {
+export async function runLine(line, { state, progress, world, chains = [], say = console.log, keepLog = true, sendingSince = null }) {
   const dir = join(state, 'lines', lineName(line));
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const log = keepLog ? join(dir, 'output.log') : null;
@@ -291,7 +300,7 @@ export async function runLine(line, { state, progress, world, chains = [], say =
   progress.write({ line: line.n, event: 'start', what });
   let code;
   try {
-    code = line.kind === 'manual' ? 'manual' : await world[line.kind](line, { dir, log, chains, say: (m) => say(`   ${m}`) });
+    code = line.kind === 'manual' ? 'manual' : await world[line.kind](line, { dir, log, chains, sendingSince, say: (m) => say(`   ${m}`) });
   } catch (e) {
     say(`   ${world.mask(e.message)}`);
     code = 1;
@@ -330,24 +339,30 @@ export async function runPlan({ text, state, world, answer, say = console.log })
   if (answer?.what === 'repeat') progress.write({ line: stopped, event: 'repeat', by: 'a person, after reading the chain' });
   for (const line of lines) {
     if (progress.isDone(line.n)) continue;
-    if (!(await runLine(line, { state, progress, world, chains, say }))) return 1;
+    if (!(await runLine(line, { state, progress, world, chains, say, sendingSince: sendingSince({ text, state, progress }) }))) return 1;
   }
   say(`✓ every line of the plan is done (${lines.length})`);
   return 0;
 }
 
 /**
- * Whether this run may have sent something. Only the lines before a network's
+ * Since when this run may have sent something, in unix seconds; null when it
+ * has sent nothing. The one answer for the whole deploy: the age of the
+ * rehearsal is asked until then and never after, on every network of the plan
+ * (`requireSigned` here, the gate of each contracts phase through
+ * DEPLOY_SENDING_SINCE), so a network whose own turn comes later is not
+ * refused half way. Only the lines before a network's
  * first broadcast are known not to: a preflight, and a contracts phase whose
  * folder holds no ledger entry (broadcast-ledger.mjs writes one before forge
  * starts). Any other line that was started counts as sent.
  */
-export function maySent({ text, state, progress = new Progress(state) }) {
-  return planLines(text).filter((l) => progress.last.has(l.n)).some((l) => {
+export function sendingSince({ text, state, progress = new Progress(state) }) {
+  const from = planLines(text).filter((l) => progress.last.has(l.n)).filter((l) => {
     if (l.kind !== 'step' || !['preflight', 'contracts'].includes(l.words[2])) return true;
     const dir = join(state, 'lines', lineName(l));
     return existsSync(dir) && readdirSync(dir).some((f) => f.endsWith('.json') && f !== 'seen.json');
-  });
+  }).map((l) => Math.floor(Date.parse(progress.first.get(l.n)) / 1000));
+  return from.length ? Math.min(...from) : null;
 }
 
 const option = (args, n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
@@ -360,7 +375,7 @@ const digestOf = (file) => createHash('sha256').update(readPlain(file)).digest('
  * the result is read; what is used are the files beside it, the checkout and
  * the unpacked build, and any of those can have changed since. `began` says
  * that a line of the plan has already started, so this deploy's own records may
- * have changed. `sent` says that something may be on a network ({@link maySent}):
+ * have changed. `sent` says that something may be on a network ({@link sendingSince}):
  * then going on is allowed whatever the rehearsal's age, because stopping half
  * way is worse.
  */
@@ -423,7 +438,7 @@ async function runLive(args) {
   if (process.env.CREDENTIALS_DIRECTORY && existsSync(join(CONTRACTS_DIR, '.env'))) throw new Error('there is a contracts/.env here; on the sending machine every secret comes from the service');
   const progress = new Progress(home);
   const began = progress.last.size > 0;
-  const sent = maySent({ text, state: home, progress });
+  const sent = sendingSince({ text, state: home, progress }) !== null;
   requireSigned({ dir, signed, chains, began, sent });
   const world = liveWorld({ tag, planFile });
   const check = join(home, 'networks');

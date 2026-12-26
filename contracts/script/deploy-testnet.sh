@@ -1120,8 +1120,8 @@ EOF
 # A contracts phase the sending program stopped in after its first broadcast
 # (#5225 part 6, broadcast-ledger.mjs). The program names one folder per plan
 # line; the time in this file is when the phase began to send. Going on then
-# means: the same signed rehearsal, judged at that time (its 24 hours are for
-# starting a deploy, not for finishing one), no second archive and no second
+# means: the same signed rehearsal, judged at the time the deploy began to send
+# (its 24 hours are for starting a deploy, not for finishing one), no second archive and no second
 # token preflight, and every broadcast through the ledger, which never repeats
 # one. Prints the time, or nothing when this is a new start.
 contracts_begun_at() {
@@ -1157,7 +1157,9 @@ EOF
   # 24 hours ago, or --without-rehearsal "<reason>". A rehearsal run itself is
   # what produces the verdict, so it skips this.
   if [ "$FRESH" = "1" ] || ! jq -e '.diamond // empty' "$DEPLOY_DIR/addresses.json" >/dev/null 2>&1; then
-    rehearsal_gate_check testnet "$CHAIN_SLUG" "$begun_at" || exit 1
+    # The age of the rehearsal is asked until the deploy begins to send, on any
+    # of its networks (run-deploy.mjs says since when).
+    rehearsal_gate_check testnet "$CHAIN_SLUG" "${DEPLOY_SENDING_SINCE:-$begun_at}" || exit 1
   fi
 
   # The build comes before the phase's first script: every `forge script` here
