@@ -199,11 +199,12 @@ export function checkPaths(paths, values, { base = process.cwd() } = {}) {
   const problems = [];
   let files = 0;
   let bytes = 0;
-  for (const root of paths) {
+  for (const [i, root] of paths.entries()) {
     for (const item of walk(root)) {
       const inName = findIn(Buffer.from(item.path, 'utf8'), pats);
-      // The name itself is the leak then, so only its folder is said.
-      const label = inName.length ? `a name under ${relative(base, root) || '.'}` : relative(base, item.path) || item.path;
+      // The path itself is the leak then, at any level of it, the given one
+      // included: none of it is said, only which of the given paths it is.
+      const label = inName.length ? `a name in given path ${i + 1}` : relative(base, item.path) || item.path;
       for (const h of inName) problems.push(`${label} holds ${h.name} (${h.form})`);
       if (item.dir) continue;
       if (item.odd) {
@@ -231,7 +232,7 @@ function main(argv) {
     if (argv[i] === '--need') {
       if (!argv[i + 1]) return usage('--need wants a name');
       need.push(argv[++i]);
-    } else if (argv[i].startsWith('--')) return usage(`unknown option ${argv[i]}`);
+    } else if (argv[i].startsWith('--')) return usage('unknown option');
     else paths.push(argv[i]);
   }
   if (!paths.length) return usage('name the files or folders that will be uploaded');

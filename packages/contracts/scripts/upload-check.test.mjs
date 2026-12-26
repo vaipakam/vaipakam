@@ -79,8 +79,21 @@ test('refuses a link, and a secret in a file name without repeating it', () => {
   symlinkSync('/etc/hostname', join(dir, 'link'));
   const p = checkPaths([dir], VALUES).problems.join('\n');
   assert.match(p, /symbolic link/);
-  assert.match(p, /a name under .* holds BASE_SEPOLIA_RPC_URL/);
+  assert.match(p, /a name in given path 1 holds BASE_SEPOLIA_RPC_URL/);
   assert.ok(!p.includes(TOKEN));
+});
+
+test('a secret in a given path itself, a file or a folder, is never repeated', () => {
+  const dir = folder({ [`${TOKEN}.txt`]: 'x', ok: 'x' });
+  const inside = join(dir, `run-${TOKEN}`);
+  mkdirSync(inside);
+  writeFileSync(join(inside, 'a.log'), 'clean');
+  for (const given of [join(dir, `${TOKEN}.txt`), inside]) {
+    const r = run([join(dir, 'ok'), given], { BASE_SEPOLIA_RPC_URL: URL_ });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /a name in given path 2 holds BASE_SEPOLIA_RPC_URL/);
+    assert.ok(!(r.stdout + r.stderr).includes(TOKEN));
+  }
 });
 
 test('which names count as secrets', () => {
