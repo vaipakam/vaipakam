@@ -351,8 +351,16 @@ describe('a heavy block left unfinished (Codex #2836 r1)', () => {
     // A pass that finishes its window does heal it: the same comparison
     // shows the row's reads.
     eventsInBlock = {};
-    const bareDone = await passWithMethods(chainDb());
-    const seededDone = chainDb();
+    // A first pass on a fresh database spends nearly the whole query allowance
+    // on one-time work, so compare the second pass of each, as a running
+    // indexer would be.
+    const warmed = async () => {
+      const h = chainDb();
+      await passWithMethods(h);
+      return h;
+    };
+    const bareDone = await passWithMethods(await warmed());
+    const seededDone = await warmed();
     seedStubOffer(seededDone, 7);
     const withRowDone = await passWithMethods(seededDone);
     expect(withRowDone.result.unfinishedBlock).toBeUndefined();

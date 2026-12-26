@@ -381,6 +381,86 @@ describe('a range backfill keeps the offer’s recorded holder (#2382 r3)', () =
         })
       ).o,
     ).toBe(CREATOR);
+    // The holder is still unread, so the row is read again.
+    expect((h.db.prepare('SELECT collateral_range_stale AS s FROM offers').get() as { s: number }).s).toBe(1);
+  });
+});
+
+describe('a holder read that did not answer keeps the row queued', () => {
+  const CREATOR = '0x00000000000000000000000000000000000000c0';
+  const HOLDER = '0x00000000000000000000000000000000000000d0';
+  const NEW_HOLDER = '0x00000000000000000000000000000000000000e0';
+  const detail = {
+    creator: CREATOR, offerType: 1, principalLiquidity: 0, collateralLiquidity: 0, accepted: false,
+    assetType: 0, collateralAssetType: 0, useFullTermInterest: false, creatorRiskAndTermsConsent: true,
+    allowsPartialRepay: false, lendingAsset: '0x00000000000000000000000000000000000000a1', amount: 1000n,
+    interestRateBps: 500n, collateralAsset: '0x00000000000000000000000000000000000000b1', collateralAmount: 150n,
+    durationDays: 30n, tokenId: 0n, positionTokenId: 5n, quantity: 0n, collateralTokenId: 0n,
+    collateralQuantity: 0n, prepayAsset: '0x0000000000000000000000000000000000000000', amountMax: 1000n,
+    amountFilled: 0n, interestRateBpsMax: 500n, collateralAmountMax: 400n, collateralAmountFilled: 0n,
+    createdAt: 1n, expiresAt: 0n, fillMode: 0,
+  };
+  const dropped = () => {
+    throw new Error('rpc dropped');
+  };
+  const run = async (h: ReturnType<typeof createSqliteD1>, owner: () => string, retired = false) => {
+    const budget = createBudget('test', { external: 1_000, d1Queries: 1_000 });
+    const seen: string[] = [];
+    await refreshStubOffers(
+      ({
+        async readContract({ functionName }: { functionName: string }) {
+          seen.push(functionName);
+          if (functionName === 'getOfferDetails') return detail;
+          if (functionName === 'isPositionRetired') return retired;
+          return owner();
+        },
+      }) as never,
+      DIAMOND,
+      84532,
+      meterEnv({ DB: h.d1 } as unknown as Env, budget) as unknown as Env,
+      budget,
+      AT,
+    );
+    return seen;
+  };
+  const offer = (h: ReturnType<typeof createSqliteD1>) =>
+    h.db
+      .prepare('SELECT creator_current_owner AS o, collateral_range_stale AS s, is_stub AS stub FROM offers')
+      .get() as { o: string; s: number; stub: number };
+
+  it('writes the details, keeps the holder, and reads the holder again', async () => {
+    const h = createSqliteD1(migrations());
+    seed(h, { is_stub: 1, creator_current_owner: HOLDER, refinance_target_loan_id: 0, due_by: 0, min_term_days: 1 });
+    await run(h, dropped);
+    expect(offer(h)).toEqual({ o: HOLDER, s: 1, stub: 0 });
+    expect(await run(h, () => NEW_HOLDER)).toContain('ownerOf');
+    expect(offer(h)).toEqual({ o: NEW_HOLDER, s: 0, stub: 0 });
+    expect(await run(h, () => NEW_HOLDER)).toEqual([]);
+  });
+
+  it('writes a confirmed holder to the loan side recorded on the same token', async () => {
+    const h = createSqliteD1(migrations());
+    seed(h, { creator_current_owner: CREATOR });
+    h.db
+      .prepare(
+        `INSERT INTO loans (chain_id, loan_id, offer_id, lender, borrower, principal, collateral_amount,
+           start_block, start_at, updated_at, lender_token_id, borrower_token_id,
+           lender_current_owner, borrower_current_owner)
+         VALUES (84532, 1, 7, ?, ?, '1', '1', 1, 1, 1, '9', '5', ?, ?)`,
+      )
+      .run(HOLDER, CREATOR, HOLDER, CREATOR);
+    await run(h, () => NEW_HOLDER);
+    const loan = h.db
+      .prepare('SELECT lender_current_owner AS l, borrower_current_owner AS b FROM loans')
+      .get() as { l: string; b: string };
+    expect(loan).toEqual({ l: HOLDER, b: NEW_HOLDER });
+  });
+
+  it('a token that no longer exists is an answer, so the row leaves the queue', async () => {
+    const h = createSqliteD1(migrations());
+    seed(h, { creator_current_owner: HOLDER });
+    await run(h, () => NEW_HOLDER, true);
+    expect(offer(h)).toEqual({ o: HOLDER, s: 0, stub: 0 });
   });
 });
 
