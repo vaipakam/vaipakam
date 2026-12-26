@@ -233,13 +233,20 @@ for gid, row in (network_gas_raw.get("networks") or {}).items():
     ok = (
         re.fullmatch(r"[1-9][0-9]*", gid) is not None
         and isinstance(row, dict)
-        and set(row) == {"name", "nativeSymbol", "wrappedNativeToken", "feeModel"}
+        and set(row) - {"testnetUsdFeed"} == {"name", "nativeSymbol", "wrappedNativeToken", "feeModel"}
         and isinstance(row["name"], str) and row["name"]
         and isinstance(row["nativeSymbol"], str) and re.fullmatch(r"[A-Z]{2,8}", row["nativeSymbol"]) is not None
         and isinstance(row["wrappedNativeToken"], str)
         and re.fullmatch(r"0x[0-9a-fA-F]{40}", row["wrappedNativeToken"]) is not None
         and int(row["wrappedNativeToken"], 16) != 0
         and row["feeModel"] in ("gasOnly", "opStack")
+        # Read by the testnet rig only; never exported.
+        and ("testnetUsdFeed" not in row or (
+            row["nativeSymbol"] != "ETH"
+            and isinstance(row["testnetUsdFeed"], str)
+            and re.fullmatch(r"0x[0-9a-fA-F]{40}", row["testnetUsdFeed"]) is not None
+            and int(row["testnetUsdFeed"], 16) != 0
+        ))
     )
     if not ok:
         sys.exit(f"  ✗ network-gas.json: entry {gid!r} is malformed {row!r}; refusing to export")

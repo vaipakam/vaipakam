@@ -26,6 +26,7 @@ const DEPLOYER = A(0xde);
 const TREASURY = A(0x7e);
 const ANCHOR = 1794873600;
 const SEL = ['0x11111111', '0x22222222'];
+const networkGas = JSON.parse(readFileSync(new URL('../../../contracts/deployments/network-gas.json', import.meta.url), 'utf8')).networks;
 const GETTERS = ['getPriceGuard()', 'getRateModel()'];
 
 /** A deployment that matches `d` on every chain, as a mutable world the fake cast reads. */
@@ -111,6 +112,10 @@ function fakeCtx(d, w, over = {}) {
       case 'getExpectedSourceChainIds()(uint32[])': return `[${derivedRewardSources(d).join(', ')}]`;
       case 'getSanctionsOracle()(address)': return A(0x6000 + msgIdx);
       case 'getServiceCapacityEscrow()(address,uint64,uint256)': return `${w.escrow?.[s] ?? w.records[s].serviceCapacityEscrow}\n1\n0`;
+      case 'getNumeraireValue(address,uint256,bool)(uint256)': {
+        assert.deepEqual(args, [networkGas[CHAINS[s].chainId].wrappedNativeToken, '1000000000000000000', 'true']);
+        return '465577455260000000000 [4.655e20]';
+      }
       case 'getSwapAdapters()(address[])': return `[${A(0x7000)}]`;
       case 'facets()((address,bytes4[])[])': return `[(${A(0x8000)}, [${w.selectors[s].join(', ')}])]`;
       default:
@@ -135,6 +140,7 @@ function fakeCtx(d, w, over = {}) {
     created: w.created,
     manifest: w.manifest,
     files: { exists: (s, f) => w.files[s].has(f) },
+    gasTokens: networkGas,
     anchor: ANCHOR,
     ...over,
   };
@@ -160,6 +166,19 @@ test('a deployment that matches the file passes', () => {
   const rows = readback(d, fakeCtx(d, world(d)));
   assert.deepEqual(bad(rows), []);
   assert.ok(rows.some((r) => r.id === 'records.produced'));
+});
+
+test("a gas token without a price, or without an entry, fails its row", () => {
+  const d = desired();
+  const id = 'sources.gasTokenPrice';
+  assert.equal(readback(d, fakeCtx(d, world(d))).filter((r) => r.id === id).length, Object.keys(d.chains).length);
+  const sig = 'getNumeraireValue(address,uint256,bool)(uint256)';
+  const base = fakeCtx(d, world(d));
+  const answering = (f) => ({ ...base, call: (s, to, x, args) => (s === 'bnb-testnet' && x === sig ? f() : base.call(s, to, x, args)) });
+  assert.deepEqual(bad(readback(d, answering(() => { throw new Error('execution reverted: NoPriceFeed()'); }))), [`bnb-testnet ${id}`]);
+  assert.deepEqual(bad(readback(d, answering(() => '0'))), [`bnb-testnet ${id}`]);
+  const { 97: _, ...without } = networkGas;
+  assert.deepEqual(bad(readback(d, { ...base, gasTokens: without })), [`bnb-testnet ${id}`]);
 });
 
 test('a switch off fails its setting row', () => {
