@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { check, plusFourYears } from './check-licenses.mjs';
+import { check, plusFourYears, solidityImports } from './check-licenses.mjs';
 import { applyHeaders, setLicenseField } from './apply-headers.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -191,6 +191,41 @@ test('the grants list may widen but never narrow', () => {
   // Removing it is refused.
   writeFileSync(file, readFileSync(file, 'utf8').replace(/## 2027-01-05[\s\S]*?(?=## 2027-02-01)/, ''));
   has(run(root, { base: 'HEAD' }), 'was removed or changed');
+});
+
+test('a renamed grants file is still compared with the base', () => {
+  const root = fixture({ withGit: true });
+  const old = join(root, MAP.grants.file);
+  writeFileSync(old, `${readFileSync(old, 'utf8').trimEnd()}\n\n## 2027-01-05: Example grant\n\nAn example widening.\n`);
+  git(root, 'add', '-A');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'grant');
+
+  // The same list under a new name, named there by licensing.json.
+  const renamed = 'licensing/grants-renamed.md';
+  const map = JSON.parse(readFileSync(join(root, 'licensing.json'), 'utf8'));
+  map.grants.file = renamed;
+  writeFileSync(join(root, 'licensing.json'), JSON.stringify(map, null, 2));
+  const text = readFileSync(old, 'utf8');
+  write(root, renamed, text);
+  rmSync(old);
+  const grantsErrors = (errors) => errors.filter((e) => e.includes('was removed or changed') || e.includes('was not compared'));
+  assert.deepEqual(grantsErrors(run(root, { base: 'HEAD' })), []);
+
+  write(root, renamed, text.replace(/## 2027-01-05[\s\S]*$/, ''));
+  has(run(root, { base: 'HEAD' }), 'the entry "## 2027-01-05: Example grant" was removed or changed');
+});
+
+test('a base that names a grants file it does not hold is refused', () => {
+  const root = fixture({ withGit: true });
+  git(root, 'rm', '-q', '--cached', MAP.grants.file);
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'drop');
+  has(run(root, { base: 'HEAD' }), 'was not compared');
+});
+
+test('every import form names its path', () => {
+  const root = fixture();
+  const forms = ['import "./A.sol";', 'import "./B.sol" as B;', 'import {C} from "./C.sol";', 'import * as D from "./D.sol";'];
+  assert.deepEqual(solidityImports(root, 'contracts/src/X.sol', forms.join('\n')), ['A', 'B', 'C', 'D'].map((n) => `contracts/src/${n}.sol`));
 });
 
 test('a malformed grants heading is refused', () => {

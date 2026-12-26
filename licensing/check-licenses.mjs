@@ -31,8 +31,10 @@
  *
  * The grants comparison reads the base from --base, else LICENSE_BASE_REF,
  * else HEAD (the last commit, so a local run checks the working tree's edit).
- * A base without the grants file passes (the list is new there); a base that
- * cannot be read is refused, so a missed fetch never passes for a comparison.
+ * Which file held the list at the base is read from the base's licensing.json.
+ * A base that names none passes (the list is new there); a base that cannot
+ * be read, or that names a list it does not hold, is refused, so a missed
+ * fetch never passes for a comparison.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -88,7 +90,7 @@ export function solidityImports(root, path, text) {
   }
   const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   const out = [];
-  for (const m of code.matchAll(/\bimport\b[^;]*?["']([^"']+)["']\s*;/g)) {
+  for (const m of code.matchAll(/\bimport\b[^;]*?["']([^"']+)["']\s*(?:as\s+\w+\s*)?;/g)) {
     const spec = m[1];
     if (spec.startsWith('./') || spec.startsWith('../')) {
       out.push(posix.normalize(posix.join(posix.dirname(path), spec)));
@@ -179,6 +181,18 @@ function readBase(root, ref, path) {
     return execFileSync('git', ['show', `${ref}:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
     return null;
+  }
+}
+
+/** The grants file `licensing.json` named at `ref`: null when the base has no
+ *  map or the map names none, undefined when the map cannot be parsed. */
+function baseGrantsFile(root, ref) {
+  const text = readBase(root, ref, 'licensing.json');
+  if (text === null) return null;
+  try {
+    return JSON.parse(text).grants?.file ?? null;
+  } catch {
+    return undefined;
   }
 }
 
@@ -371,7 +385,16 @@ export function check({ root, base = null, releaseDay = null }) {
     let baseText = null;
     if (base) {
       if (!refExists(root, base)) errors.push(`base ${base} cannot be read, so the grants list was not compared (fetch it, or pass --base)`);
-      else baseText = readBase(root, base, map.grants.file);
+      else {
+        // The base's own map says where its list was: a renamed list is still
+        // compared. A base that names none has nothing to compare.
+        const baseFile = baseGrantsFile(root, base);
+        if (baseFile === undefined) errors.push(`licensing.json at base ${base} cannot be parsed, so the grants list was not compared`);
+        else if (baseFile !== null) {
+          baseText = readBase(root, base, baseFile);
+          if (baseText === null) errors.push(`${baseFile}: named by licensing.json at base ${base} but cannot be read there, so the grants list was not compared`);
+        }
+      }
     }
     if (baseText !== null) {
       const headTexts = new Set(head.map((e) => e.text));
