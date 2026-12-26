@@ -15,6 +15,9 @@
  *     tool requires `run-regression.sh --verify-shards DIR` to accept;
  *   - the storage-layout guard's recorded file, hashed as committed.
  *
+ * A tag after the pre-refactor reference also needs the second round complete
+ * for the commit (`second-round.mjs`, #5016), or no record is written.
+ *
  * The record names the commit it was built from and the digest of its source
  * (§3.2's rule: every tracked file but contracts/baseline/; a file cannot name
  * the commit that contains it, nor hash a tree that contains it), the tag's message carries the record's hash,
@@ -48,6 +51,8 @@ import {
 } from './lib/baseline.mjs';
 import { librariesAt, treeEntries } from './lib/baseline-git.mjs';
 import { buildAt } from './baseline-check.mjs';
+import { findSolc } from './check-signer-seam.mjs';
+import { gateHead } from './second-round.mjs';
 
 const CONTRACTS_DIR = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const REPO = resolve(CONTRACTS_DIR, '..');
@@ -95,6 +100,12 @@ export function main(argv = process.argv.slice(2)) {
   const dirty = git(['status', '--porcelain', '--untracked-files=no']);
   if (dirty && !opt.dirtyOk) {
     console.error(`baseline-record: the working tree has uncommitted changes; a record is made from a clean commit:\n${dirty}`);
+    return 1;
+  }
+  // An audit or mainnet tag is made only of code that was read again, fresh
+  // and in full, after the refactor (#5016). Asked before the long build.
+  if (!gateHead({ ref: opt.tag, solc: findSolc(), log: console.error })) {
+    console.error(`baseline-record: ${opt.tag} is not made: the second round is not complete (#5016)`);
     return 1;
   }
   const gasGaps = gasCompleteness(existsSync(opt.gas) ? collectGas(opt.gas) : {}, JSON.parse(readFileSync(join(REPO, GAS_BUDGETS_FILE), 'utf8')));

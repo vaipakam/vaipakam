@@ -46,6 +46,17 @@ contract RatePricedLendingAssetTest is OfferBookBoundsTest {
         _lend(100e18); // lends mockERC20 against mockCollateralERC20
     }
 
+    /// @dev The borrower's signed terms for `offerId`. An external call of its
+    ///      own: inlined into the test, the build ran one slot past solc's
+    ///      stack limit.
+    function signedTerms(uint256 offerId)
+        external
+        returns (LibAcceptTerms.AcceptTerms memory t, bytes memory sig)
+    {
+        t = LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
+        sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+    }
+
     /// @custom:spec PRC-156 extra
     function test_ALoanFromAnOfferPostedBeforeTheBindingIsRefused() public {
         uint256 offerId = _lend(100e18);
@@ -54,9 +65,7 @@ contract RatePricedLendingAssetTest is OfferBookBoundsTest {
         _markRatePriced(mockERC20);
         // Build and sign first, so the helper's view calls don't take the
         // expected revert.
-        LibAcceptTerms.AcceptTerms memory t =
-            LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
-        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+        (LibAcceptTerms.AcceptTerms memory t, bytes memory sig) = this.signedTerms(offerId);
         vm.expectRevert(abi.encodeWithSelector(LibPriceGuard.RatePricedLendingAsset.selector, mockERC20));
         vm.prank(borrower);
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);

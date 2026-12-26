@@ -97,6 +97,8 @@ export interface MachineRow {
   roleNote: string | null;
   build: string | null;
   signer: string | null;
+  /** Which provider answered last on each network (`providerNotices.ts`), as of `tickAt`. */
+  providers: string | null;
   tickAt: number | null;
   updateAt: number | null;
   updateResult: string | null;
@@ -123,6 +125,8 @@ export async function recordTickRole(
     roleNote: string | null;
     build: string;
     signer: string | null;
+    /** Null from a runner that declined: it reads no network. */
+    providers: string | null;
     nowMs: number;
     update: UpdateRecord | null;
   },
@@ -130,11 +134,12 @@ export async function recordTickRole(
   try {
     await db
       .prepare(
-        `INSERT INTO keeper_machine (runner_id, role, role_note, build, signer, tick_at, update_at, update_result)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        `INSERT INTO keeper_machine (runner_id, role, role_note, build, signer, tick_at, update_at, update_result, providers)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (runner_id) DO UPDATE SET
            role = excluded.role, role_note = excluded.role_note, build = excluded.build,
            signer = COALESCE(excluded.signer, keeper_machine.signer), tick_at = excluded.tick_at,
+           providers = excluded.providers,
            update_at = COALESCE(excluded.update_at, keeper_machine.update_at),
            update_result = COALESCE(excluded.update_result, keeper_machine.update_result)`,
       )
@@ -147,6 +152,7 @@ export async function recordTickRole(
         row.nowMs,
         row.update?.at ?? null,
         row.update?.result ?? null,
+        row.providers === null || row.providers === '' ? null : clip(row.providers, 500),
       )
       .run();
     return true;
@@ -198,7 +204,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? 
 export async function readMachines(db: D1Database): Promise<MachineRow[]> {
   const r = await db
     .prepare(
-      `SELECT runner_id, role, role_note, build, signer, tick_at, update_at, update_result, ready, ready_note, ready_at
+      `SELECT runner_id, role, role_note, build, signer, providers, tick_at, update_at, update_result, ready, ready_note, ready_at
        FROM keeper_machine ORDER BY runner_id`,
     )
     .all<Record<string, unknown>>();
@@ -208,6 +214,7 @@ export async function readMachines(db: D1Database): Promise<MachineRow[]> {
     roleNote: str(x.role_note),
     build: str(x.build),
     signer: str(x.signer),
+    providers: str(x.providers),
     tickAt: num(x.tick_at),
     updateAt: num(x.update_at),
     updateResult: str(x.update_result),
@@ -410,6 +417,7 @@ export function formatOpsStatus(
       }`,
     );
     if (m.signer !== null) out.push(`    signs as ${m.signer}`);
+    if (m.providers !== null) out.push(`    providers at that tick (network, answered last/of): ${m.providers}`);
   }
   for (const n of networks) {
     out.push(`Network ${n.chainId}:`);

@@ -24,7 +24,14 @@ import {VaipakamTimelock} from "../../src/governance/VaipakamTimelock.sol";
  *             same address as every other network that passes;
  *           - the runtime code at it must be this build's, immutables aside
  *             (a planned address no longer proves the code, CREATE3 being
- *             blind to it).
+ *             blind to it) and the compiler's metadata hash aside: that
+ *             hash covers the folder the tree was built in, so the same
+ *             source built on two machines carries two hashes.
+ *         What the code comparison leaves out is read on its own: the vault
+ *         proxy's creation code hash, which decides every user's vault
+ *         address, must be the one the plan records for the namespace, and
+ *         the position token and the vault beacon must name the recorded
+ *         Diamond.
  *         A row whose launch list row (`launchRow`) the network declares not
  *         installed may be absent; a recorded one is still checked.
  *         The owner-made rows (the governance multisig) are compared with the
@@ -38,6 +45,11 @@ import {VaipakamTimelock} from "../../src/governance/VaipakamTimelock.sol";
  */
 library LaunchAddressPlan {
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    /// @dev solc's metadata map up to its 32-byte hash: a 2-entry CBOR map, the
+    ///      key "ipfs", a 34-byte value and the sha2-256 multihash prefix.
+    bytes10 private constant IPFS_HASH_MARKER = 0xa2646970667358221220;
+    /// @dev The map's next key, "solc", right behind the hash.
+    bytes6 private constant SOLC_KEY = 0x64736f6c6343;
 
     struct Finding {
         string label;
@@ -72,7 +84,7 @@ library LaunchAddressPlan {
     {
         uint256 rows = _count(plan, ".contracts");
         uint256 owned = _count(plan, ".ownerMade");
-        out = new Finding[](rows + owned);
+        out = new Finding[](rows + owned + 2);
         if (_eq(ns, "local")) {
             for (uint256 i; i < out.length; ++i) out[i] = Finding("local", "ok", "a local node has no address plan");
             return out;
@@ -83,6 +95,55 @@ library LaunchAddressPlan {
         for (uint256 i; i < owned; ++i) {
             out[rows + i] = _ownerMade(plan, handoverJson, ns, string.concat(".ownerMade[", VM.toString(i), "]"));
         }
+        out[rows + owned] = _vaultProxyCode(plan, addressesJson, ns);
+        out[rows + owned + 1] = _boundToDiamond(addressesJson);
+    }
+
+    /// @dev Two networks built in two folders hold two vault proxy creation
+    ///      codes, equal but for the metadata hash, and would give one user
+    ///      two vault addresses. So the beacon's own hash is held to the one
+    ///      the plan records.
+    function _vaultProxyCode(string memory plan, string memory addressesJson, string memory ns)
+        private
+        view
+        returns (Finding memory f)
+    {
+        f = Finding("VaultProxyCode", "unknown", string.concat("no vault proxy code hash recorded for ", ns));
+        string memory planned = VM.parseJsonString(plan, string.concat(".namespaces.", ns, ".vaultProxyInitCodeHash"));
+        if (bytes(planned).length == 0) return f;
+        (bool read, bytes32 live) =
+            _word(HandoverPlan.readOptional(addressesJson, "vaultBeacon"), "PROXY_INIT_CODE_HASH()");
+        if (!read) {
+            f.detail = "the vault beacon's PROXY_INIT_CODE_HASH() was not read";
+            return f;
+        }
+        f.status = live == VM.parseBytes32(planned) ? "ok" : "differs";
+        f.detail = string.concat("live ", VM.toString(live), ", planned ", planned);
+    }
+
+    /// @dev The Diamond each satellite was built for is an immutable, so the
+    ///      code comparison does not see it.
+    function _boundToDiamond(string memory addressesJson) private view returns (Finding memory f) {
+        f = Finding("SatelliteDiamond", "ok", "the position token and the vault beacon name the recorded Diamond");
+        bytes32 diamond = bytes32(uint256(uint160(HandoverPlan.readOptional(addressesJson, "diamond"))));
+        string[2] memory keys = ["positionNFT", "vaultBeacon"];
+        for (uint256 i; i < keys.length; ++i) {
+            (bool read, bytes32 named) = _word(HandoverPlan.readOptional(addressesJson, keys[i]), "diamond()");
+            if (!read || diamond == bytes32(0)) {
+                f.status = "unknown";
+                f.detail = string.concat(keys[i], ": the Diamond it names was not read");
+            } else if (named != diamond) {
+                return Finding(f.label, "differs", string.concat(keys[i], " names another Diamond"));
+            }
+        }
+    }
+
+    /// @dev One word answered by `sig` at `at`; `read` is false when nothing
+    ///      answers there.
+    function _word(address at, string memory sig) private view returns (bool read, bytes32 word) {
+        (bool ok, bytes memory ret) = at.staticcall(abi.encodeWithSignature(sig));
+        read = ok && ret.length == 32;
+        if (read) word = abi.decode(ret, (bytes32));
     }
 
     /// @notice The worst status of `findings`: differs over unknown over ok.
@@ -109,8 +170,8 @@ library LaunchAddressPlan {
     }
 
     /// @notice Whether the runtime code at `at` is `artifact`'s in this
-    ///         build, with the bytes the artifact leaves for immutables
-    ///         ignored on both sides.
+    ///         build, with the bytes the artifact leaves for immutables and
+    ///         each metadata hash ({sameButMetadataHash}) ignored on both sides.
     function codeIsThisBuild(address at, string memory artifact) internal view returns (bool) {
         if (!isPlannedArtifact(artifact)) revert ArtifactNotImported(artifact);
         bytes memory built = VM.getDeployedCode(artifact);
@@ -134,7 +195,40 @@ library LaunchAddressPlan {
                 }
             }
         }
-        return keccak256(live) == keccak256(built);
+        return sameButMetadataHash(built, live);
+    }
+
+    /// @notice Whether `live` is `built` byte for byte, except the 32 bytes of
+    ///         each metadata hash. solc hashes its settings into them, and
+    ///         forge's import map names the build folder there. Only bytes
+    ///         where `built` itself carries solc's metadata marker are left
+    ///         out, the marker around them must match too, and a contract
+    ///         whose code embeds another carries more than one.
+    function sameButMetadataHash(bytes memory built, bytes memory live) internal pure returns (bool) {
+        if (live.length != built.length) return false;
+        uint256 n = built.length;
+        uint256 hashAt = type(uint256).max;
+        for (uint256 i; i < n; ++i) {
+            if (built[i] == IPFS_HASH_MARKER[0] && _metadataAt(built, i)) hashAt = i + IPFS_HASH_MARKER.length;
+            // The hash's own 32 bytes; everything around them is compared.
+            if (i >= hashAt && i - hashAt < 32) continue;
+            if (live[i] != built[i]) return false;
+        }
+        return true;
+    }
+
+    /// @dev Whether solc's metadata map starts at `i`, its hash followed by
+    ///      the next key.
+    function _metadataAt(bytes memory code, uint256 i) private pure returns (bool) {
+        uint256 key = i + IPFS_HASH_MARKER.length + 32;
+        if (key + SOLC_KEY.length > code.length) return false;
+        for (uint256 k; k < IPFS_HASH_MARKER.length; ++k) {
+            if (code[i + k] != IPFS_HASH_MARKER[k]) return false;
+        }
+        for (uint256 k; k < SOLC_KEY.length; ++k) {
+            if (code[key + k] != SOLC_KEY[k]) return false;
+        }
+        return true;
     }
 
     function _row(

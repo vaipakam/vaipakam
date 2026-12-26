@@ -4,6 +4,7 @@
  * and the contracts it watches, read from the deployment record.
  */
 import { getDeployment } from '@vaipakam/contracts/deployments';
+import { StatedFailure } from '@vaipakam/lib/nodeRpc';
 import { watchedAddresses } from '@vaipakam/lib/watchedContracts';
 import type { PassMode } from './record';
 
@@ -46,7 +47,7 @@ export { watchedAddresses };
  */
 export function planFor(cap: CapabilityResult, explorerConfigured: boolean): ChainPlan {
   const dep = getDeployment(cap.chainId) as unknown as Record<string, unknown> | undefined;
-  if (!dep) throw new Error(`chain ${cap.chainId} has no deployment record`);
+  if (!dep) throw new StatedFailure(`chain ${cap.chainId} has no deployment record`);
   const watched = watchedAddresses(dep);
   const direct = DIRECT_KEYS.map((k) => dep[k]).filter((v): v is string => typeof v === 'string').map((v) => v.toLowerCase());
   let mode: PassMode;
@@ -61,13 +62,13 @@ export function planFor(cap: CapabilityResult, explorerConfigured: boolean): Cha
       // No network's measured cost puts it inside the bound today, so the
       // continuous scan is not built. A result that selects it is refused
       // by name rather than run as something else.
-      throw new Error(`chain ${cap.chainId}: the capability check selects block-scan, which this pass does not run yet`);
+      throw new StatedFailure(`chain ${cap.chainId}: the capability check selects block-scan, which this pass does not run yet`);
     default:
-      throw new Error(`chain ${cap.chainId}: unknown mode ${String(cap.failedTransactionMode)}`);
+      throw new StatedFailure(`chain ${cap.chainId}: unknown mode ${String(cap.failedTransactionMode)}`);
   }
   const range = cap.capabilities.traceFilter?.largestRange;
   if (mode === 'trace-filter' && !(typeof range === 'number' && range > 0)) {
-    throw new Error(`chain ${cap.chainId}: trace-filter mode but the capability check states no usable range`);
+    throw new StatedFailure(`chain ${cap.chainId}: trace-filter mode but the capability check states no usable range`);
   }
   return {
     chainId: cap.chainId,

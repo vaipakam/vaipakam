@@ -776,17 +776,16 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
     }
 
     /**
-     * @notice Returns true iff the configured sanctions oracle reports
-     *         `who` as currently flagged. Returns false when no oracle
-     *         is configured (screening disabled) or when the oracle
-     *         call itself reverts — fail-open on infrastructure
-     *         failure, since the alternative would brick every
-     *         interaction whenever the oracle has an outage.
+     * @notice Whether `who` is refused as flagged on a step that opens
+     *         nothing: a withdrawal, a claim, a payment, a close-out, a token
+     *         move. The same answer as {isRecipientBarred}: true when the
+     *         platform's own list flags `who`, or when that list cannot be
+     *         read and `who` was confirmed flagged earlier. False when no list
+     *         is configured (screening disabled).
      *
-     *         Intended for UI pre-flight checks so a wallet sees a
-     *         clear "you are on a sanctions list; this action will
-     *         revert" message before signing — rather than a raw
-     *         revert from the subsequent tx.
+     *         For a check before signing one of those steps. A step that
+     *         opens a position or brings new money in reads
+     *         {openingSanctionsStatus} instead (PLT-065, PLT-067).
      * @param who The address to query.
      */
     function isSanctionedAddress(address who) external view returns (bool) {
@@ -807,6 +806,18 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
     /// @param who The address to query.
     function sanctionsStatus(address who) external view returns (LibVaipakam.SanctionsRead) {
         return LibVaipakam.sanctionsStatus(who);
+    }
+
+    /// @notice The three-way read an OPENING step screens `who` by: the whole
+    ///         screen, a second one included, where {sanctionsStatus} asks the
+    ///         platform's own list alone (PLT-065, PLT-067). It answers the
+    ///         opening rule itself: `Clean` (0) passes, `Flagged` (1) and
+    ///         `Unavailable` (2) refuse. With no list configured nothing is
+    ///         refused, so it reads `Clean`; {sanctionsStatus} reads
+    ///         `Unavailable` there.
+    /// @param who The address to query.
+    function openingSanctionsStatus(address who) external view returns (LibVaipakam.SanctionsRead) {
+        return LibVaipakam.openingSanctionsStatus(who);
     }
 
     /// @notice #1123 — a wallet was (de)registered in the confirmed-flagged

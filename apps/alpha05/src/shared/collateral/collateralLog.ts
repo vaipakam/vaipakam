@@ -28,10 +28,15 @@ function eventsOf(logs: readonly Log[], diamond: Hex, loanId: bigint, eventName:
 
 export interface Added {
   newCollateralAmount: bigint;
-  /** 1e18-scaled; 0 when the protocol could not compute it. */
+  /** 1e18-scaled. The protocol records this and `newLtv` both as 0 when it
+   *  could not read either ({@link figuresKnown}). */
   newHf: bigint;
   newLtv: bigint;
 }
+
+/** Whether the log's figures are readings: both 0 means the protocol could
+ *  not read them, and neither is then stated as a figure. */
+export const figuresKnown = (a: Pick<Added, 'newHf' | 'newLtv'>): boolean => a.newHf !== 0n || a.newLtv !== 0n;
 
 function figures(last: Args | undefined): Added | null {
   if (!last || last.newCollateralAmount === undefined) return null;

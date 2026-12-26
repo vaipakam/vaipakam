@@ -31,7 +31,8 @@ afterEach(() => {
 
 describe('AlertDelivery — Push through the shared rail', () => {
   it('reads both Push settings from the env in one place', () => {
-    expect(pushRailConfigOf({ PUSH_CHANNEL_PK: 'k', PUSH_CHANNEL_ADDRESS: '0xabc' } as Env)).toEqual({
+    expect(pushRailConfigOf({ PUSH_ALERTS_OFFERED: 'true', PUSH_CHANNEL_PK: 'k', PUSH_CHANNEL_ADDRESS: '0xabc' } as Env)).toEqual({
+      offered: 'true',
       channelPk: 'k',
       channelAddress: '0xabc',
     });
@@ -40,7 +41,7 @@ describe('AlertDelivery — Push through the shared rail', () => {
   it('discloses an unusable rail once per pass, with its reason and a count', async () => {
     armHeldFence([CHAIN]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const alerts = new AlertDelivery({ PUSH_CHANNEL_PK: undefined } as unknown as Env, null);
+    const alerts = new AlertDelivery({ PUSH_ALERTS_OFFERED: 'true', PUSH_CHANNEL_PK: undefined } as unknown as Env, null);
     await alerts.deliver(alert('0x' + '1'.repeat(40)));
     await alerts.deliver(alert('0x' + '2'.repeat(40)));
     await alerts.deliver(alert(null)); // no Push subscription: not counted
@@ -57,6 +58,7 @@ describe('AlertDelivery — Push through the shared rail', () => {
     armHeldFence([CHAIN]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const alerts = new AlertDelivery({
+      PUSH_ALERTS_OFFERED: 'true',
       PUSH_CHANNEL_PK: '0x' + '11'.repeat(32),
       PUSH_CHANNEL_ADDRESS: 'not-an-address',
     } as unknown as Env, null);
@@ -66,6 +68,25 @@ describe('AlertDelivery — Push through the shared rail', () => {
       '[preGraceWatcher] Push rail unavailable (channel-malformed): 1 alert(s) not sent by Push this pass',
       '[preGraceWatcher] Telegram unavailable (AGENT_ORIGIN is unset): 1 alert(s) not sent by Telegram this pass',
     ]);
+  });
+
+  it('sends no Push and says nothing about it while Push alerts are not offered', async () => {
+    armHeldFence([CHAIN]);
+    const fetched = vi.fn();
+    vi.stubGlobal('fetch', fetched);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const alerts = new AlertDelivery({ PUSH_CHANNEL_PK: '0x' + '11'.repeat(32) } as unknown as Env, null);
+      await alerts.deliver(alert('0x' + '1'.repeat(40)));
+      alerts.disclose('watcher');
+      expect(fetched).not.toHaveBeenCalled();
+      // A choice, so no Push line; Telegram's own state is still said.
+      expect(warn.mock.calls.map((c) => c[0])).toEqual([
+        '[watcher] Telegram unavailable (AGENT_ORIGIN is unset): 1 alert(s) not sent by Telegram this pass',
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('prints nothing for a pass with no Push alerts', () => {
@@ -156,10 +177,10 @@ describe('the keeper publishes its Push rail status for the agent (#2667)', () =
   it('writes one row, replaced on each run, in the encoding the agent reads back', async () => {
     const shared = createSharedD1();
     const DB = shared.d1 as Env['DB'];
-    await publishRailStatus({ DB, PUSH_CHANNEL_PK: undefined, PUSH_CHANNEL_ADDRESS: undefined }, 100);
+    await publishRailStatus({ DB, PUSH_ALERTS_OFFERED: 'true', PUSH_CHANNEL_PK: undefined, PUSH_CHANNEL_ADDRESS: undefined }, 100);
     expect(rowOf(shared)).toEqual([{ sender: 'keeper', usable: 0, reason: 'signer-unset', channel: null, observed_at: 100 }]);
     const key = generatePrivateKey();
-    await publishRailStatus({ DB, PUSH_CHANNEL_PK: key, PUSH_CHANNEL_ADDRESS: CHANNEL }, 160);
+    await publishRailStatus({ DB, PUSH_ALERTS_OFFERED: 'true', PUSH_CHANNEL_PK: key, PUSH_CHANNEL_ADDRESS: CHANNEL }, 160);
     const rows = rowOf(shared) as unknown as PublishedRailRow[];
     expect(rows).toEqual([{ sender: 'keeper', usable: 1, reason: null, channel: CHANNEL, observed_at: 160 }]);
     expect(readPublishedRail(rows[0])).toEqual({ status: { usable: true, channel: CHANNEL }, observedAt: 160 });

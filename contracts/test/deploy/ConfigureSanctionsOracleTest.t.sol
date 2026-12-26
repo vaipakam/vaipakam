@@ -46,6 +46,18 @@ contract FixedSanctionsList {
     }
 }
 
+/// @dev An overlay the admin alone controls, with no upstream, that answers
+///      for the whole screen but not for its own record alone.
+contract OneQuestionOverlay is FixedSanctionsList {
+    address public immutable owner;
+    address public constant pendingOwner = address(0);
+    address public constant upstream = address(0);
+
+    constructor(address owner_) {
+        owner = owner_;
+    }
+}
+
 /**
  * @title  ConfigureSanctionsOracleTest
  * @notice #2439 — what `ConfigureSanctionsOracle` sets and records: on a
@@ -204,6 +216,22 @@ contract ConfigureSanctionsOracleTest is Test {
         address configured = d.getSanctionsOracle();
         assertTrue(configured != address(layered), "the layered overlay is not reused");
         assertEq(address(TestnetSanctionsOverlay(configured).upstream()), address(0));
+        _cleanup();
+    }
+
+    /// @notice A recorded overlay is reused only if it answers for its own
+    ///         record alone (PLT-067).
+    function test_Testnet_RecordedOverlayWithoutTheOwnListRead_IsReplaced() public {
+        StubSanctionsDiamond d = new StubSanctionsDiamond(admin);
+        ConfigureSanctionsOracle s = _script(84532, "own-list-read", address(d));
+        OneQuestionOverlay one = new OneQuestionOverlay(admin);
+        vm.writeJson(vm.toString(address(one)), _file(), ".sanctionsTestnetOverlay");
+
+        s.run();
+
+        address configured = d.getSanctionsOracle();
+        assertTrue(configured != address(one), "not reused");
+        assertFalse(TestnetSanctionsOverlay(configured).listedByOwnList(admin));
         _cleanup();
     }
 

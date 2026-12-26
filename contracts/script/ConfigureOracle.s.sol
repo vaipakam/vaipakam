@@ -68,7 +68,6 @@ interface IUniswapV3FactoryView {
  *      Example (Base Sepolia):
  *        BASE_SEPOLIA_WETH_ADDRESS=0x4200...06 \
  *        BASE_SEPOLIA_ETH_USD_FEED=0x4aDC...cb1 \
- *        BASE_SEPOLIA_SEQUENCER_UPTIME_FEED=0xBCF8...433 \
  *        VPFI_STABLE_FEED_SYMBOLS=USDC \
  *        BASE_SEPOLIA_USDC_FEED=0xd303...Ce7 \
  *          forge script script/ConfigureOracle.s.sol --rpc-url base_sepolia --broadcast

@@ -367,7 +367,7 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
         uint256 usable = LibReadyBalance.spendableViaHost(owner, asset);
         if (usable > free) usable = free;
         uint256 fromVault = usable >= amount ? amount : usable;
-        LibDepositoryLedger.spend(owner, asset, 0, fromVault);
+        LibDepositoryLedger.debit(owner, asset, 0, fromVault);
         LibReadyBalance.spendViaHost(owner, asset, fromVault);
         if (fromVault == amount) return 0;
         fromWallet = amount - fromVault;

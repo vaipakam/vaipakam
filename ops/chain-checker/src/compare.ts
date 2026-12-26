@@ -5,7 +5,8 @@
  */
 import { decodeEventLog, type Abi, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
-import { autoLendRanges, type BookSlot } from '@vaipakam/lib/lendBookAnswer';
+import { POSITION_NFT_INDEXED_EVENTS } from '@vaipakam/lib/positionNft';
+import { autoLendRanges, BASKET_SLOT_COLLATERAL, type BookSlot } from '@vaipakam/lib/lendBookAnswer';
 import { CHAIN_LOAN_STATUS, type ChainFunded, type ChainLoan, type ChainSlot, type Finding, type IndexActivityRow, type IndexLendBook, type IndexLoan, type ReceiptLog } from './types';
 
 /** The index statuses that state each chain status. The index files an HF
@@ -47,8 +48,10 @@ export interface LoanInputs {
    *  active (null: the index has no such loan). */
   indexById: ReadonlyMap<number, IndexLoan | null>;
   /** The chain's record of each loan the index lists as active that is not
-   *  on the chain's active list. */
-  chainById: ReadonlyMap<number, ChainLoan>;
+   *  on the chain's active list (null: the chain has no such loan). */
+  chainById: ReadonlyMap<number, ChainLoan | null>;
+  /** Ids on the chain's own active list for which it holds no loan record. */
+  chainListedNoRecord: readonly number[];
 }
 
 /** Loans: the open id sets, then each open loan's status, principal, tokens and holders. */
@@ -68,6 +71,11 @@ export function compareLoans(i: LoanInputs): Finding[] {
     }
     if (!statusMatches(v.loan.status, idx.status)) {
       out.push({ key: `loan:${c}:${id}:status`, kind: 'loan-status', text: `loan ${id}: the chain says ${status}, the index says ${idx.status}` });
+    }
+    // The active list is an answer of its own: a reader who lists the active
+    // loans never asks for this one by id.
+    if (v.loan.status === 0 && idx.status === 'active' && !indexActive.has(id)) {
+      out.push({ key: `loan:${c}:${id}:not-in-list`, kind: 'loan-missing', text: `loan ${id} is Active on the chain and in its own index record, but missing from the index's active list` });
     }
     if (String(v.loan.principal) !== String(idx.principal)) {
       out.push({ key: `loan:${c}:${id}:principal`, kind: 'loan-principal', text: `loan ${id}: principal on the chain ${v.loan.principal}, in the index ${idx.principal}` });
@@ -91,10 +99,16 @@ export function compareLoans(i: LoanInputs): Finding[] {
     }
   }
 
+  // The chain disagreeing with itself. An index row for such an id is reported
+  // below as well: the chain has no loan behind it.
+  for (const id of i.chainListedNoRecord) {
+    out.push({ key: `loan:${c}:${id}:no-record`, kind: 'loan-status', text: `loan ${id} is on the chain's own active list but the chain has no such loan` });
+  }
+
   for (const [id] of indexActive) {
     if (chainOpenIds.has(id)) continue;
-    const l = i.chainById.get(id);
-    if (!l || l.id === 0n) {
+    const l = i.chainById.get(id) ?? null;
+    if (l === null) {
       out.push({ key: `loan:${c}:${id}:not-on-chain`, kind: 'loan-status', text: `loan ${id} is active in the index but the chain has no such loan` });
     } else if (l.status === 0) {
       out.push({ key: `loan:${c}:${id}:not-listed`, kind: 'loan-status', text: `loan ${id} is Active on the chain but missing from the chain's own active list` });
@@ -121,6 +135,10 @@ export function compareOffers(chainId: number, chainOpen: readonly bigint[], ind
 
 /** A pair key, lower case. */
 export const pairKey = (lendingAsset: string, collateralAsset: string): string => `${lendingAsset.toLowerCase()}/${collateralAsset.toLowerCase()}`;
+
+/** Whether a pair key is a real pair. A basket slot accepts several assets and
+ *  has the zero address as its collateral key, which is no pair. */
+export const isPair = (key: string): boolean => key.split('/')[1] !== BASKET_SLOT_COLLATERAL;
 
 /**
  * The chain's Auto-lend slots and balances, grouped by pair, as the book's
@@ -215,6 +233,9 @@ export interface ActivityEmitters {
   accountVault: string | null;
 }
 
+/** The key an activity row's difference is recognised by from run to run. */
+export const activityKey = (chainId: number, row: Pick<IndexActivityRow, 'txHash' | 'logIndex'>): string => `activity:${chainId}:${row.txHash.toLowerCase()}:${row.logIndex}`;
+
 /**
  * One sampled activity row against its transaction's receipt: the log at that
  * log index must be in the same block, come from a contract the indexer reads
@@ -224,7 +245,7 @@ export interface ActivityEmitters {
  * for its own readers; only shared fields are compared.
  */
 export function compareActivityRow(chainId: number, row: IndexActivityRow, log: ReceiptLog | null | 'no-receipt', emitters: ActivityEmitters): ActivityVerdict {
-  const key = `activity:${chainId}:${row.txHash.toLowerCase()}:${row.logIndex}`;
+  const key = activityKey(chainId, row);
   const where = `activity row ${row.kind} at ${row.txHash}#${row.logIndex}`;
   if (log === 'no-receipt') return { finding: { key, kind: 'activity', text: `${where}: the chain has no such transaction` } };
   if (log === null) return { finding: { key, kind: 'activity', text: `${where}: the transaction has no log at that index` } };
@@ -234,18 +255,18 @@ export function compareActivityRow(chainId: number, row: IndexActivityRow, log: 
   // The emitter first: the same event from any other contract (another
   // Diamond, a copy of a vault's events) is not this deployment's activity.
   const emitter = log.address.toLowerCase();
-  const who =
+  const from: { who: string; abi: Abi } | null =
     emitter === emitters.diamond.toLowerCase()
-      ? 'the Diamond'
+      ? { who: 'the Diamond', abi: DIAMOND_ABI_VIEM as Abi }
       : emitter === emitters.positionNft.toLowerCase()
-        ? 'the position token'
+        ? { who: 'the position token', abi: POSITION_NFT_INDEXED_EVENTS as Abi }
         : emitters.accountVault !== null && emitter === emitters.accountVault.toLowerCase()
-          ? "the account's vault"
+          ? { who: "the account's vault", abi: VaultProtectionABI as Abi }
           : null;
-  if (who === null) {
+  if (from === null) {
     return { finding: { key, kind: 'activity', text: `${where}: the log was emitted by ${emitter}, not by the Diamond, the position token or the account's recorded vault` } };
   }
-  const abi = who === "the account's vault" ? (VaultProtectionABI as Abi) : DIAMOND_ABI_VIEM;
+  const { who, abi } = from;
   let decoded: { eventName: string; args: Record<string, unknown> };
   try {
     const d = decodeEventLog({ abi, topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex, strict: false });

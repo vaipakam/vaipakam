@@ -146,7 +146,7 @@ library LibForcedSaleBook {
             ),
             (uint256, bool)
         );
-        uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
             asset: loan.principalAsset,
             amount: lenderNet,
             assetType: LibVaipakam.AssetType.ERC20,
@@ -160,11 +160,6 @@ library LibForcedSaleBook {
         // terminal transition records both holders again; the marker is
         // idempotent (first-write-wins for a still-flagged party).
         LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-        // #592 — reserve VPFI lender proceeds against the unstake path until
-        // the current holder claims; ClaimFacet releases.
-        if (!parked && loan.principalAsset == s.vpfiToken) {
-            LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, loan.principalAsset, lenderKept);
-        }
         lenderPaid = lenderNet;
 
         if (sp.extra > 0) {

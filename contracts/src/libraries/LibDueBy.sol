@@ -23,7 +23,8 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *         through {resolve} (or reads a stored row through {term}), so the
  *         match term check, the Auto-lend slot's longest term and lend-until,
  *         the cadence admission, the initiation fee, the accept-terms check
- *         and the loan's own term all read the same figure.
+ *         and the loan's own term all read the same figure. An edit of a
+ *         posted offer is admitted on that figure too ({term}).
  *
  *         `Offer.durationDays` on a due-by request holds the term as of its
  *         creation (what the book shows until a fill), never a term of its
@@ -113,6 +114,46 @@ library LibDueBy {
         if (ok) o.durationDays = d;
     }
 
+    /// @notice Whether an offer of this kind may name a due-by date: only a
+    ///         borrower's ERC-20 request.
+    function mayCarryDate(LibVaipakam.OfferType offerType, LibVaipakam.AssetType assetType)
+        internal
+        pure
+        returns (bool)
+    {
+        return offerType == LibVaipakam.OfferType.Borrower && assetType == LibVaipakam.AssetType.ERC20;
+    }
+
+    /// @notice Whether an offer's end leaves every fill it can take one whole
+    ///         day before the date: it names an end, at least {MIN_TERM_DAYS}
+    ///         before `dueBy`.
+    function endsInTime(uint64 expiresAt, uint64 dueBy) internal pure returns (bool) {
+        unchecked {
+            // Two uint64 times and one day cannot overflow a uint256.
+            return expiresAt != 0 && uint256(expiresAt) + MIN_TERM_DAYS * LibVaipakam.ONE_DAY <= uint256(dueBy);
+        }
+    }
+
+    /// @notice Whether creation would accept the term `p` names, for a view
+    ///         that answers before the offer exists (a signed offer's
+    ///         preview): its own term, or a date and no term on a request
+    ///         that may carry one and ends in time; and no longer than the
+    ///         longest term offered. The same rules as {createTerm} and
+    ///         {admitOnBook}, read as one answer.
+    /// @dev    A date less than one whole day away needs no answer of its
+    ///         own: a request that ends in time has then already expired. A
+    ///         refinance request is not asked: its one caller refuses that
+    ///         shape with or without a date.
+    function wouldCreate(LibVaipakam.CreateOfferParams memory p) internal view returns (bool) {
+        uint256 days_ = p.durationDays;
+        uint64 dueBy = p.dueBy;
+        if (dueBy != 0) {
+            if (days_ != 0 || !mayCarryDate(p.offerType, p.assetType) || !endsInTime(p.expiresAt, dueBy)) return false;
+            days_ = daysLeft(dueBy, block.timestamp);
+        }
+        return days_ != 0 && days_ <= LibVaipakam.cfgMaxOfferDurationDays();
+    }
+
     /// @notice The term an offer is created with: its own term when it names
     ///         no due-by date, the whole days left to the date otherwise
     ///         (zero when none is left; the book refuses that by name).
@@ -141,14 +182,13 @@ library LibDueBy {
         LibVaipakam.Offer storage o = s.offers[offerId];
         uint64 dueBy = o.dueBy;
         if (dueBy == 0) return;
-        if (o.offerType != LibVaipakam.OfferType.Borrower || o.assetType != LibVaipakam.AssetType.ERC20) {
-            revert DueByNotBorrowerErc20Request();
-        }
+        if (!mayCarryDate(o.offerType, o.assetType)) revert DueByNotBorrowerErc20Request();
         if (o.refinanceTargetLoanId != 0) revert DueByOnRefinanceRequest(o.refinanceTargetLoanId);
         uint256 loanId = s.takeoverOfferLoan[offerId];
         if (loanId != 0) revert DueByOnHandover(loanId);
         term(0, dueBy);
-        uint256 lastFillAt = uint256(dueBy) - MIN_TERM_DAYS * LibVaipakam.ONE_DAY;
-        if (o.expiresAt == 0 || uint256(o.expiresAt) > lastFillAt) revert DueByEndTooLate(o.expiresAt, lastFillAt);
+        if (!endsInTime(o.expiresAt, dueBy)) {
+            revert DueByEndTooLate(o.expiresAt, uint256(dueBy) - MIN_TERM_DAYS * LibVaipakam.ONE_DAY);
+        }
     }
 }

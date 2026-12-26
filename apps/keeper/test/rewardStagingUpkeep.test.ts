@@ -178,7 +178,7 @@ class FakeDiamond {
       }
       case 'isTransportBatchPriorityUsed':
         return this.priorityUsed.has(`${a[0]}/${a[1]}`);
-      case 'isSanctionedAddress':
+      case 'isRecipientBarred':
         return this.sanctioned.has(String(a[0]).toLowerCase());
       default:
         throw new Error(`unexpected read ${functionName}`);
@@ -632,7 +632,7 @@ describe('a run', () => {
       src.record(K2, BOB);
       const r = await run();
       expect(d.sent).toEqual([`resolveStagedDayPage(${K2.slice(0, 6)})`]);
-      expect(r.left[0]).toEqual({ subject: `record ${K1.slice(0, 10)}…`, what: expect.stringMatching(/sanctions screen flags.*rewardSanctionsHold/) });
+      expect(r.left[0]).toEqual({ subject: `record ${K1.slice(0, 10)}…`, what: expect.stringMatching(/sanctions screen bars.*rewardSanctionsHold/) });
     });
 
     it('records a page that changed nothing idle, skips it while its state stands, and retries it after a day', async () => {

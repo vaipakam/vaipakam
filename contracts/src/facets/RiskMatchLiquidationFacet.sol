@@ -1032,11 +1032,8 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             // #3760 — through the one lender-side writer: an open advance
             // takes its part; the held store and the reservation carry the
             // holder's.
-            lenderProceeds = LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
+            LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
             LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-            if (loan.principalAsset == s.vpfiToken) {
-                LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, loan.principalAsset, lenderProceeds);
-            }
         }
         uint256 dust = LibLoanCollateral.amount(loan);
         if (dust > 0) {
@@ -1059,7 +1056,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // #3760 — the final row through the one writer: the loan ends here, so
         // an open advance closes, taking its part of the dust in kind and
         // stating anything still unpaid as its shortfall.
-        uint256 dustKept = LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
             asset: dust > 0 ? LibLoanCollateral.asset(loan) : loan.principalAsset,
             amount: dust,
             assetType: LibVaipakam.AssetType.ERC20,
@@ -1067,12 +1064,6 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             quantity: 0,
             claimed: false
         }));
-        // VPFI has a user-facing exit from the vault: reserve the holder's
-        // part of the dust until the claim (the advance's part is reserved by
-        // the host under its own lien).
-        if (dust > 0 && LibLoanCollateral.asset(loan) == s.vpfiToken) {
-            LibEncumbrance.encumberLenderProceeds(loan.id, loan.lender, LibLoanCollateral.asset(loan), dustKept);
-        }
         // #1132 — both holders' fail-closed markers at the terminal host.
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
@@ -1208,7 +1199,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // settles the loan once the borrower side clears.
                 // #3760 — through the one lender-side writer; the holder's part
                 // is what the row keeps and what is reserved below.
-                lenderProceeds = LibLenderSide.setFinal(LibVaipakam.storageSlot(), loan.id, LibVaipakam.ClaimInfo({
+                LibLenderSide.setFinal(LibVaipakam.storageSlot(), loan.id, LibVaipakam.ClaimInfo({
                     asset: loan.principalAsset,
                     amount: lenderProceeds,
                     assetType: LibVaipakam.AssetType.ERC20,
@@ -1220,15 +1211,6 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // (lender for the `lenderClaims` row above, borrower for any
                 // `_retainInternalMatchResidual` over-collateralized residual) are
                 // recorded centrally at the `InternalMatched` transition (terminalize).
-                // #585 — if the proceeds are VPFI, reserve them against the
-                // unstake path (`withdrawVPFIFromVault`) so the stored
-                // lender can't front-run the holder's claim. Released in
-                // `ClaimFacet._claimAsLenderImpl` just before the payout.
-                if (loan.principalAsset == LibVaipakam.storageSlot().vpfiToken) {
-                    LibEncumbrance.encumberLenderProceeds(
-                        loan.id, loan.lender, loan.principalAsset, lenderProceeds
-                    );
-                }
             } else if (leg.exhausted) {
                 _closeExhausted(loan, lenderProceeds);
             } else if (lenderProceeds > 0) {
@@ -1246,7 +1228,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // `heldForLender` is the same accumulator Preclose uses; the
                 // adds compose.)
                 LibVaipakam.Storage storage sa = LibVaipakam.storageSlot();
-                lenderProceeds = LibLenderSide.addHeld(sa, loan.id, loan.principalAsset, lenderProceeds);
+                LibLenderSide.addHeld(sa, loan.id, loan.principalAsset, lenderProceeds);
                 // #998 S10 (#1006) — a PARTIAL internal match parks this leg's
                 // lender proceeds into `heldForLender` for a LATER terminal claim.
                 // The match is HF-gated (oracle up here), so record the frozen
@@ -1254,11 +1236,6 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // terminal/claim can run during an oracle outage, when the flag
                 // could not be confirmed.
                 LibSanctionedLock.recordFrozenClaimantForLoan(sa, loan, true);
-                if (loan.principalAsset == sa.vpfiToken) {
-                    LibEncumbrance.encumberLenderProceeds(
-                        loan.id, loan.lender, loan.principalAsset, lenderProceeds
-                    );
-                }
             }
             return;
         }

@@ -346,7 +346,7 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         // The rest is the holder's other free vault balance: the depository
         // ledger (what of it they may withdraw) pays first, and a protected
         // holder may spend only its Ready balance on it (#3344).
-        LibDepositoryLedger.spend(holder, asset, 0, amount - fromReserve);
+        LibDepositoryLedger.debit(holder, asset, 0, amount - fromReserve);
         LibReadyBalance.spendViaHost(holder, asset, amount - fromReserve);
         emit ExtendChargeDrawn(loan.id, holder, asset, fromReserve, amount - fromReserve, reserved);
         // #4211 — two moves, named by where the money came from: the reserve

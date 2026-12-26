@@ -1,0 +1,105 @@
+// Run after npm run build. No extension, real wallet, RPC or external requests.
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
+import { existsSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+const origin = 'https://alpha06.test'
+const output = process.env.RECOVERY_OUTPUT
+if (output) await mkdir(output, { recursive: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (!existsSync(chromium.executablePath()) ? '/usr/bin/chromium' : undefined) })
+try {
+  for (const theme of ['dark', 'light']) {
+    const page = await browser.newPage({ serviceWorkers: 'block', colorScheme: theme, locale: 'en-US' })
+    page.setDefaultTimeout(8000)
+    let offline=false
+    let recover=false
+    let calls={}
+    const errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    await page.routeWebSocket('**/*', ws => ws.close())
+    await page.route('**/*', route => {
+      const {origin: host, pathname} = new URL(route.request().url())
+      if (host === 'https://indexer.vaipakam.com' && pathname === '/health/ingest') {
+        return route.fulfill({
+          headers: {'access-control-allow-origin': origin},
+          json: {chains: [84532, 421614, 97].map(chainId => ({
+            chainId, deployment: {diamond: deployments[chainId].diamond, resetPending: false},
+          }))},
+        })
+      }
+      if (host !== origin) return route.abort()
+      if (pathname === '/api/market') {
+        const id = new URL(route.request().url()).searchParams.get('network') || '84532'
+        calls[id]=(calls[id]||0)+1
+        if (offline || (id==='97' && !recover)) return route.fulfill({status:503})
+        return route.fulfill({json:{time:Date.now(),offers:[],loans:[]}})
+      }
+      if (!/^\/(?:assets\/[\w.-]+\.(js|css)|[\w-]+\.svg)?$/.test(pathname)) return route.abort()
+      return route.fulfill({ path: 'dist' + (pathname === '/' ? '/index.html' : pathname) })
+    })
+    await page.addInitScript(value => {localStorage.theme = value}, theme)
+    for (const [route, selector] of [['markets','.pairs']]) {
+      await page.goto(origin+'/?network=84532#/'+route)
+      await page.locator(selector).first().waitFor()
+      await page.locator(theme === 'light' ? '.app.light' : '.app:not(.light)').waitFor()
+      for (const width of [390,1366]) {
+        await page.setViewportSize({width,height:844})
+        const id = [route,theme,width].join('-')
+        await page.evaluate(async () => {
+          await document.fonts.ready
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+        })
+        const retry=page.getByRole('button',{name:/Retry BNB/})
+        await retry.waitFor()
+        assert.equal(await page.locator('.directoryTools [role=alert]').count(),0)
+        await page.locator('footer').getByText('2/3', {exact:true}).waitFor()
+        assert.equal(await page.locator('.networkFailure').count(),1)
+        assert.ok(await page.getByRole("button",{name:"Watchlist",exact:true}).evaluate(button=>{
+          const range=document.createRange()
+          range.selectNodeContents(button.lastChild)
+          return range.getClientRects().length===1
+        }),id+" watchlist label")
+        if(output)await page.screenshot({path:join(output,id+'-unavailable.png')})
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+        const before = {...calls}
+        recover=true
+        await retry.click()
+        await page.locator('footer').getByText('3/3', {exact:true}).waitFor()
+        assert.deepEqual(calls,{...before,97:before[97]+1})
+        const timing = await page.evaluate(()=>({
+          domMs:Math.round(performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd),
+          scriptBytes:performance.getEntriesByType('resource').filter(r=>r.name.endsWith('.js')).reduce((sum,r)=>sum+r.decodedBodySize,0)
+        }))
+        console.log(JSON.stringify({id,calls,...timing}))
+
+        if (output) await page.screenshot({path:join(output,id+'.png'),fullPage:true,animations:'disabled'})
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1), id+' overflow')
+        assert.deepEqual(errors,[],id)
+        // All three reads fail, then only the current network recovers.
+        offline=true
+        await page.reload()
+        await page.waitForFunction(()=>document.querySelectorAll('.networkFailure').length===3)
+        assert.deepEqual(await page.locator('.hero .metrics strong').allTextContents(),['—','—','—'])
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+        if(output)await page.screenshot({path:join(output,id+'-offline.png')})
+        const offlineCalls={...calls}
+        offline=false
+        await page.getByRole('button',{name:'Retry Base Sepolia'}).click()
+        await page.waitForFunction(()=>document.querySelectorAll('.networkFailure').length===2)
+        assert.deepEqual(calls,{...offlineCalls,84532:offlineCalls[84532]+1})
+        if(width===390) {
+          calls={}
+          recover=false
+          await page.reload()
+        }
+      }
+      console.log(route,theme,'2 widths passed')
+    }
+    await page.close()
+  }
+} finally {
+  await browser.close()
+}

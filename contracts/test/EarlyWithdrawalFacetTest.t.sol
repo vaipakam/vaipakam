@@ -6232,7 +6232,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ERC20Mock(mockERC20).mint(oldVault, held);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(lender, mockERC20, held);
         TestMutatorFacet(address(diamond)).setHeldForLenderRaw(activeLoanId, held);
-        TestMutatorFacet(address(diamond)).setLenderProceedsEncumberedRaw(activeLoanId, mockERC20, held);
+        TestMutatorFacet(address(diamond)).setHeldForLenderEncumberedRaw(activeLoanId, mockERC20, held);
         TestMutatorFacet(address(diamond)).setEncumberedRaw(lender, mockERC20, 0, held);
 
         // Reserved on the OLD lender pre-sale (this aggregate is what the unstake
@@ -6285,7 +6285,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ERC20Mock(mockERC20).mint(oldVault, held + sellerStake);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(lender, mockERC20, held + sellerStake);
         TestMutatorFacet(address(diamond)).setHeldForLenderRaw(activeLoanId, held);
-        TestMutatorFacet(address(diamond)).setLenderProceedsEncumberedRaw(activeLoanId, mockERC20, held);
+        TestMutatorFacet(address(diamond)).setHeldForLenderEncumberedRaw(activeLoanId, mockERC20, held);
         TestMutatorFacet(address(diamond)).setEncumberedRaw(lender, mockERC20, 0, held);
 
         // Neither party has ever been stamped: vpfiToken was unset during
@@ -6333,7 +6333,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ERC20Mock(mockERC20).mint(oldVault, held + sellerStake);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(lender, mockERC20, held + sellerStake);
         TestMutatorFacet(address(diamond)).setHeldForLenderRaw(activeLoanId, held);
-        TestMutatorFacet(address(diamond)).setLenderProceedsEncumberedRaw(activeLoanId, mockERC20, held);
+        TestMutatorFacet(address(diamond)).setHeldForLenderEncumberedRaw(activeLoanId, mockERC20, held);
         TestMutatorFacet(address(diamond)).setEncumberedRaw(lender, mockERC20, 0, held);
 
         // Hand the lender NFT to a third party WITHOUT consolidation, so the
@@ -6393,7 +6393,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ERC20Mock(mockERC20).mint(oldVault, held);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(lender, mockERC20, held);
         TestMutatorFacet(address(diamond)).setHeldForLenderRaw(activeLoanId, held);
-        TestMutatorFacet(address(diamond)).setLenderProceedsEncumberedRaw(activeLoanId, mockERC20, held);
+        TestMutatorFacet(address(diamond)).setHeldForLenderEncumberedRaw(activeLoanId, mockERC20, held);
         TestMutatorFacet(address(diamond)).setEncumberedRaw(lender, mockERC20, 0, held);
 
         // The buy offer's creation escrow (== the full principal) is the
@@ -6450,7 +6450,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ERC20Mock(mockERC20).mint(oldVault, held);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(lender, mockERC20, held);
         TestMutatorFacet(address(diamond)).setHeldForLenderRaw(activeLoanId, held);
-        TestMutatorFacet(address(diamond)).setLenderProceedsEncumberedRaw(activeLoanId, mockERC20, held);
+        TestMutatorFacet(address(diamond)).setHeldForLenderEncumberedRaw(activeLoanId, mockERC20, held);
         TestMutatorFacet(address(diamond)).setEncumberedRaw(lender, mockERC20, 0, held);
 
         // The lender creates their OWN buy offer as the sale vehicle.

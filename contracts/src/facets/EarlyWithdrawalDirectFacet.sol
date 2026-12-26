@@ -509,14 +509,6 @@ contract EarlyWithdrawalDirectFacet is
         // needed. The former oversized-offer refund + its #1817 r4 re-stamp are
         // gone with the over-funding path they served.
 
-        // #597 — release the old lender's held-for-lender VPFI reservation
-        // BEFORE the physical migration withdraws it from their vault below:
-        // the #565 withdraw chokepoint would otherwise see the held as
-        // encumbered and brick the withdraw. `loan.lender` is still the old
-        // lender here (migrated below). No-op for a non-VPFI / never-reserved
-        // loan. The full held is re-reserved on the new lender after the
-        // position migrates (see end of this block).
-        LibEncumbrance.releaseLenderProceeds(loanId, loan.lender);
         // #1503 design item 17 — release the seller's standing-intent live-
         // principal cap, exactly as the listed route has done since #393 v1-b.
         // The seller EXITS the loan here too: they take the sale proceeds and
@@ -616,26 +608,6 @@ contract EarlyWithdrawalDirectFacet is
         // active-held reservation to the buyer internally.)
         LibLoan.migrateLenderPosition(loanId, buyOffer.creator, seller);
 
-        // #597 — re-reserve the held-for-lender VPFI on the NEW lender, where it
-        // now physically lives (pre-existing `priorHeld` migrated above + this tx's
-        // `shortfall` deposit). `loan.lender` is now the new lender. Released to the
-        // new lender at claim. Gated on VPFI (held is in the principal asset;
-        // NFT-rental prepay can't be VPFI — D-2).
-        //
-        // #998 S10 Class B (Codex fresh-round P2) — re-reserve only the
-        // NON-active-held slice: the Class B active-held portion
-        // (`heldForLenderEncumbered`) was already migrated to the buyer in its
-        // dedicated ledger above, so re-reserving the FULL `heldForLender` here
-        // would DOUBLE-count that slice and understate the buyer's VPFI free
-        // balance until claim. The active portion is always a subset of the total
-        // held (each park ticks both), so the subtraction can't underflow.
-        if (loan.principalAsset == s.vpfiToken) {
-            uint256 nonActiveHeld = s.heldForLender[loanId] -
-                s.heldForLenderEncumbered[loanId];
-            LibEncumbrance.encumberLenderProceeds(
-                loanId, loan.lender, loan.principalAsset, nonActiveHeld
-            );
-        }
 
         // Old lender forfeits interaction rewards to treasury; new lender
         // gets a fresh entry covering the residual loan window. #1067 — routed

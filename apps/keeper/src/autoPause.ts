@@ -28,9 +28,9 @@
  *      wait, the proposal it took, and a guardian revoke onto a registered
  *      successor) is EXPLAINED: it alerts "record update owed" until the
  *      bundle's anchor matches, and never pauses. An UNEXPLAINED change
- *      pauses once a read in a later block confirms it, read again from the
- *      second endpoint when one is set. With no anchor the signal reports "no
- *      record" and never pauses.
+ *      pauses once a read in a later block confirms it and, on a network with
+ *      two different providers, both read the same code at one block. With no
+ *      anchor the signal reports "no record" and never pauses.
  *   4. ledger: an ERC-20 holding whose own record says more is liened and
  *      held than the holder has (`liened + held > balanceOf`), in a user
  *      vault, or the treasury record against the Diamond's balance where the
@@ -275,13 +275,13 @@ export interface AutoPauseChain {
   status(): Promise<PauseStatus>;
   /** Signals 1 and 2 for the open pairs' assets, at `block`. */
   observeAssets(settings: AutoPauseSettings, block: bigint): Promise<Reading[]>;
-  /** Signal 3's comparison at `block`, from the main endpoint. */
+  /** Signal 3's comparison at `block`, from the provider the run reads on. */
   checkCode(block: bigint): Promise<CodeCheck>;
   /**
-   * The same comparison from the second endpoint at its own latest block, or
-   * null when no second endpoint is set.
+   * The same comparison from two different providers at one block (a confirm
+   * read, `providers.ts`), or null when the network has only one provider.
    */
-  checkCodeSecond(): Promise<CodeCheck | null>;
+  confirmCode(): Promise<readonly [CodeCheck, CodeCheck] | null>;
   /** The code-change transactions in `[from, to]`. */
   codeChanges(from: bigint, to: bigint): Promise<ChangeTx[]>;
   /** Whether a change transaction carries the recorded owner's execution. */
@@ -690,7 +690,7 @@ async function ownershipReading(chain: AutoPauseChain, deps: RunDeps, block: big
   await writeBoundCursor(deps.marks, chain.chainId, 'owner-scan', to, before);
 }
 
-/** Signal 3: the comparison, confirmed from the second endpoint, and placed. */
+/** Signal 3: the comparison, confirmed by two different providers, and placed. */
 async function codeReading(chain: AutoPauseChain, deps: RunDeps, open: Map<string, SignalRow>, block: bigint): Promise<Reading[]> {
   const subject = chain.diamond.toLowerCase();
   const c = await chain.checkCode(block);
@@ -705,10 +705,13 @@ async function codeReading(chain: AutoPauseChain, deps: RunDeps, open: Map<strin
     for (const key of open.keys()) if (key.startsWith('code|')) subjects.add(key.slice('code|'.length));
     return [...subjects].map((s) => ({ signal: 'code' as const, subject: s, asset: null, holding: false, figures: 'matches the recorded anchor', block }));
   }
-  const second = await chain.checkCodeSecond();
-  if (second !== null && (second.state !== 'mismatch' || second.fingerprint.toLowerCase() !== c.fingerprint.toLowerCase())) {
-    const reads = second.state === 'mismatch' ? `different code (${second.moved.join('; ')})` : second.state;
-    return [{ signal: 'code', subject, why: `the main endpoint reads a change (${c.moved.join('; ')}) and the second endpoint reads ${reads}; not counted until they read the same code` }];
+  // A provider that does not answer throws here: the change is then unread,
+  // reported and not counted, like any other failed read.
+  const pair = await chain.confirmCode();
+  const other = pair?.find((p) => p.state !== 'mismatch' || p.fingerprint.toLowerCase() !== c.fingerprint.toLowerCase());
+  if (other) {
+    const reads = other.state === 'mismatch' ? `different code (${other.moved.join('; ')})` : other.state;
+    return [{ signal: 'code', subject, why: `this run reads a change (${c.moved.join('; ')}) and a provider asked to confirm it reads ${reads}; not counted until two providers read the same code` }];
   }
   const placed = await placeCodeChange({
     chainId: chain.chainId,

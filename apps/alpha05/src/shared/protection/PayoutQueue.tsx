@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { isAddress, type Abi, type PublicClient } from 'viem';
-import { ProtectedAccountFacetABI } from '@vaipakam/contracts/abis';
+import { isAddress } from 'viem';
 import { useMode } from '../../app/ModeContext';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
@@ -19,20 +18,15 @@ import { useNow } from '../ui/useNow';
 import { holdsRole, queueClock, queueVerdict, readAccountQueue, releaseCancels, rowNeedsCosign, type AccountQueue, type QueueAction, type QueueRow } from './queue';
 import { destinationWords } from './queueReview';
 import type { QueueReview } from './queueReview';
+import { readRetiredAccountsOf, retiredAccountsKey } from './manager';
 import { payoutWords, QUEUE_KEY_PREFIX, queueActionKey, QueuePayoutAction, useQueueActionHeld } from './QueueAction';
 
 type Hex = `0x${string}`;
 
-const PROTECTED = ProtectedAccountFacetABI as Abi;
 const ACTIONS: readonly QueueAction[] = ['release', 'cosign', 'cancel'];
 
 /** How the wallet relates to an account whose queue it is shown. */
 type Role = 'own' | 'managed' | 'lookup';
-
-/** Every account `manager` manages since a replacement retired it (a wallet may manage several). */
-async function readRetiredAccountsOf(c: PublicClient, diamond: Hex, manager: Hex): Promise<readonly Hex[]> {
-  return (await c.readContract({ address: diamond, abi: PROTECTED, functionName: 'getRetiredAccountsOf', args: [manager] })) as readonly Hex[];
-}
 
 /**
  * Claims › Queue (LN-54, LN-55, LN-56): what waits in a protected account's
@@ -57,7 +51,7 @@ export function PayoutQueue({ own, chain }: { own: OwnStateClient; chain: Suppor
   const { caps } = useCapabilities();
   const keeper: Posture = caps?.keeper.find((k) => k.pass === 'protectedAccount')?.armed ?? 'unknown';
   const ownQueue = useOwnRead(['queue', diamond, wallet], (c) => readAccountQueue(c, diamond, wallet));
-  const retired = useOwnRead(['queue', 'retiredAccountsOf', diamond, wallet], (c) => readRetiredAccountsOf(c, diamond, wallet));
+  const retired = useOwnRead(retiredAccountsKey(diamond, wallet), (c) => readRetiredAccountsOf(c, diamond, wallet));
   const managed: readonly Hex[] = retired.data ?? [];
   const managedKey = managed.map((a) => a.toLowerCase()).join(',');
   // One read for every managed account's queue, so the section's stamp and

@@ -81,19 +81,24 @@ test('markers must match English in every language', () => {
 
 test('anchor and chapter parity, and unanchored chapters', () => {
   const en = guide(section('s.a'), section('s.b'));
-  const de = guide(section('s.a'), section('s.x')) + '## Extra\n\nText.\n';
+  const de = guide(section('s.b'), section('s.x'), section('s.a')) + '## Extra\n\nText.\n';
   const t = texts(run(en, de));
-  assert.match(t, /missing anchor #s.b/);
   assert.match(t, /has anchor #s.x the English edition doesn't/);
   assert.match(t, /chapter "Extra" has no <a id> marker/);
-  assert.match(t, /has 2 chapters, Basic.en.md has 1/);
+  assert.match(t, /#s.a has headings of level \[3, 2\], Basic.en.md has \[3\]/);
 });
 
-test('a stale known gap is refused', () => {
-  const en = guide(section('s.a'));
-  const t = texts(run(en, en, { sections: {} }, { knownGaps: { 'Basic:s.a': ['de'] }, knownChapterGaps: { 'Basic:de': 1 } }));
-  assert.match(t, /KNOWN_GAPS entry Basic:s.a:de no longer diverges/);
-  assert.match(t, /KNOWN_CHAPTER_GAPS Basic:de records 1/);
+test('a section with no translation yet is noted, not refused', () => {
+  const en = guide(section('s.a', { summary: 'Short.' }), section('s.b'));
+  const r = run(en, guide(section('s.b')));
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.notes.some((n) => /Basic.de.md: 1 section\(s\) shown in English/.test(n)));
+});
+
+test('a damaged anchor is refused, not read as a missing translation', () => {
+  const en = guide(section('s.a'), section('s.b'));
+  const de = en.replace('<a id="s.b"></a>', '<a id="s.b"> </a>');
+  assert.match(texts(run(en, de)), /#s.a has headings of level \[3, 3\], Basic.en.md has \[3\]/);
 });
 
 test('an English section that is not a section in a translation is refused', () => {

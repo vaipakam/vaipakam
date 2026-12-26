@@ -63,9 +63,45 @@ interface Ledger {
   used: HeldApproval[];
   /** A transaction submitted and not settled. */
   sent: { hash: `0x${string}`; publicClient: PublicClient } | null;
+  /** What must still hold before each of the step's wallet prompts. */
+  check: (() => Promise<void>) | null;
+  /** What that check last refused with. */
+  refusedWith: unknown;
 }
 
 const ledgers = new WeakMap<object, Ledger>();
+
+/** Sets what must still hold before each of the step's wallet prompts: every
+ *  approve helper, signature helper and Diamond write asks it by itself. */
+export function setStepCheck(flow: ApprovalFlow, check: () => Promise<void>): void {
+  const l = ledgers.get(flow);
+  if (l) l.check = check;
+}
+
+/** The opening is sent: what the step still does completes it, so the checks
+ *  for sending it are no longer asked. */
+export function endStepCheck(flow: ApprovalFlow): void {
+  const l = ledgers.get(flow);
+  if (l) l.check = null;
+}
+
+/** Asks the step's check, right before a wallet prompt. Throws its refusal;
+ *  does nothing for a step that set none. */
+export async function runStepCheck(flow: object): Promise<void> {
+  const l = ledgers.get(flow);
+  if (!l?.check) return;
+  try {
+    await l.check();
+  } catch (err) {
+    l.refusedWith = err;
+    throw err;
+  }
+}
+
+/** Whether `err` is the step's own check refusing, so nothing was sent. */
+export function isStepRefusal(flow: object, err: unknown): boolean {
+  return err != null && ledgers.get(flow)?.refusedWith === err;
+}
 
 /** Records an approval on its step, before its first prompt. */
 export function holdApproval(flow: ApprovalFlow, a: HeldApproval): void {
@@ -186,7 +222,7 @@ function restate(message: string | null, was: string, text: string): string | nu
  */
 export async function withApprovals(ui: ApprovalFlowUi, step: (flow: ApprovalFlow) => Promise<unknown>): Promise<void> {
   const flow = beginFlow() as ApprovalFlow;
-  ledgers.set(flow, { open: [], used: [], sent: null });
+  ledgers.set(flow, { open: [], used: [], sent: null, check: null, refusedWith: null });
   try {
     await step(flow);
   } finally {

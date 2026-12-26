@@ -11,6 +11,7 @@ import type { Address, Hash, Hex, TransactionReceipt } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
   classifyFillRefusal,
+  countReadersFor,
   d1TakeoverRecord,
   fillWithCancel,
   MAX_TAKEOVER_FILLS,
@@ -27,7 +28,7 @@ import { runUnderLeaseFence, signGuarded, SigningRefused } from '../src/signingG
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { PREPARED_FEES_84532 } from './helpers/preparedFees';
-import { parseProviderList } from '../src/providers';
+import { parseProviderList, resetProviderHealth } from '../src/providers';
 
 const DDL = readFileSync(new URL('../migrations/0018_keeper_nonce_takeover.sql', import.meta.url), 'utf8');
 const KEEPER = '0x00000000000000000000000000000000000000aa' as Address;
@@ -50,15 +51,21 @@ describe('readNonceCheckRpcs', () => {
 
 describe('planNonceFills', () => {
   it('needs two answers', () => {
-    const p = planNonceFills([{ latest: 5, pending: 5 }], [5]);
-    expect(p.ok === false && p.reason).toContain('only 1 RPC');
+    const p = planNonceFills([{ company: 'a', latest: 5, pending: 5 }], [5]);
+    expect(p.ok === false && p.reason).toContain('only 1 provider');
+  });
+
+  it('counts two answers of one company as one', () => {
+    const one = { company: 'a', latest: 5, pending: 5 };
+    expect(planNonceFills([one, one], [5]).ok).toBe(false);
+    expect(planNonceFills([one, { ...one, company: 'b' }], [5]).ok).toBe(true);
   });
 
   it('takes the most advanced answers, clears finished rows and fills from pending to the top recorded nonce', () => {
     const p = planNonceFills(
       [
-        { latest: 10, pending: 11 },
-        { latest: 9, pending: 9 }, // a lagging RPC never frees a nonce
+        { company: 'a', latest: 10, pending: 11 },
+        { company: 'b', latest: 9, pending: 9 }, // a lagging RPC never frees a nonce
       ],
       [7, 8, 11, 13],
     );
@@ -66,7 +73,7 @@ describe('planNonceFills', () => {
   });
 
   it('fills nothing when every recorded nonce is mined or visibly pending', () => {
-    expect(planNonceFills([{ latest: 4, pending: 6 }, { latest: 4, pending: 5 }], [3, 4, 5])).toEqual({
+    expect(planNonceFills([{ company: 'a', latest: 4, pending: 6 }, { company: 'b', latest: 4, pending: 5 }], [3, 4, 5])).toEqual({
       ok: true,
       mined: 4,
       pending: 6,
@@ -76,7 +83,7 @@ describe('planNonceFills', () => {
   });
 
   it('refuses a gap larger than a takeover fills', () => {
-    const p = planNonceFills([{ latest: 0, pending: 0 }, { latest: 0, pending: 0 }], [MAX_TAKEOVER_FILLS]);
+    const p = planNonceFills([{ company: 'a', latest: 0, pending: 0 }, { company: 'b', latest: 0, pending: 0 }], [MAX_TAKEOVER_FILLS]);
     expect(p.ok).toBe(false);
   });
 });
@@ -90,7 +97,7 @@ describe('reconcileNetwork', () => {
     const r = await reconcileNetwork({
       chainId: NET.id,
       address: KEEPER,
-      countReaders: [async () => ({ latest: 4, pending: 5 }), async () => ({ latest: 4, pending: 4 })],
+      countReaders: [async () => ({ company: 'a', latest: 4, pending: 5 }), async () => ({ company: 'b', latest: 4, pending: 4 })],
       reservations,
       fillNonce: async (n) => {
         filled.push(n);
@@ -107,11 +114,11 @@ describe('reconcileNetwork', () => {
     const r = await reconcileNetwork({
       chainId: NET.id,
       address: KEEPER,
-      countReaders: [async () => ({ latest: 1, pending: 1 }), async () => Promise.reject(new Error('down'))],
+      countReaders: [async () => ({ company: 'a', latest: 1, pending: 1 }), async () => Promise.reject(new Error('down'))],
       reservations: memoryNonceReservations(),
       fillNonce: async () => 'sent',
     });
-    expect(r.ok === false && r.reason).toContain('only 1 RPC');
+    expect(r.ok === false && r.reason).toContain('only 1 provider');
   });
 
   it('stops at a fill whose outcome is unknown', async () => {
@@ -120,13 +127,36 @@ describe('reconcileNetwork', () => {
     const r = await reconcileNetwork({
       chainId: NET.id,
       address: KEEPER,
-      countReaders: [async () => ({ latest: 1, pending: 1 }), async () => ({ latest: 1, pending: 1 })],
+      countReaders: [async () => ({ company: 'a', latest: 1, pending: 1 }), async () => ({ company: 'b', latest: 1, pending: 1 })],
       reservations,
       fillNonce: async () => {
         throw new Error('timeout');
       },
     });
     expect(r.ok === false && r.reason).toContain('nonce 1 could not be filled');
+  });
+});
+
+describe('countReadersFor', () => {
+  const answering = (down: (host: string) => boolean) =>
+    (async (url: RequestInfo | URL, init?: RequestInit) => {
+      const host = new URL(String(url instanceof Request ? url.url : url)).hostname;
+      const { id, method } = JSON.parse(String(init?.body)) as { id: number; method: string };
+      return down(host) ? new Response('', { status: 503 }) : new Response(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'eth_chainId' ? '0x14a34' : '0x1' }));
+    }) as unknown as typeof fetch;
+  const read = async (list: string, checks: string[], down: (host: string) => boolean) => {
+    resetProviderHealth();
+    const readers = countReadersFor(parseProviderList(NET.id, list)!, checks, { fetchFn: answering(down), retryCount: 0 });
+    return (await Promise.allSettled(readers.map((r) => r(KEEPER)))).flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
+  };
+
+  it('asks each provider for itself, so a check RPC that is also a fallback is one voice', async () => {
+    const list = 'https://rpc.one.invalid https://rpc.two.invalid';
+    // The first is down: the second answers for itself only, twice.
+    const answers = await read(list, ['https://rpc.two.invalid/'], (h) => h.includes('one'));
+    expect(answers.map((a) => a.company)).toEqual(['two.invalid', 'two.invalid']);
+    expect(planNonceFills(answers, []).ok).toBe(false);
+    expect(planNonceFills(await read(list, [], () => false), []).ok).toBe(true);
   });
 });
 

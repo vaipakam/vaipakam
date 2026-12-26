@@ -34,6 +34,12 @@ describe('partialRepayVerdict', () => {
     expect(code({ allowsPartialRepay: false })).toBe('PartialRepayNotAllowed');
     expect(code({ assetType: 1 })).toBe('RentalNotHere');
   });
+  it('is held by the holder’s own order, not by one anyone posted in the grace period', () => {
+    const at = (orderByAnyone: boolean | null) => verdict({ borrowerLock: LOCK_SWAP_INTENT, orderByAnyone });
+    expect(at(true).state).toBe('open');
+    expect(at(false).refusals[0]?.code).toBe('LiveIntentCommit');
+    expect(at(null).state).toBe('unknown');
+  });
   it('refuses past grace, a pending swap order, a live refinance request and a live offset', () => {
     expect(code({ chainNow: 2_001n })).toBe('RepaymentPastGracePeriod');
     expect(code({ borrowerLock: LOCK_SWAP_INTENT })).toBe('LiveIntentCommit');

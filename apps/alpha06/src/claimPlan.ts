@@ -1,6 +1,6 @@
 import {networkId} from './chains.ts'
 import { encodeFunctionData, parseAbi } from 'viem'
-import { assets, symbol, type SymbolName } from './model.ts'
+import { symbol, type SymbolName } from './model.ts'
 import type { Holding } from './protocol.ts'
 
 export type Credit = { coin: SymbolName; amount: bigint }
@@ -10,7 +10,6 @@ export const batchAbi = parseAbi([
   'function multicall((bytes callData,bool allowFailure)[] calls) returns ((bool success,bytes returnData)[])',
   'function claimAsLender(uint256 loanId)',
   'function claimAsBorrower(uint256 loanId)',
-  'function withdrawCredited(uint8 kind,address asset,uint256 tokenId) returns (uint256 amount,uint256 queuedId)',
   'function addCollateralFromVault(uint256 loanId,uint256 amount)',
 ])
 export function creditsFor(
@@ -63,10 +62,8 @@ export function plan(rows: ClaimRow[], to: Destination) {
       args: [BigInt(p.id)],
     }),
   )
-  if (to === 'wallet') {
-    for (const { coin } of credits)
-      calls.push(encodeFunctionData({ abi: batchAbi, functionName: 'withdrawCredited', args: [0, assets[coin], 0n] }))
-  } else if (to !== 'vault') {
+  // Wallet mode offers a separate review only after the vault claim is mined.
+  if (typeof to === 'object') {
     const { loan, amount } = to
     const max = credits.find((c) => c.coin === loan.pair.pledge)?.amount ?? 0n
     if (

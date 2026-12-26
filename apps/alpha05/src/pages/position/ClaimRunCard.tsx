@@ -80,7 +80,7 @@ export function ClaimRunCard({ loanId, view: v, chain, own, meta }: ClaimRunCard
       {SIDES.map((s) => {
         const r = rows[s];
         if (r.held.action !== null)
-          return <RunFlow key={s} loanId={loanId} side={s} action={r.held.action} known={claimRunKnown(v.loan)} chain={chain} own={own} meta={meta} onClose={() => r.held.setAction(null)} />;
+          return <RunFlow key={s} loanId={loanId} side={s} action={r.held.action} known={claimRunKnown(v.loan)} holderNow={v.holders[s]} chain={chain} own={own} meta={meta} onClose={() => r.held.setAction(null)} />;
         if (r.state.kind === 'none') return null;
         return <SideRow key={s} side={s} state={r.state} onOpen={(a) => r.held.setAction(a)} />;
       })}
@@ -90,13 +90,14 @@ export function ClaimRunCard({ loanId, view: v, chain, own, meta }: ClaimRunCard
 }
 
 function useSide(loanId: bigint, side: ClaimSide, v: LoanView, diamond: Hex, own: OwnStateClient): { state: ClaimRunState; held: ReturnType<typeof useClaimRunHeld> } {
-  const read = useOwnRead(['position', 'claimRun', diamond, loanId.toString(), side], (c) => readClaimRunFacts(c, diamond, loanId, side), { perBlock: true });
+  const holderNow = v.holders[side];
+  const read = useOwnRead(['position', 'claimRun', diamond, loanId.toString(), side, holderNow ?? 'unread'], (c) => readClaimRunFacts(c, diamond, loanId, side, holderNow), { perBlock: true });
   const held = useClaimRunHeld(loanId, side);
   const claim = v.claims[side];
-  const facts = read.data ?? { enabled: null, consent: null };
+  const facts = read.data ?? { enabled: null, consent: null, manager: null };
   const state = claimRunState(
     facts,
-    { side, status: Number(v.loan.status), holderNow: v.holders[side], open: claim === null ? null : sideOpen(side, claim, Number(v.loan.assetType)) },
+    { side, status: Number(v.loan.status), holderNow, open: claim === null ? null : sideOpen(side, claim, Number(v.loan.assetType)) },
     own.account,
   );
   return { state, held };
@@ -108,6 +109,11 @@ function SideRow({ side, state, onOpen }: { side: ClaimSide; state: Exclude<Clai
   const sideName = text(side === 'lender' ? 'claimRun.sideLender' : 'claimRun.sideBorrower');
   return (
     <div data-testid={`claim-run-${side}`} data-state={state.kind}>
+      {'managed' in state && state.managed !== null && (
+        <p className="tier-a" data-testid={`claim-run-managed-${side}`}>
+          {format('claimRun.managedNote', { holder: shortAddress(state.managed) })}
+        </p>
+      )}
       {state.kind === 'unread' && <p className="tier-a">{format('claimRun.unreadSide', { side: sideName })}</p>}
       {state.kind === 'off' && (
         <p className="tier-a" data-testid={`claim-run-off-${side}`}>
@@ -155,6 +161,7 @@ function RunFlow({
   side,
   action,
   known,
+  holderNow,
   chain,
   own,
   meta,
@@ -164,6 +171,7 @@ function RunFlow({
   side: ClaimSide;
   action: ClaimRunAction;
   known: RunAsset[];
+  holderNow: Hex | null;
   chain: SupportedChain;
   own: OwnStateClient;
   meta: TokenMetaMap | null;
@@ -196,7 +204,7 @@ function RunFlow({
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('claimRun.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('claimRun.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt, at) => {
@@ -210,7 +218,7 @@ function RunFlow({
   });
 
   const mounted = useMounted();
-  const read = (who: string) => readClaimRunReview(own, diamond, loanId, side, action, who, known);
+  const read = (who: string) => readClaimRunReview(own, diamond, loanId, side, action, who, known, holderNow);
   const load = async () => {
     try {
       const next = await read(identity);
@@ -232,9 +240,9 @@ function RunFlow({
     review,
     read: (before) => read(before.identity),
     sameSubject,
-    changed: (before, next) => claimRunChanged(before, next, copy) !== null,
+    changed: (before, next) => claimRunChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

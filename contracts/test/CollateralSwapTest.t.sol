@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibAssetKind} from "../src/libraries/LibAssetKind.sol";
 import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
@@ -462,6 +463,16 @@ contract CollateralSwapTest is InstantMarketBase {
         mockOracleLiquidity(newColl, LibVaipakam.LiquidityStatus.Illiquid);
         _expectSwapRevert(
             taker, loanId, abi.encodeWithSelector(CollateralSwapCheckFacet.CollateralSwapAssetRefused.selector, newColl)
+        );
+    }
+
+    /// @dev PLT-110: an asset that answers as an NFT never replaces the
+    ///      collateral, liquid or not; the preview says so too.
+    function test_refusesANewAssetThatAnswersAsAnNft() public {
+        uint256 loanId = _open(true);
+        vm.mockCall(newColl, abi.encodeWithSignature("supportsInterface(bytes4)", bytes4(0x80ac58cd)), abi.encode(true));
+        _expectSwapRevert(
+            taker, loanId, abi.encodeWithSelector(LibAssetKind.AssetNotOfStatedKind.selector, newColl, uint8(0))
         );
     }
 

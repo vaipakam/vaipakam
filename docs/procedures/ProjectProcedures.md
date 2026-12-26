@@ -1163,11 +1163,13 @@ the file says, receives none of them.
 
 | Environment | Branch rule | Secrets | Jobs |
 | --- | --- | --- | --- |
-| `main-only` | `main` | `ADD_TO_PROJECT_PAT`, `TG_OPS_BOT_TOKEN`, `TG_OPS_CHAT_ID`, `B2_ARCHIVE_READ_KEY_ID`, `B2_ARCHIVE_READ_KEY`, `B2_LEDGER_KEY_ID`, `B2_LEDGER_KEY`, `CLOUDFLARE_DEPLOY_READ_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `LAUNCH_CHECK_RPC_URLS`, `REVIEW_REPO_TOKEN` | add-to-project, project-board-reconcile, iteration-kickoff-sync, backup-ledger `watch`, deploy-lag and served-build `probe`, the shared `alert-issue` job, promote-one `candidate`, claude, launch-check `chains` and launch-check-chain `probe`, review-findings `report` |
+| `main-only` | `main` | `ADD_TO_PROJECT_PAT`, `TG_OPS_BOT_TOKEN`, `TG_OPS_CHAT_ID`, `B2_ARCHIVE_READ_KEY_ID`, `B2_ARCHIVE_READ_KEY`, `B2_LEDGER_KEY_ID`, `B2_LEDGER_KEY`, `CLOUDFLARE_DEPLOY_READ_TOKEN`, `LAUNCH_CHECK_RPC_URLS`, `CHAIN_CHECKER_RPC_URLS`, `ANTHROPIC_API_KEY`, `REVIEW_REPO_TOKEN` | add-to-project, project-board-reconcile, iteration-kickoff-sync, backup-ledger `watch`, deploy-lag and served-build `probe`, the shared `alert-issue` job, promote-one `candidate`, launch-check `chains` and launch-check-chain `probe`, review-findings `report`, chain-checker and cert-watch `probe`, translations `translate`, release-notes-fold `fold` |
 | `site-production` | `main`, plus a required human reviewer | `CLOUDFLARE_PROMOTE_TOKEN`, `CLOUDFLARE_DEPLOY_READ_TOKEN` | promote-one `promote` |
+| `alpha06-release` | `main` | `BASE_SEPOLIA_RPC_URL` | alpha06-release `release` |
+| `github-pages` | `main` | none; without the rule any pushed branch could replace the public contract docs | contracts-docs `deploy` |
 | `release-gate` | the `release/*` branches and the `v*` tags | `REVIEW_REPO_TOKEN` | mainnet-gate `review findings closed` |
 
-Each `main-only` and `site-production` job also checks
+Each `main-only`, `site-production` and `alpha06-release` job also checks
 `github.ref == 'refs/heads/main'`. That check is for a reader; the
 environment's branch rule is what holds, because a branch can edit the check
 away but cannot change the rule. The `release-gate` rule is only as strong as
@@ -1178,10 +1180,6 @@ Consequences worth knowing:
 
 - **A job that needs a secret cannot run on a pull request.** The probes keep
   their `selftest` jobs for PRs, which need no secret.
-- **`@claude` answers issue and PR-conversation comments only.** The
-  inline review-comment and review events run the PULL REQUEST's own copy of
-  the workflow, so they cannot be admitted to `main-only`, and they were
-  dropped from `claude.yml`.
 - **Adding a secret:** add it to the environment, never to the repository,
   and give the job that reads it `environment:` plus the ref check. A
   reusable workflow reads an environment secret only in its own job that

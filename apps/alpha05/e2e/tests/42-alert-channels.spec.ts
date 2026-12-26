@@ -218,6 +218,13 @@ test('push that cannot send is not offered, and a service that cannot be asked i
   await expect(page.getByTestId('alert-push')).toContainText('This is how this deployment is set up, not a passing outage.');
   await expect(page.getByTestId('alert-push-enable')).toHaveCount(0);
 
+  // Not offered at all: said plainly, with nothing to switch on or join.
+  await controlAgent({ push: 'not-offered' });
+  await page.reload();
+  await expect(page.getByTestId('alert-push-not-offered')).toContainText('Push alerts aren’t offered yet.', { timeout: 30_000 });
+  await expect(page.getByTestId('alert-push-enable')).toHaveCount(0);
+  await expect(page.getByTestId('alert-push-channel')).toHaveCount(0);
+
   await controlAgent({ push: 'down' });
   await page.reload();
   await expect(page.getByTestId('alert-push-unknown')).toContainText('Could not ask whether push alerts can be sent', { timeout: 30_000 });

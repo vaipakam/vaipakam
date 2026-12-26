@@ -81,7 +81,7 @@ describe('the nonce takeover RPCs', () => {
   it('is not ready when fewer than two RPCs answer for a network', () => {
     const none = assessReadiness(facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 1, checkProblems: [], deploymentProblem: null }] }));
     expect(none.ready).toBe(false);
-    expect(none.note).toContain('Base Sepolia (84532): 1 RPC(s) answer for the nonce takeover, it needs 2 (add NONCE_CHECK_RPCS entries)');
+    expect(none.note).toContain('Base Sepolia (84532): 1 provider(s) answer for the nonce takeover, it needs 2 from different companies (add NONCE_CHECK_RPCS entries)');
     const down = assessReadiness(
       facts({ networks: [{ id: 84532, name: 'Base Sepolia', problem: null, countAnswers: 1, checkProblems: ['check RPC 1 did not answer (timed out)'], deploymentProblem: null }] }),
     );

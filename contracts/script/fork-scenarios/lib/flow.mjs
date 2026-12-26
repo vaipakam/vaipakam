@@ -3,7 +3,7 @@
  *
  * Two things here are load-bearing and easy to get wrong by hand:
  *
- *  - The EIP-712 `AcceptTerms` struct is 34 fields and the ACCEPTOR signs it.
+ *  - The ACCEPTOR signs every field of the EIP-712 `AcceptTerms` struct.
  *    Its field list is DERIVED from the compiled ABI rather than transcribed
  *    (see `ACCEPT_TERMS_FIELDS`), so it cannot drift. Its `offerKey` is
  *    `keccak256(abi.encode(uint256 offerId))` on a direct accept — a zero key
@@ -20,6 +20,7 @@ import {
   DIAMOND,
   ERC20,
   MOCKS,
+  POSITION_NFT,
   abi,
   chainNow,
   f18,
@@ -33,6 +34,7 @@ import {
 import { simulate } from './errors.mjs';
 import { nameRevert } from './selectors.mjs';
 import { check, expectLedger, requireEnvelope } from './report.mjs';
+import { acceptFields, acceptValues, offerFields, offerValues, requireEveryField } from './terms.mjs';
 // #2796 — the one quoting rule (the middle of the plan's accepted range), the
 // same plain-Node copy the app's live drives use; its own test pins it to
 // `forcedSaleQuoteAmount` in `@vaipakam/lib/routeBuilder`.
@@ -74,7 +76,11 @@ export const ABIS = {
   profile: abi('ProfileFacet'),
   admin: abi('AdminFacet'),
   oracle: abi('OracleFacet'),
+  // The Diamond's half of a position token: its status and route. Who holds
+  // it, its transfer and its enumeration are `positionNft`'s, read at
+  // `POSITION_NFT` ({readPositionNft}).
   nft: abi('VaipakamNFTFacet'),
+  positionNft: abi('PositionNFT'),
   loupe: abi('DiamondLoupeFacet'),
   forcedSale: abi('ForcedSalePreviewFacet'),
   // #1558 — the refinance payoff permit and its view.
@@ -101,6 +107,10 @@ export async function forcedSaleQuote(loanId, kind) {
 
 export const read = (facetAbi, functionName, args = []) =>
   pub.readContract({ address: DIAMOND, abi: facetAbi, functionName, args });
+
+/** A read of the position token's own contract (#3205). */
+export const readPositionNft = (functionName, args = []) =>
+  pub.readContract({ address: POSITION_NFT, abi: ABIS.positionNft, functionName, args });
 
 export const balanceOf = (token, holder) =>
   pub.readContract({ address: token, abi: ERC20, functionName: 'balanceOf', args: [holder] });
@@ -201,46 +211,9 @@ export async function txValidUntil() {
  */
 export const NO_DRIFT_SALE_BOUNDS = Object.freeze([0n, maxUint256]);
 
+/** The offer a scenario posts (`lib/terms.mjs` states the values), every field of the ABI's tuple stated. */
 export async function offerParams(overrides = {}) {
-  const now = await chainNow();
-  const amount = overrides.amount ?? parseUnits('1000', 18);
-  const collateralAmount = overrides.collateralAmount ?? parseUnits('1.25', 18);
-  return {
-    offerType: 0,
-    lendingAsset: MOCKS.liquidToken2,
-    amount,
-    interestRateBps: 500n,
-    collateralAsset: MOCKS.liquidToken,
-    collateralAmount,
-    durationDays: 7n,
-    assetType: 0,
-    tokenId: 0n,
-    quantity: 0n,
-    creatorRiskAndTermsConsent: true,
-    prepayAsset: MOCKS.liquidToken2,
-    collateralAssetType: 0,
-    collateralTokenId: 0n,
-    collateralQuantity: 0n,
-    allowsPartialRepay: false,
-    amountMax: amount,
-    interestRateBpsMax: overrides.interestRateBps ?? 500n,
-    collateralAmountMax: collateralAmount,
-    periodicInterestCadence: 0,
-    expiresAt: BigInt(now + 7 * 86_400),
-    fillMode: 0,
-    allowsPrepayListing: false,
-    allowsParallelSale: false,
-    refinanceTargetLoanId: 0n,
-    useFullTermInterest: true,
-    lifecycleFlex: 0,
-    integrator: ZERO,
-    linkKind: 0,
-    linkMarginBps: 0n,
-    rateFarFromAverageAcknowledged: false,
-    minLiquidationLtvBps: 0,
-    maxLiqDiscountBps: 10_000,
-    ...overrides,
-  };
+  return requireEveryField('offer', OFFER_FIELDS, offerValues({ now: await chainNow(), mocks: MOCKS }, overrides));
 }
 
 /**
@@ -281,12 +254,7 @@ const ERC20_ASSET = 0;
 const ERC721_ASSET = 1;
 const FALLBACK_RENTAL_BUFFER_BPS = 500n;
 
-function offerParamsFields() {
-  const fn = ABIS.offerCreate.find((e) => e.type === 'function' && e.name === 'createOffer');
-  const comps = fn?.inputs?.[0]?.components;
-  if (!comps?.length) throw new Error('fork-scenarios: could not read createOffer\'s params tuple from OfferCreateFacet.json');
-  return comps.map(({ name, type }) => ({ name, type }));
-}
+const OFFER_FIELDS = offerFields(ABIS.offerCreate);
 
 /**
  * The address `account`'s vault has or will have: the Diamond creates it with
@@ -360,7 +328,7 @@ export async function createOfferArgs(creator, p) {
   const deadline = BigInt(await chainNow()) + BigInt(COMMITMENT_DEADLINE_SECONDS);
   const sig = await walletFor(creator).signTypedData({
     domain: { name: 'Vaipakam Vault', version: '1', chainId: forkChain.id, verifyingContract: vault },
-    types: { OfferPost: [...OFFER_POST_HEADER, ...offerParamsFields()] },
+    types: { OfferPost: [...OFFER_POST_HEADER, ...OFFER_FIELDS] },
     primaryType: 'OfferPost',
     message: { nonce, deadline, setAsideAsset, setAsideTokenId, setAsideAmount, ...p },
   });
@@ -396,17 +364,7 @@ export async function createOffer(creator, overrides = {}) {
  * string to the encoding). The domain name is not in the ABI and stays
  * literal below.
  */
-const ACCEPT_TERMS_FIELDS = (() => {
-  const fn = ABIS.offerAccept.find((e) => e.type === 'function' && e.name === 'acceptOffer');
-  const terms = fn?.inputs?.find((i) => i.type === 'tuple' && /AcceptTerms$/.test(i.internalType ?? ''));
-  if (!terms?.components?.length) {
-    throw new Error(
-      "fork-scenarios: could not read acceptOffer's AcceptTerms tuple from OfferAcceptFacet.json — " +
-        're-export the ABIs (contracts/script/exportFrontendAbis.sh) before running scenarios',
-    );
-  }
-  return terms.components.map(({ name, type }) => ({ name, type }));
-})();
+const ACCEPT_TERMS_FIELDS = acceptFields(ABIS.offerAccept);
 
 const ACCEPT_TYPES = {
   Accept: [
@@ -441,46 +399,16 @@ export async function signAccept(acceptor, terms) {
 }
 
 export async function acceptTerms(offerId, offer, acceptor, creator, overrides = {}) {
-  const now = await chainNow();
-  return {
-    acceptor: acceptor.address,
-    offerCreator: creator.address,
-    offerKey: keccak256(encodeAbiParameters([{ type: 'uint256' }], [offerId])),
-    offerType: offer.offerType,
-    lendingAsset: offer.lendingAsset,
-    collateralAsset: offer.collateralAsset,
-    amount: offer.amount,
-    collateralAmount: offer.collateralAmount,
-    interestRateBps: offer.interestRateBps,
-    durationDays: offer.durationDays,
-    tokenId: offer.tokenId,
-    collateralTokenId: offer.collateralTokenId,
-    quantity: offer.quantity,
-    collateralQuantity: offer.collateralQuantity,
-    assetType: offer.assetType,
-    collateralAssetType: offer.collateralAssetType,
-    prepayAsset: offer.prepayAsset,
-    useFullTermInterest: offer.useFullTermInterest,
-    allowsPartialRepay: offer.allowsPartialRepay,
-    allowsPrepayListing: offer.allowsPrepayListing,
-    allowsParallelSale: offer.allowsParallelSale,
-    refinanceTargetLoanId: offer.refinanceTargetLoanId,
-    linkedLoanId: 0n,
-    parallelSaleOrderHash: BYTES32_ZERO,
-    periodicInterestCadence: offer.periodicInterestCadence,
-    riskAndTermsConsent: true,
-    acknowledgedIlliquidLendingAsset: ZERO,
-    acknowledgedIlliquidCollateralAsset: ZERO,
+  const terms = acceptValues({
+    now: await chainNow(),
     // The nonce is a per-acceptor one-shot ledger (`AcceptNonceUsed`), not a
     // counter — any never-before-used value is valid.
     nonce: BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000)),
-    deadline: BigInt(now + 3600),
-    riskTermsHash: BYTES32_ZERO,
-    acceptorFull: false,
-    acceptorMaxCStar: 0n,
-    acceptorAllowFullDowngrade: false,
-    ...overrides,
-  };
+    offerKey: keccak256(encodeAbiParameters([{ type: 'uint256' }], [offerId])),
+    acceptor: acceptor.address,
+    creator: creator.address,
+  }, offer, overrides);
+  return requireEveryField('acceptance', ACCEPT_TERMS_FIELDS, terms);
 }
 
 /**
@@ -859,7 +787,7 @@ const lower = (v) => (typeof v === 'string' ? v.toLowerCase() : v);
  * flaky read can never be reported as a burned receipt.
  */
 async function nftOwner(tokenId) {
-  try { return lower(await pub.readContract({ address: DIAMOND, abi: ABIS.nft, functionName: 'ownerOf', args: [tokenId] })); }
+  try { return lower(await readPositionNft('ownerOf', [tokenId])); }
   catch (e) {
     if (String(nameRevert(e) ?? '').startsWith('ERC721NonexistentToken(')) return null;
     throw e;
@@ -881,10 +809,10 @@ async function nftSide(side, tokenId, loanId) {
     return { ...out, [`${side}NftStatus`]: null, [`${side}NftLock`]: null, [`${side}NftBinding`]: null };
   }
   const summary = await read(ABIS.metrics, 'getNFTPositionSummary', [tokenId]);
-  const held = await read(ABIS.nft, 'balanceOf', [owner]);
+  const held = await readPositionNft('balanceOf', [owner]);
   let indexed = false;
   for (let i = 0n; i < held && !indexed; i++) {
-    indexed = (await read(ABIS.nft, 'tokenOfOwnerByIndex', [owner, i])) === tokenId;
+    indexed = (await readPositionNft('tokenOfOwnerByIndex', [owner, i])) === tokenId;
   }
   const binding = String(summary.loanId) !== String(loanId) ? `names loan ${summary.loanId}`
     : summary.isLender !== (side === 'lender') ? `carries the ${summary.isLender ? 'lender' : 'borrower'} role`

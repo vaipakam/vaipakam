@@ -2,7 +2,8 @@
  * #4734 — the due date of offers read through a view that does not carry it
  * (`getOffersWithState`, the paged lists). The one read every app makes for
  * it: from the offer's own record (`getOffer`), and only for the offers that
- * can name a date.
+ * can name a date. It carries only the facet that answers it, so a list on an
+ * app's first screen never loads the whole Diamond ABI for it.
  */
 import type { Address, PublicClient } from 'viem';
 import { OfferCancelFacetABI } from '@vaipakam/contracts/abis';

@@ -39,7 +39,7 @@ import { moved } from '../offers/acceptOutcome';
 import { payoutOutcomes, payoutRoute, type PayoutRoute, type Protection } from '../protection/payout';
 import { payoutLegs, routedDestination, routeChanged, routeNotes } from '../protection/payoutCopy';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 import type { LegOutcome } from '../tx/outcome';
 import { claimRecorded, surplusPaid } from './claimLog';
 import { claimOutcomes, nftLegs, type ClaimantVault } from './claimOutcome';
@@ -189,7 +189,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
       // The rule as if neither paused nor flagged: those stop the batch as a
       // whole and are said once, not per loan.
       const v = claimVerdict(
-        { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: false, holder: r.holder, claim: r.claim },
+        { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: false, holder: r.holder, manager: r.manager, claim: r.claim },
         i.account,
         copy,
         readAt,
@@ -198,7 +198,10 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
         gaps.push({ kind: 'loan', why: 'unread', loanId: r.loanId, side: r.side });
         continue;
       }
-      if (v.state !== 'open' || r.lanes.length === 0) continue;
+      if (v.state !== 'open') continue;
+      // A position held by an account this wallet manages pays that account's
+      // vault, so it is collected on its own, never in the wallet's batch.
+      if (r.holder === null || lower(r.holder) !== lower(i.account)) continue;
       if (r.side === 'lender' && isFallback(Number(r.loan.status))) {
         gaps.push({ kind: 'loan', why: 'own', loanId: r.loanId, side: r.side });
         continue;
@@ -207,6 +210,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
         gaps.push({ kind: 'loan', why: 'basket', loanId: r.loanId, side: r.side });
         continue;
       }
+      if (r.lanes.length === 0) continue;
       // A loan claim pays the holder's own vault, credited as its funds,
       // whatever the protected mode.
       legs.push(
@@ -416,12 +420,12 @@ export function optInText(l: ClaimAllLeg, copy: Copy): string | null {
 }
 
 /** What stops the whole batch before any leg is asked: the pause, then a
- *  flagged wallet (RB-FROZEN); null when nothing does. Unread is said. */
+ *  wallet the protocol bars (RB-FROZEN); null when nothing does. Unread is said. */
 export function batchStop(list: Pick<ClaimAllList, 'paused' | 'frozen'>, copy: Pick<CopyAccess, 'text'>): Refusal | null {
   if (list.paused === null) return { code: 'Unread', reason: copy.text('claimAll.unread'), reopensAt: null, remedy: null };
   if (list.paused) return { code: 'EnforcedPause', reason: copy.text('claimAll.paused'), reopensAt: null, remedy: null };
-  if (list.frozen === 'flagged') return frozenRefusal('flagged', copy);
-  return null;
+  const bar = callerBar(list.frozen);
+  return bar === null ? null : frozenRefusal(bar, copy);
 }
 
 // ─── The review ───────────────────────────────────────────────────────────

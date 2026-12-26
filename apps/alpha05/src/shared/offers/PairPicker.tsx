@@ -3,7 +3,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import type { AcceptRole } from './model';
 import { WhyLink } from '../help/WhyLink';
-import { parsePasted, readAssetClass, suggestedAssets, suggestedCollateral } from './assets';
+import { parsePasted, readOpeningClass, suggestedAssets, suggestedCollateral } from './assets';
 import { useAssetStandard } from '../nft/useStandard';
 import { useChainRead } from '../reads/chainRead';
 import { assetName, type TokenMetaMap } from '../reads/tokens';
@@ -159,7 +159,7 @@ function AssetStandardLine({ asset, meta, leg, role }: { asset: Hex; meta: Token
 /** OFF-03 — what the protocol says about the asset now, read live. */
 function AssetClassLine({ asset, chain, meta }: { asset: Hex; chain: SupportedChain; meta: TokenMetaMap | null }) {
   const { format } = useCopy();
-  const cls = useChainRead(['assetClass', chain.diamondAddress, asset.toLowerCase()], (c) => readAssetClass(c, chain.diamondAddress, asset));
+  const cls = useChainRead(['assetClass', chain.diamondAddress, asset.toLowerCase()], (c) => readOpeningClass(c, chain.diamondAddress, asset));
   const name = assetName(asset, meta);
   if (cls.state === 'reading') return <p className="tier-b">{format('borrow.classReading', { asset: name })}</p>;
   if (cls.state === 'failed' || cls.data === null)

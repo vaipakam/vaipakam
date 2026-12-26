@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibAssetKind} from "../src/libraries/LibAssetKind.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
@@ -274,6 +275,15 @@ contract BasketSlotTest is SetupTest {
             mockERC20, 0, _terms(1_000 ether, 100 ether), _legs(), false,
             LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
         );
+    }
+
+    /// PLT-110: a basket slot lends no asset that answers as an NFT.
+    function test_basketSlotRefusesAnNftToLend() public {
+        BasketSlotFacet.BasketSlotTerms memory t = _terms(1_000 ether, 100 ether);
+        LibVaipakam.BasketLeg[] memory legs = _legs();
+        vm.mockCall(mockERC20, abi.encodeWithSignature("supportsInterface(bytes4)", bytes4(0x80ac58cd)), abi.encode(true));
+        vm.expectRevert(abi.encodeWithSelector(LibAssetKind.AssetNotOfStatedKind.selector, mockERC20, uint8(0)));
+        _set(0, t, legs);
     }
 
     // ─── Single-asset routes refuse the basket key by name ────────────────

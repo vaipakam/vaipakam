@@ -18,8 +18,10 @@
  * Everything here is read from the chain. The index only names the
  * borrowings a wallet funded or withdrew a reserve for (candidates widen,
  * never decide); each is then read as `withdrawBorrowingReserve` reads it,
- * and the protocol's dry run is the last word on whether it pays now (it
- * also checks the account's manager and the sanctions screen).
+ * and the protocol's dry run is the last word on whether it pays now.
+ *
+ * A replaced account's reserves are its own still; the wallet that replaced
+ * it takes them back for it, into that account's vault.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { BorrowingFacetABI, LoanFacetABI, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
@@ -27,9 +29,11 @@ import type { CopyAccess } from '../copy/useCopy';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE } from '../positions/model';
+import { forReader } from '../protection/managedCopy';
+import type { Acting } from '../protection/manager';
 import { answerOrNull } from '../reads/answer';
 import type { IndexerClient } from '../reads/world/indexerClient';
-import { frozenRefusal, type FrozenState } from '../sanctions/posture';
+import { callerBar, frozenRefusal, type FrozenState } from '../sanctions/posture';
 
 type Hex = `0x${string}`;
 
@@ -178,19 +182,25 @@ export function reserveRowShown(row: ReserveRow): boolean {
 }
 
 /**
- * RB-ELIG for `withdrawBorrowingReserve` (either kind), in the order it checks: the protocol
- * pause (the withdrawal is one of the withdrawals a pause stops); the
- * sanctions screen on the caller, which here is fail-open in an outage, so
- * only a flagged wallet is refused (RB-FROZEN); then whether anything is
- * reserved. The account-manager check is the dry run's.
+ * RB-ELIG for `withdrawBorrowingReserve` (either kind), in the order it
+ * checks: the protocol pause (the withdrawal is one of the withdrawals a
+ * pause stops); whether the caller manages the account the reserve belongs
+ * to (`acting`, from `actingFor`: its own wallet, or the one that replaced
+ * it); the sanctions screen on the caller, which refuses a flagged wallet
+ * and, in an outage, one confirmed flagged before (RB-FROZEN); then whether
+ * anything is reserved. `managed` is the account when the reader acts for one
+ * they manage, for the words only.
  */
-export function reserveVerdict(row: ReserveRow, paused: boolean | null, copy: Pick<CopyAccess, 'text'>, readAt: number, frozen?: FrozenState): Verdict {
+export function reserveVerdict(row: ReserveRow, paused: boolean | null, acting: Acting, copy: Pick<CopyAccess, 'text'>, readAt: number, frozen?: FrozenState, managed: Hex | null = null): Verdict {
   const { text } = copy;
   const refuse = (code: string, reason: string, switchClass: '2' | null = null): Verdict =>
     closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], switchClass, readAt, 'own');
   if (paused === null) return unknownVerdict(text('reserve.unread'));
-  if (paused) return refuse('EnforcedPause', text('reserve.paused'), '2');
-  if (frozen === 'flagged') return closed([frozenRefusal('flagged', copy)], null, readAt, 'own');
+  if (paused) return refuse('EnforcedPause', text(forReader('reserve.paused', managed)), '2');
+  if (acting === 'unread') return unknownVerdict(text('reserve.unread'));
+  if (acting === 'other') return refuse('NotAccountManager', text('reserve.notManager'));
+  const bar = callerBar(frozen);
+  if (bar !== null) return closed([frozenRefusal(bar, copy)], null, readAt, 'own');
   if (row.reserve === null) return unknownVerdict(text('reserve.unread'));
   if (row.reserve.reserved === 0n) return refuse('LoanReserveZeroAmount', text('reserve.nothing'));
   return { ...OPEN, readAt, rail: 'own' };

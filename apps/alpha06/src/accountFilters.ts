@@ -30,3 +30,13 @@ export function knownZero(
   return asset.free === 0n && asset.wallet === 0n && asset.reserved === 0n &&
     claims !== undefined && !claims.some(c => c.coin === asset.coin && c.amount !== 0n)
 }
+
+// Batch rows omit dueBy. A failed or mismatched detail read must not enable a replacement draft.
+export function expiredTerm(
+  order: { id: number; tokenId: bigint },
+  detail?: { id: bigint; positionTokenId: bigint; dueBy?: bigint },
+) {
+  if (!detail || detail.id !== BigInt(order.id) || detail.positionTokenId !== order.tokenId || detail.dueBy == null)
+    return 'unknown'
+  return detail.dueBy === 0n ? 'fixed' : 'dated'
+}

@@ -5,6 +5,7 @@
  * what it wrote here.
  */
 import { BUILD_HEADER } from '@vaipakam/lib/buildHistory';
+import { StatedFailure } from '@vaipakam/lib/nodeRpc';
 
 export interface PassState {
   cursor: {
@@ -28,7 +29,7 @@ export interface IndexerClient {
   write(body: unknown): Promise<void>;
 }
 
-export class IndexerFailure extends Error {
+export class IndexerFailure extends StatedFailure {
   constructor(
     readonly status: number | null,
     message: string,
@@ -54,18 +55,21 @@ export function indexerClient(opts: {
     let res: Response;
     try {
       res = await f(new URL(path, opts.origin).toString(), { ...init, signal: AbortSignal.timeout(timeoutMs) });
-    } catch (e) {
-      throw new IndexerFailure(null, `the indexer did not answer (${e instanceof Error ? e.name : 'error'})`);
+    } catch {
+      throw new IndexerFailure(null, 'the indexer did not answer');
     }
     const text = await res.text();
     if (!res.ok) {
-      let why = text.slice(0, 300);
+      // Only the route's own `error` word is repeated: an answer in any other
+      // form came from something in front of the indexer.
+      let why = '';
       try {
-        why = String((JSON.parse(text) as { error?: unknown }).error ?? why);
+        const error = (JSON.parse(text) as { error?: unknown } | null)?.error;
+        if (typeof error === 'string') why = `: ${error.slice(0, 200)}`;
       } catch {
-        /* not JSON */
+        /* not the route's answer */
       }
-      throw new IndexerFailure(res.status, `indexer ${init.method ?? 'GET'} ${path}: HTTP ${res.status}: ${why}`);
+      throw new IndexerFailure(res.status, `indexer ${init.method ?? 'GET'} ${path}: HTTP ${res.status}${why}`);
     }
     return text ? JSON.parse(text) : null;
   };

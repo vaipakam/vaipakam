@@ -1,3 +1,7 @@
+import { submitted } from './receiptRecovery.ts'
+import { networkId as submissionNetwork } from './chains.ts'
+import {openingHealth} from "./ltv.ts"
+import { readStamp } from './openingStamp.ts'
 import { requireTokens, legs } from './tokenChecks.ts'
 import guards from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import instant from '@vaipakam/contracts/abis/InstantMarketFacet.json'
@@ -267,6 +271,7 @@ async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
       isAddressEqual(o.collateralAsset, s.pledge) &&
       !o.useFullTermInterest &&
       o.allowsPartialRepay &&
+      !o.dueBy &&
       o.durationDays >= BigInt(t.days) &&
       !o.periodicInterestCadence &&
       !o.allowsParallelSale &&
@@ -420,13 +425,16 @@ async function previewPlan(
 
 export async function quoteInstant(
   k: Key,
-  t: Terms,
+  terms: Terms,
   prior?: { sources: Source[]; fills: Fill[]; until: bigint; limited: boolean },
 ) {
   const tokenWarning = await requireTokens(legs(k.pair), k.provider)
   const s = await snapshot(k)
   if (s.stop) throw Error(s.stop)
-  if (t.pair.id !== k.pair.id) throw Error('Market changed.')
+  if (terms.pair.id !== k.pair.id) throw Error('Market changed.')
+  // Every request below carries the liquidation limits this quote shows.
+  const stamp = await readStamp(s.read, s.pledge)
+  const t = { ...terms, stamp }
   const access = await checkAccess(k)
   const until = prior?.until ?? s.block.timestamp + 300n
   if (until <= s.block.timestamp) throw Error('Quote expired. Check again.')
@@ -486,6 +494,7 @@ export async function quoteInstant(
       )
       if (
         !offer ||
+        review.stamp?.line !== stamp.line || review.stamp.discount !== stamp.discount ||
         review.stop ||
         review.setup ||
         review.allowance !== allowance ||
@@ -497,8 +506,10 @@ export async function quoteInstant(
     return { sources, limited, q, warnings, direct }
   })
   const { sources, limited, q, warnings, direct } = checked
+  const health = await Promise.all(q.fills.map(f => openingHealth(s.read, s.loan, f.amount, s.pledge, f.collateral, stamp.line)))
   const digest = json([
     tokenWarning,
+    stamp,
     q,
     ltv,
     warnings,
@@ -513,8 +524,10 @@ export async function quoteInstant(
   return {
     k,
     t,
+    stamp,
     direct,
     source: sources[0],
+    health,
     limited,
     until,
     allowance,
@@ -650,6 +663,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   record.assertClear()
   progress('Confirm instant borrowing in your wallet. ' + executionFee(estimate, price))
   const hash = await wallet.writeContract({ ...request, nonce })
+  submitted(submissionNetwork, diamond, account, diamond, hash)
   record.save({ hash, nonce })
   progress('Waiting for confirmation', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })

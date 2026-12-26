@@ -18,6 +18,7 @@ import { readRequestReference } from '@vaipakam/lib/requestReference';
 import type { IndexerFailureSink } from '../lib/failedRead';
 import type { CollateralLegsJson } from './basketLegs';
 import { offChainFetch } from '../lib/offChainNetwork';
+import { parseIngestReplay, type IngestReplay } from './ingestReplay';
 
 const TIMEOUT_MS = 4_000;
 
@@ -377,6 +378,59 @@ export interface HolderOffersPage {
 /** Offers whose position NFT the wallet CURRENTLY holds — the manage/
  *  cancel surface must key on this, not the immutable creator, so a
  *  transferred offer NFT follows its new owner. */
+/** #3744 — one offer amount the indexer lists as kept for an offer token's
+ *  holder: what one `collectOfferRefund` call collects. A client reads the
+ *  amount and the token's holder on chain before it offers that step. */
+export interface IndexedKeptAmount {
+  positionTokenId: string;
+  offerId: number;
+  /** 0 ERC-20, 1 ERC-721, 2 ERC-1155; null = the indexer does not know. */
+  assetKind: 0 | 1 | 2 | null;
+  asset: string;
+  tokenId: string;
+  amount: string;
+  heldSince: number;
+}
+
+/** The most pages one read of the list asks for. */
+export const KEPT_AMOUNTS_MAX_PAGES = 5;
+
+/** A run of one holder's list, and where the rest of it starts (`null` = it
+ *  ended). */
+export interface KeptAmountsBlock {
+  kept: IndexedKeptAmount[];
+  nextBefore: string | null;
+}
+
+/** Up to {@link KEPT_AMOUNTS_MAX_PAGES} pages of one holder's list, from
+ *  `from` on (newest first; no `from` = the newest). `null` when any page
+ *  could not be read: the others would read as the whole run. */
+export async function fetchKeptOfferAmounts(
+  chainId: number,
+  holder: string,
+  from: string | null = null,
+): Promise<KeptAmountsBlock | null> {
+  // A line that gains an amount between two pages moves to the front, so one
+  // line can be served twice: it is one collection, listed once.
+  const lines = new Map<string, IndexedKeptAmount>();
+  let before = from;
+  for (let page = 0; page < KEPT_AMOUNTS_MAX_PAGES; page += 1) {
+    const params = new URLSearchParams({ chainId: String(chainId) });
+    if (before) params.set('before', before);
+    const got: KeptAmountsBlock | null = await getJson(
+      `/offers/kept-amounts/${holder.toLowerCase()}?${params}`,
+    );
+    if (got === null) return null;
+    for (const k of got.kept) {
+      const key = `${k.positionTokenId}|${k.asset}|${k.tokenId}`;
+      if (!lines.has(key)) lines.set(key, k);
+    }
+    before = got.nextBefore ?? null;
+    if (before === null) break;
+  }
+  return { kept: [...lines.values()], nextBefore: before };
+}
+
 export function fetchOffersByCurrentHolder(
   chainId: number,
   holder: string,
@@ -1122,35 +1176,58 @@ export async function fetchClaimCandidates(
   };
 }
 
+/** The cursor and the replay state together (#3733). Both come from one
+ *  answer, so a surface never pairs one moment's cursor with another's
+ *  replay. `replay` is null when the indexer did not state it. */
+export interface IndexerStatus {
+  freshness: IndexerFreshness | null;
+  replay: IngestReplay | null;
+}
+
+type StatsBody = {
+  indexer: { lastBlock: number; updatedAt: number } | null;
+  ingest?: unknown;
+};
+
+const statusOf = (res: StatsBody): IndexerStatus => ({
+  freshness: res.indexer ?? null,
+  replay: parseIngestReplay(res.ingest),
+});
+
+/** `null` = the endpoint was unreachable. */
+export async function fetchIndexerStatus(
+  chainId: number,
+): Promise<IndexerStatus | null> {
+  const res = await getJson<StatsBody>(`/offers/stats?chainId=${chainId}`);
+  return res === null ? null : statusOf(res);
+}
+
 export async function fetchIndexerFreshness(
   chainId: number,
 ): Promise<IndexerFreshness | null> {
-  const res = await getJson<{
-    indexer: { lastBlock: number; updatedAt: number } | null;
-  }>(`/offers/stats?chainId=${chainId}`);
-  return res?.indexer ?? null;
+  return (await fetchIndexerStatus(chainId))?.freshness ?? null;
 }
 
 /** Freshness probe for the Support drawer (#1028 item 4) — unlike
  *  `fetchIndexerFreshness`, this keeps "endpoint unreachable" and
  *  "reachable but this chain has no ingest cursor yet" apart: a fresh
  *  deployment or newly added chain must not read as an outage in a
- *  user-facing health check. */
+ *  user-facing health check. A reachable answer also carries the replay
+ *  state (#3733), so a chain rebuilt from a cleared cursor says it is
+ *  rebuilding rather than that it has no data. */
 export type IndexerFreshnessProbe =
   | { kind: 'unreachable' }
-  | { kind: 'no-cursor' }
-  | { kind: 'cursor'; freshness: IndexerFreshness };
+  | { kind: 'no-cursor'; replay: IngestReplay | null }
+  | { kind: 'cursor'; freshness: IndexerFreshness; replay: IngestReplay | null };
 
 export async function probeIndexerFreshness(
   chainId: number,
 ): Promise<IndexerFreshnessProbe> {
-  const res = await getJson<{
-    indexer: { lastBlock: number; updatedAt: number } | null;
-  }>(`/offers/stats?chainId=${chainId}`);
-  if (res === null) return { kind: 'unreachable' };
-  return res.indexer
-    ? { kind: 'cursor', freshness: res.indexer }
-    : { kind: 'no-cursor' };
+  const status = await fetchIndexerStatus(chainId);
+  if (status === null) return { kind: 'unreachable' };
+  return status.freshness
+    ? { kind: 'cursor', freshness: status.freshness, replay: status.replay }
+    : { kind: 'no-cursor', replay: status.replay };
 }
 
 /* ── Public protocol statistics (/analytics) ───────────────────────────

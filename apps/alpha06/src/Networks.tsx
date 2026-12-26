@@ -1,12 +1,16 @@
+import { useDisplayText } from './displayContext.ts'
+import {utcStamp} from './datedOrder.ts'
+import { indexed } from './indexAgreement.ts'
 import { limited } from './discovery.ts'
+import { readQueue } from './readQueue.ts'
 import { Dialog } from './ui.tsx'
 import { ChevronDown, Check, ArrowRight } from 'lucide-react'
-import { effectiveDate, heldLoans, heldOrders } from './holders.ts'
+import { effectiveDate, heldLoans, heldOrders, omission } from './holders.ts'
 import { lazy } from 'react'
 const CancelItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.CancelItem })))
 const ManageItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ManageItem })))
 import type { Address } from 'viem'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { chains, network, networkId, destination, type Network } from './chains.ts'
 import { snapshot, marketPath, type Feed } from './model.ts'
 export type Books = { id: Network; feed: Feed }[]
@@ -21,6 +25,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
     return chains.map((n) => n.id)
   })
   const ids = filterOverride?.ids ?? savedIds
+  const retry = useRef<(id: Network)=>void>(()=>{})
   const [revision, reload] = useState(0)
   const compact = scope !== 'full'
   const target = scope === 'home' ? chains.map((c) => c.id) : ids
@@ -29,27 +34,25 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
     if (scope === 'off' || !requested) return
     const controller = new AbortController()
     const { signal } = controller
-    let running = false
-    async function refresh() {
-      if (document.hidden || running) return
-      running = true
+    const ids = requested.split(',').map(Number) as Network[]
+    const load = readQueue<Network>(signal, async id => {
+      const url = marketPath(id)
+      let feed: Feed | null = null
       try {
-        await limited(requested.split(',').map(Number) as Network[], signal, async (id) => {
-          const url = marketPath(id)
-          let feed: Feed | null = null
-          try {
-            const response = await fetch(url + (compact ? (url.includes('?') ? '&' : '?') + 'view=directory' : ''), {
-              signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-            })
-            if (response.ok) feed = snapshot(await response.json(), id)
-          } catch {}
-          if (!signal.aborted) set((old) => ({ ...old, [id]: { feed, compact } }))
+        const response = await indexed(id, url + (compact ? (url.includes('?') ? '&' : '?') + 'view=directory' : ''), {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         })
-      } finally {
-        running = false
-      }
+        if (response.ok) feed = snapshot(await response.json(), id)
+      } catch {}
+      if (!signal.aborted) set(old => ({ ...old, [id]: { feed, compact } }))
+    })
+    retry.current = id => {
+      if (signal.aborted || !ids.includes(id)) return
+      set(old => ({...old, [id]: undefined}))
+      load([id])
     }
-    void refresh()
+    const refresh = () => { if (!document.hidden) load(ids) }
+    refresh()
     const timer = setInterval(refresh, 45000)
     document.addEventListener('visibilitychange', refresh)
     return () => {
@@ -90,7 +93,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
       localStorage.setItem('alpha06.networks', next.length === chains.length ? '' : next.join(','))
     } catch {}
   }
-  return { books: books.filter((b) => ids.includes(b.id)), all: books, states, ids, change, reload: () => reload(n => n + 1) }
+  return { books: books.filter((b) => ids.includes(b.id)), all: books, states, ids, change, retry: (id:Network) => retry.current(id), reload: () => reload(n => n + 1) }
 }
 // Account filters never write the public Markets and Orders preference.
 export function useAccountNetworks(currentOnly = false) {
@@ -98,7 +101,37 @@ export function useAccountNetworks(currentOnly = false) {
   const states = chains.map(c => ({ ...c, state: ids.includes(c.id) ? 'Selected' : '' }))
   return { ids, change: (next: Network[]) => change(next), states }
 }
-export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof useAccountNetworks>; all: string; hint?: string }) {
+// Keep status outside the toolbar so the filter and order actions stay aligned.
+export function NetworkStatus({data,refresh,stale}:{
+  data:ReturnType<typeof useNetworks>
+  refresh:()=>void
+  stale:boolean
+}) {
+  const t=useDisplayText()
+  const selected=data.states.filter(n=>data.ids.includes(n.id))
+  const failed=selected.filter(n=>n.state==='Refresh failed'||n.state==='Unavailable')
+  const loading=selected.some(n=>n.state==='Loading…')
+  if(!failed.length&&!loading)return null
+  return <div className="networkStatus">
+    {!!failed.length && <div role="alert">
+      {failed.map(n=><div key={n.id} className="networkFailure">
+        <Mark id={n.id}/>
+        <div>
+          <strong>{n.name}</strong>
+          <small>{t(n.state)}</small>
+          {n.id===networkId && <small>{t('Market data could not refresh. The index may be catching up with this deployment.')}
+            {stale && ' '+t('Showing an older snapshot. Verify orders before signing.')}</small>}
+        </div>
+        <button type="button" aria-label={t('Retry')+' '+n.name}
+          onClick={()=>n.id===networkId ? refresh() : data.retry(n.id)}>{t('Retry')}</button>
+      </div>)}
+    </div>}
+    {loading && <small role="status">{t('Loading network data…')}</small>}
+  </div>
+}
+
+export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof useAccountNetworks> & {retry?: (id:Network)=>void}; all: string; hint?: string }) {
+  const t = useDisplayText()
   const { states, ids, change } = data
   const [open, show] = useState(false)
   const [draft, set] = useState(ids)
@@ -116,7 +149,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
     .sort((a, b) => (visits[b.id] || 0) - (visits[a.id] || 0))
   return (
     <div className="scopeBar">
-      <div className="networkShortcuts" role="group" aria-label="Filter results by network">
+      <div className="networkShortcuts" role="group" aria-label={t('Choose networks')}>
         <button aria-pressed={ids.length === states.length} onClick={() => change(states.map(n=>n.id))}>{all}</button>
         {visibleNetworks(states, visits, ids).map(n =>
           <button key={n.id} aria-pressed={ids.length !== states.length && ids.includes(n.id)}
@@ -124,7 +157,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
         )}
       </div>
       <button className="networkTrigger"
-        aria-label={'Choose networks · ' + (ids.length === chains.length ? all : selected.map(n=>n.name).join(', '))}
+        aria-label={t('Choose networks')+' · ' + (ids.length === chains.length ? all : selected.map(n=>n.name).join(', '))}
         aria-haspopup="dialog"
         onClick={() => {
           search('')
@@ -135,23 +168,19 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
         <span className="networkMarks">{selected.slice(0, 3).map((n) => (
           <Mark key={n.id} id={n.id} />
         ))}</span>
-        <span className="scopeName">{ids.length === chains.length ? all : ids.length === 1 ? selected[0].name : ids.length + ' networks'}</span>
-        <span className="scopeCount">Filter · {ids.length}/{chains.length}</span>
+        <span className="scopeName">{ids.length === chains.length ? all : ids.length === 1 ? selected[0].name : ids.length + ' '+t('networks')}</span>
+        <span className="scopeCount">{t('Filter')} · {ids.length}/{chains.length}</span>
         <ChevronDown size={16} />
       </button>
-      {selected.some((n) => n.state.includes('failed') || n.state === 'Unavailable') && (
-        <small role="alert">{selected.filter(n=>n.state.includes('failed') || n.state==='Unavailable').map(n=>n.name+' · '+n.state).join(' / ')}</small>
-      )}
-      {selected.some((n) => n.state === 'Loading…') && <small role="status">Loading network data…</small>}
       {open && (
-        <Dialog topic="settings/networks" title="Choose networks" close={() => show(false)}>
+        <Dialog topic="settings/networks" title={t('Choose networks')} close={() => show(false)}>
           <div className="automation networkPicker">
-            <small>{hint ?? 'Filters markets and orders on this device. Your wallet stays on its current network.'}</small>
+            <small>{hint ?? t('Filters markets and orders on this device. Your wallet stays on its current network.')}</small>
             <input
               className="input"
               type="search"
-              placeholder="Search networks"
-              aria-label="Search networks"
+              placeholder={t('Search networks')}
+              aria-label={t('Search networks')}
               value={q}
               onChange={(e) => search(e.target.value)}
             />
@@ -175,13 +204,13 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
                   <Mark id={id} />
                   <span>
                     {name}
-                    <small>{state || 'Outside current filter'} · ID {id}</small>
+                    <small>{state.startsWith('Fetched ') ? t('Fetched')+' '+state.slice(8) : t(state || 'Outside current filter')} · ID {id}</small>
                   </span>
                 </label>
-                <button aria-label={'Only '+name} onClick={()=>{change([id]);show(false)}}>Only</button>
+                <button aria-label={t('Only')+' '+name} onClick={()=>{change([id]);show(false)}}>{t('Only')}</button>
                 </div>
               ))}
-              {!visible.length && <p>No matching networks.</p>}
+              {!visible.length && <p>{t('No matching networks.')}</p>}
             </div>
             <div className="between">
               <button
@@ -190,7 +219,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
                   search('')
                 }}
               >
-                Reset
+                {t('Reset')}
               </button>
               <button
                 className="primary"
@@ -200,7 +229,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
                   show(false)
                 }}
               >
-                Apply
+                {t('Apply')}
               </button>
             </div>
           </div>
@@ -290,6 +319,7 @@ export function NetworkPositions({
   alerts?: boolean
   ids: Network[]
 }) {
+  const t = useDisplayText()
   const address = owner.toLowerCase()
   const [records, save] = useState<
     Partial<
@@ -297,7 +327,7 @@ export function NetworkPositions({
         Network,
         {
           address: string
-          rows?: Awaited<ReturnType<typeof heldLoans>>
+          loans?: Awaited<ReturnType<typeof heldLoans>>
           orders?: Awaited<ReturnType<typeof heldOrders>>
         }
       >
@@ -316,8 +346,8 @@ export function NetworkPositions({
       await Promise.all([
         heldLoans(address, id, signal).catch(() => undefined),
         heldOrders(address, id, signal).catch(() => undefined),
-      ]).then(([rows, orders]) => {
-        if (!cancel.signal.aborted) save((old) => ({ ...old, [id]: { address, rows, orders } }))
+      ]).then(([loans, orders]) => {
+        if (!cancel.signal.aborted) save((old) => ({ ...old, [id]: { address, loans, orders } }))
       })
     })
     return () => cancel.abort()
@@ -327,38 +357,39 @@ export function NetworkPositions({
     <section className="panel pad overview">
 
       <p>
-        The indexer checks your public wallet address on the selected networks. Open a network to verify your current positions
-        and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.
+        {t('The indexer checks your public wallet address on the selected networks. Open a network to verify your current positions and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.')}
       </p>
       {data.states.filter(n => ids.includes(n.id)).map((n) => {
         const record = records[n.id]?.address === address ? records[n.id] : undefined
         const owned =
-          record?.rows?.filter(
+          record?.loans?.rows.filter(
             (l) =>
               [l.borrowerCurrentOwner, l.lenderCurrentOwner].some((a) => a?.toLowerCase() === address) &&
               (l.status === 'active' ||
                 ((l.assetType || l.collateralAssetType) && ['repaid', 'defaulted'].includes(l.status))),
           ) ?? []
-        const orders = record?.orders ?? []
+        const orders = record?.orders?.rows ?? []
         return (
           <div key={n.id} className="netRow">
             <div className="between">
               <div>
                 <Badge id={n.id} />
                 <b>
-                  {record?.rows
-                    ? owned.length + ' positions'
+                  {record?.loans
+                    ? t('Positions') + ' · ' + owned.length
                     : record
-                      ? 'Positions unavailable'
-                      : 'Checking positions…'}{' '}
-                  · {record?.orders ? orders.length + ' orders' : record ? 'Orders unavailable' : 'Checking orders…'}
+                      ? t('Positions unavailable')
+                      : t('Checking positions…')}{' '}
+                  · {record?.orders ? t('Orders') + ' · ' + orders.length : record ? t('Orders unavailable') : t('Checking orders…')}
                 </b>{' '}
                 <small>{n.state}</small>
               </div>
               {n.id !== networkId ? <a href={marketLink(n.id, alerts ? 'activity/alerts' : 'portfolio/networks')}>
-                Open →
-              </a> : <small>Selected</small>}
+                {t('Open')} →
+              </a> : <small>{t('Selected')}</small>}
             </div>
+            {!!record?.orders?.hidden && <p>{omission(record.orders.hidden, 'order')} This overview excludes unverified terms and multiple collateral assets.</p>}
+            {!!record?.loans?.hidden && <p>{omission(record.loans.hidden, 'position')} This overview excludes loans with multiple collateral assets.</p>}
             {owned.map((l) => {
               const borrower = l.borrowerCurrentOwner.toLowerCase() === address
               const end = effectiveDate(l.deadlines)
@@ -390,6 +421,9 @@ export function NetworkPositions({
                 </div>
               )
             })}
+            {!alerts && orders.filter(o=>o.dueBy).map(o=><p key={'date'+o.offerId}>
+              #{o.offerId} · {o.expiresAt <= Date.now()/1000 ? 'Expired · ' : ''}Due by {utcStamp(o.dueBy!)}
+            </p>)}
             {orders
               .filter((o) => !alerts && (o.assetType || o.collateralAssetType))
               .map((o) => (

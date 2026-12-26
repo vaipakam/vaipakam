@@ -143,14 +143,18 @@ describe('windowPhase', () => {
 
 describe('capsArgs', () => {
   it('bounds the borrower’s rate from above and the lender’s from below', () => {
-    // #3808 — the borrower's limits name the loan's borrowing through the loan.
-    expect(capsArgs('borrower', 7, { enabled: true, rateBps: 900, latestEnd: 123 }, 10_000)).toEqual([0n, 7n, true, 0, 900, 123n, 0n]);
-    expect(capsArgs('borrower', 7, { enabled: true, rateBps: 900, latestEnd: 123, maxExtensionFee: 55n }, 10_000)).toEqual([0n, 7n, true, 0, 900, 123n, 55n]);
-    expect(capsArgs('lender', 7, { enabled: true, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([7n, true, 500, 10_000, 123n]);
+    // #3808 — a loan that counts in no borrowing is named itself.
+    expect(capsArgs('borrower', 7, 0n, { enabled: true, rateBps: 900, latestEnd: 123 }, 10_000)).toEqual([0n, 7n, true, 0, 900, 123n, 0n]);
+    expect(capsArgs('borrower', 7, 0n, { enabled: true, rateBps: 900, latestEnd: 123, maxExtensionFee: 55n }, 10_000)).toEqual([0n, 7n, true, 0, 900, 123n, 55n]);
+    expect(capsArgs('lender', 7, 0n, { enabled: true, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([7n, true, 500, 10_000, 123n]);
+  });
+  it('names the borrowing the review showed, to save and to turn off', () => {
+    expect(capsArgs('borrower', 7, 3n, { enabled: true, rateBps: 900, latestEnd: 123 }, 10_000)).toEqual([3n, 0n, true, 0, 900, 123n, 0n]);
+    expect(capsArgs('borrower', 7, 3n, { enabled: false, rateBps: 900, latestEnd: 123 }, 10_000)).toEqual([3n, 0n, false, 0, 0, 0n, 0n]);
   });
   it('turns a side off with nothing else set', () => {
-    expect(capsArgs('lender', 7, { enabled: false, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([7n, false, 0, 0, 0n]);
-    expect(capsArgs('borrower', 7, { enabled: false, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([0n, 7n, false, 0, 0, 0n, 0n]);
+    expect(capsArgs('lender', 7, 0n, { enabled: false, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([7n, false, 0, 0, 0n]);
+    expect(capsArgs('borrower', 7, 0n, { enabled: false, rateBps: 500, latestEnd: 123 }, 10_000)).toEqual([0n, 7n, false, 0, 0, 0n, 0n]);
   });
 });
 
@@ -416,8 +420,8 @@ describe('withdrawWholeReserve', () => {
 
 describe('#3808 — which loans the borrower limits reach (#4096 r8)', () => {
   it('is the loan alone with no borrowing or a one-loan borrowing, and the whole borrowing otherwise', () => {
-    expect(extendScopeOf(0n, [])).toEqual({ kind: 'loan' });
-    expect(extendScopeOf(4n, [7n])).toEqual({ kind: 'loan' });
+    expect(extendScopeOf(0n, [])).toEqual({ kind: 'loan', borrowingId: 0n });
+    expect(extendScopeOf(4n, [7n])).toEqual({ kind: 'loan', borrowingId: 4n });
     expect(extendScopeOf(4n, [7n, 9n, 12n])).toEqual({ kind: 'borrowing', borrowingId: 4n, loans: [7n, 9n, 12n] });
   });
 });

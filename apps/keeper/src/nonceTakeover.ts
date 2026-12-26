@@ -14,8 +14,8 @@
 // So, once per acquisition and per network, before any pass signs there:
 //
 //  1. Read the account's mined count ("latest") and pending count from at
-//     least TWO RPCs (security K2): the network's own RPC and the entries for
-//     it in `NONCE_CHECK_RPCS`. One answer is not enough to act on; the most
+//     least TWO providers of different companies (security K2): each of the
+//     network's own and the entries for it in `NONCE_CHECK_RPCS`. One answer is not enough to act on; the most
 //     advanced answer of each count is used, so a lagging RPC never makes the
 //     keeper think a nonce is free.
 //  2. Every recorded nonce below the mined count is done, and its row goes.
@@ -39,7 +39,7 @@ import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 import { createPublicClient, http, keccak256 } from 'viem';
 import type { KeeperD1 } from './env';
 import type { NonceReservations } from './privateNonce';
-import type { ProviderList } from './providers';
+import { clientPerProvider, providerCompany, type ProviderList, type ProviderTransportOptions } from './providers';
 import { parseChainId } from './chainIdList';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
@@ -51,7 +51,7 @@ export const NONCE_CHECK_RPCS_VAR = 'NONCE_CHECK_RPCS';
  *  not a gap an old holder leaves; it is refused and alerted. */
 export const MAX_TAKEOVER_FILLS = 16;
 
-/** How many independent answers the takeover needs (security K2). */
+/** How many different companies must answer the takeover (security K2). */
 export const MIN_COUNT_ANSWERS = 2;
 
 /**
@@ -87,6 +87,8 @@ export function readNonceCheckRpcs(text: string | undefined): { rpcs: Map<number
 
 /** One RPC's answer for the account. */
 export interface NonceCounts {
+  /** The company that answered. Two answers of one company are one voice. */
+  company: string;
   latest: number;
   pending: number;
 }
@@ -100,8 +102,9 @@ export type FillPlan =
  * which rows are done and which nonces to fill.
  */
 export function planNonceFills(answers: readonly NonceCounts[], recorded: readonly number[]): FillPlan {
-  if (answers.length < MIN_COUNT_ANSWERS) {
-    return { ok: false, reason: `only ${answers.length} RPC(s) answered the nonce read; the takeover needs ${MIN_COUNT_ANSWERS}` };
+  const companies = new Set(answers.map((a) => a.company)).size;
+  if (companies < MIN_COUNT_ANSWERS) {
+    return { ok: false, reason: `only ${companies} provider(s) answered the nonce read; the takeover needs ${MIN_COUNT_ANSWERS} from different companies` };
   }
   const mined = Math.max(...answers.map((a) => a.latest));
   const pending = Math.max(mined, ...answers.map((a) => a.pending));
@@ -168,7 +171,7 @@ export type FillOutcome = 'sent' | 'taken' | 'mined';
 export interface ReconcileDeps {
   chainId: number;
   address: Address;
-  /** Every RPC to read counts from: the network's own and its check RPCs. */
+  /** Every provider to read counts from: the network's own and its check RPCs. */
   countReaders: readonly ((address: Address) => Promise<NonceCounts>)[];
   reservations: NonceReservations;
   /** Fill `nonce` with a cancel. Resolves to what happened; throws when the
@@ -271,16 +274,21 @@ export function classifyFillRefusal(err: unknown): FillOutcome | null {
   return null;
 }
 
-/** The count readers for one network: its own provider session and one client per
- *  check RPC. */
-export function countReadersFor(own: PublicClient, checkRpcs: readonly string[]): ((address: Address) => Promise<NonceCounts>)[] {
-  const clients = [own, ...checkRpcs.map((url) => createPublicClient({ transport: http(url, { timeout: 10_000, retryCount: 0 }) }))];
-  return clients.map((client) => async (address: Address) => {
+/** The count readers for one network: one per provider of its own and one per
+ *  check RPC, each fixed to its provider, so no two answers are one provider's
+ *  in disguise. */
+export function countReadersFor(own: ProviderList, checkRpcs: readonly string[], options?: ProviderTransportOptions): ((address: Address) => Promise<NonceCounts>)[] {
+  const checks = checkRpcs.flatMap((url) => {
+    const company = providerCompany(url);
+    if (company === null) return [];
+    return [{ company, client: createPublicClient({ transport: http(url, { timeout: 10_000, retryCount: 0, fetchFn: options?.fetchFn }) }) as PublicClient }];
+  });
+  return [...clientPerProvider(own, options), ...checks].map(({ client, company }) => async (address: Address) => {
     const [latest, pending] = await Promise.all([
       client.getTransactionCount({ address, blockTag: 'latest' }),
       client.getTransactionCount({ address, blockTag: 'pending' }),
     ]);
-    return { latest, pending };
+    return { company, latest, pending };
   });
 }
 

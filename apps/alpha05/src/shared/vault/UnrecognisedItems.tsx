@@ -17,6 +17,8 @@ import { useCopy } from '../copy/useCopy';
 import { worldKey } from '../reads/identityKey';
 import { useOwnRead } from '../reads/useOwnRead';
 import { IndexerUnavailable } from '../reads/world/indexerClient';
+import { IndexNote } from '../ui/IndexNote';
+import { indexWhole } from '../reads/world/ingestHealth';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { formatExact } from '../ui/format';
 import { Notice } from '../ui/Notice';
@@ -76,6 +78,7 @@ export function UnrecognisedItems({
   const { configured, arrivals, scan, check } = useUnrecognised(chain, account);
   const items = check.data?.items ?? [];
   const checking = scan !== null && !scan.complete;
+  const freshness = useWorldRail().freshnessFor(chain.chainId);
 
   let body: ReactNode;
   if (!configured) body = <p className="tier-a">{text('unrecognised.noIndex')}</p>;
@@ -111,7 +114,7 @@ export function UnrecognisedItems({
             {text('unrecognised.warning')}
           </Notice>
         )}
-        {items.length === 0 && <p className="tier-b">{text(checking ? 'unrecognised.noneYet' : 'unrecognised.none')}</p>}
+        {items.length === 0 && <p className="tier-b">{text(checking || !indexWhole(freshness) ? 'unrecognised.noneYet' : 'unrecognised.none')}</p>}
         {items.length > 0 && (
           <ul className="rows" data-testid={`${testId}-rows`}>
             {items.map((i) => (
@@ -147,6 +150,7 @@ export function UnrecognisedItems({
       ) : (
         body
       )}
+      <IndexNote chainId={chain.chainId} />
       {progress}
     </section>
   );

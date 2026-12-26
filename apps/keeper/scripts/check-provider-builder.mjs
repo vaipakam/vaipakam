@@ -24,7 +24,6 @@ export const SEPARATE_LISTS = {
   'src/submissionQueue.ts': { uses: 1, why: 'PRIVATE_TX_RPCS: private submission endpoints, never a read' },
   'src/nonceTakeover.ts': { uses: 1, why: 'NONCE_CHECK_RPCS: a second opinion on the nonce' },
   'src/rewardDayClose/peers.ts': { uses: 1, why: 'a client with no endpoint, every request of which fails, for a peer that could not be attested' },
-  'host/autoPauseChain.ts': { uses: 1, why: 'AUTO_PAUSE_SECOND_RPC_*: both endpoints must agree, never a failover' },
 };
 
 const parse = (file, text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);

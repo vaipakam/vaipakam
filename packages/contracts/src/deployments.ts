@@ -372,6 +372,8 @@ export const LAUNCH_LIST_ROW_IDS = [
   'vault-signed-collateral',
   'vault-signed-renewals',
   'basket-loans-complete',
+  'grace-sales',
+  'vault-lien-increases',
 ] as const;
 
 /** One launch list row id. */

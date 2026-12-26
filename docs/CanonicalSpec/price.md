@@ -412,8 +412,8 @@ The answer is a distrusted price, of the unconfirmed kind, and the step is refus
 It can be tried again with a reading. A preview says so before a party signs (PRC-014).
 A mute of the cross-check does not lift it. A muted cross-check's reading still confirms here:
 it shows the answer is not stale, and casts no vote.
-Only a removal under its announced wait lifts it (PRC-213), or, for a close-out alone, the
-silence wait of PRC-113.
+Only a removal under its announced wait lifts it (PRC-213), or, for a close-out and the runs of
+PRC-116 alone, the silence wait of PRC-113.
 
 - **Refused as:** a fresh reading from the cross-check is needed for this asset.
 - **Refused for:** anyone.
@@ -433,7 +433,7 @@ ahead on the primary answer, where that answer is inside its own feed's update w
 check has published nothing since the announcement. A reading that counts, brought after the
 announcement, ends it. One that confirms lets the step go ahead as usual; one that differs refuses
 (PRC-111). After the second wait the announcement has lapsed, and is made again. No other step goes
-ahead on it: a new loan and a withdrawal stay refused.
+ahead on it but the runs of PRC-116: a new loan and a withdrawal stay refused.
 
 - **Tests owed:** the defaults for a rule, with an announcement refused while a reading counts,
   a close-out an instant before and after the wait and after twice the wait, a reading after the
@@ -466,6 +466,28 @@ after it.
 
 - **Tests owed:** the defaults for a rule, with an outage inside the wait, one inside the second
   wait, and a network with no sequencer.
+
+### PRC-116 · rule
+
+**Who:** anyone who runs the standing top-up, or the standing sale of collateral to repay, of the
+holder of a loan's borrower side.
+**When:** PRC-113 would let a close-out of that loan use the primary answer alone.
+
+The run may go ahead on that answer too. A top-up moves only the holder's own reserve into the
+loan's collateral. A sale goes ahead only where the holder has chosen that a sale need not wait for
+a calm price, a choice that says it also covers a sale priced by one source. Without that choice the
+sale is skipped with a reason of its own, whatever earlier prices are on record. The sale's level,
+size and least proceeds come from that one answer, and the holder's tolerance is kept. The sale is
+skipped while a top-up would mend the loan. A basket loan follows the same rule. The run's event and
+its preview say that it rests on one source. Every other step by choice stays refused, a repayment
+by hand from the collateral and the setting of an instruction among them.
+
+- **Tests owed:** the defaults for a rule, with the choice made and not made, each with and without
+  earlier prices on record, a health factor a hair either side of the level, a run an instant before
+  and after the wait and after twice the wait, a reading that differs, a primary answer outside its
+  window, a sale skipped while a top-up would mend the loan, a delivery under the tolerance, a
+  withdrawal after a top-up, a repayment by hand from the collateral and the setting of an
+  instruction each refused, and the same on a basket loan.
 
 ## 2.4 Secondary sources
 

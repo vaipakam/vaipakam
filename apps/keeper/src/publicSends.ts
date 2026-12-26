@@ -27,7 +27,7 @@
 import { keccak256, parseTransaction, type Address, type Client, type Hex } from 'viem';
 import { getTransactionCount, sendRawTransaction } from 'viem/actions';
 import { getAction } from 'viem/utils';
-import { classifyProviderError, sendSessionOf } from './providers';
+import { classifyProviderError, overBudget, sendSessionOf } from './providers';
 import { ALREADY_KNOWN, isDefinitiveRejection } from './sendErrors';
 import { SubrequestBudgetExhausted } from './subrequestBudget';
 
@@ -144,16 +144,8 @@ const messageHas = (err: unknown, re: RegExp): boolean => {
   return false;
 };
 
-/** Whether the budget refused the request, so the bytes never left. */
-function neverLeft(err: unknown): boolean {
-  for (let e: unknown = err, i = 0; e && i < 8; e = (e as { cause?: unknown }).cause, i += 1) {
-    if (e instanceof SubrequestBudgetExhausted) return true;
-  }
-  return false;
-}
-
 /** Whether `err` is a provider's own answer about the bytes. */
-const isAnswer = (err: unknown): boolean => !neverLeft(err) && classifyProviderError(err).kind === 'answer';
+const isAnswer = (err: unknown): boolean => !overBudget(err) && classifyProviderError(err).kind === 'answer';
 
 /** One broadcast, on the provider the session serves next, noted in `asked`
  *  before its answer and in the send's `answered` once it gives one. */
@@ -274,7 +266,7 @@ export async function reofferPublic(opts: PublicSender & { address: Address; pen
     try {
       await hand(client, send, new Set());
     } catch (err) {
-      if (neverLeft(err)) throw err;
+      if (overBudget(err)) throw err;
       if (!isAnswer(err)) unanswered = err;
     }
     if (now() - send.atMs >= FLOOR_TTL_MS) late.set(key, (late.get(key) ?? 0) + 1);

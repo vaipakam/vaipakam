@@ -21,7 +21,6 @@ export async function topUp(p: Position, visit: Visit) {
     s,
     {
       name: 'fundBorrowingReserve',
-      args: [s.b, s.b ? 0n : s.id, 1, 1n],
       deposit: { kind: 1, amount: 1n },
       label: 'Reserve collateral',
     },
@@ -50,7 +49,6 @@ export async function topUp(p: Position, visit: Visit) {
     short,
     {
       name: 'fundBorrowingReserve',
-      args: [short.b, 0n, 1, deposit],
       deposit: { kind: 1, amount: deposit },
       label: 'Fund the estimated gap',
     },

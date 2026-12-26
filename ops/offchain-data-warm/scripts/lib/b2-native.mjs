@@ -157,6 +157,23 @@ export function keyScopeDrift(key, { bucketId, capabilities }) {
 }
 
 /**
+ * Every application key on the account, all pages. The one lister: through
+ * version 4, which alone returns keys confined to a list of buckets, so a
+ * script never decides from a list with keys left out.
+ */
+export async function listKeys(auth, io = {}) {
+  const found = [];
+  let start;
+  for (let page = 0; page < LIST_PAGE_CAP; page++) {
+    const data = await call(auth, 'b2_list_keys', { accountId: auth.accountId, maxKeyCount: 10000, ...(start ? { startApplicationKeyId: start } : {}) }, io);
+    found.push(...(data.keys ?? []));
+    start = data.nextApplicationKeyId;
+    if (!start) return found;
+  }
+  throw new Error(`b2_list_keys did not finish within ${LIST_PAGE_CAP} pages`);
+}
+
+/**
  * Refuse a key whose authority differs from the job's, in either direction.
  *
  * `allowed` is an ALLOWLIST: a capability outside it is refused, so a key

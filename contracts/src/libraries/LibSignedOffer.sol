@@ -107,7 +107,8 @@ library LibSignedOffer {
         uint16 maxLoanInitiationFeeBps;
         // #3327 — the one account that may take this offer (address(0) =
         // anyone). On a direct fill that is the caller; on a match, the
-        // counterparty offer's creator.
+        // counterparty offer's current holder (its creator for a refinance
+        // request).
         address allowedTaker;
         // #3327 — an optional co-signer (address(0) = none) whose fresh
         // signature over each fill ({FILL_TYPEHASH}) the fill must carry. Its

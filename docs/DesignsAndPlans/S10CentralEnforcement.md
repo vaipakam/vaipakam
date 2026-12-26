@@ -84,7 +84,7 @@ any position-NFT burn (burns happen at claim / at the excluded Settled edge), so
 **Non-terminal held credits — an ASSET-AWARE setter (Codex #1136-r1 D6).** The partial-internal-match
 / preclose-top-up `heldForLender +=` sites (loan stays Active, no transition) funnel through
 `LibClaims.creditHeldForLender(loanId, lender, asset, amount, bool alreadyTracked)`. It ALWAYS owns
-the register + the encumbrance reservation (`encumberLenderProceeds` / the dedicated active-held
+the register + the encumbrance reservation (`reserveFinalClaim` / the dedicated active-held
 ledger). The protocol-tracked deposit tick is CONDITIONAL, because the funding move varies by caller
 (Codex #1136-r2 R2-3): callers whose move already ticked tracking — `vaultDepositERC20From` in
 `PrecloseFacet.transferObligationViaOffer`, `_settleLeg`'s `recordVaultDepositERC20` before the

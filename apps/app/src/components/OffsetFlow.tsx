@@ -31,8 +31,6 @@ import { ensureAllowance } from '../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import {
-  assertAssetNotPausedLive,
-  assertErc20BalanceLive,
   assertPositionNftHeldLive,
 } from '../contracts/preflights';
 import {
@@ -42,7 +40,7 @@ import {
   readLoanLive,
   type LoanLive,
 } from '../contracts/loanLive';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import { readLiveProtocolFees, useProtocolFees } from '../data/fees';
 import { LOCK_PRECLOSE_OFFSET } from '../data/offsetPending';
 import { LOCK_EARLY_WITHDRAWAL_SALE } from '../data/loanSalePending';
@@ -267,13 +265,6 @@ export function OffsetFlow({
           return;
         }
       }
-      // offsetWithNewOffer is Tier-1 — live re-screen before anything
-      // can mine.
-      await assertWalletNotSanctionedLive(
-        publicClient,
-        walletChain.diamondAddress,
-        address,
-      );
       const [, liveLoan, latestBlock, borrowerLock, lenderLock, liveFees] =
         await Promise.all([
         assertPositionNftHeldLive({
@@ -302,16 +293,6 @@ export function OffsetFlow({
         // createOffer rejects a longer duration — catch it before the
         // approval, like the other offer-creation flows (Codex r4).
         readLiveProtocolFees(publicClient, walletChain.diamondAddress),
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: row.lendingAsset as `0x${string}`,
-        }),
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: row.collateralAsset as `0x${string}`,
-        }),
       ]);
       if (liveLoan.status !== LOAN_STATUS_ACTIVE) {
         setError(copy.errors.loanAlreadySettled);
@@ -389,12 +370,13 @@ export function OffsetFlow({
         void queryClient.invalidateQueries({ queryKey: ['loanLive'] });
         return;
       }
-      await assertErc20BalanceLive({
+      // Read live here and again before every later prompt.
+      await checkOpeningStep(flow, {
         publicClient,
-        token: liveLoan.principalAsset,
-        owner: address,
-        amount: liveLoan.principal,
-        symbol: sym,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        assets: [row.lendingAsset as `0x${string}`, row.collateralAsset as `0x${string}`],
+        pulls: [{ token: liveLoan.principalAsset, amount: liveLoan.principal, symbol: sym }],
       });
       // #1961 — refuse BEFORE the allowance, not after. This flow lives
       // on `/positions/:loanId`, which the Terms gate exempts so a held

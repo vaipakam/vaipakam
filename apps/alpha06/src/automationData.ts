@@ -1,3 +1,5 @@
+import { reserveArgs, reserveCommitment } from '@vaipakam/lib/vaultFundingCommitment'
+import { signCommitment } from './vaultCommitment.ts'
 import {networkId} from './chains.ts'
 import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
 import lifecycle from '@vaipakam/contracts/abis/AutoLifecycleFacet.json'
@@ -93,7 +95,7 @@ export async function snapshot(source: Source) {
   )
   async function active() {
     const l = await read<
-      LiveLoan & { principalLiquidity: number; collateralLiquidity: number; periodicInterestCadence: number }
+      LiveLoan & { borrower: Address; principalLiquidity: number; collateralLiquidity: number; periodicInterestCadence: number }
     >('getLoanDetails', id)
     if (
       !pair ||
@@ -156,13 +158,10 @@ export async function snapshot(source: Source) {
   }
 }
 export type State = Awaited<ReturnType<typeof snapshot>>
-export type Change = {
-  name: string
-  args: unknown[]
-  label: string
-  deposit?: { kind: number; amount: bigint }
-  token?: Address
-}
+// Reserve calldata is built once, after the owner has signed the reviewed amount.
+export type Change =
+  | { name: 'fundBorrowingReserve'; label: string; deposit: { kind: number; amount: bigint } }
+  | { name: string; label: string; args: unknown[]; token?: Address; deposit?: never }
 function fingerprint(s: State) {
   const { loan, group, b, config, term, reserve } = s
   return JSON.stringify(
@@ -194,16 +193,30 @@ export async function submit(s: State, c: Change, progress: Progress) {
     if (fingerprint(next) !== fingerprint(s)) throw Error()
     return next
   }
-  const next = await check()
+  let next = await check()
   if (c.deposit) {
     const { kind, amount } = c.deposit,
       { balance, allowance } = next.funds[kind]
     if (balance < amount || allowance !== s.funds[kind].allowance) throw Error()
     if (!allowance) {
       await send('approve', [diamond, amount], s.tokens[kind])
-      const updated = (await check()).funds[kind]
+      next = await check()
+      const updated = next.funds[kind]
       if (updated.balance < amount || updated.allowance !== amount) throw Error()
     } else if (allowance !== amount) throw Error()
+    // The reserve's owner signs which tokens join which reserve. The call is
+    // built from what was signed, never from the caller's own arguments.
+    const fund = { asset: s.tokens[kind], amount, kind, borrowingId: s.b, loanId: s.b ? 0n : s.id }
+    const proof = await signCommitment(
+      clients(provider, account),
+      diamond,
+      next.time + 600n,
+      (window) => reserveCommitment(fund, window),
+      () => progress('Sign the reserve terms in your wallet'),
+    )
+    const latest = await check()
+    if (latest.funds[kind].allowance !== amount || latest.funds[kind].balance < amount) throw Error('Reserve funding changed. Review again.')
+    return send('fundBorrowingReserve', [...reserveArgs(fund), proof])
   }
   return send(c.name, c.args, c.token)
 }

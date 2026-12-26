@@ -70,7 +70,7 @@ import {
   isAssetIlliquidLive,
   readGraceSecondsLive,
 } from '../contracts/preflights';
-import { assertWalletNotSanctionedLive } from './sanctions';
+import { assertMayOpenLive } from './sanctions';
 import { readLiveProtocolFees, type ProtocolFees } from './fees';
 import { sameLifTerms, type LifTerms } from '../lib/initiationFee';
 import { discoverRefinanceRequest } from './refinanceDiscovery';
@@ -223,7 +223,7 @@ export async function checkRefinanceRequest(
   const { publicClient, diamond, holder } = ctx;
   // createOffer + the accept-time refinance are Tier-1 — live re-screen
   // before anything can mine.
-  await assertWalletNotSanctionedLive(publicClient, diamond, holder);
+  await assertMayOpenLive(publicClient, diamond, holder);
   // Live state, one round-trip: current holdership (refinance authority
   // follows the borrower NFT), the loan itself (the payload copies its
   // collateral identity VERBATIM — stale values would break carry-over),

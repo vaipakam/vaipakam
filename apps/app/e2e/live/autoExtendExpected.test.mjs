@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { createWalletClient, custom } from 'viem';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createWalletClient, custom, encodeFunctionData } from 'viem';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { randomCommitmentNonce, signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment';
 import { reserveCommitment } from '@vaipakam/lib/vaultFundingCommitment';
+import { capsArgs } from '../../src/data/autoExtend.ts';
 import { structMismatches } from './expectedPayload.mjs';
-import { createWritePlan } from './writePlan.mjs';
+import { namedCall } from './refinanceExpected.mjs';
+import { consumedSends, createWritePlan } from './writePlan.mjs';
 import {
   MAX_INTEREST_BPS,
   RESERVE_TYPES,
@@ -23,6 +26,7 @@ const WETH = '0x4200000000000000000000000000000000000006';
 const B = '0xC86BB89f8ddF703c34724Cf11137498bC69F039D';
 const L = '0x648897f2c549956eFfF626D57fBc3E39761e6792';
 const AMOUNT = 10n ** 13n;
+const FEE = 5n;
 
 const VAULT = '0x1111111111111111111111111111111111111111';
 const SIG = `0x${'ab'.repeat(65)}`;
@@ -31,7 +35,7 @@ const tx = (from, to, functionName, args) => ({ from, to, data: { functionName, 
 
 /** The Reserve request the app's `signReserveProof` makes, captured from a
  *  viem wallet, and the proof the deposit then carries. */
-async function reserveRequest({ amount = AMOUNT, loanId = 1n, vault = VAULT, deadline } = {}) {
+async function reserveRequest({ amount = AMOUNT, borrowingId = 7n, loanId = 0n, vault = VAULT, deadline } = {}) {
   const calls = [];
   const wallet = createWalletClient({
     account: B,
@@ -44,7 +48,7 @@ async function reserveRequest({ amount = AMOUNT, loanId = 1n, vault = VAULT, dea
   });
   const dl = deadline ?? BigInt(Math.floor(Date.now() / 1000)) + 30n * 60n;
   const nonce = randomCommitmentNonce();
-  const c = reserveCommitment({ asset: WETH, amount, borrowingId: 0n, loanId, kind: 0 }, { nonce, deadline: dl });
+  const c = reserveCommitment({ asset: WETH, amount, borrowingId, loanId, kind: 0 }, { nonce, deadline: dl });
   await wallet.signTypedData({ account: B, ...signatureProofTypedData(c, 84532, vault) });
   const call = calls.find((x) => x.method === 'eth_signTypedData_v4');
   return {
@@ -54,7 +58,7 @@ async function reserveRequest({ amount = AMOUNT, loanId = 1n, vault = VAULT, dea
   };
 }
 
-const fundTx = (proof, amount = AMOUNT) => tx(B, DIAMOND, 'fundBorrowingReserve', { borrowingId: 0n, loanId: 1n, kind: 0, amount, proof });
+const fundTx = (proof, amount = AMOUNT) => tx(B, DIAMOND, 'fundBorrowingReserve', { borrowingId: 7n, loanId: 0n, kind: 0, amount, proof });
 
 /** Offer the sign step, record its signature as the gate does, then return
  *  the proof the deposit must carry. */
@@ -67,10 +71,20 @@ async function signOn(plan, opts) {
 
 describe('expectedCapsCall mirrors capsArgs', () => {
   it('bounds the borrower from above and leaves the floor open', () => {
-    expect(expectedCapsCall({ side: 'borrower', loanId: 1, rateBps: 1200, latestEnd: 99 })).toEqual({
-      functionName: 'setAutoExtendBorrowerCaps',
-      args: { borrowingId: 0n, loanId: 1n, enabled: true, minRateBps: 0, maxRateBps: 1200, maxNewExpiry: 99n },
-    });
+    const call = (borrowing) =>
+      expectedCapsCall({ side: 'borrower', loanId: 1, borrowingId: () => borrowing, rateBps: 1200, latestEnd: 99, maxExtensionFee: FEE });
+    const limits = { enabled: true, minRateBps: 0, maxRateBps: 1200, maxNewExpiry: 99n, maxExtensionFee: FEE };
+    expect(call(0n)).toEqual({ functionName: 'setAutoExtendBorrowerCaps', args: { borrowingId: 0n, loanId: 1n, ...limits } });
+    expect(call(7n)).toEqual({ functionName: 'setAutoExtendBorrowerCaps', args: { borrowingId: 7n, loanId: 0n, ...limits } });
+    expect(call(null)).toBeNull();
+  });
+  it('is the call the app encodes, whether or not the loan counts in a borrowing', () => {
+    for (const borrowing of [0n, 7n]) {
+      const args = capsArgs('borrower', 1, borrowing, { enabled: true, rateBps: 1200, latestEnd: 99, maxExtensionFee: FEE }, MAX_INTEREST_BPS);
+      const sent = namedCall(DIAMOND_ABI_VIEM, encodeFunctionData({ abi: DIAMOND_ABI_VIEM, functionName: 'setAutoExtendBorrowerCaps', args }));
+      const want = expectedCapsCall({ side: 'borrower', loanId: 1, borrowingId: () => borrowing, rateBps: 1200, latestEnd: 99, maxExtensionFee: FEE });
+      expect(structMismatches(want, sent)).toEqual([]);
+    }
   });
   it('bounds the lender from below and leaves the ceiling at the protocol maximum', () => {
     expect(expectedCapsCall({ side: 'lender', loanId: 1, rateBps: 800, latestEnd: 99 }).args).toEqual({
@@ -87,13 +101,13 @@ describe('expectedCapsCall mirrors capsArgs', () => {
 });
 
 describe('capsMismatches', () => {
-  const want = { side: 'borrower', rateBps: 1200, latestEnd: 99, setter: B };
+  const want = { side: 'borrower', rateBps: 1200, latestEnd: 99, maxExtensionFee: FEE, setter: B };
   it('accepts the getter answer for exactly those limits from that setter', () => {
-    expect(capsMismatches(want, { enabled: true, minRateBps: 0, maxRateBps: 1200, maxNewExpiry: 99n, setter: B.toLowerCase() })).toEqual([]);
+    expect(capsMismatches(want, { enabled: true, minRateBps: 0, maxRateBps: 1200, maxNewExpiry: 99n, maxExtensionFee: FEE, setter: B.toLowerCase() })).toEqual([]);
   });
   it('names every field that differs, the setter included', () => {
-    const bad = capsMismatches(want, { enabled: false, minRateBps: 0, maxRateBps: 1100, maxNewExpiry: 98n, setter: L });
-    expect(bad.map((l) => l.split(' ')[0])).toEqual(['enabled', 'maxRateBps', 'maxNewExpiry', 'setter']);
+    const bad = capsMismatches(want, { enabled: false, minRateBps: 0, maxRateBps: 1100, maxNewExpiry: 98n, maxExtensionFee: 1n, setter: L });
+    expect(bad.map((l) => l.split(' ')[0])).toEqual(['enabled', 'maxRateBps', 'maxNewExpiry', 'maxExtensionFee', 'setter']);
   });
 });
 
@@ -109,6 +123,12 @@ describe('the Reserve commitment', () => {
 
 describe('the ordered plan', () => {
   let plan = null;
+  /** The loan's borrowing as the drive last read it: none at the start, the
+   *  one its limits opened from then on. */
+  let borrowing = 7n;
+  beforeEach(() => {
+    borrowing = 7n;
+  });
   const signed = (id) => plan?.steps().find((st) => st.id === id && st.status === 'consumed')?.record ?? null;
   const steps = () =>
     autoExtendPlanSteps({
@@ -119,18 +139,19 @@ describe('the ordered plan', () => {
       diamond: DIAMOND,
       asset: WETH,
       loanId: 1,
-      borrowingId: () => 7n,
+      borrowingId: () => borrowing,
       amount: AMOUNT,
       chainId: 84532,
-      borrowerCaps: { rateBps: 1200, latestEnd: 99 },
+      borrowerCaps: { rateBps: 1200, latestEnd: 99, maxExtensionFee: FEE },
       lenderCaps: { rateBps: 800, latestEnd: 88 },
     });
   /** The plan from the first deposit on: the two limits steps left out. */
   const reserveSteps = () => steps().filter((s) => !s.id.endsWith('-caps'));
   const caps = (who, fn, rate, end) =>
     tx(who, DIAMOND, fn, {
-      ...(fn.includes('Borrower') ? { borrowingId: 0n } : {}),
-      loanId: 1n,
+      ...(fn.includes('Borrower') && borrowing !== 0n ? { borrowingId: borrowing, loanId: 0n } : { loanId: 1n }),
+      ...(fn.includes('Borrower') && borrowing === 0n ? { borrowingId: 0n } : {}),
+      ...(fn.includes('Borrower') ? { maxExtensionFee: FEE } : {}),
       enabled: true,
       minRateBps: fn.includes('Borrower') ? 0 : rate,
       maxRateBps: fn.includes('Borrower') ? rate : MAX_INTEREST_BPS,
@@ -138,9 +159,12 @@ describe('the ordered plan', () => {
     });
 
   it('allows the whole drive in order, skipping approvals the allowance does not need', async () => {
+    borrowing = 0n;
     plan = createWritePlan(steps());
     plan.arm('borrower');
     expect(plan.offer('borrower', 'tx', caps(B, 'setAutoExtendBorrowerCaps', 1200, 99n)).ok).toBe(true);
+    // The limits opened borrowing 7 for the loan; every later step names it.
+    borrowing = 7n;
     plan.arm('lender');
     expect(plan.offer('lender', 'tx', caps(L, 'setAutoExtendLenderCaps', 800, 88n)).ok).toBe(true);
     plan.arm('borrower');
@@ -156,6 +180,12 @@ describe('the ordered plan', () => {
     expect(plan.offer('borrower', 'tx', tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: B, borrowingId: 7n, kind: 0, amount: AMOUNT })).ok).toBe(true);
     expect(plan.complete()).toBe(true);
     expect(plan.steps().filter((s) => s.status === 'skipped').map((s) => s.id)).toEqual(['b-approve-reset', 'b-approve-reset-2', 'b-approve-set-2']);
+    // Its two signatures are steps of the plan, and no send.
+    const consumed = plan.steps().filter((s) => s.role === 'borrower' && s.status === 'consumed');
+    expect(consumed.filter((s) => s.kind === 'typed')).toHaveLength(2);
+    expect(consumedSends(plan.steps(), 'borrower').map((s) => s.id)).toEqual(['b-caps', 'b-approve-set', 'b-fund', 'b-withdraw', 'b-fund-2', 'b-withdraw-2']);
+    expect(consumedSends(plan.steps(), 'lender')).toHaveLength(1);
+    expect(consumedSends(plan.steps())).toHaveLength(7);
   });
 
   it('refuses limits other than the ones typed, and latches', () => {
@@ -180,13 +210,16 @@ describe('the ordered plan', () => {
     expect(plan.offer('borrower', 'tx', fundTx(proof, AMOUNT * 2n)).ok).toBe(false);
   });
 
-  it('refuses a commitment in another vault domain or for another loan', async () => {
+  it('refuses a commitment in another vault domain, for the loan by itself or for another borrowing', async () => {
     plan = createWritePlan(reserveSteps());
     plan.arm('borrower');
     expect((await signOn(plan, { vault: L })).r.ok).toBe(false);
     plan = createWritePlan(reserveSteps());
     plan.arm('borrower');
-    expect((await signOn(plan, { loanId: 2n })).r.ok).toBe(false);
+    expect((await signOn(plan, { borrowingId: 0n, loanId: 1n })).r.ok).toBe(false);
+    plan = createWritePlan(reserveSteps());
+    plan.arm('borrower');
+    expect((await signOn(plan, { borrowingId: 8n })).r.ok).toBe(false);
   });
 
   it('refuses a deposit before its commitment is signed, or carrying another signature', async () => {
@@ -226,7 +259,7 @@ describe('the ordered plan', () => {
       borrowingId: () => null,
       amount: AMOUNT,
       chainId: 84532,
-      borrowerCaps: { rateBps: 1200, latestEnd: 99 },
+      borrowerCaps: { rateBps: 1200, latestEnd: 99, maxExtensionFee: FEE },
       lenderCaps: { rateBps: 800, latestEnd: 88 },
     }).find((s) => s.id === 'b-withdraw');
     expect(structMismatches(w.expected, tx(B, DIAMOND, 'withdrawBorrowingReserve', { account: B, borrowingId: 0n, kind: 0, amount: AMOUNT }))).not.toEqual([]);

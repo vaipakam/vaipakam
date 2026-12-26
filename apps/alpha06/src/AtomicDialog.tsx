@@ -1,3 +1,7 @@
+import { useAdvancedText, useTransactionText, useLiquidationText, useTokenNotice } from './transactionContext.ts'
+import { Notice } from './Notice.tsx'
+import {healthTextAtOpen} from "./ltv.ts"
+import { refusal } from './waveRefusal.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
@@ -15,6 +19,8 @@ function estimate(value: bigint) {
   return rounded.replaceAll(',', '') === exact(value) ? rounded : '≈ ' + rounded
 }
 function problem(e: unknown) {
+  const reason=refusal(e)
+  if(reason) return reason
   return e instanceof Error && e.constructor === Error && e.message.length < 150 && !e.message.includes('http')
     ? e.message
     : 'Could not verify the full route. Check your wallet, access and current offers.'
@@ -31,6 +37,10 @@ export function AtomicDialog({
   close: () => void
   refresh: () => void
 }) {
+  const tokenNotice = useTokenNotice()
+  const stampText = useLiquidationText()
+  const a = useAdvancedText()
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const [plan, set] = useState<Batch>(),
     [busy, pending] = useState(false),
@@ -105,15 +115,16 @@ export function AtomicDialog({
     }
   }
   return (
-    <Dialog topic="borrowing/routes" title={done ? 'Confirmed' : 'All or nothing'} close={busy ? undefined : close}>
+    <Dialog topic="borrowing/routes" title={txText(done ? 'Confirmed' : 'All or nothing')} close={busy ? undefined : close}>
       <p>{network.name} · {short(account)}</p>
       <Identity pair={pair} />
       {plan && !done && (
         <>
           <FundFlow amount={exact(plan.stake)+token} from="Your wallet" to="Collateral across the loans"
             effect="Net proceeds go to your vault. A separate token approval can remain if opening fails."/>
-          <p>Open all {plan.legs.length} loans together. If one fails, no loan opens. Gas may still be charged.</p>
-          <dl>
+          <p>{a('all',{count:plan.legs.length})}</p>
+          {plan.legs[0].r.stamp && <p className="fundFlow">{stampText(plan.legs[0].r.stamp)}</p>}
+          <dl className="reviewFigures">
             {[
               ['Borrow', exact(plan.amount) + coin],
               ['Weighted APR', pct(plan.apr)],
@@ -126,15 +137,15 @@ export function AtomicDialog({
               ['Current approval', exact(plan.allowance) + token],
             ].map(([k, v]) => (
               <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
+                <dt>{txText(k)}</dt>
+                <dd><bdi dir="ltr">{v}</bdi></dd>
               </div>
             ))}
           </dl>
           <details>
-            <summary>Exact estimates and protocol</summary>
+            <summary>{txText('Exact estimates and contracts')}</summary>
             <p>
-              Fees {exact(plan.fee) + coin} · Proceeds {exact(plan.amount - plan.fee) + coin} · Interest{' '}
+              {txText('Opening fees')} {exact(plan.fee) + coin} · {txText('Net proceeds')} {exact(plan.amount - plan.fee) + coin} · {txText('Interest')}{' '}
               {exact(plan.interest) + coin}
             </p>
             <a href={explorer + '/address/' + diamond} target="_blank" rel="noreferrer">
@@ -142,83 +153,77 @@ export function AtomicDialog({
             </a>
           </details>
           <p>
-            Estimates use current list fees before discounts and gas. Fees may change. Each term starts at funding. Pay
-            each loan separately. Partial repayment is allowed and early repayment reduces interest.
+            {a('fees')} {a('repayEach')} {txText('Partial repayment allowed.')} {txText('Early repayment reduces interest.')}
           </p>
           {plan.legs.map(({ o, r, fee, interest }) => (
             <section key={o.id}>
               <h3>
-                Order #{o.id} · <Lender address={o.owner}/>
+                {a('order')} #{o.id} · <Lender address={o.owner}/>
               </h3>
               <p>
-                {exact(o.direct) + coin} at {pct(o.rate)} · {o.days} days · Due {utcDate(Number(r.time) * 1000, o.days)}{' '}
-                UTC if funded today
+                {exact(o.direct) + coin} · {pct(o.rate)} APR · {o.days} {txText('days')} · {txText('Due if funded today (UTC)')} {utcDate(Number(r.time) * 1000, o.days)}
               </p>
               <p>
-                {exact(o.collateral) + token} collateral · LTV{' '}
-                {r.ltv === undefined ? 'unavailable' : pct(Number(r.ltv))} · Opening fee {estimate(fee) + coin} ·
-                Interest {estimate(interest) + coin}
+                {exact(o.collateral) + token} {txText('Collateral')} · LTV{' '}
+                {r.ltv === undefined ? txText('Unavailable') : pct(Number(r.ltv))} · {txText('Estimated opening health')} {txText(healthTextAtOpen(r.health))} · {txText('Opening fee')} {estimate(fee) + coin} ·
+                {txText('Interest')} {estimate(interest) + coin}
               </p>
               <small>
                 {r.band.available
-                  ? 'Term average ' + pct(Number(r.band.termAverage1e18) / 1e14)
-                  : 'No term average available.'}
+                  ? a('average') + ' ' + pct(Number(r.band.termAverage1e18) / 1e14)
+                  : txText('No term average available for comparison.')}
               </small>
-              {r.tokenWarning && <p role="alert">Token risks · {r.tokenWarning}</p>}
+              {r.tokenWarning && <p role="alert">{tokenNotice(r.tokenWarning)}</p>}
               {r.warning && <p role="alert">{r.warning}</p>}
               {!r.gate && <GateNotice />}
             </section>
           ))}
           <p className="risk">
-            Collateral can be liquidated. If prices fail or liquidity disappears, you could lose all your collateral.
-            Transactions cannot be reversed.
+            {a('risk')}
           </p>
           <p>
-            Approve exactly {exact(plan.stake) + token} if needed. Sign each loan’s terms, valid for up to ten minutes.
-            Then confirm one transaction for all loans. Approval can remain if you stop.
+            {a('atomic', {amount:exact(plan.stake) + token})}
           </p>
           {!busy && !error && (
             <>
               {reset ? (
-                <p>Reset the current approval before borrowing.</p>
+                <p>{a('reset')}</p>
               ) : (
                 <>
                   {unusual.length > 0 && (
                     <label className="check risk">
-                      <input type="checkbox" checked={ack} onChange={(e) => warn(e.target.checked)} />I accept unusual
-                      rates for {unusual.map(({ o }) => '#' + o.id + ' at ' + pct(o.rate)).join(', ')}.
+                      <input type="checkbox" checked={ack} onChange={(e) => warn(e.target.checked)} />{a('unusual')} · <bdi dir="ltr">{unusual.map(({o}) => '#' + o.id + ' · ' + pct(o.rate)).join(', ')}</bdi>
                     </label>
                   )}
                   <label className="check">
-                    <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />I agree to all loan
-                    amounts, terms and risks.
+                    <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />{a('acceptAll')}
                   </label>
                   <button className="primary" disabled={!ok || (!ack && !!unusual.length)} onClick={() => run(false)}>
-                    Confirm all loans
+                    {txText('Confirm all loans')}
                   </button>
                 </>
               )}
-              {plan.allowance > 0n && <button onClick={() => run(true)}>Reset token allowance to zero</button>}
+              {plan.allowance > 0n && <button onClick={() => run(true)}>{txText('Reset token allowance to zero')}</button>}
             </>
           )}
         </>
       )}
       {done && <OpenedLoans account={account} hash={hash}/>}
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status"><Notice text={txText(message)}/></p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction ↗
+          {txText('View transaction')} ↗
         </a>
       )}
       {error && (
         <>
-          <p role="alert">{error}</p>
+          <p role="alert"><Notice text={error}/></p>
           <button disabled={busy} onClick={recheck}>
-            Recheck
+            {txText('Recheck')}
           </button>
         </>
       )}
-      {done && <button onClick={close}>Close</button>}
+      {done && <button onClick={close}>{txText('Close')}</button>}
     </Dialog>
   )
 }

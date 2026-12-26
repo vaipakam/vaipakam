@@ -17,7 +17,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
-import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
@@ -301,10 +301,9 @@ contract FeeSlicesTest is SetupTest {
     /// A flagged wallet cannot make a fill, so no matcher slice reaches it.
     function test_flaggedMatcher_cannotMatch() public {
         (uint256 lo, uint256 bo) = _offers();
-        address oracle = makeAddr("sanctionsOracle");
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector), abi.encode(false));
-        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, address(this)), abi.encode(true));
-        ProfileFacet(address(diamond)).setSanctionsOracle(oracle);
+        MockSanctionsList oracle = new MockSanctionsList();
+        oracle.setFlagged(address(this), true);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
         vm.expectRevert();
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
     }

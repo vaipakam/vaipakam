@@ -6,6 +6,7 @@ import type { CopyAccess } from '../../shared/copy/useCopy';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import type { KeptPrivateOffer } from '../../shared/desk/privateOffers';
 import {
+  bookStep,
   publicationTypedData,
   readPublication,
   scheduleOnBook,
@@ -37,6 +38,8 @@ type Op = 'idle' | 'scheduling' | 'confirm-withdraw' | 'withdrawing';
  *  from `Op` so showing a result never holds the controls back. */
 type Shown =
   | { kind: 'none' }
+  /** The status read again just before signing no longer allowed the step. */
+  | { kind: 'changed' }
   | { kind: 'scheduled'; answer: ScheduleAnswer }
   | { kind: 'withdrawn'; answer: WithdrawAnswer | { kind: 'not-signed'; reason: string } };
 
@@ -97,12 +100,21 @@ export function PrivatePublication({
   const reasonOf = (e: unknown) => refusalFromError(e).reason;
   const refresh = () => queryClient.invalidateQueries({ queryKey: key });
 
+  // A signature is asked for only on a status read just before it.
   // Each step ends back at `idle` whatever happens (a `finally`), so no
   // answer, and no throw, can leave the controls hidden.
+  const stillOpen = async (step: 'schedule' | 'withdraw') => {
+    const now = await status.refetch();
+    if (!now.isError && bookStep(now.data) === step) return true;
+    setShown({ kind: 'changed' });
+    return false;
+  };
+
   const schedule = async () => {
     setOp('scheduling');
     setShown({ kind: 'none' });
     try {
+      if (!(await stillOpen('schedule'))) return;
       const answer = await scheduleOnBook(
         world.indexer,
         offer,
@@ -121,6 +133,7 @@ export function PrivatePublication({
     setOp('withdrawing');
     setShown({ kind: 'none' });
     try {
+      if (!(await stillOpen('withdraw'))) return;
       let signature: Hex;
       try {
         signature = await signTypedDataFor(config, offer.chainId, {
@@ -139,11 +152,14 @@ export function PrivatePublication({
     await refresh();
   };
 
-  const p = status.data;
+  // Everything below rests on one status the book answered with: a failed
+  // refresh keeps the earlier answer in the cache, and no step rests on it.
+  const p = status.isError ? undefined : status.data;
+  const step = takeable ? bookStep(p) : null;
+  if (op === 'confirm-withdraw' && step !== 'withdraw') setOp('idle');
   const busy = op === 'scheduling' || op === 'withdrawing';
   return (
     <div data-testid="desk-private-publication" data-publication={p?.kind ?? (status.isError ? 'failed' : 'reading')}>
-      <p className="tier-b">{format('privateLink.opensToAllAt', { at: formatUtc(at) })}</p>
       {noBook ? null : status.isError ? (
         <p className="tier-a">{format('privateLink.bookFailed', { reason: (status.error as Error).message })}</p>
       ) : p === undefined ? (
@@ -159,7 +175,7 @@ export function PrivatePublication({
           {p.kind === 'not-listed' && text(UNLISTED[p.reason])}
         </p>
       )}
-      {takeable && p?.kind === 'not-held' && op === 'idle' && (
+      {step === 'schedule' && op === 'idle' && (
         <>
           <p className="tier-a">{format('privateLink.scheduleNote', { at: formatUtc(at) })}</p>
           <p className="actions">
@@ -169,7 +185,7 @@ export function PrivatePublication({
           </p>
         </>
       )}
-      {takeable && (p?.kind === 'scheduled' || p?.kind === 'listed' || p?.kind === 'rechecking') && op === 'idle' && (
+      {step === 'withdraw' && op === 'idle' && (
         <p className="actions">
           <button type="button" className="btn" onClick={() => {
               setShown({ kind: 'none' });
@@ -179,7 +195,7 @@ export function PrivatePublication({
           </button>
         </p>
       )}
-      {op === 'confirm-withdraw' && (
+      {step === 'withdraw' && op === 'confirm-withdraw' && (
         <>
           <Notice tone="warn" tier="A">
             {text('privateLink.withdrawNote')}
@@ -195,6 +211,13 @@ export function PrivatePublication({
         </>
       )}
       {busy && <p className="tier-b">{text(op === 'scheduling' ? 'privateLink.scheduling' : 'privateLink.withdrawing')}</p>}
+      {shown.kind === 'changed' && (
+        <div data-testid="desk-private-book-changed">
+          <Notice tone="warn" tier="A">
+            {text('privateLink.bookChanged')}
+          </Notice>
+        </div>
+      )}
       {shown.kind === 'scheduled' && <ScheduleResult answer={shown.answer} opensAt={at} copy={copy} />}
       {shown.kind === 'withdrawn' && <WithdrawResult answer={shown.answer} copy={copy} />}
     </div>

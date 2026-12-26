@@ -8,6 +8,7 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
@@ -292,12 +293,14 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         LibFacet.requireAssetNotPaused(LibLoanCollateral.asset(loan));
     }
 
-    /// @dev The new asset: a different ERC-20 from both legs, not paused, and
+    /// @dev The new asset: a different ERC-20 from both legs (one that does
+    ///      not answer as an NFT), not paused, and
     ///      priced as liquid now (the liquidity read origination takes).
     function _requireNewAsset(LibVaipakam.Loan storage loan, address newAsset) private view {
         if (newAsset == address(0) || newAsset == LibLoanCollateral.asset(loan) || newAsset == loan.principalAsset) {
             revert CollateralSwapAssetRefused(newAsset);
         }
+        LibAssetKind.requireFungible(newAsset);
         LibFacet.requireAssetNotPaused(newAsset);
         (bool ok, bytes memory ret) =
             LibPriceRead.trySelfRead(abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, newAsset));

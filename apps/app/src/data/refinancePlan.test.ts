@@ -90,7 +90,7 @@ vi.mock('../contracts/preflights', () => ({
   isAssetIlliquidLive: vi.fn(async () => reads.illiquid),
 }));
 vi.mock('./sanctions', () => ({
-  assertWalletNotSanctionedLive: vi.fn(async () => {
+  assertMayOpenLive: vi.fn(async () => {
     if (reads.sanctioned) throw new Error('wallet sanctioned');
   }),
 }));

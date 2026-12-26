@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { instantArgs, fullQuote, instantBlock, requiredValue, type Preview } from '../src/instantPlan.ts'
 import { pairs, assets, symbol } from '../src/model.ts'
 const pair = pairs.find((p) => p.id === 'mUSDC-WETH')!
-const t = { pair, days: 3, amount: 100n, collateral: 80n, apr: 600 }
+const t = { stamp:{line:8000,discount:500}, pair, days: 3, amount: 100n, collateral: 80n, apr: 600 }
 const source = { owner: '0x0000000000000000000000000000000000000001' as const, slot: 2 }
 const fill = { amount: 100n, collateral: 80n, rateBps: 570n, loanId: 0n, sourceIndex: 0n }
 test('wrapped test ETH and the mock are distinct markets', () => {
@@ -19,6 +19,9 @@ test('wrapped test ETH and the mock are distinct markets', () => {
 })
 test('one exact fixed-term slot with the principal floor and short expiry', () => {
   const [req, slots] = instantArgs(t, source, 500n)
+  assert.equal(req.minLiquidationLtvBps,8000)
+  assert.equal(req.maxLiqDiscountBps,500)
+  assert.throws(()=>instantArgs({...t,stamp:undefined},source,500n),/Liquidation/)
   assert.equal(req.minTotal, req.amountWanted)
   assert.equal(req.maxRateBps, 600n)
   assert.equal(req.termDays, 3)

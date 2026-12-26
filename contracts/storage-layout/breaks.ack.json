@@ -1949,6 +1949,25 @@
         "W|vaipakam@786[uint256]@0[]|96"
       ],
       "reason": "Batch wave 8 against main c159ef golden. #4137, both sides against W7 2343f8d8e98: the backstop is removed before any live deploy. The claims side removes the absorb route (Role B) and its buckets, caps and exposure; the fills side removes the fill route (Role A), the backstop vault, its template and pointer, its capital records, its daily limit and oracle-coverage settings, the backstop switches and delay, and the offer's eligibility time. Every later field moves up. Fresh deploy only; no chain is upgraded in place across this. #4226 (owner decision 2026-12-02, simple opening fee): the opening fee's three settings replace the #3649 term curve (lifTermCfg now holds the first-period rate, the first period and the yearly rate with a set mark); the 0.1% principal floor on the opening fee is gone, so feeFloorCfg's first field is now the treasury's part of the remainder; the per-loan share ceiling is gone and feeShareCfg holds the integrator and matcher slices with set marks. The fields take new meanings, so this is a break, not a rename. Prelive; every chain takes the next fresh deploy, none is upgraded in place across this."
+    },
+    {
+      "baseSha256": "2497e1be14f1c09c010c798cb98e54168aa8a0e2174af10b6739de57a7bd1b3a",
+      "lines": [
+        "L|vaipakam@644[uint256]|5|0|uint256|interestLedger[].parkedInterestReservedNet",
+        "L|vaipakam@717[uint256]|4|0|bool|parkedLenderLeg[].reserveAll",
+        "L|vaipakam@717[uint256]|5|0|uint256|parkedLenderLeg[].interestGross",
+        "L|vaipakam@717[uint256]|6|0|uint256|parkedLenderLeg[].interestNet",
+        "L|vaipakam@717[uint256]|7|0|enum LibVaipakam.LegPurpose|parkedLenderLeg[].purpose",
+        "L|vaipakam@717[uint256]|8|0|uint256|parkedLenderLeg[].principalPart",
+        "L|vaipakam@717[uint256]|9|0|bool|parkedLenderLeg[].inKind",
+        "L|vaipakam@788[uint256]@0[address]|4|0|bool|parkedHeldLeg[][].reserveAll",
+        "L|vaipakam@788[uint256]@0[address]|5|0|uint256|parkedHeldLeg[][].interestGross",
+        "L|vaipakam@788[uint256]@0[address]|6|0|uint256|parkedHeldLeg[][].interestNet",
+        "L|vaipakam@788[uint256]@0[address]|7|0|enum LibVaipakam.LegPurpose|parkedHeldLeg[][].purpose",
+        "L|vaipakam@788[uint256]@0[address]|8|0|uint256|parkedHeldLeg[][].principalPart",
+        "L|vaipakam@788[uint256]@0[address]|9|0|bool|parkedHeldLeg[][].inKind"
+      ],
+      "reason": "Vault record (#3379): a parked leg's reservation follows its claim row in every asset, so the leg's own switch and the interest ledger's reserved figure are gone, and a rental's prepayment has a lien record of its own at the tail. Every chain gets a fresh deploy; none is upgraded in place across it."
     }
   ]
 }
