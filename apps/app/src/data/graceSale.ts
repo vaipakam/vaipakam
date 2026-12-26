@@ -98,6 +98,18 @@ export const ROUTE_NOT_READ = 255;
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 
+/** Whether an order by anyone may be posted at `now` (seconds): the
+ *  contract takes it strictly after the due second and before the grace end
+ *  (`GraceSaleFacet`). The contract's own check stays the last word. */
+export function gracePostingOpen(dueAt: number, graceEnd: number, now: number): boolean {
+  return now > dueAt && now < graceEnd;
+}
+
+/** An order can still be filled in its end second. */
+export function graceOrderExpired(endTime: number, now: number): boolean {
+  return now > endTime;
+}
+
 export async function readGraceSale(
   client: PublicClient,
   diamond: Address,
