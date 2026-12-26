@@ -882,7 +882,8 @@ run_plan_line() {
 }
 
 # kill_tree PID — stop a process and everything below it, all at once: each is
-# held first, so none can start another or clean up in between.
+# held first, so none can start another or clean up in between. It returns
+# once all of them have ended: a large forge takes a moment to go.
 kill_tree() {
   local all=("$1") i=0 p
   while [ "$i" -lt "${#all[@]}" ]; do
@@ -891,6 +892,9 @@ kill_tree() {
     i=$((i + 1))
   done
   kill -KILL "${all[@]}" 2>/dev/null || true
+  for p in "${all[@]}"; do
+    while case "$(ps -o stat= -p "$p" 2>/dev/null)" in '' | Z*) false ;; esac; do sleep 0.1; done
+  done
 }
 if [ -n "${RH_CUT_LINE:-}" ]; then
   uncovered "plan:$RH_CUT_LINE was switched off in its middle on purpose and started again (RH_CUT_LINE)"

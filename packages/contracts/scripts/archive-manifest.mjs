@@ -115,17 +115,17 @@ function sleepSync(ms) {
  * Codex #2070 r27 P1 — the durable identity of a deploy is its PROCESS GROUP,
  * not its shell pid: an orphaned forge child is reparented (so `pgrep -P` on
  * the dead shell finds nothing) but keeps the group id it inherited. One `ps`
- * read of the whole table gives pid/ppid/pgid/comm portably (procps and BSD
- * both take these options). Returns null when the table cannot be read — an
+ * read of the whole table gives pid/ppid/pgid/stat/comm portably (procps and
+ * BSD both take these options). Returns null when the table cannot be read — an
  * UNKNOWN table never certifies a deploy dead.
  */
 export function processTable() {
   try {
-    const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,comm='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,comm='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const rows = [];
     for (const line of out.split('\n')) {
-      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s*(.*)$/);
-      if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), comm: m[4] });
+      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/);
+      if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), stat: m[4], comm: m[5] });
     }
     return rows.length ? rows : null;
   } catch {
@@ -140,7 +140,11 @@ export function pgidOf(pid, table = processTable()) {
  * Live members of a recorded deploy's process group, EXCLUDING the caller's
  * own lineage (the pids in `exclude` and every ancestor of theirs): a re-run
  * under the same CI runner shares the runner's group, and the runner is not
- * the dead deploy's broadcast. Null when the table is unreadable.
+ * the dead deploy's broadcast. A process that has ended and only waits to be
+ * collected by its parent (state Z) runs nothing and can send nothing, so it
+ * is not a live member: after a deploy is killed such entries can stay for
+ * seconds, and counting them refused the way on. Null when the table is
+ * unreadable.
  */
 export function liveGroupMembers(pgid, { exclude = [], table = processTable() } = {}) {
   if (!table || !Number.isInteger(pgid)) return null;
@@ -152,7 +156,7 @@ export function liveGroupMembers(pgid, { exclude = [], table = processTable() } 
       p = byPid.get(p)?.ppid;
     }
   }
-  return table.filter((r) => r.pgid === pgid && !excluded.has(r.pid));
+  return table.filter((r) => r.pgid === pgid && !excluded.has(r.pid) && !r.stat?.startsWith('Z'));
 }
 /**
  * r27/r31 — before a marker is REPLACED (`live-begin --force`) or CLEARED
@@ -582,7 +586,7 @@ export function beginLivePublication(manifestPath, { slug, token, pid, force = f
       // lineage is a broadcast that may still be running.
       if (existing && existing.token !== token) {
         const groupCheck = Number.isInteger(existing.pgid)
-          ? `ps -A -o pid=,pgid=,comm= | awk '$2==${existing.pgid}'`
+          ? `ps -A -o pid=,pgid=,stat=,comm= | awk '$2==${existing.pgid} && $3!~/^Z/'`
           : `ps -p ${existing.pid}`;
         if (!force) {
           throw new Error(
