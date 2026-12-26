@@ -323,7 +323,7 @@ contract Handover is Script {
     /// @dev Every refusal happens here, before the admin gives anything up.
     function _preflight(Config memory c) internal view {
         // ── The three Safes must be distinct ────────────────────────────
-        // The .env.example ships with three different addresses; if the
+        // The settings file names three different addresses; if the
         // operator pastes the same address into two of them (e.g.
         // accidentally setting PAUSER_ADDRESS to the governance Safe), the
         // role split collapses and we lose the pause-without-Timelock-delay

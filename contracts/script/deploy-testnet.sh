@@ -217,6 +217,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTRACTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=lib/load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh"
+# shellcheck source=lib/deploy-env.sh
+source "$SCRIPT_DIR/lib/deploy-env.sh"
 # shellcheck source=lib/sentinel-reads.sh
 source "$SCRIPT_DIR/lib/sentinel-reads.sh"
 # shellcheck source=lib/reward-funding.sh
@@ -382,17 +384,17 @@ fi
 # A rehearsal (#3891) is decided before the load, so the loader can leave
 # every key variable out of this shell.
 rehearsal_prescan "$@"
-if [ -f "$CONTRACTS_DIR/.env" ]; then
-  # shellcheck disable=SC2046 # zero or one option, never with spaces
-  load_env_file "$CONTRACTS_DIR/.env" $(rehearsal_env_load_flags)
-else
-  echo "Error: $CONTRACTS_DIR/.env not found." >&2
-  exit 1
-fi
+# The settings come from the committed file, the secrets from `.env`
+# (lib/deploy-env.sh). Only a rehearsal may do without a `.env`.
+SETTINGS_FILE="$(deploy_settings_file testnet)"
+__env_optional=()
+[ "$REHEARSE" = 1 ] && __env_optional=(--secrets-optional)
+# shellcheck disable=SC2046 # zero or one option, never with spaces
+load_deploy_env "${__env_optional[@]+"${__env_optional[@]}"}" "$SETTINGS_FILE" "$CONTRACTS_DIR/.env" $(rehearsal_env_load_flags) || exit 1
 # #3896 — the input digest the rehearsal gate compares, worked out here,
 # before this script derives or exports anything, which is the point at which
 # the rehearsal driver works out its own.
-rehearsal_gate_capture_inputs "$CONTRACTS_DIR/.env"
+rehearsal_gate_capture_inputs "$SETTINGS_FILE"
 
 CHAIN_SLUG="$1"; shift
 
@@ -565,7 +567,7 @@ for _ccip_var in CCIP_ROUTER CCIP_RMN_PROXY \
   if [ -n "${!_ccip_slug_var:-}" ]; then
     export "$_ccip_var"="${!_ccip_slug_var}"
   elif [ -n "${!_ccip_var:-}" ]; then
-    echo "Error: $_ccip_slug_var is not set in .env, but a bare $_ccip_var is —" >&2
+    echo "Error: $_ccip_slug_var is not set in the settings file, but a bare $_ccip_var is —" >&2
     echo "       that would wire the WRONG chain's CCIP address into the" >&2
     echo "       $CHAIN_SLUG rehearsal. Set $_ccip_slug_var explicitly." >&2
     exit 1
@@ -679,7 +681,7 @@ phase_preflight() {
     echo "    its compensation-quote (kind-11) ingress DARK."
   fi
   if [ ${#MISSING[@]} -ne 0 ]; then
-    echo "FAIL: required env vars missing in .env:"
+    echo "FAIL: required values missing (settings in deployments/testnets.settings.env, secrets in .env):"
     for v in "${MISSING[@]}"; do echo "    - $v"; done
     exit 1
   fi
@@ -1447,12 +1449,12 @@ EOF
 phase_ccip_wire() {
   _preflight_gate
   # The lane list is per chain (lib/ccip-lanes.sh, #2548): prefer
-  # CCIP_LANE_CHAIN_IDS_<SLUG> from .env, refuse when it disagrees with a
+  # CCIP_LANE_CHAIN_IDS_<SLUG> from the settings, refuse when it disagrees with a
   # bare CCIP_LANE_CHAIN_IDS given for this run.
   resolve_ccip_lane_chain_ids "$CCIP_SLUG" || exit 1
   if [ -z "${CCIP_LANE_CHAIN_IDS:-}" ]; then
     cat >&2 <<EOF
-Refusing --phase ccip-wire: neither CCIP_LANE_CHAIN_IDS_${CCIP_SLUG} (in .env)
+Refusing --phase ccip-wire: neither CCIP_LANE_CHAIN_IDS_${CCIP_SLUG} (in the settings file)
 nor CCIP_LANE_CHAIN_IDS (for this run) is set.
 
 ConfigureCcip.s.sol wires a CCIP TokenPool lane to every REMOTE chain
@@ -1465,7 +1467,7 @@ the OTHER chains' EVM chain ids, e.g.:
 Every listed chain must already have had its \`contracts\` phase land —
 ConfigureCcip reads each chain's deployments/<slug>/addresses.json to
 resolve lane + channel peers. It also needs CCIP_TOKEN_ADMIN_REGISTRY
-and CCIP_REGISTRY_MODULE_OWNER_CUSTOM (resolved per-slug from .env).
+and CCIP_REGISTRY_MODULE_OWNER_CUSTOM (resolved per-slug from the settings file).
 EOF
     exit 1
   fi
@@ -1480,7 +1482,7 @@ EOF
   # guardian, typically the Pauser Safe), the same on every chain.
   if [ -z "${CCIP_GUARDIAN:-}" ] || [ "${CCIP_GUARDIAN:-}" = "0x0000000000000000000000000000000000000000" ]; then
     cat >&2 <<EOF
-Refusing --phase ccip-wire: CCIP_GUARDIAN unset (or zero) in .env.
+Refusing --phase ccip-wire: CCIP_GUARDIAN unset (or zero) in the settings file.
 
 ConfigureCcip wires the incident guardian onto every GuardianPausable
 cross-chain contract. Left unset they get NO guardian, and after handover

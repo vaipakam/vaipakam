@@ -202,16 +202,19 @@ CCIP fees on a cross-chain route).
 
 ### 4.2 Once per chain: the list, then the timelock
 
-From the machine holding the admin and deployer keys, with the role addresses
-in `contracts/.env` beside `ADMIN_PRIVATE_KEY` (`SANCTIONS_ADDER_ADDRESS`,
-`SANCTIONS_REMOVER_ADDRESS` = the Safe, `SANCTIONS_DELISTER_ADDRESS`):
+From the machine holding the admin and deployer keys. The role addresses are in
+the committed settings file of the networks
+(`contracts/deployments/testnets.settings.env`): `SANCTIONS_ADDER_ADDRESS` and
+`SANCTIONS_REMOVER_ADDRESS` (the Safe), added there by a reviewed change, and
+`SANCTIONS_DELISTER_ADDRESS`. `with-env.sh` loads them, then the keys from
+`contracts/.env`:
 
 ```bash
 cd contracts
-forge script script/DeploySanctionsList.s.sol --rpc-url "$BASE_SEPOLIA_RPC_URL"                    # dry run
-forge script script/DeploySanctionsList.s.sol --rpc-url "$BASE_SEPOLIA_RPC_URL" --broadcast --slow
-forge script script/DeploySanctionsDelisting.s.sol --rpc-url "$BASE_SEPOLIA_RPC_URL"               # dry run
-forge script script/DeploySanctionsDelisting.s.sol --rpc-url "$BASE_SEPOLIA_RPC_URL" --broadcast --slow
+bash script/with-env.sh --network testnet 'forge script script/DeploySanctionsList.s.sol --rpc-url "$BASE_SEPOLIA_RPC_URL"'                    # dry run
+bash script/with-env.sh --network testnet 'forge script script/DeploySanctionsList.s.sol --rpc-url "$BASE_SEPOLIA_RPC_URL" --broadcast --slow'
+bash script/with-env.sh --network testnet 'forge script script/DeploySanctionsDelisting.s.sol --rpc-url "$BASE_SEPOLIA_RPC_URL"'               # dry run
+bash script/with-env.sh --network testnet 'forge script script/DeploySanctionsDelisting.s.sol --rpc-url "$BASE_SEPOLIA_RPC_URL" --broadcast --slow'
 ```
 
 The first refuses an adder equal to the remover or the owner and records the

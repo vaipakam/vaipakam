@@ -21,7 +21,7 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 # off-chain stage, before a step that might not end within that many minutes of this process's start
 # (the time used so far plus one and a half times the longest step of its kind
 # so far). The run's folder is then the save: --continue carries it on, in this
-# checkout or in another of the same commit with the same build, .env and
+# checkout or in another of the same commit with the same build, settings and
 # folder path. A saved run is not a result: it exits 3 and its verdict says
 # "saved", which no gate accepts. --save-digest names the exact save to carry
 # on (the digest the saving run printed). See script/rehearsal-save.mjs.
@@ -49,7 +49,7 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #
 # The plan comes from the desired-state file (#3111), never typed by hand:
 #   node script/deploy-plan.mjs plan deployments/testnets.desired.json \
-#     --anchor today --env-file .env > /tmp/plan.txt
+#     --anchor today --env-file deployments/testnets.settings.env > /tmp/plan.txt
 # The plan's digest is part of the verdict, and the plan's first line carries
 # the desired file's hash, so the digest covers the file too.
 #
@@ -97,6 +97,8 @@ CONTRACTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$CONTRACTS_DIR/.." && pwd)"
 # shellcheck source=lib/load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh"
+# shellcheck source=lib/deploy-env.sh
+source "$SCRIPT_DIR/lib/deploy-env.sh"
 # shellcheck source=lib/rehearsal-forks.sh
 source "$SCRIPT_DIR/lib/rehearsal-forks.sh"
 # shellcheck source=lib/predeploy-once.sh
@@ -108,6 +110,7 @@ RH_NODE="${RH_NODE:-node}"
 RH_PREDEPLOY="${RH_PREDEPLOY:-$SCRIPT_DIR/predeploy-check.sh}"
 RH_LAYOUT_GUARD="${RH_LAYOUT_GUARD:-$SCRIPT_DIR/storage-layout-guard.mjs}"
 RH_ENV_FILE="${RH_ENV_FILE:-$CONTRACTS_DIR/.env}"
+RH_SETTINGS_FILE="${RH_SETTINGS_FILE:-}"
 RH_MAX_VERDICT_AGE_HOURS="${RH_MAX_VERDICT_AGE_HOURS:-24}"
 RH_READBACK="${RH_READBACK:-$SCRIPT_DIR/readback.mjs}"
 
@@ -158,6 +161,7 @@ case "$NETWORK" in
   mainnet) RH_DEPLOY_SCRIPT="${RH_DEPLOY_SCRIPT:-$SCRIPT_DIR/deploy-mainnet.sh}" ;;
   *) echo "Error: --network is testnet or mainnet" >&2; exit 2 ;;
 esac
+[ -n "$RH_SETTINGS_FILE" ] || RH_SETTINGS_FILE="$(deploy_settings_file "$NETWORK")"
 
 if [ "$CONTINUE" = 0 ]; then
   if [ -e "$SCRATCH" ]; then
@@ -440,7 +444,7 @@ continue_run() {
   [ "$(save_field planDigest)" = "$PLAN_DIGEST" ] || { log "✗ the plan is not the one the run was saved with"; return 1; }
   TREE_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" digest) || return 1
   BUILD_JSON=$("$RH_NODE" "$RH_BUILD_OUTPUT" digest) || return 1
-  INPUT_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-inputs.mjs" digest "$RH_ENV_FILE") || return 1
+  INPUT_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-inputs.mjs" digest "$RH_SETTINGS_FILE") || return 1
   [ "$TREE_JSON" = "$(save_field tree)" ] || { log "✗ this checkout is not the tree the run was saved with"; return 1; }
   [ "$(digest_in "$BUILD_JSON" buildDigest)" = "$(digest_in "$(save_field build)" buildDigest)" ] \
     || { log "✗ the compiled files here are not the ones the run was saved with"; return 1; }
@@ -698,12 +702,11 @@ done
 log "  ✓ plan: ${#STEP_LINES[@]} steps over ${CHAINS[*]} (digest $PLAN_DIGEST)"
 for u in "${UNCOVERED[@]+"${UNCOVERED[@]}"}"; do log "  ! not covered: $u"; done
 
-# The operator's .env, read as data and with every key variable left out:
-# the driver never holds a key. It needs the RPC URLs to fork from and the
-# role addresses to impersonate.
-if [ -f "$RH_ENV_FILE" ]; then
-  load_env_file "$RH_ENV_FILE" --drop-key-vars
-fi
+# The networks' settings and the operator's .env, both read as data and with
+# every key variable left out: the driver never holds a key. It needs the role
+# addresses to impersonate (settings) and the RPC URLs to fork from (.env, or
+# the environment where there is no .env).
+load_deploy_env --secrets-optional "$RH_SETTINGS_FILE" "$RH_ENV_FILE" --drop-key-vars || exit 1
 for v in DEPLOYER_ADDRESS ADMIN_ADDRESS; do
   [ -n "${!v:-}" ] || { log "✗ $v is required: a rehearsal signs as the role's stated address"; exit 1; }
 done
@@ -744,7 +747,7 @@ TREE_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" digest)
 # The compiled output, file by file: the real deploy's gate compares it, so
 # what is sent is what was rehearsed.
 BUILD_JSON=$("$RH_NODE" "$RH_BUILD_OUTPUT" list "$SCRATCH/build-files.txt")
-INPUT_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-inputs.mjs" digest "$RH_ENV_FILE")
+INPUT_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-inputs.mjs" digest "$RH_SETTINGS_FILE")
 log "  ✓ tree and build recorded"
 
 # ── 4. forks ───────────────────────────────────────────────────────────
@@ -814,7 +817,7 @@ relay_report_or_fail() {
 if [ "$HAS_RELAY" = 1 ] && unit "relay install" relay; then
   # Every fork of the run takes part, so each lane between them is found and
   # each destination gets the stand-in once. Each router is CCIP_ROUTER_<PREFIX>
-  # as load_env_file set it above: one reading of the env file, the deploy's.
+  # as load_deploy_env set it above: one reading of the files, the deploy's.
   relay_forks=()
   for c in "${CHAINS[@]}"; do relay_forks+=("$c=${FORK_URL[$c]}@${FORK_BLOCK[$c]}"); done
   log "  → relay: installing the stand-in off-ramps across ${CHAINS[*]}"
@@ -935,7 +938,7 @@ else
   [ "$(sha256sum "$desired_abs" | cut -d' ' -f1)" = "$DESIRED_SHA" ] \
     || { FAILED_STAGE="readback ($DESIRED changed since the plan was made)"; exit 1; }
   rb_args=("$desired_abs" --records "$VAIPAKAM_REHEARSAL_ROOT" --json "$SCRATCH/readback.json")
-  [ -f "$RH_ENV_FILE" ] && rb_args+=(--env-file "$RH_ENV_FILE")
+  rb_args+=(--env-file "$RH_SETTINGS_FILE")
   for c in "${CHAINS[@]}"; do rb_args+=(--rpc "$c=${FORK_URL[$c]}"); done
   set +e
   (cd "$CONTRACTS_DIR" && "$RH_NODE" "$RH_READBACK" "${rb_args[@]}") 2>&1 | rh_redact > "$LOGS/readback.log"

@@ -78,11 +78,16 @@ these steps as phases; the commands below are what those phases execute.
 
 ### 1. Deploy the Timelock
 
+`TIMELOCK_PROPOSER` and `PAUSER_ADDRESS` (the two Safes) come from the network
+set's committed settings file, and the key from `contracts/.env`.
+`with-env.sh --network` reads both as data. From `contracts/`, with the
+network's own RPC name:
+
 ```bash
-TIMELOCK_PROPOSER=<GOVERNANCE_SAFE> \
-PAUSER_ADDRESS=<PAUSER_SAFE> \
+bash script/with-env.sh --network mainnet '
 forge script script/DeployTimelock.s.sol \
-  --rpc-url $RPC --broadcast
+  --rpc-url "$BASE_RPC_URL" --broadcast
+'
 ```
 
 The script records the address in `deployments/<chain>/addresses.json`
@@ -113,21 +118,24 @@ Steps 2 to 4 are one script, `Handover.s.sol`. (#936 retired the older
 `GrantOpsRoles` + `TransferAdminToTimelock` pair that used to be steps 2
 and 3: they split the roles differently and did not know the D1 topology.)
 
+`ADMIN_ADDRESS`, `EMERGENCY_REVOKER_ADDRESS` (the Governance Safe) and
+`PAUSER_ADDRESS` (the Pauser Safe) come from the settings file, and
+`ADMIN_PRIVATE_KEY` from `contracts/.env`. `CCIP_TOKEN_ADMIN_REGISTRY` is
+optional and rotates the VPFI CCT admin.
+
 ```bash
-ADMIN_PRIVATE_KEY=... ADMIN_ADDRESS=<ADMIN_EOA> \
-EMERGENCY_REVOKER_ADDRESS=<GOVERNANCE_SAFE> \
-PAUSER_ADDRESS=<PAUSER_SAFE> \
-CHAIN_SLUG=<chain-slug> \
-CCIP_TOKEN_ADMIN_REGISTRY=<registry>   # optional; rotates the VPFI CCT admin
+bash script/with-env.sh --network mainnet '
+CHAIN_SLUG=<chain-slug> CCIP_TOKEN_ADMIN_REGISTRY=<registry> \
 forge script script/Handover.s.sol \
-  --rpc-url $RPC --broadcast
+  --rpc-url "$BASE_RPC_URL" --broadcast
+'
 ```
 
 Before broadcasting, the script refuses a stale `DEFAULT_ADMIN_ADDRESS`,
 requires the two Safes, the admin EOA and the Timelock to be distinct,
 and requires the Timelock to grant `CANCELLER_ROLE` to `PAUSER_ADDRESS` and
 `PROPOSER_ROLE` to `EMERGENCY_REVOKER_ADDRESS` (otherwise the Timelock was
-deployed under a different `.env`). Then, as
+deployed under different settings). Then, as
 the admin EOA:
 
 1. Grants `DEFAULT_ADMIN_ROLE` to the Timelock (first, so a later failure

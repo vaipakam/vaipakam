@@ -122,12 +122,27 @@ Work from a **clean checkout/worktree of `main`** at a known commit:
 `deployment_source.json` stamps `(dirty)` when tracked source differs from
 HEAD (`deploy-testnet.sh`, "Provenance snapshot").
 
-### 1.2 `contracts/.env` — variable NAMES and purpose
+### 1.2 The settings file and `contracts/.env`
 
-Template: `contracts/.env.example`. The wrappers read `.env` as data
-(`contracts/script/lib/load-env.sh`); **a value in `.env` replaces one exported
-in the shell** (BNBTestnetDeploy.md §2; FreshDeployHardeningPlan lesson 4), so
-put per-run topology in `.env`, not on the command line.
+Two files (#5225), both read as data (`contracts/script/lib/deploy-env.sh`):
+
+- **`contracts/deployments/testnets.settings.env`** is committed and holds every
+  setting below: addresses, lanes, feeds, delays, images. Change it by a
+  reviewed pull request before the rehearsal. The rehearsal and the deploy after
+  it read the same file, and the gate compares its digest.
+- **`contracts/.env`** is never committed and holds secrets only: the keys, the
+  RPC addresses, the provider credentials. Template: `contracts/.env.example`.
+
+The deploy refuses a secret in the first, anything else in the second, a name no
+deploy reads, and a name set twice. Check both before you start:
+
+```bash
+node script/rehearsal-inputs.mjs check-files deployments/testnets.settings.env .env
+```
+
+**A value in either file replaces one exported in the shell** (BNBTestnetDeploy.md
+§2; FreshDeployHardeningPlan lesson 4), so per-run topology goes in the settings
+file, not on the command line.
 
 Keys and accounts:
 - `DEPLOYER_PRIVATE_KEY`, `DEPLOYER_ADDRESS` — broadcasts the deploy scripts.
@@ -175,7 +190,7 @@ Keys and accounts:
   phase derives it itself.
 - `BASE_REWARD_DEPLOYMENT` (mirrors) and `MIRROR_REWARD_DEPLOYMENTS` (Base):
   leave them unset. The configure phase takes each from the chains' own
-  records, which the contracts phases wrote, and refuses a value in `.env`
+  records, which the contracts phases wrote, and refuses a set value
   that names any other Diamond (a stale one from the deployment being
   replaced).
   `REWARD_EXPECTED_SOURCE_CHAIN_IDS` — Base: `84532,421614,97` (**must include
@@ -396,15 +411,15 @@ state and run it against local forks, with no key:
 
 ```bash
 node script/deploy-plan.mjs plan deployments/testnets.desired.json \
-  --anchor today --env-file .env > /tmp/plan.txt
+  --anchor today --env-file deployments/testnets.settings.env > /tmp/plan.txt
 bash script/rehearse.sh --plan /tmp/plan.txt
 ```
 
 The run writes a report and a verdict under
 `deployments/.forge-test/rehearsal/<run>/`. The plan is also the order of the
 real deploy below: the phases in sections 3.1 to 3.10, and the steps in
-section 5 as exact commands. Run those commands from `contracts/`, with `.env`
-loaded and `script/lib/rehearsal.sh` sourced. A step the plan lists as
+section 5 as exact commands. Run those commands from `contracts/`, with both
+files loaded (`load_deploy_env`) and `script/lib/rehearsal.sh` sourced. A step the plan lists as
 `manual` has no command yet, and the rehearsal reports it as not covered.
 
 A rehearsal can be saved and carried on (#5225). With
@@ -416,7 +431,7 @@ with:
 bash script/rehearse.sh --continue <run> --save-digest <digest>
 ```
 
-It needs the same commit, build, `.env`, folder path and forge version, and an
+It needs the same commit, build, settings, folder path and forge version, and an
 RPC that still serves the block the forks started from. A refusal names what differs and leaves
 the save usable. The forks keep their first age, so the 24 hours do not start
 again. A saved run is never green.
@@ -442,7 +457,7 @@ into one module; a narrowed run's verdict is never green.
 **The rehearsal gates the real deploy (#3896).** Keep the plan file the
 rehearsal ran. The contracts phase of a fresh deploy takes it with `--plan`
 and refuses unless a green verdict under `deployments/.forge-test/rehearsal/`
-has the same commit, tree, `.env` inputs, plan and chain set, with forks taken
+has the same commit, tree, settings, plan and chain set, with forks taken
 less than 24 hours before that chain's contracts phase. The refusal names
 each value that differs. Do not regenerate the plan for the real deploy: a
 plan made on another day carries another anchor, so its digest differs. In an
@@ -514,7 +529,7 @@ cast call $D 'getTreasury()(address)' --rpc-url "$<RPC_VAR>"    # TREASURY_ADDRE
 jq -r .monorepoCommit contracts/deployments/<slug>/deployment_source.json  # no " (dirty)"
 ```
 
-Nothing to copy into `.env`: configure reads the new Diamonds from these
+Nothing to copy into the settings file: configure reads the new Diamonds from these
 records.
 
 Known traps: an Arbitrum diamond cut sent with a too-low gas estimate left a
@@ -685,8 +700,11 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   the new messengers, see `ConfigureSanctionsClearance.s.sol`,
   `DeploySanctionsDelisting.s.sol` (precedent ReleaseNotes-2026-11-04 BNB
   thread). The stand-in must be marked updated at least every 7 days or the
-  automated delisting route closes (same thread). Exact commands:
-  **UNVERIFIED** — read those scripts' headers before running.
+  automated delisting route closes (same thread). The plan has the exact
+  steps: the chains listed under `sanctionsClearance.freshTimelocks` in the
+  desired file get a new timelock in place of the recorded one, then the
+  clearance is wired on every chain. Leave that list out to keep the recorded
+  timelocks.
 
 ### 5.2 Keeper and bot roles (no handover path)
 
@@ -758,7 +776,7 @@ Order:
    `getDeliveredFreshBound()` shows no headroom.
 2. **Anchor, Base first, then mirrors, SAME value** (one-shot; a mirror on a
    different value has every day zeroed on Base):
-   `INTERACTION_LAUNCH_TIMESTAMP=<unix ts, 00:00 UTC> forge script script/SetInteractionLaunch.s.sol --rpc-url "$<RPC_VAR>" --broadcast`
+   `bash script/with-env.sh --network testnet 'INTERACTION_LAUNCH_TIMESTAMP=<unix ts, 00:00 UTC> forge script script/SetInteractionLaunch.s.sol --rpc-url "$<RPC_VAR>" --broadcast'`
    (reads the Diamond from the artifact; `ADMIN_PRIVATE_KEY`). Precedent: the
    midnight UTC of the relaunch day.
 3. **Base: arm D*** — no script exists:
@@ -1022,8 +1040,9 @@ such an asset. They are off at the deploy and go on later, per network:
 
 1. `--phase verify` green on every chain (§3.10) + per-lane limiter reads
    (§4.3).
-2. Launch report all `met` (`forge script script/Launch.s.sol --sig "report()" --rpc-url ...`
-   with `CHAIN_SLUG` set, as `phase_verify` runs it).
+2. Launch report all `met` (as `phase_verify` runs it; by hand, from `contracts/`:
+   `bash script/with-env.sh --network testnet 'CHAIN_SLUG=<slug> forge script script/Launch.s.sol --sig "report()" --rpc-url "$<RPC_VAR>"'`,
+   which reads the settings file and then the secrets).
 3. Reward reads (DeploymentRunbook "3b" post-step verification): identical
    `getInteractionLaunchTimestamp()` on all chains; Base
    `getDeliveredFreshBound()` remaining > 0.
@@ -1104,13 +1123,13 @@ such an asset. They are off at the deploy and go on later, per network:
 ## 10. Checklist
 
 - [ ] Clean `main` worktree, `pnpm install`, Node 22, forge v1.10.1.
-- [ ] `.env` complete (§1.2); Secrets Store RPCs present; accounts funded.
+- [ ] The settings file merged and `.env` complete (§1.2); Secrets Store RPCs present; accounts funded.
 - [ ] `bash script/build-and-regress.sh` green (chunks); `predeploy-check.sh` green.
 - [ ] Owner OK: orphan prior Diamonds; drain Base remittances (nonce/reservations settled); keeper remit flags disarmed.
 - [ ] Recorded the old operating settings (§2.4 item 5); `--fresh` carries `keeperAddress` and the sanctions records and archives `reward-custody-activated.json` itself.
 - [ ] `preflight` ×3.
 - [ ] `contracts --fresh` Base, Arb, BNB; paused; treasury; clean stamp.
-- [ ] `.env`: `REWARD_EXPECTED_SOURCE_CHAIN_IDS`, lane lists (reward deployments come from the records).
+- [ ] Settings file: `REWARD_EXPECTED_SOURCE_CHAIN_IDS`, lane lists (reward deployments come from the records).
 - [ ] `ccip-wire` ×3; limiter reads per lane.
 - [ ] BNB `swap-adapters`.
 - [ ] `testnet-mocks` ×3; mocks Liquid.
@@ -1213,7 +1232,7 @@ then take `main` at that point as the deploy's commit (§1.1).
 2. **Role handover: skip it.** The testnets stay admin-owned; do not run the
    `handover` or `handover-gate` phases (§6). §11 item 2 is settled by this.
 3. **Base reward pool: 100,000 VPFI, from the treasury wallet**
-   (`TREASURY_ADDRESS` in `contracts/.env`). `fundRewardPool` is ADMIN-only
+   (`TREASURY_ADDRESS` in the settings file). `fundRewardPool` is ADMIN-only
    and pulls from its caller, and the treasury wallet is not the admin, so:
    first check the treasury holds at least 100,000 VPFI on Base Sepolia
    (`balanceOf`), then transfer 100,000 VPFI from the treasury wallet to the
@@ -1222,6 +1241,11 @@ then take `main` at that point as the deploy's commit (§1.1).
    `fundRewardPool(100000e18)` (§5.5 step 1). Read `getDeliveredFreshBound()`
    afterwards. The pool's funding then records the admin as payer; the
    treasury-to-admin transfer is the visible first leg.
+   **Replaced on 2026-12-24 for test networks:** the 100,000 VPFI are newly
+   minted to the admin, who puts them into the pool; the treasury is
+   untouched. `rewards.poolFundedFrom` in the desired file says `MINT`, and
+   the plan has the steps (the admin takes the minting right for that one
+   mint and gives it back). A main network's file may not say so.
 4. **Rewards start: as soon as all three chains are deployed; Arbitrum
    Sepolia and BNB testnet may launch after Base Sepolia.** Concretely:
    once `contracts`, `ccip-wire`, `testnet-mocks`, `configure` and custody

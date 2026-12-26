@@ -3,18 +3,28 @@
  * rehearsal-inputs.mjs — the deploy's input digest (#3891, deploy rehearsal
  * design §18) and the check that keeps its input set complete.
  *
- *   digest <env-file>
+ *   digest <settings-file>
  *       A hash over the canonical input set, worked out the same way in a
  *       rehearsal and in the real deploy: the name and value of every variable
- *       in THIS process's environment that is named in the operator's `.env`
- *       file or listed under `inputs` in {INPUTS_FILE}, less every `leftOut`
+ *       in THIS process's environment that is named in the networks' settings
+ *       file (`deployments/<testnets|mainnets>.settings.env`) or listed under
+ *       `inputs` in {INPUTS_FILE}, less every `leftOut`
  *       pattern (keys, RPC values, the rehearsal's declared differences and
  *       forge's moved folders, each with its reason). An unset input is hashed
  *       as unset, so setting one later is a different deploy. Run it inside
- *       the deploy's environment, after `.env` is loaded. Names a script builds
+ *       the deploy's environment, after both files are loaded (`lib/deploy-env.sh`). Names a script builds
  *       at run time are in the set too: every variable matching a
  *       `hashedPatterns` entry (role addresses, per-symbol feeds) and every
  *       chain-prefixed form (`chainPrefixes`) of a listed input.
+ *
+ *   check-files <settings-file> [<.env>]
+ *       What may stand in which file. The settings file is committed and
+ *       public: it takes only names of inputs, each once, and never a secret,
+ *       by name (`secrets`) or by the look of the value (a 32-byte hex number
+ *       or an address of a server), except the names `publicValues` lists with
+ *       their reasons. The `.env` takes only secrets, so no setting can differ
+ *       on one machine. A problem in the `.env` is reported by line number
+ *       only: neither a name nor a value from it is ever printed.
  *
  *   check [--solc <path>]
  *       Fails when an operator script reads a variable by a literal name that
@@ -59,6 +69,68 @@ export function envFileNames(text) {
     if (m) out.push(m[1]);
   }
   return out;
+}
+
+/** An env file's settings as `{ line, name, value }`, value unparsed. Pure. */
+export function envFileEntries(text) {
+  const out = [];
+  text.split('\n').forEach((raw, i) => {
+    const line = raw.replace(/\r$/, '').trim();
+    if (!line || line.startsWith('#')) return;
+    const m = line.replace(/^export\s+/, '').match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/);
+    if (m) out.push({ line: i + 1, name: m[1], value: m[2] });
+  });
+  return out;
+}
+
+const matcher = (list) => {
+  const res = (list ?? []).map((e) => globToRe(e.pattern));
+  return (n) => res.some((re) => re.test(n));
+};
+
+/** Whether a name is one a deploy reads: an input, by itself or for one chain. */
+function settingNames(spec) {
+  const inputs = new Set(spec.inputs);
+  const hashed = matcher(spec.hashedPatterns);
+  const slugs = (spec.chainPrefixes ?? []).map((p) => p.replace(/_$/, ''));
+  return (n) =>
+    inputs.has(n) ||
+    hashed(n) ||
+    slugs.some((s) => (n.startsWith(`${s}_`) && inputs.has(n.slice(s.length + 1))) || (n.endsWith(`_${s}`) && inputs.has(n.slice(0, -s.length - 1))));
+}
+
+const HEX32 = /(?<![0-9a-fA-F])(?:0x)?[0-9a-fA-F]{64}(?![0-9a-fA-F])/;
+
+/** Problems in a settings file, which is committed and public. Pure. */
+export function settingsFileProblems(text, spec) {
+  const problems = [];
+  const secret = matcher(spec.secrets);
+  const left = matcher(spec.leftOut);
+  const publicValue = matcher(spec.publicValues);
+  const known = settingNames(spec);
+  const seen = new Map();
+  const publicLines = new Set();
+  for (const { line, name, value } of envFileEntries(text)) {
+    if (publicValue(name)) publicLines.add(line);
+    if (seen.has(name)) problems.push(`line ${line}: ${name} is already set on line ${seen.get(name)}`);
+    else seen.set(name, line);
+    if (secret(name)) problems.push(`line ${line}: ${name} is a secret; it belongs in contracts/.env, never in a committed file`);
+    else if (left(name) || !known(name)) problems.push(`line ${line}: ${name} is not a setting a deploy reads (${INPUTS_FILE})`);
+    if (!publicValue(name) && value.includes('://')) problems.push(`line ${line}: ${name} holds the address of a server, which can carry an access key`);
+  }
+  // Comments too: the whole file is published.
+  text.split('\n').forEach((l, i) => {
+    if (!publicLines.has(i + 1) && HEX32.test(l)) problems.push(`line ${i + 1}: a 32-byte hex number, which can be a signing key`);
+  });
+  return problems;
+}
+
+/** Problems in the operator's `.env`, by line only. Pure. */
+export function secretsFileProblems(text, spec) {
+  const secret = matcher(spec.secrets);
+  return envFileEntries(text)
+    .filter((e) => !secret(e.name))
+    .map((e) => `line ${e.line}: not a secret, so it belongs in the committed settings file (name withheld)`);
 }
 
 /** The canonical input set and its digest. Pure over its arguments. */
@@ -233,7 +305,7 @@ export function main(argv = process.argv.slice(2)) {
   if (cmd === 'digest') {
     const envFile = rest[0];
     if (!envFile) {
-      console.error('usage: rehearsal-inputs.mjs digest <env-file> [--names]');
+      console.error('usage: rehearsal-inputs.mjs digest <settings-file> [--names]');
       return 2;
     }
     let fileNames = [];
@@ -247,6 +319,29 @@ export function main(argv = process.argv.slice(2)) {
     if (rest.includes('--names')) for (const n of names) console.error(n);
     console.log(JSON.stringify({ inputDigest: digest, inputCount: names.length }));
     return 0;
+  }
+  if (cmd === 'check-files') {
+    const [settings, secrets] = rest;
+    if (!settings) {
+      console.error('usage: rehearsal-inputs.mjs check-files <settings-file> [<.env>]');
+      return 2;
+    }
+    let bad = 0;
+    for (const [file, problemsIn] of [[settings, settingsFileProblems], [secrets, secretsFileProblems]]) {
+      if (!file) continue;
+      let text;
+      try {
+        text = readFileSync(file, 'utf8');
+      } catch {
+        console.error(`  ✗ cannot read ${file}`);
+        return 1;
+      }
+      for (const p of problemsIn(text, spec)) {
+        console.error(`  ✗ ${file}: ${p}`);
+        bad++;
+      }
+    }
+    return bad ? 1 : 0;
   }
   if (cmd === 'check') {
     const i = rest.indexOf('--solc');
@@ -265,7 +360,7 @@ export function main(argv = process.argv.slice(2)) {
     if (!problems.length) console.log(`  ✓ every variable an operator script reads is in ${INPUTS_FILE}`);
     return problems.length ? 1 : 0;
   }
-  console.error('usage: rehearsal-inputs.mjs digest <env-file> [--names] | check [--solc <path>]');
+  console.error('usage: rehearsal-inputs.mjs digest <settings-file> [--names] | check-files <settings-file> [<.env>] | check [--solc <path>]');
   return 2;
 }
 

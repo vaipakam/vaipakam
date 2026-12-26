@@ -10,8 +10,8 @@
 #
 # Used by deploy-testnet.sh and deploy-mainnet.sh, in this order:
 #
-#   rehearsal_gate_capture_inputs <env-file>
-#       Right after `load_env_file`, before the script derives or exports
+#   rehearsal_gate_capture_inputs <settings-file>
+#       Right after `load_deploy_env`, before the script derives or exports
 #       anything: the input digest worked out at the point the rehearsal
 #       driver works out its own, so the two compare equal for equal inputs.
 #   the argument loop sets REHEARSAL_GATE_PLAN from `--plan <file>`, and
@@ -65,7 +65,7 @@ rehearsal_gate_check() {
   local network="$1" chain="$2" args
   if [ "${REHEARSE:-0}" = 1 ]; then return 0; fi
   if [ -z "$REHEARSAL_GATE_INPUT_DIGEST" ]; then
-    echo "  ✗ rehearsal gate: the input digest could not be worked out from .env (node and script/rehearsal-inputs.mjs are needed)" >&2
+    echo "  ✗ rehearsal gate: the input digest could not be worked out from the settings file (node and script/rehearsal-inputs.mjs are needed)" >&2
     return 1
   fi
   args=(check --network "$network" --chain "$chain" --input-digest "$REHEARSAL_GATE_INPUT_DIGEST"

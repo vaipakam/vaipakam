@@ -1,5 +1,5 @@
 {
-  "_comment": "The deploy's input set for a rehearsal verdict and the real deploy's gate (#3891, design section 18). The input digest hashes the name and value of every variable in the deploy's environment that is named in the operator .env file or listed under inputs, less the leftOut patterns. check-deploy-inputs (rehearsal-inputs.mjs check) refuses a variable an operator script reads by a literal name that is in neither list, and a script that builds a variable name at run time unless dynamicSites names it with the patterns it can read.",
+  "_comment": "The deploy's input set for a rehearsal verdict and the real deploy's gate (#3891, design section 18). The input digest hashes the name and value of every variable in the deploy's environment that is named in the settings file of the deploy's networks (deployments/<testnets|mainnets>.settings.env) or listed under inputs, less the leftOut patterns. check-deploy-inputs (rehearsal-inputs.mjs check) refuses a variable an operator script reads by a literal name that is in neither list, and a script that builds a variable name at run time unless dynamicSites names it with the patterns it can read.",
   "inputs": [
     "AAVE_V3_POOL",
     "ADDRESSES_JSON_PATH",
@@ -157,6 +157,8 @@
     "VPFI_BUY_WEI_PER_VPFI",
     "VPFI_DISCOUNT_ETH_PRICE_ASSET",
     "VPFI_DISCOUNT_RATE",
+    "VPFI_INITIAL_MINTER",
+    "VPFI_OWNER",
     "VPFI_RECIPIENT_1",
     "VPFI_RECIPIENT_2",
     "VPFI_RECIPIENT_3",
@@ -165,6 +167,7 @@
     "VPFI_TOKEN_FORCE_REDEPLOY",
     "VPFI_TOKEN_FRESH",
     "VPFI_TOKEN_REUSE_ADDRESS",
+    "VPFI_TREASURY",
     "ZEROX_ALLOWANCE_TARGET",
     "ZEROX_PROXY"
   ],
@@ -244,23 +247,9 @@
     {
       "path": "script/lib/HandoverPlan.sol",
       "patterns": [
-        "*"
+        "*_ADDRESS"
       ],
-      "reason": "The bot-holder variables it names itself, one per role."
-    },
-    {
-      "path": "script/Handover.s.sol",
-      "patterns": [
-        "*"
-      ],
-      "reason": "The bot-holder variables named in the handover plan."
-    },
-    {
-      "path": "script/HandoverGate.s.sol",
-      "patterns": [
-        "*"
-      ],
-      "reason": "The bot-holder variables named in the handover plan."
+      "reason": "Each bot role's holder, by the names botRoleEnvNames() lists."
     }
   ],
   "leftOut": [
@@ -386,6 +375,66 @@
     {
       "pattern": "*_ROLE",
       "reason": "Access-control role names, hashed into role ids; never an environment name."
+    }
+  ],
+  "secrets": [
+    {
+      "pattern": "*PRIVATE_KEY",
+      "reason": "Signing keys. A key never leaves the machine that sends."
+    },
+    {
+      "pattern": "*_RPC_URL",
+      "reason": "RPC addresses: a provider's address carries its access key."
+    },
+    {
+      "pattern": "*_RPC_URLS",
+      "reason": "Lists of RPC addresses, as above."
+    },
+    {
+      "pattern": "FORK_URL_*",
+      "reason": "RPC addresses for the live-fork tests, as above."
+    },
+    {
+      "pattern": "RPC_*",
+      "reason": "RPC addresses under the Workers' names, as above."
+    },
+    {
+      "pattern": "*_API_KEY",
+      "reason": "Provider and explorer credentials."
+    },
+    {
+      "pattern": "*_API_TOKEN",
+      "reason": "Provider credentials (Cloudflare), as above."
+    },
+    {
+      "pattern": "*_AUTH_TOKEN",
+      "reason": "Webhook and service credentials, such as the event webhook's signing token."
+    },
+    {
+      "pattern": "CLOUDFLARE_*",
+      "reason": "The Cloudflare account and its credentials, used by the off-chain phases only."
+    },
+    {
+      "pattern": "B2_*",
+      "reason": "Backup storage credentials, used by the off-chain phases only."
+    },
+    {
+      "pattern": "TG_*",
+      "reason": "Telegram bot credentials and the chat ids they post to."
+    }
+  ],
+  "publicValues": [
+    {
+      "pattern": "NFT_*",
+      "reason": "Image and page addresses shown in every position token's public metadata; an address there is not a provider's."
+    },
+    {
+      "pattern": "VAULT_LISTING_CONDUIT_KEY",
+      "reason": "The marketplace's conduit id, 32 bytes read from its public contract, not a signing key."
+    },
+    {
+      "pattern": "UNPAUSE_TIMELOCK_SALT",
+      "reason": "A number that makes a timelock batch id unique; the batch is public on chain."
     }
   ]
 }
