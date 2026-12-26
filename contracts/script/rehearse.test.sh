@@ -384,7 +384,10 @@ drive norelay "$GOOD" RH_RELAY="$WORK/bin/relay"
 
 # ── Saving a run and carrying it on (#5225, part 3) ──
 # With no time allowed, every process runs one step and saves: the run is cut
-# at every possible point in turn, and must end as the uncut one did.
+# at every possible point in turn, and must end as the uncut one did. A real
+# run is saved only after the off-chain stage (its own case below); here the
+# stages are stubs that read no past state.
+export RH_SAVE_ANYWHERE=1
 CUT_PLAN="$GOOD"$'\nrelay base-sepolia arb-sepolia'
 # records DIR — what a run leaves behind that must not depend on the cuts: the
 # records, each step's own log, and the verdict without its times and saves.
@@ -449,6 +452,16 @@ if diff <(records "$UNCUT") <(records "$CUT") > "$WORK/cut.diff"; then ok "its r
   && ok "the verdict names every save the run went through" || bad "saves in the verdict: $(jq -c .saves "$CUT/verdict.json")"
 [ "$(cut -f1,3 "$UNCUT/times.tsv")" = "$(cut -f1,3 "$CUT/times.tsv")" ] && ok "each step ran once, in the plan's order" || bad "steps differ"
 [ ! -e "$CUT/save" ] && ok "a finished run holds no save" || bad "a finished run still holds a save"
+
+# A real run: no save before the off-chain stage, which reads past states.
+DRIVE_ARGS=(--save-at-budget 0)
+drive afteroff "$GOOD" RH_SAVE_ANYWHERE=0
+DRIVE_ARGS=()
+[ "$RC" -eq 3 ] && [ "$(jq -r .lastUnit "$RUNDIR/save/save.json")" = offchain ] \
+  && [ "$(printf '%s' "$OUT" | grep -c "a run is saved only after the off-chain stage; going on")" -eq 1 ] \
+  && ok "with no time left a run goes on to the end of the off-chain stage and is saved there" || { bad "the first save: rc $RC $(jq -c '[.lastUnit,.next]' "$RUNDIR/save/save.json" 2>&1)"; echo "$OUT" | tail -5; }
+carry_on afteroff --
+[ "$RC" -eq 0 ] && ok "and passes when it is carried on" || { bad "carried on after the off-chain stage: rc $RC"; echo "$OUT" | tail -5; }
 
 # A run that could not be sealed is a failed run, not a saved one.
 cat > "$WORK/bin/no-seal.mjs" <<'S'

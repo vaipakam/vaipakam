@@ -17,8 +17,8 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #   bash script/rehearse.sh --continue <run> [--save-digest <hex>]
 #                           [--save-at-budget <minutes>]
 #
-# --save-at-budget saves the run and stops, between two of its steps, before a
-# step that might not end within that many minutes of this process's start
+# --save-at-budget saves the run and stops, between two of its steps after the
+# off-chain stage, before a step that might not end within that many minutes of this process's start
 # (the time used so far plus one and a half times the longest step of its kind
 # so far). The run's folder is then the save: --continue carries it on, in this
 # checkout or in another of the same commit with the same build, .env and
@@ -285,6 +285,12 @@ stage() {
 # scenarios, and the smoke flows of one network. A run is saved only between
 # two units: a step's half-done state lives in its own process, and so do the
 # smoke actors' keys, made for one network's flows and never written down.
+# And it is saved only after the off-chain stage: a saved node keeps no state
+# from before its save (rh_fork_save), and that stage's indexer reads the chain
+# as it was at the block of each earlier event. Tests alone set
+# RH_SAVE_ANYWHERE=1, to cut a run between any two of its units.
+SAVES_OPEN="${RH_SAVE_ANYWHERE:-0}"
+TOLD_NO_SAVE=0
 UNITS=0          # units reached, counting the ones a saved run already did
 UNITS_DONE=0     # units the save had already done
 UNITS_HERE=0     # units this process ran
@@ -325,9 +331,13 @@ unit() {
     longest=$(awk -F'\t' -v k="$2" '$1 == k && $2 + 0 > m { m = $2 + 0 } $1 == k { n = 1 } END { if (n) print m }' "$TIMES" 2>/dev/null || true)
     [ -n "$longest" ] || longest=$(unit_guess "$2")
     if [ "$((SECONDS * 2 + longest * 3))" -gt "$((BUDGET_MIN * 120))" ]; then
-      UNITS=$((UNITS - 1))
-      save_run "$1" || { FAILED_STAGE="save (before $1)"; exit 1; }
-      exit 0
+      if [ "$SAVES_OPEN" = 1 ]; then
+        UNITS=$((UNITS - 1))
+        save_run "$1" || { FAILED_STAGE="save (before $1)"; exit 1; }
+        exit 0
+      fi
+      [ "$TOLD_NO_SAVE" = 1 ] || log "  ! $1 might not end within the $BUDGET_MIN minutes, and a run is saved only after the off-chain stage; going on"
+      TOLD_NO_SAVE=1
     fi
   fi
   UNITS_HERE=$((UNITS_HERE + 1))
@@ -988,6 +998,8 @@ else
   fi
   [ "$publish_ok" = 1 ] || { FAILED_STAGE="offchain (publish dry runs)"; exit 1; }
 fi
+
+SAVES_OPEN=1
 
 # ── 9. smoke ───────────────────────────────────────────────────────────
 # The staged positive flows on each fork (design section 7, "Flows on

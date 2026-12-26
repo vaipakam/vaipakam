@@ -408,8 +408,9 @@ loaded and `script/lib/rehearsal.sh` sourced. A step the plan lists as
 `manual` has no command yet, and the rehearsal reports it as not covered.
 
 A rehearsal can be saved and carried on (#5225). With
-`--save-at-budget <minutes>` it stops between two steps before the time runs
-out, exits 3 and prints a save digest; carry it on with:
+`--save-at-budget <minutes>` it stops before the time runs out, between two
+steps after the off-chain stage, exits 3 and prints a save digest; carry it on
+with:
 
 ```bash
 bash script/rehearse.sh --continue <run> --save-digest <digest>
