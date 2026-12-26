@@ -165,7 +165,7 @@ async function runEventScan(
     store.loadEventCursors(chainId),
   ]);
   if (identityGap) {
-    return { findings: [], scans: [], backlogBlocks: 0n, gap: identityGap };
+    return { findings: [], scans: [], starts: [], backlogBlocks: 0n, gap: identityGap };
   }
   if (!cursors.ok) {
     // Without the stored position the pass would restart its look-back and
@@ -173,6 +173,7 @@ async function runEventScan(
     return {
       findings: [],
       scans: [],
+      starts: [],
       backlogBlocks: 0n,
       gap: {
         chainId,

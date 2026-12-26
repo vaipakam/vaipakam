@@ -15,3 +15,10 @@ directions.
 
 > Caveat: this adds a database migration. Apply it (`npm run db:migrate` in
 > the watcher's folder) before publishing the Worker.
+
+> Caveat: check the watcher's dashboard variables before publishing. A numeric
+> setting that is present but empty now fails the run.
+
+> Caveat: an event-scan position stored before this change is kept when it is
+> at or after the current deploy block, and nothing before it is read again.
+> This is accepted: the fresh deploy's readback was clean.

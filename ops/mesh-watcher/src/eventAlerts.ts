@@ -498,8 +498,6 @@ export interface ContractScan {
   address: Address;
   from: bigint;
   to: bigint;
-  /** No position was stored for this address: the first block is fixed now. */
-  firstStart: boolean;
   /** Set on a first scan: the key of the advisory naming where it started. */
   startNoticeKey: string | null;
   events: ScannedEvent[];
@@ -512,6 +510,8 @@ export interface EventScan {
   gap: CoverageGap | null;
   /** Finalized blocks not yet read, summed over the contracts. */
   backlogBlocks: bigint;
+  /** Contracts with no position for their address: the first block to store. */
+  starts: { contract: WatchedContractId; address: Address; nextBlock: bigint }[];
 }
 
 const DURATION_FIELDS = new Set(['delay', 'previousDelay', 'newDelay', 'oldDuration', 'newDuration']);
@@ -632,7 +632,7 @@ interface DecodedLog {
  * that contract's position does not move.
  */
 export async function scanEvents(input: EventScanInput): Promise<EventScan> {
-  const out: EventScan = { findings: [], scans: [], gap: null, backlogBlocks: 0n };
+  const out: EventScan = { findings: [], scans: [], starts: [], gap: null, backlogBlocks: 0n };
   const failures: string[] = [];
   const marks: string[] = [];
   /** Built on the first timelock call this tick: most ticks have none. */
@@ -670,8 +670,11 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
     if (from > finalized) continue; // nothing finalized past the position yet
     const to = from + input.logRange - 1n < finalized ? from + input.logRange - 1n : finalized;
     out.backlogBlocks += finalized - to;
+    // Listed before the read: a refused first read must still fix the block,
+    // or each retry would start later and the events between go unread.
+    if (stored === undefined) out.starts.push({ contract: contract.id, address, nextBlock: from });
 
-    const scan: ContractScan = { contract: contract.id, address, from, to, firstStart: stored === undefined, startNoticeKey: null, events: [] };
+    const scan: ContractScan = { contract: contract.id, address, from, to, startNoticeKey: null, events: [] };
 
     let logs: DecodedLog[];
     try {
@@ -800,16 +803,7 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
  * too; it moves no position already stored for the address.
  */
 export function eventStartWrites(chainId: number, scan: EventScan, at: number): StoreOp[] {
-  return scan.scans
-    .filter((s) => s.firstStart)
-    .map((s) => ({
-      kind: 'startEventCursor',
-      chainId,
-      contract: s.contract,
-      address: s.address,
-      nextBlock: s.from,
-      at,
-    }));
+  return scan.starts.map((s) => ({ kind: 'startEventCursor', chainId, ...s, at }));
 }
 
 /**

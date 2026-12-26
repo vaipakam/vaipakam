@@ -12,7 +12,7 @@ import abiReaders from '../src/abiReaders.json';
 import { deliverFindings } from '../src/deliver';
 import { readConfig } from '../src/env';
 import { classify } from '../src/errors';
-import { scanEvents, WATCHED_EVENT_ENTRIES, type EventClient } from '../src/eventAlerts';
+import { eventStartWrites, scanEvents, WATCHED_EVENT_ENTRIES, type EventClient } from '../src/eventAlerts';
 import { makeFinding } from '../src/finding';
 import worker from '../src/index';
 import type { BaseChainBooks, MeshObservation } from '../src/invariants';
@@ -175,6 +175,32 @@ describe('event positions', () => {
     expect(kept.scans[0]!.from).toBe(999_000n);
     const old = await scanEvents(scanInput(new Map([['timelock', { nextBlock: 100n, notified: true }]])));
     expect(old.scans[0]!.from).toBe(980_000n);
+  });
+
+  it('fixes the first start block even when that first read is refused', async () => {
+    const { binding } = d1();
+    const store = new AlertStore(binding);
+    const tick = async (head: bigint, refused: boolean) => {
+      const cursors = await store.loadEventCursors(CANONICAL);
+      const client = {
+        ...quietClient,
+        getBlock: async () => ({ number: head }),
+        getLogs: async () => {
+          if (refused) throw new Error('refused');
+          return [];
+        },
+      } as unknown as EventClient;
+      const scan = await scanEvents({
+        ...scanInput(cursors.ok ? cursors.value : new Map()),
+        client,
+        deployBlock: null,
+      });
+      await store.commit(eventStartWrites(CANONICAL, scan, 1));
+      return scan;
+    };
+    await tick(1_000_000n, true);
+    const second = await tick(1_002_000n, false);
+    expect(second.scans[0]!.from).toBe(980_000n);
   });
 
   it('stores the first start block once, and never moves it', async () => {
