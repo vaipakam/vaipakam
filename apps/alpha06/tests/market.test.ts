@@ -9,7 +9,7 @@ test('500 concurrent visitors share a scan including subsequent pages', async ()
     calls++
     const before = Number(new URL(url).searchParams.get('before') || 801)
     return Response.json({
-      chainId: 84532,
+      chainId: 84532, ingest: {chainId: 84532, replaying: false},
       offers: Array.from({ length: 200 }, (_, i) => ({ offerId: before - 1 - i })),
       nextBefore: before > 201 ? before - 200 : null,
     })
@@ -27,7 +27,7 @@ test('a page failure cannot publish a partial market and the next read can recov
     offers: await scan('offers/active', 'offers', async (url) =>
       url.includes('before') && fail
         ? new Response(null, { status: 503 })
-        : Response.json({ chainId: 84532, offers: [{ offerId: 1 }], nextBefore: fail ? 1 : null }),
+        : Response.json({ chainId: 84532, ingest: {chainId: 84532, replaying: false}, offers: [{ offerId: 1 }], nextBefore: fail ? 1 : null }),
     ),
   }))
   await assert.rejects(get())
@@ -98,7 +98,7 @@ test('history stays bounded as settled loans accumulate', async () => {
   let calls = 0
   const loans = await scan('loans/recent', 'loans', async () => {
     calls++
-    return Response.json({ chainId: 84532, loans: [{ loanId: 5001 }], nextBefore: 5001 })
+    return Response.json({ chainId: 84532, ingest: {chainId: 84532, replaying: false}, loans: [{ loanId: 5001 }], nextBefore: 5001 })
   })
   assert.equal(calls, 1)
   assert.equal(loans[0].loanId, 5001)

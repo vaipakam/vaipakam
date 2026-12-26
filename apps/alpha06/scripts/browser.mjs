@@ -71,7 +71,7 @@ export async function visit(
       const u = new URL(route.request().url())
       if(u.href==='https://indexer.vaipakam.com/health/ingest') return route.fulfill({
         headers:{'Access-Control-Allow-Origin':origin},
-        json:{chains:[{chainId:84532,deployment:{diamond:fixtureDiamond,resetPending:false}}]},
+        json:{chains:[{chainId:84532,replay: {replaying: false}, deployment:{diamond:fixtureDiamond,resetPending:false}}]},
       })
       // Serve a controlled three-day estimate even on the two-day query.
       // The UI must reject the wrong term and never add it to the posted offer.

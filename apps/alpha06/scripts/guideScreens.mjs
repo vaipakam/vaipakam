@@ -28,7 +28,7 @@ async function screen(language, width, theme) {
   await page.route('**/*', route => {
     const u = new URL(route.request().url())
     if (u.pathname === '/health/ingest') return route.fulfill({headers:{'access-control-allow-origin':origin},json:{chains:[84532,421614,97].map(chainId=>({
-      chainId,deployment:{diamond:deployments[chainId].diamond,resetPending:false},
+      chainId,replay: {replaying: false}, deployment:{diamond:deployments[chainId].diamond,resetPending:false},
     }))}})
     if (u.origin !== origin) return route.abort()
     if (u.pathname === '/api/market') return route.fulfill({json:{offers:[], loans:[], time:Date.now()}})
