@@ -50,6 +50,9 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       recorded) also needs `--plan <file>`: the plan file a green
 #       rehearsal ran (script/rehearse.sh) of this commit, these .env
 #       inputs and this chain set, forked under 24 hours ago (#3896).
+#       `--signed <deploy tag>` takes the result GitHub signed for that tag
+#       in place of a verdict made here (#5225; fetch it first with
+#       `node script/signed-result.mjs fetch <tag>`).
 #       In an emergency `--without-rehearsal "<reason>"` passes instead,
 #       and the reason is written into the phase marker, the chain's
 #       history record and deployment_source.json.
@@ -433,6 +436,13 @@ while [ $# -gt 0 ]; do
     --plan)
       shift
       REHEARSAL_GATE_PLAN="${1:-}"
+      ;;
+    # #5225: the result GitHub signed for this deploy tag, in place of a
+    # verdict made on this machine.
+    --signed)
+      shift
+      REHEARSAL_GATE_SIGNED="${1:-}"
+      [ -n "$REHEARSAL_GATE_SIGNED" ] || { echo "Error: --signed needs a deploy tag" >&2; exit 1; }
       ;;
     --without-rehearsal)
       shift
@@ -1166,7 +1176,7 @@ EOF
   if [ "$REHEARSE" = 1 ]; then
     echo "  · rehearsal: the driver ran the pre-deploy check for this tree"
   else
-    predeploy_check_once
+    predeploy_check_once ${REHEARSAL_GATE_SIGNED:+--signed "$REHEARSAL_GATE_SIGNED"}
   fi
 
   # Broadcast robustness posture (#853 Codex P2): `--slow` sequences one tx

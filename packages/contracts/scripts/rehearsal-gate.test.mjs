@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decide, differences, main, MAX_AGE_HOURS, readPlan } from '../../../contracts/script/rehearsal-gate.mjs';
@@ -215,4 +215,55 @@ test('main records an override with its reason and what it did not cover', () =>
   } finally {
     rmSync(s.dir, { recursive: true, force: true });
   }
+});
+
+test('main takes the verdict GitHub signed for a tag, and never falls back to one made here', () => {
+  const s = scene();
+  try {
+    const local = JSON.parse(readFileSync(join(s.verdicts, 'r1', 'verdict.json'), 'utf8'));
+    rmSync(join(s.verdicts, 'r1'), { recursive: true });
+    const signed = { ...local, predeploy: 'elsewhere' };
+    const run = (args, result) => capture(() => main([...s.args, ...args], NOW, { signedResult: result }));
+    const good = (tag) => ({ path: 'p', sha256: H('7'), signed: { tag, rehearsal: signed } });
+    const r = run(['--signed', 'deploy/testnets-w9'], good);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(JSON.parse(r.out).signedTag, 'deploy/testnets-w9');
+
+    const old = run(['--signed', 'deploy/testnets-w9'], () => ({ ...good('x'), signed: { rehearsal: { ...signed, forkTakenAt: NOW - 25 * 3600 } } }));
+    assert.equal(old.code, 1);
+    assert.match(old.err, /hours old/);
+
+    const other = run(['--signed', 'deploy/testnets-w9'], () => ({ ...good('x'), signed: { rehearsal: { ...signed, buildDigest: H('0') } } }));
+    assert.match(other.err, /buildDigest: rehearsed 0+/);
+
+    // The same verdict, green and local, with a signature that is not accepted.
+    mkdirSync(join(s.verdicts, 'r1'));
+    writeFileSync(join(s.verdicts, 'r1', 'verdict.json'), JSON.stringify(local));
+    const bad = run(['--signed', 'deploy/testnets-w9'], () => { throw new Error('it is not on main'); });
+    assert.equal(bad.code, 1);
+    assert.match(bad.err, /is not accepted: it is not on main/);
+    assert.match(bad.err, /no lock against someone who controls the machine/);
+
+    // A verdict made for signing, before anything signed it.
+    writeFileSync(join(s.verdicts, 'r1', 'verdict.json'), JSON.stringify(signed));
+    const unsigned = run([], good);
+    assert.equal(unsigned.code, 1);
+    assert.match(unsigned.err, /pre-deploy check was left to another job/);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('a main network takes no unsigned verdict and has no override', () => {
+  const main1 = { ...green, network: 'mainnet' };
+  const here = { ...present, network: 'mainnet' };
+  assert.match(differences(main1, here, NOW)[0], /only a result GitHub signed/);
+  assert.deepEqual(differences(main1, here, NOW, true), []);
+  const d = decide([{ path: 'a', verdict: main1 }], here, NOW, 'urgent');
+  assert.equal(d.ok, false);
+  assert.match(d.diffs.at(-1), /goes through the Timelock/);
+  const r = capture(() => main(['check', '--network', 'mainnet', '--chain', 'base', '--input-digest', H('b'), '--without-rehearsal', 'urgent fix'], NOW));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /goes through the Timelock/);
+  assert.doesNotMatch(r.err, /pass --without-rehearsal/);
 });

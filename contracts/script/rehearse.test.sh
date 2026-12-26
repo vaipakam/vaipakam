@@ -500,6 +500,27 @@ carry_on feedsnow RH_SKIP_FEED_RESTAMP=0 --
 [ "$RC" -eq 1 ] && grep -q '"failedStage": "steps (continue feed re-stamp' "$RUNDIR/verdict.json" \
   && ok "carrying a run on brings the feeds to the present before the next step" || bad "feeds on carrying on: rc $RC $(grep failedStage "$RUNDIR/verdict.json")"
 
+# --for-signing: no pre-deploy check here, and a second provider must agree.
+cat > "$WORK/bin/agree.mjs" <<'S'
+import { writeFileSync } from 'node:fs';
+const a = process.argv;
+console.log(`AGREE ${a.slice(-2).join(' ')}`);
+writeFileSync(a[a.indexOf('--out') + 1], '[]');
+process.exit(Number(process.env.STUB_AGREE_RC ?? 0));
+S
+DRIVE_ARGS=(--for-signing --save-at-budget 0)
+drive sign "$GOOD" RH_FORK_AGREEMENT="$WORK/bin/agree.mjs"
+[ "$RC" -eq 3 ] && grep -q "AGREE base-sepolia=BASE_SEPOLIA_RPC_URL arb-sepolia=ARB_SEPOLIA_RPC_URL" "$RUNDIR/logs/driver.log" \
+  && ok "a run for signing asks a second provider about every fork" || bad "sign: rc $RC"
+carry_on sign -- --save-digest "$(printf '%s\n' "$OUT" | sed -n 's/^save digest: //p')"
+[ "$RC" -eq 0 ] && [ "$(jq -r .predeploy "$RUNDIR/verdict.json")" = elsewhere ] && [ -f "$RUNDIR/fork-agreement.json" ] \
+  && ok "its verdict says the pre-deploy check is another job's, also after a save" || bad "sign carried on: rc $RC $(jq -r .predeploy "$RUNDIR/verdict.json")"
+DRIVE_ARGS=(--for-signing)
+drive disagree "$GOOD" RH_FORK_AGREEMENT="$WORK/bin/agree.mjs" STUB_AGREE_RC=1
+[ "$RC" -ne 0 ] && grep -q 'forks (second provider)' "$RUNDIR/verdict.json" && ok "a second provider that disagrees stops the run" || bad "disagree: rc $RC"
+DRIVE_ARGS=()
+[ "$(jq -r .predeploy "$UNCUT/verdict.json")" = here ] && ok "any other run runs the check itself and says so" || bad "predeploy field of an ordinary run"
+
 drive armed $'chains base-sepolia\nclock armed base-sepolia'
 # The fake fork answers nothing, so the armed day cannot be read: the run
 # stops at that line rather than moving the clock a guessed distance.

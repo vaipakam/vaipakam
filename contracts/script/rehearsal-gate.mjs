@@ -5,7 +5,7 @@
  *
  *   check --network <testnet|mainnet> --chain <slug> --plan <file>
  *         --input-digest <hex> [--verdicts <dir>] [--build <contracts dir>]
- *         [--now <unix>]
+ *         [--signed <deploy tag>] [--now <unix>]
  *         [--without-rehearsal <reason>]
  *       Accepts when a rehearsal verdict under <dir> (default: every run under
  *       `contracts/deployments/.forge-test/rehearsal/`) passed, and its commit,
@@ -25,7 +25,17 @@
  *       The plan's `# desired <file> sha256 <hex>` line is checked too, so a
  *       desired-state file changed after the plan was made is refused.
  *
- *       `--without-rehearsal <reason>` is the emergency override. It needs a
+ *       `--signed <tag>` takes the verdict from the result GitHub signed for
+ *       that tag instead (`signed-result.mjs`, #5225): signed by our workflow,
+ *       for this tag and this commit, on the public main. The comparison is
+ *       the same. A main network accepts nothing else, and its result also
+ *       needs the message the admin's hardware wallet signed. A verdict whose
+ *       pre-deploy check ran in another job (`predeploy: "elsewhere"`) counts
+ *       only when it is signed, because only the signing job knows that the
+ *       other job passed.
+ *
+ *       `--without-rehearsal <reason>` is the emergency override, for test
+ *       networks only. It needs a
  *       reason with words in it; it still prints what differs, and its result
  *       carries the reason so the deploy can write it into the phase marker
  *       and the chain's history record.
@@ -33,9 +43,11 @@
  *       On acceptance it prints one JSON line: the verdict's path and SHA-256
  *       (or the override), what was compared, and when.
  *
- * The verdict is a local file. This gate guards against mistakes (a deploy
- * from another commit, other inputs, another plan, a stale rehearsal), not
- * against someone who means to skip it, and its refusal says so.
+ * A verdict made here is a local file: the gate then guards against mistakes
+ * (a deploy from another commit, other inputs, another plan, a stale
+ * rehearsal), not against someone who means to skip it. A signed result can't
+ * be changed on this machine, but whoever controls the machine can still skip
+ * the gate. Its refusal says so.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -43,6 +55,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDigest, buildFiles, otherLocation } from './build-output.mjs';
 import { REPO_ROOT, treeDigest } from './rehearsal-tree.mjs';
+import { readSigned } from './signed-result.mjs';
 
 const CONTRACTS_DIR = join(REPO_ROOT, 'contracts');
 
@@ -58,6 +71,8 @@ export const DEFAULT_VERDICTS = join(CONTRACTS_DIR, 'deployments', '.forge-test'
 
 export const NOT_A_LOCK =
   'The verdict is a local file: this gate guards against deploying something other than what was rehearsed, not against someone who means to skip it.';
+export const STILL_NOT_A_LOCK =
+  'A signed result cannot be changed on this machine, but this gate is no lock against someone who controls the machine that sends.';
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
@@ -82,12 +97,15 @@ export function readPlan(text) {
 
 /**
  * Every value in which `verdict` differs from `present`, as one sentence
- * each. Empty means the verdict covers this deploy.
+ * each. Empty means the verdict covers this deploy. `signed` says that the
+ * verdict came out of a result GitHub signed.
  */
-export function differences(verdict, present, nowSec) {
+export function differences(verdict, present, nowSec, signed = false) {
   const out = [];
   if (verdict.kind !== 'vaipakam-deploy-rehearsal-verdict') return ['it is not a rehearsal verdict'];
   if (verdict.result !== 'pass') out.push(`the rehearsal did not pass (result ${verdict.result || 'none'}${verdict.failedStage ? `, at ${verdict.failedStage}` : ''})`);
+  if (present.network === 'mainnet' && !signed) out.push('it was made on this machine; a main network takes only a result GitHub signed (--signed <deploy tag>)');
+  if (verdict.predeploy === 'elsewhere' && !signed) out.push('its pre-deploy check was left to another job, and nothing here shows that the job passed');
   if (verdict.network !== present.network) out.push(`network: rehearsed ${verdict.network || 'none'}, deploying ${present.network}`);
   for (const k of ['commit', 'treeDigest', 'buildDigest', 'inputDigest', 'planDigest']) {
     if (!verdict[k] || verdict[k] !== present[k]) out.push(`${k}: rehearsed ${verdict[k] || 'none'}, now ${present[k] || 'none'}`);
@@ -130,16 +148,19 @@ export function findVerdicts(dir) {
  * meant). An override accepts, carrying its reason and what differed.
  */
 export function decide(found, present, nowSec, override) {
-  const match = found.find((f) => differences(f.verdict, present, nowSec).length === 0);
+  const match = found.find((f) => differences(f.verdict, present, nowSec, f.signed).length === 0);
   if (match) return { ok: true, verdict: match };
   const newest = found[0];
-  const diffs = newest ? differences(newest.verdict, present, nowSec) : ['no rehearsal verdict was found'];
+  const diffs = newest ? differences(newest.verdict, present, nowSec, newest.signed) : ['no rehearsal verdict was found'];
+  if (override !== undefined && present.network === 'mainnet') return { ok: false, newest, diffs: [...diffs, NO_OVERRIDE] };
   if (override !== undefined) {
     if (!/[A-Za-z]{3,}/.test(String(override).trim())) return { ok: false, newest, diffs, badOverride: true };
     return { ok: true, override: String(override).trim(), newest, diffs };
   }
   return { ok: false, newest, diffs };
 }
+
+const NO_OVERRIDE = 'a main network has no --without-rehearsal; an urgent fix of a live network goes through the Timelock';
 
 /** The digest of the build on disk, or '' (saying why) when there is none. */
 function presentBuild(contractsDir) {
@@ -158,10 +179,10 @@ function option(args, name) {
   return i >= 0 ? args[i + 1] : undefined;
 }
 
-export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() / 1000)) {
+export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() / 1000), { signedResult = readSigned } = {}) {
   const [cmd, ...args] = argv;
   if (cmd !== 'check') {
-    console.error('usage: rehearsal-gate.mjs check --network <n> --chain <slug> --plan <file> --input-digest <hex> [--verdicts <dir>] [--build <contracts dir>] [--now <unix>] [--without-rehearsal <reason>]');
+    console.error('usage: rehearsal-gate.mjs check --network <n> --chain <slug> --plan <file> --input-digest <hex> [--verdicts <dir>] [--build <contracts dir>] [--signed <deploy tag>] [--now <unix>] [--without-rehearsal <reason>]');
     return 2;
   }
   const network = option(args, '--network');
@@ -195,11 +216,25 @@ export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() /
 
   const { commit, digest } = treeDigest();
   const present = { network, chain, commit, treeDigest: digest, buildDigest: presentBuild(resolve(option(args, '--build') ?? CONTRACTS_DIR)), inputDigest, planDigest: plan?.planDigest ?? '', chains: plan?.chains ?? [] };
+  // Chosen by naming the tag: a signed result that is not accepted never falls
+  // back to a verdict made here.
+  const tag = args.includes('--signed') ? (option(args, '--signed') ?? '') : undefined;
+  let found = [];
+  if (tag === undefined) found = findVerdicts(verdicts);
+  else {
+    try {
+      const s = signedResult(tag, { commit, nowSec });
+      found = [{ path: s.path, sha256: s.sha256, verdict: s.signed.rehearsal, signed: true }];
+    } catch (e) {
+      planProblems.push(`the signed result of ${tag || 'no tag'} is not accepted: ${e.message}`);
+    }
+  }
+  if (planProblems.length && override !== undefined && network === 'mainnet') planProblems.push(NO_OVERRIDE);
   const result = planProblems.length
-    ? override !== undefined && /[A-Za-z]{3,}/.test(String(override).trim())
+    ? override !== undefined && network !== 'mainnet' && /[A-Za-z]{3,}/.test(String(override).trim())
       ? { ok: true, override: String(override).trim(), diffs: planProblems }
-      : { ok: false, diffs: planProblems, badOverride: override !== undefined }
-    : decide(findVerdicts(verdicts), present, nowSec, override);
+      : { ok: false, diffs: planProblems, badOverride: override !== undefined && network !== 'mainnet' }
+    : decide(found, present, nowSec, override);
 
   const rel = (p) => relative(REPO_ROOT, p);
   if (!result.ok) {
@@ -207,8 +242,12 @@ export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() /
     if (result.newest) console.error(`    newest verdict: ${rel(result.newest.path)}`);
     for (const d of result.diffs) console.error(`    - ${d}`);
     if (result.badOverride) console.error('    --without-rehearsal needs a reason in words, which is written into the phase marker and the history record.');
-    console.error('    Rehearse this commit, inputs and plan (script/rehearse.sh), or, in an emergency, pass --without-rehearsal "<reason>".');
-    console.error(`    ${NOT_A_LOCK}`);
+    console.error(
+      network === 'mainnet'
+        ? '    Rehearse this commit, inputs and plan on GitHub (a deploy/mainnets-<name> tag) and pass --signed <that tag>.'
+        : '    Rehearse this commit, inputs and plan (script/rehearse.sh, or a deploy/testnets-<name> tag and --signed), or, in an emergency, pass --without-rehearsal "<reason>".',
+    );
+    console.error(`    ${tag === undefined ? NOT_A_LOCK : STILL_NOT_A_LOCK}`);
     return 1;
   }
   const at = new Date(nowSec * 1000).toISOString();
@@ -225,6 +264,7 @@ export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() /
       gate: 'passed',
       verdict: rel(v.path),
       verdictSha256: v.sha256,
+      ...(v.signed ? { signedTag: tag } : {}),
       chain,
       network,
       commit,
