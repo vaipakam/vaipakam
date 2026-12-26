@@ -1,4 +1,4 @@
-## Thread — One Foundry version for every job (PR #<n>)
+## Thread — One Foundry version for every job (PR #5233)
 
 Every GitHub job that compiles the contracts now uses the same version of the compiler tool, and that version is written in one place. Before this change three versions were named in ten workflow files, and the release gate ran on another one than the checks on a pull request.
 
