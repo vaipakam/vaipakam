@@ -300,6 +300,80 @@ export function lockRecorded(
   return c.lockRecorded(entries.map((e) => c.lockEntry(e.walletShort, e.chainId)).join('; '));
 }
 
+// ─── the answer to `start`, `help` and `stop` ────────────────────────────
+//
+// It says which wallets the chat is linked to, as the alert service holds
+// them, and where that is changed. A link that could not be read is said to
+// be unread, never shown as "not linked".
+
+type ChatStatusCatalogue = { linked: (list: string) => string; notLinked: string; unread: string };
+
+const CHAT_STATUS_CAT: Record<Locale, ChatStatusCatalogue> = {
+  en: {
+    linked: (list) => `This chat is linked to ${list}. Alerts for it are sent here. To change or stop them, open the alert settings in the Vaipakam app.`,
+    notLinked: 'This chat is not linked to any wallet, so no alerts are sent here. To link it, open the alert settings in the Vaipakam app and link Telegram there.',
+    unread: 'Whether this chat is linked could not be checked just now. Try again in a moment, or check it in the alert settings of the Vaipakam app.',
+  },
+  es: {
+    linked: (list) => `Este chat está vinculado a ${list}. Sus alertas se envían aquí. Para cambiarlas o detenerlas, abre los ajustes de alertas en la app de Vaipakam.`,
+    notLinked: 'Este chat no está vinculado a ninguna billetera, así que aquí no se envían alertas. Para vincularlo, abre los ajustes de alertas en la app de Vaipakam y vincula Telegram allí.',
+    unread: 'Ahora mismo no se ha podido comprobar si este chat está vinculado. Inténtalo de nuevo en un momento o compruébalo en los ajustes de alertas de la app de Vaipakam.',
+  },
+  fr: {
+    linked: (list) => `Ce chat est lié à ${list}. Ses alertes sont envoyées ici. Pour les modifier ou les arrêter, ouvrez les réglages des alertes dans l'application Vaipakam.`,
+    notLinked: "Ce chat n'est lié à aucun portefeuille, aucune alerte n'est donc envoyée ici. Pour le lier, ouvrez les réglages des alertes dans l'application Vaipakam et liez-y Telegram.",
+    unread: "Impossible de vérifier pour l'instant si ce chat est lié. Réessayez dans un instant ou vérifiez-le dans les réglages des alertes de l'application Vaipakam.",
+  },
+  de: {
+    linked: (list) => `Dieser Chat ist verknüpft mit: ${list}. Die Benachrichtigungen dazu werden hierher gesendet. Um sie zu ändern oder zu beenden, öffnen Sie die Benachrichtigungseinstellungen in der Vaipakam-App.`,
+    notLinked: 'Dieser Chat ist mit keiner Wallet verknüpft, daher werden hierher keine Benachrichtigungen gesendet. Um ihn zu verknüpfen, öffnen Sie die Benachrichtigungseinstellungen in der Vaipakam-App und verknüpfen Sie dort Telegram.',
+    unread: 'Ob dieser Chat verknüpft ist, konnte gerade nicht geprüft werden. Versuchen Sie es gleich noch einmal oder prüfen Sie es in den Benachrichtigungseinstellungen der Vaipakam-App.',
+  },
+  ja: {
+    linked: (list) => `このチャットは次と連携されています：${list}。そのアラートはここに送信されます。変更または停止するには、Vaipakam アプリのアラート設定を開いてください。`,
+    notLinked: 'このチャットはどのウォレットにも連携されていないため、ここにアラートは送信されません。連携するには、Vaipakam アプリのアラート設定を開き、そこで Telegram を連携してください。',
+    unread: 'このチャットが連携されているかどうかを今は確認できませんでした。少し待ってからもう一度試すか、Vaipakam アプリのアラート設定で確認してください。',
+  },
+  zh: {
+    linked: (list) => `此聊天已关联：${list}。相关提醒会发送到这里。如需更改或停止，请在 Vaipakam 应用中打开提醒设置。`,
+    notLinked: '此聊天未关联任何钱包，因此不会向这里发送提醒。如需关联，请在 Vaipakam 应用中打开提醒设置，并在那里关联 Telegram。',
+    unread: '目前无法确认此聊天是否已关联。请稍后再试，或在 Vaipakam 应用的提醒设置中查看。',
+  },
+  ko: {
+    linked: (list) => `이 채팅은 다음과 연결되어 있습니다: ${list}. 해당 알림은 여기로 전송됩니다. 변경하거나 중지하려면 Vaipakam 앱에서 알림 설정을 여세요.`,
+    notLinked: '이 채팅은 어떤 지갑과도 연결되어 있지 않아 여기로 알림이 전송되지 않습니다. 연결하려면 Vaipakam 앱에서 알림 설정을 열고 그곳에서 Telegram을 연결하세요.',
+    unread: '지금은 이 채팅이 연결되어 있는지 확인할 수 없었습니다. 잠시 후 다시 시도하거나 Vaipakam 앱의 알림 설정에서 확인하세요.',
+  },
+  hi: {
+    linked: (list) => `यह चैट इनसे जुड़ी है: ${list}। इनके अलर्ट यहाँ भेजे जाते हैं। इन्हें बदलने या रोकने के लिए Vaipakam ऐप में अलर्ट सेटिंग्स खोलें।`,
+    notLinked: 'यह चैट किसी वॉलेट से जुड़ी नहीं है, इसलिए यहाँ कोई अलर्ट नहीं भेजा जाता। इसे जोड़ने के लिए Vaipakam ऐप में अलर्ट सेटिंग्स खोलें और वहाँ Telegram जोड़ें।',
+    unread: 'अभी यह जाँचा नहीं जा सका कि यह चैट जुड़ी है या नहीं। थोड़ी देर में फिर कोशिश करें, या Vaipakam ऐप की अलर्ट सेटिंग्स में देखें।',
+  },
+  ta: {
+    linked: (list) => `இந்த அரட்டை இவற்றுடன் இணைக்கப்பட்டுள்ளது: ${list}. அவற்றின் எச்சரிக்கைகள் இங்கே அனுப்பப்படுகின்றன. அவற்றை மாற்ற அல்லது நிறுத்த, Vaipakam செயலியில் எச்சரிக்கை அமைப்புகளைத் திறக்கவும்.`,
+    notLinked: 'இந்த அரட்டை எந்த வாலெட்டுடனும் இணைக்கப்படவில்லை, எனவே இங்கே எச்சரிக்கைகள் அனுப்பப்படுவதில்லை. இணைக்க, Vaipakam செயலியில் எச்சரிக்கை அமைப்புகளைத் திறந்து அங்கே Telegram-ஐ இணைக்கவும்.',
+    unread: 'இந்த அரட்டை இணைக்கப்பட்டுள்ளதா என்பதை இப்போது சரிபார்க்க முடியவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயலவும், அல்லது Vaipakam செயலியின் எச்சரிக்கை அமைப்புகளில் பார்க்கவும்.',
+  },
+  ar: {
+    linked: (list) => `هذه المحادثة مرتبطة بـ: ${list}. تُرسل تنبيهاتها إلى هنا. لتغييرها أو إيقافها، افتح إعدادات التنبيهات في تطبيق Vaipakam.`,
+    notLinked: 'هذه المحادثة غير مرتبطة بأي محفظة، لذا لا تُرسل تنبيهات إلى هنا. لربطها، افتح إعدادات التنبيهات في تطبيق Vaipakam واربط Telegram هناك.',
+    unread: 'تعذر التحقق الآن مما إذا كانت هذه المحادثة مرتبطة. أعد المحاولة بعد قليل، أو تحقق من ذلك في إعدادات التنبيهات في تطبيق Vaipakam.',
+  },
+};
+
+/** What a private chat is told about itself. `entries` null: the links could
+ *  not be read. */
+export function chatStatus(
+  locale: string | null | undefined,
+  entries: readonly { walletShort: string; chainId: number }[] | null,
+): string {
+  const l = resolveLocale(locale);
+  const c = CHAT_STATUS_CAT[l];
+  if (entries === null) return c.unread;
+  if (entries.length === 0) return c.notLinked;
+  return c.linked(entries.map((e) => LOCK_CAT[l].lockEntry(e.walletShort, e.chainId)).join('; '));
+}
+
 /** #3088 — the reply to a LOCK from a chat linked to no wallet. */
 export function lockNotLinked(locale: string | null | undefined): string {
   return LOCK_CAT[resolveLocale(locale)].lockNotLinked;

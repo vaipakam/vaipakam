@@ -11,6 +11,7 @@ import { alertContentProblems } from '@vaipakam/lib/telegramAlerts/contentRules'
 import {
   SUPPORTED_LOCALES,
   chatChangedPush,
+  chatStatus,
   handshakeExpired,
   handshakeLinked,
   lockNotLinked,
@@ -57,6 +58,9 @@ describe('alert content rules: the agent’s own copy', () => {
         lockNotRecorded(locale),
         lockUnanswered(locale, '0xab…cd', 84532),
         lockStale(locale),
+        chatStatus(locale, entries),
+        chatStatus(locale, []),
+        chatStatus(locale, null),
         ...Object.values(chatChangedPush(locale, 'Base Sepolia')),
       ];
       for (const t of texts) expect(alertContentProblems(t, check(locale)), `${locale}: ${t}`).toEqual([]);

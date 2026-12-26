@@ -1111,8 +1111,11 @@ describe('handleDiagLegalHold', () => {
       RPC_BASE_SEPOLIA: 'http://rpc.test',
     });
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    expect((await lift(env, ACCOUNT_A)).status).toBe(200);
-    expect((await lift(env, ACCOUNT_B, nowSec() - 1)).status).toBe(200);
+    // One clock reading for both: the signed words name no signer, so two
+    // requests of the same second would be the same request, used twice.
+    const now = nowSec();
+    expect((await lift(env, ACCOUNT_A, now)).status).toBe(200);
+    expect((await lift(env, ACCOUNT_B, now - 1)).status).toBe(200);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
     expect(db.audit.map((r) => r.admin_wallet)).toEqual([ACCOUNT_A, ACCOUNT_B].map((a) => a.address.toLowerCase()));

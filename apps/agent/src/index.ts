@@ -183,6 +183,7 @@ import {
   consumeTelegramLinkCode,
   getTelegramChatId,
   issueTelegramLinkCode,
+  linksOfChat,
   recordLockRequests,
   warnUnansweredLocks,
 } from './telegramLinks';
@@ -208,13 +209,13 @@ import { VaultBeaconABI } from '@vaipakam/contracts/abis';
 const CURRENT_DIAMONDS: Record<number, string> = Object.fromEntries(
   Object.entries(DEPLOYMENTS).map(([chainId, d]) => [Number(chainId), d.diamond.toLowerCase()]),
 );
-import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDelivery, sendMessage, type TelegramUpdate } from './telegram';
+import { extractCancelCommand, extractLinkCode, extractLockCommand, extractStatusCommand, isTelegramDelivery, sendMessage, type TelegramUpdate } from './telegram';
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
 import { pushMeant, pushRailConfigOf, pushSignerOf } from './pushRail';
 import { makeOwnerAlertPush, type OwnerAlertPush } from './ownerAlertPush';
 import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
-import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
+import { channelCopy, chatStatus, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
   authoriseAlertRequest,
   parseSignedLinkRequest,
@@ -1896,7 +1897,25 @@ async function handleTelegramWebhook(
 
   const extracted = extractLinkCode(update);
   if (!extracted) {
-    // Not a code — ignore silently. Telegram expects 200 for acked
+    const status = extractStatusCommand(update);
+    if (status) {
+      let links: Awaited<ReturnType<typeof linksOfChat>> | null;
+      try {
+        links = await linksOfChat(stateStub(env), d1LocaleReader(env.DB), status.chatId);
+      } catch (err) {
+        console.error('[agent] chat links unreadable:', redactedError(err));
+        links = null;
+      }
+      const locale = links?.[0]?.locale ?? 'en';
+      const entries = links?.map((l) => ({ walletShort: `${l.wallet.slice(0, 8)}…${l.wallet.slice(-6)}`, chainId: l.chainId })) ?? null;
+      await sendMessage(
+        env.TG_BOT_TOKEN,
+        status.chatId,
+        await markedText(env, (links ?? []).map((l) => ({ wallet: l.wallet, chatId: status.chatId, chainId: l.chainId })), locale, chatStatus(locale, entries)),
+      );
+      return new Response('ok', { status: 200 });
+    }
+    // Not a code or a question — ignore silently. Telegram expects 200 for acked
     // updates; replying 200 stops it from retrying the push.
     return new Response('ok', { status: 200 });
   }
