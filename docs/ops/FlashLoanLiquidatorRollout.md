@@ -66,10 +66,10 @@ gas) or expose the discount path before audit clearance.
 
 ## 1. Set deploy-side env vars
 
-Edit `contracts/.env` and add (Base mainnet shown — see the
+Add to the committed settings file of the network set
+(`contracts/deployments/mainnets.settings.env`; #5225) (Base mainnet shown — see the
 [multi-chain table](#multi-chain-address-table) for other
-chains). The user has already prefilled the Base mainnet trio
-in `contracts/.env.example` at lines 312–323; copy to `.env`:
+chains):
 
 ```bash
 # The EOA the keeper bot will sign txs from.
@@ -394,7 +394,7 @@ Balancer V2 is deployed on; BNB Chain has no Balancer V2 per
 | BNB Chain | 56 | `0x6807dc923806fE8Fd134338EABCA509979a7e0cB` | *(none — Balancer V2 not deployed)* |
 | Polygon PoS | 137 | `0x794a61358D6845594F94dc1DB02A252b5b4814aD` | `0xBA12…F2C8` |
 
-Mirror these into `contracts/.env` per the per-chain prefix
+Mirror these into the settings file per the per-chain prefix
 convention used by `DeployFlashLoanLiquidator.s.sol`:
 
 | Chain | Env var prefix |
@@ -436,7 +436,7 @@ match the address derived from the keeper's `KEEPER_PRIVATE_KEY`.
 Step 1's mismatch — no on-chain damage done, just redeploy:
 
 ```bash
-# Fix .env first, then:
+# Fix the settings file first, then:
 forge script script/DeployFlashLoanLiquidator.s.sol:DeployFlashLoanLiquidator \
   --rpc-url $VITE_BASE_RPC_URL --broadcast --verify
 # Re-run Step 3 (export deployments), Step 4 (update

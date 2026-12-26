@@ -1145,7 +1145,8 @@ fi
 #     explain why a thing is shaped the way it is are worth keeping.
 #
 #     `.env.example` is scanned too. It is not a deploy script, but it is
-#     what an operator copies, and it was the worst offender — it shipped
+#     what an operator copies, and so is the committed settings file its
+#     settings moved to (#5225). It was the worst offender — it shipped
 #     LZ_ENDPOINT_* and a whole fixed-rate-buy block for deleted scripts
 #     while omitting every CCIP_* variable the current deploy requires.
 #     The scanned SET matters as much as the pattern. `lzEid` /
@@ -1160,6 +1161,7 @@ LZ_RESIDUE='BASE_EID|LOCAL_EID|RewardOApp|OFTAdapter|LZ_ENDPOINT|REMOTE_EID|LOCA
 LZ_SCAN=(
   "${DEPLOY_SH[@]}"
   "../.env.example"
+  "../deployments/testnets.settings.env"
   "lib/Deployments.sol"
   "DeployDiamond.s.sol"
 )

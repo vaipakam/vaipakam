@@ -103,7 +103,7 @@ Three deploy scripts after the 2026-05-10 modernization sweep
 - `--phase <phase>` (required) — see the phases table above.
 - `--confirm-i-have-multisig-ready` — gates `--phase contracts` and `--phase handover`.
 - `--fresh` — opt-in archive + wipe (testnet) or archive + wipe (mainnet — also requires `--confirm-purging-prior-mainnet-deploy`).
-- `--plan <file>` — the plan file a green rehearsal ran (`script/rehearse.sh`). Required by `--phase contracts` on a fresh deploy (`--fresh`, or no Diamond recorded yet): the phase refuses unless a green verdict has the same commit, tree, `.env` inputs, plan and chain set, forked under 24 hours ago (#3896).
+- `--plan <file>` — the plan file a green rehearsal ran (`script/rehearse.sh`). Required by `--phase contracts` on a fresh deploy (`--fresh`, or no Diamond recorded yet): the phase refuses unless a green verdict has the same commit, tree, settings, plan and chain set, forked under 24 hours ago (#3896).
 - `--without-rehearsal "<reason>"` — the emergency override for that gate. The reason is written into the phase marker, the chain's `.history` and `deployment_source.json`. `deploy-chain.sh` takes it too, and needs it to deploy a Diamond on a testnet, because the dev loop follows no rehearsed plan.
 - `--mode <mode>` — only for `--phase pause-rehearsal`.
 
@@ -188,8 +188,7 @@ mainnet without preflight discipline:
   had already landed the Reward OApp. That deploy path is gone: the
   reward messenger is deployed with an ordinary `new` by
   `DeployCrosschain.s.sol`, no script reads `REWARD_VERSION`, and there
-  is no salt to bump. See the dead-section banner further down and
-  `contracts/.env.example`.
+  is no salt to bump. See the dead-section banner further down.
 - **drpc.live throttling on Base Sepolia.** Sustained high-frequency
   reads during forge's broadcast prep phase silently throttle on
   `lb.drpc.live/base-sepolia/...`, causing the deploy to hang for
@@ -1005,7 +1004,8 @@ remote messengers, channel peers, the per-lane VPFI TokenPool rate
 limits (through the bounds-checked `VpfiPoolRateGovernor`), and the
 `TokenAdminRegistry` CCT registration. Idempotent — safe to re-run on
 partial fail or to add a new chain to an existing topology. Requires
-`CCIP_LANE_CHAIN_IDS` + `CCIP_GUARDIAN` in `.env`. (The LayerZero-era
+`CCIP_LANE_CHAIN_IDS_<SLUG>` + `CCIP_GUARDIAN` in the committed settings file
+(`contracts/deployments/<testnets|mainnets>.settings.env`, #5225). (The LayerZero-era
 `deploy-peers.sh` / `setPeer` mesh — including the removed Buy lane —
 is gone; the subsection below is kept as the 2026-05 rehearsal record.)
 
@@ -1118,7 +1118,7 @@ The deploy follows the list in three places:
   deploys no platform token and no cross-chain stack, `ccip-wire` has
   nothing to wire, preflight and configure ask for none of the token's,
   transport's or rewards' settings, `--configure-vpfi-peg` is refused,
-  every `CCIP_*` value and lane list from the shared `.env` is cleared so
+  every `CCIP_*` value and lane list from the settings file is cleared so
   the launch declares no pool or lane, and verify reports the rate-limit
   check as not applicable (and fails if the artifact records a pool). An
   unanswered row refuses the run.
@@ -1352,7 +1352,7 @@ four code edits**:
    stamp were both removed once the transport became CCIP-only. Set the
    chain's `CCIP_ROUTER_<SLUG>` / `CCIP_RMN_PROXY_<SLUG>` /
    `CCIP_TOKEN_ADMIN_REGISTRY_<SLUG>` /
-   `CCIP_REGISTRY_MODULE_OWNER_CUSTOM_<SLUG>` in `.env` alongside it, and
+   `CCIP_REGISTRY_MODULE_OWNER_CUSTOM_<SLUG>` in the committed settings file alongside it, and
    add the chain id to `CCIP_LANE_CHAIN_IDS` on every chain that should
    route to it.
 4. **`apps/app/src/chain/chains.ts`** — add the chain's DISPLAY
@@ -1371,10 +1371,10 @@ four code edits**:
    > env-key name are hand-written. (The historical `vpfiBuyAdapter` /
    > `vpfiBuyPaymentToken` keys went with the buy adapter, #687-A.)
 
-The `.env`, `.env.local`, `.env.example` files are **just storage** for
+The settings file, `.env` and `.env.local` are **just storage** for
 the values those four code rows look up. **Without the four code edits,
-the env vars are dead text**: setting `BNB_TESTNET_DIAMOND_ADDRESS` in
-`.env` does nothing if `Deployments.sol#envPrefix()` doesn't return
+the env vars are dead text**: setting `BNB_TESTNET_WETH_ADDRESS` in
+the settings file does nothing if `Deployments.sol#envPrefix()` doesn't return
 `"BNB_TESTNET_"` for chainid 97.
 
 Quick sanity check after the four edits:
@@ -1823,7 +1823,7 @@ The pictures show side and status only: no web address, amount or id (Raaj, 2026
    ```bash
    bash script/deploy-testnet.sh <chain-slug> --phase contracts ...   # or deploy-mainnet.sh / deploy-chain.sh
    ```
-4. Record the logged addresses in `deployments/<chain>/addresses.json` and populate `<CHAIN>_DIAMOND_ADDRESS` in `contracts/.env`. The frontend + watcher consumer side is one command — `bash contracts/script/exportFrontendDeployments.sh` merges every chain artifact into the single `packages/contracts/src/deployments.json`, plus its provenance stamp. The frontend's `getDeployment(chainId)` and each Worker's `getChainConfigs(env)` both read from that merged JSON. Idempotent.
+4. Record the logged addresses in `deployments/<chain>/addresses.json` (the scripts write them). The frontend + watcher consumer side is one command — `bash contracts/script/exportFrontendDeployments.sh` merges every chain artifact into the single `packages/contracts/src/deployments.json`, plus its provenance stamp. The frontend's `getDeployment(chainId)` and each Worker's `getChainConfigs(env)` both read from that merged JSON. Idempotent.
 
 **Post-step verification:**
 - `diamondLoupe.facetAddresses()` returns 30 non-zero facets (DiamondCutFacet + 29 cut in).
@@ -2117,7 +2117,7 @@ whether the Diamond was configured before.**
   before any chain's configure phase; configure refuses by name when Base's
   record has no Diamond (on a mirror) or when any chain in
   `REWARD_EXPECTED_SOURCE_CHAIN_IDS` other than Base has none (on Base), and
-  refuses an `.env` value with no record behind it or naming another
+  refuses a set value with no record behind it or naming another
   Diamond. Preflight and configure require `REWARD_EXPECTED_SOURCE_CHAIN_IDS`
   on Base. After the spell, before the configure marker, both deploy scripts
   read the identities back (`ConfigureRewardReporter --sig
@@ -2791,7 +2791,7 @@ the deploy-script pre-flight will refuse to proceed otherwise.
   priced by an ETH/USD feed, so WBNB there would be mispriced. The mock
   rig (`deploy-testnet.sh bnb-testnet --phase testnet-mocks`, i.e.
   `DeployTestnetMocks.s.sol`) requires `BNB_TESTNET_WETH_ADDRESS`, set in
-  `contracts/.env` (the runner's `.env` load replaces a shell export), and the live
+  the committed settings file (its load replaces a shell export), and the live
   Diamond uses the stand-in `0x6D874ff9a55517c61cECE2936B8F457a3ad9102d`.
   This bullet used to say the retired `DeployTestnetLiquidityMocks`
   wired WBNB; that is history (see `BNBTestnetDeploy.md` §2).

@@ -61,7 +61,8 @@ Solana are out of scope.
 Each chain has a published CCIP **Router**, **RMN proxy**,
 **`TokenAdminRegistry`**, and **`RegistryModuleOwnerCustom`**. Pull them
 from the Chainlink CCIP "Supported Networks" directory and put them in
-`contracts/.env` as per-chain, slug-suffixed vars — the deploy scripts
+the committed settings file (`contracts/deployments/<testnets|mainnets>.settings.env`)
+as per-chain, slug-suffixed vars — the deploy scripts
 resolve the active chain's set automatically:
 
 ```

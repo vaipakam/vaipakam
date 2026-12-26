@@ -242,7 +242,7 @@ under `.timelock`, which the handover reads.
 
 ```bash
 cd contracts
-bash script/with-env.sh '
+bash script/with-env.sh --network mainnet '
 forge script script/DeployTimelock.s.sol \
     --rpc-url "$ETHEREUM_RPC_URL" \
     --broadcast \
@@ -250,8 +250,10 @@ forge script script/DeployTimelock.s.sol \
 '
 ```
 
-`with-env.sh` reads `.env` as data, never executing it, then runs the quoted
-commands with those settings (#1939). Keep the single quotes: they make the
+`with-env.sh --network mainnet` reads the committed
+`deployments/mainnets.settings.env` and then the secrets in `.env`, both as
+data, never executing them, then runs the quoted commands with those values
+(#1939, #5225). Keep the single quotes: they make the
 settings expand after the load, not in your own shell before it. Never
 `source .env` instead: that executes the file in a shell that holds the deploy
 keys.
@@ -259,7 +261,7 @@ keys.
 Verify the resulting Timelock on-chain:
 
 ```bash
-bash script/with-env.sh '
+bash script/with-env.sh --network mainnet '
 TIMELOCK=$(jq -r .timelock deployments/ethereum/addresses.json)
 
 # The governance Safe proposes
@@ -301,7 +303,7 @@ canceller.
 
 ```bash
 cd contracts
-bash script/with-env.sh '
+bash script/with-env.sh --network mainnet '
 CHAIN_SLUG=ethereum forge script script/Handover.s.sol \
     --rpc-url "$ETHEREUM_RPC_URL" \
     --broadcast \
@@ -313,7 +315,7 @@ After the script completes, the admin EOA cannot make any admin-gated
 call. Test it explicitly — this must revert with a missing-role error:
 
 ```bash
-bash script/with-env.sh '
+bash script/with-env.sh --network mainnet '
 DIAMOND=$(jq -r .diamond deployments/ethereum/addresses.json)
 cast send $DIAMOND "pause()" \
     --rpc-url $ETHEREUM_RPC_URL \
@@ -340,7 +342,7 @@ has the exact calls.
 From `contracts/`:
 
 ```bash
-bash script/with-env.sh '
+bash script/with-env.sh --network mainnet '
 DIAMOND=$(jq -r .diamond deployments/ethereum/addresses.json)
 TIMELOCK=$(jq -r .timelock deployments/ethereum/addresses.json)
 GOV_SAFE=$EMERGENCY_REVOKER_ADDRESS
