@@ -177,6 +177,7 @@ export const CLASSIFICATION = {
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
   basket_slot_assets: { class: 'replay-derived', reason: 'the assets each basket Auto-lend slot accepts with the owner\'s cap, folded from BasketSlotSet / BasketSlotCancelled alone (#4537)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
+  auction_holds: { class: 'replay-derived', reason: 'which account\'s vault holds which asset for each rate auction hold, read off AuctionFundsHeld alone (#4987)' },
   user_vaults: {
     class: 'replay-derived',
     reason: 'the vault the factory created for each account, read off UserVaultCreated alone; the emitter record vault-emitted events are checked against',
@@ -185,6 +186,8 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
   },
+  vault_arrival_scan: { class: 'replay-derived', reason: 'per-vault arrival scan state; rebuilt lazily from token logs (#3435)' },
+  vault_arrival_candidates: { class: 'replay-derived', reason: 'token arrivals into a vault, rebuilt lazily from token logs (#3435)' },
   loan_lifecycle_state: {
     class: 'replay-derived',
     reason: 'the status each loan last announced, read off LoanInitiated / LoanStatusChanged (#2337)',
@@ -208,6 +211,7 @@ export const CLASSIFICATION = {
   swap_to_repay_intents: { class: 'replay-derived', reason: 'chainIndexer-only writes (#1450 r32)' },
   grace_sale_orders: { class: 'replay-derived', reason: 'grace-period sale orders from GraceSaleOrderPosted / GraceSaleOrderEnded and the intent fill and cancel events (#3334); chainIndexer-only writes' },
   grace_sale_relay: { class: 'replay-derived', reason: 'the agent\'s relay status per grace-period sale order (#3334); cleared, the agent\'s pass hands every live order to the relay again (an idempotent submission) and records the answer afresh, and an ended order needs no status' },
+  offer_refund_holds: { class: 'replay-derived', reason: 'offer amounts kept for a position token holder, from OfferRefundHeld, OfferRefundCollected and Transfer (#3744)' },
   position_side_moves: { class: 'replay-derived', reason: 'chainIndexer-only writes from position-NFT Transfer logs (#3205)' },
   loan_orphans: {
     class: 'born-off-chain',

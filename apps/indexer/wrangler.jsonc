@@ -101,6 +101,10 @@
   // Local `wrangler dev` needs the same secrets created WITHOUT the
   // `--remote` flag. `RPC_ZKEVM` is omitted (Polygon zkEVM is out
   // of scope); `RPC_POLYGON` is not used by the indexer.
+  // On every network with a deployment the `RPC_*` entries below are the
+  // indexer's own: the agent (`RPC_AGENT_*`), the mesh watcher
+  // (`RPC_MESH_*`) and the apps' proxy (`RPC_PROXY_*`) read entries of
+  // their own (apps/agent/test/rpcEntries.test.ts holds it).
   "secrets_store_secrets": [
     { "binding": "RPC_BASE",         "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_BASE" },
     { "binding": "RPC_ETH",          "store_id": "1e66429d0fa24aa38a27bc05b7bcf63e", "secret_name": "RPC_ETH" },
@@ -304,6 +308,16 @@
         "type": "ratelimit",
         "namespace_id": "2008",
         "simple": { "limit": 60, "period": 60 },
+      },
+      // #3435 — per-IP cap on `GET /vaults/<chainId>/<owner>/unrecognised`.
+      // Its first page reads up to ten block ranges of token logs, so it is
+      // the one read route that spends chain requests per call. 30 a minute
+      // covers a page polling while its scan completes. Fails closed.
+      {
+        "name": "VAULT_ARRIVALS_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "2011",
+        "simple": { "limit": 30, "period": 60 },
       },
     ],
   },

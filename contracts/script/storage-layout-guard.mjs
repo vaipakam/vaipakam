@@ -125,13 +125,16 @@ export const BUILD_CACHE_DIR = join(CONTRACTS_DIR, 'cache-storage-layout');
  * and lib/ only, which is every root and every source a root's contract
  * compiles; storage layouts and ASTs do not depend on the optimizer or on
  * which tests exist. Both outputs are requested here rather than in
- * foundry.toml, and the directories are the guard's own.
+ * foundry.toml, and the directories are the guard's own. The cache path is
+ * given twice because forge lets FOUNDRY_CACHE_PATH win over the flag: a deploy
+ * rehearsal exports that variable, so this build overwrote the rehearsal's
+ * compile index and every later script compiled the tree again.
  */
 export function buildCommand() {
   return {
     cmd: 'forge',
     args: ['build', '--ast', '--extra-output', 'storageLayout', '--out', BUILD_OUT_DIR, '--cache-path', BUILD_CACHE_DIR],
-    env: { ...process.env, FOUNDRY_PROFILE: 'quick' },
+    env: { ...process.env, FOUNDRY_PROFILE: 'quick', FOUNDRY_CACHE_PATH: BUILD_CACHE_DIR },
   };
 }
 

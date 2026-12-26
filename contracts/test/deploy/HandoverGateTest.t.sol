@@ -118,6 +118,7 @@ contract HandoverGateTest is Test {
     /// @dev What a scenario changes about an otherwise correct handover.
     struct Twist {
         bool extraRootHolder; // admin grants root to `stranger` before handover
+        bool extraBiller; // admin grants NOTIF_BILLER_ROLE to `billerBot` before handover
         bool extraKeeper; // admin grants KEEPER_ROLE to `stranger` before handover
         bool extraProposer; // the Timelock is deployed with a second proposer
         bool wrongGuardian; // the messenger's guardian is not the Pauser Safe
@@ -414,13 +415,54 @@ contract HandoverGateTest is Test {
         _assertMentions(failures, "KEEPER_ROLE is held by", stranger);
     }
 
+    /// @notice Nothing bills a notification, so nobody holds that role after
+    ///         a handover, and the gate names a holder it finds, also where
+    ///         the operator's variable names that holder.
+    function test_NotificationBiller_IsUnheld_AndAHolderFails() public {
+        (string[] memory clean,) = _evaluate(_build(_none()));
+        _assertNoFailures(clean);
+        AccessControlFacet ac = AccessControlFacet(address(diamond));
+        assertFalse(ac.hasRole(LibAccessControl.NOTIF_BILLER_ROLE, admin), "admin kept it");
+        assertFalse(ac.hasRole(LibAccessControl.NOTIF_BILLER_ROLE, billerBot), "a bot key got it");
+
+        Twist memory t = _none();
+        t.extraBiller = true;
+        HandoverGate.Inputs memory inp = _build(t);
+        inp.botHolders[2] = billerBot;
+        (string[] memory failures,) = _evaluate(inp);
+        _assertMentions(failures, "NOTIF_BILLER_ROLE is held by", billerBot);
+    }
+
+    /// @notice The handover refuses a notification biller before the admin
+    ///         gives anything up.
+    function test_Handover_RefusesANotificationBiller() public {
+        _build(_none());
+        Handover.Config memory c;
+        c.adminKey = ADMIN_KEY;
+        c.admin = admin;
+        c.governanceSafe = governanceSafe;
+        c.pauserSafe = pauserSafe;
+        c.diamond = address(diamond);
+        c.timelock = address(timelock);
+        c.botHolders = new address[](3);
+        c.botHolders[2] = billerBot;
+        HandoverProbe probe = new HandoverProbe();
+        vm.expectRevert(
+            bytes(
+                "NOTIF_BILLER_ADDRESS must stay unset or zero: the plan leaves this role unheld (HandoverPlan.leftUnheld)"
+            )
+        );
+        probe.exec(c);
+    }
+
     function test_AdminKeyEndsWithNoDiamondRole() public {
         _build(_none());
         bytes32[] memory bots = HandoverPlan.botRoles();
         for (uint256 i; i < bots.length; ++i) {
             assertFalse(AccessControlFacet(address(diamond)).hasRole(bots[i], admin), "admin kept a bot role");
+            if (HandoverPlan.leftUnheld(bots[i])) continue;
             assertTrue(
-                AccessControlFacet(address(diamond)).hasRole(bots[i], [keeperBot, watcherBot, billerBot][i]),
+                AccessControlFacet(address(diamond)).hasRole(bots[i], [keeperBot, watcherBot][i]),
                 "bot role not on its bot key"
             );
         }
@@ -917,6 +959,7 @@ contract HandoverGateTest is Test {
         messenger.setGuardian(t.wrongGuardian ? stranger : pauserSafe);
         if (!t.noTokenGuardian) vpfiToken.setGuardian(pauserSafe);
         if (t.extraRootHolder) ac.grantRole(HandoverPlan.DEFAULT_ADMIN_ROLE, stranger);
+        if (t.extraBiller) ac.grantRole(LibAccessControl.NOTIF_BILLER_ROLE, billerBot);
         if (t.extraKeeper) ac.grantRole(LibAccessControl.KEEPER_ROLE, stranger);
         vm.stopPrank();
 
@@ -931,7 +974,7 @@ contract HandoverGateTest is Test {
         c.botHolders = new address[](3);
         c.botHolders[0] = keeperBot;
         c.botHolders[1] = t.noWatcher ? address(0) : watcherBot;
-        c.botHolders[2] = billerBot;
+        // NOTIF_BILLER_ROLE: nobody, while nothing bills a notification.
         c.targets = _targets();
         c.vpfiToken = address(vpfiToken);
         c.cctRegistry = address(cctRegistry);

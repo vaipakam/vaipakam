@@ -1,11 +1,12 @@
 import { itemBalance, withdrawItem } from '../src/itemVault.ts'
-import { erc721Abi, toHex } from 'viem'
+import { erc721Abi, erc1155Abi, toHex } from 'viem'
 import assert from 'node:assert/strict'
 import { parseAbi, parseEventLogs, parseEther, type Address, type EIP1193Provider } from 'viem'
 import { assets } from '../src/model.ts'
 import {
   clients,
   inventory,
+  postOffer,
   diamond,
   enableAccess,
   marketAccess,
@@ -27,7 +28,7 @@ import {
 } from '../src/collectibles.ts'
 import type { Visit } from './direct.ts'
 type Actor = Parameters<Visit>[1]
-export async function items(a: Actor, b: Actor, visit: Visit) {
+export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = false, collateralOnly = false) {
   assert.equal(rentalBuffer(100n, 200), 200n)
   assert.equal(rentalBuffer(100n, 0), 100n)
   assert.ok(validNumber(String(2n ** 256n - 1n)))
@@ -41,152 +42,273 @@ export async function items(a: Actor, b: Actor, visit: Visit) {
     if (terms.kind === 'required') await signTerms(terms, console.log)
     await sender(account, provider, console.log)('mint', [account, parseEther('500')], assets.mUSDC, mint)
   }
-  for (const cashMaker of [true, false])
-    for (const rent of [false, true]) {
-      const token = (rent ? 50012834n : 50012835n) + (cashMaker ? 2n : 0n)
-      const pair = collectible(collections[0], token, rent)
-      const order = {
-        cashMaker,
-        pair,
-        quantity: 1n,
-        amount: parseEther(rent ? '2' : '100'),
-        rate: rent ? 0 : 500,
-        days: 3,
-      }
-      await sender(a.account, a.provider, console.log)('mint', [a.account, token], collections[0], mint)
-      for (const { account, provider } of [a, b]) {
-        for (let n = 0; n < 6; n++) {
-          const check = await marketAccess(pair, account, provider)
+  const cases = [true, false].flatMap((cashMaker) =>
+    (rentalsOnly ? [true] : collateralOnly ? [false] : [false, true]).map((rent) => ({
+      cashMaker,
+      rent,
+      multi: false,
+    })),
+  )
+  if (rentalsOnly || collateralOnly) cases.unshift({ cashMaker: false, rent: rentalsOnly, multi: true })
+  for (const { cashMaker, rent, multi } of cases) {
+    const collection = collections[multi ? 2 : 0]
+    const token = (rent ? 50012834n : 50012835n) + (cashMaker ? 2n : 0n)
+    const pair = collectible(collection, token, rent)
+    const order = {
+      cashMaker,
+      pair,
+      quantity: multi ? 4n : 1n,
+      amount: parseEther(rent ? '2' : '100'),
+      rate: rent ? 0 : 500,
+      days: 3,
+    }
+    if (multi)
+      await sender(a.account, a.provider, console.log)(
+        'mint',
+        [a.account, token, 4n],
+        collection,
+        parseAbi(['function mint(address,uint256,uint256)']),
+      )
+    else await sender(a.account, a.provider, console.log)('mint', [a.account, token], collection, mint)
+    for (const { account, provider } of [a, b]) {
+      for (let n = 0; n < 6; n++) {
+        const check = await marketAccess(pair, account, provider)
 
-          if (check.access.unlock) {
-            await provider.request({
-              method: 'evm_setNextBlockTimestamp',
-              params: [Number(check.access.unlock) + 1],
-            } as never)
-            await mine()
-            continue
-          }
-          if (!check.access.setup) {
-            assert.ok(!check.access.stop, check.access.stop)
-            break
-          }
-          await enableAccess(check, console.log)
+        if (check.access.unlock) {
+          await provider.request({
+            method: 'evm_setNextBlockTimestamp',
+            params: [Number(check.access.unlock) + 1],
+          } as never)
           await mine()
+          continue
         }
+        if (!check.access.setup) {
+          assert.ok(!check.access.stop, check.access.stop)
+          break
+        }
+        await enableAccess(check, console.log)
+        await mine()
       }
+    }
+    if (!multi)
       await visit(
         cashMaker ? (rent ? 'rentalRequest' : 'nftLend') : rent ? 'rentalListing' : 'nftRequest',
         cashMaker ? b : a,
         { id: Number(token), other: a.account },
       )
-      if (!cashMaker) await assert.rejects(checkItem(order, b.account, b.provider), /does not own/)
-      const run = async ({ account, provider }: Actor, id?: bigint) => {
-        const read = () => checkItem(order, account, provider, id)
-        let review = await read()
-        if (!review.approved) {
-          await submitItem(review, console.log, Boolean(review.band?.outside))
-          review = await read()
-        }
-        assert.ok(review.approved)
-        return client.getTransactionReceipt({
-          hash: await submitItem(review, console.log, Boolean(review.band?.outside)),
+    if (multi) await assert.rejects(checkItem({ ...order, quantity: 5n }, a.account, a.provider), /Not enough units/)
+    else if (!cashMaker) await assert.rejects(checkItem(order, b.account, b.provider), /does not own/)
+    // Reproduce external ERC-721 encodings without adding a way to post them in Alpha06.
+    const raw = collateralOnly && !multi ? (cashMaker ? 0n : 2n) : undefined
+    const run = async ({ account, provider }: Actor, id?: bigint) => {
+      const read = () => checkItem(id ? { ...order, stored721: raw } : order, account, provider, id)
+      let review = await read()
+      if (!review.approved) {
+        await submitItem(review, console.log, Boolean(review.band?.outside))
+        review = await read()
+      }
+      assert.ok(review.approved)
+      if (raw !== undefined && !id) {
+        assert.equal(review.params.collateralQuantity, 1n)
+        const fixture = { ...review.params, collateralQuantity: raw, rateFarFromAverageAcknowledged: !!review.band?.outside }
+        const hash = await postOffer(account, provider, console.log, fixture, review.time + 300n, {}, read)
+        return client.getTransactionReceipt({ hash })
+      }
+      if (raw !== undefined) assert.equal(review.params.collateralQuantity, raw)
+      return client.getTransactionReceipt({
+        hash: await submitItem(review, console.log, Boolean(review.band?.outside)),
+      })
+    }
+    const posted = await run(cashMaker ? b : a)
+    const id = parseEventLogs({
+      abi: parseAbi(['event OfferCreated(uint256 indexed offerId,address indexed creator,uint8 offerType)']),
+      logs: posted.logs,
+    })[0].args.offerId
+    await a.provider.request({ method: 'anvil_mine', params: ['0x4', '0xa'] } as never)
+    await assert.rejects(
+      checkItem({ ...order, days: 2 }, (cashMaker ? a : b).account, (cashMaker ? a : b).provider, id),
+    )
+    if (raw !== undefined) {
+      const taker = cashMaker ? a : b
+      await assert.rejects(checkItem(order, taker.account, taker.provider, id), /different terms/)
+    }
+    if ((rentalsOnly || collateralOnly) && !multi) {
+      const taker = cashMaker ? a : b
+      await visit(rent ? (cashMaker ? 'supplyRental' : 'takeRental') : cashMaker ? 'pledgeTake' : 'lendTake', taker, {
+        id: Number(id),
+        other: (cashMaker ? b : a).account,
+      })
+    }
+    const accepted = await run(cashMaker ? a : b, id)
+    assert.equal(accepted.status, 'success')
+    const row = (await client.readContract({
+      address: diamond,
+      abi: portfolioAbi,
+      functionName: 'getOfferDetails',
+      args: [id],
+    })) as Offer
+    assert.ok(row.accepted)
+    const loanId = parseEventLogs({
+      abi: parseAbi([
+        'event LoanInitiated(uint256 indexed loanId,uint256 indexed offerId,address indexed lender,address borrower,uint256 principal,uint256 collateralAmount,address lenderHolder,address borrowerHolder)',
+      ]),
+      logs: accepted.logs,
+    })[0].args.loanId
+    const borrower = rent ? b : a,
+      lender = rent ? a : b
+    const read = () => settlement(borrower.account, borrower.provider, loanId, true)
+    await assert.rejects(settlement(lender.account, lender.provider, loanId, true))
+    if (raw !== undefined) {
+      const active = await read()
+      assert.equal(active.storedQuantity, raw)
+      assert.equal(active.quantity, 1n)
+      console.log('Verified stored ERC-721 quantity', String(raw))
+    }
+    async function pending(blockNumber: bigint, borrowerPending: boolean, lenderPending: boolean) {
+      const flags = await client.readContract({
+        address: diamond, abi: portfolioAbi, functionName: 'getClaimPendingBatch',
+        args: [[loanId, loanId], [true, false]], blockNumber,
+      })
+      assert.deepEqual(flags, [borrowerPending, lenderPending])
+    }
+    if (multi) {
+      await visit(rent ? 'multiRenter' : 'multiBorrower', borrower, { id: Number(loanId) })
+      await visit(rent ? 'multiOwner' : 'multiLender', lender, { id: Number(loanId) })
+    }
+    if (rentalsOnly) {
+      if (!multi) {
+        const right = await client.readContract({
+          address: collection,
+          abi: parseAbi(['function userOf(uint256) view returns (address)']),
+          functionName: 'userOf',
+          args: [token],
         })
+        assert.equal(right.toLowerCase(), b.account.toLowerCase())
       }
-      const posted = await run(cashMaker ? b : a)
-      const id = parseEventLogs({
-        abi: parseAbi(['event OfferCreated(uint256 indexed offerId,address indexed creator,uint8 offerType)']),
-        logs: posted.logs,
-      })[0].args.offerId
-      await a.provider.request({ method: 'anvil_mine', params: ['0x4', '0xa'] } as never)
-      await assert.rejects(
-        checkItem({ ...order, days: 2 }, (cashMaker ? a : b).account, (cashMaker ? a : b).provider, id),
-      )
-      const accepted = await run(cashMaker ? a : b, id)
-      assert.equal(accepted.status, 'success')
-      const row = (await client.readContract({
-        address: diamond,
-        abi: portfolioAbi,
-        functionName: 'getOfferDetails',
-        args: [id],
-      })) as Offer
-      assert.ok(row.accepted)
-      const loanId = parseEventLogs({
-        abi: parseAbi([
-          'event LoanInitiated(uint256 indexed loanId,uint256 indexed offerId,address indexed lender,address borrower,uint256 principal,uint256 collateralAmount,address lenderHolder,address borrowerHolder)',
-        ]),
-        logs: accepted.logs,
-      })[0].args.loanId
-      const borrower = rent ? b : a,
-        lender = rent ? a : b
-      const read = () => settlement(borrower.account, borrower.provider, loanId, true)
-      await assert.rejects(settlement(lender.account, lender.provider, loanId, true))
-      if (cashMaker) {
-        const position = await settlement(lender.account, lender.provider, loanId, false)
-        assert.equal(position.rent, rent)
-        await assert.rejects(settle(position, () => {}))
-        const held = await inventory(lender.account, lender.provider)
-        assert.ok(held.nftPositions.some((x) => !x.borrower && x.id === Number(loanId)))
-        await visit(rent ? 'renter' : 'pledger', borrower, { id: Number(loanId) })
-        await visit(rent ? 'rentalOwner' : 'nftLender', lender, { id: Number(loanId) })
-        const rpc = (method: string, params: unknown[] = []) => a.provider.request({ method, params } as never)
-        const saved = await rpc('evm_snapshot')
-        try {
-          const jump = async (time: bigint) => {
-            await rpc('evm_setNextBlockTimestamp', [Number(time)])
-            await rpc('evm_mine')
-          }
-          if (rent) {
-            await assert.rejects(settle(position, () => {}, 'day'))
-            await jump(position.last + 86401n)
-            const next = await settlement(lender.account, lender.provider, loanId, false)
-            await settle(next, () => {}, 'day')
-            assert.equal((await read()).prepay, position.prepay - position.principal)
-            await assert.rejects(settle(next, () => {}, 'day'))
-          }
-          await jump(position.deadlines![3] + 1n)
-          const late = await read()
-          await assert.rejects(settle(late, () => {}))
-          assert.ok(late.canDefault)
-          await settle(late, () => {}, 'default')
-          const outcome = await settlement(lender.account, lender.provider, loanId, false)
-          assert.equal(outcome.status, 2)
-          assert.ok(outcome.claim?.available)
-          console.log('Verified item default', rent ? 'rental' : 'collateral')
-        } finally {
-          const tip = BigInt(await a.provider.request({ method: 'eth_blockNumber' }))
-          assert.ok(await rpc('evm_revert', [saved]))
-          await rpc('anvil_mine', [toHex(tip - BigInt(await a.provider.request({ method: 'eth_blockNumber' }))), '0xa'])
+      const quote = await read()
+      assert.equal(quote.quantity, order.quantity)
+      assert.equal(quote.prepay, parseEther('6'))
+      assert.equal(quote.rental?.refund, parseEther('4') + quote.buffer)
+    }
+    if (cashMaker) {
+      const position = await settlement(lender.account, lender.provider, loanId, false)
+      assert.equal(position.rent, rent)
+      await assert.rejects(settle(position, () => {}))
+      const held = await inventory(lender.account, lender.provider)
+      assert.ok(held.nftPositions.some((x) => !x.borrower && x.id === Number(loanId) && x.itemId === token))
+      await visit(rent ? 'renter' : 'pledger', borrower, { id: Number(loanId) })
+      await visit(rent ? 'rentalOwner' : 'nftLender', lender, { id: Number(loanId) })
+      const rpc = (method: string, params: unknown[] = []) => a.provider.request({ method, params } as never)
+      const saved = await rpc('evm_snapshot')
+      try {
+        const jump = async (time: bigint) => {
+          await rpc('evm_setNextBlockTimestamp', [Number(time)])
+          await rpc('evm_mine')
         }
+        if (rent) {
+          await assert.rejects(settle(position, () => {}, 'day'))
+          await jump(position.last + 86401n)
+          const next = await settlement(lender.account, lender.provider, loanId, false)
+          if (rentalsOnly) await visit('rentalCharge', lender, { id: Number(loanId) })
+          await settle(next, () => {}, 'day')
+          assert.equal((await read()).prepay, position.prepay - position.principal)
+          await assert.rejects(settle(next, () => {}, 'day'))
+        }
+        if (rentalsOnly || collateralOnly) {
+          await jump(position.deadlines![2] + 1n)
+          const grace = await read()
+          assert.equal(grace.stage, 'In grace')
+          if (rent) assert.ok(grace.rental)
+          else assert.ok(grace.due >= position.principal)
+          await visit(rent ? 'rentalGrace' : 'pledgeGrace', borrower, { id: Number(loanId) })
+        }
+        await jump(position.deadlines![3] + 1n)
+        const late = await read()
+        await assert.rejects(settle(late, () => {}))
+        assert.ok(late.canDefault)
+        if (rentalsOnly) await visit('rentalLate', borrower, { id: Number(loanId) })
+        if (collateralOnly) await visit('pledgeLate', lender, { id: Number(loanId) })
+        await settle(late, () => {}, 'default')
+        const outcome = await settlement(lender.account, lender.provider, loanId, false)
+        assert.equal(outcome.status, 2)
+        assert.ok(outcome.claim?.available)
+        if (collateralOnly) {
+          const noPayout = await read()
+          assert.equal(noPayout.block, outcome.block)
+          await pending(outcome.block, false, true)
+          assert.ok(noPayout.claim?.empty)
+          assert.ok(!noPayout.claim.available)
+          await assert.rejects(settle(noPayout, () => {}), /Review again/)
+          await visit('noPayout', borrower, { id: Number(loanId) })
+          assert.ok(outcome.claim.nft.endsWith('#' + token))
+          await visit('defaultClaim', lender, { id: Number(loanId) })
+          await settle(outcome, console.log)
+          assert.equal((await itemBalance(lender.account, lender.provider, collection, token)).free, order.quantity)
+        }
+        console.log('Verified item default', rent ? 'rental' : 'collateral')
+      } finally {
+        const tip = BigInt(await a.provider.request({ method: 'eth_blockNumber' }))
+        assert.ok(await rpc('evm_revert', [saved]))
+        await rpc('anvil_mine', [toHex(tip - BigInt(await a.provider.request({ method: 'eth_blockNumber' }))), '0xa'])
       }
-      let close = await read()
-      if (!close.approved) {
-        await settle(close, console.log)
-        close = await read()
-      }
-      assert.ok(close.approved)
+    }
+    let close = await read()
+    if (!close.approved) {
       await settle(close, console.log)
-      const claim = await read()
-      assert.equal(claim.status, 1)
-      assert.ok(claim.claim?.available)
-      if (rent) assert.equal(claim.claim.amount, close.rental?.refund)
-      await settle(claim, console.log)
-      await settle(await settlement(lender.account, lender.provider, loanId, false), console.log)
-      const settled = (await client.readContract({
-        address: diamond,
-        abi: portfolioAbi,
-        functionName: 'getLoanDetails',
-        args: [loanId],
-      })) as { status: number }
-      assert.equal(settled.status, 3)
-      const balance = await itemBalance(a.account, a.provider, collections[0], token)
-      assert.equal(balance.free, 1n)
-      await withdrawItem(balance, console.log)
+      close = await read()
+    }
+    assert.ok(close.approved)
+    await settle(close, console.log)
+    const claim = await read()
+    assert.equal(claim.status, 1)
+    assert.ok(claim.claim?.available)
+    if (rent) assert.equal(claim.claim.amount, close.rental?.refund)
+    if (collateralOnly) {
+      const lenderClaim = await settlement(lender.account, lender.provider, loanId, false)
+      assert.equal(lenderClaim.block, claim.block)
+      assert.ok(lenderClaim.claim?.available)
+      assert.ok(claim.claim.nft.startsWith(String(order.quantity) + ' × '))
+      await pending(claim.block, true, true)
+    }
+    if (collateralOnly && cashMaker) {
+      assert.ok(claim.claim.nft.endsWith('#' + token))
+      await visit('pledgeReturn', borrower, { id: Number(loanId) })
+      await visit('proceeds', lender, { id: Number(loanId) })
+    }
+    if (rentalsOnly && cashMaker) {
+      await visit('rentalRefund', borrower, { id: Number(loanId) })
+      await visit('rentalClaim', lender, { id: Number(loanId) })
+    }
+    await settle(claim, console.log)
+    await settle(await settlement(lender.account, lender.provider, loanId, false), console.log)
+    const settled = (await client.readContract({
+      address: diamond,
+      abi: portfolioAbi,
+      functionName: 'getLoanDetails',
+      args: [loanId],
+    })) as { status: number }
+    assert.equal(settled.status, 3)
+    const balance = await itemBalance(a.account, a.provider, collection, token)
+    assert.equal(balance.free, order.quantity)
+    await withdrawItem(balance, console.log)
+    if (multi) {
+      assert.equal(
+        await client.readContract({
+          address: collection,
+          abi: erc1155Abi,
+          functionName: 'balanceOf',
+          args: [a.account, token],
+        }),
+        4n,
+      )
+      console.log('Verified four-unit ERC-1155', rent ? 'rental' : 'pledge')
+    } else
       assert.equal(
         (
-          await client.readContract({ address: collections[0], abi: erc721Abi, functionName: 'ownerOf', args: [token] })
+          await client.readContract({ address: collection, abi: erc721Abi, functionName: 'ownerOf', args: [token] })
         ).toLowerCase(),
         a.account.toLowerCase(),
       )
-      console.log('Verified NFT', cashMaker ? 'cash maker' : 'NFT maker', rent ? 'rental' : 'collateral')
-    }
+    console.log('Verified NFT', cashMaker ? 'cash maker' : 'NFT maker', rent ? 'rental' : 'collateral')
+  }
 }

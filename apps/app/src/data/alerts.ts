@@ -97,22 +97,23 @@ export function alertsConfigured(): boolean {
  * - `available` — the rail can issue a request, as `channel`. It does not
  *   promise Push accepts every send; that is only known per send.
  * - `unavailable` — this deployment cannot send Push at all.
+ * - `not-offered` — the service does not offer Push alerts. A choice, so the
+ *   card says exactly that and never that something is broken.
  * - `unknown` — the agent could not be asked (unreachable, or an agent that
  *   predates the endpoint). Never read as either of the others.
  *
  * `scope` is WHOSE rail the answer covers, kept rather than dropped (Codex
- * #2665 r1). Today it is always `agent`: the agent sends the payment
- * reminders, while the keeper sends the risky-loan warnings from its own key
- * on its own machine, and the agent cannot see that configuration. So an
- * `available` answer is not a promise for every alert, and the card says
- * which alerts it covers. `service` is reserved for a combined answer that
- * covers both senders; the card drops the caveat only for that.
+ * #2665 r1). `service` covers every Push message the service sends, which is
+ * what a current agent answers. An agent from before that may answer `agent`,
+ * for payment reminders alone, and the card then says which alerts the answer
+ * covers.
  */
 export type PushStatusScope = 'agent' | 'service';
 
 export type PushRailState =
   | { kind: 'available'; channel: `0x${string}`; channelUrl: string; scope: PushStatusScope }
   | { kind: 'unavailable'; scope: PushStatusScope }
+  | { kind: 'not-offered' }
   | { kind: 'unknown' };
 
 /**
@@ -171,13 +172,14 @@ export function parsePushBilling(data: Record<string, unknown> | null): PushBill
 }
 
 /** The agent's `GET /push/status` body, read strictly: anything that is not
- *  one of the two documented shapes is `unknown`, never a guess. */
+ *  one of the documented shapes is `unknown`, never a guess. */
 export function parsePushStatus(data: Record<string, unknown> | null): PushRailState {
   if (!data) return { kind: 'unknown' };
   // An answer that does not say whose rail it covers cannot be scoped, so
   // it is not used at all.
   const scope = data.scope;
   if (scope !== 'agent' && scope !== 'service') return { kind: 'unknown' };
+  if (data.available === false && data.reason === 'not-offered') return { kind: 'not-offered' };
   if (data.available === false) return { kind: 'unavailable', scope };
   if (
     data.available === true &&

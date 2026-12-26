@@ -14,6 +14,8 @@
  * and counted as a prompt, only for a token that needs it.
  */
 
+import { submissionUnknown } from './submission';
+
 type Hex = `0x${string}`;
 
 export interface AllowanceIo {
@@ -58,10 +60,13 @@ export type AllowanceResult =
       /** A sent step whose outcome is not known (its receipt or the
        *  allowance after it could not be read), with the amount that step
        *  sets: on a token that goes through zero it may be the step to
-       *  zero, so its effect is never described as the final target's. */
-      pending: { hash: Hex; amount: bigint } | null;
+       *  zero, so its effect is never described as the final target's. A null
+       *  hash: the wallet did not say whether it sent the step at all. */
+      pending: { hash: Hex | null; amount: bigint } | null;
       /** The wallet's or the chain's own words, when there are any. */
       reason: string | null;
+      /** The error a refused prompt or an unknown submission raised. */
+      cause?: unknown;
     };
 
 /** The steps that take `now` to `target` for this token: one, or two when
@@ -94,7 +99,9 @@ export async function setAllowance(io: AllowanceIo, target: bigint, expect?: big
     try {
       hash = await io.send(amount);
     } catch (e) {
-      return { ok: false, why: 'refused', sent: i, now, last, at, pending: null, reason: (e as Error).message };
+      // The wallet may have sent this one: it stays open, with no hash.
+      if (submissionUnknown(e)) return { ok: false, why: 'not-set', sent: i + 1, now: await io.read().catch(() => null), last, at, pending: { hash: null, amount }, reason: (e as Error).message, cause: e };
+      return { ok: false, why: 'refused', sent: i, now, last, at, pending: null, reason: (e as Error).message, cause: e };
     }
     const block = await io.wait(hash).catch(() => undefined);
     const after = await io.read(block).catch(() => null);

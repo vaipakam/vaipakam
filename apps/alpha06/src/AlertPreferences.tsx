@@ -1,0 +1,144 @@
+import { DisplayLanguage } from './displayContext.ts'
+import { Help } from './help/Guide.tsx'
+import { preferenceMessages } from './preferenceMessages.ts'
+import { useContext, useEffect, useRef, useState } from 'react'
+import type { Address, EIP1193Provider } from 'viem'
+import { buildAlertSettingsMessage, newRequestKey, requestKeyHash } from '../../../packages/lib/src/alertsMessage.ts'
+import { network, networkId } from './chains.ts'
+import { clients } from './protocol.ts'
+import { agent } from './channels.ts'
+import { available, options } from './channelService.ts'
+import { alertChange, preferenceFields, preferenceResult, type Availability, type Choice, type Outflow } from './alertPreferences.ts'
+
+const labels = {unchanged: 'Keep unchanged', on: 'On', off: 'Off', default: 'Default'}
+const empty = ['', '', '']
+
+export function AlertPreferences({wallet, provider, availability, busy, wait, signal}: {
+  wallet: Address
+  provider: EIP1193Provider
+  availability: Availability
+  busy: boolean
+  wait: (busy: boolean) => void
+  signal: AbortSignal
+}) {
+  const language = useContext(DisplayLanguage)
+  const [levels, setLevels] = useState(empty)
+  const [due, setDue] = useState<Choice>('unchanged')
+  const [vault, setVault] = useState<Outflow>('unchanged')
+  const [review, setReview] = useState(false)
+  const [status, setStatus] = useState('')
+  const waiting = 'Waiting for confirmation…'
+  const receipt = useRef<HTMLSpanElement>(null)
+  const heading = useRef<HTMLLegendElement>(null)
+  useEffect(() => {
+    if (status && status !== waiting) receipt.current?.focus()
+  }, [status])
+  useEffect(() => {
+    if (review) heading.current?.focus()
+  }, [review])
+  const change = alertChange(levels, due, vault)
+  const bands = change?.bands
+  const summary = [
+    bands && `Health levels · Warning ${bands.warnHf}, alert ${bands.alertHf}, critical ${bands.criticalHf}`,
+    due !== 'unchanged' && 'Due-date reminders · ' + labels[due],
+    vault !== 'unchanged' && 'Vault outflows · ' + labels[vault],
+  ].filter(Boolean).join('. ')
+
+  async function save() {
+    if (!change || !summary || busy || !review) return
+    wait(true)
+    let submitted = false
+    setStatus(waiting)
+    try {
+      const current = await available(signal)
+      if (vault !== 'unchanged' && current !== availability) {
+        setStatus('Vault alert availability changed. Reopen settings for the latest status.')
+        return
+      }
+      const session = clients(provider, wallet)
+      await session.guard()
+      signal.throwIfAborted()
+      const requestKey = newRequestKey()
+      const issuedAt = Math.floor(Date.now() / 1000)
+      const message = buildAlertSettingsMessage(wallet, networkId, change, issuedAt, requestKeyHash(requestKey))
+      const signature = await session.wallet.signMessage({message})
+      await session.guard()
+      signal.throwIfAborted()
+      submitted = true
+      const res = await fetch(agent + '/thresholds', {
+        ...options, method: 'PUT', headers: {'Content-Type': 'application/json'},
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+        body: JSON.stringify({wallet, chain_id: networkId, issuedAt, requestKey, signature, ...preferenceFields(change)}),
+      })
+      const result = preferenceResult(res.status, await res.json())
+      if (result !== 'saved') {
+        setStatus(preferenceMessages[result][language])
+        return
+      }
+      const detail = vault !== 'unchanged' && current === 'disabled'
+        ? 'Vault outflow preference saved, not sending yet.' : 'Sending depends on service availability.'
+      setStatus('Saved on ' + network.name + '. ' + summary + '. ' + detail)
+      setLevels(empty)
+      setDue('unchanged')
+      setVault('unchanged')
+      setReview(false)
+    } catch {
+      setStatus(submitted ? preferenceMessages.unknown[language] : 'Request stopped before submission. No settings sent.')
+    } finally {
+      wait(false)
+    }
+  }
+
+  return (
+    <details className="alertPreferences" onChange={() => setStatus('')}>
+      <summary>Alert preferences</summary>
+      <p>{network.name} · Applies to Telegram and Push where enabled. Browser alerts are separate.</p>
+      <p>Saved values cannot be read here yet. Only changes you sign will be sent.</p>
+      <fieldset disabled={busy}>
+        <legend ref={heading} tabIndex={-1}>{review ? 'Review changes' : 'Loan alerts'}<Help topic="settings/alert-saves" /></legend>
+        {review ? <>
+          <strong>{network.name}</strong>
+          <small>{wallet}</small>
+          <p>{summary}</p>
+          <small>One wallet signature. No funds move. Other settings stay unchanged.</small>
+        </> : <>
+          <strong>Health-factor levels</strong>
+          <small>Leave all three blank to keep the current levels. Health warnings cannot be switched off.</small>
+          <section className="alertLevels">
+            {['Warning', 'Alert', 'Critical'].map((label, i) => (
+              <label key={label}>{label}
+                <input inputMode="decimal" maxLength={32} autoComplete="off" value={levels[i]}
+                  onChange={e => setLevels(levels.map((v, j) => i === j ? e.target.value : v))} />
+              </label>
+            ))}
+          </section>
+          <small role={change ? undefined : 'alert'}>Enter three decreasing numbers above 1, with the warning level highest.</small>
+          <label>Due-date reminders
+            <select value={due} onChange={e => setDue(e.target.value as Choice)}>
+              <option value="unchanged">Keep unchanged</option><option value="on">On</option><option value="off">Off</option>
+            </select>
+          </label>
+          <small>Includes upcoming payments and warnings before grace ends.</small>
+          {availability !== 'absent' && <label>Vault outflows
+            <select value={vault} onChange={e => setVault(e.target.value as Outflow)}>
+              <option value="unchanged">Keep unchanged</option><option value="default">Default</option>
+              <option value="on">On</option><option value="off">Off</option>
+            </select>
+          </label>}
+        </>}
+        {review && due !== 'unchanged' && <small>Due-date reminders cover upcoming payments and warnings before grace ends.</small>}
+        {availability !== 'absent' && (!review || vault !== 'unchanged') && <>
+          <small>Default covers outflows only while protected. On includes outflows without protection. Both include delegation and vault code changes. Off stops all three.</small>
+          {availability === 'disabled' && <strong>Vault outflow sending is off. Preferences can still be saved.</strong>}
+          {availability === 'unknown' && <small>Vault outflow sending status is unknown.</small>}
+        </>}
+        <small>Protection, Terms and fallback deadline notices stay unchanged. Saving does not enable a channel.</small>
+        {review ? <div>
+          <button type="button" onClick={() => {setReview(false); setStatus('')}}>Edit</button>
+          <button type="button" className="primary" onClick={save}>Sign and save</button>
+        </div> : <button type="button" className="primary" disabled={!change || !summary} onClick={() => setReview(true)}>Review changes</button>}
+        <span ref={receipt} tabIndex={-1} role="status">{status}</span>
+      </fieldset>
+    </details>
+  )
+}

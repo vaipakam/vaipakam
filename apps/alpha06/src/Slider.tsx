@@ -1,3 +1,4 @@
+import {useDisplayText} from "./displayContext.ts"
 import { tokenSteps } from './range.ts'
 import { exact, parse } from './model.ts'
 
@@ -22,6 +23,7 @@ export function Slider({
   partial?: boolean
   min?: bigint
 }) {
+  const t=useDisplayText()
   const tokens = unit === 'tokens'
   if (max <= 0n) return null
   const steps = tokens ? tokenSteps(max, min, partial) : undefined
@@ -32,7 +34,7 @@ export function Slider({
   if (start >= end) return null
   const pos = Math.min(end, Math.max(start, steps?.position(n) ?? Number(n)))
   const format = (i: number) => (steps ? exact(steps.amount(i)) : unit === '%' ? String(i / 100) : String(i))
-  const text = (i: number) => (tokens ? i + '%' : format(i) + (unit === '%' ? '%' : ' d'))
+  const text = (i: number) => (tokens ? i + '%' : format(i) + (unit === '%' ? '%' : ' '+t('days')))
   return (
     <div className="slider">
       <input

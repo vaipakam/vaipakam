@@ -14,16 +14,18 @@
  * on it queues the payout for the account's delay (`LibProtectedAccount.
  * queuePayout`), refuses it while the account is locked, and refuses it when
  * the account's queue is full. A pause closes the withdrawal until its
- * escape route opens (ACC-30); then a protected account still withdraws
- * through `withdrawFromVault`, which keeps queueing, while a wallet without
- * the mode withdraws through `VaultPayoutFacet.escapeWithdraw`, which pays
- * what is its own and free to the wallet itself and refuses a protected
- * account (`EscapeNotForProtected`). The protocol pays an account without
+ * escape route opens (ACC-30). Then a recovery address in force is paid in
+ * place of the wallet, at once, whatever the mode or lock (VLT-091); without
+ * one, a wallet without the mode is paid itself, at once, and a protected
+ * account's withdrawal is refused, because a pause queues nothing
+ * (`ownWithdrawal.ts`). A protected account goes through
+ * `withdrawFromVault`, any other through `VaultPayoutFacet.escapeWithdraw`,
+ * which refuses a protected account (`EscapeNotForProtected`). The protocol pays an account without
  * the mode only to its own wallet (`withdrawFromVault` refuses any other
  * recipient, `RecipientNotOwnWallet`), and a protected account to its own
- * wallet or, after the delay, an address it allowlisted; the app withdraws
- * to the connected wallet only, so the destination is always the wallet
- * that signs. A loan claim and a new loan's principal are credited to this
+ * wallet or, after the delay, an address it allowlisted; the app asks for
+ * the connected wallet only, so the destination is the wallet that signs or,
+ * through the escape, that account's recovery address. A loan claim and a new loan's principal are credited to this
  * vault as the wallet's own funds, so they leave through this withdrawal.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
@@ -33,7 +35,8 @@ import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { ASSET_TYPE, type Standard } from '../nft/nft';
-import { payoutRoute, protectionFrom, readProtectedAccountAnswer, type PayoutRoute, type Protection } from '../protection/payout';
+import { escapeRecovery, escapingNow, ownWithdrawRoute, readWithdrawExit, type WithdrawExit } from '../protection/ownWithdrawal';
+import { protectionFrom, readProtectedAccountAnswer, type PayoutRoute, type Protection } from '../protection/payout';
 import { routeChanged } from '../protection/payoutCopy';
 import { answerOrNull } from '../reads/answer';
 import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
@@ -76,17 +79,21 @@ export interface WithdrawReview {
   paused: boolean | null;
   /** Whether the escape route is open under the pause; null when unread. */
   escapeOpen: boolean | null;
+  /** What an open escape route makes of this withdrawal, the recovery
+   *  address it pays included. */
+  exit: WithdrawExit;
   frozen: FrozenState;
   /** Whether a replacement retired this wallet; null when unread. */
   retired: boolean | null;
   /** The account's protected mode; null when unread. */
   protection: Protection | null;
   /** Where the withdrawal goes: the wallet at once, the account's payout
-   *  queue, kept back while the account is locked (refused), or unknown. */
+   *  queue, kept back while the account is locked (refused), the recovery
+   *  address, closed under the pause (refused), or unknown. */
   route: PayoutRoute;
   /** Which entry point takes it: the ordinary withdrawal, the pause's escape
    *  route, or null when that cannot be told (the pause, the escape route or
-   *  the mode unread while paused). */
+   *  the mode or the recovery address unread while paused). */
   via: WithdrawVia | null;
   /** The protocol's figure for what this wallet may withdraw now; null when
    *  unread. */
@@ -109,13 +116,14 @@ export type WithdrawVia = 'withdraw' | 'escape';
  *  protected mode, which then goes through the escape route. While paused
  *  with the escape route closed, the ordinary one is named (and the pause
  *  stops it). Null when that cannot be told: the pause unread, or under a
- *  pause the route unread, or under an open route the mode unread
+ *  pause the route unread, or under an open route the mode or the recovery
+ *  address (so the wallet it would pay) unread
  *  (RB-VAULT-ESCAPE: then no entry point is chosen and nothing is sent). */
-export function withdrawVia(r: Pick<WithdrawReview, 'paused' | 'escapeOpen' | 'protection'>): WithdrawVia | null {
-  if (r.paused === false) return 'withdraw';
-  if (r.paused === null || r.escapeOpen === null) return null;
-  if (!r.escapeOpen) return 'withdraw';
-  if (r.protection === null) return null;
+export function withdrawVia(r: Pick<WithdrawReview, 'paused' | 'escapeOpen' | 'protection' | 'exit'>): WithdrawVia | null {
+  const escaping = escapingNow(r);
+  if (escaping === null) return null;
+  if (!escaping) return 'withdraw';
+  if (r.protection === null || r.exit.recovery === 'unread') return null;
   return r.protection.enabled ? 'withdraw' : 'escape';
 }
 
@@ -155,12 +163,14 @@ export async function readWithdrawReview(own: OwnStateClient, diamond: Hex, draf
         read<bigint>(DEPOSITORY, 'withdrawableNow', [account, ASSET_TYPE[draft.standard], draft.asset, draft.standard === 'erc20' ? 0n : draft.tokenId]),
       ]);
       const protection = protectionFrom(mode);
+      const exit = await readWithdrawExit(c, diamond, account, { paused, escapeOpen }, block);
       const vpfi = draft.standard === 'erc20' ? await readVpfiFacts(c, diamond, account, draft.asset, block) : null;
       return {
         vpfi,
         vault: vault.toLowerCase() === ZERO ? null : vault,
         paused,
         escapeOpen,
+        exit,
         frozen: frozenState(posture),
         retired: mode === null ? null : mode.retired,
         protection,
@@ -172,7 +182,7 @@ export async function readWithdrawReview(own: OwnStateClient, diamond: Hex, draf
     identity,
     draft,
     ...facts,
-    route: payoutRoute(facts.protection, account, account),
+    route: ownWithdrawRoute(facts.protection, account, facts.exit),
     via: withdrawVia(facts),
     dryRun: null,
     readAt: Date.now(),
@@ -184,14 +194,15 @@ export async function readWithdrawReview(own: OwnStateClient, diamond: Hex, draf
 }
 
 /** Whether the pause stops this withdrawal: it does until the escape route
- *  opens (then a protected account withdraws as usual and any other through
- *  the escape route); null when the pause, the escape route or, under an
- *  open route, the mode is unread. */
-export function pauseStops(r: Pick<WithdrawReview, 'paused' | 'escapeOpen' | 'protection'>): boolean | null {
-  if (r.paused === false) return false;
-  if (r.paused === null || r.escapeOpen === null) return null;
-  if (!r.escapeOpen) return true;
-  return r.protection === null ? null : false;
+ *  opens, and still does then for a protected account with no recovery
+ *  address in force (`route` closed); null when the pause, the escape route
+ *  or, under an open route, the mode or the recovery address is unread. */
+export function pauseStops(r: Pick<WithdrawReview, 'paused' | 'escapeOpen' | 'protection' | 'exit' | 'route'>): boolean | null {
+  const escaping = escapingNow(r);
+  if (escaping === null) return null;
+  if (!escaping) return r.paused === true;
+  if (withdrawVia(r) === null) return null;
+  return r.route === 'closed';
 }
 
 /** What stops the review, in words (empty when nothing does), most
@@ -200,7 +211,11 @@ export function withdrawBlockers(r: WithdrawReview, copy: Copy, amountText: (v: 
   const { text, format } = copy;
   if (r.vault === null) return [text('vaultWithdraw.noVault')];
   if (r.retired === true) return [text('vaultWithdraw.retired')];
-  if (r.frozen === 'flagged') return [text('vaultWithdraw.flagged')];
+  // An escape that pays a recovery address reads the account on its own
+  // listing alone (VLT-091), which this screen's answer cannot tell apart:
+  // the protocol's dry run below decides it.
+  if (r.frozen === 'flagged' && withdrawRecovery(r) === null) return [text('vaultWithdraw.flagged')];
+  if (r.route === 'closed') return [text('payout.closedNote')];
   if (pauseStops(r) === true) return [text('vaultWithdraw.paused')];
   if (r.via === null) return [text('vaultWithdraw.routeUnread')];
   if (r.route === 'held') return [text('vaultWithdraw.locked')];
@@ -217,6 +232,7 @@ export function withdrawChanged(a: WithdrawReview, b: WithdrawReview, copy: Pick
   const { text } = copy;
   if ((a.vault ?? '').toLowerCase() !== (b.vault ?? '').toLowerCase()) return text('vaultWithdraw.changedVault');
   if (a.paused !== b.paused || a.escapeOpen !== b.escapeOpen || a.frozen !== b.frozen || a.retired !== b.retired || a.via !== b.via) return text('repay.changedVerdict');
+  if (a.exit.recovery !== b.exit.recovery) return text('vaultWithdraw.changedRecovery');
   if (routeChanged(a, b)) return text('payout.changed');
   const want = withdrawAmount(a.draft);
   const fits = (r: WithdrawReview) => (r.withdrawable === null ? null : r.withdrawable >= want);
@@ -228,10 +244,14 @@ export function withdrawChanged(a: WithdrawReview, b: WithdrawReview, copy: Pick
   return null;
 }
 
-/** The withdrawal the transaction's record names for `account`: the amount
- *  asked for and whether the protocol queued it, or null when it names
- *  none. */
-export function withdrawRequested(logs: readonly Log[], diamond: Hex, account: Hex, d: WithdrawDraft): { amount: bigint; queued: boolean } | null {
+/** The recovery address this withdrawal pays through the open escape route,
+ *  or null when it pays the wallet (or its queue). */
+export const withdrawRecovery = (r: Pick<WithdrawReview, 'exit'>): Hex | null => escapeRecovery(r.exit);
+
+/** The withdrawal the transaction's record names for `account` paid to
+ *  `recipient`: the amount asked for and whether the protocol queued it, or
+ *  null when it names none. */
+export function withdrawRequested(logs: readonly Log[], diamond: Hex, account: Hex, d: WithdrawDraft, recipient: Hex = account): { amount: bigint; queued: boolean } | null {
   const events = parseEventLogs({ abi: DEPOSITORY, logs: logs as Log[], eventName: 'VaultWithdrawRequested', strict: false });
   for (const e of events) {
     if (e.address.toLowerCase() !== diamond.toLowerCase()) continue;
@@ -239,7 +259,7 @@ export function withdrawRequested(logs: readonly Log[], diamond: Hex, account: H
     if (args.account?.toLowerCase() !== account.toLowerCase() || args.asset?.toLowerCase() !== d.asset.toLowerCase()) continue;
     if (Number(args.kind) !== ASSET_TYPE[d.standard]) continue;
     if (d.standard !== 'erc20' && args.tokenId !== d.tokenId) continue;
-    if (args.recipient?.toLowerCase() !== account.toLowerCase()) continue;
+    if (args.recipient?.toLowerCase() !== recipient.toLowerCase()) continue;
     if (args.amount !== undefined) return { amount: args.amount, queued: args.queued === true };
   }
   return null;

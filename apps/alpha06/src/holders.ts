@@ -1,3 +1,4 @@
+import { supportedDate } from './datedOrder.ts'
 import { indexed } from './indexAgreement.ts'
 import type { Network } from './chains.ts'
 import { indexer } from './network.ts'
@@ -53,7 +54,7 @@ async function held<T>(kind: 'loans' | 'offers', owner: string, id: Network, sig
       )
         throw Error('Unverified position')
       before = key
-      if (row.collateralLegs != null || (kind === 'offers' && (row.dueBy === null || row.dueBy))) {
+      if (row.collateralLegs != null || (kind === 'offers' && !supportedDate(row))) {
         hidden++
         continue
       }

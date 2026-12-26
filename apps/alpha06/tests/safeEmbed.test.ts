@@ -15,3 +15,11 @@ test('Safe custom app metadata and icon are accessible only to the approved cros
   for (const rule of cors) assert.match(rule, /Access-Control-Allow-Origin: https:\/\/app\.safe\.global$/m)
   assert.match(rules[0], /^\/\*\n  Content-Security-Policy: frame-ancestors https:\/\/app\.safe\.global$/)
 })
+
+test('keyboard bypass targets focusable content and preserves hash navigation', () => {
+  const shell = readFileSync('src/main.tsx', 'utf8')
+  assert.match(shell, /<main id="alpha06-content" tabIndex=\{-1\}/)
+  assert.match(shell, /<button className="skipNav"[^]*?content\?\.focus/)
+  assert.doesNotMatch(shell, /href="#alpha06-content"/)
+  assert.match(readFileSync('src/accessibility.css','utf8'), /prefers-reduced-motion: reduce/)
+})

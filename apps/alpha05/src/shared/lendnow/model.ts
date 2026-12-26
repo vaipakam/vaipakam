@@ -47,8 +47,8 @@ export interface SlotVerdict {
   price: PriceRisk;
 }
 
-/** A loan-to-value cap the network applies to a new loan against the
- *  collateral (`newLoanInitLtvCapBps`), or why it is not stated. */
+/** The highest loan-to-value the network opens a new loan at against the
+ *  collateral (`readOpenLimit`), or why it is not stated. */
 export type LtvCapRead = { kind: 'bps'; bps: bigint } | { kind: 'unread' };
 
 /** One waiting borrow request, read from the chain at one block. */

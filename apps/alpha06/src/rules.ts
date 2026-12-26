@@ -53,16 +53,18 @@ export function limits(min: string, max: string, end: string, fee: string, after
     maxExtensionFee: parse(fee),
   }
 }
-export const stamp = (t: bigint) => new Date(Number(t) * 1000).toUTCString()
-export const summary = (c: Caps, coin?: string) =>
+// Contract deadlines are UTC seconds. A sentinel beyond the JS Date range has no displayable date.
+export const stamp = (t: bigint) =>
+  t < 0n || t > 8640000000000n ? '—' : new Date(Number(t) * 1000).toISOString().replace('T', ' ').replace('.000Z', ' UTC')
+export const summary = (c: Caps, labels: {end: string; fee: string; off: string}, coin?: string) =>
   c.enabled
     ? pct(c.minRateBps) +
       ' – ' +
       pct(c.maxRateBps) +
-      ' APR · latest end ' +
+      ' APR · ' + labels.end + ' ' +
       stamp(c.maxNewExpiry) +
-      (coin ? ' · fee up to ' + exact(c.maxExtensionFee) + ' ' + coin + ' each time' : '')
-    : 'Off'
+      (coin ? ' · ' + labels.fee + ' ' + exact(c.maxExtensionFee) + ' ' + coin : '')
+    : labels.off
 export const describe = (r: Rules) =>
   [
     r.payInterest ? 'Pay periodic interest' : 'Periodic interest off',

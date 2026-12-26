@@ -83,25 +83,25 @@ Both scripts find it automatically at `<locales-dir>/../translation-policy.json`
 so there is no flag to remember — a check you have to switch on is not a
 check. `--policy <path>` overrides it if you ever keep it elsewhere.
 
-Both report what each locale is still missing rather than reporting a
-clean success, and `scripts/check-locale-coverage.ts` fails the build if
-a locale in `TRANSLATED_LOCALES` falls behind `en.json` outside its
-recorded backlog.
+Both report what each locale is still missing.
 
-That backlog is `src/i18n/untranslated-baseline.json` — the exact
-`(key, locale)` pairs still untranslated, not a list of sections. When
-you fill some of them, run this to drop the entries you closed:
+**A string that is not translated yet is absent, and that is fine.** Its
+readers see the English, and no check fails for it. When the English
+changes, `i18n:template` takes the old translations out, so new and changed
+text ships in English only. `pnpm --filter @vaipakam/i18n untranslated`
+lists what is waiting, and its `--require-all` refuses any gap; that is the
+gate before mainnet. `scripts/check-locale-coverage.ts` fails the build for a
+translation that is present and wrong: a key the English no longer has, the
+English text itself, a lost placeholder, an empty value.
+
+`src/i18n/english-valued-baseline.json` records the older strings that still
+hold the English text. When one is fixed, run this to drop its entry:
 
 ```bash
 pnpm --filter @vaipakam/app i18n:coverage -- --prune
 ```
 
-The check fails until you do, so the file can't drift stale. `--prune`
-only ever REMOVES pairs (each one it keeps was observed missing on that
-run), so it can't be used to wave through a key that regressed. It also does NOT suppress other findings: if the
-locale has a genuinely new gap, a drifted leaf, a malformed placeholder
-or a lost `CONFIRM`, `--prune` fixes the stale entries and still exits
-non-zero for the rest.
+`--prune` only ever removes entries, and it does not suppress other findings.
 
 Both merge paths reject a translation that mangles an interpolation
 token before it can reach a file — an invented `{{token}}` or a

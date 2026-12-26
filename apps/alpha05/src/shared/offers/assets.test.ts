@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BaseError, ContractFunctionRevertedError, encodeErrorResult, type Abi, type PublicClient } from 'viem';
-import { OracleFacetABI } from '@vaipakam/contracts/abis';
-import { loadLastPair, parsePasted, readAssetClass, saveLastPair } from './assets';
+import type { PublicClient } from 'viem';
+import { loadLastPair, parsePasted, readOpeningClass, saveLastPair } from './assets';
 import { TLIQ, WETH } from './testOffer';
 
 type Hex = `0x${string}`;
@@ -16,7 +15,7 @@ function client(status: number, liquidity: () => number): PublicClient {
 describe('an asset’s class, as the protocol reads it', () => {
   it('reports a distrusted price before asking about liquidity', async () => {
     expect(
-      await readAssetClass(
+      await readOpeningClass(
         client(2, () => 0),
         DIAMOND,
         WETH,
@@ -25,14 +24,14 @@ describe('an asset’s class, as the protocol reads it', () => {
   });
   it('reads liquid and illiquid from the liquidity probe', async () => {
     expect(
-      await readAssetClass(
+      await readOpeningClass(
         client(0, () => 0),
         DIAMOND,
         WETH,
       ),
     ).toBe('liquid');
     expect(
-      await readAssetClass(
+      await readOpeningClass(
         client(1, () => 1),
         DIAMOND,
         WETH,
@@ -41,7 +40,7 @@ describe('an asset’s class, as the protocol reads it', () => {
   });
   it('lets a read failure through rather than guessing a class', async () => {
     await expect(
-      readAssetClass(
+      readOpeningClass(
         client(0, () => {
           throw new Error('rpc down');
         }),
@@ -50,17 +49,15 @@ describe('an asset’s class, as the protocol reads it', () => {
       ),
     ).rejects.toThrow('rpc down');
   });
-  it('treats the protocol’s divergent-price refusal as distrusted, and no other refusal', async () => {
-    const abi = OracleFacetABI as Abi;
-    const failing = (errorName: string) => {
-      const data = encodeErrorResult({ abi, errorName } as Parameters<typeof encodeErrorResult>[0]);
-      const err = new BaseError('reverted', { cause: new ContractFunctionRevertedError({ abi, data, functionName: 'checkLiquidityOnActiveNetwork' }) });
-      return client(0, () => {
-        throw err;
-      });
-    };
-    expect(await readAssetClass(failing('OraclePriceDivergence'), DIAMOND, WETH)).toBe('distrusted');
-    await expect(readAssetClass(failing('SequencerDown'), DIAMOND, WETH)).rejects.toBeTruthy();
+  it('follows the probe a new loan records when the close-out probe answers differently', async () => {
+    const disagreeing = (opening: number, closeOut: number) =>
+      ({
+        readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
+          functionName === 'getAssetPriceStatus' ? [0, 0n, 0] : functionName === 'checkLiquidity' ? opening : closeOut,
+        ),
+      }) as unknown as PublicClient;
+    expect(await readOpeningClass(disagreeing(1, 0), DIAMOND, WETH)).toBe('illiquid');
+    expect(await readOpeningClass(disagreeing(0, 1), DIAMOND, WETH)).toBe('liquid');
   });
 });
 

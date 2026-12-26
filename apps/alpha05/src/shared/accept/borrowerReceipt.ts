@@ -15,8 +15,11 @@ import { formatBps, formatSpan } from '../ui/format';
 import { cadenceText, needsApproval, promptCount, valueRows, ZERO, ZERO_HASH, type AcceptReview } from './acceptReview';
 import { sourceLabel } from './acceptSource';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
+import { dueSection } from '../repay/dueLine';
+import { shortTermSections } from '../shortTerm/shortTerm';
 import { whatIfSection } from '../whatIf/whatIf';
 import { stampRows } from '../risk/openingStamp';
+import { openingRisk, openingRows, riskBar } from '../risk/riskChange';
 
 type Hex = `0x${string}`;
 
@@ -42,6 +45,11 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
     binding,
   });
 
+  // #4531 — where the loan stands the moment it opens. The line is the one
+  // the signature binds; without every figure the picture is not drawn, and the
+  // rows say which one is unknown.
+  const line = r.stampBasis?.stamp?.lineBps ?? 0;
+  const opening = r.priceRisk.kind === 'illiquid' ? null : openingRisk(r.priceRisk.kind === 'ratio' ? r.priceRisk.ltvBps : null, BigInt(line), r.openLimitBps);
   const rows: Receipt['rows'] = [
     {
       label: text('accept.rowReceive'),
@@ -87,6 +95,7 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
     // #4475 — the two figures the loan fixes at opening, signed as a bound
     // (a borrower's review always carries the basis they rest on).
     ...(r.stampBasis ? stampRows(r.stampBasis, copy) : []),
+    ...openingRows(opening, copy),
     {
       label: text('accept.rowRate'),
       value: {
@@ -230,8 +239,14 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
     title: format('accept.title', { id: sourceLabel(r.source) }),
     rows,
     consequences,
+    risk: riskBar(opening?.change ?? null),
     ifWrong: text(loanRiskKey('borrower', settlementOf(r.lendingClass, r.collateralClass))),
     sections: [
+      dueSection(
+        { total: f.owedAtDue, termDays: o.durationDays, graceSeconds: r.graceSeconds, cadence: o.periodicInterestCadence, opensAt: Math.floor(r.readAt / 1000) },
+        (v, exact) => (exact ? exactTokenAmount(v, lending, meta, format) : tokenAmount(v, lending, meta, format)),
+        copy,
+      ),
       whatIfSection(
         {
           side: 'borrower',
@@ -242,6 +257,11 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
           graceSeconds: r.graceSeconds,
           lateFee: r.lateFee,
         },
+        copy,
+      ),
+      ...shortTermSections(
+        { termDays: o.durationDays, graceSeconds: r.graceSeconds, lateFee: r.lateFee, principal: f.principal, proRata: !o.useFullTermInterest },
+        (v, exact) => (exact ? exactTokenAmount(v, lending, meta, format) : tokenAmount(v, lending, meta, format)),
         copy,
       ),
     ],

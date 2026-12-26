@@ -64,7 +64,14 @@ jobs:
           set -o pipefail
           CHAIN_SLUG="$SLUG" FOUNDRY_PROFILE=default forge script script/LaunchCheck.s.sol --rpc-url "$URL" \
             > "$RUNNER_TEMP/launch-check.log" 2>&1 \
-            || { grep '^ *LAUNCH_CHECK_' "$RUNNER_TEMP/launch-check.log"; echo "::error title=Launch check::$SLUG: the check did not complete"; exit 1; }
+            || {
+              grep '^ *LAUNCH_CHECK_' "$RUNNER_TEMP/launch-check.log" || true
+              # Why it stopped: forge's own error line, with every URL and hex
+              # value taken out, since this log is public.
+              grep -m1 '^Error' "$RUNNER_TEMP/launch-check.log" | sed -E 's#[a-z]+://[^ ]*#<url>#g; s/0x[0-9a-fA-F]{8,}/<hex>/g' | cut -c1-300 || true
+              echo "::error title=Launch check::$SLUG: the check did not complete"
+              exit 1
+            }
           grep '^ *LAUNCH_CHECK_' "$RUNNER_TEMP/launch-check.log" || true
       - id: verdict
         run: node .github/scripts/launch-check-verdict.mjs "$RUNNER_TEMP/launch-check.log" "$SLUG"

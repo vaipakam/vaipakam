@@ -10,8 +10,9 @@
  */
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
+import { readOpenLimit } from '../risk/riskChange';
 import { readFeeDiscountConsent } from '../consent/feeDiscount';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import type { PositionFlowReader, PositionFlowVerdict } from '../offers/positionFlow';
 import { resolveTermAt, type StoredOffer, type TermResolvedOffer } from '../offers/acceptTerms';
 import { StatedRefusal } from '../eligibility/refusal';
@@ -139,6 +140,10 @@ export interface AcceptReview {
   /** #1208 — what a collateral price fall does to this loan, for its
    *  "what happens if" section. Shown, never compared in a re-check. */
   priceRisk: PriceRisk;
+  /** #4531 — the highest loan-to-value a loan on this collateral may open at
+   *  now; read for a borrower on priced collateral, null otherwise or when
+   *  unread. */
+  openLimitBps: bigint | null;
   /** The protocol's late-fee schedule, for the same section; null when
    *  unread. */
   lateFee: LateFeeSchedule | null;
@@ -220,8 +225,8 @@ export async function readAcceptReview(
       readFillPreview(),
       stored ? r<bigint>((c) => readLinkedLoanId(c, diamond, id)) : Promise.resolve(0n),
       r<Hex>((c) => readRiskTermsHash(c, diamond)),
-      r<AssetClass>((c) => readAssetClass(c, diamond, offer.lendingAsset)),
-      r<AssetClass>((c) => readAssetClass(c, diamond, offer.collateralAsset)),
+      r<AssetClass>((c) => readOpeningClass(c, diamond, offer.lendingAsset)),
+      r<AssetClass>((c) => readOpeningClass(c, diamond, offer.collateralAsset)),
       r<bigint>((c) => readGraceSeconds(c, diamond, offer.durationDays)),
       r<LifTerms>((c) => readLifTerms(c, diamond)),
       role === 'lender' ? r<bigint>((c) => readTreasuryFeeBps(c, diamond)) : Promise.resolve(null),
@@ -234,7 +239,7 @@ export async function readAcceptReview(
     ]);
   const value = (asset: Hex, amount: bigint, leg: ValueLeg, cls: AssetClass) =>
     r<NumeraireEquivalent>((c) => readEquivalentFor(c, diamond, asset, amount, leg, cls)).catch(() => null);
-  const [principalValue, collateralValue, unit, priceRisk, lateFee, stampBasis] = await Promise.all([
+  const [principalValue, collateralValue, unit, priceRisk, lateFee, stampBasis, openLimitBps] = await Promise.all([
     value(offer.lendingAsset, preview.effectivePrincipal, 'debt', lendingClass),
     value(offer.collateralAsset, preview.collateralAmount, 'collateral', collateralClass),
     r<string | null>((c) => readNumeraireSymbol(c, diamond)).catch(() => null),
@@ -242,7 +247,10 @@ export async function readAcceptReview(
       readPriceRisk(c, diamond, offer.lendingAsset, preview.effectivePrincipal, offer.collateralAsset, preview.collateralAmount, [lendingClass, collateralClass]),
     ).catch((): PriceRisk => ({ kind: 'unread' })),
     r<LateFeeSchedule | null>((c) => readLateFeeSchedule(c, diamond)).catch(() => null),
-    role === 'borrower' ? r<StampBasis>((c) => readStampBasis(c, diamond, offer.lendingAsset, offer.collateralAsset)) : Promise.resolve(null),
+    role === 'borrower' ? r<StampBasis>((c) => readStampBasis(c, diamond, offer.lendingAsset, offer.collateralAsset, [lendingClass, collateralClass])) : Promise.resolve(null),
+    role === 'borrower' && lendingClass === 'liquid' && collateralClass === 'liquid'
+      ? r<bigint | null>((c) => readOpenLimit(c, diamond, offer.collateralAsset)).catch(() => null)
+      : Promise.resolve(null),
   ]);
   // A sale listing sells a running loan's lender position: the review
   // states that loan, read from the protocol, or refuses.
@@ -283,6 +291,7 @@ export async function readAcceptReview(
     values: { principal: principalValue, collateral: collateralValue, unit },
     termsAge,
     priceRisk,
+    openLimitBps,
     lateFee,
     stampBasis,
     refinanceCover,

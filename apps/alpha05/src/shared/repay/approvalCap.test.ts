@@ -22,6 +22,10 @@ describe('lateConfirmationLines', () => {
     expect(lateConfirmationLines({ capped: false, time: 't', totalNow: 1n, totalBy: 2n }, copy)).toEqual(['repay.loseLate']);
     expect(lateConfirmationLines({ capped: false, time: 't', totalNow: 2n, totalBy: 2n }, copy)).toEqual(['repay.loseLate', 'repay.loseSame']);
   });
+  it('says no approval caps a payment from the vault', () => {
+    expect(lateConfirmationLines({ capped: false, time: 't', totalNow: 1n, totalBy: 2n, fromVault: true }, copy)).toEqual(['vaultPay.loseLate']);
+    expect(lateConfirmationLines({ capped: true, time: 't', totalNow: 1n, totalBy: 2n, fromVault: true }, copy)).toEqual(['repay.loseGraceEnds']);
+  });
   it('names the grace end alone when the window reaches it', () => {
     expect(lateConfirmationLines({ capped: true, time: 't', totalNow: 2n, totalBy: 2n }, copy)).toEqual(['repay.loseGraceEnds']);
   });

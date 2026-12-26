@@ -28,6 +28,13 @@ export class StatedFailure extends Error {
   }
 }
 
+/** The longest stack line that is read. The pattern's cost grows with the
+ *  square of the line, so a longer line names no place. It is passed over
+ *  whole: a cut line could end inside a place and name the wrong one. */
+const FRAME_LINE_MAX = 300;
+/** A stack line's file and line number. */
+const FRAME_AT = /^\s*at .*?([\w.-]+:\d+):\d+\)?$/;
+
 /**
  * What may be written about any thrown value. A {@link StatedFailure} says its
  * message. Anything else is named by its class and, when known, the line that
@@ -40,7 +47,12 @@ export function statedText(e: unknown): string {
   const kind = Object.getPrototypeOf(e)?.constructor?.name ?? 'Error';
   const head = `${e.name}: ${e.message}`;
   const frames = typeof e.stack === 'string' && e.stack.startsWith(head) ? e.stack.slice(head.length) : '';
-  const at = /^\s*at .*?([\w.-]+:\d+):\d+\)?$/m.exec(frames)?.[1];
+  let at: string | undefined;
+  for (const line of frames.split('\n')) {
+    if (line.length > FRAME_LINE_MAX) continue;
+    at = FRAME_AT.exec(line)?.[1];
+    if (at) break;
+  }
   return `unexpected ${kind}${at ? ` at ${at}` : ''}`;
 }
 

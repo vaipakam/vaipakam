@@ -12,7 +12,7 @@ export async function scan(path, key, request = fetch, network = 84532) {
     for (const item of body[key]) {
       const id = item[key === 'offers' ? 'offerId' : 'loanId']
       if (!Number.isSafeInteger(id)) throw Error('Invalid ID')
-      if(item.collateralLegs != null || (key==='offers' && (item.dueBy === null || item.dueBy))) continue
+      if(item.collateralLegs != null || (key==='offers' && (item.dueBy === null || (item.dueBy && item.offerType !== 1)))) continue
       if (!rows.has(id)) rows.set(id, item)
     }
     if (key === 'loans' || !body.nextBefore) return [...rows.values()]

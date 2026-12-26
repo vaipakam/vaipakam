@@ -7,6 +7,7 @@ const errors = new Map<string, string>(
     .filter((x) => x.type === 'error')
     .map((x) => [toFunctionSelector(x.name + '(' + x.inputs.map((i) => i.type).join(',') + ')'), x.name!]),
 )
+errors.set(toFunctionSelector('OfferTermsMismatch(uint8)'), 'OfferTermsMismatch')
 errors.set(toFunctionSelector('OpeningStampBelowBound(uint256,uint256,uint256,uint256)'), 'OpeningStampBelowBound')
 errors.set(toFunctionSelector('SignedOfferTakerNotListed(address,bytes32)'), 'SignedOfferTakerNotListed')
 errors.set(toFunctionSelector('BasketOfferNeedsBasketAccept(uint256)'), 'BasketOfferNeedsBasketAccept')
@@ -14,6 +15,8 @@ errors.set(toFunctionSelector('BasketOfferNeedsBasketAccept(uint256)'), 'BasketO
 export function refusal(error: unknown) {
   const name = errors.get(extractRevertSelector(error) ?? '') ?? extractRevertName(error)
   switch (name) {
+    case 'OfferTermsMismatch':
+      return 'The signed terms no longer match. The repayment term can change before funding. Close this review and check the order again.'
     case 'CommitmentExpired':
       return 'The vault authorization expired. A new review and signature are required.'
     case 'CommitmentUsedAlready':
