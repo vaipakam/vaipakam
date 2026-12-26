@@ -4,7 +4,7 @@
  * row (#3893, deploy rehearsal design sections 6 and 17).
  *
  *   node script/readback.mjs <desired.json> [--records <dir>] [--broadcast <dir>]
- *        [--prior-root <dir>] [--env-file <path>] [--rpc <slug>=<url>]...
+ *        [--prior-root <dir>] [--env-file <path>]... [--rpc <slug>=<url>]...
  *        [--since <unix>] [--anchor <unix>] [--json <path>]
  *
  * One readback, used on the rehearsal's forks and on the live chains after the
@@ -546,7 +546,7 @@ function arg(rest, name) {
 export function main(argv = process.argv.slice(2), { env = process.env, log = console.log, err = console.error } = {}) {
   const [file, ...rest] = argv;
   if (!file || file.startsWith('--')) {
-    err('usage: readback.mjs <desired.json> [--records <dir>] [--broadcast <dir>] [--prior-root <dir>] [--env-file <path>] [--rpc <slug>=<url>]... [--since <unix>] [--anchor <unix>] [--json <path>]');
+    err('usage: readback.mjs <desired.json> [--records <dir>] [--broadcast <dir>] [--prior-root <dir>] [--env-file <path>]... [--rpc <slug>=<url>]... [--since <unix>] [--anchor <unix>] [--json <path>]');
     return 2;
   }
   let d;
@@ -573,11 +573,12 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   const slugs = Object.keys(d.chains);
 
   let values = env;
-  const ef = arg(rest, '--env-file');
+  // Repeatable: the settings file, then the .env when no --rpc names the RPCs.
+  const envFiles = rest.flatMap((a, i) => (a === '--env-file' && rest[i + 1] ? [rest[i + 1]] : []));
   const names = [d.roles.admin, d.roles.deployer, d.roles.treasury, ...slugs.map((s) => `${CHAINS[s].prefix}_RPC_URL`)];
-  if (ef) {
-    const r = loaderValues(ef, names, env);
-    if (r.error) { err(`  ✗ ${ef}: ${r.error}`); return 1; }
+  if (envFiles.length) {
+    const r = loaderValues(envFiles, names, env);
+    if (r.error) { err(`  ✗ ${envFiles.join(', ')}: ${r.error}`); return 1; }
     values = { ...env, ...r.values };
   }
   const rpcOf = (s) => rpcs[s] ?? values[`${CHAINS[s].prefix}_RPC_URL`];

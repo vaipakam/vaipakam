@@ -67,6 +67,12 @@ test('env values come from the deploy loader: quotes, inline comments, later lin
   assert.deepEqual(loaderValues(f, ['E'], { PATH: process.env.PATH, E: 'exported' }).values, { E: 'fromfile' });
   assert.match(loaderValues(join(dir, 'missing.env'), ['E']).error, /no such file/);
   assert.match(loaderValues(dir, ['E']).error, /not a regular file/);
+  // Settings, then secrets, as the deploy reads them; one name in both is refused.
+  const g = join(dir, 'secrets.env');
+  writeFileSync(g, 'G=second\n');
+  assert.deepEqual(loaderValues([f, g], ['E', 'G'], { PATH: process.env.PATH }).values, { E: 'fromfile', G: 'second' });
+  writeFileSync(g, 'E=second\n');
+  assert.match(loaderValues([f, g], ['E'], { PATH: process.env.PATH }).error, /created or/);
 });
 
 test('the launch waits for the armed day read from the chain, not a fixed distance', () => {

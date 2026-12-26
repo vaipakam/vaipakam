@@ -13,26 +13,29 @@ trap 'rm -rf "$WORK" "$RUN"' EXIT
 
 # shellcheck source=load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh"
+# shellcheck source=deploy-env.sh
+source "$SCRIPT_DIR/lib/deploy-env.sh"
 # shellcheck source=rehearsal-gate.sh
 source "$SCRIPT_DIR/lib/rehearsal-gate.sh"
 fails=0
 ok() { echo "ok    $1"; }
 bad() { fails=$((fails + 1)); echo "FAIL  $1"; }
 
-printf 'ADMIN_ADDRESS=0x4444444444444444444444444444444444444444\nADMIN_PRIVATE_KEY=0xsecret\nBASE_SEPOLIA_RPC_URL=https://p.example/v2/KEY\nCCIP_LANE_CHAIN_IDS=421614\n' > "$WORK/.env"
+printf 'ADMIN_ADDRESS=0x4444444444444444444444444444444444444444\nCCIP_LANE_CHAIN_IDS=421614\n' > "$WORK/settings.env"
+printf 'ADMIN_PRIVATE_KEY=0xsecret\nBASE_SEPOLIA_RPC_URL=https://p.example/v2/KEY\n' > "$WORK/.env"
 
 # ── test 10: one input digest for a rehearsal and a real run ──
-# The rehearsal driver loads .env without the key variables and digests in
+# The rehearsal driver loads both files without the key variables and digests in
 # its own shell; the deploy script loads it whole and captures right after.
-rehearsal_digest=$( (load_env_file "$WORK/.env" --drop-key-vars >/dev/null 2>&1 \
-  && node "$SCRIPT_DIR/rehearsal-inputs.mjs" digest "$WORK/.env") | sed -n 's/.*"inputDigest":"\([0-9a-f]*\)".*/\1/p')
-real_digest=$( (load_env_file "$WORK/.env" >/dev/null 2>&1 && rehearsal_gate_capture_inputs "$WORK/.env" && echo "$REHEARSAL_GATE_INPUT_DIGEST"))
+rehearsal_digest=$( (load_deploy_env "$WORK/settings.env" "$WORK/.env" --drop-key-vars >/dev/null 2>&1 \
+  && node "$SCRIPT_DIR/rehearsal-inputs.mjs" digest "$WORK/settings.env") | sed -n 's/.*"inputDigest":"\([0-9a-f]*\)".*/\1/p')
+real_digest=$( (load_deploy_env "$WORK/settings.env" "$WORK/.env" >/dev/null 2>&1 && rehearsal_gate_capture_inputs "$WORK/settings.env" && echo "$REHEARSAL_GATE_INPUT_DIGEST"))
 [ -n "$real_digest" ] && [ "$rehearsal_digest" = "$real_digest" ] \
-  && ok "test 10: a rehearsal and a real run with the same .env have one input digest" || bad "input digests differ: $rehearsal_digest vs $real_digest"
+  && ok "test 10: a rehearsal and a real run with the same files have one input digest" || bad "input digests differ: $rehearsal_digest vs $real_digest"
 
-load_env_file "$WORK/.env" >/dev/null 2>&1
-rehearsal_gate_capture_inputs "$WORK/.env"
-[[ "$REHEARSAL_GATE_INPUT_DIGEST" =~ ^[0-9a-f]{64}$ ]] && ok "the deploy captures the input digest after loading .env" || bad "no input digest captured"
+load_deploy_env "$WORK/settings.env" "$WORK/.env" >/dev/null 2>&1
+rehearsal_gate_capture_inputs "$WORK/settings.env"
+[[ "$REHEARSAL_GATE_INPUT_DIGEST" =~ ^[0-9a-f]{64}$ ]] && ok "the deploy captures the input digest after loading its files" || bad "no input digest captured"
 
 # ── a plan and a verdict as the driver writes them ──
 echo '{"network":"testnet"}' > "$WORK/desired.json"

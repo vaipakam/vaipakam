@@ -280,7 +280,7 @@ BANNER
     echo
     echo "Run ID:        $RUN_ID"
     echo "Started at:    $(date '+%Y-%m-%d %H:%M:%S %Z')"
-    echo "Pauser Safe:   ${PAUSER_ADDRESS:-(not in .env — confirm against runbook)}"
+    echo "Pauser Safe:   ${PAUSER_ADDRESS:-(PAUSER_ADDRESS in deployments/<testnets|mainnets>.settings.env — confirm against runbook)}"
     echo "Selector:      pause()  =  $PAUSE_SELECTOR"
     echo
 

@@ -544,8 +544,8 @@ export function derivedRewardSources(d) {
 const idSet = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean).map(Number).sort((a, b) => a - b).join(',');
 
 /**
- * Values of the named variables as the deploy resolves them: the env file is
- * read by the deploy scripts' own loader (`lib/load-env.sh`), in a child
+ * Values of the named variables as the deploy resolves them: the env file, or
+ * each of a list of them in order (settings, then secrets), is read by the deploy scripts' own loader (`lib/load-env.sh`), in a child
  * shell, over this process's environment, with key variables dropped. One
  * parser, so quoting, inline comments and an exported value the file
  * replaces are taken exactly as the deploy takes them. Returns
@@ -555,13 +555,17 @@ export function loaderValues(envFile, names, env = process.env) {
   // A committed script reads the file; the path and the names reach it only
   // as arguments, never as command text. The path is still resolved and
   // required to be a regular file, and every name to be UPPER_SNAKE.
-  const file = resolve(envFile);
-  let st;
-  try { st = statSync(file); } catch { return { error: `${envFile}: no such file` }; }
-  if (!st.isFile()) return { error: `${envFile}: not a regular file` };
+  const files = [];
+  for (const f of [envFile].flat()) {
+    const file = resolve(f);
+    let st;
+    try { st = statSync(file); } catch { return { error: `${f}: no such file` }; }
+    if (!st.isFile()) return { error: `${f}: not a regular file` };
+    files.push(file);
+  }
   if (!names.every((n) => /^[A-Z_][A-Z0-9_]*$/.test(n))) return { error: 'a variable name is not UPPER_SNAKE' };
-  const r = spawnSync('bash', [join(HERE, 'lib', 'env-values.sh'), file, ...names], { encoding: 'utf8', env });
-  if (r.status !== 0) return { error: (r.stderr || '').trim().split('\n').filter((l) => /^Error/.test(l)).join('; ') || `the loader refused ${envFile}` };
+  const r = spawnSync('bash', [join(HERE, 'lib', 'env-values.sh'), ...files, '--', ...names], { encoding: 'utf8', env });
+  if (r.status !== 0) return { error: (r.stderr || '').trim().split('\n').filter((l) => /^Error/.test(l)).join('; ') || `the loader refused ${[envFile].flat().join(', ')}` };
   const parts = r.stdout.split('\0');
   const values = {};
   for (let i = 0; i + 1 < parts.length; i += 2) values[parts[i]] = parts[i + 1];

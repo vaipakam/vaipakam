@@ -190,6 +190,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTRACTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=lib/load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh"
+# shellcheck source=lib/deploy-env.sh
+source "$SCRIPT_DIR/lib/deploy-env.sh"
 # shellcheck source=lib/retired-deployment.sh
 source "$SCRIPT_DIR/lib/retired-deployment.sh"
 # shellcheck source=lib/sentinel-reads.sh
@@ -304,14 +306,12 @@ fi
 # execute or rewrite `$@`, and read FIRST so a plain `FRESH=1` cannot overwrite
 # a parsed 0.
 __env_missing=0
-if [ -f "$CONTRACTS_DIR/.env" ]; then
-  load_env_file "$CONTRACTS_DIR/.env" || __env_missing=1
-else
-  __env_missing=1
-fi
+# Settings from the committed file, secrets from `.env` (lib/deploy-env.sh).
+SETTINGS_FILE="$(deploy_settings_file testnet)"
+load_deploy_env "$SETTINGS_FILE" "$CONTRACTS_DIR/.env" || __env_missing=1
 # #3896 — the input digest for the rehearsal gate's record, before anything
 # is derived or exported.
-[ "$__env_missing" = 0 ] && rehearsal_gate_capture_inputs "$CONTRACTS_DIR/.env"
+[ "$__env_missing" = 0 ] && rehearsal_gate_capture_inputs "$SETTINGS_FILE"
 
 CHAIN_SLUG="$1"; shift
 
@@ -413,8 +413,8 @@ esac
 
 # The anvil path has `exec`d by now; every other chain needs the file.
 if [ "$__env_missing" = "1" ]; then
-  echo "Error: $CONTRACTS_DIR/.env is missing or could not be loaded." >&2
-  echo "Copy .env.example → .env and populate the keys for $CHAIN_SLUG." >&2
+  echo "Error: the settings or $CONTRACTS_DIR/.env could not be loaded (see above)." >&2
+  echo "Copy .env.example → .env and populate the keys for $CHAIN_SLUG; the settings are in $SETTINGS_FILE." >&2
   exit 1
 fi
 
@@ -490,7 +490,7 @@ fi
 for v in DEPLOYER_PRIVATE_KEY ADMIN_PRIVATE_KEY ADMIN_ADDRESS TREASURY_ADDRESS \
          TIMELOCK_PROPOSER PAUSER_ADDRESS; do
   if [ -z "${!v:-}" ]; then
-    echo "Error: \$$v required in .env but not set." >&2
+    echo "Error: \$$v required but not set (settings file or .env)." >&2
     exit 1
   fi
 done
@@ -500,7 +500,7 @@ done
 if [ "$SKIP_VPFI" = "0" ]; then
   for v in VPFI_OWNER VPFI_TREASURY VPFI_INITIAL_MINTER CCIP_ROUTER CCIP_RMN_PROXY; do
     if [ -z "${!v:-}" ]; then
-      echo "Error: \$$v required in .env but not set (or pass --skip-vpfi to omit the VPFI/CCIP stack)." >&2
+      echo "Error: \$$v required but not set in the settings file or .env (or pass --skip-vpfi to omit the VPFI/CCIP stack)." >&2
       exit 1
     fi
   done
@@ -513,7 +513,7 @@ fi
 # ([4]) consumes it, so gate on SKIP_VPFI too — a `--skip-vpfi` mirror quick
 # deploy shouldn't demand it (#853 Codex P2).
 if [ "$SKIP_VPFI" = "0" ] && [ "$IS_CANONICAL" = "0" ] && [ -z "${BASE_CHAIN_ID:-}" ]; then
-  echo "Error: \$BASE_CHAIN_ID required in .env for mirror chains (or pass --skip-vpfi)." >&2
+  echo "Error: \$BASE_CHAIN_ID required in the settings file for mirror chains (or pass --skip-vpfi)." >&2
   exit 1
 fi
 

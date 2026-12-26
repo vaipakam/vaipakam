@@ -117,7 +117,8 @@ echo 'contract FlowsA is PositiveFlowsStaged {}' > "$WORK/flows/FlowsA.s.sol"
 echo 'contract FlowsB is PositiveFlowsStaged {}' > "$WORK/flows/FlowsB.s.sol"
 echo 'contract NotStaged {}' > "$WORK/flows/NotStaged.s.sol"
 chmod +x "$WORK/bin/stub-ok" "$WORK/deploy" "$WORK/bin/d1" "$WORK/bin/offchain" "$WORK/bin/publish" "$WORK/bin/cast" "$WORK/bin/smoke" "$WORK/bin/scenarios"
-printf 'DEPLOYER_ADDRESS=0x3333333333333333333333333333333333333333\nADMIN_ADDRESS=0x4444444444444444444444444444444444444444\nDEPLOYER_PRIVATE_KEY=0xnotloaded\nBASE_SEPOLIA_RPC_URL=https://p.example/v2/SECRETKEY\nCCIP_ROUTER_BASE_SEPOLIA="0x00000000000000000000000000000000000000a0" # the router\n' > "$WORK/.env"
+printf 'DEPLOYER_ADDRESS=0x3333333333333333333333333333333333333333\nADMIN_ADDRESS=0x4444444444444444444444444444444444444444\nCCIP_ROUTER_BASE_SEPOLIA="0x00000000000000000000000000000000000000a0" # the router\n' > "$WORK/settings.env"
+printf 'DEPLOYER_PRIVATE_KEY=0xnotloaded\nBASE_SEPOLIA_RPC_URL=https://p.example/v2/SECRETKEY\n' > "$WORK/.env"
 
 fails=0
 ok() { echo "ok    $1"; }
@@ -152,7 +153,7 @@ driver() {
   shift
   OUT=$(env "${envs[@]+"${envs[@]}"}" RH_SKIP_FORKS=1 RH_FAKE_FORKS="base-sepolia=http://127.0.0.1:1 arb-sepolia=http://127.0.0.1:2" \
     RH_FORGE="$WORK/bin/stub-ok" RH_PREDEPLOY="$WORK/bin/stub-ok" RH_LAYOUT_GUARD="$WORK/bin/stub-ok.mjs" \
-    RH_BUILD_OUTPUT="$WORK/bin/build-output.mjs" RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_READBACK="$WORK/bin/readback.mjs" \
+    RH_BUILD_OUTPUT="$WORK/bin/build-output.mjs" RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_SETTINGS_FILE="$WORK/settings.env" RH_READBACK="$WORK/bin/readback.mjs" \
     RH_CAST="$WORK/bin/cast" RH_SMOKE_RUN="$WORK/bin/smoke" RH_SCENARIOS_RUN="$WORK/bin/scenarios" RH_FLOWS_DIR="$WORK/flows" STUB_CAST_LOG="$WORK/cast.log" \
     RH_INDEXER_DB="${RH_INDEXER_DB:-$WORK/bin/d1}" RH_OFFCHAIN="${RH_OFFCHAIN:-$WORK/bin/offchain}" RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-$WORK/bin/publish}" \
     bash "$HERE/rehearse.sh" "$@" 2>&1)
@@ -210,7 +211,7 @@ grep -q "ROOT deployments/.forge-test/rehearsal/t-good-$$" "$log1" && ok "each s
 if grep -rq SECRETKEY "$RUNDIR" 2>/dev/null; then bad "an RPC value reached the run folder"; else ok "no RPC value reaches the logs, report or verdict"; fi
 d1=$(node -e 'console.log(require(process.argv[1]).planDigest)' "$RUNDIR/verdict.json")
 rb="$RUNDIR/logs/readback.log"
-grep -q "ARGS $WORK/desired.json --records deployments/.forge-test/rehearsal/t-good-$$ --json $RUNDIR/readback.json --env-file $WORK/.env --rpc base-sepolia=http://127.0.0.1:1 --rpc arb-sepolia=http://127.0.0.1:2" "$rb" \
+grep -q "ARGS $WORK/desired.json --records deployments/.forge-test/rehearsal/t-good-$$ --json $RUNDIR/readback.json --env-file $WORK/settings.env --rpc base-sepolia=http://127.0.0.1:1 --rpc arb-sepolia=http://127.0.0.1:2" "$rb" \
   && ok "the readback reads the plan's desired file, the scratch records and every fork" || bad "readback arguments: $(head -1 "$rb" 2>/dev/null)"
 grep -q "2 rows: 2 met or info" "$RUNDIR/report.md" && ok "the report carries the readback's summary" || bad "no readback summary in the report"
 
@@ -417,10 +418,10 @@ carry_on cut -- --save-digest "$(printf 'c%.0s' {1..64})"
 refused "another save than the one named" "not the save asked for"
 carry_on cut STUB_BUILD=d --
 refused "another build" "compiled files here are not the ones"
-cp "$WORK/.env" "$WORK/.env.kept"; echo 'TREASURY_ADDRESS=0x5555555555555555555555555555555555555555' >> "$WORK/.env"
+cp "$WORK/settings.env" "$WORK/settings.kept"; echo 'TREASURY_ADDRESS=0x5555555555555555555555555555555555555555' >> "$WORK/settings.env"
 carry_on cut --
 refused "other settings" "settings are not the ones"
-cp "$WORK/.env.kept" "$WORK/.env"
+cp "$WORK/settings.kept" "$WORK/settings.env"
 echo x > "$CONTRACTS_DIR/script/rehearse-test-probe-$$"
 carry_on cut --
 refused "another tree" "not the tree the run was saved with"

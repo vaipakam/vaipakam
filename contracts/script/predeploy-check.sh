@@ -657,10 +657,10 @@ else
   FAIL=1
 fi
 
-# ── 1g0. Deploy inputs guard ───────────────────────────────────────────
-# deploy-inputs.json names every variable a deploy reads, and a rehearsal's
-# verdict covers only what it names. A script that reads another one is refused
-# here, not found at the next rehearsal. Parser AST only, like 1g.
+# ── 1g0. Deploy inputs guard (#3891) ──────────────────────────────────
+# Every variable an operator script reads is in deploy-inputs.json, so the
+# digest that ties a rehearsal to a deploy covers it and a wrong name in a
+# settings file is refused. Parser AST and shell text, like 1g.
 echo
 echo "[predeploy 1g0/4] deploy inputs guard (#3891)"
 if [ "$BUILD_OK" -ne 1 ]; then
@@ -669,7 +669,7 @@ if [ "$BUILD_OK" -ne 1 ]; then
 elif node "$SCRIPT_DIR/rehearsal-inputs.mjs" check; then
   : # the script prints its own line
 else
-  echo "  ✗ deploy inputs guard failed — name the variable in deploy-inputs.json (see above)" >&2
+  echo "  ✗ deploy inputs guard failed — name the variable in contracts/deploy-inputs.json (see above)" >&2
   FAIL=1
 fi
 
