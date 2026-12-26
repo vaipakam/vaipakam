@@ -205,5 +205,26 @@ for name in 'Close a recovered probe alert' 'Close a recovered health alert' 'Al
   esac
 done
 
+# A partly judged run says what it keeps: the record names k1 and k2, so the
+# post and the chat's payload carry both problems, not only this run's.
+said() { jq -n --arg at "$(at "$1")" --arg k "$2" '{author:{login:"app/github-actions"},createdAt:$at,url:"u",comments:[],
+  body:("intro\n\n- site A is behind\n- site B is behind\n\nRun: r\n\n<!-- m: " + $k + " -->")}' > "$work/issue.json"; }
+payload() {
+  local label=$1 want=$2
+  if [ "$(cat "$work/payload.txt")" = "$want" ]; then printf '  ok    %s\n' "$label"
+  else printf '  FAIL  %s\n' "$label" >&2; cat "$work/payload.txt" >&2; fail=1; fi
+}
+said 5 k1,k2
+run 'partly judged, chat never took it: sent again' unhealthy k1 true - JUDGED=some TG_CONFIGURED=true PROBLEMS='site A is behind'
+payload 'the resent message carries what the record names' $'site A is behind\nsite B is behind'
+said 168 k1,k2
+run 'partly judged repeat: the post carries the kept problem' unhealthy k1 true '- site B is behind' JUDGED=some PROBLEMS='site A is behind'
+said 5 k1,k2
+run 'partly judged, a new key: the post carries all of them' unhealthy k3 true '- site B is behind' JUDGED=some PROBLEMS='site C is behind'
+payload 'and so does the message' $'site C is behind\nsite A is behind\nsite B is behind'
+said 5 k1,k2
+run 'a full run says only what it found' unhealthy k1 true - JUDGED=all PROBLEMS='site A is behind'
+payload 'nothing is carried' 'site A is behind'
+
 [ "$fail" -eq 0 ] && echo "alert-issue step fixtures OK"
 exit "$fail"

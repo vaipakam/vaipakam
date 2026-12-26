@@ -219,35 +219,40 @@ jobs:
           STATE: ${{ steps.state.outputs.state }}
           TG_CONFIGURED: ${{ secrets.TG_OPS_BOT_TOKEN != '' && secrets.TG_OPS_CHAT_ID != '' }}
         run: |
+          # What this run's post says, and so what the chat is sent: the
+          # problem lines go to a file the Telegram step reads.
           if [ "$STATE" = "unhealthy" ]; then
             title="$UNHEALTHY_TITLE"
             first_repeat_days="$UNHEALTHY_REPEAT_DAYS"
             repeat_days="$UNHEALTHY_REPEAT_DAYS"
-            {
-              printf '%s\n\n' "$UNHEALTHY_INTRO"
-              printf '%s\n' "$PROBLEMS" | sed 's/^/- /'
-            } > "$RUNNER_TEMP/alert.md"
+            printf '%s\n' "$PROBLEMS" > "$RUNNER_TEMP/payload.txt"
           else
             title="$BROKEN_TITLE"
             first_repeat_days="$BROKEN_FIRST_REPEAT_DAYS"
             repeat_days="$BROKEN_REPEAT_DAYS"
             KEYS="probe-not-running"
-            {
-              printf '%s\n' "$BROKEN_BODY"
-              echo "(probe job: $PROBE_RESULT, checker: ${VERDICT:-not run})"
-            } > "$RUNNER_TEMP/alert.md"
           fi
-          {
-            echo
-            echo "Run: $RUN_URL"
-            echo
-            printf '%s\n' "$FOOTER"
-          } >> "$RUNNER_TEMP/alert.md"
+          compose() {
+            {
+              if [ "$STATE" = "unhealthy" ]; then
+                printf '%s\n\n' "$UNHEALTHY_INTRO"
+                sed 's/^/- /' "$RUNNER_TEMP/payload.txt"
+              else
+                printf '%s\n' "$BROKEN_BODY"
+                echo "(probe job: $PROBE_RESULT, checker: ${VERDICT:-not run})"
+              fi
+              echo
+              echo "Run: $RUN_URL"
+              echo
+              printf '%s\n' "$FOOTER"
+            } > "$RUNNER_TEMP/alert.md"
+          }
           export TITLE="$title"
           open=$(timeout 30 gh issue list --repo "$GITHUB_REPOSITORY" --state open --label infra \
             --search "in:title \"$title\"" --json number,title \
             -q "[.[] | select(.title == env.TITLE)][0].number // empty")
           if [ -z "$open" ]; then
+            compose
             echo "<!-- $MARKER: $KEYS -->" >> "$RUNNER_TEMP/alert.md"
             url=$(timeout 30 gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label infra \
               --assignee "$ASSIGNEE" --body-file "$RUNNER_TEMP/alert.md")
@@ -261,10 +266,10 @@ jobs:
           # only when the issue was opened by the workflow's bot, comments only
           # when the bot wrote them.
           #
-          # Five fields come back: the hours since the last notice, the hours
+          # Six fields come back: the hours since the last notice, the hours
           # since the first notice of the unbroken run of this same condition,
-          # whether the chat took the last notice, its address, and what it
-          # named. The history is read into a variable first, so a failed read
+          # whether the chat took the last notice, its address, its text
+          # (base64) and what it named. The history is read into a variable first, so a failed read
           # fails the step even when it printed a row.
           # shellcheck disable=SC2016  # the $ names in the query are jq's own
           history=$(timeout 30 gh issue view "$open" --repo "$GITHUB_REPOSITORY" --json author,body,createdAt,comments,url \
@@ -272,12 +277,12 @@ jobs:
                 def hours: ((now - (. | fromdateiso8601)) / 3600) | floor;
                 ([select(bot) | {at: .createdAt, body, url}] + [.comments[] | select(bot) | {at: .createdAt, body, url}])
                 | map(. as $n | ([.body | capture("<!-- " + env.MARKER + ": (?<k>[^ ]*) -->"; "g").k] | last // empty) as $k
-                    | {at: $n.at, k: $k, url: $n.url,
+                    | {at: $n.at, k: $k, url: $n.url, body: $n.body,
                        told: ($n.body | sub("\\s+$"; "") | endswith("<!-- " + env.MARKER + "-told: " + $k + " -->"))})
-                | (reduce .[] as $n (null; if . != null and .k == $n.k then .at = $n.at | .url = $n.url | .told = $n.told else $n + {first: $n.at} end)) as $l
-                | if $l == null then "0 0 false - unrecorded"
-                  else "\($l.at | hours) \($l.first | hours) \($l.told) \($l.url) \($l.k)" end')
-          read -r since_last since_first told post last <<< "$history"
+                | (reduce .[] as $n (null; if . != null and .k == $n.k then .at = $n.at | .url = $n.url | .body = $n.body | .told = $n.told else $n + {first: $n.at} end)) as $l
+                | if $l == null then "0 0 false - - unrecorded"
+                  else "\($l.at | hours) \($l.first | hours) \($l.told) \($l.url) \($l.body | @base64) \($l.k)" end')
+          read -r since_last since_first told post said last <<< "$history"
           if [ -z "${last:-}" ]; then
             echo "::error title=Alert::could not read #$open, so this run cannot tell whether its condition was already announced"
             exit 1
@@ -294,6 +299,15 @@ jobs:
               if [ "$union" = "$recorded" ]; then same=yes; KEYS="$last"; else KEYS="$union"; fi
             fi
           fi
+          # A partly judged run keeps the earlier record's keys, so it keeps
+          # what that record said about them too: whatever is marked as told
+          # has been in the message. Its problem lines are its "- " lines.
+          if [ "$STATE" = "unhealthy" ] && [ "$JUDGED" = "some" ] && [ "$last" != "unrecorded" ]; then
+            printf '%s' "$said" | base64 -d | tr -d '\r' | sed -n 's/^- //p' \
+              | { grep -vxF -f "$RUNNER_TEMP/payload.txt" || true; } > "$RUNNER_TEMP/carried.txt"
+            cat "$RUNNER_TEMP/carried.txt" >> "$RUNNER_TEMP/payload.txt"
+          fi
+          compose
           echo "<!-- $MARKER: $KEYS -->" >> "$RUNNER_TEMP/alert.md"
           if [ "$same" = "yes" ]; then
             # Announced only once so far: the first repeat's interval applies.
@@ -342,6 +356,9 @@ jobs:
             exit 0
           fi
           if [ "$STATE" = "unhealthy" ]; then
+            # The lines of the post this message is marked against. Without
+            # that file (the issue step failed early) this run's own lines.
+            if [ -s "$RUNNER_TEMP/payload.txt" ]; then PROBLEMS=$(cat "$RUNNER_TEMP/payload.txt"); fi
             # Telegram refuses a message over 4096 characters, and a probe
             # with many problems is exactly when the alert must arrive. Whole
             # lines are kept while they fit a budget that leaves room for the
