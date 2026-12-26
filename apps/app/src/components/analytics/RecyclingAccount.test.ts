@@ -1221,3 +1221,20 @@ describe('RecyclingAccount — locale and posture', () => {
     expect(r.html.toLowerCase()).not.toMatch(/\bapr\b|\bapy\b|yield/);
   });
 });
+
+describe('while the records are still being replayed', () => {
+  it('states no total as zero and lists no day, and keeps the backing reading', () => {
+    const r = render(series({
+      pending: 'replaying',
+      scope: 'empty',
+      fromDay: null,
+      toDay: null,
+      coverageFromDay: null,
+      daily: [],
+      cumulative: null,
+    }));
+    expect(r.textOf('recycling-absorbed')).toBe(copy.loopClosure.notRecorded);
+    expect(r.html).not.toContain('recycling-no-days');
+    expect(r.html).toContain('recycling-backing');
+  });
+});

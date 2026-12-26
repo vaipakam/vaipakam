@@ -1066,6 +1066,8 @@ The unit half, `src/data/rewardExpiry.test.ts`, pins soonest non-zero selection 
 
 **Block finality (#2210).** The spec also asserts the reading states, under the label "Block confirmed by the chain as settled", one of three answers: the default variant reads "Yes", the `estimated-block` variant (the same reading pinned to an estimated block) reads "No, estimated" with the note on what an estimated block means (shown only then), and the `older-reading` variant (`blockSettled: null`) reads "Not recorded". The parser refuses a non-boolean flag, and a body without the field, as malformed; `null` is the only "not recorded" (`src/data/recycling.test.ts`); the component test covers all three answers and that the note appears only beside the estimate (`src/components/analytics/RecyclingAccount.test.ts`). Not driven locally in the #2210 change: the Playwright spec runs in CI's fork-tier job.
 
+**Replay in progress.** While the indexer is still replaying a chain's records it serves no day and no total; the page shows each total as not yet recorded and keeps the backing reading. Covered by unit tests (`src/data/recycling.test.ts`, `src/components/analytics/RecyclingAccount.test.ts`), not by the spec.
+
 **Live-only reason.** —
 
 <a id="cov-loop-closure-on-analytics-rl-2-1303"></a>
