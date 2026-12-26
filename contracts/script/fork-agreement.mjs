@@ -84,6 +84,9 @@ export function readForks(text) {
     if (!line) continue;
     const [chain, chainId, block, url] = line.split('\t');
     if (!url) throw new Error('the list of forks is not chain, chain id, block and address');
+    if (![chainId, block].every((n) => /^[1-9][0-9]{0,15}$/.test(n)) || !/^http:\/\/127\.0\.0\.1:[0-9]{1,5}\/?$/.test(url)) {
+      throw new Error('the list of forks names something that is not a fork on this machine');
+    }
     forks.set(chain, { chain, chainId: Number(chainId), block: Number(block), url });
   }
   return [...forks.values()];

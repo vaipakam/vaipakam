@@ -32,7 +32,7 @@ async function run({ provider = GOOD, fork = GOOD, second = GOOD, named = true, 
   console.log = () => {};
   console.error = (l) => err.push(l);
   try {
-    writeFileSync(join(dir, 'forks.tsv'), `base-sepolia\t84532\t100\t${all[1].url}\n`);
+    writeFileSync(join(dir, 'forks.tsv'), `base-sepolia\t84532\t100\t${all[1].url.replace('/KEY123', '')}\n`);
     const code = await main(['check', '--forks', join(dir, 'forks.tsv'), '--out', join(dir, 'o.json'), 'base-sepolia=BASE_SEPOLIA_RPC_URL'], {
       env: set ? { BASE_SEPOLIA_RPC_URL: all[0].url } : {},
       second: { providers: named ? { 84532: { operator: 'Other', url: all[2].url } } : {} },
@@ -76,5 +76,11 @@ test('a fork that is not the provider\'s block, a block nobody has, no second pr
 });
 
 test('the latest line of a chain is the fork that runs', () => {
-  assert.deepEqual(readForks('a\t1\t5\thttp://x\na\t1\t6\thttp://y\n'), [{ chain: 'a', chainId: 1, block: 6, url: 'http://y' }]);
+  assert.deepEqual(readForks('a\t1\t5\thttp://127.0.0.1:8545\na\t1\t6\thttp://127.0.0.1:8546\n'), [{ chain: 'a', chainId: 1, block: 6, url: 'http://127.0.0.1:8546' }]);
+});
+
+test('the list names only forks on this machine, by plain numbers', () => {
+  for (const line of ['a\t1\t5\thttps://example.org', 'a\t1\t5\thttp://127.0.0.1.example.org', 'a\tx\t5\thttp://127.0.0.1:1', 'a\t1\t5e3\thttp://127.0.0.1:1']) {
+    assert.throws(() => readForks(line), /not a fork on this machine/, line);
+  }
 });
