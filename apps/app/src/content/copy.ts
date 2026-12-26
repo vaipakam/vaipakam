@@ -814,6 +814,7 @@ const copySource = {
     testAlertButton: 'Send a test alert',
     testAlertNote:
       'Once you’ve sent the code to the bot, tap this — we’ll push one message to your Telegram to prove it’s connected. Your wallet signs a short, free message first.',
+    testAlertLinkedNote: 'A test alert asks for a free signature too, and sends one message to this chat.',
     testAlertSending: 'Sending your test alert…',
     testAlertSent:
       'Test alert sent — check Telegram. Your alerts for this wallet are now on.',
