@@ -341,8 +341,8 @@ forge() {
 # rehearsal_ledgered_forge ARGS... — one broadcast under the sending program's
 # ledger (#5225 part 6, broadcast-ledger.mjs): a call a stopped run already
 # made is not sent twice, and one it left half sent is finished from its
-# journal. The runner names the folder; a rehearsal and a run by hand have
-# none, so nothing changes for them.
+# journal. The runner (run-deploy.mjs) names the folder, live and in a
+# rehearsal alike; a step run by hand has none, so nothing changes for it.
 rehearsal_ledgered_forge() {
   local ledger answer key chain journals
   ledger="$_REHEARSAL_LIB_DIR/../broadcast-ledger.mjs"

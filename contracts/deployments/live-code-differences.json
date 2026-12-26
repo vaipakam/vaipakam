@@ -1,0 +1,4 @@
+{
+  "_readme": "#5225. Contracts whose running code may differ from the rehearsal's, by contract name, each with its reason. After a deploy, run-deploy.mjs compares the code at every address with the signed rehearsal's (live-code.mjs) and refuses any other difference. A name goes on this list only when its code holds a value of the moment it was made.",
+  "contracts": {}
+}

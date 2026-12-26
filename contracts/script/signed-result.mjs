@@ -80,7 +80,7 @@ const SIGNED = 'signed.json';
 const SIGNATURE = 'signed.sigstore.json';
 const ARCHIVE = 'build.tar.gz';
 /** What the rehearsal folder gives the release, beside the build archive. */
-const FROM_RUN = ['verdict.json', 'report.md', 'plan.txt', 'build-files.txt', 'fork-agreement.json'];
+const FROM_RUN = ['verdict.json', 'report.md', 'plan.txt', 'build-files.txt', 'fork-agreement.json', 'live-code.json'];
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}$/;

@@ -605,3 +605,9 @@ test('no step starts forge around the wrapper that adds --no-compile', () => {
     assert.match(l, /(^|[\s;(])forge script /, l);
   }
 });
+
+test('no plan line stops reading a cast answer early', () => {
+  // `cast … | head` closes the pipe while cast may still be writing. The hand
+  // lines run with pipefail, so that race then stops the deploy (#5225).
+  for (const l of plan().split('\n').filter((x) => x.startsWith('cmd '))) assert.doesNotMatch(l, /\|\s*head\b/, l);
+});

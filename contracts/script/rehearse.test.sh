@@ -153,13 +153,19 @@ driver() {
   shift
   OUT=$(env "${envs[@]+"${envs[@]}"}" RH_SKIP_FORKS=1 RH_FAKE_FORKS="base-sepolia=http://127.0.0.1:1 arb-sepolia=http://127.0.0.1:2" \
     RH_FORGE="$WORK/bin/stub-ok" RH_PREDEPLOY="$WORK/bin/stub-ok" RH_LAYOUT_GUARD="$WORK/bin/stub-ok.mjs" \
-    RH_BUILD_OUTPUT="$WORK/bin/build-output.mjs" RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_SETTINGS_FILE="$WORK/settings.env" RH_READBACK="$WORK/bin/readback.mjs" \
+    RH_BUILD_OUTPUT="$WORK/bin/build-output.mjs" RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_SETTINGS_FILE="$WORK/settings.env" RH_READBACK="$WORK/bin/readback.mjs" RH_LIVE_CODE="$WORK/bin/live-code.mjs" \
     RH_CAST="$WORK/bin/cast" RH_SMOKE_RUN="$WORK/bin/smoke" RH_SCENARIOS_RUN="$WORK/bin/scenarios" RH_FLOWS_DIR="$WORK/flows" STUB_CAST_LOG="$WORK/cast.log" \
     RH_INDEXER_DB="${RH_INDEXER_DB:-$WORK/bin/d1}" RH_OFFCHAIN="${RH_OFFCHAIN:-$WORK/bin/offchain}" RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-$WORK/bin/publish}" \
     bash "$HERE/rehearse.sh" "$@" 2>&1)
   RC=$?
 }
 echo 'process.exit(0)' > "$WORK/bin/stub-ok.mjs"
+# The code at each address, read off a fork: live-code.test.mjs tests the real one.
+cat > "$WORK/bin/live-code.mjs" <<'S'
+import { writeFileSync } from 'node:fs';
+writeFileSync(process.argv[process.argv.indexOf('--out') + 1], '{"kind":"vaipakam-rehearsed-code","chains":{}}\n');
+console.log('stub');
+S
 # The build-output stub: this test builds nothing, so it answers for a build of
 # one file. The real script is tested in build-output.test.mjs.
 cat > "$WORK/bin/build-output.mjs" <<'S'
@@ -394,7 +400,7 @@ CUT_PLAN="$GOOD"$'\nrelay base-sepolia arb-sepolia'
 # records, each step's own log, and the verdict without its times and saves.
 records() {
   (cd "$1" && find . -type f ! -name driver.log ! -name times.tsv ! -name 'tree.*' ! -name report.md ! -name verdict.json ! -name build.log | sort \
-    | while IFS= read -r f; do printf '%s ' "$f"; sed -E "s/t-(uncut|cut)-$$/RUN/g; s/clock=[^ ]*//" "$f" | sha256sum; done)
+    | while IFS= read -r f; do printf '%s ' "$f"; sed -E "s/t-(uncut|cut)-$$/RUN/g; s/clock=[^ ]*//; s/\"at\":\"[^\"]*\"//" "$f" | sha256sum; done)
   jq -S 'del(.createdAt, .forkTakenAt, .saves)' "$1/verdict.json"
 }
 drive uncut "$CUT_PLAN" RH_RELAY="$WORK/bin/relay" RH_FORK_SCENARIOS=1

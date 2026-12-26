@@ -42,7 +42,10 @@
  *
  * It reads the RPC address from the forge arguments and the signing keys from
  * the environment, prints neither, and in a rehearsal sends from the
- * impersonated addresses, like every other send there.
+ * impersonated addresses, like every other send there. `cast` takes a key as
+ * an argument, both where this module asks for a key's address and where it
+ * sends, so the key is in that process's arguments while it runs: only the
+ * same account and root can read them there (ops/deploy-machine/README.md).
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -262,6 +265,16 @@ function setForgeNoteAside(cacheRoot, script, chainId, key) {
   rmSync(to, { recursive: true, force: true });
   mkdirSync(join(to, '..'), { recursive: true });
   renameSync(from, to);
+}
+
+/** The scripts of a line's folder whose broadcast was begun and not finished. */
+export function unfinishedCalls(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((f) => f.isFile() && f.name.endsWith('.json') && f.name !== 'seen.json')
+    .map((f) => readJson(join(dir, f.name)))
+    .filter((e) => e.state === 'begun')
+    .map((e) => e.script);
 }
 
 export async function before({ dir, records, broadcastRoot, cacheRoot = '', forgeArgs, env, log, fetchImpl = fetch, exec = execFileSync, wait = sleep }) {
