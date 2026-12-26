@@ -223,13 +223,18 @@ rh_fork_resume() {
   RH_LAST_URL="$url"
 }
 
-# rh_fork_stop_all — stop every fork this driver started.
+# rh_fork_stop_all — stop every fork this driver started. A node that has not
+# ended RH_STOP_SECONDS after it was asked to is ended without asking: one with
+# a read outstanding at its provider can otherwise hold the driver open for good.
+RH_STOP_SECONDS="${RH_STOP_SECONDS:-15}"
 rh_fork_stop_all() {
-  local pid
+  local pid until_s=$((SECONDS + RH_STOP_SECONDS))
   for pid in "${RH_FORK_PIDS[@]+"${RH_FORK_PIDS[@]}"}"; do
     kill "$pid" 2>/dev/null || true
   done
   for pid in "${RH_FORK_PIDS[@]+"${RH_FORK_PIDS[@]}"}"; do
+    while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$until_s" ]; do sleep 0.2; done
+    kill -9 "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
   RH_FORK_PIDS=()

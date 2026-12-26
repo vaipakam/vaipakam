@@ -127,6 +127,11 @@ fi
 
 rh_fork_stop_all
 if ! cast chain-id --rpc-url "$URL" >/dev/null 2>&1; then ok "stopping ends every fork"; else bad "a fork outlived stop"; fi
+# A node that does not end when asked must not hold the driver open.
+bash -c 'trap "" TERM; while :; do sleep 1; done' &
+stuck=$!; RH_FORK_PIDS=("$stuck"); sleep 0.5; SECONDS=0
+RH_STOP_SECONDS=1 rh_fork_stop_all
+if ! kill -0 "$stuck" 2>/dev/null && [ "$SECONDS" -lt 5 ]; then ok "a node that ignores the stop is ended"; else bad "a stuck node held the stop for $SECONDS s"; fi
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails fork case(s) failed." >&2; exit 1; fi
