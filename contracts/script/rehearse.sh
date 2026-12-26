@@ -448,6 +448,10 @@ continue_run() {
     FORK_BLOCK[$c]=$(jq -r .forkBlock <<<"$facts")
     log "  ✓ $c carried on from block $(jq -r .latestBlock <<<"$facts") (forked at ${FORK_BLOCK[$c]})"
   done
+  if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
+    # shellcheck disable=SC2046 # loopback URLs, no spaces
+    rh_clock_align $(fork_urls) || return 1
+  fi
   UNITS_DONE=$(save_field unitsDone)
   LAST_UNIT=$(save_field lastUnit)
   mapfile -t SAVES < <(jq -r '.saves[]' "$SAVE_FILE"); SAVES+=("$SAVE_DIGEST")
@@ -836,7 +840,6 @@ for s in "${STEP_LINES[@]}"; do
       ;;
     clock)
       arg="${words[1]}"
-      first="${CHAINS[0]}"
       if [ "$arg" = "armed" ] || [ "$arg" = "grace" ]; then
         # Read from the chain itself, never a fixed distance: the armed day's
         # start (a future anchor or a late-day arming would miss it), or the
@@ -844,7 +847,8 @@ for s in "${STEP_LINES[@]}"; do
         ac="${words[2]}"
         ad=$(jq -r '.diamond // empty' "$SCRATCH/$ac/addresses.json" 2>/dev/null)
         [ -n "$ad" ] || { FAILED_STAGE="steps (plan:$ln clock $arg: no Diamond recorded on $ac)"; exit 1; }
-        now=$(cast block latest --field timestamp --rpc-url "${FORK_URL[$first]}" 2>/dev/null || true)
+        # shellcheck disable=SC2046 # loopback URLs, no spaces
+        now=$(rh_clock_now $(fork_urls) || true)
         if [ "$arg" = "armed" ]; then
           launch=$(cast call "$ad" 'getInteractionLaunchTimestamp()(uint256)' --rpc-url "${FORK_URL[$ac]}" 2>/dev/null | cut -d' ' -f1 || true)
           armed=$(cast call "$ad" 'getGovernorCommitState()(uint256,uint256,uint256,uint256)' --rpc-url "${FORK_URL[$ac]}" 2>/dev/null | sed -n 1p | cut -d' ' -f1 || true)
@@ -861,7 +865,8 @@ for s in "${STEP_LINES[@]}"; do
           target=$((now + grace + 1))
         fi
       elif [ "${arg:0:1}" = "@" ]; then target="${arg:1}"; else
-        now=$(cast block latest --field timestamp --rpc-url "${FORK_URL[$first]}")
+        # shellcheck disable=SC2046
+        now=$(rh_clock_now $(fork_urls))
         target=$((now + ${arg:1}))
       fi
       log "  → [$n] plan:$ln clock to $target"

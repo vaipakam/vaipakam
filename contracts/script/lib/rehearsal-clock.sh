@@ -14,8 +14,8 @@ target="${1:?usage: rehearsal-clock.sh <target-time>}"
 read -r -a urls <<<"$RH_CLOCK_URLS"
 for u in "${urls[@]}"; do
   rehearsal_is_loopback_url "$u" || { echo "rehearsal-clock.sh: $u is not on loopback" >&2; exit 2; }
-  t=$(cast block latest --field timestamp --rpc-url "$u")
-  [ "$t" -ge "$target" ] && target=$((t + 1))
 done
+now=$(rh_clock_now "${urls[@]}")
+if [ "$now" -ge "$target" ]; then target=$((now + 1)); fi
 rh_clock_set "$target" "${urls[@]}"
 echo "rehearsal clock: every fork at $target"

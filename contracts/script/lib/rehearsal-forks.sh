@@ -259,15 +259,24 @@ rh_clock_set() {
   done
 }
 
-# rh_clock_align URL... — move every fork to the latest of their times, so a
-# run starts with one clock.
-rh_clock_align() {
+# rh_clock_now URL... — the latest of the forks' times. Between two clock steps
+# each fork's blocks follow its own transactions, so only the latest of them is
+# a time every fork can still be moved to.
+rh_clock_now() {
   local url t max=0
   for url in "$@"; do
     t=$(cast block latest --field timestamp --rpc-url "$url" 2>/dev/null) || return 1
-    [ "$t" -gt "$max" ] && max=$t
+    if [ "$t" -gt "$max" ]; then max=$t; fi
   done
-  rh_clock_set "$((max + 1))" "$@"
+  echo "$max"
+}
+
+# rh_clock_align URL... — move every fork to the latest of their times, so a
+# run starts, or is carried on, with one clock.
+rh_clock_align() {
+  local now
+  now=$(rh_clock_now "$@") || return 1
+  rh_clock_set "$((now + 1))" "$@"
 }
 
 # rh_feeds_restamp SLUG URL GUARD FROM_BLOCK STANDIN_CODE OUT_TSV — after a

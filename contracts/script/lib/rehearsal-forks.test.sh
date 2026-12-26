@@ -80,10 +80,17 @@ URL2="$RH_LAST_URL"
 rh_clock_align "$URL" "$URL2" || bad "align"
 t1=$(cast block latest --field timestamp --rpc-url "$URL"); t2=$(cast block latest --field timestamp --rpc-url "$URL2")
 [ "$t1" = "$t2" ] && ok "aligned forks share one time" || bad "aligned $t1 vs $t2"
+# A fork ahead of the others sets the time that all of them can be moved to.
+rh_clock_set $((t1 + 60)) "$URL2" || bad "one fork ahead"
+[ "$(rh_clock_now "$URL" "$URL2")" = "$((t1 + 60))" ] && [ "$(rh_clock_now "$URL2" "$URL")" = "$((t1 + 60))" ] \
+  && rh_clock_set "$(rh_clock_now "$URL" "$URL2")" "$URL" "$URL2" && ok "the forks' time is that of the one furthest ahead" || bad "the forks' time: $(rh_clock_now "$URL" "$URL2") not $((t1 + 60))"
 rh_clock_set $((t1 + 86400)) "$URL" "$URL2" || bad "clock step"
 t1=$(cast block latest --field timestamp --rpc-url "$URL"); t2=$(cast block latest --field timestamp --rpc-url "$URL2")
 [ "$t1" = "$t2" ] && ok "a clock step moves every fork to the same time" || bad "stepped $t1 vs $t2"
 if ! rh_clock_set $((t1 - 10)) "$URL" "$URL2" 2>/dev/null; then ok "the clock refuses to move backwards"; else bad "moved backwards"; fi
+RH_CLOCK_URLS="$URL $URL2" bash "$HERE/rehearsal-clock.sh" $((t1 - 10)) >/dev/null
+[ "$(cast block latest --field timestamp --rpc-url "$URL")" -gt "$t1" ] && [ "$(cast block latest --field timestamp --rpc-url "$URL")" = "$(cast block latest --field timestamp --rpc-url "$URL2")" ] \
+  && ok "a flow's wait for a time gone by moves every fork just past the latest" || bad "a flow's wait"
 
 # ── a fork saved, stopped and carried on (#5225, part 3) ──
 rh_clock_set $((t1 + 86400)) "$URL" "$URL2" || bad "clock step before the save"
