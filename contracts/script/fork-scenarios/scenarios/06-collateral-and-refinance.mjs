@@ -13,7 +13,7 @@
  *    That is worth observing rather than trusting.
  */
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, readPositionNft, STATUS, approveDiamond, txValidUntil, createOfferArgs, attachPayoffPermitIfRouted, ZERO, acceptOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, lifSplit, liveFees, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, readPositionNft, STATUS, approveDiamond, txValidUntil, createOfferArgs, attachPayoffPermitIfRouted, ZERO, acceptOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, lifSplit, liveFees, bothNfts, NFT_STATUS, perSecondInterest } from '../lib/flow.mjs';
 import { chainNow, f18 } from '../lib/chain.mjs';
 import { simulate } from '../lib/errors.mjs';
 import { cannotContinue, check, expectEq, expectLedger, expectRefusal } from '../lib/report.mjs';
@@ -53,30 +53,43 @@ export async function run() {
     const overshoot = await simulate(DIAMOND, ABIS.partialWithdrawal, 'partialWithdrawCollateral', [loanId, maxAmount + 1n], borrower.address);
     expectRefusal('A6.2', 'one wei past the quoted maximum is refused, not silently clamped', overshoot, 'HealthFactorTooLow');
 
+    // The debt grows by the second, so the quoted maximum is exact only at the
+    // quote's own block and a borrower who sends it later is refused by a few
+    // wei. The release therefore leaves what two minutes of interest need:
+    // that interest's value at the loan's floor and liquidation line, in
+    // collateral.
+    const opened = await read(ABIS.loan, 'getLoanDetails', [loanId]);
+    const [cP, cD] = await read(ABIS.oracle, 'getAssetPrice', [collateral]);
+    const [pP, pD] = await read(ABIS.oracle, 'getAssetPrice', [lending]);
+    const growth = perSecondInterest(opened.principal, opened.interestRateBps, 120n) + 1n;
+    const slack = (growth * pP * 10n ** BigInt(cD) * opened.minHealthFactorAtInit * 10_000n)
+      / (cP * 10n ** BigInt(pD) * 10n ** 18n * BigInt(opened.liquidationLtvBpsAtInit)) + 1n;
+    const released = maxAmount - slack;
+
     const posBefore = await positionOf(loanId);
     const before = await snapshot(tokens, holders);
-    const receipt = await tx(borrower, { address: DIAMOND, abi: ABIS.partialWithdrawal, functionName: 'partialWithdrawCollateral', args: [loanId, maxAmount] }, 'partialWithdrawCollateral');
+    const receipt = await tx(borrower, { address: DIAMOND, abi: ABIS.partialWithdrawal, functionName: 'partialWithdrawCollateral', args: [loanId, released] }, 'partialWithdrawCollateral');
     const after = await snapshot(tokens, holders);
     const closingHf = await read(ABIS.risk, 'calculateHealthFactor', [loanId]);
     const loan = await read(ABIS.loan, 'getLoanDetails', [loanId]);
-    check('A6.3', 'releasing the whole quoted surplus leaves the loan Active, still above the floor, with its recorded collateral reduced by exactly that amount',
-      String(loan.status) === '0' && closingHf >= loan.minHealthFactorAtInit && parseUnits('2.5', 18) - loan.collateralAmount === maxAmount,
+    check('A6.3', 'releasing the quoted surplus, less two minutes of interest, leaves the loan Active, still above the floor, with its recorded collateral reduced by exactly that amount',
+      String(loan.status) === '0' && closingHf >= loan.minHealthFactorAtInit && parseUnits('2.5', 18) - loan.collateralAmount === released,
       `gas=${receipt.gasUsed} status=${loan.status} HF ${f18(openedHf)} -> ${f18(closingHf)} collateral ${f18(loan.collateralAmount)}`);
     // The borrower-position NFT holder is the borrower here, so the release
-    // lands in their wallet — straight out of their own vault.
-    expectLedger('A6.3b', 'the released collateral moves exactly: out of the borrower\'s vault into their wallet',
-      before, after, { 'collateral.borrowerVault': -maxAmount, 'collateral.borrowerEOA': maxAmount }, `released=${f18(maxAmount)}`);
+    // stays in the vault it is already in and only stops being pledged.
+    expectLedger('A6.3b', 'the release moves no token: the collateral stays in the borrower\'s own vault, no longer pledged',
+      before, after, {}, `released=${f18(released)}`);
     // The recorded collateral AND the lien fall by exactly the release —
     // otherwise risk math or a later claim would stand on collateral that has
     // already left the vault.
     await expectPosition('A6.3c', 'the release changes the position exactly: recorded collateral and lien amount both down by the released amount, nothing else',
-      loanId, posBefore, { collateralAmount: posBefore.collateralAmount - maxAmount, lienAmount: posBefore.lienAmount - maxAmount });
+      loanId, posBefore, { collateralAmount: posBefore.collateralAmount - released, lienAmount: posBefore.lienAmount - released });
 
     // Having released the surplus, there is none left to release.
     const again = await read(ABIS.partialWithdrawal, 'calculateMaxWithdrawable', [loanId]);
     const againAmount = Array.isArray(again) ? again[0] : again;
-    check('A6.4', 'a second quote reports no remaining surplus', againAmount === 0n,
-      `maxWithdrawable now ${f18(againAmount)}`);
+    check('A6.4', 'a second quote reports no more than the interest allowance that was left', againAmount <= slack,
+      `maxWithdrawable now ${f18(againAmount)}, allowance ${f18(slack)}`);
 
   }
 
@@ -248,7 +261,7 @@ export async function run() {
             // stamps are the live configuration; the asset-derived risk stamps are
             // those the ORIGINAL loan carries on the same collateral under the same
             // configuration; an ERC-20 loan carries no rental prepay or buffer.
-            ...termsFromOffer(tagged), ...(await liveStamps(tagged.durationDays)),
+            ...termsFromOffer(tagged), ...(await liveStamps(tagged.durationDays, tagged.collateralAsset)),
             ...(await creationFields(accepted.receipt, posted.offerId, tagged.durationDays, outsider.address)),
             liquidationLtvBpsAtInit: oldLoan.liquidationLtvBpsAtInit, initLtvCapBpsAtInit: oldLoan.initLtvCapBpsAtInit,
             principalLiquidity: 0, collateralLiquidity: 0, prepayAmount: 0n, bufferAmount: 0n,
@@ -259,16 +272,16 @@ export async function run() {
           });
 
         // RefinanceFacet parks the old lender's payoff as their claim on the
-        // ORIGINAL loan; claiming it moves exactly principal + full-term
-        // interest net of the treasury fee (computed above) out of their vault.
+        // ORIGINAL loan: principal + full-term interest net of the treasury fee
+        // (computed above), in their own vault.
         await claimAndExpect({
           id: 'A6.10d', who: 'old lender', account: lender, fn: 'claimAsLender', loanId: oldLoanId, tokens, holders,
           before: await positionOf(oldLoanId),
-          moves: { 'lending.lenderVault': -(oldLoan.principal + oldInterest - oldCut), 'lending.lenderEOA': oldLoan.principal + oldInterest - oldCut },
+          owed: { lending: oldLoan.principal + oldInterest - oldCut },
           // The collateral carried over to the replacement, so the old
           // borrower has nothing to claim on this loan: the old lender's claim
           // is the last and settles it, leaving the old borrower receipt as it was.
-          changes: { lenderNftOwner: null, status: STATUS.Settled },
+          changes: { status: STATUS.Settled },
         });
       }
     }

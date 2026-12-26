@@ -112,12 +112,13 @@ async function runGates() {
     (await read(ABIS.profile, 'isKYCVerified', [borrower.address])) === false);
 
   // The gate is threshold-based and binds at ACCEPT, not at offer creation.
-  // The probe is a fixed $50,000-class offer; whether an unverified wallet
+  // The probe is a fixed $5,000-class offer, small enough for the
+  // collateral's exposure limit; whether an unverified wallet
   // needs KYC for it is the protocol's OWN answer (`meetsKYCRequirement` at
   // the probe's live numeraire value, thresholds and all), so the envelope is
   // that answer — a deployment whose thresholds sit above the probe does not
   // run it, rather than reporting its (correct) acceptance as a failure.
-  const bigParams = { amount: parseUnits('50000', 18), collateralAmount: parseUnits('60', 18) };
+  const bigParams = { amount: parseUnits('5000', 18), collateralAmount: parseUnits('6', 18) };
   const [bigPrice, bigFeedDec] = await read(ABIS.oracle, 'getAssetPrice', [MOCKS.liquidToken2]);
   const bigValue = (bigParams.amount * bigPrice) / 10n ** BigInt(bigFeedDec);
   const bigNeedsKyc = (await read(ABIS.profile, 'meetsKYCRequirement', [borrower.address, bigValue])) === false;
@@ -133,16 +134,16 @@ async function runGates() {
   const blockedAccept = await acceptOffer(offerId, offer, borrower, lender);
   // That the armed gate refuses the position-creating accept IS the knob's
   // purpose, so it is asserted by name.
-  expectRefusal('A5.9', 'with KYC armed, accepting a $50,000 offer as an unverified wallet is refused', blockedAccept, 'KYCRequired');
+  expectRefusal('A5.9', 'with KYC armed, accepting a $5,000 offer as an unverified wallet is refused', blockedAccept, 'KYCRequired');
   // Where the gate does NOT bind is written up as a FINDING (§4.2), not an
   // intended property — it lets a maker post an offer no taker may fill — so
   // it is observed and never certified.
   observe('A5.9b', 'with KYC armed, whether offer CREATION is gated too',
-    `createOffer($50k) -> ${bigCreate.ok ? 'allowed' : bigCreate.name}`);
+    `createOffer($5k) -> ${bigCreate.ok ? 'allowed' : bigCreate.name}`);
 
   await sendAs(ADMIN, { address: DIAMOND, abi: ABIS.admin, functionName: 'setKYCEnforcement', args: [false] });
   const retailAccept = await acceptOffer(offerId, offer, borrower, lender);
-  check('A5.10', 'on the retail posture the same $50,000 accept goes through', retailAccept.ok,
+  check('A5.10', 'on the retail posture the same $5,000 accept goes through', retailAccept.ok,
     retailAccept.ok ? `gas=${retailAccept.gas}` : retailAccept.reason);
 
   // -------------------------------------------------------------- illiquid

@@ -17,7 +17,7 @@ import { ABIS, FORCED_SALE_KIND, STATUS, claimAndExpect, forcedSaleQuote, delta,
 import { f18 } from '../lib/chain.mjs';
 import { MOCK_ADAPTER_ABI, repriceFaucetAsset, sendAsOwner, setFeedUsd, warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
-import { cannotContinue, check, expectEq, expectLedger, observe, expectRefusal, requireEnvelope } from '../lib/report.mjs';
+import { check, expectEq, expectLedger, observe, expectRefusal, requireEnvelope } from '../lib/report.mjs';
 
 
 /**
@@ -146,33 +146,16 @@ export async function run() {
   await expectPosition('A3.6c', 'the time-based default changes the position exactly: status Defaulted, both position NFTs "Loan Liquidated" because collateral was sold, the lien lowered to the unsold collateral — NFT holders and recorded terms unchanged',
     loanId, preDefaultPos, { status: STATUS.Defaulted, ...bothNfts(NFT_STATUS.LoanLiquidated), lienReleased: false, lienAmount: defaultW.unsold });
 
-  // Each side's claim must move exactly the share the default credited to
-  // that side's vault out to that side's wallet — both legs, and nothing else
-  // (not the Diamond, not the treasury, not the other side). Any collateral
-  // the sale did not take goes back with the borrower's claim.
-  const unsold = defaultW.unsold;
-  let claimPos = await positionOf(loanId);
-  for (const [side, fn, acct] of [['lender', 'claimAsLender', lender], ['borrower', 'claimAsBorrower', borrower]]) {
-    const credited = afterDefault[`lending.${side}Vault`] - beforeDefault[`lending.${side}Vault`];
-    const residual = side === 'borrower' ? unsold : 0n;
-    if (credited <= 0n && residual === 0n) cannotContinue(`A3.7.${side}`, `the default credited the ${side} nothing to claim`);
-    const before = await snapshot(tokens, holders);
-    const r = await tx(acct, { address: DIAMOND, abi: ABIS.claim, functionName: fn, args: [loanId] }, fn);
-    const after = await snapshot(tokens, holders);
-    expectLedger(`A3.7.${side}`, `after a default the ${side} sweeps exactly their credited share, vault → wallet, and nothing else moves`,
-      before, after, {
-        [`lending.${side}Vault`]: -credited,
-        [`lending.${side}EOA`]: credited,
-        [`collateral.${side}Vault`]: -residual,
-        [`collateral.${side}EOA`]: residual,
-      }, `gas=${r.gasUsed} credited=${f18(credited)} unsoldCollateral=${f18(residual)}`);
-    // The claim spends that side's receipt; once BOTH sides have claimed the
-    // defaulted loan settles (the same closure rule as a repaid one).
-    const last = side === 'borrower';
-    await expectPosition(`A3.7.${side}.pos`, `after the ${side}'s default claim the position changes exactly: their NFT burned${last ? ', and with both sides claimed the loan Settled' : ''}`,
-      loanId, claimPos, { [`${side}NftOwner`]: null, ...(last ? { status: STATUS.Settled } : {}) });
-    claimPos = await positionOf(loanId);
-  }
+  // The default credited each side's share to that side's vault; the claims
+  // that follow are one sequence, the same for every forced close. Any
+  // collateral the sale did not take is the borrower's again.
+  await claimAndExpectClose('A3.7', loanId, {
+    lenderCredit: afterDefault['lending.lenderVault'] - beforeDefault['lending.lenderVault'],
+    borrowerCredit: afterDefault['lending.borrowerVault'] - beforeDefault['lending.borrowerVault'],
+    unsold: defaultW.unsold,
+    borrowerClaims: defaultW.borrower > 0n || defaultW.unsold > 0n,
+    tokens, holders,
+  });
 
   // ------------------------------------------------------- HF liquidation
   const { loanId: hfLoan } = await openLoan({ lender, borrower });
@@ -341,26 +324,22 @@ export async function run() {
 }
 
 /**
- * The claims after a forced close, in order: the lender sweeps their credit;
+ * The claims after a forced close, in order: the lender claims their credit;
  * when the borrower holds a claim (an extra in the lending asset, or
- * collateral the sale did not take) they sweep both, and the second claim
+ * collateral the sale did not take) they claim both, and the second claim
  * settles the loan; with none, the lender's claim alone settles it.
  */
 async function claimAndExpectClose(id, loanId, { lenderCredit, borrowerCredit, unsold, borrowerClaims, tokens, holders }) {
-  let pos = await positionOf(loanId);
-  pos = await claimAndExpect({
-    id: `${id}.lender`, who: 'lender', account: lender, fn: 'claimAsLender', loanId, tokens, holders, before: pos,
-    moves: { 'lending.lenderVault': -lenderCredit, 'lending.lenderEOA': lenderCredit },
-    changes: borrowerClaims ? { lenderNftOwner: null } : { lenderNftOwner: null, status: STATUS.Settled },
+  const pos = await claimAndExpect({
+    id: `${id}.lender`, who: 'lender', account: lender, fn: 'claimAsLender', loanId, tokens, holders, before: await positionOf(loanId),
+    owed: { lending: lenderCredit },
+    changes: borrowerClaims ? {} : { status: STATUS.Settled },
   });
   if (borrowerClaims) {
     await claimAndExpect({
       id: `${id}.borrower`, who: 'borrower', account: borrower, fn: 'claimAsBorrower', loanId, tokens, holders, before: pos,
-      moves: {
-        'lending.borrowerVault': -borrowerCredit, 'lending.borrowerEOA': borrowerCredit,
-        'collateral.borrowerVault': -unsold, 'collateral.borrowerEOA': unsold,
-      },
-      changes: { borrowerNftOwner: null, status: STATUS.Settled },
+      owed: { lending: borrowerCredit, collateral: unsold },
+      changes: { status: STATUS.Settled, lienReleased: true, lienAmount: 0n },
     });
   } else {
     check(`${id}.borrower`, 'with nothing left for the borrower, the borrower is credited nothing and the lender\'s claim alone settles the loan',

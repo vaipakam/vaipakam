@@ -8,7 +8,7 @@
  * repay leaves standing until the borrower claims.
  */
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, readPositionNft, STATUS, approveDiamond, createOffer, acceptOffer, delta, expectPosition, lifSplit, lifStampBps, liveFees, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, readPositionNft, STATUS, approveDiamond, createOffer, acceptOffer, claimAndExpect, delta, expectPosition, lifSplit, lifStampBps, liveFees, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { cannotContinue, check, expectEq, expectLedger } from '../lib/report.mjs';
 
@@ -72,13 +72,13 @@ export async function run() {
   const toTreasury = afterAccept['lending.treasury'] - afterCreate['lending.treasury'];
   expectEq('A2.6', 'the LIF is charged in the LENDING asset and, with no matcher slice on a direct accept, reaches the treasury whole',
     toTreasury, lifToTreasury, `LIF=${f18(lif)} for ${loan.durationDays} days`);
-  const toBorrower = afterAccept['lending.borrowerEOA'] - afterCreate['lending.borrowerEOA'];
-  expectEq('A2.7', 'the borrower receives principal net of the LIF, in their WALLET not their vault',
+  const toBorrower = afterAccept['lending.borrowerVault'] - afterCreate['lending.borrowerVault'];
+  expectEq('A2.7', 'the borrower receives principal net of the LIF, in their own VAULT',
     toBorrower, PRINCIPAL - lif, 'the borrower was the accept caller, a party to the loan, so no matcher slice is paid');
-  expectLedger('A2.7b', 'the accept moves exactly: escrow → borrower wallet net of the LIF, the whole LIF to the treasury, the collateral into the borrower\'s own vault',
+  expectLedger('A2.7b', 'the accept moves exactly: escrow → borrower vault net of the LIF, the whole LIF to the treasury, the collateral into the borrower\'s own vault',
     afterCreate, afterAccept, {
       'lending.lenderVault': -PRINCIPAL,
-      'lending.borrowerEOA': PRINCIPAL - lif,
+      'lending.borrowerVault': PRINCIPAL - lif,
       'lending.treasury': lifToTreasury,
       'collateral.borrowerEOA': -COLLATERAL,
       'collateral.borrowerVault': COLLATERAL,
@@ -153,36 +153,16 @@ export async function run() {
       owner !== null && owner.toLowerCase() === holder.toLowerCase(), owner ? `tokenId=${tokenId} owner=${owner}` : why);
   }
 
-  const beforeClaim = await snapshot(tokens, holders);
-  const claimReceipt = await tx(borrower, { address: DIAMOND, abi: ABIS.claim, functionName: 'claimAsBorrower', args: [loanId] }, 'claimAsBorrower');
-  const afterClaim = await snapshot(tokens, holders);
-  const lienAfterClaim = await read(ABIS.metrics, 'getLoanCollateralLien', [loanId]);
-  check('A2.15', 'claimAsBorrower releases the lien', lienAfterClaim.released, `gas=${claimReceipt.gasUsed}`);
-  expectLedger('A2.15b', 'the borrower\'s claim moves exactly the collateral, vault → wallet',
-    beforeClaim, afterClaim, { 'collateral.borrowerVault': -COLLATERAL, 'collateral.borrowerEOA': COLLATERAL });
-
-  // --- and what the claim does to the position NFTs. Spec (NFT Status
-  //     Updates on Closure): each side's NFT is burned once THAT side has
-  //     claimed. So the borrower's receipt is spent by this claim, and the
-  //     lender's — whose side has not claimed — still resolves to the lender.
-  const ownerOrNull = async (tokenId) => {
-    try { return await readPositionNft('ownerOf', [tokenId]); } catch { return null; }
-  };
-  const borrowerNftAfter = await ownerOrNull(repaid.borrowerTokenId);
-  check('A2.16.borrower', 'the borrower\'s claim BURNS the borrower position NFT — redeeming the claim spends the receipt',
-    borrowerNftAfter === null, borrowerNftAfter ? `still resolves (owner=${borrowerNftAfter})` : `tokenId=${repaid.borrowerTokenId} no longer resolves`);
-  const lenderNftAfter = await ownerOrNull(repaid.lenderTokenId);
-  check('A2.16.lender', 'the borrower\'s claim leaves the LENDER position NFT alone — it still resolves, to the lender, until the lender claims',
-    lenderNftAfter !== null && lenderNftAfter.toLowerCase() === lender.address.toLowerCase(),
-    lenderNftAfter ? `tokenId=${repaid.lenderTokenId} owner=${lenderNftAfter}` : 'no longer resolves');
-
-  // Spec: the loan settles once BOTH sides have claimed, so after the
-  // borrower's claim alone it is still Repaid — the borrower receipt burned
-  // and the lien released (a released lien encumbers nothing, so it reads
-  // amount 0), nothing else changed.
-  await expectPosition('A2.16b', 'after the borrower\'s claim alone the position changes exactly: borrower NFT burned, lien released, still Repaid',
-    loanId, afterRepayPos, { borrowerNftOwner: null, lienReleased: true, lienAmount: 0n });
-  const afterBorrowerClaimPos = await positionOf(loanId);
+  // Each claim is asserted through the one shared rule (`claimAndExpect`): no
+  // token moves, the side's own share is free in its vault afterwards, its
+  // NFT is kept and marked, and nothing else about the position changes.
+  // After the borrower's claim alone the loan is still Repaid, the LENDER's
+  // NFT is untouched, and the released lien encumbers nothing (amount 0).
+  const afterBorrowerClaimPos = await claimAndExpect({
+    id: 'A2.15', who: 'borrower', account: borrower, fn: 'claimAsBorrower', loanId, tokens, holders, before: afterRepayPos,
+    owed: { collateral: COLLATERAL },
+    changes: { lienReleased: true, lienAmount: 0n },
+  });
 
   // --- claiming cannot pay twice
   const beforeSecond = await snapshot(tokens, holders);
@@ -196,14 +176,9 @@ export async function run() {
 
   // The lender claims LAST: once both sides have claimed the loan settles,
   // and the double-claim probe above must run while it is still Repaid.
-  // --- the lender's claim on an ordinary repayment: the repay credited the
-  //     lender's VAULT, and the claim sweeps exactly that to their wallet.
-  const lenderCredit2 = PRINCIPAL + interest - interestCut;
-  const beforeLenderClaim = await snapshot(tokens, holders);
-  const lenderClaim = await tx(lender, { address: DIAMOND, abi: ABIS.claim, functionName: 'claimAsLender', args: [loanId] }, 'claimAsLender');
-  const afterLenderClaim = await snapshot(tokens, holders);
-  expectLedger('A2.18', 'the lender\'s claim moves exactly principal + interest net of the treasury fee, vault → wallet, and nothing else',
-    beforeLenderClaim, afterLenderClaim, { 'lending.lenderVault': -lenderCredit2, 'lending.lenderEOA': lenderCredit2 }, `gas=${lenderClaim.gasUsed}`);
-  await expectPosition('A2.18b', 'with both sides claimed the position settles: the lender NFT is burned too, status Settled, nothing else changed',
-    loanId, afterBorrowerClaimPos, { lenderNftOwner: null, status: STATUS.Settled });
+  await claimAndExpect({
+    id: 'A2.18', who: 'lender', account: lender, fn: 'claimAsLender', loanId, tokens, holders, before: afterBorrowerClaimPos,
+    owed: { lending: PRINCIPAL + interest - interestCut },
+    changes: { status: STATUS.Settled },
+  });
 }

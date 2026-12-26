@@ -9,8 +9,8 @@
  * the original loan inside that same transaction, so a surface that waits
  * for a manual second step is waiting for something that already happened.
  */
-import { DIAMOND, MOCKS, POSITION_NFT, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, ANY, STATUS, txValidUntil, approveDiamond, acceptOffer, acceptStoredOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, positionNftOwner, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, lifSplit, liveFees, bothNfts, NFT_STATUS, NFT_LOCK } from '../lib/flow.mjs';
+import { DIAMOND, MOCKS, POSITION_NFT, TREASURY, borrower, lender, outsider, parseUnits, pub, rpc, tx } from '../lib/chain.mjs';
+import { ABIS, ANY, STATUS, txValidUntil, approveDiamond, acceptOffer, acceptStoredOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, expectReplacedToken, positionNftOwner, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, waitOutTermsAge, lifSplit, liveFees, bothNfts, NFT_STATUS, NFT_LOCK } from '../lib/flow.mjs';
 import { chainNow, f18 } from '../lib/chain.mjs';
 import { warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
@@ -41,7 +41,7 @@ export async function run() {
 
     const impostor = await simulate(DIAMOND, ABIS.precloseOffset, 'offsetWithNewOffer',
       [loanId, 400n, 7n, collateral, parseUnits('1.25', 18), true, lending, false, await txValidUntil()], outsider.address);
-    expectRefusal('A7.1', 'only the borrower can offset their own loan', impostor, 'KeeperAccessRequired');
+    expectRefusal('A7.1', 'only the borrower can offset their own loan', impostor, 'NotNFTOwner');
 
     // The replacement's maturity must not pass the ORIGINAL loan's, and the
     // bound is seconds-precise: `now + newTerm <= startTime + oldTerm`. A
@@ -83,12 +83,19 @@ export async function run() {
     // cancel or settlement).
     await expectPosition('A7.2d', 'posting the offset offer leaves the original position exactly as it was, except that the borrower position NFT is now locked for the offset link',
       loanId, prePostPos, { borrowerNftLock: NFT_LOCK.PrecloseOffset });
-    // The lock is a transfer lock: while the link is live the borrower cannot
-    // move the NFT the link is bound to. The holder sending their own token
-    // to a plain wallet is refused by nothing else.
-    const lockedMove = await simulate(POSITION_NFT, ABIS.positionNft, 'transferFrom',
-      [borrower.address, outsider.address, stillOpen.borrowerTokenId], borrower.address);
-    expectRefusal('A7.2e', 'while the offset link is live the borrower position NFT cannot be transferred', lockedMove, 'ERC721Locked');
+    // The NFT itself may still be moved, and moving it ends the route: the
+    // fill then refuses by name instead of settling for a holder who never
+    // chose the offset. Tried inside a node snapshot, so the row leaves no
+    // trace on the flow that follows.
+    {
+      const { result: undo } = await rpc('evm_snapshot');
+      await tx(borrower, { address: POSITION_NFT, abi: ABIS.positionNft, functionName: 'transferFrom', args: [borrower.address, lender.address, stillOpen.borrowerTokenId] }, 'transferFrom(borrower NFT)');
+      const fillAfterMove = await acceptStoredOffer(offsetOfferId, outsider);
+      expectRefusal('A7.2e', 'once the borrower position NFT has moved, the open offset can no longer be filled',
+        { ok: fillAfterMove.ok, name: fillAfterMove.reason }, 'PositionMovedSinceRouteOpened');
+      const { result: undone } = await rpc('evm_revert', [undo]);
+      if (undone !== true) cannotContinue('A7.2e undo', 'the node did not revert to its snapshot');
+    }
     // The vehicle is a LENDER offer, so posting it escrows its principal —
     // from the exiting borrower's wallet into their own vault — and moves
     // nothing else.
@@ -118,7 +125,7 @@ export async function run() {
     // takes its fee on the accrued part only. The borrower ALSO funds the new
     // position from the escrow they posted with the vehicle, and the third
     // party who fills it borrows that amount net of the loan-initiation fee
-    // (99% treasury, 1% back to them as the accept's matcher), posting their
+    // (whole to the treasury: they are a party), into their own vault, posting their
     // own collateral. The original collateral is not moved here — it becomes
     // claimable.
     const YEAR_BPS = 365n * 86_400n * 10_000n;
@@ -141,7 +148,7 @@ export async function run() {
         'lending.borrowerEOA': -(origLoan.principal + oAccrued + oShortfall),
         'lending.lenderVault': origLoan.principal + oAccrued - oCut + oShortfall,
         'lending.borrowerVault': -vehicle.amount,
-        'lending.outsiderEOA': vehicle.amount - lif,
+        'lending.outsiderVault': vehicle.amount - lif,
         'lending.treasury': oCut + lif,
         'collateral.outsiderEOA': -vehicle.collateralAmount,
         'collateral.outsiderVault': vehicle.collateralAmount,
@@ -165,7 +172,7 @@ export async function run() {
           // The vehicle's terms read back from the chain, the live fee stamps,
           // and the risk stamps the original loan carries on the same
           // collateral under the same configuration.
-          ...termsFromOffer(vehicle), ...(await liveStamps(vehicle.durationDays)),
+          ...termsFromOffer(vehicle), ...(await liveStamps(vehicle.durationDays, vehicle.collateralAsset)),
           ...(await creationFields(accepted.receipt, offsetOfferId, vehicle.durationDays, outsider.address)),
           liquidationLtvBpsAtInit: origLoan.liquidationLtvBpsAtInit, initLtvCapBpsAtInit: origLoan.initLtvCapBpsAtInit,
           principalLiquidity: 0, collateralLiquidity: 0, prepayAmount: 0n, bufferAmount: 0n,
@@ -187,19 +194,18 @@ export async function run() {
     const offsetClaimPos = await claimAndExpect({
       id: 'A7.4b', who: 'original borrower', account: borrower, fn: 'claimAsBorrower', loanId, tokens, holders,
       before: await positionOf(loanId),
-      moves: { 'collateral.borrowerVault': -origLoan.collateralAmount, 'collateral.borrowerEOA': origLoan.collateralAmount },
-      changes: { borrowerNftOwner: null, lienReleased: true, lienAmount: 0n },
+      owed: { collateral: origLoan.collateralAmount },
+      changes: { lienReleased: true, lienAmount: 0n },
     });
 
     // The offset parked the original lender's payoff — principal + accrued
     // interest net of the treasury fee, plus the protection shortfall — for
-    // their claim. Claiming it moves exactly that out of their vault, and
-    // with both sides claimed the original loan settles.
+    // their claim. With both sides claimed the original loan settles.
     await claimAndExpect({
       id: 'A7.4d', who: 'original lender', account: lender, fn: 'claimAsLender', loanId, tokens, holders,
       before: offsetClaimPos,
-      moves: { 'lending.lenderVault': -(origLoan.principal + oAccrued - oCut + oShortfall), 'lending.lenderEOA': origLoan.principal + oAccrued - oCut + oShortfall },
-      changes: { lenderNftOwner: null, status: STATUS.Settled },
+      owed: { lending: origLoan.principal + oAccrued - oCut + oShortfall },
+      changes: { status: STATUS.Settled },
     });
   }
 
@@ -208,9 +214,10 @@ export async function run() {
     const { loanId } = await openLoan({ lender, borrower });
     const loan = await read(ABIS.loan, 'getLoanDetails', [loanId]);
 
-    // The replacement borrower posts a standing Borrower offer matching the
-    // loan's shape; the exiting borrower then consumes it.
-    // Posting a borrow offer escrows the replacement borrower's collateral in
+    // The replacement borrower posts a TAKEOVER offer: a borrower offer in the
+    // loan's shape that names this loan, because taking over a debt pays no
+    // principal and the maker has to agree to that for this very loan. The
+    // exiting borrower then consumes it. Posting it escrows the replacement borrower's collateral in
     // THEIR OWN vault — asserted, since every later ledger starts after it.
     const beforePost = await snapshot(tokens, holders);
     const replacement = await createOffer(outsider, {
@@ -225,21 +232,23 @@ export async function run() {
       // replacement must not carry the lender's exposure past the original
       // maturity, so a same-length term cannot fit once the loan is running.
       durationDays: loan.durationDays - 1n,
-    });
+    }, loanId);
     const afterPost = await snapshot(tokens, holders);
     const standing = await read(ABIS.offerCancel, 'getOffer', [replacement.offerId]);
-    expectLedger('A7.5b', 'posting the replacement borrow offer moves exactly its collateral from the replacement borrower\'s wallet into their own vault, and nothing else',
+    expectLedger('A7.5b', 'posting the takeover offer moves exactly its collateral from the replacement borrower\'s wallet into their own vault, and nothing else',
       beforePost, afterPost, {
         'collateral.outsiderEOA': -standing.collateralAmount,
         'collateral.outsiderVault': standing.collateralAmount,
       });
-    check('A7.5', 'a replacement borrower can post a standing borrow offer',
-      standing.creator.toLowerCase() === outsider.address.toLowerCase() && String(standing.offerType) === '1',
+    check('A7.5', 'a replacement borrower can post an offer to take over this loan',
+      standing.creator.toLowerCase() === outsider.address.toLowerCase() && String(standing.offerType) === '1' &&
+      (await read(ABIS.offerCreate, 'getTakeoverOfferLoan', [replacement.offerId])) === loanId,
       `loanId=${loanId} offerId=${replacement.offerId}`);
 
+    await waitOutTermsAge(replacement.offerId);
     const notBorrower = await simulate(DIAMOND, ABIS.preclose, 'transferObligationViaOffer',
       [loanId, replacement.offerId, await txValidUntil()], outsider.address);
-    expectRefusal('A7.6', 'only the exiting borrower can hand over their own obligation', notBorrower, 'KeeperAccessRequired');
+    expectRefusal('A7.6', 'only the exiting borrower can hand over their own obligation', notBorrower, 'NotNFTOwner');
 
     const handover = await simulate(DIAMOND, ABIS.preclose, 'transferObligationViaOffer',
       [loanId, replacement.offerId, await txValidUntil()], borrower.address);
@@ -256,20 +265,16 @@ export async function run() {
     // the cached `borrower` field, so the handover is only complete if the
     // replacement borrower HOLDS the borrower position NFT the loan now names.
     const newHolder = await positionNftOwner(moved.borrowerTokenId);
-    const oldHolder = await positionNftOwner(loan.borrowerTokenId);
     check('A7.7', 'the handover rewrites the loan\'s borrower in place — the loan survives, and the replacement borrower holds the borrower position NFT it names',
       moved.borrower.toLowerCase() === outsider.address.toLowerCase() && String(moved.status) === String(STATUS.Active) &&
       newHolder !== null && newHolder.toLowerCase() === outsider.address.toLowerCase(),
       `gas=${receipt.gasUsed} status=${moved.status} borrower ${borrower.address.slice(0, 10)} -> ${moved.borrower.slice(0, 10)} ` +
-      `borrowerTokenId ${loan.borrowerTokenId} -> ${moved.borrowerTokenId} ownerOf(new)=${newHolder} ownerOf(old)=${oldHolder ?? 'does not resolve'}`);
-    // And the exiting borrower keeps no authority over the continuing loan:
-    // whatever became of the old token, it is not theirs to act with.
-    // Spec: the handover retires the exiting borrower's receipt — a DISTINCT
-    // token is minted for the replacement and the superseded one stops
-    // resolving — so the exiting borrower keeps no authority over the loan.
-    check('A7.7c', 'the handover retires the exiting borrower\'s token and mints the replacement a distinct one',
-      moved.borrowerTokenId !== loan.borrowerTokenId && oldHolder === null,
-      `borrowerTokenId ${loan.borrowerTokenId} -> ${moved.borrowerTokenId}; ownerOf(old)=${oldHolder ?? 'does not resolve'}`);
+      `borrowerTokenId ${loan.borrowerTokenId} -> ${moved.borrowerTokenId} ownerOf(new)=${newHolder}`);
+    // And the exiting borrower keeps no authority over the continuing loan: a
+    // DISTINCT token is minted for the replacement, and the superseded one
+    // stays with its holder only as a retired receipt.
+    await expectReplacedToken('A7.7c', 'the handover mints the replacement borrower a distinct token; the exiting borrower keeps the old one, retired',
+      loan.borrowerTokenId, moved.borrowerTokenId, borrower);
 
     // The money, from the spec's "Economic Protection for the Original
     // Lender": the exiting borrower pays the interest accrued to the transfer
@@ -277,7 +282,7 @@ export async function run() {
     // the replacement's (max(0, orig − new)); those funds are held for the
     // lender. The treasury takes its fee on the ACCRUED interest only — the
     // shortfall is a lender top-up. The exiting borrower's own collateral is
-    // released back to them; the replacement's was escrowed when they posted.
+    // released in the vault it is already in, so it does not move; the replacement's was escrowed when they posted.
     const at = BigInt((await pub.getBlock({ blockNumber: receipt.blockNumber })).timestamp);
     const YEAR_BPS = 365n * 86_400n * 10_000n;
     const elapsed = at - BigInt(loan.startTime);
@@ -294,8 +299,6 @@ export async function run() {
         'lending.borrowerEOA': -(accrued + shortfall),
         'lending.lenderVault': accrued - toTreasury + shortfall,
         'lending.treasury': toTreasury,
-        'collateral.borrowerVault': -loan.collateralAmount,
-        'collateral.borrowerEOA': loan.collateralAmount,
       }, `elapsed=${elapsed}s accrued=${f18(accrued)} shortfall=${f18(shortfall)}`);
     // The whole position: the borrower side — record, NFT and the collateral
     // backing the loan — becomes the replacement's; the lender side and the
