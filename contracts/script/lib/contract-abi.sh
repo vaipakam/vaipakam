@@ -10,14 +10,17 @@
 
 # contract_abi <Name>
 #   Print <Name>'s ABI as JSON. Run it from contracts/, after a build that
-#   succeeded. The artifact is used only when its source file is still in the
-#   tree, so one that a rename left behind is never read; every other case is
-#   forge's to answer, with its own message on stderr.
+#   succeeded. The artifact is used only when the build's own index names it as
+#   what its source file compiles to now, so one that a rename or a removal left
+#   behind is never read, also when the .sol file it came from is still there.
+#   Every other case is forge's to answer, with its own message on stderr.
 contract_abi() {
-  local artifact="${FOUNDRY_OUT:-out}/$1.sol/$1.json" source
-  if [ -f "$artifact" ]; then
+  local artifact="${FOUNDRY_OUT:-out}/$1.sol/$1.json" index="${FOUNDRY_CACHE_PATH:-cache}/solidity-files-cache.json" source
+  if [ -f "$artifact" ] && [ -f "$index" ]; then
     source=$(jq -r '.metadata.settings.compilationTarget // {} | keys[0] // ""' "$artifact" 2>/dev/null)
-    if [ -n "$source" ] && [ -f "$source" ] && jq -e '.abi | arrays' "$artifact"; then return 0; fi
+    if [ -n "$source" ] && [ -f "$source" ] \
+      && jq -e --arg s "$source" --arg n "$1" '[.files[$s].artifacts[$n][]?[]?.path] | index("\($n).sol/\($n).json") != null' "$index" >/dev/null 2>&1 \
+      && jq -e '.abi | arrays' "$artifact"; then return 0; fi
   fi
   forge inspect "$1" abi --json
 }

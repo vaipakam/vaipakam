@@ -41,7 +41,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDigest, buildFiles } from './build-output.mjs';
+import { buildDigest, buildFiles, otherLocation } from './build-output.mjs';
 import { REPO_ROOT, treeDigest } from './rehearsal-tree.mjs';
 
 const CONTRACTS_DIR = join(REPO_ROOT, 'contracts');
@@ -144,6 +144,8 @@ export function decide(found, present, nowSec, override) {
 /** The digest of the build on disk, or '' (saying why) when there is none. */
 function presentBuild(contractsDir) {
   try {
+    const elsewhere = otherLocation(contractsDir);
+    if (elsewhere) throw new Error(elsewhere);
     return buildDigest(buildFiles(contractsDir));
   } catch (e) {
     console.error(`  · build output: ${e.message}`);

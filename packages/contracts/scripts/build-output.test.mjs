@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDigest, buildFiles, listText, main, normalizedIndex } from '../../../contracts/script/build-output.mjs';
+import { buildDigest, buildFiles, listText, main, normalizedIndex, otherLocation } from '../../../contracts/script/build-output.mjs';
 
 const SCRIPT_DIR = fileURLToPath(new URL('../../../contracts/script/', import.meta.url));
 const index = (time, hash = 'aa') => JSON.stringify({ paths: { artifacts: 'out' }, files: { 'src/A.sol': { lastModificationDate: time, contentHash: hash } } });
@@ -91,6 +91,41 @@ test('a missing folder, an empty one, a missing index and a link are refused by 
   scene((dir) => {
     symlinkSync(join(dir, 'out/A.sol/A.json'), join(dir, 'out/A.sol/L.json'));
     assert.throws(() => buildFiles(dir), /out\/A\.sol\/L\.json is a symbolic link/);
+  });
+});
+
+test("a run that points forge at other folders is refused, because the digest would describe another build", () => {
+  const at = (env) => otherLocation('/c', env);
+  for (const env of [{}, { FOUNDRY_OUT: 'out' }, { FOUNDRY_OUT: '/c/out', FOUNDRY_CACHE_PATH: './cache' }]) assert.equal(at(env), undefined);
+  assert.match(at({ FOUNDRY_OUT: 'elsewhere' }), /^FOUNDRY_OUT points forge at elsewhere/);
+  assert.match(at({ FOUNDRY_CACHE_PATH: '/tmp/cache' }), /^FOUNDRY_CACHE_PATH/);
+  assert.match(at({ DAPP_OUT: 'elsewhere' }), /^DAPP_OUT/);
+  scene((dir) => {
+    const run = (env) => spawnSync(process.execPath, ['--input-type=module', '-e', `const { main } = await import(${JSON.stringify(join(SCRIPT_DIR, 'build-output.mjs'))}); process.exit(main(['digest'], ${JSON.stringify(dir)}));`], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+    assert.equal(run({}).status, 0);
+    const r = run({ FOUNDRY_OUT: 'elsewhere' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /FOUNDRY_OUT points forge at elsewhere/);
+  });
+});
+
+test("an interface is read from the build only when the build's index says its source compiles to it", () => {
+  scene((dir) => {
+    const artifact = (name) => JSON.stringify({ abi: [{ type: 'error', name }], metadata: { settings: { compilationTarget: { 'src/A.sol': name } } } });
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'src/A.sol'), 'contract A {} contract Renamed {}');
+    writeFileSync(join(dir, 'out/A.sol/A.json'), artifact('A'));
+    const entry = (name) => ({ [name]: { '0.8.29': { default: { path: `${name}.sol/${name}.json` } } } });
+    const names = (artifacts) => writeFileSync(join(dir, 'cache/solidity-files-cache.json'), JSON.stringify({ files: { 'src/A.sol': { artifacts } } }));
+    const read = () =>
+      execFileSync('bash', ['-c', `forge() { echo asked forge; }; source "${join(SCRIPT_DIR, 'lib/contract-abi.sh')}"; contract_abi A`], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH } });
+    names(entry('A'));
+    assert.deepEqual(JSON.parse(read()), [{ type: 'error', name: 'A' }]);
+    // Renamed inside a file that stays: the old artifact is still on disk.
+    names(entry('Renamed'));
+    assert.equal(read(), 'asked forge\n');
+    rmSync(join(dir, 'cache/solidity-files-cache.json'));
+    assert.equal(read(), 'asked forge\n');
   });
 });
 

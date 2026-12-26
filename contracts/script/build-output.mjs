@@ -23,6 +23,10 @@
  *     cache folder (forge writes notes there on every `forge inspect`) is
  *     never read back by a deploy and is left out.
  *
+ * Forge can be pointed at other folders by FOUNDRY_OUT and FOUNDRY_CACHE_PATH.
+ * The digest would then describe a build that is not the one being sent, so
+ * {@link otherLocation} refuses such a run by name.
+ *
  * A symbolic link in the output is refused rather than followed: it would let
  * the content change without this digest seeing it.
  */
@@ -107,6 +111,21 @@ export function buildFiles(contractsDir = CONTRACTS_DIR) {
   return files.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
+/**
+ * Why the digest under `contractsDir` would not describe what forge reads, or
+ * undefined: a variable of forge's names another output folder or index.
+ */
+export function otherLocation(contractsDir = CONTRACTS_DIR, env = process.env) {
+  for (const [name, own] of [['OUT', 'out'], ['CACHE_PATH', 'cache']]) {
+    for (const key of [`FOUNDRY_${name}`, `DAPP_${name}`]) {
+      if (env[key] && resolve(contractsDir, env[key]) !== resolve(contractsDir, own)) {
+        return `${key} points forge at ${env[key]}, but the recorded build is ${own}/. Unset it: a rehearsal and a deploy use the build in contracts/${own}`;
+      }
+    }
+  }
+  return undefined;
+}
+
 /** The list's text: one `<sha256>  <path>` line per file. */
 export const listText = (files) => files.map(([p, h]) => `${h}  ${p}\n`).join('');
 
@@ -121,6 +140,8 @@ export function main(argv = process.argv.slice(2), contractsDir = CONTRACTS_DIR)
   }
   let files;
   try {
+    const elsewhere = otherLocation(contractsDir);
+    if (elsewhere) throw new Error(elsewhere);
     files = buildFiles(contractsDir);
   } catch (e) {
     console.error(`  ✗ build output: ${e.message}`);

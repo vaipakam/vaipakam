@@ -58,7 +58,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONTRACTS_DIR, loadBuild } from './storage-layout-guard.mjs';
+import { CONTRACTS_DIR, loadBuild, ownBuildCommand } from './storage-layout-guard.mjs';
 
 export const ALLOWLIST_FILE = join(CONTRACTS_DIR, 'script', 'measured-delivery-allowlist.json');
 export const BUILD_OUT_DIR = join(CONTRACTS_DIR, 'out-measured-delivery');
@@ -160,16 +160,15 @@ export function oneJobProblems(units, buildInfos) {
   return problems;
 }
 
-/** Build this check's own artifacts, from scratch. Returns an error message, or undefined on success. */
-function buildArtifacts() {
-  const args = ['build', '--force', '--ast', '--out', BUILD_OUT_DIR, '--cache-path', BUILD_CACHE_DIR];
-  console.log(`check-measured-delivery: building src/ (FOUNDRY_PROFILE=quick forge ${args.map((a) => relative(CONTRACTS_DIR, a) || a).join(' ')})`);
-  const r = spawnSync('forge', args, {
-    cwd: CONTRACTS_DIR,
-    env: { ...process.env, FOUNDRY_PROFILE: 'quick' },
-    encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024,
-  });
+/**
+ * Build src/ with its AST from scratch, for every check that reads it, into
+ * folders of its own. `label` names the caller in the log line. Returns an
+ * error message, or undefined on success.
+ */
+export function buildAstArtifacts(label) {
+  const { cmd, args, env } = ownBuildCommand(['--force', '--ast'], BUILD_OUT_DIR, BUILD_CACHE_DIR);
+  console.log(`${label}: building src/ (FOUNDRY_PROFILE=quick forge ${args.map((a) => relative(CONTRACTS_DIR, a) || a).join(' ')})`);
+  const r = spawnSync(cmd, args, { cwd: CONTRACTS_DIR, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (r.error) return `could not run forge: ${r.error.message}. forge is a required dependency of this check.`;
   if (r.status !== 0) {
     const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-30).join('\n');
@@ -284,7 +283,7 @@ export function main(argv = process.argv.slice(2)) {
     }
   }
   if (!outDir) {
-    const err = buildArtifacts();
+    const err = buildAstArtifacts('check-measured-delivery');
     if (err) {
       console.error(`  ✗ ${err}`);
       return 1;
