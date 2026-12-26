@@ -1,0 +1,13 @@
+## Thread — One Foundry version for every job (PR #<n>)
+
+Every GitHub job that compiles the contracts now uses the same version of the compiler tool, and that version is written in one place. Before this change three versions were named in ten workflow files, and the release gate ran on another one than the checks on a pull request.
+
+The new version can run a deploy script against an existing build and refuse to compile again. That is what lets a deploy rehearsal compile once and stop at once when a file changed, instead of quietly spending an hour or more on a second compile. It is the first part of the plan to check and rehearse deploys on GitHub (#5225).
+
+Tests and scripts are now compiled as they are written. The tool's newer versions rewrite them first, which made every test run after a build compile most of the scripts a second time; one deploy test after a build now compiles 2 files instead of 129.
+
+A plan step that kept only the first line of an answer could fail by chance on the new version, because the reader closed before the writer was done. Those steps now read the whole answer.
+
+The gas figures were measured again on the new version, because a figure is only compared with figures of the same version. The design of the deploy rehearsal now says what a build digest and a signed result are, and that GitHub never sends a transaction.
+
+> Caveat: the documentation jobs stay on an older version until their own move (#2011).

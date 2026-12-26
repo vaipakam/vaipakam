@@ -390,9 +390,8 @@ jobs:
           # keys against, and the manifest ExportedFacetParityTest pins.
           # A PR touching only one of those used to skip the job whose
           # whole purpose is to compare it. Also the shared Foundry
-          # installer (.github/actions/setup-foundry): contracts-fast,
-          # slither and build-docs are the only consumers of its v1.8.3 and
-          # v1.7.1 pins, so a change to it must run them.
+          # installer (.github/actions/setup-foundry), which holds the one
+          # Foundry pin: a bump must run every contract lane.
           CONTRACTS_RE='^(contracts/|\.gitmodules$|\.github/workflows/(ci|mainnet-gate)\.yml$|\.github/actions/setup-foundry/|packages/contracts/src/abis/|packages/contracts/src/deployments\.(json|ts)$|packages/contracts/scripts/diamond-facets\.json$|packages/contracts/src/errorRaisers\.json$)'
           # Except a JavaScript lock file inside the vendored dependencies
           # (contracts/lib): no contract job installs from one, so a change to
@@ -743,26 +742,12 @@ jobs:
 
       - name: Install Foundry
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
-        with:
-          # PINNED, not `stable` (#2603), and in lockstep with the other jobs
-          # that share this forge cache (contracts-checks,
-          # contracts-deploy-suite and slither). Foundry
-          # v1.8.4 stopped reusing the `forge build --skip test` artifacts in a
-          # later `forge test`: after a cold step-1 build, the deploy-sanity
-          # compile takes 469 files on v1.8.4-v1.8.6 against 33 on v1.8.3 and
-          # earlier (measured on CI, one probe per version), and the 469-file
-          # unit loses the runner.
-          #
-          # Scope is deliberate. v1.8.3 predates a later Foundry fix for cached
-          # artifacts keeping stale bytecode where a test reads
-          # `type(X).runtimeCode` (#2713 review). Nothing compiled under
-          # `cifast` reads it (its only users are `test/helpers/LibOneTx*Fill`,
-          # run by the full regression), so these two jobs are not exposed.
-          # The full release gate and the e2e jobs are pinned to v1.8.6, which
-          # has that fix, for that reason (#1984); do not extend this pin to
-          # them. Move it only to a version that still compiles 33 files in
-          # the deploy-sanity step.
-          version: v1.8.3
+        # The action's own pin, like every other job that shares this forge
+        # cache. When it moves, look at how many files the deploy-suite jobs
+        # compile: they must reuse the `forge build --skip test` artifacts.
+        # v1.8.4 to v1.8.6 compiled 469 files there instead of 33 and lost the
+        # runner (#2603); `dynamic_test_linking = false` in foundry.toml is
+        # what keeps later versions from it (#5225).
 
       # Foundry's `out/` (artifact tree) and `cache/` (incremental compile)
       # together cut a warm `forge build` from ~10 min to ~90 s.
@@ -773,7 +758,8 @@ jobs:
       #   key:          forge-OS-{configHash}-{sourceHash}
       #   restore-key:  forge-OS-{configHash}-          (literal prefix of key)
       #
-      # configHash is hashFiles(foundry.toml, remappings.txt, .submodule-state)
+      # configHash is hashFiles(setup-foundry's action.yml, foundry.toml,
+      # remappings.txt, .submodule-state)
       # — the inputs that change toolchain / lib version. sourceHash is
       # hashFiles(**.sol) — the inputs that change incremental output.
       # When sourceHash changes (a normal commit), the primary key misses but
@@ -807,9 +793,9 @@ jobs:
           path: |
             contracts/out
             contracts/cache
-          key: forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
+          key: forge-${{ runner.os }}-${{ hashFiles('.github/actions/setup-foundry/action.yml', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
           restore-keys: |
-            forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-
+            forge-${{ runner.os }}-${{ hashFiles('.github/actions/setup-foundry/action.yml', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-
 
       # The deploy-sanity suite's chunks, from the script that runs them on a
       # deploy machine, so CI's list and that one cannot differ. It fails on
@@ -851,8 +837,6 @@ jobs:
 
       - name: Install Foundry
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
-        with:
-          version: v1.8.3  # in lockstep with contracts-build, which says why
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
@@ -864,7 +848,7 @@ jobs:
           path: |
             contracts/out
             contracts/cache
-          key: forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
+          key: forge-${{ runner.os }}-${{ hashFiles('.github/actions/setup-foundry/action.yml', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
 
       # `predeploy-check.sh` without `--full` runs the build, the source and
       # storage guards, the shell-script lint and the per-facet ABI check.
@@ -967,9 +951,9 @@ jobs:
             --rpc-url http://127.0.0.1:8545 | tee "$RUNNER_TEMP/launch-check.log"
           grep -q '^ *LAUNCH_CHECK_VERDICT=' "$RUNNER_TEMP/launch-check.log"
 
-  # predeploy-check.sh step 2, one job per chunk. The build comes first: on
-  # v1.8.3 a chunk then compiles about 33 files instead of the whole tree
-  # (#2603), and with the cache restored it is a no-op.
+  # predeploy-check.sh step 2, one job per chunk. The build comes first: a
+  # chunk then compiles about 33 files instead of the whole tree (#2603), and
+  # with the cache restored it is a no-op.
   contracts-deploy-suite:
     name: contracts deploy suite ${{ strategy.job-index }}
     needs: [contracts-build]
@@ -1000,8 +984,6 @@ jobs:
 
       - name: Install Foundry
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
-        with:
-          version: v1.8.3  # in lockstep with contracts-build, which says why
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
@@ -1013,7 +995,7 @@ jobs:
           path: |
             contracts/out
             contracts/cache
-          key: forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
+          key: forge-${{ runner.os }}-${{ hashFiles('.github/actions/setup-foundry/action.yml', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
 
       - name: Build
         run: forge build --skip test
@@ -1112,25 +1094,6 @@ jobs:
 
       - name: Install Foundry
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
-        with:
-          # PINNED, not `stable` (#2603), and in lockstep with the other job
-          # that shares this forge cache (the contracts-* jobs and slither). Foundry
-          # v1.8.4 stopped reusing the `forge build --skip test` artifacts in a
-          # later `forge test`: after a cold step-1 build, the deploy-sanity
-          # compile takes 469 files on v1.8.4-v1.8.6 against 33 on v1.8.3 and
-          # earlier (measured on CI, one probe per version), and the 469-file
-          # unit loses the runner.
-          #
-          # Scope is deliberate. v1.8.3 predates a later Foundry fix for cached
-          # artifacts keeping stale bytecode where a test reads
-          # `type(X).runtimeCode` (#2713 review). Nothing compiled under
-          # `cifast` reads it (its only users are `test/helpers/LibOneTx*Fill`,
-          # run by the full regression), so these two jobs are not exposed.
-          # The full release gate and the e2e jobs are pinned to v1.8.6, which
-          # has that fix, for that reason (#1984); do not extend this pin to
-          # them. Move it only to a version that still compiles 33 files in
-          # the deploy-sanity step.
-          version: v1.8.3
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1151,9 +1114,9 @@ jobs:
           path: |
             contracts/out
             contracts/cache
-          key: forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
+          key: forge-${{ runner.os }}-${{ hashFiles('.github/actions/setup-foundry/action.yml', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
           restore-keys: |
-            forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-
+            forge-${{ runner.os }}-${{ hashFiles('.github/actions/setup-foundry/action.yml', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-
 
       - name: Install slither-analyzer
         # 0.11.4 pin matches the old slither.yml — keeps detector
@@ -1249,8 +1212,8 @@ jobs:
           # Under `stable` this job went red the day v1.8.0 shipped, on
           # PRs that touched no contracts at all. Migrating the docs
           # pipeline to the vocs output is tracked in #2011; unpin when
-          # that lands. This pin is the docs job's own: contracts-fast and
-          # slither share a separate one (#2603).
+          # that lands. This pin is the docs job's own: every other job uses the
+          # action's default.
           version: v1.7.1
 
       # The #1221 warm-artifact download + in-job warm compile that used
@@ -2266,9 +2229,6 @@ jobs:
 
       - name: Install Foundry
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
-        with:
-          # Pinned by number in lockstep with the release gate (#1984).
-          version: v1.8.6
 
       - name: The reached statements' contract tests
         working-directory: contracts

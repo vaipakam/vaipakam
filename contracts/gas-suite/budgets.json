@@ -2,166 +2,174 @@
   "blocking": false,
   "lowerAt": 0.8,
   "forge": {
-    "version": "1.8.6",
-    "commit": "6bad0a66de7c",
-    "reason": "the forge CI pins for the release gate (mainnet-gate.yml), so a local run and CI read one meter; pinned 2026-12-02 after the internal match rows, measured on forge 1.5.1, read 43% low against the rest, which were measured on 1.8.x: forge 1.5.1's isolated call does not charge cold access in full (20% to 89% under 1.8.6 across the suite, every path identical)"
+    "version": "1.10.1",
+    "commit": "7c15a1dd0c",
+    "reason": "the one Foundry version every CI job and every deploy uses (.github/actions/setup-foundry), so a local run and CI read one meter; moved from 1.8.6 on 2026-12-26 (#5225), and every figure was measured again on it"
   },
   "actions": {
     "claim_borrower": {
-      "gas": 531000,
-      "reason": "the borrower claims the collateral back after repaying; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 482,355 measured plus 10%"
+      "gas": 608000,
+      "reason": "the borrower claims the collateral back after repaying; measured again 2026-12-26 on forge 1.10.1 at 552,011 plus 10% (budget before: 531,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "claim_lender": {
-      "gas": 504000,
-      "reason": "the lender claims a repaid loan into the vault; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 457,415 measured plus 10%"
+      "gas": 560000,
+      "reason": "the lender claims a repaid loan into the vault; measured again 2026-12-26 on forge 1.10.1 at 508,576 plus 10% (budget before: 504,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "close_default_time_based": {
-      "gas": 2082000,
-      "reason": "a liquid loan past grace defaulted, its collateral sold to the lender; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 1,892,273 measured plus 10%"
+      "gas": 2393000,
+      "reason": "a liquid loan past grace defaulted, its collateral sold to the lender; measured again 2026-12-26 on forge 1.10.1 at 2,175,149 plus 10% (budget before: 2,082,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "close_fallback_entry": {
-      "gas": 1777000,
-      "reason": "a default whose every swap route fails, entering the in-kind fallback; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 1,615,033 measured plus 10%"
+      "gas": 2049000,
+      "reason": "a default whose every swap route fails, entering the in-kind fallback; measured again 2026-12-26 on forge 1.10.1 at 1,862,577 plus 10% (budget before: 1,777,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "close_liquidation_hf": {
-      "gas": 1764000,
-      "reason": "a loan below health factor 1 liquidated by a third party through the swap route; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 1,603,440 measured plus 10%"
+      "gas": 2071000,
+      "reason": "a loan below health factor 1 liquidated by a third party through the swap route; measured again 2026-12-26 on forge 1.10.1 at 1,882,714 plus 10% (budget before: 1,764,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "collateral_add": {
-      "gas": 517000,
-      "reason": "collateral added to an open loan by its borrower; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 469,613 measured plus 10%"
+      "gas": 588000,
+      "reason": "collateral added to an open loan by its borrower; measured again 2026-12-26 on forge 1.10.1 at 534,129 plus 10% (budget before: 517,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "collateral_withdraw_surplus": {
-      "gas": 523000,
-      "reason": "surplus collateral withdrawn from an open loan; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 475,098 measured plus 10%"
+      "gas": 577000,
+      "reason": "surplus collateral withdrawn from an open loan; measured again 2026-12-26 on forge 1.10.1 at 524,502 plus 10% (budget before: 523,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "exit_preclose": {
-      "gas": 894000,
-      "reason": "the borrower closes a loan early; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 812,700 measured plus 10%"
+      "gas": 1050000,
+      "reason": "the borrower closes a loan early; measured again 2026-12-26 on forge 1.10.1 at 954,267 plus 10% (budget before: 894,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "exit_sale_direct": {
-      "gas": 1833000,
-      "reason": "the lender sells the loan into a standing lender offer in one transaction; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 1,665,641 measured plus 10%"
+      "gas": 2003000,
+      "reason": "the lender sells the loan into a standing lender offer in one transaction; measured again 2026-12-26 on forge 1.10.1 at 1,820,212 plus 10% (budget before: 1,833,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "exit_sale_listing": {
-      "gas": 1728000,
-      "reason": "the lender lists the loan for sale with a sale offer; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 1,570,603 measured plus 10%"
+      "gas": 1853000,
+      "reason": "the lender lists the loan for sale with a sale offer; measured again 2026-12-26 on forge 1.10.1 at 1,683,983 plus 10% (budget before: 1,728,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "exit_sale_listing_accept": {
-      "gas": 4074000,
-      "reason": "a buyer accepts a listed loan sale and the sale settles in the same transaction; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 3,703,384 measured plus 10%"
+      "gas": 3915000,
+      "reason": "a buyer accepts a listed loan sale and the sale settles in the same transaction; measured again 2026-12-26 on forge 1.10.1 at 3,558,229 plus 10% (budget before: 4,074,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instant_borrow_1": {
-      "gas": 8053000,
-      "reason": "instant borrow taking 1 Auto-lend slot, each its own loan; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 7,320,642 measured plus 10%"
+      "gas": 5373000,
+      "reason": "instant borrow taking 1 Auto-lend slot, each its own loan; measured again 2026-12-26 on forge 1.10.1 at 4,884,113 plus 10% (budget before: 8,053,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instant_borrow_1_skip_early": {
-      "gas": 8124000,
-      "reason": "instant borrow with one source skipped (refused early: no instant consent) before one fill; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 7,385,170 measured plus 10%"
+      "gas": 5444000,
+      "reason": "instant borrow with one source skipped (refused early: no instant consent) before one fill; measured again 2026-12-26 on forge 1.10.1 at 4,948,981 plus 10% (budget before: 8,124,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instant_borrow_1_skip_late": {
-      "gas": 8248000,
-      "reason": "instant borrow with one source skipped (refused late: at loan creation) before one fill; measured at the first build, plus 10%"
+      "gas": 5721000,
+      "reason": "instant borrow with one source skipped (refused late: at loan creation) before one fill; measured again 2026-12-26 on forge 1.10.1 at 5,200,892 plus 10% (budget before: 8,248,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instant_borrow_2": {
-      "gas": 14339000,
-      "reason": "instant borrow taking 2 Auto-lend slots, each its own loan; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 13,035,068 measured plus 10%"
+      "gas": 8941000,
+      "reason": "instant borrow taking 2 Auto-lend slots, each its own loan; measured again 2026-12-26 on forge 1.10.1 at 8,127,903 plus 10% (budget before: 14,339,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instant_borrow_3": {
-      "gas": 18135000,
-      "reason": "instant borrow taking 3 Auto-lend slots, each its own loan, on a 32M-gas network (the most fills any network admits since #3851 stage 0 set the fill cost to 7.5M); set 2026-12-02 midway between the 2-source and the old 4-source budgets, both taken on the same meter, so no row is raised"
+      "gas": 12512000,
+      "reason": "instant borrow taking 3 Auto-lend slots, each its own loan, on a 32M-gas network (the most fills any network admits since #3851 stage 0 set the fill cost to 7.5M); measured again 2026-12-26 on forge 1.10.1 at 11,374,465 plus 10% (budget before: 18,135,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instruction_reserve_fund": {
-      "gas": 210000,
-      "reason": "a loan reserve funded by the borrower; measured at the first build, plus 10%"
+      "gas": 410000,
+      "reason": "a loan reserve funded by the borrower; measured again 2026-12-26 on forge 1.10.1 at 372,697 plus 10% (budget before: 210,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
+    },
+    "instruction_reserve_fund_opens_borrowing": {
+      "gas": 623000,
+      "reason": "the first reserve funding on a loan that belongs to no borrowing yet, so the step also opens the borrowing (once); measured again 2026-12-26 on forge 1.10.1 at 566,332 plus 10%"
     },
     "instruction_run_due_repay": {
-      "gas": 1029000,
-      "reason": "a repayment at the due date run from the payment reserve; measured at the first build, plus 10%"
+      "gas": 1330000,
+      "reason": "a repayment at the due date run from the payment reserve; measured again 2026-12-26 on forge 1.10.1 at 1,208,299 plus 10% (budget before: 1,029,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instruction_run_interest": {
-      "gas": 816000,
-      "reason": "an interest payment run from the payment reserve; measured at the first build, plus 10%"
+      "gas": 1042000,
+      "reason": "an interest payment run from the payment reserve; measured again 2026-12-26 on forge 1.10.1 at 946,763 plus 10% (budget before: 816,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instruction_run_topup": {
-      "gas": 431000,
-      "reason": "a collateral top-up run from the reserve when health falls under the trigger; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code"
+      "gas": 635000,
+      "reason": "a collateral top-up run from the reserve when health falls under the trigger; measured again 2026-12-26 on forge 1.10.1 at 577,260 plus 10% (budget before: 431,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "instruction_set": {
-      "gas": 177000,
-      "reason": "standing instructions set on an open loan; measured at the first build, plus 10%"
+      "gas": 164000,
+      "reason": "standing instructions set on an open loan; measured again 2026-12-26 on forge 1.10.1 at 148,767 plus 10% (budget before: 177,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
+    },
+    "instruction_set_opens_borrowing": {
+      "gas": 370000,
+      "reason": "the first standing instruction on a loan that belongs to no borrowing yet, so the step also opens the borrowing (once); measured again 2026-12-26 on forge 1.10.1 at 336,135 plus 10%"
     },
     "internal_match_three_loans": {
-      "gas": 3857000,
-      "reason": "a three-loan internal match chain (one liquidatable loan, two waiting in the fallback), every leg clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 3,505,759 measured plus 10% (the fallback leg facet split of 2026-12-02 adds one self-call per fallback leg, inside that margin)"
+      "gas": 4526000,
+      "reason": "a three-loan internal match chain (one liquidatable loan, two waiting in the fallback), every leg clearing principal and the matcher paid 1.5% on each; measured again 2026-12-26 on forge 1.10.1 at 4,113,813 plus 10% (budget before: 3,857,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "internal_match_two_loans": {
-      "gas": 2481000,
-      "reason": "an internal match of a liquidatable loan against one loan waiting in the fallback, both legs clearing principal and the matcher paid 1.5% on each; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 2,254,750 measured plus 10% (the fallback leg facet split of 2026-12-02 adds one self-call per fallback leg, inside that margin)"
+      "gas": 2963000,
+      "reason": "an internal match of a liquidatable loan against one loan waiting in the fallback, both legs clearing principal and the matcher paid 1.5% on each; measured again 2026-12-26 on forge 1.10.1 at 2,692,893 plus 10% (budget before: 2,481,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "loan_accept_erc20": {
-      "gas": 3849000,
-      "reason": "an ERC-20 lender offer accepted: the loan opened, both tokens and the initiation fee; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 3,498,880 measured plus 10%"
+      "gas": 4072000,
+      "reason": "an ERC-20 lender offer accepted: the loan opened, both tokens and the initiation fee; measured again 2026-12-26 on forge 1.10.1 at 3,701,657 plus 10% (budget before: 3,849,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "loan_match_offers": {
-      "gas": 4726000,
-      "reason": "a lender and a borrower offer matched by a third party into one loan; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 4,296,232 measured plus 10%"
+      "gas": 4817000,
+      "reason": "a lender and a borrower offer matched by a third party into one loan; measured again 2026-12-26 on forge 1.10.1 at 4,378,211 plus 10% (budget before: 4,726,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "offer_cancel": {
-      "gas": 646000,
-      "reason": "an open offer cancelled after the cancel delay, its token burned and assets released; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 586,954 measured plus 10%"
+      "gas": 705000,
+      "reason": "an open offer cancelled after the cancel delay, its token burned and assets released; measured again 2026-12-26 on forge 1.10.1 at 640,804 plus 10% (budget before: 646,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "offer_change": {
-      "gas": 267000,
-      "reason": "an open offer's amount changed by its creator; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 242,573 measured plus 10%"
+      "gas": 274000,
+      "reason": "an open offer's amount changed by its creator; measured again 2026-12-26 on forge 1.10.1 at 248,209 plus 10% (budget before: 267,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "offer_post": {
-      "gas": 1702000,
-      "reason": "a lender offer posted from the wallet, with its position token and book entry; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 1,547,113 measured plus 10%"
+      "gas": 2024000,
+      "reason": "a lender offer posted from the wallet, with its position token and book entry; measured again 2026-12-26 on forge 1.10.1 at 1,839,165 plus 10% (budget before: 1,702,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "refinance_accept": {
-      "gas": 5241000,
-      "reason": "a refinance offer accepted: the old loan repaid and a new one opened; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 4,764,218 measured plus 10%"
+      "gas": 4957000,
+      "reason": "a refinance offer accepted: the old loan repaid and a new one opened; measured again 2026-12-26 on forge 1.10.1 at 4,505,639 plus 10% (budget before: 5,241,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "rental_accept": {
-      "gas": 2372000,
-      "reason": "an NFT rental offer accepted, the renter set and the fee prepaid; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 2,155,943 measured plus 10%"
+      "gas": 2730000,
+      "reason": "an NFT rental offer accepted, the renter set and the fee prepaid; measured again 2026-12-26 on forge 1.10.1 at 2,481,438 plus 10% (budget before: 2,372,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "rental_day_deduct": {
-      "gas": 877000,
-      "reason": "one day of an NFT rental fee deducted; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 796,485 measured plus 10%"
+      "gas": 964000,
+      "reason": "one day of an NFT rental fee deducted; measured again 2026-12-26 on forge 1.10.1 at 875,800 plus 10% (budget before: 877,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "repay_full": {
-      "gas": 895000,
-      "reason": "an open ERC-20 loan repaid in full by its borrower; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 813,600 measured plus 10%"
+      "gas": 1006000,
+      "reason": "an open ERC-20 loan repaid in full by its borrower; measured again 2026-12-26 on forge 1.10.1 at 913,681 plus 10% (budget before: 895,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "repay_partial": {
-      "gas": 1070000,
-      "reason": "part of an open ERC-20 loan repaid by its borrower; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 971,844 measured plus 10%"
+      "gas": 881000,
+      "reason": "part of an open ERC-20 loan repaid by its borrower; measured again 2026-12-26 on forge 1.10.1 at 800,113 plus 10% (budget before: 1,070,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "slot_cancel": {
-      "gas": 163000,
-      "reason": "an Auto-lend slot cancelled by its owner; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 148,176 measured plus 10%"
+      "gas": 173000,
+      "reason": "an Auto-lend slot cancelled by its owner; measured again 2026-12-26 on forge 1.10.1 at 156,605 plus 10% (budget before: 163,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "slot_fund": {
-      "gas": 743000,
-      "reason": "an Auto-lend slot funded from the wallet; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 675,184 measured plus 10%"
+      "gas": 742000,
+      "reason": "an Auto-lend slot funded from the wallet; measured again 2026-12-26 on forge 1.10.1 at 674,360 plus 10% (budget before: 743,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "slot_match": {
-      "gas": 6369000,
-      "reason": "a borrower offer filled from an Auto-lend slot by a keeper; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 5,789,879 measured plus 10%"
+      "gas": 5087000,
+      "reason": "a borrower offer filled from an Auto-lend slot by a keeper; measured again 2026-12-26 on forge 1.10.1 at 4,623,773 plus 10% (budget before: 6,369,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "slot_set": {
-      "gas": 861000,
-      "reason": "an Auto-lend slot set by its owner; measured at the first build, plus 10%; raised 2026-11-22 when prices moved from mocks onto the real guard path (#3915): each price read now runs the guard's own code; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 782,026 measured plus 10%"
+      "gas": 903000,
+      "reason": "an Auto-lend slot set by its owner; measured again 2026-12-26 on forge 1.10.1 at 820,897 plus 10% (budget before: 861,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "vault_deposit": {
-      "gas": 302000,
-      "reason": "an ERC-20 deposit into the owner's vault; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 273,772 measured plus 10%"
+      "gas": 306000,
+      "reason": "an ERC-20 deposit into the owner's vault; measured again 2026-12-26 on forge 1.10.1 at 277,769 plus 10% (budget before: 302,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     },
     "vault_withdraw": {
-      "gas": 256000,
-      "reason": "an ERC-20 withdrawal from the owner's vault to the wallet; measured at the first build, plus 10%; re-baselined 2026-12-02 on the pinned forge 1.8.6 at 232,171 measured plus 10%"
+      "gas": 499000,
+      "reason": "an ERC-20 withdrawal from the owner's vault to the wallet; measured again 2026-12-26 on forge 1.10.1 at 453,243 plus 10% (budget before: 256,000, set on forge 1.8.6 on older contracts, so the change is the meter and the contracts together)"
     }
   },
   "instantBorrow": {
@@ -173,7 +181,7 @@
       8
     ],
     "headroom": 0.8,
-    "maxSources": 0,
+    "maxSources": 3,
     "deployBound": 1,
     "guardReadBudget": 500000,
     "_guardReadBudgetWhy": "Design re-ruling 2026-11-22 (instant borrow source cap): the gas the Diamond hands each guard read (LibPriceGuard GUARD_READ_GAS). Handed, not spent: unused gas comes back. The transaction must still hold it once for its last read, so the rule adds it once per transaction.",

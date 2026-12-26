@@ -137,14 +137,8 @@ jobs:
           # The release gate uses no cache: the pinned release is downloaded
           # and its digest and provenance checked on every run.
           cache: 'false'
-          # PINNED by number, never `stable` (#1984, owner decision
-          # 2026-10-28): the release gate's compiler must not change without a
-          # commit. v1.8.6 ran the last green sharded full regression
-          # (2026-10-25) and has the Foundry fix for stale cached bytecode
-          # behind `type(X).runtimeCode` that `test/helpers/LibOneTx*Fill`
-          # need, which is why this is not ci.yml's v1.8.3. Bump it by PR, in
-          # the same change as the three e2e workflows.
-          version: v1.8.6
+          # The version is the action's own pin, the one every job uses, so
+          # the release gate and the PR lanes cannot drift apart (#5225).
 
       # No forge cache here (#3548). The release gate compiles what it
       # tests from this commit alone: a restored `out/` could carry

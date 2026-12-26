@@ -113,7 +113,7 @@ cf-indexer, cf-agent, verify, pause-rehearsal`. There is **no `--resume`** in
 |---|---|---|
 | Node | **22+** (root `package.json` `engines.node >=22.0.0`; the scripts' own preflight only demands 20+ and auto-switches via nvm) | `package.json`; `deploy-testnet.sh` "Node version preflight" |
 | pnpm | 10.4.1 (`packageManager`) — run `pnpm install` at the repo root first; every `cf-*` phase refuses without `apps/<x>/node_modules`, and the abi-sync/typechecks need it (FreshDeployHardeningPlan lesson 10) | `package.json`; `deploy-testnet.sh` `phase_cf_*` |
-| Foundry | forge/cast/anvil. CI's release gate pins **v1.8.6** (`.github/workflows/mainnet-gate.yml`); use the same locally. No `nice`/`ionice` prefix (CLAUDE.md "Executing forge") | CLAUDE.md "Three foundry.toml profiles" |
+| Foundry | forge/cast/anvil. CI's release gate pins **v1.10.1** (`.github/actions/setup-foundry/action.yml`, one version for every job); use the same locally, older ones lack `forge script --no-compile`. No `nice`/`ionice` prefix (CLAUDE.md "Executing forge") | CLAUDE.md "Three foundry.toml profiles" |
 | jq, curl, git | used by every phase | `deploy-testnet.sh` |
 | wrangler | via each app's devDependencies; Cloudflare auth for the account (`wrangler whoami` can false-negative on token scope — a deploy is the real test) | DeploymentRunbook "Prerequisites"; user memory |
 | Sibling repo `vaipakam-keeper-bot` | optional; `abi-sync` exports to `<repo-root>/../vaipakam-keeper-bot` only if present. check that it is cloned beside the repo — without it the keeper-bot sync is skipped | `deploy-testnet.sh` `phase_abi_sync`; `exportAbis.sh` |
@@ -1075,7 +1075,7 @@ such an asset. They are off at the deploy and go on later, per network:
 
 ## 10. Checklist
 
-- [ ] Clean `main` worktree, `pnpm install`, Node 22, forge v1.8.6.
+- [ ] Clean `main` worktree, `pnpm install`, Node 22, forge v1.10.1.
 - [ ] `.env` complete (§1.2); Secrets Store RPCs present; accounts funded.
 - [ ] `bash script/build-and-regress.sh` green (chunks); `predeploy-check.sh` green.
 - [ ] Owner OK: orphan prior Diamonds; drain Base remittances (nonce/reservations settled); keeper remit flags disarmed.

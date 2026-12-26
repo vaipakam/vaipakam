@@ -231,7 +231,7 @@ rh_feeds_restamp() {
       echo "Error: $slug: feed $addr ($label) moved more than its time (round $r0->$r1, answer $a0->$a1, decimals $d0->$d1, time $t1 not $ts)" >&2
       return 1
     fi
-    ok=$(cast call "$guard" 'readFeed(address,bool)(bool,uint256,uint8)' "$addr" true --rpc-url "$url" | head -1)
+    ok=$(cast call "$guard" 'readFeed(address,bool)(bool,uint256,uint8)' "$addr" true --rpc-url "$url" | sed -n 1p)
     if [ "$ok" != true ]; then
       echo "Error: $slug: the price guard does not read feed $addr ($label) after the re-stamp" >&2
       return 1

@@ -90,7 +90,7 @@ check() { # check <label> <actual> <expected>
   fi
 }
 liquidity() { cast call "$DIAMOND" "checkLiquidity(address)(uint8)" "$TLIQ" --rpc-url "$RPC"; }
-oracle_price() { cast call "$DIAMOND" "getAssetPrice(address)(uint256,uint8)" "$TLIQ" --rpc-url "$RPC" | head -1 | awk '{print $1}'; }
+oracle_price() { cast call "$DIAMOND" "getAssetPrice(address)(uint256,uint8)" "$TLIQ" --rpc-url "$RPC" | sed -n 1p | awk '{print $1}'; }
 venue_price() { cast call "$VENUE" "tokenUsdPrice8(address)(uint256)" "$TLIQ" --rpc-url "$RPC" | awk '{print $1}'; }
 feed_price() { cast call "$FEED" "price()(int256)" --rpc-url "$RPC" | awk '{print $1}'; }
 

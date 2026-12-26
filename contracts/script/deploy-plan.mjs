@@ -658,7 +658,7 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   for (const s of escrowOn) {
     cmd(s, `${on(s)} forge script script/BindServiceCapacityEscrow.s.sol --rpc-url "$R" --broadcast`);
     cmd(s, `${on(s)} forge script script/BindServiceCapacityEscrow.s.sol --sig 'record()' --rpc-url "$R"`);
-    cmd(s, `${on(s)} test "$(cast call "$D" 'getServiceCapacityEscrow()(address,uint64,uint256)' --rpc-url "$R" | head -1)" != 0x0000000000000000000000000000000000000000`);
+    cmd(s, `${on(s)} test "$(cast call "$D" 'getServiceCapacityEscrow()(address,uint64,uint256)' --rpc-url "$R" | sed -n 1p)" != 0x0000000000000000000000000000000000000000`);
   }
 
   say('Settings profile: applied, then read back (guide 5.6).');
@@ -702,7 +702,7 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   for (const s of ordered) cmd(s, `${on(s)} INTERACTION_LAUNCH_TIMESTAMP=${anchor} forge script script/SetInteractionLaunch.s.sol --rpc-url "$R" --broadcast`);
 
   say('Arm the first capped day on the canonical chain: tomorrow by the reward clock (guide 5.5 step 3).');
-  cmd(canon, `${on(canon)} T=$(cast call "$D" 'getInteractionCurrentDay()(uint256,bool)' --rpc-url "$R" | head -1 | cut -d' ' -f1); vk_cast_send ADMIN "$D" 'setGovernorCommitArmedFromDay(uint256)' $((T + 1)) --rpc-url "$R"`);
+  cmd(canon, `${on(canon)} T=$(cast call "$D" 'getInteractionCurrentDay()(uint256,bool)' --rpc-url "$R" | sed -n 1p | cut -d' ' -f1); vk_cast_send ADMIN "$D" 'setGovernorCommitArmedFromDay(uint256)' $((T + 1)) --rpc-url "$R"`);
 
   say('Move to the start of the armed day, then launch (guide 5.5 steps 4 and 5).');
   // The armed day's start is read from the chain (anchor + armed day x 1 day),
@@ -721,7 +721,7 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
     // The closed day is the day before the ARMED day, read from the chain's
     // commit state each time: the current day can move on during the grace
     // wait, the armed day cannot.
-    const prev = `P=$(( $(cast call "$D" 'getGovernorCommitState()(uint256,uint256,uint256,uint256)' --rpc-url "$R" | head -1 | cut -d' ' -f1) - 1 ));`;
+    const prev = `P=$(( $(cast call "$D" 'getGovernorCommitState()(uint256,uint256,uint256,uint256)' --rpc-url "$R" | sed -n 1p | cut -d' ' -f1) - 1 ));`;
     cmd(canon, `${on(canon)} ${prev} vk_cast_send ADMIN "$D" 'closeDay(uint256)' "$P" --rpc-url "$R"`);
     // The grace is read from the chain when the wait starts, so whatever
     // installed it (a desired-state row in either form, REWARD_GRACE_SECONDS

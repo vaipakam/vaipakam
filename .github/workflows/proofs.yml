@@ -15,8 +15,8 @@
 #
 # Pins: halmos 0.3.3 and every Python dependency by hash
 # (contracts/test/proofs/requirements.txt, generated from requirements.in
-# with `uv pip compile --generate-hashes`); Foundry v1.8.6 through the
-# cached, digest-pinned action, as the release gate. A checker bump is a
+# with `uv pip compile --generate-hashes`); Foundry through the cached,
+# digest-pinned action, at the project's one version. A checker bump is a
 # reviewed commit that regenerates the requirements file.
 name: Proofs
 
@@ -89,8 +89,6 @@ jobs:
 
       - name: Install Foundry
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
-        with:
-          version: v1.8.6
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -134,8 +132,6 @@ jobs:
 
       - name: Install Foundry
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
-        with:
-          version: v1.8.6
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

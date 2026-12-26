@@ -578,7 +578,7 @@ for s in "${STEP_LINES[@]}"; do
         now=$(cast block latest --field timestamp --rpc-url "${FORK_URL[$first]}" 2>/dev/null || true)
         if [ "$arg" = "armed" ]; then
           launch=$(cast call "$ad" 'getInteractionLaunchTimestamp()(uint256)' --rpc-url "${FORK_URL[$ac]}" 2>/dev/null | cut -d' ' -f1 || true)
-          armed=$(cast call "$ad" 'getGovernorCommitState()(uint256,uint256,uint256,uint256)' --rpc-url "${FORK_URL[$ac]}" 2>/dev/null | head -1 | cut -d' ' -f1 || true)
+          armed=$(cast call "$ad" 'getGovernorCommitState()(uint256,uint256,uint256,uint256)' --rpc-url "${FORK_URL[$ac]}" 2>/dev/null | sed -n 1p | cut -d' ' -f1 || true)
           if ! [[ "$launch" =~ ^[0-9]+$ && "$armed" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] || [ "$launch" = 0 ] || [ "$armed" = 0 ]; then
             FAILED_STAGE="steps (plan:$ln clock armed: $ac has no launch timestamp or armed day)"; exit 1
           fi

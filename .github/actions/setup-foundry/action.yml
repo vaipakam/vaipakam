@@ -8,6 +8,15 @@
 # A pinned version never changes, so the tarball is downloaded once into the
 # Actions cache and every later run restores it from there.
 #
+# One version for the project (#5225): the `version` default below is the pin
+# for every workflow, the release gate included, so a bump is one reviewed
+# line here (plus its digest) and no job can be left behind on another
+# compiler driver. It is a release number, never `stable` (#1984, owner
+# decision 2026-10-28). Two things move with it, in the same commit:
+# `contracts/gas-suite/budgets.json`, which names the forge its figures were
+# measured on, and `docs/ops/TestnetFreshDeployGuide.md`. The docs jobs name
+# v1.7.1 themselves (`forge doc --build`, #2011).
+#
 # What it checks, every run:
 #   - The tarball's SHA-256 must equal the pin in the table below, whether it
 #     came from the cache or from GitHub. An unknown version is refused, so a
@@ -32,8 +41,12 @@ description: Install a pinned Foundry release from the Actions cache, downloadin
 
 inputs:
   version:
-    description: Foundry release tag, e.g. v1.8.6. Must have a digest in this action's pin table.
-    required: true
+    description: >-
+      Foundry release tag. Must have a digest in this action's pin table. The
+      default is the project's Foundry: a workflow names a version only when
+      it cannot use that one, and says why beside it.
+    required: false
+    default: v1.10.1
   cache:
     description: >-
       'true' (the default) keeps the tarball in the Actions cache. 'false'
@@ -67,11 +80,12 @@ runs:
           exit 1
         fi
         # SHA-256 of foundry_<version>_linux_amd64.tar.gz. Add a line here in
-        # the same commit that moves a workflow's `version:` pin.
+        # the same commit that moves the `version` default or a workflow's own.
         case "$VERSION" in
           v1.7.1) sha=cf7e688ed0c4c48adffca788b496076e31060b67ac5afe1e43dbb5499c20c88b ;;
           v1.8.3) sha=7ca48e6ca3cac1bce1403ca67e5bc1dc3bc1fd818199c9957c7165079c228568 ;;
           v1.8.6) sha=58850106984038f3a7200f38a4182c8cb423d3a4f4c7848eacbc2453e6bc35fc ;;
+          v1.10.1) sha=577ba5548f74748c7e75bd324a98084b8812b1a34001b5c9527c832975ad06bc ;;
           *)
             echo "::error::Foundry $VERSION has no pinned digest in .github/actions/setup-foundry/action.yml; add one in the commit that bumps the version"
             exit 1 ;;
