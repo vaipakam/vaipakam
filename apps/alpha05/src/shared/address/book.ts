@@ -164,7 +164,9 @@ function writeBook(k: string, next: AddressBook, storage: Pick<Storage, 'setItem
 /**
  * The one guard every writer goes through. The stored text is read again
  * just before the write; a book that cannot be read is never written over,
- * and the caller is told (false).
+ * and the caller is told (false). A book already held for this visit (the
+ * reader started a new one, or an earlier write was refused) stays editable,
+ * in memory only while the stored text cannot be read.
  */
 function change(
   chainId: number,
@@ -173,13 +175,14 @@ function change(
 ): boolean {
   const k = key(chainId, account);
   const storage = safeStorage();
-  if (storedBook(k, storage).state === 'unreadable') {
+  const unreadable = storedBook(k, storage).state === 'unreadable';
+  if (unreadable && !unsaved.has(k)) {
     snapshots.delete(k);
     for (const l of listeners) l();
     return false;
   }
   const b = readBook(chainId, account, storage);
-  writeBook(k, { ...b, ...edit(b) });
+  writeBook(k, { ...b, ...edit(b) }, unreadable ? null : storage);
   return true;
 }
 
@@ -210,6 +213,8 @@ export function startNewBook(chainId: number, account: Hex): void {
   const k = key(chainId, account);
   unsaved.delete(k);
   writeBook(k, bare('ok'));
+  // Written, but still not readable: hold the new book for this visit.
+  if (storedBook(k, safeStorage()).state === 'unreadable') unsaved.set(k, bare('ok'));
 }
 
 /** Whether the last write reached the browser's storage (false: kept for

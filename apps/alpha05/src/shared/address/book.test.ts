@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { addPending, bookSnapshot, dropPending, forgetKept, parseBook, provePending, readBook, removeEntry, saveEntry, startNewBook, subscribeBook } from './book';
+import { describe, expect, it, vi } from 'vitest';
+import { addPending, bookSnapshot, bookStored, dropPending, forgetKept, parseBook, provePending, readBook, removeEntry, saveEntry, startNewBook, subscribeBook } from './book';
 import { newChallenge } from './proof';
 import { entryReady } from './AddressEntry';
 import { knownAddresses, type UsedAddresses } from './knownAddresses';
@@ -90,6 +90,46 @@ describe('a book that cannot be read', () => {
     expect(stored.entries).toContainEqual(bad);
     expect(stored.entries).toContainEqual(good);
     expect(stored.pending).toEqual([{ odd: true }]);
+  });
+
+  it('can be replaced for the visit when storage refuses both reads and writes', () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refused'); });
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('refused'); });
+    try {
+      expect(saveEntry(3, ME, good)).toBe(false);
+      startNewBook(3, ME);
+      expect(saveEntry(3, ME, good)).toBe(true);
+      expect(readBook(3, ME).entries).toHaveLength(1);
+      expect(bookStored(3, ME)).toBe(false);
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+    }
+  });
+
+  it('keeps a new book for the visit when it can be written but not read back', () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refused'); });
+    try {
+      startNewBook(4, ME);
+      expect(saveEntry(4, ME, good)).toBe(true);
+      expect(readBook(4, ME).entries).toHaveLength(1);
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  it('never writes a book held for the visit over stored text that cannot be read', () => {
+    const k = `alpha05.addressBook.v1:5:${ME.toLowerCase()}`;
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    try {
+      expect(saveEntry(5, ME, good)).toBe(true);
+    } finally {
+      set.mockRestore();
+    }
+    window.localStorage.setItem(k, 'not json');
+    expect(removeEntry(5, ME, DEST)).toBe(true);
+    expect(readBook(5, ME).entries).toHaveLength(0);
+    expect(window.localStorage.getItem(k)).toBe('not json');
   });
 
   it('works for the visit when there is no storage', () => {
