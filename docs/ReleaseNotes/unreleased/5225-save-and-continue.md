@@ -1,4 +1,4 @@
-## Thread — A deploy rehearsal can be saved and carried on (PR #<n>)
+## Thread — A deploy rehearsal can be saved and carried on (PR #5240)
 
 A deploy rehearsal can now stop between two of its steps and continue later, in a new process or on another machine. GitHub ends every job after six hours, so this is what lets a complete rehearsal run there.
 

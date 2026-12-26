@@ -141,13 +141,31 @@ rh_fork_allow() {
 # the head, so the head is moved that far past the saved block first.
 RH_SAVE_TAIL=40
 
+# rh_fork_events URL FROM_BLOCK TO_BLOCK — how many events the node returns for
+# those blocks and one digest over them, as "COUNT DIGEST". The scripts that
+# read events (the handover gate reads every role and ownership change since the
+# deploy block) find none on a node that lost them, and a check that finds
+# nothing can pass for the wrong reason.
+rh_fork_events() {
+  local url="$1" from="$2" to="$3"
+  cast rpc --rpc-url "$url" eth_getLogs "$(printf '{"fromBlock":"0x%x","toBlock":"0x%x"}' "$from" "$to")" \
+    | node -e '
+      let t = ""; process.stdin.on("data", (d) => (t += d)).on("end", () => {
+        const logs = JSON.parse(t);
+        const h = require("node:crypto").createHash("sha256");
+        for (const l of logs) h.update([l.blockNumber, l.blockHash, l.transactionHash, l.logIndex, l.address, l.topics.join(","), l.data].join("|") + "\n");
+        console.log(logs.length, h.digest("hex"));
+      });'
+}
+
 # rh_fork_save SLUG CHAIN_ID SOURCE_BLOCK URL OUT_DIR — write the fork's state
 # to OUT_DIR/SLUG.state.gz and print its facts as one JSON object.
 rh_fork_save() {
-  local slug="$1" chain_id="$2" block="$3" url="$4" out="$5" latest hash fork_hash offset
+  local slug="$1" chain_id="$2" block="$3" url="$4" out="$5" latest hash fork_hash offset events
   latest=$(cast block-number --rpc-url "$url") || return 1
   hash=$(cast block "$latest" --field hash --rpc-url "$url") || return 1
   fork_hash=$(cast block "$block" --field hash --rpc-url "$url") || return 1
+  events=$(rh_fork_events "$url" "$((block + 1))" "$latest") && [ -n "$events" ] || return 1
   # Adding nothing answers how far the node's clock is ahead of this machine's.
   offset=$(cast rpc --rpc-url "$url" evm_increaseTime 0) || return 1
   offset="${offset//\"/}"
@@ -156,21 +174,23 @@ rh_fork_save() {
   rm -f "${out:?}/${slug:?}.state.rpc"
   jq -nc --arg chain "$slug" --argjson chainId "$chain_id" --argjson forkBlock "$block" --arg forkBlockHash "$fork_hash" \
     --arg url "$url" --argjson latestBlock "$latest" --arg latestHash "$hash" --argjson clockOffset "$((offset))" \
-    '{chain:$chain,chainId:$chainId,forkBlock:$forkBlock,forkBlockHash:$forkBlockHash,url:$url,latestBlock:$latestBlock,latestHash:$latestHash,clockOffset:$clockOffset}'
+    --argjson events "${events%% *}" --arg eventsDigest "${events##* }" \
+    '{chain:$chain,chainId:$chainId,forkBlock:$forkBlock,forkBlockHash:$forkBlockHash,url:$url,latestBlock:$latestBlock,latestHash:$latestHash,events:$events,eventsDigest:$eventsDigest,clockOffset:$clockOffset}'
 }
 
 # rh_fork_resume FACTS RPC_VAR SAVE_DIR LOG_DIR ADDRESS... — start the fork
 # FACTS (rh_fork_save's object) describes, on the same source block and port,
 # with its saved state. Refuses when the source chain no longer has that
-# block, or the node is not where the save left it. An impersonation is lost
+# block, or the node is not where the save left it, or does not return every
+# event it returned then. An impersonation is lost
 # with a node, so every ADDRESS is allowed again; the clock goes to the saved
 # time plus the time passed since. Call directly, never in `$(...)`.
 rh_fork_resume() {
   local facts="$1" rpc_var="$2" save_dir="$3" log_dir="$4"
   shift 4
-  local slug chain_id block fork_hash url latest hash offset src state now_offset
-  { read -r slug; read -r chain_id; read -r block; read -r fork_hash; read -r url; read -r latest; read -r hash; read -r offset; } \
-    < <(jq -r '.chain,.chainId,.forkBlock,.forkBlockHash,.url,.latestBlock,.latestHash,.clockOffset' <<<"$facts")
+  local slug chain_id block fork_hash url latest hash events offset src state now_offset
+  { read -r slug; read -r chain_id; read -r block; read -r fork_hash; read -r url; read -r latest; read -r hash; read -r events; read -r offset; } \
+    < <(jq -r '.chain,.chainId,.forkBlock,.forkBlockHash,.url,.latestBlock,.latestHash,"\(.events) \(.eventsDigest)",.clockOffset' <<<"$facts")
   [ -n "$offset" ] || { echo "Error: the save does not describe this fork" >&2; return 1; }
   src="${!rpc_var:-}"
   [ -n "$src" ] || { echo "Error: $slug: $rpc_var is not set, so there is nothing to fork" >&2; return 1; }
@@ -185,6 +205,10 @@ rh_fork_resume() {
   rm -f "$state"
   if [ "$(cast block-number --rpc-url "$url")" != "$latest" ] || [ "$(cast block "$latest" --field hash --rpc-url "$url")" != "$hash" ]; then
     echo "Error: $slug: the fork did not come back at block $latest as saved" >&2
+    return 1
+  fi
+  if [ "$(rh_fork_events "$url" "$((block + 1))" "$latest")" != "$events" ]; then
+    echo "Error: $slug: the fork did not come back with the events it had (${events%% *}), so a check that reads them would find too few" >&2
     return 1
   fi
   rehearsal_node_has_marker "$url" || { echo "Error: $slug: the fork came back without the local-node marker" >&2; return 1; }

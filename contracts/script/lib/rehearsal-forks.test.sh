@@ -89,6 +89,12 @@ if ! rh_clock_set $((t1 - 10)) "$URL" "$URL2" 2>/dev/null; then ok "the clock re
 rh_clock_set $((t1 + 86400)) "$URL" "$URL2" || bad "clock step before the save"
 cast send --unlocked --from "$ROLE" 0x000000000000000000000000000000000000BEEF --value 7 --rpc-url "$URL" >/dev/null || bad "send before the save"
 mkdir -p "$WORK/save"
+# A contract whose every call emits one event (LOG1, topic 0x2a), read back
+# after the save: the handover gate reads events since the deploy block.
+EMITTER=0x00000000000000000000000000000000000E7E17
+cast rpc --rpc-url "$URL" anvil_setCode "$EMITTER" 0x602a60006000a100 >/dev/null || bad "emitter"
+for _ in 1 2 3; do cast send --unlocked --from "$ROLE" "$EMITTER" --rpc-url "$URL" >/dev/null || bad "event"; done
+emitted() { cast rpc --rpc-url "$URL" eth_getLogs "{\"fromBlock\":\"0x1d\",\"toBlock\":\"latest\",\"address\":\"$EMITTER\"}" | jq length; }
 before_bal=$(cast balance 0x000000000000000000000000000000000000BEEF --rpc-url "$URL")
 before_nonce=$(cast nonce "$ROLE" --rpc-url "$URL")
 facts=$(rh_fork_save base-sepolia 84532 28 "$URL" "$WORK/save") && ok "a fork's state is saved" || bad "save failed"
@@ -98,6 +104,7 @@ if rh_fork_resume "$facts" TEST_SRC_RPC_URL "$WORK/save" "$WORK/logs" "$ROLE"; t
 [ "$RH_LAST_URL" = "$URL" ] && ok "it answers where it did" || bad "url $RH_LAST_URL"
 [ "$(cast balance 0x000000000000000000000000000000000000BEEF --rpc-url "$URL")" = "$before_bal" ] \
   && [ "$(cast nonce "$ROLE" --rpc-url "$URL")" = "$before_nonce" ] && ok "balances and nonces are as saved" || bad "state differs after the save"
+[ "$(jq -r .events <<<"$facts")" = 3 ] && [ "$(emitted)" = 3 ] && ok "the events of the past blocks are still there" || bad "events after the save: $(emitted)"
 ahead=$(( $(cast block latest --field timestamp --rpc-url "$URL") - node_time ))
 [ "$ahead" -ge 0 ] && [ "$ahead" -le 60 ] && ok "its clock carries on from the saved time (+$ahead s)" || bad "clock off by $ahead s"
 settled=$(( $(cast block-number --rpc-url "$URL") - 32 ))
@@ -109,6 +116,13 @@ if ! rh_fork_resume "$(jq -c '.forkBlockHash = "0x00"' <<<"$facts")" TEST_SRC_RP
   ok "a source chain whose fork block changed is refused"
 else
   bad "a changed fork block was accepted"
+fi
+
+rh_fork_stop_all
+if ! rh_fork_resume "$(jq -c '.events = 4' <<<"$facts")" TEST_SRC_RPC_URL "$WORK/save" "$WORK/logs" 2>"$WORK/err" && grep -q "events it had" "$WORK/err"; then
+  ok "a fork that comes back without all its events is refused"
+else
+  bad "a fork with missing events was accepted"
 fi
 
 rh_fork_stop_all
