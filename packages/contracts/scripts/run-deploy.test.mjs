@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { INDEXES, buildDigest, buildFiles } from '../../../contracts/script/build-output.mjs';
-import { liveWorld, localWorld, main, masker, planChains, planLines, Progress, readAnswer, requireSigned, requireUnusedSenders, runLogged, runPlan } from '../../../contracts/script/run-deploy.mjs';
+import { liveWorld, localWorld, main, masker, maySent, planChains, planLines, Progress, readAnswer, requireSigned, requireUnusedSenders, runLogged, runPlan } from '../../../contracts/script/run-deploy.mjs';
 
 const PLAN = `# written by deploy-plan.mjs
 chains base-sepolia arb-sepolia
@@ -154,8 +154,9 @@ test('at every start, the files, the checkout and the build must still be the si
 test('a run begins on a rehearsal younger than a day, and goes on whatever its age', () => {
   const m = signedMachine();
   m.ask({ nowSec: m.NOW + 22 * 3600 });
-  assert.throws(() => m.ask({ nowSec: m.NOW + 23 * 3600 }), /24\.0 hours old.*this run has not begun; rehearse again/);
-  m.ask({ nowSec: m.NOW + 48 * 3600, began: true });
+  assert.throws(() => m.ask({ nowSec: m.NOW + 23 * 3600 }), /24\.0 hours old.*this run has sent nothing yet; rehearse again/);
+  assert.throws(() => m.ask({ nowSec: m.NOW + 48 * 3600, began: true }), /has sent nothing yet/, 'a line that failed before it sent anything');
+  m.ask({ nowSec: m.NOW + 48 * 3600, began: true, sent: true });
 });
 
 test('a run begins only while the signing roles have sent nothing since the rehearsal', async () => {
@@ -167,6 +168,29 @@ test('a run begins only while the signing roles have sent nothing since the rehe
   await assert.rejects(ask({ [one]: '7' }), /0x2+ on base-sepolia could not be read; nothing was sent/);
   await assert.rejects(ask({}, [{ chain: 'base-sepolia', forkBlock: 1, nonces: null }]), /does not say how many transactions/);
   await assert.rejects(ask({}, [{ ...forks[0], nonces: { '$(x)': 1 } }]), /do not read as counts/);
+});
+
+test('the age and the counts are asked again until a broadcast has begun', () => {
+  const plan = 'chains base-sepolia\nstep base-sepolia preflight\nstep base-sepolia contracts --fresh\nstep base-sepolia ccip-wire\ncmd base-sepolia -- cast send x\n';
+  const asked = (...events) => {
+    const state = temp();
+    const p = new Progress(state);
+    for (const [line, event] of events) p.write({ line, event });
+    return { state, sent: () => maySent({ text: plan, state }) };
+  };
+  assert.equal(asked().sent(), false);
+  assert.equal(asked([2, 'done']).sent(), false);
+  const failed = asked([2, 'done'], [3, 'failed']);
+  assert.equal(failed.sent(), false);
+  const dir = join(failed.state, 'lines', '003-step-base-sepolia-contracts');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'seen.json'), '{}');
+  writeFileSync(join(dir, 'output.log'), '');
+  assert.equal(failed.sent(), false);
+  writeFileSync(join(dir, 'DeployDiamond-1-1.json'), '{"state":"begun"}');
+  assert.equal(failed.sent(), true);
+  assert.equal(asked([5, 'failed']).sent(), true, 'a hand command keeps no ledger');
+  assert.equal(asked([4, 'start']).sent(), true);
 });
 
 test('a wait sends nothing, so it goes on without an answer', async () => {

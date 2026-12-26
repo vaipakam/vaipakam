@@ -7,7 +7,7 @@
  *       On the sending machine. Verifies the result GitHub signed for the tag
  *       (signed-result.mjs), takes the plan out of it, checks that the signed
  *       files, the checkout and the build here are still the signed ones and,
- *       for a run that has not begun, that the rehearsal is not older than a
+ *       until the first broadcast has begun, that the rehearsal is not older than a
  *       day, that every network answers with its own chain id, and runs the plan's lines on
  *       the live test networks. A main network is refused: its deploys are
  *       signed on a hardware wallet, which this program does not do.
@@ -39,7 +39,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, closeSync, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -336,6 +336,20 @@ export async function runPlan({ text, state, world, answer, say = console.log })
   return 0;
 }
 
+/**
+ * Whether this run may have sent something. Only the lines before a network's
+ * first broadcast are known not to: a preflight, and a contracts phase whose
+ * folder holds no ledger entry (broadcast-ledger.mjs writes one before forge
+ * starts). Any other line that was started counts as sent.
+ */
+export function maySent({ text, state, progress = new Progress(state) }) {
+  return planLines(text).filter((l) => progress.last.has(l.n)).some((l) => {
+    if (l.kind !== 'step' || !['preflight', 'contracts'].includes(l.words[2])) return true;
+    const dir = join(state, 'lines', lineName(l));
+    return existsSync(dir) && readdirSync(dir).some((f) => f.endsWith('.json') && f !== 'seen.json');
+  });
+}
+
 const option = (args, n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 
 const digestOf = (file) => createHash('sha256').update(readPlain(file)).digest('hex');
@@ -345,10 +359,12 @@ const digestOf = (file) => createHash('sha256').update(readPlain(file)).digest('
  * every start of a run before anything is sent. The signature is checked when
  * the result is read; what is used are the files beside it, the checkout and
  * the unpacked build, and any of those can have changed since. `began` says
- * that a line of the plan has already started: then going on is allowed
- * whatever the rehearsal's age, because stopping half way is worse.
+ * that a line of the plan has already started, so this deploy's own records may
+ * have changed. `sent` says that something may be on a network ({@link maySent}):
+ * then going on is allowed whatever the rehearsal's age, because stopping half
+ * way is worse.
  */
-export function requireSigned({ dir, signed, chains, began, nowSec = Math.floor(Date.now() / 1000), repoRoot = REPO_ROOT, contractsDir = CONTRACTS_DIR, exec = execFileSync }) {
+export function requireSigned({ dir, signed, chains, began, sent, nowSec = Math.floor(Date.now() / 1000), repoRoot = REPO_ROOT, contractsDir = CONTRACTS_DIR, exec = execFileSync }) {
   for (const [name, hash] of Object.entries(signed.files)) {
     if (!existsSync(join(dir, name)) || digestOf(join(dir, name)) !== hash) throw new Error(`${name} is not the file GitHub signed`);
   }
@@ -360,8 +376,8 @@ export function requireSigned({ dir, signed, chains, began, nowSec = Math.floor(
   const changed = exec('git', ['-C', repoRoot, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean).map((e) => e.slice(3)).filter((p) => !own(p));
   if (changed.length) throw new Error(`the checkout differs from the signed commit outside this deploy's own records: ${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}`);
   if (buildDigest(buildFiles(contractsDir)) !== signed.rehearsal.buildDigest) throw new Error('the build here is not the one GitHub signed');
-  const age = began ? '' : forkAgeProblem(signed.rehearsal, nowSec);
-  if (age) throw new Error(`${age}, and this run has not begun; rehearse again`);
+  const age = sent ? '' : forkAgeProblem(signed.rehearsal, nowSec);
+  if (age) throw new Error(`${age}, and this run has sent nothing yet; rehearse again`);
 }
 
 /**
@@ -405,8 +421,10 @@ async function runLive(args) {
   if (!existsSync(bound)) writeDurable(bound, sha256);
   // forge reads this file by itself, and git ignores it.
   if (process.env.CREDENTIALS_DIRECTORY && existsSync(join(CONTRACTS_DIR, '.env'))) throw new Error('there is a contracts/.env here; on the sending machine every secret comes from the service');
-  const began = new Progress(home).last.size > 0;
-  requireSigned({ dir, signed, chains, began });
+  const progress = new Progress(home);
+  const began = progress.last.size > 0;
+  const sent = maySent({ text, state: home, progress });
+  requireSigned({ dir, signed, chains, began, sent });
   const world = liveWorld({ tag, planFile });
   const check = join(home, 'networks');
   mkdirSync(check, { recursive: true });
@@ -414,7 +432,7 @@ async function runLive(args) {
     const got = await world.read(`cast chain-id --rpc-url "$${CHAINS[c].prefix}_RPC_URL"`, { dir: check, log: join(check, 'output.log') });
     if (got !== String(CHAINS[c].chainId)) throw new Error(`the address given for ${c} answers as network ${got ?? 'unknown'}; nothing was sent`);
   }
-  if (!began) await requireUnusedSenders({ forks: signed.rehearsal.forks, chains, world, dir: check });
+  if (!sent) await requireUnusedSenders({ forks: signed.rehearsal.forks, chains, world, dir: check });
   console.log(`${tag} at ${signed.commit}: ${chains.join(', ')}`);
   const code = await runPlan({ text, state: home, world, answer: readAnswer(option(args, '--answer')) });
   if (code !== 0) return code;

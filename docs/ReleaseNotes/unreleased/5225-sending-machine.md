@@ -1,4 +1,4 @@
-## Thread — A machine that sends only a signed deploy, and goes on after a stop (PR #<n>)
+## Thread — A machine that sends only a signed deploy, and goes on after a stop (PR #5245)
 
 A testnet deploy can now be sent by a separate small machine that sends only what GitHub has built, rehearsed and signed. This change holds its programs and its setup; the machine itself and its keys do not exist yet, and each waits for the owner's yes.
 

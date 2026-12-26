@@ -94,7 +94,9 @@ What it does not protect against:
   made read-only; a changed file is refused instead. At every start the
   sending program compares the signed files, the checkout and the whole build
   with what GitHub signed, and allows no change but in the records of the
-  networks it deploys. A run begins only on a rehearsal younger than a day.
+  networks it deploys. Until the first broadcast has begun,
+  the rehearsal must be younger than a day and no signing role may have sent
+  anything since.
 - **A key is in the arguments of `cast` while it runs:** when a hand step
   sends, when a stopped broadcast is finished one transaction at a time, and
   when a key's address is worked out. Only root and the service itself can
