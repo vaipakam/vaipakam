@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { READS, judge, listen, notNow, readAddresses } from '../../../contracts/script/rpc-forwarder.mjs';
+import { READS, judge, listen, notNow, readAddresses, storageRead } from '../../../contracts/script/rpc-forwarder.mjs';
 
 const SECOND = { providers: { 84532: { operator: 'Other', url: 'https://rpc.other.example/x' } } };
 const call = (method, extra = {}) => ({ jsonrpc: '2.0', id: 7, method, params: [], ...extra });
@@ -110,4 +110,35 @@ test('a provider that refuses is reported by its status alone', async () => {
   assert.equal(r.status, 502);
   assert.ok(!`${r.text}${r.logs}`.includes('SECRETKEY123'));
   assert.match(r.logs[0], /answered 401/);
+});
+
+test('storage of an account that was empty at the block is answered as zero; any doubt goes to the provider', async () => {
+  const at = '0x000000000000000000000000000000000000dEaD';
+  const slot = `0x${'1'.repeat(64)}`;
+  const read = (block, id = 7) => call('eth_getStorageAt', { id, params: [at, slot, block] });
+  const node = (code, count) => (c) => [200, JSON.stringify({ jsonrpc: '2.0', id: c.id, result: { eth_getCode: code, eth_getTransactionCount: count, eth_getStorageAt: '0x5' }[c.method] })];
+  const asked = (p) => p.seen.filter((t) => t.includes('eth_getStorageAt')).length;
+
+  const empty = await provider(node('0x', '0x0'));
+  const f = await listen('BASE_SEPOLIA_RPC_URL', empty.url, { log: () => {}, wait: 1 });
+  const hash = { blockHash: `0x${'a'.repeat(64)}` };
+  for (const [id, block] of [[1, '0x10'], [2, '0x10'], [3, hash], [4, hash]]) {
+    const r = await fetch(`http://127.0.0.1:${f.address().port}`, { method: 'POST', body: JSON.stringify(read(block, id)) });
+    assert.deepEqual(await r.json(), { jsonrpc: '2.0', id, result: `0x${'0'.repeat(64)}` });
+  }
+  f.close();
+  empty.server.close();
+  assert.equal(empty.seen.length, 4, 'the account is looked up once per block');
+
+  for (const [code, count] of [['0x60', '0x0'], ['0x', '0x1'], [undefined, '0x0'], ['0x', null]]) {
+    const p = await provider(node(code, count));
+    assert.equal(JSON.parse((await forward(p, read('0x10'))).text).result, '0x5');
+    assert.equal(asked(p), 1);
+  }
+  const latest = await provider(node('0x', '0x0'));
+  assert.equal(JSON.parse((await forward(latest, read('latest'))).text).result, '0x5');
+  assert.equal(latest.seen.length, 1);
+  for (const params of [[[at], slot, '0x10'], [at, slot], [at, slot, { blockHash: '0x1' }], []]) {
+    assert.equal(storageRead(JSON.stringify(call('eth_getStorageAt', { params }))), null);
+  }
 });

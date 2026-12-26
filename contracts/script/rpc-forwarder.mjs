@@ -22,6 +22,12 @@
  * same machine from reading this one's memory. The address is therefore a key
  * made for rehearsals only, with a daily limit.
  *
+ * One kind of call it answers itself: a storage read of an address that had
+ * neither code nor a transaction count at the block asked about, which is
+ * empty by the protocol's own rule. A fork brought back from a save asks for
+ * every empty entry of every contract the rehearsal deployed, one at a time,
+ * because it no longer knows they were created there.
+ *
  * An address whose operator is also the second provider
  * (`second-providers.json`) is refused at the start: the two would agree
  * because they are one.
@@ -188,11 +194,43 @@ async function ask(url, body, wait) {
   return last === undefined ? { status } : { text: last };
 }
 
+const EMPTY_WORD = `0x${'0'.repeat(64)}`;
+
+/**
+ * The address and block of a storage read at one fixed block, or null. A name
+ * such as "latest" means another block later, so it is never remembered. Pure.
+ */
+export function storageRead(text) {
+  const call = JSON.parse(text);
+  if (Array.isArray(call) || call.method !== 'eth_getStorageAt' || !Array.isArray(call.params)) return null;
+  const [address, , block] = call.params;
+  if (typeof address !== 'string' || !/^0x[0-9a-f]{40}$/i.test(address)) return null;
+  // By number, or by hash, which is how anvil asks.
+  const fixed = typeof block === 'string' ? /^0x[0-9a-f]{1,16}$/i.test(block) : typeof block?.blockHash === 'string' && /^0x[0-9a-f]{64}$/i.test(block.blockHash);
+  if (!fixed) return null;
+  return { id: call.id, address: address.toLowerCase(), block };
+}
+
+/** Whether the provider says the account had no code and no transaction count at the block. */
+async function hadNothing(url, { address, block }, wait) {
+  const read = async (method) => {
+    const got = await ask(url, JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [address, block] }), wait);
+    try {
+      return JSON.parse(got.text).result;
+    } catch {
+      return undefined;
+    }
+  };
+  const [code, count] = await Promise.all([read('eth_getCode'), read('eth_getTransactionCount')]);
+  return code === '0x' && count === '0x0';
+}
+
 /** One listener for one address; resolves with its port. */
 export function listen(name, url, { log = console.error, wait = 500 } = {}) {
   const parts = tellingParts(url);
   const clean = (text) => parts.reduce((t, p) => t.replaceAll(p, `\${${name}}`), text);
   const said = new Set();
+  const nothingAt = new Map();
   const server = createServer(async (req, res) => {
     const reply = (status, body) => {
       res.writeHead(status, { 'content-type': 'application/json' });
@@ -213,6 +251,12 @@ export function listen(name, url, { log = console.error, wait = 500 } = {}) {
         said.add(m);
       }
       return reply(200, verdict.refuse);
+    }
+    const read = storageRead(verdict.forward);
+    if (read) {
+      const key = `${read.address}@${JSON.stringify(read.block)}`;
+      if (!nothingAt.has(key)) nothingAt.set(key, hadNothing(url, read, wait));
+      if (await nothingAt.get(key)) return reply(200, { jsonrpc: '2.0', id: read.id ?? null, result: EMPTY_WORD });
     }
     const got = await ask(url, verdict.forward, wait);
     if (got.text === undefined) {
