@@ -84,14 +84,16 @@ runs:
         exec env -u RPCS bash script/prepare-deploy.sh part signed 315 "$RUNNER_TEMP/before" <<< "$RPCS"
     # Also after a failure: the report says what stopped it.
     - name: Look for secrets, then pack the run
+      id: pack
       if: ${{ !cancelled() && steps.rehearse.outcome != 'skipped' }}
       shell: bash
       working-directory: contracts
       env:
         RPCS: ${{ inputs.rpcs }}
       run: exec env -u RPCS bash script/prepare-deploy.sh pack-run signed "$RUNNER_TEMP/run/run.tar.gz" <<< "$RPCS"
+    # Only what the search above has passed is shown.
     - name: Show the report
-      if: ${{ !cancelled() && steps.rehearse.outcome != 'skipped' }}
+      if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
       shell: bash
       working-directory: contracts
       run: |
