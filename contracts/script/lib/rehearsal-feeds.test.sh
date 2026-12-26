@@ -88,6 +88,15 @@ rh_clock_set "$(( $(cast block latest --field timestamp --rpc-url "$URL") + 8640
 RH_FEED_LIST="FEED $REAL eth-numeraire" rh_feeds_restamp base-sepolia "$URL" "$GUARD" 0 "$STANDIN" "$OUT" 2>"$WORK/err" \
   && grep -q "eth-numeraire	stand-in	" "$OUT" && ok "a second step re-stamps the stand-in" || bad "second step: $(cat "$WORK/err") $(cat "$OUT")"
 
+# A feed that answers with the present time keeps its code: it is part of the
+# deploy, and the code read back from the run must be the deployed one.
+CURRENT=$(deploy FakeCurrentFeed '')
+code_before=$(cast code "$CURRENT" --rpc-url "$URL")
+: > "$OUT"
+RH_FEED_LIST="FEED $CURRENT rig" rh_feeds_restamp base-sepolia "$URL" "$GUARD" 0 "$STANDIN" "$OUT" 2>"$WORK/err" \
+  && grep -q "rig	current	" "$OUT" && [ "$(cast code "$CURRENT" --rpc-url "$URL")" = "$code_before" ] \
+  && ok "a feed that is always current keeps its own code" || bad "current feed: $(cat "$WORK/err") $(cat "$OUT")"
+
 # What cannot be re-stamped fails by name.
 RH_FEED_LIST="UNCOVERED pyth-cross-check (signed updates carry their own publish time)" \
   rh_feeds_restamp base-sepolia "$URL" "$GUARD" 0 "$STANDIN" "$OUT" 2>"$WORK/err" \
