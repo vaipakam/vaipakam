@@ -38,8 +38,8 @@ export function fakeB2({ pageSize = 2, now: NOW } = {}) {
       buckets.set(name, { id: `bkt-${name}`, name, lock, lifecycleRules, versions: [], bytes: new Map() });
       return b2;
     },
-    key(id, { bucket, buckets: many, capabilities, namePrefix = null }) {
-      keys.set(id, { id, bucket: many ? many[0] : bucket, scope: many ?? (bucket == null ? null : [bucket]), capabilities, namePrefix });
+    key(id, { bucket, buckets: many, capabilities, namePrefix = null, name = id }) {
+      keys.set(id, { id, name, bucket: many ? many[0] : bucket, scope: many ?? (bucket == null ? null : [bucket]), capabilities, namePrefix });
       return b2;
     },
     put(bucketName, fileName, body, at) {
@@ -111,6 +111,30 @@ export function fakeB2({ pageSize = 2, now: NOW } = {}) {
             fileLockConfiguration: { isClientAuthorizedToRead: true, value: { isFileLockEnabled: x.lock } },
           })),
         });
+      }
+      if (u.pathname.endsWith('/b2_list_keys')) {
+        if (!k.capabilities.includes('listKeys')) return json({ code: 'unauthorized', message: 'unauthorized' }, 401);
+        // The master key is never on B2's own list.
+        const all = [...keys.values()].filter((x) => !x.capabilities.includes('writeKeys'));
+        const { startApplicationKeyId } = JSON.parse(init.body);
+        const start = startApplicationKeyId ? all.findIndex((x) => x.id === startApplicationKeyId) : 0;
+        return json({
+          keys: all.slice(start, start + pageSize).map((x) => ({
+            applicationKeyId: x.id,
+            keyName: x.name,
+            capabilities: x.capabilities,
+            bucketIds: x.scope == null ? null : x.scope.map((n) => buckets.get(n)?.id ?? `bkt-${n}`),
+            namePrefix: x.namePrefix,
+            expirationTimestamp: null,
+          })),
+          nextApplicationKeyId: all[start + pageSize]?.id ?? null,
+        });
+      }
+      if (u.pathname.endsWith('/b2_delete_key')) {
+        if (!k.capabilities.includes('deleteKeys')) return json({ code: 'unauthorized', message: 'unauthorized' }, 401);
+        const { applicationKeyId } = JSON.parse(init.body);
+        if (!keys.delete(applicationKeyId)) return json({ code: 'bad_request', message: 'no such key' }, 400);
+        return json({ applicationKeyId });
       }
       if (u.pathname.endsWith('/b2_update_bucket')) {
         if (!k.capabilities.includes('writeBuckets')) return json({ code: 'unauthorized', message: 'unauthorized' }, 401);

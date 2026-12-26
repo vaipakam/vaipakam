@@ -14,6 +14,7 @@
     "bucket:lifecycle:print": "node scripts/apply-bucket-lifecycle.mjs --print-live",
     "bucket:lifecycle:apply": "node scripts/apply-bucket-lifecycle.mjs --apply",
     "archive:baselines": "node scripts/find-archive-baselines.mjs",
+    "backup:keys": "node scripts/b2-keys.mjs",
     "backup:ledger": "node scripts/backup-ledger.mjs",
     "backup:ledger:setup": "node --experimental-strip-types scripts/setup-backup-ledger.mjs"
   },

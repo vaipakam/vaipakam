@@ -67,10 +67,24 @@ It creates the ledger bucket with Object Lock, creates the watcher's two keys
 `main-only` environment, printing neither. Then run the **Backup ledger**
 workflow once from the Actions tab to record the archives that exist today.
 **To rotate**, run `npm run backup:ledger:setup -- --new-keys`: the new keys
-are added beside the old, whose names it prints. Run the workflow, and revoke
-the old keys in the B2 console once it is green. Until the keys exist,
+are added beside the old, and it prints one revoke command for each old key.
+Run the workflow, and run those commands once it is green. Until the keys exist,
 the workflow keeps one "Backup watcher not running" issue open, which is the
 honest state.
+
+**Listing and revoking keys** (owner, with the master key in the repo `.env`):
+
+```bash
+cd ops/offchain-data-warm
+npm run backup:keys                                      # every key: name, id, buckets, rights
+npm run backup:keys -- --revoke <key id> --name <key name>
+```
+
+**Trust this list, not the B2 web page.** Our keys are confined to a list of
+buckets, and Backblaze documents that API versions before 4 leave such keys
+out, so a page or tool on an older version may not show them. This one lists
+through version 4. It prints no secret. A revoked key stops working at once and
+can't be brought back; the step lists again and says whether the key is gone.
 
 **Acknowledging a page.** An investigated problem key goes into
 `BACKUP_ACKNOWLEDGED` in the workflow, in a reviewed commit; nothing else
@@ -311,10 +325,11 @@ period, size and SHA-256, and never its name.
    > silently reverting any tuning applied to the live bucket since
    > (the hidden-version retention window in particular; see
    > `docs/ops/OffChainRestore.md` §2). To rotate the scoped keys,
-   > create/delete them directly via the B2 console's App Keys page
-   > (or the B2 CLI's key create/delete commands — subcommand names
-   > differ across CLI major versions, check `b2 help`), and leave
-   > the lifecycle rules alone (#1450 r28).
+   > create them via the B2 console's App Keys page (or the B2 CLI's
+   > key create command — subcommand names differ across CLI major
+   > versions, check `b2 help`), list and revoke them with
+   > `npm run backup:keys`, and leave the lifecycle rules alone
+   > (#1450 r28).
 
    The script is idempotent in the provisioning sense — a re-run
    converges the bucket to THIS TREE's declared state (which is
