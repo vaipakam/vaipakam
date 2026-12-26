@@ -4960,9 +4960,7 @@
       "rowsShown": "{{shown}} lignes affichées",
       "loadMore": "Afficher plus de lignes",
       "totalsTitle": "Totaux de la période",
-      "totalsNote": "Les totaux couvrent toute la période, par actif et par sens. Un total marqué incomplet contient une ligne sans montant indiqué ou une ligne marquée.",
       "totalIncomplete": "Incomplet",
-      "valueIncomplete": "Certaines lignes n’ont pas de valeur",
       "ownShare": {
         "title": "Votre argent prêté",
         "lede": "De l’argent que vous aviez à prêter dans chaque actif, la part qui était prêtée. Elle est relevée une fois par jour à 00:00 UTC. Prêté est le principal restant dû sur vos prêts ouverts en tant que prêteur. En attente est ce que vos offres de prêteur ouvertes avaient encore à prêter, plus votre solde de prêt tant qu’un emplacement Auto-lend sur cet actif était actif. Des faits passés uniquement, pas une prévision.",

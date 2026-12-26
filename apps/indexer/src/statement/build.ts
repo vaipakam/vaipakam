@@ -97,6 +97,13 @@ export interface StatementInput {
    * several (see parkedShareBefore); never stated as a row.
    */
   loanMarks?: readonly LoanMark[];
+  /**
+   * What the index did not read of this statement (its reach, the wallet
+   * index, unread events). Listed after the rows' own marks, and any one of
+   * them marks every total: a movement the index did not read has no row
+   * that could mark it.
+   */
+  coverageMarks: readonly StatementMark[];
 }
 
 /** An event's place in its transaction and the loan it is keyed to. */
@@ -857,7 +864,7 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
     }
   }
   const filtered = input.asset ? rows.filter((r) => r.asset === lc(input.asset!)) : rows;
-  return { rows: filtered, totals: totalsOf(filtered), marks: [...marks.values()] };
+  return { rows: filtered, totals: totalsOf(filtered, input.coverageMarks.length > 0), marks: [...marks.values(), ...input.coverageMarks] };
 }
 
 function rowsOf(
@@ -1072,13 +1079,13 @@ function rowsOf(
   return out;
 }
 
-function totalsOf(rows: readonly StatementRow[]): StatementTotal[] {
+function totalsOf(rows: readonly StatementRow[], notReadInFull: boolean): StatementTotal[] {
   const groups = new Map<string, StatementTotal>();
   for (const r of rows) {
     const k = `${r.asset ?? ''}|${r.direction}`;
     const t =
       groups.get(k) ??
-      ({ asset: r.asset, direction: r.direction, rows: 0, amount: '0', incomplete: false, value: null, unit: null, valueIncomplete: false } as StatementTotal);
+      ({ asset: r.asset, direction: r.direction, rows: 0, amount: '0', incomplete: notReadInFull, value: null, unit: null, valueIncomplete: notReadInFull } as StatementTotal);
     t.rows++;
     if (r.amount === null) t.incomplete = true;
     else t.amount = (BigInt(t.amount) + BigInt(r.amount)).toString();
@@ -1119,6 +1126,8 @@ export interface LoanView {
     grossPaid: string;
     paidAtClose: { asset: string; paid: string; grossOwed: string; netOwed: string; fullyPaid: boolean }[];
     open: boolean;
+    /** The statement was not read in full (a coverage mark), so these sums may be missing something. */
+    incomplete: boolean;
   } | null;
   // No held-for-lender balance: it moves on paths that emit no event of their
   // own (a sale's funding, a seller-claim payout, a consolidation), so it
@@ -1181,6 +1190,7 @@ export function buildLoanView(input: StatementInput, loanId: number): LoanView {
             grossPaid: paid.toString(),
             paidAtClose: closes,
             open: claimOpen,
+            incomplete: input.coverageMarks.length > 0,
           },
   };
 }

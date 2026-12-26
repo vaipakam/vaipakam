@@ -4960,9 +4960,7 @@
       "rowsShown": "{{shown}} Zeilen angezeigt",
       "loadMore": "Weitere Zeilen anzeigen",
       "totalsTitle": "Summen für den Zeitraum",
-      "totalsNote": "Die Summen umfassen den ganzen Zeitraum, je Asset und Richtung. Eine als unvollständig markierte Summe enthält eine Zeile ohne angegebenen Betrag oder eine markierte Zeile.",
       "totalIncomplete": "Unvollständig",
-      "valueIncomplete": "Einige Zeilen haben keinen Wert",
       "ownShare": {
         "title": "Ihr verliehenes Geld",
         "lede": "Von dem Geld, das Sie in jedem Asset zum Verleihen bereithielten, der verliehene Anteil. Es wird einmal täglich um 00:00 UTC erfasst. Verliehen ist der ausstehende Kapitalbetrag Ihrer offenen Kredite als Kreditgeber. Wartend ist, was Ihre offenen Kreditgeber-Angebote noch zu verleihen hatten, plus Ihr Verleihguthaben, solange ein Auto-lend-Slot für dieses Asset aktiv war. Nur vergangene Fakten, keine Vorhersage.",

@@ -4960,9 +4960,7 @@
       "rowsShown": "{{shown}} filas mostradas",
       "loadMore": "Mostrar más filas",
       "totalsTitle": "Totales del periodo",
-      "totalsNote": "Los totales cubren todo el periodo, por activo y dirección. Un total marcado como incompleto tiene una fila sin importe indicado o una fila marcada.",
       "totalIncomplete": "Incompleto",
-      "valueIncomplete": "Algunas filas no tienen valor",
       "ownShare": {
         "title": "Su dinero prestado",
         "lede": "Del dinero que tenía disponible para prestar en cada activo, la parte que estuvo prestada. Se toma una muestra una vez al día a las 00:00 UTC. Prestado es el principal pendiente de sus préstamos abiertos como prestamista. En espera es lo que a sus ofertas de prestamista abiertas aún les quedaba por prestar, más su saldo de préstamo mientras un espacio de Auto-lend en ese activo estaba activo. Solo hechos pasados, no una previsión.",
