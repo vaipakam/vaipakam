@@ -1168,13 +1168,15 @@ the file says, receives none of them.
 | `alpha06-release` | `main` | `BASE_SEPOLIA_RPC_URL` | alpha06-release `release` |
 | `github-pages` | `main` | none; without the rule any pushed branch could replace the public contract docs | contracts-docs `deploy` |
 | `release-gate` | the `release/*` branches and the `v*` tags | `REVIEW_REPO_TOKEN` | mainnet-gate `review findings closed` |
+| `deploy-rehearsal` | the `deploy/*` tags only, no branch, plus the owner as required reviewer | one read-only `<NETWORK>_RPC_URL` per network; before a main network also `REVIEW_REPO_TOKEN` | prepare-deploy `rehearse-1` to `rehearse-4`, `review-findings` |
 
 Each `main-only`, `site-production` and `alpha06-release` job also checks
 `github.ref == 'refs/heads/main'`. That check is for a reader; the
 environment's branch rule is what holds, because a branch can edit the check
 away but cannot change the rule. The `release-gate` rule is only as strong as
 the control over who may create a `release/*` branch or a `v*` tag, so both
-are protected by rulesets that admit the owner alone.
+are protected by rulesets that admit the owner alone. The same holds for
+`deploy-rehearsal` and who may create a `deploy/*` tag.
 
 Consequences worth knowing:
 

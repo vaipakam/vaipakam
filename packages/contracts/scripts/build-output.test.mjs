@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDigest, buildFiles, listText, main, normalizedIndex, otherLocation } from '../../../contracts/script/build-output.mjs';
+import { buildDigest, buildFiles, listText, main, normalizedIndex, openBuild, otherLocation, packBuild } from '../../../contracts/script/build-output.mjs';
 
 const SCRIPT_DIR = fileURLToPath(new URL('../../../contracts/script/', import.meta.url));
 const index = (time, hash = 'aa') => JSON.stringify({ paths: { artifacts: 'out' }, files: { 'src/A.sol': { lastModificationDate: time, contentHash: hash } } });
@@ -167,4 +167,25 @@ test("git ignores the check's own folders, so they never enter the tree digest",
   const contracts = join(SCRIPT_DIR, '..');
   const ignored = execFileSync('git', ['-C', contracts, 'check-ignore', 'out-check/x', 'cache-check/x'], { encoding: 'utf8' });
   assert.equal(ignored, 'out-check/x\ncache-check/x\n');
+});
+
+test('a packed build opens only in a clean checkout, only with its digest, and holds nothing else', () => {
+  scene((made) => {
+    const file = join(made, 'build.tar.gz');
+    packBuild(file, made);
+    const digest = digestOf(made);
+    const clean = () => mkdtempSync(join(made, 'clean-'));
+
+    const good = clean();
+    openBuild(file, digest, good);
+    assert.equal(digestOf(good), digest);
+    assert.throws(() => openBuild(file, digest, good), /already exists/);
+    assert.throws(() => openBuild(file, 'a'.repeat(64), clean()), /expected digest/);
+
+    writeFileSync(join(made, 'foundry.toml'), 'ffi = true');
+    execFileSync('tar', ['-czf', file, '-C', made, 'out', 'out-storage-layout', 'cache/solidity-files-cache.json', 'cache-storage-layout/solidity-files-cache.json', 'foundry.toml']);
+    const other = clean();
+    assert.throws(() => openBuild(file, digest, other), /foundry\.toml.*does not belong in it/);
+    assert.equal(existsSync(join(other, 'out')), false, 'nothing is unpacked');
+  });
 });

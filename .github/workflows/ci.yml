@@ -2079,6 +2079,12 @@ jobs:
       - name: The rehearsal gate on a real deploy
         run: bash contracts/script/lib/rehearsal-gate.test.sh
 
+      # The steps of the deploy preparation workflow (#5225): the rehearsal
+      # reaches only the read-only forwarder, and a run holding a provider
+      # address is never packed. Stubs only.
+      - name: The deploy preparation's steps
+        run: bash contracts/script/prepare-deploy.test.sh
+
       # The per-wave top-level suite selection (priority plan 2026-12-06,
       # item 5): which suites a change reaches. Needs node and git only.
       - name: The wave suite selection

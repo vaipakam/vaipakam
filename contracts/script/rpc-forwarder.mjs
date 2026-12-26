@@ -4,7 +4,9 @@
  * hold the provider's address (#5225 part 5).
  *
  *   printf '%s\n' "BASE_SEPOLIA_RPC_URL=$VALUE" ... \
- *     | node script/rpc-forwarder.mjs serve --env-file <file>
+ *     | node script/rpc-forwarder.mjs serve --names-file <file>
+ *
+ * (Not `--env-file`: Node takes that option for itself wherever it stands.)
  *
  * One listener per name, on 127.0.0.1 only. `<file>` gets one
  * `NAME=http://127.0.0.1:<port>` line per name, which the rehearsal reads as
@@ -197,10 +199,10 @@ export function listen(name, url, { log = console.error, wait = 500 } = {}) {
 }
 
 export async function main(argv = process.argv.slice(2), stdin = () => readFileSync(0, 'utf8')) {
-  const at = argv.indexOf('--env-file');
+  const at = argv.indexOf('--names-file');
   const file = at >= 0 ? argv[at + 1] : undefined;
   if (argv[0] !== 'serve' || !file) {
-    console.error('usage: rpc-forwarder.mjs serve --env-file <file>   (NAME=address lines on standard input)');
+    console.error('usage: rpc-forwarder.mjs serve --names-file <file>   (NAME=address lines on standard input)');
     return 2;
   }
   let addresses;

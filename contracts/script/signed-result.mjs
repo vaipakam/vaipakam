@@ -36,8 +36,10 @@
  *
  *   approval-text <tag> [--dir <folder>]
  *       Main networks only: the message the admin's hardware wallet signs. It
- *       is printed only on a machine whose own build of the commit, made
- *       without GitHub's, has the signed build digest, and it holds for
+ *       is printed only after this command has itself built the commit from a
+ *       clean checkout with no build in it, and that second build has the
+ *       signed build digest. An unpacked build of GitHub's would only compare
+ *       GitHub with itself, so one that is already there is refused. It holds for
  *       {@link APPROVAL_HOURS} hours. The answer goes beside `signed.json` as
  *       `approval.json`: {"message": "...", "signature": "0x..."}.
  *
@@ -58,9 +60,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FOLDERS, INDEXES, buildDigest, buildFiles } from './build-output.mjs';
+import { FOLDERS, INDEXES, buildDigest, buildFiles, openBuild } from './build-output.mjs';
+import { readPlain } from './plain-archive.mjs';
 import { REPO_ROOT, treeDigest } from './rehearsal-tree.mjs';
 
 export const REPOSITORY = 'vaipakam/vaipakam';
@@ -209,15 +212,18 @@ export function joinProblems(verdict, agreement, { commit, network, buildDigest:
 /** The signing job's step; see the header. */
 export function joinResult({ tag, commit, runDir, built, saves, archive, out }) {
   const { network } = readTag(tag);
-  const verdict = JSON.parse(readFileSync(join(runDir, 'verdict.json'), 'utf8'));
-  const agreement = JSON.parse(readFileSync(join(runDir, 'fork-agreement.json'), 'utf8'));
+  // The run's folder was made by jobs that ran packages and deploy code, so
+  // no link in it is followed (plain-archive.mjs).
+  const verdict = JSON.parse(readPlain(join(runDir, 'verdict.json'), 'verdict.json').toString('utf8'));
+  const agreement = JSON.parse(readPlain(join(runDir, 'fork-agreement.json'), 'fork-agreement.json').toString('utf8'));
   const problems = joinProblems(verdict, agreement, { commit, network, buildDigest: built, saves });
   if (problems.length) throw new Error(problems.join('; '));
   mkdirSync(out, { recursive: true });
   const files = {};
   const add = (from, name) => {
-    copyFileSync(from, join(out, name));
-    files[name] = sha256(readFileSync(join(out, name)));
+    const content = readPlain(from, name);
+    writeFileSync(join(out, name), content);
+    files[name] = sha256(content);
   };
   for (const f of FROM_RUN) add(join(runDir, f), f);
   if (sha256(readFileSync(join(out, 'build-files.txt'))) !== built) throw new Error('the list of build files is not the one the build digest stands for');
@@ -267,15 +273,18 @@ function fetchRelease(tag, root) {
 export function unpack({ dir, signed }, contractsDir = CONTRACTS_DIR) {
   const archive = join(dir, ARCHIVE);
   if (sha256(readFileSync(archive)) !== signed.files[ARCHIVE]) throw new Error('the build archive is not the one the signed result lists');
-  for (const f of [...FOLDERS, ...INDEXES]) if (existsSync(join(contractsDir, f))) throw new Error(`contracts/${f} already exists; remove the old build first`);
-  const names = run('tar', ['-tzf', archive]).split('\n').filter(Boolean);
-  const ours = (n) => !n.split('/').includes('..') && (INDEXES.includes(n) || FOLDERS.some((f) => n.startsWith(`${f}/`)));
-  const strange = names.find((n) => !ours(n));
-  if (strange) throw new Error(`the build archive holds ${JSON.stringify(strange)}, which is not part of a build`);
-  run('tar', ['-xzf', archive, '-C', contractsDir, '--no-same-owner', '--no-same-permissions']);
-  // Refuses links and other odd files too, and names any that is missing.
-  const digest = buildDigest(buildFiles(contractsDir));
-  if (digest !== signed.rehearsal.buildDigest) throw new Error('the unpacked build does not have the signed digest');
+  openBuild(archive, signed.rehearsal.buildDigest, contractsDir);
+}
+
+/** The digest of a build this machine makes itself, now, from a clean checkout. */
+export function ownBuildDigest({ contractsDir = CONTRACTS_DIR, exec = run } = {}) {
+  for (const f of [...FOLDERS, ...INDEXES.map((i) => dirname(i))]) {
+    if (existsSync(join(contractsDir, f))) throw new Error(`contracts/${f} is there already; the second build is made by this command alone, so move it away first`);
+  }
+  if (exec('git', ['-C', contractsDir, 'status', '--porcelain']).trim()) throw new Error('the checkout has changes, so a build of it is not a build of the commit');
+  exec('forge', ['build', '--skip', 'test'], { cwd: contractsDir });
+  exec('node', ['script/storage-layout-guard.mjs', 'check'], { cwd: contractsDir });
+  return buildDigest(buildFiles(contractsDir));
 }
 
 export function main(argv = process.argv.slice(2)) {
@@ -312,7 +321,7 @@ export function main(argv = process.argv.slice(2)) {
       case 'approval-text': {
         const found = readSigned(tag, { root, approval: false });
         if (found.signed.network !== 'mainnet') throw new Error('only a main network needs an approval');
-        if (buildDigest(buildFiles(CONTRACTS_DIR)) !== found.signed.rehearsal.buildDigest) throw new Error('this machine\'s own build is not the signed one; do not sign');
+        if (ownBuildDigest() !== found.signed.rehearsal.buildDigest) throw new Error('this machine\'s own build is not the signed one; do not sign');
         console.log(approvalText(found.signed, found.sha256, Math.floor(Date.now() / 1000) + APPROVAL_HOURS * 3600));
         return 0;
       }

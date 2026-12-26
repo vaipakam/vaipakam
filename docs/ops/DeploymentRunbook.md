@@ -104,8 +104,26 @@ Three deploy scripts after the 2026-05-10 modernization sweep
 - `--confirm-i-have-multisig-ready` — gates `--phase contracts` and `--phase handover`.
 - `--fresh` — opt-in archive + wipe (testnet) or archive + wipe (mainnet — also requires `--confirm-purging-prior-mainnet-deploy`).
 - `--plan <file>` — the plan file a green rehearsal ran (`script/rehearse.sh`). Required by `--phase contracts` on a fresh deploy (`--fresh`, or no Diamond recorded yet): the phase refuses unless a green verdict has the same commit, tree, settings, plan and chain set, forked under 24 hours ago (#3896).
-- `--without-rehearsal "<reason>"` — the emergency override for that gate. The reason is written into the phase marker, the chain's `.history` and `deployment_source.json`. `deploy-chain.sh` takes it too, and needs it to deploy a Diamond on a testnet, because the dev loop follows no rehearsed plan.
+- `--signed <tag>` — use the signed result of `.github/workflows/prepare-deploy.yml` for that `deploy/` tag instead of a local verdict (#5225). The script fetches the release, checks its signature, tag, commit and age, and deploys the build it holds. Required on a main network. "Prepare a deploy on GitHub" below has the steps.
+- `--without-rehearsal "<reason>"` — testnets only: the emergency override for that gate. A main network has none. The reason is written into the phase marker, the chain's `.history` and `deployment_source.json`. `deploy-chain.sh` takes it too, and needs it to deploy a Diamond on a testnet, because the dev loop follows no rehearsed plan.
 - `--mode <mode>` — only for `--phase pause-rehearsal`.
+
+**Prepare a deploy on GitHub** (#5225). GitHub builds, checks and rehearses
+the deploy and signs the result. It sends nothing and holds no wallet key.
+
+1. The owner makes a tag on a commit of `main`: `deploy/testnets-<name>` or
+   `deploy/mainnets-<name>` (GitHub's website: Releases, Tags, or a new tag
+   from the commit's page). Nobody else can make one.
+2. The build and the pre-deploy check start by themselves. The rehearsal waits
+   for the owner's approval of the environment `deploy-rehearsal`. A rehearsal
+   that needs a second job asks again.
+3. When every part passed, the tag gets a release with the verdict, the plan,
+   the report, the settings values, the build and the signature. A run that
+   failed leaves no release; its report is on the run's page.
+4. The machine that sends runs `node script/signed-result.mjs fetch <tag>` and
+   then the deploy scripts with `--signed <tag>`. A result is good for 24 hours
+   from the moment its forks were taken, and one tag has one result: after a
+   failure, or when it is too old, make a new tag.
 
 **Artifacts every deploy now writes** (under
 `contracts/deployments/<slug>/`):

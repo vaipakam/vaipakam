@@ -1,0 +1,451 @@
+# prepare deploy — builds, checks and rehearses the contracts for a deploy, and
+# signs the result (#5225; docs/DesignsAndPlans/DeployRehearsalDesign.md
+# section 18). It sends nothing and holds no key of ours.
+#
+# It starts on a tag `deploy/testnets-<name>` or `deploy/mainnets-<name>`,
+# which only the owner can make, on a commit of `main`. The rehearsal jobs
+# wait for the owner's approval: the read-only provider addresses are secrets
+# of the environment `deploy-rehearsal`, which admits only `deploy/*` tags.
+#
+#   start      the tag's name, and that its commit is on main
+#   build      one build; every later job runs on exactly these files
+#   check      the pre-deploy check, cut over several machines (testnets), or
+#              the full regression and the review findings (main networks)
+#   rehearse   the real plan on forks, in up to four jobs that carry one
+#              another on; an unused one is skipped
+#   sign       joins the parts, signs the result and publishes it as the
+#              tag's release
+#
+# A machine that sends takes nothing from here on trust: it runs
+# `node script/signed-result.mjs fetch <tag>`, which checks the signature, the
+# tag, the commit, this file's name and that the commit is on main. So a copy
+# of this file on a branch, or a tag on a commit whose copy left a check out,
+# gives a result nothing accepts.
+#
+# No logic lives here: the steps are contracts/script/prepare-deploy.sh, which
+# anyone can run on their own machine.
+
+name: prepare deploy
+
+on:
+  push:
+    tags:
+      - 'deploy/*'
+
+permissions:
+  contents: read
+
+# One at a time, never cancelled: a second tag waits.
+concurrency:
+  group: prepare-deploy
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+    working-directory: contracts
+
+env:
+  # The profile a deploy compiles with, in every job.
+  FOUNDRY_PROFILE: default
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      network: ${{ steps.tag.outputs.network }}
+      deploy-chunks: ${{ steps.tag.outputs.deploy-chunks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag names a network, and its commit is on main
+        id: tag
+        run: |
+          network="$(node script/signed-result.mjs network "$GITHUB_REF_NAME")"
+          node script/signed-result.mjs on-main --commit "$GITHUB_SHA"
+          [ -f "deployments/${network}s.settings.env" ] || { echo "no committed settings for the ${network}s"; exit 1; }
+          chunks="$(bash script/predeploy-check.sh --list-deploy-chunks)"
+          echo "network=$network" >> "$GITHUB_OUTPUT"
+          echo "deploy-chunks=$(jq -Rnc '[inputs]' <<< "$chunks")" >> "$GITHUB_OUTPUT"
+
+  # No install of any package and no cache: only this commit and the pinned
+  # compiler decide what is in the build.
+  build:
+    needs: start
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          cache: 'false'
+      - name: Build once
+        id: build
+        run: |
+          bash script/prepare-deploy.sh build "$RUNNER_TEMP/build" | tee "$RUNNER_TEMP/build.log"
+          echo "digest=$(tail -1 "$RUNNER_TEMP/build.log")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/build/build.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  # ── Testnets: the pre-deploy check, its deploy suites on machines of their own
+  check:
+    needs: [start, build]
+    if: needs.start.outputs.network == 'testnet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          cache: 'false'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/build
+      - name: The build of this run
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: node script/build-output.mjs open "$RUNNER_TEMP/build/build.tar.gz" "$DIGEST"
+      - name: Pre-deploy check (all but the deploy suites)
+        run: bash script/predeploy-check.sh --without-deploy-suites
+
+  deploy-suites:
+    name: deploy suites ${{ strategy.job-index }}
+    needs: [start, build]
+    if: needs.start.outputs.network == 'testnet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        glob: ${{ fromJSON(needs.start.outputs.deploy-chunks) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          cache: 'false'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/build
+      - name: The build of this run
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: node script/build-output.mjs open "$RUNNER_TEMP/build/build.tar.gz" "$DIGEST"
+      - name: Run these suites
+        env:
+          GLOB: ${{ matrix.glob }}
+        run: forge test --match-path "$GLOB" -vv
+
+  # ── Main networks: the full regression, as mainnet-gate.yml runs it
+  regression:
+    name: regression ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: [start, build]
+    if: needs.start.outputs.network == 'mainnet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          cache: 'false'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/build
+      - name: The build of this run
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: node script/build-output.mjs open "$RUNNER_TEMP/build/build.tar.gz" "$DIGEST"
+      - name: Pre-deploy check with this share of the full regression
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          PART: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/manifest"
+          bash script/predeploy-check.sh --full --shard "$SHARD" --manifest "$RUNNER_TEMP/manifest/shard-$PART.tsv"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: regression-manifest-${{ matrix.shard }}
+          path: ${{ runner.temp }}/manifest
+          retention-days: 14
+
+  regression-complete:
+    needs: regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: regression-manifest-*
+          path: ${{ runner.temp }}/manifests
+          merge-multiple: true
+      - name: Every chunk ran once and passed
+        run: bash script/run-regression.sh --verify-shards "$RUNNER_TEMP/manifests"
+
+  # The same check as mainnet-gate.yml's `review findings closed`. Its job log
+  # says pass or fail and counts, nothing about a finding.
+  review-findings:
+    needs: start
+    if: needs.start.outputs.network == 'mainnet'
+    environment: deploy-rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - working-directory: .
+        run: git submodule update --init --depth 1 contracts/lib/limit-order-protocol contracts/lib/solidity-utils
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 # zizmor: ignore[cache-poisoning]
+        with:
+          node-version: 22
+      - uses: ./.github/actions/setup-solc
+      - name: Coverage report
+        working-directory: .
+        run: node contracts/script/review-coverage.mjs report --json "$RUNNER_TEMP/review-coverage.json"
+      - name: Review findings closed
+        working-directory: .
+        env:
+          REVIEW_REPO: ${{ vars.REVIEW_REPO }}
+          REVIEW_REPO_TOKEN: ${{ secrets.REVIEW_REPO_TOKEN }}
+          PUBLIC_REPO: ${{ github.repository }}
+          PUBLIC_REPO_TOKEN: ${{ github.token }}
+          LAUNCH_COMMIT: ${{ github.sha }}
+        run: REVIEW_COVERAGE_JSON="$RUNNER_TEMP/review-coverage.json" node .github/scripts/review-findings-check.mjs
+      - name: Second round complete
+        if: ${{ !cancelled() }}
+        working-directory: .
+        env:
+          REF: ${{ github.ref }}
+        run: node contracts/script/second-round.mjs gate --ref "$REF"
+
+  # ── The rehearsal, in a plain chain of jobs. A part that finished it leaves
+  # the later ones skipped, so they ask for no approval.
+  rehearse-1:
+    needs: [start, build]
+    environment: deploy-rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    outputs:
+      state: ${{ steps.part.outputs.state }}
+      save-digest: ${{ steps.part.outputs.save-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - id: part
+        uses: ./.github/actions/rehearse-part
+        with:
+          part: '1'
+          network: ${{ needs.start.outputs.network }}
+          build-digest: ${{ needs.build.outputs.digest }}
+          rpcs: |
+            BASE_SEPOLIA_RPC_URL=${{ secrets.BASE_SEPOLIA_RPC_URL }}
+            ARB_SEPOLIA_RPC_URL=${{ secrets.ARB_SEPOLIA_RPC_URL }}
+            BNB_TESTNET_RPC_URL=${{ secrets.BNB_TESTNET_RPC_URL }}
+            ETHEREUM_RPC_URL=${{ secrets.ETHEREUM_RPC_URL }}
+            BASE_RPC_URL=${{ secrets.BASE_RPC_URL }}
+            ARBITRUM_RPC_URL=${{ secrets.ARBITRUM_RPC_URL }}
+            OPTIMISM_RPC_URL=${{ secrets.OPTIMISM_RPC_URL }}
+            POLYGON_RPC_URL=${{ secrets.POLYGON_RPC_URL }}
+            BNB_RPC_URL=${{ secrets.BNB_RPC_URL }}
+
+  rehearse-2:
+    needs: [start, build, rehearse-1]
+    if: needs.rehearse-1.outputs.state == 'saved'
+    environment: deploy-rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    outputs:
+      state: ${{ steps.part.outputs.state }}
+      save-digest: ${{ steps.part.outputs.save-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - id: part
+        uses: ./.github/actions/rehearse-part
+        with:
+          part: '2'
+          network: ${{ needs.start.outputs.network }}
+          build-digest: ${{ needs.build.outputs.digest }}
+          save-digest: ${{ needs.rehearse-1.outputs.save-digest }}
+          rpcs: |
+            BASE_SEPOLIA_RPC_URL=${{ secrets.BASE_SEPOLIA_RPC_URL }}
+            ARB_SEPOLIA_RPC_URL=${{ secrets.ARB_SEPOLIA_RPC_URL }}
+            BNB_TESTNET_RPC_URL=${{ secrets.BNB_TESTNET_RPC_URL }}
+            ETHEREUM_RPC_URL=${{ secrets.ETHEREUM_RPC_URL }}
+            BASE_RPC_URL=${{ secrets.BASE_RPC_URL }}
+            ARBITRUM_RPC_URL=${{ secrets.ARBITRUM_RPC_URL }}
+            OPTIMISM_RPC_URL=${{ secrets.OPTIMISM_RPC_URL }}
+            POLYGON_RPC_URL=${{ secrets.POLYGON_RPC_URL }}
+            BNB_RPC_URL=${{ secrets.BNB_RPC_URL }}
+
+  rehearse-3:
+    needs: [start, build, rehearse-2]
+    if: needs.rehearse-2.outputs.state == 'saved'
+    environment: deploy-rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    outputs:
+      state: ${{ steps.part.outputs.state }}
+      save-digest: ${{ steps.part.outputs.save-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - id: part
+        uses: ./.github/actions/rehearse-part
+        with:
+          part: '3'
+          network: ${{ needs.start.outputs.network }}
+          build-digest: ${{ needs.build.outputs.digest }}
+          save-digest: ${{ needs.rehearse-2.outputs.save-digest }}
+          rpcs: |
+            BASE_SEPOLIA_RPC_URL=${{ secrets.BASE_SEPOLIA_RPC_URL }}
+            ARB_SEPOLIA_RPC_URL=${{ secrets.ARB_SEPOLIA_RPC_URL }}
+            BNB_TESTNET_RPC_URL=${{ secrets.BNB_TESTNET_RPC_URL }}
+            ETHEREUM_RPC_URL=${{ secrets.ETHEREUM_RPC_URL }}
+            BASE_RPC_URL=${{ secrets.BASE_RPC_URL }}
+            ARBITRUM_RPC_URL=${{ secrets.ARBITRUM_RPC_URL }}
+            OPTIMISM_RPC_URL=${{ secrets.OPTIMISM_RPC_URL }}
+            POLYGON_RPC_URL=${{ secrets.POLYGON_RPC_URL }}
+            BNB_RPC_URL=${{ secrets.BNB_RPC_URL }}
+
+  rehearse-4:
+    needs: [start, build, rehearse-3]
+    if: needs.rehearse-3.outputs.state == 'saved'
+    environment: deploy-rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    outputs:
+      state: ${{ steps.part.outputs.state }}
+      save-digest: ${{ steps.part.outputs.save-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - id: part
+        uses: ./.github/actions/rehearse-part
+        with:
+          part: '4'
+          network: ${{ needs.start.outputs.network }}
+          build-digest: ${{ needs.build.outputs.digest }}
+          save-digest: ${{ needs.rehearse-3.outputs.save-digest }}
+          rpcs: |
+            BASE_SEPOLIA_RPC_URL=${{ secrets.BASE_SEPOLIA_RPC_URL }}
+            ARB_SEPOLIA_RPC_URL=${{ secrets.ARB_SEPOLIA_RPC_URL }}
+            BNB_TESTNET_RPC_URL=${{ secrets.BNB_TESTNET_RPC_URL }}
+            ETHEREUM_RPC_URL=${{ secrets.ETHEREUM_RPC_URL }}
+            BASE_RPC_URL=${{ secrets.BASE_RPC_URL }}
+            ARBITRUM_RPC_URL=${{ secrets.ARBITRUM_RPC_URL }}
+            OPTIMISM_RPC_URL=${{ secrets.OPTIMISM_RPC_URL }}
+            POLYGON_RPC_URL=${{ secrets.POLYGON_RPC_URL }}
+            BNB_RPC_URL=${{ secrets.BNB_RPC_URL }}
+
+  # The only job that can sign or write to the repository. It runs no deploy
+  # script, installs no package and holds no secret of ours.
+  sign:
+    needs: [start, build, check, deploy-suites, regression, regression-complete, review-findings, rehearse-1, rehearse-2, rehearse-3, rehearse-4]
+    # Every job this network needs must have PASSED: a skipped, failed or
+    # cancelled one signs nothing.
+    if: >-
+      ${{ !cancelled()
+      && needs.start.result == 'success'
+      && needs.build.result == 'success'
+      && ((needs.start.outputs.network == 'testnet'
+           && needs.check.result == 'success'
+           && needs.deploy-suites.result == 'success')
+       || (needs.start.outputs.network == 'mainnet'
+           && needs.regression.result == 'success'
+           && needs.regression-complete.result == 'success'
+           && needs.review-findings.result == 'success'))
+      && (needs.rehearse-1.outputs.state == 'passed'
+       || needs.rehearse-2.outputs.state == 'passed'
+       || needs.rehearse-3.outputs.state == 'passed'
+       || needs.rehearse-4.outputs.state == 'passed') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # the tag's release
+      id-token: write # the OIDC token the signature is certified with
+      attestations: write # the attestation, also kept in the repository's store
+    env:
+      LAST: ${{ needs.rehearse-4.outputs.state == 'passed' && '4' || needs.rehearse-3.outputs.state == 'passed' && '3' || needs.rehearse-2.outputs.state == 'passed' && '2' || '1' }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+      SAVES: ${{ needs.rehearse-1.outputs.save-digest }},${{ needs.rehearse-2.outputs.save-digest }},${{ needs.rehearse-3.outputs.save-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-${{ env.LAST }}
+          path: ${{ runner.temp }}/run
+      - name: The parts belong together, and the commit is on main
+        run: |
+          node script/signed-result.mjs on-main --commit "$GITHUB_SHA"
+          bash script/prepare-deploy.sh open-run signed "$RUNNER_TEMP/run/run.tar.gz"
+          node script/signed-result.mjs join --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" \
+            --run deployments/.forge-test/rehearsal/signed --build-digest "$DIGEST" --saves "$SAVES" \
+            --archive "$RUNNER_TEMP/build/build.tar.gz" --out "$RUNNER_TEMP/signed"
+          node script/upload-check.mjs "$RUNNER_TEMP"/signed/*.json "$RUNNER_TEMP"/signed/*.md "$RUNNER_TEMP"/signed/*.txt "$RUNNER_TEMP"/signed/*.env
+      - name: Attest
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/signed/signed.json
+      # A release that exists is refused, never replaced: one tag has one
+      # result. A result that is wrong or old needs a new tag.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE_PATH" "$RUNNER_TEMP/signed/signed.sigstore.json"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "$GITHUB_REF_NAME" --notes "Rehearsed and signed; nothing was sent. Check and use it with contracts/script/signed-result.mjs." \
+            "$RUNNER_TEMP"/signed/*

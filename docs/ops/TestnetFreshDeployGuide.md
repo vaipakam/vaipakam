@@ -463,8 +463,11 @@ each value that differs. Do not regenerate the plan for the real deploy: a
 plan made on another day carries another anchor, so its digest differs. In an
 emergency, `--without-rehearsal "<reason>"` passes instead; the reason is
 written into the phase marker, the chain's `.history` and
-`deployment_source.json`. The verdict is a local file, so the gate catches
-mistakes, not someone who means to skip it. `deploy-chain.sh` follows no plan,
+`deployment_source.json`. A local verdict is a plain file, so the gate catches
+mistakes, not someone who means to skip it. With `--signed deploy/<name>` in
+place of `--plan` the gate takes the signed result of the GitHub workflow
+instead, whose signature it checks, and deploys the build that result holds
+(DeploymentRunbook, "Prepare a deploy on GitHub"). `deploy-chain.sh` follows no plan,
 so on a testnet it deploys a Diamond only with `--without-rehearsal`.
 
 Run each phase per chain and eyeball its output before the next. Do Base first.
@@ -489,8 +492,8 @@ bash contracts/script/deploy-testnet.sh base-sepolia --phase contracts \
 # then arb-sepolia, then bnb-testnet, same flags
 ```
 
-What it does (`phase_contracts`): the rehearsal gate (`--plan`, or
-`--without-rehearsal "<reason>"`); `[1c]` VPFI token preflight (canonical);
+What it does (`phase_contracts`): the rehearsal gate (`--plan`,
+`--signed <tag>`, or `--without-rehearsal "<reason>"`); `[1c]` VPFI token preflight (canonical);
 orphan guard; `[0a]` archive + manifest; `[0b]` retired-Diamond seed attempt;
 `[1]` build (kept as rehearsed when the gate passed, else `forge build --skip
 test`); `[1b]` predeploy-check; `[2·arb]`

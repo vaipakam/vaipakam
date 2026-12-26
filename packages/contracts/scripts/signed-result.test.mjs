@@ -7,8 +7,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildDigest, buildFiles } from '../../../contracts/script/build-output.mjs';
-import { APPROVAL_HOURS, KIND, REPOSITORY, WORKFLOW, approvalText, joinProblems, readSigned, readTag, unpack } from '../../../contracts/script/signed-result.mjs';
+import { INDEXES, buildDigest, buildFiles, packBuild } from '../../../contracts/script/build-output.mjs';
+import { APPROVAL_HOURS, KIND, REPOSITORY, WORKFLOW, approvalText, joinProblems, joinResult, ownBuildDigest, readSigned, readTag, unpack } from '../../../contracts/script/signed-result.mjs';
 
 const H = (c) => c.repeat(64);
 const NOW = 1_800_000_000;
@@ -145,7 +145,6 @@ test('the parts are joined only when they belong together', () => {
   one({ ...v, chains: ['base', 'x'] }, agreement, want, /a fork for every network/);
 });
 
-const INDEXES = ['cache/solidity-files-cache.json', 'cache-storage-layout/solidity-files-cache.json'];
 /** An archive made from `files`, and the signed result that lists it. */
 function archive(extra = () => {}) {
   const root = mkdtempSync(join(tmpdir(), 'unpack-'));
@@ -157,8 +156,9 @@ function archive(extra = () => {}) {
   mkdirSync(dir);
   for (const f of ['out/A.sol/A.json', 'out-storage-layout/A.sol/A.json', ...INDEXES]) writeFileSync(join(from, f), '{}');
   const digest = buildDigest(buildFiles(from));
-  const members = ['out', 'out-storage-layout', ...INDEXES, ...(extra(from) ?? [])];
-  execFileSync('tar', ['-czf', join(dir, 'build.tar.gz'), '-C', from, ...members]);
+  const strange = extra(from);
+  if (strange) execFileSync('tar', ['-czf', join(dir, 'build.tar.gz'), '-C', from, 'out', ...strange]);
+  else packBuild(join(dir, 'build.tar.gz'), from);
   const signed = { rehearsal: { buildDigest: digest }, files: { 'build.tar.gz': sha(readFileSync(join(dir, 'build.tar.gz'))) } };
   return { dir, to, signed, done: () => rmSync(root, { recursive: true, force: true }) };
 }
@@ -168,7 +168,7 @@ test('the signed build is unpacked and checked; a changed one, a strange member 
     [() => {}, (a) => a, null],
     [() => {}, (a) => writeFileSync(join(a.dir, 'build.tar.gz'), 'x'), /not the one the signed result lists/],
     [(f) => { writeFileSync(join(f, 'foundry.toml'), ''); return ['foundry.toml']; }, () => {}, /holds "foundry.toml"/],
-    [(f) => writeFileSync(join(f, 'out/A.sol/A.json'), '{"x":1}'), () => {}, /does not have the signed digest/],
+    [(f) => writeFileSync(join(f, 'out/A.sol/A.json'), '{"x":1}'), () => {}, /does not have the expected digest/],
     [(f) => { symlinkSync('/etc/hostname', join(f, 'out/A.sol/B.json')); }, () => {}, /./],
     [() => {}, (a) => mkdirSync(join(a.to, 'out')), /already exists/],
   ];
@@ -184,5 +184,59 @@ test('the signed build is unpacked and checked; a changed one, a strange member 
     } finally {
       a.done();
     }
+  }
+});
+
+test('the signing job copies plain files only: a link in the run would carry a file of its own machine out', () => {
+  const root = mkdtempSync(join(tmpdir(), 'join-'));
+  try {
+    const runDir = join(root, 'run');
+    const secret = join(root, 'secret');
+    mkdirSync(runDir);
+    writeFileSync(secret, 'of the signing machine');
+    const texts = { 'plan.txt': 'chains base-sepolia\n', 'build-files.txt': 'list\n', 'report.md': 'r', 'live-code.json': '{}' };
+    const verdict = { ...rehearsal('testnet'), planDigest: sha(texts['plan.txt']), buildDigest: sha(texts['build-files.txt']) };
+    texts['verdict.json'] = JSON.stringify(verdict);
+    texts['fork-agreement.json'] = JSON.stringify([{ chain: 'base', block: 5 }]);
+    for (const [f, t] of Object.entries(texts)) writeFileSync(join(runDir, f), t);
+    writeFileSync(join(root, 'build.tar.gz'), 'x');
+    const join1 = (out) => joinResult({ tag: 'deploy/testnets-w9', commit: COMMIT, runDir, built: verdict.buildDigest, saves: verdict.saves, archive: join(root, 'build.tar.gz'), out: join(root, out) });
+    join1('good');
+    assert.equal(readFileSync(join(root, 'good', 'report.md'), 'utf8'), 'r');
+    for (const [i, f] of Object.keys(texts).entries()) {
+      rmSync(join(runDir, f));
+      symlinkSync(secret, join(runDir, f));
+      assert.throws(() => join1(`out${i}`), /is a symbolic link; only plain files are taken/, f);
+      assert.equal(existsSync(join(root, `out${i}`, f)), false);
+      rmSync(join(runDir, f));
+      writeFileSync(join(runDir, f), texts[f]);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the second build is this machine's own: one that is already there, or a changed checkout, is refused", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'own-'));
+  const make = () => {
+    for (const d of ['out/A.sol', 'out-storage-layout/A.sol', 'cache', 'cache-storage-layout']) mkdirSync(join(dir, d), { recursive: true });
+    for (const f of ['out/A.sol/A.json', 'out-storage-layout/A.sol/A.json', ...INDEXES]) writeFileSync(join(dir, f), '{}');
+  };
+  const calls = [];
+  const exec = (status) => (cmd, args) => {
+    calls.push(cmd);
+    if (cmd === 'git') return status;
+    if (cmd === 'forge') make();
+    return '';
+  };
+  try {
+    assert.throws(() => ownBuildDigest({ contractsDir: dir, exec: exec(' M src/A.sol\n') }), /the checkout has changes/);
+    assert.deepEqual(calls.splice(0), ['git']);
+    assert.equal(ownBuildDigest({ contractsDir: dir, exec: exec('') }), buildDigest(buildFiles(dir)));
+    assert.deepEqual(calls.splice(0), ['git', 'forge', 'node']);
+    assert.throws(() => ownBuildDigest({ contractsDir: dir, exec: exec('') }), /contracts\/out is there already/);
+    assert.deepEqual(calls, [], 'nothing is built beside an unpacked build');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
