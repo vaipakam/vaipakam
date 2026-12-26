@@ -88,8 +88,6 @@ export const ABIS = {
   forcedSale: abi('ForcedSalePreviewFacet'),
   // The one rule for when a borrower side may act on its loan (`holderStepBlocker`).
   vaultOutflow: abi('VaultOutflowFacet'),
-  // An asset's exposure limit and the room left under it (`getExposure`).
-  concentration: abi('CollateralConcentrationFacet'),
   // #1558 — the refinance payoff permit and its view.
   refinancePayoff: abi('RefinancePayoffFacet'),
 };
@@ -759,8 +757,8 @@ export const POSITION_FIELDS = [...LOAN_FIELDS, ...NFT_SIDE_FIELDS('lender'), ..
  * The position statuses a position NFT records, by the specification's names:
  * a loan's NFTs read "Loan Initiated" from the fill, "Loan Defaulted" or
  * "Loan Liquidated" after a forced close, and "Loan Closed" once their side is
- * claimed. A claimed token stays with its holder; only a token a sale or a
- * handover replaced stops resolving. Indices are the `LoanPositionStatus` enum's.
+ * claimed, or once a sale or a handover replaced it. Either way the token
+ * stays with its holder. Indices are the `LoanPositionStatus` enum's.
  */
 export const NFT_STATUS = {
   None: 0, OfferCreated: 1, LoanInitiated: 2, LoanRepaid: 3, LoanDefaulted: 4,
