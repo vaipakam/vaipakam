@@ -27,7 +27,8 @@
 #       the baseline it compares against is not part of the tree digest.
 #       With --signed the check GitHub ran and signed for that tag is taken,
 #       the full one too; when it does not cover this step, the step refuses
-#       rather than run a check of its own.
+#       rather than run a check of its own. It refuses STORAGE_LAYOUT_BASE as
+#       well: GitHub never saw that baseline.
 #   predeploy_check_once_with <script> [--full]
 #       The same with the script named as an argument: only the rehearsal
 #       driver uses it (its tests pass a stand-in). The script is never read
@@ -76,6 +77,11 @@ predeploy_check_once_with() {
   set -- "${args[@]+"${args[@]}"}"
   [ "${1:-}" = "--full" ] && mode=full
   if [ "$signed" = 1 ]; then
+    if [ -n "${STORAGE_LAYOUT_BASE:-}" ]; then
+      echo "  ✗ the signed check did not compare the storage layout with STORAGE_LAYOUT_BASE" >&2
+      echo "    Compare it first (script/storage-layout-guard.mjs check --base <file>), then unset the variable." >&2
+      return 1
+    fi
     found=$(node "$PREDEPLOY_ONCE_LIB_DIR/../predeploy-verdict.mjs" covers --mode "$mode" --signed "$tag") || return 1
     echo "  ✓ the pre-deploy check passed on GitHub for this tree ($mode): $found"
     return 0

@@ -115,6 +115,10 @@ test('the command: clean, refused without the value, nothing to search for', () 
   assert.equal(r.status, 1);
   assert.ok(!(r.stdout + r.stderr).includes(TOKEN));
   assert.equal(run([clean]).status, 2);
+  // A job that is given no secret says so; one that is there anyway still counts.
+  assert.equal(run(['--no-secret-here', clean]).status, 0);
+  assert.equal(run(['--no-secret-here', bad], env).status, 1);
+  assert.equal(run(['--no-secret-here', '--need', 'SEPOLIA_RPC_URL', clean]).status, 1);
   assert.equal(run([], env).status, 2);
   assert.equal(run([folder({})], env).status, 2);
   assert.equal(run([join(root, 'absent')], env).status, 1);

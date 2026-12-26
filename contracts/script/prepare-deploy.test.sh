@@ -89,5 +89,32 @@ env RPCS="$RPCS" PART=2 SAVE="$D" PD_REHEARSE="$WORK/rehearse" STUB_SEEN="$WORK/
 [ "$(cat "$WORK/output")" = "state=passed
 save-digest=" ] && ok "a part tells the workflow how it ended" || bad "output: $(cat "$WORK/output")"
 
+# The build, as its job runs it: a small checkout of its own, and an
+# environment with no secret in it.
+TREE="$WORK/tree/contracts"
+mkdir -p "$TREE"
+cp -R "$SCRIPT_DIR" "$TREE/script"
+cp "$SCRIPT_DIR/../deploy-inputs.json" "$TREE/"
+cat > "$WORK/forge" <<'S'
+#!/usr/bin/env bash
+mkdir -p out cache
+echo '{"a":"'"${BUILT:-fine}"'"}' > out/A.json
+echo '{"files":{}}' > cache/solidity-files-cache.json
+S
+chmod +x "$WORK/forge"
+cat > "$WORK/guard.mjs" <<'S'
+import { mkdirSync, writeFileSync } from 'node:fs';
+for (const d of ['out-storage-layout', 'cache-storage-layout']) mkdirSync(d);
+writeFileSync('out-storage-layout/A.json', '{}');
+writeFileSync('cache-storage-layout/solidity-files-cache.json', '{"files":{}}');
+S
+build() { env -i PATH="$PATH" PD_FORGE="$WORK/forge" PD_LAYOUT_GUARD="$WORK/guard.mjs" "$@" bash "$TREE/script/prepare-deploy.sh" build "$WORK/built" 2> "$WORK/err"; }
+digest="$(build | tail -1)" || true
+[[ "$digest" =~ ^[0-9a-f]{64}$ ]] && [ -s "$WORK/built/build.tar.gz" ] && ok "a job with no secret builds and packs" || bad "build: $digest $(cat "$WORK/err")"
+build > /dev/null && bad "a second build in the same checkout was accepted" || ok "a checkout that has a build is refused"
+rm -rf "${TREE:?}"/{out,cache,out-storage-layout,cache-storage-layout} "${WORK:?}/built"
+if build SOME_RPC_URL="$SECRET" BUILT="$SECRET" > "$WORK/out" || [ -e "$WORK/built/build.tar.gz" ]; then bad "a build holding a secret of its job was packed"
+else grep -q "holds SOME_RPC_URL" "$WORK/err" && ok "a build that holds a secret of its job is not packed" || bad "refusal unclear: $(cat "$WORK/err")"; fi
+
 [ "$fails" -eq 0 ] || { echo "$fails case(s) failed"; exit 1; }
 echo "All prepare-deploy cases pass."

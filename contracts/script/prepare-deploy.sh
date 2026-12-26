@@ -69,7 +69,8 @@ cmd_build() {
   mkdir -p "$to"
   "$PD_FORGE" build --skip test
   node "$PD_LAYOUT_GUARD" check
-  check_upload "" out out-storage-layout cache/solidity-files-cache.json cache-storage-layout/solidity-files-cache.json
+  # A build needs no secret, so the job that makes one is given none.
+  check_upload "" --no-secret-here out out-storage-layout cache/solidity-files-cache.json cache-storage-layout/solidity-files-cache.json
   node "$SCRIPT_DIR/build-output.mjs" pack "$to/build.tar.gz" | jq -r .buildDigest
 }
 

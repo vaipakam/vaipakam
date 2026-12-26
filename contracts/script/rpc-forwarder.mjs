@@ -123,6 +123,11 @@ export function readAddresses(text, second) {
       throw new Error(`${m[1]} is not an address`);
     }
     if (url.protocol !== 'https:' && url.hostname !== '127.0.0.1') throw new Error(`${m[1]} is not an https address`);
+    try {
+      target(url);
+    } catch {
+      throw new Error(`${m[1]} has a user name or password that cannot be read`);
+    }
     if (seconds.has(owner(url.hostname))) {
       throw new Error(`${m[1]} belongs to the operator second-providers.json names as the second provider; the two must differ`);
     }
@@ -165,8 +170,25 @@ export function notNow(text) {
   });
 }
 
+/**
+ * Where a call goes and what it carries. A user name and password in an address
+ * go into the header HTTP has for them: fetch takes no address that holds them.
+ */
+export function target(address) {
+  const url = new URL(address);
+  const headers = { 'content-type': 'application/json' };
+  if (url.username || url.password) {
+    const who = `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`;
+    headers.authorization = `Basic ${Buffer.from(who, 'utf8').toString('base64')}`;
+    url.username = '';
+    url.password = '';
+  }
+  return { url, headers };
+}
+
 /** Ask the provider, again when it is busy or did not answer. The last answer stands. */
-async function ask(url, body, wait) {
+async function ask(address, body, wait) {
+  const { url, headers } = target(address);
   let status = 0;
   let last;
   for (let n = 0; n < TRIES; n++) {
@@ -174,7 +196,7 @@ async function ask(url, body, wait) {
     try {
       const r = await fetch(url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers,
         body,
         redirect: 'error',
         signal: AbortSignal.timeout(WAIT_MS),

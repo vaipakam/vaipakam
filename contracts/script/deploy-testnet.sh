@@ -51,8 +51,8 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       rehearsal ran (script/rehearse.sh) of this commit, these .env
 #       inputs and this chain set, forked under 24 hours ago (#3896).
 #       `--signed <deploy tag>` takes the result GitHub signed for that tag
-#       in place of a verdict made here (#5225; fetch it first with
-#       `node script/signed-result.mjs fetch <tag>`).
+#       in place of a verdict made here (#5225; `fetch` and `unpack` it
+#       first with script/signed-result.mjs).
 #       In an emergency `--without-rehearsal "<reason>"` passes instead,
 #       and the reason is written into the phase marker, the chain's
 #       history record and deployment_source.json.

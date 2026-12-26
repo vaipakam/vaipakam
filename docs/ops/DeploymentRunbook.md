@@ -104,7 +104,7 @@ Three deploy scripts after the 2026-05-10 modernization sweep
 - `--confirm-i-have-multisig-ready` — gates `--phase contracts` and `--phase handover`.
 - `--fresh` — opt-in archive + wipe (testnet) or archive + wipe (mainnet — also requires `--confirm-purging-prior-mainnet-deploy`).
 - `--plan <file>` — the plan file a green rehearsal ran (`script/rehearse.sh`). Required by `--phase contracts` on a fresh deploy (`--fresh`, or no Diamond recorded yet): the phase refuses unless a green verdict has the same commit, tree, settings, plan and chain set, forked under 24 hours ago (#3896).
-- `--signed <tag>` — use the signed result of `.github/workflows/prepare-deploy.yml` for that `deploy/` tag instead of a local verdict (#5225). The script fetches the release, checks its signature, tag, commit and age, and deploys the build it holds. Required on a main network. "Prepare a deploy on GitHub" below has the steps.
+- `--signed <tag>` — use the signed result of `.github/workflows/prepare-deploy.yml` for that `deploy/` tag instead of a local verdict (#5225). It goes beside `--plan`, and the result must be fetched and unpacked first: the script checks its signature, tag, commit and age, and that the build here is the signed one. Required on a main network. "Prepare a deploy on GitHub" below has the steps.
 - `--without-rehearsal "<reason>"` — testnets only: the emergency override for that gate. A main network has none. The reason is written into the phase marker, the chain's `.history` and `deployment_source.json`. `deploy-chain.sh` takes it too, and needs it to deploy a Diamond on a testnet, because the dev loop follows no rehearsed plan.
 - `--mode <mode>` — only for `--phase pause-rehearsal`.
 
@@ -120,8 +120,10 @@ the deploy and signs the result. It sends nothing and holds no wallet key.
 3. When every part passed, the tag gets a release with the verdict, the plan,
    the report, the settings values, the build and the signature. A run that
    failed leaves no release; its report is on the run's page.
-4. The machine that sends runs `node script/signed-result.mjs fetch <tag>` and
-   then the deploy scripts with `--signed <tag>`. A result is good for 24 hours
+4. The machine that sends takes a checkout of the tag's commit with no build in
+   it, and in `contracts/` runs `node script/signed-result.mjs fetch <tag>` and
+   `node script/signed-result.mjs unpack <tag>`. Then it runs the deploy scripts
+   with `--plan <the fetched plan.txt> --signed <tag>`. A result is good for 24 hours
    from the moment its forks were taken, and one tag has one result: after a
    failure, or when it is too old, make a new tag.
 

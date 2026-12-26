@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { READS, judge, listen, notNow, readAddresses, storageRead } from '../../../contracts/script/rpc-forwarder.mjs';
+import { READS, judge, listen, notNow, readAddresses, storageRead, target } from '../../../contracts/script/rpc-forwarder.mjs';
 
 const SECOND = { providers: { 84532: { operator: 'Other', url: 'https://rpc.other.example/x' } } };
 const call = (method, extra = {}) => ({ jsonrpc: '2.0', id: 7, method, params: [], ...extra });
@@ -48,6 +48,18 @@ test('nothing that changes a chain or a node is let through, alone or inside a b
 test('what is judged is what is sent: a second "method" key cannot hide a transaction', () => {
   const text = '{"id":1,"method":"eth_sendRawTransaction","method":"eth_chainId","params":[],"extra":"eth_sendRawTransaction"}';
   assert.equal(judge(text).forward, '{"id":1,"method":"eth_chainId","params":[]}');
+});
+
+test('a user name and password in the address go into the header, and reach the provider', async () => {
+  const { url, headers } = target(new URL('https://us%40er:p%3Ass@rpc.example/v2/KEY?a=1'));
+  assert.equal(url.href, 'https://rpc.example/v2/KEY?a=1');
+  assert.equal(headers.authorization, `Basic ${Buffer.from('us@er:p:ss').toString('base64')}`);
+  assert.equal(target(new URL('https://rpc.example/')).headers.authorization, undefined);
+  const p = await provider(() => [200, '{"jsonrpc":"2.0","id":7,"result":"0x1"}']);
+  p.url.username = 'user';
+  p.url.password = 'password';
+  assert.equal(JSON.parse((await forward(p, call('eth_chainId'))).text).result, '0x1');
+  assert.throws(() => readAddresses('BASE_SEPOLIA_RPC_URL=https://a%ff:b@rpc.example/', SECOND), /cannot be read/);
 });
 
 test('a body that is no JSON-RPC request is refused', () => {

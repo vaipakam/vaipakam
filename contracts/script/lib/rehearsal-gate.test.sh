@@ -161,6 +161,8 @@ else grep -q "goes through the Timelock" "$WORK/err" && ok "a main network has n
 if (REHEARSAL_GATE_SIGNED=x; source "$SCRIPT_DIR/lib/rehearsal-gate.sh"; [ -z "$REHEARSAL_GATE_SIGNED" ]); then ok "a tag is named by the flag, never by the environment"; else bad "the environment names the signed result"; fi
 if predeploy_check_once_with "$WORK/never" --full --signed deploy/mainnets-not-fetched >"$WORK/err" 2>&1; then bad "an unfetched signed check covered the full check"
 else grep -q "fetch the tag's signed result first" "$WORK/err" && ok "with --signed the pre-deploy step takes the signed check or refuses" || bad "refusal unclear: $(cat "$WORK/err")"; fi
+if STORAGE_LAYOUT_BASE="$WORK/base.json" predeploy_check_once_with "$WORK/never" --signed deploy/testnets-not-fetched >"$WORK/err" 2>&1; then bad "a requested baseline comparison was skipped"
+else grep -q "did not compare the storage layout" "$WORK/err" && ok "a signed check never answers for a requested storage-layout baseline" || bad "refusal unclear: $(cat "$WORK/err")"; fi
 # ── the pre-deploy check never writes to the build a deploy sends ──
 # A copy of the library in a small tree with a build; the check stands in for
 # forge: it writes where forge's own variables point. Whatever the caller set

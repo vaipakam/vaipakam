@@ -339,7 +339,7 @@
     },
     {
       "pattern": "STORAGE_LAYOUT_BASE",
-      "reason": "A baseline golden file the pre-deploy check compares the storage layout against (CI's merge check). It adds a check and changes nothing the deploy sends; the once-per-tree helper always runs the check when it is set."
+      "reason": "A baseline golden file the pre-deploy check compares the storage layout against (CI's merge check). It adds a check and changes nothing the deploy sends; the once-per-tree helper always runs the check when it is set, and refuses it beside a signed result."
     }
   ],
   "hashedPatterns": [
