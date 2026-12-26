@@ -33,7 +33,6 @@
  */
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { assertCompoundTerms } from '@vaipakam/lib/d1Limits';
 
 /** D1's cap on a LIKE or GLOB pattern, in bytes. */
 export const D1_MAX_PATTERN_BYTES = 50;
@@ -111,8 +110,6 @@ function adaptSqlite(db: DatabaseSync): SqliteD1 {
   });
   const d1 = {
     prepare(sql: string) {
-      // D1's limit, which Node's SQLite does not have.
-      assertCompoundTerms(sql);
       return {
         bind: (...args: SqlValue[]) => makeStatement(sql, args),
         ...makeStatement(sql, []),

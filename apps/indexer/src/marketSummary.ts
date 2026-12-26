@@ -158,8 +158,14 @@ const TOUCHED_BY_OPENING_OR_TERM = `
      WHERE s.chain_id = ?1 AND s.status = 'active' AND s.duration_days = 0
        AND ${signedTermAtSql('s.', '?2')} <> ${signedTermAtSql('s.', '?3')}`;
 
-const TOUCHED_SCOPE = `((lending_asset, collateral_asset) IN (${TOUCHED_BY_WRITE_OR_END})
-      OR (lending_asset, collateral_asset) IN (${TOUCHED_BY_OPENING_OR_TERM}))`;
+// One membership test over one derived table: SQLite then finds a touched
+// pair's summary rows by their key. Two tests joined by OR, or a bare
+// UNION ALL here, make it read every summary row of the chain.
+const TOUCHED_SCOPE = `(lending_asset, collateral_asset) IN (
+  SELECT DISTINCT lending_asset, collateral_asset FROM (
+    SELECT * FROM (${TOUCHED_BY_WRITE_OR_END})
+    UNION ALL
+    SELECT * FROM (${TOUCHED_BY_OPENING_OR_TERM})))`;
 
 /** #4537 — an ERC-20 offer whose single collateral is the zero address is a
  *  basket (two or three collateral legs, `collateralLegs.ts`). A basket is

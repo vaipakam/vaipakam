@@ -2,8 +2,8 @@
  * Limits Cloudflare's SQLite (D1 and Durable Object storage) sets below
  * stock SQLite's. The test runners use Node's SQLite, which has the stock
  * limits, so a statement over one of these passes every test and fails on
- * the deployed service. The test databases therefore call
- * `assertCompoundTerms` on every statement they prepare.
+ * the deployed service. `test-setup/hostedSqliteLimits.ts` therefore calls
+ * `assertCompoundTerms` on every statement a test database prepares.
  */
 
 /** The most SELECTs one compound SELECT may join with UNION, UNION ALL,

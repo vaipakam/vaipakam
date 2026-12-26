@@ -16,7 +16,6 @@
  * `db` handle.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { assertCompoundTerms } from '@vaipakam/lib/d1Limits';
 
 type SqlValue = number | string | bigint | null;
 
@@ -57,8 +56,6 @@ export function createSqliteD1(ddl: string[]): SqliteD1 {
   });
   const d1 = {
     prepare(sql: string) {
-      // D1's limit, which Node's SQLite does not have.
-      assertCompoundTerms(sql);
       return {
         bind: (...args: SqlValue[]) => makeStatement(sql, args),
         ...makeStatement(sql, []),
