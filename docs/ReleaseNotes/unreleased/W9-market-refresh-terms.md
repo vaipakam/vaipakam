@@ -1,4 +1,4 @@
-## Thread — The index's market figures refresh again (PR #TBD)
+## Thread — The index's market figures refresh again (PR #5222)
 
 The list of markets shows, for each pair of tokens and each term, how many offers are open and the best rates. The index refreshes those figures after each reading of the chain. The refresh had grown to one statement joining eight lists, and the hosted database joins at most five, so it refused the statement and the figures stood still. The refresh now asks two shorter questions and gives the same answer.
 
