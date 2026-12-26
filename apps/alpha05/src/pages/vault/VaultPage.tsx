@@ -306,9 +306,14 @@ function HoldingCard({
       </dl>
       {f.unread && <p className="tier-a">{text('vault.rowUnread')}</p>}
       {f.allHeld && <p className="tier-b">{text('vault.allHeld')}</p>}
-      {f.short && r.inVault !== null && r.tracked !== null && (
+      {f.listed !== null && f.listed > 0n && (
+        <p className="tier-b" data-testid={`vault-listed-${key}`}>
+          {format('vault.listed', { amount: amount(f.listed) })}
+        </p>
+      )}
+      {f.short && r.inVault !== null && r.listed !== null && r.tracked !== null && (
         <p className="tier-a" data-testid={`vault-short-${key}`}>
-          {format('vault.short', { held: amount(r.inVault), tracked: amount(r.tracked) })}
+          {format('vault.short', { held: amount(r.inVault + r.listed), tracked: amount(r.tracked) })}
         </p>
       )}
       {f.untracked !== null && f.untracked > 0n && (

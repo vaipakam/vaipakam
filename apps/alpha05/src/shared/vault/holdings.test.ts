@@ -4,6 +4,7 @@ import {
   holdingSubjects,
   intentAssets,
   isDust,
+  readVaultHoldings,
   isEmpty,
   loanAssets,
   offerLegs,
@@ -14,6 +15,7 @@ import {
   type HoldingRow,
   type LoanLegs,
 } from './holdings';
+import { BaseError, ContractFunctionRevertedError, type PublicClient } from 'viem';
 
 type Hex = `0x${string}`;
 const A = '0x00000000000000000000000000000000000000a1' as Hex;
@@ -22,7 +24,7 @@ const N = '0x00000000000000000000000000000000000000c3' as Hex;
 const ZERO = '0x0000000000000000000000000000000000000000' as Hex;
 
 function row(p: Partial<HoldingRow>): HoldingRow {
-  return { standard: 'erc20', asset: A, tokenId: 0n, sources: ['deposit'], inVault: 0n, tracked: 0n, withdrawable: 0n, untracked: 0n, ...p };
+  return { standard: 'erc20', asset: A, tokenId: 0n, sources: ['deposit'], inVault: 0n, listed: 0n, tracked: 0n, withdrawable: 0n, untracked: 0n, ...p };
 }
 
 describe('readPagedList', () => {
@@ -222,5 +224,66 @@ describe('dust and empty rows', () => {
     const d = () => 18;
     expect(shownRows(rows, d, false)).toEqual({ rows: [rows[0]], hidden: 2 });
     expect(shownRows(rows, d, true)).toEqual({ rows, hidden: 2 });
+  });
+});
+
+describe('units listed for sale (ERC-1155)', () => {
+  const D = '0x00000000000000000000000000000000000000d4' as Hex;
+  const ME = '0x00000000000000000000000000000000000000e5' as Hex;
+  const VAULT = '0x00000000000000000000000000000000000000f6' as Hex;
+  const LOCKER = '0x0000000000000000000000000000000000000107' as Hex;
+  const leg = (standard: 1 | 2) => ({
+    principalAsset: ZERO, assetType: 0, tokenId: 0n, collateralAsset: N, collateralAssetType: standard, collateralTokenId: 7n, prepayAsset: ZERO,
+  });
+  const read = async (p: { vault: bigint; locker: bigint | 'fails'; standard?: 'erc721' | 'erc1155'; loans?: boolean }) => {
+    const calls: string[] = [];
+    const standard = p.standard ?? 'erc1155';
+    const client = {
+      getBlockNumber: async () => 9n,
+      readContract: async ({ functionName, args }: { functionName: string; args: unknown[] }) => {
+        calls.push(functionName);
+        switch (functionName) {
+          case 'getUserVaultAddress': return VAULT;
+          case 'getDepositoryAssets': return [[], 0n];
+          case 'getUserLoansPaginated': return p.loans === false ? [[], 0n] : [[1n], 1n];
+          case 'getUserOffersPaginated': return [[], 0n];
+          case 'getLenderIntentsByOwner': return [[], 0n];
+          case 'getLoanDetails': return leg(standard === 'erc1155' ? 2 : 1);
+          case 'supportsInterface': return args[0] === (standard === 'erc1155' ? '0xd9b67a26' : '0x80ac58cd');
+          case 'ownerOf': return VAULT;
+          case 'listingEscrowAddress':
+            if (p.locker === 'fails') throw new BaseError('reverted', { cause: new ContractFunctionRevertedError({ abi: [], functionName }) });
+            return LOCKER;
+          case 'balanceOf': return args[0] === LOCKER ? p.locker : p.vault;
+          case 'getTrackedHolding': return 5n;
+          case 'withdrawableNow': return 0n;
+          case 'untrackedHolding': return 0n;
+          default: throw new Error(`unexpected ${functionName}`);
+        }
+      },
+    } as unknown as PublicClient;
+    const h = await readVaultHoldings(client, D, ME, { erc20: [], nfts: [], loanIds: [], complete: true });
+    return { row: h.rows.find((r) => r.asset === N)!, calls };
+  };
+
+  it('counts a listed lot and does not call the row short', async () => {
+    const f = holdingFigures((await read({ vault: 0n, locker: 5n })).row);
+    expect(f).toMatchObject({ listed: 5n, counted: 5n, short: false, unread: false });
+  });
+  it('still says short when the vault and the locker together hold less', async () => {
+    const f = holdingFigures((await read({ vault: 2n, locker: 1n })).row);
+    expect(f).toMatchObject({ listed: 1n, counted: 3n, short: true });
+  });
+  it('an empty locker adds nothing', async () => {
+    const f = holdingFigures((await read({ vault: 5n, locker: 0n })).row);
+    expect(f).toMatchObject({ listed: 0n, counted: 5n, short: false });
+  });
+  it('a locker that cannot be read makes the row unknown, never short', async () => {
+    const f = holdingFigures((await read({ vault: 0n, locker: 'fails' })).row);
+    expect(f).toMatchObject({ unread: true, counted: null, short: false, listed: null });
+  });
+  it('an ERC-721 row reads no locker', async () => {
+    const { calls } = await read({ vault: 1n, locker: 0n, standard: 'erc721' });
+    expect(calls).not.toContain('listingEscrowAddress');
   });
 });
