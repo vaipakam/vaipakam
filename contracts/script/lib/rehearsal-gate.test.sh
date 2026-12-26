@@ -145,6 +145,31 @@ saved_result="$REHEARSAL_GATE_RESULT"; REHEARSAL_GATE_RESULT=""
 REHEARSAL_GATE_RESULT="$saved_result"
 [ "$(rehearsal_gate_source_value "$WORK/none" | jq -r .gate)" = overridden ] && ok "this run's own result wins" || bad "this run's result not used"
 
+# ── the pre-deploy check never writes to the build a deploy sends ──
+# A copy of the library in a small tree with a build; the check stands in for
+# forge: it writes where forge's own variables point. Whatever the caller set
+# them to, the build's folders must be as they were.
+APART="$WORK/apart/contracts"
+mkdir -p "$APART/script/lib" "$APART/out" "$APART/cache"
+cp "$SCRIPT_DIR/lib/predeploy-once.sh" "$APART/script/lib/"
+echo built > "$APART/out/A.json"
+echo '{"paths":{"artifacts":"out","build_infos":"out/build-info"},"files":{}}' > "$APART/cache/solidity-files-cache.json"
+cat > "$WORK/check.sh" <<'CHECK'
+[ "$(jq -r .paths.artifacts "${FOUNDRY_CACHE_PATH:-cache}/solidity-files-cache.json")" = "${FOUNDRY_OUT:-out}" ] || exit 3
+echo tests >> "${FOUNDRY_OUT:-out}/A.json"
+echo '{}' > "${FOUNDRY_CACHE_PATH:-cache}/solidity-files-cache.json"
+exit "${CHECK_RC:-0}"
+CHECK
+apart_state() { (cd "$APART" && find . -path ./script -prune -o -type f -print0 | sort -z | xargs -0 sha256sum); }
+apart_before=$(apart_state)
+for set_to in "" "FOUNDRY_OUT=out" "FOUNDRY_CACHE_PATH=cache" "FOUNDRY_OUT=out FOUNDRY_CACHE_PATH=cache" "FOUNDRY_CACHE_PATH=cache-run"; do
+  for rc in 0 1; do
+    # shellcheck disable=SC2086 # the assignments are separate words on purpose
+    (cd "$APART" && env -u FOUNDRY_OUT -u FOUNDRY_CACHE_PATH CHECK_RC=$rc $set_to bash -c 'source script/lib/predeploy-once.sh; predeploy_check_once_with "$1" --full' _ "$WORK/check.sh"); got=$?
+    [ "$got" = "$rc" ] && [ "$(apart_state)" = "$apart_before" ] && ok "the check (result $rc) leaves the build alone with '${set_to:-nothing set}'" || bad "with '${set_to:-nothing set}' the check changed the build or its result (got $got, want $rc)"
+  done
+done
+
 # ── no input digest, no gate ──
 reset; REHEARSAL_GATE_PLAN="$WORK/plan"; saved="$REHEARSAL_GATE_INPUT_DIGEST"; REHEARSAL_GATE_INPUT_DIGEST=""
 if rehearsal_gate_check testnet base-sepolia 2>"$WORK/err"; then bad "the gate passed with no input digest"

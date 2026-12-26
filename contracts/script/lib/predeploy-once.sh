@@ -17,8 +17,9 @@
 # again: that is what made a rehearsal's steps slow, and what they sent was no
 # longer the output that was built and digested. The folders start as a copy of
 # the finished build, so nothing already built is compiled a second time, and
-# they are removed afterwards. With no build to copy, or with FOUNDRY_OUT or
-# FOUNDRY_CACHE_PATH already set by the caller, the check runs where it is.
+# they are removed afterwards. That holds whatever FOUNDRY_OUT or
+# FOUNDRY_CACHE_PATH the caller set: the check never writes to the folders a
+# deploy reads. Only with no build to copy does it run where it is.
 #
 #   predeploy_check_once [--full]
 #       Runs the repository's predeploy-check.sh once per tree and returns its
@@ -38,7 +39,7 @@ predeploy_check_apart() {
   shift
   contracts="$(cd "$PREDEPLOY_ONCE_LIB_DIR/../.." && pwd)"
   index="cache/solidity-files-cache.json"
-  if [ -n "${FOUNDRY_OUT:-}${FOUNDRY_CACHE_PATH:-}" ] || [ ! -d "$contracts/out" ] || [ ! -f "$contracts/$index" ]; then
+  if [ ! -d "$contracts/out" ] || [ ! -f "$contracts/$index" ]; then
     bash "$script" "$@"
     return
   fi
