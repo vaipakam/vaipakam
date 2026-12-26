@@ -23,7 +23,9 @@ const ORIGINS = 'app=https://app.example,www=https://www.example,bogus=https://x
 
 function fetcher(bodies: Record<string, string>) {
   const calls: string[] = [];
-  const f = (async (url: string) => {
+  const f = (async (url: string, init?: RequestInit) => {
+    // Workers' fetch takes only these two; Node's also takes 'error'.
+    if (init?.redirect !== 'follow' && init?.redirect !== 'manual') throw new TypeError('Invalid redirect value');
     calls.push(url);
     const body = bodies[url];
     return new Response(body ?? '<!doctype html>', { status: 200 });
