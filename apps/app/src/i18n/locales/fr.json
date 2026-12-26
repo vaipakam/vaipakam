@@ -1502,8 +1502,6 @@
       "unavailableUnreachableTitle": "Nous n’avons pas pu vérifier si la récupération est disponible",
       "unavailableUnreachableBody": "La vérification qui décide si la récupération peut s’exécuter sur ce réseau n’a pas répondu — très probablement un souci de réseau passager, sans rapport avec vos tokens. Rien n’a été envoyé et rien n’a bougé. Réessayez la vérification dans un instant.",
       "retryCheck": "Vérifier à nouveau",
-      "contractWalletTitle": "Ce type de portefeuille ne peut pas encore utiliser la récupération",
-      "contractWalletBody": "La récupération doit être autorisée par une signature provenant d’une adresse de portefeuille ordinaire, et celle-ci est un compte de contrat intelligent (un Safe ou équivalent). Ceux-ci ne sont pas encore pris en charge ici, donc rien ne peut être récupéré depuis ce compte pour l’instant — vos tokens restent exactement où ils sont.",
       "checkingAvailability": "Vérification de la disponibilité de la récupération ici…",
       "formTitle": "Ce qui est arrivé, et d’où",
       "tokenLabel": "Adresse du contrat du token",

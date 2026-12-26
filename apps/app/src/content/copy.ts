@@ -3318,15 +3318,6 @@ const copySource = {
     unavailableUnreachableBody:
       'The check that decides whether recovery can run on this network didn’t answer — most likely a passing network problem, not anything about your tokens. Nothing has been sent and nothing has moved. Try the check again in a moment.',
     retryCheck: 'Check again',
-    // Smart-contract accounts are blocked BEFORE the form (Codex #1547
-    // r6): recovery is authorised by a plain wallet signature that the
-    // network re-derives and compares against the sender, and a
-    // contract account has no such signature to give — every attempt
-    // would fail at the last step, after the user had already typed
-    // CONFIRM and approved a transaction.
-    contractWalletTitle: 'This kind of wallet can’t use recovery yet',
-    contractWalletBody:
-      'Recovery has to be authorised by a signature from an ordinary wallet address, and this one is a smart-contract account (a Safe or similar). Those aren’t supported here yet, so nothing can be recovered from this account for now — your tokens stay exactly where they are.',
     checkingAvailability: 'Checking whether recovery is available here…',
     formTitle: 'What arrived, and from where',
     tokenLabel: 'Token contract address',
