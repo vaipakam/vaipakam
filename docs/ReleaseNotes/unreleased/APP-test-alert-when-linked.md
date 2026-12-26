@@ -1,4 +1,4 @@
-## Thread — A test alert can be sent from a linked wallet at any time (PR #TBD)
+## Thread — A test alert can be sent from a linked wallet at any time (PR #5238)
 
 The Alerts card in Settings now offers "Send a test alert" whenever the alert service says that Telegram is linked for the wallet. Until now the button was there only during linking, so somebody who had linked earlier had no way to check that alerts still arrive.
 
