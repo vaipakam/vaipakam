@@ -117,7 +117,10 @@ export function knownAddresses(
   );
   const answered =
     used !== null && used.destinations !== null && used.pending !== null && used.signers !== null && used.nominees !== null && used.keepers !== null;
-  const state = read === 'ready' && answered ? 'complete' : read === 'reading' && used === null ? 'reading' : 'failed';
+  // A saved book not read in full could hold the very address a look-alike
+  // imitates.
+  const bookWhole = book.state !== 'unreadable' && book.keptAside.entries.length === 0 && book.keptAside.pending.length === 0;
+  const state = !bookWhole ? 'failed' : read === 'ready' && answered ? 'complete' : read === 'reading' && used === null ? 'reading' : 'failed';
   return { list, state };
 }
 

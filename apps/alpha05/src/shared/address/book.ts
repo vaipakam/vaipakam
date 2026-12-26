@@ -12,6 +12,10 @@
  * its own book; the page says so. A read or write the browser refuses (a
  * private window, storage switched off) leaves the page working for this
  * visit, with nothing remembered after it.
+ *
+ * A stored book that cannot be read is never taken for an empty one: no
+ * writer changes it, and only `startNewBook`, at the reader's own request,
+ * replaces it. An entry that cannot be read is kept as it was stored.
  */
 import { getAddress, isAddress } from 'viem';
 import { parseChallenge, type ControlChallenge, type ProofPurpose } from './proof';
@@ -39,9 +43,14 @@ export interface PendingProof {
 export interface AddressBook {
   entries: SavedAddress[];
   pending: PendingProof[];
+  /** `off`: no storage, this visit only. `unreadable`: something is stored
+   *  that cannot be read, so nothing is known and nothing is written. */
+  state: 'ok' | 'off' | 'unreadable';
+  /** Stored items this build cannot read, written back unchanged. */
+  keptAside: { entries: unknown[]; pending: unknown[] };
 }
 
-const EMPTY: AddressBook = { entries: [], pending: [] };
+const bare = (state: AddressBook['state']): AddressBook => ({ entries: [], pending: [], state, keptAside: { entries: [], pending: [] } });
 const PREFIX = 'alpha05.addressBook.v1';
 /** Longest name kept for an address or an exchange. */
 export const LABEL_MAX = 40;
@@ -79,22 +88,29 @@ function parseEntry(raw: unknown): SavedAddress | null {
   return null;
 }
 
-/** Read a stored book strictly: an entry of the wrong shape is dropped,
- *  never guessed at. */
+function parsePending(p: unknown): PendingProof | null {
+  const c = p && typeof p === 'object' ? parseChallenge((p as PendingProof).challenge) : null;
+  const label = cleanLabel(p && typeof p === 'object' ? (p as PendingProof).label : null);
+  return c && label ? { challenge: c, label } : null;
+}
+
+/** Read a stored book strictly: an entry of the wrong shape is set aside as
+ *  it was, never guessed at. Anything that is not a book is `unreadable`. */
 export function parseBook(raw: unknown): AddressBook {
-  if (raw === null || typeof raw !== 'object') return EMPTY;
-  const r = raw as Record<string, unknown>;
-  const entries = Array.isArray(r.entries) ? r.entries.map(parseEntry).filter((e): e is SavedAddress => e !== null) : [];
-  const pending = Array.isArray(r.pending)
-    ? r.pending
-        .map((p) => {
-          const c = p && typeof p === 'object' ? parseChallenge((p as PendingProof).challenge) : null;
-          const label = cleanLabel(p && typeof p === 'object' ? (p as PendingProof).label : null);
-          return c && label ? { challenge: c, label } : null;
-        })
-        .filter((p): p is PendingProof => p !== null)
-    : [];
-  return { entries, pending };
+  const r = raw as Record<string, unknown> | null;
+  if (r === null || typeof r !== 'object' || !Array.isArray(r.entries) || !Array.isArray(r.pending)) return bare('unreadable');
+  const book = bare('ok');
+  for (const item of r.entries) {
+    const e = parseEntry(item);
+    if (e) book.entries.push(e);
+    else book.keptAside.entries.push(item);
+  }
+  for (const item of r.pending) {
+    const p = parsePending(item);
+    if (p) book.pending.push(p);
+    else book.keptAside.pending.push(item);
+  }
+  return book;
 }
 
 /** Books this visit could not store, by key (see alerts/known.ts). */
@@ -110,30 +126,60 @@ function safeStorage(): Storage | null {
   }
 }
 
-export function readBook(chainId: number, account: Hex, storage: Pick<Storage, 'getItem'> | null = safeStorage()): AddressBook {
-  const held = unsaved.get(key(chainId, account));
-  if (held) return held;
-  if (!storage) return EMPTY;
+/** What storage holds now for `k`. */
+function storedBook(k: string, storage: Pick<Storage, 'getItem'> | null): AddressBook {
+  if (!storage) return bare('off');
   try {
-    const raw = storage.getItem(key(chainId, account));
-    return raw ? parseBook(JSON.parse(raw)) : EMPTY;
+    const raw = storage.getItem(k);
+    return raw === null ? bare('ok') : parseBook(JSON.parse(raw));
   } catch {
-    return EMPTY;
+    return bare('unreadable');
   }
 }
 
-function writeBook(chainId: number, account: Hex, next: AddressBook, storage: Pick<Storage, 'setItem'> | null = safeStorage()): AddressBook {
+export function readBook(chainId: number, account: Hex, storage: Pick<Storage, 'getItem'> | null = safeStorage()): AddressBook {
   const k = key(chainId, account);
+  return unsaved.get(k) ?? storedBook(k, storage);
+}
+
+function writeBook(k: string, next: AddressBook, storage: Pick<Storage, 'setItem'> | null = safeStorage()): void {
   try {
     if (!storage) throw new Error('no storage');
-    storage.setItem(k, JSON.stringify(next));
+    storage.setItem(
+      k,
+      JSON.stringify({ entries: [...next.entries, ...next.keptAside.entries], pending: [...next.pending, ...next.keptAside.pending] }),
+    );
     unsaved.delete(k);
   } catch {
     unsaved.set(k, next);
   }
   snapshots.set(k, next);
   for (const l of listeners) l();
-  return next;
+}
+
+/**
+ * The one guard every writer goes through. The stored text is read again
+ * just before the write; a book that cannot be read is never written over,
+ * and the caller is told (false).
+ */
+function change(chainId: number, account: Hex, edit: (b: AddressBook) => Pick<AddressBook, 'entries' | 'pending'>): boolean {
+  const k = key(chainId, account);
+  const storage = safeStorage();
+  if (storedBook(k, storage).state === 'unreadable') {
+    snapshots.delete(k);
+    for (const l of listeners) l();
+    return false;
+  }
+  const b = readBook(chainId, account, storage);
+  writeBook(k, { ...b, ...edit(b) });
+  return true;
+}
+
+/** The reader's explicit choice to replace a book that cannot be read. */
+export function startNewBook(chainId: number, account: Hex): void {
+  const k = key(chainId, account);
+  unsaved.delete(k);
+  writeBook(k, bare('ok'));
 }
 
 /** Whether the last write reached the browser's storage (false: kept for
@@ -145,12 +191,11 @@ export function bookStored(chainId: number, account: Hex): boolean {
 const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 
 /** Save or replace the entry for an address; any request waiting on it is done. */
-export function saveEntry(chainId: number, account: Hex, entry: SavedAddress): AddressBook {
-  const b = readBook(chainId, account);
-  return writeBook(chainId, account, {
+export function saveEntry(chainId: number, account: Hex, entry: SavedAddress): boolean {
+  return change(chainId, account, (b) => ({
     entries: [...b.entries.filter((e) => !same(e.address, entry.address)), entry],
     pending: b.pending.filter((p) => !same(p.challenge.destination, entry.address)),
-  });
+  }));
 }
 
 /**
@@ -162,25 +207,24 @@ export function saveEntry(chainId: number, account: Hex, entry: SavedAddress): A
 export function provePending(chainId: number, account: Hex, p: PendingProof, entry: SavedAddress): boolean {
   const waiting = readBook(chainId, account).pending.find((x) => same(x.challenge.destination, p.challenge.destination));
   if (!waiting || waiting.challenge.nonce !== p.challenge.nonce || !same(entry.address, p.challenge.destination)) return false;
-  saveEntry(chainId, account, entry);
-  return true;
+  return saveEntry(chainId, account, entry);
 }
 
-export function removeEntry(chainId: number, account: Hex, address: Hex): AddressBook {
-  const b = readBook(chainId, account);
-  return writeBook(chainId, account, { ...b, entries: b.entries.filter((e) => !same(e.address, address)) });
+export function removeEntry(chainId: number, account: Hex, address: Hex): boolean {
+  return change(chainId, account, (b) => ({ entries: b.entries.filter((e) => !same(e.address, address)), pending: b.pending }));
 }
 
 /** Wait on a proof request; a newer request for the same address replaces
  *  the older one, whose answer then no longer counts. */
-export function addPending(chainId: number, account: Hex, p: PendingProof): AddressBook {
-  const b = readBook(chainId, account);
-  return writeBook(chainId, account, { ...b, pending: [...b.pending.filter((x) => !same(x.challenge.destination, p.challenge.destination)), p] });
+export function addPending(chainId: number, account: Hex, p: PendingProof): boolean {
+  return change(chainId, account, (b) => ({
+    entries: b.entries,
+    pending: [...b.pending.filter((x) => !same(x.challenge.destination, p.challenge.destination)), p],
+  }));
 }
 
-export function dropPending(chainId: number, account: Hex, destination: Hex): AddressBook {
-  const b = readBook(chainId, account);
-  return writeBook(chainId, account, { ...b, pending: b.pending.filter((x) => !same(x.challenge.destination, destination)) });
+export function dropPending(chainId: number, account: Hex, destination: Hex): boolean {
+  return change(chainId, account, (b) => ({ entries: b.entries, pending: b.pending.filter((x) => !same(x.challenge.destination, destination)) }));
 }
 
 export function subscribeBook(listener: () => void): () => void {

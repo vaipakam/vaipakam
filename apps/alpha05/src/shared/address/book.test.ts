@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { addPending, bookSnapshot, dropPending, parseBook, provePending, readBook, removeEntry, saveEntry, subscribeBook } from './book';
+import { addPending, bookSnapshot, dropPending, parseBook, provePending, readBook, removeEntry, saveEntry, startNewBook, subscribeBook } from './book';
 import { newChallenge } from './proof';
 
 type Hex = `0x${string}`;
@@ -57,5 +57,40 @@ describe('the saved-address book', () => {
     expect(readBook(10, ME).entries).toHaveLength(0);
     expect(provePending(10, ME, second, entry)).toBe(true);
     expect(readBook(10, ME)).toMatchObject({ entries: [{ label: 'Cold' }], pending: [] });
+  });
+});
+
+describe('a book that cannot be read', () => {
+  const KEY = `alpha05.addressBook.v1:1:${ME.toLowerCase()}`;
+  const good = { address: DEST, label: 'Cold', kind: 'exchange' as const, proof: null, exchange: 'X', savedAt: 1 };
+
+  it('is not treated as empty and written over', () => {
+    window.localStorage.setItem(KEY, 'not json');
+    expect(readBook(1, ME).state).toBe('unreadable');
+    expect(saveEntry(1, ME, good)).toBe(false);
+    expect(removeEntry(1, ME, DEST)).toBe(false);
+    expect(window.localStorage.getItem(KEY)).toBe('not json');
+  });
+
+  it('is replaced only by the explicit new-book action', () => {
+    window.localStorage.setItem(KEY, 'not json');
+    startNewBook(1, ME);
+    expect(readBook(1, ME).state).toBe('ok');
+    expect(saveEntry(1, ME, good)).toBe(true);
+  });
+
+  it('keeps an entry it cannot read, word for word, through a save', () => {
+    const bad = { address: 'nope', label: 'Old', extra: [1, 2] };
+    window.localStorage.setItem(KEY, JSON.stringify({ entries: [bad], pending: [{ odd: true }] }));
+    expect(saveEntry(1, ME, good)).toBe(true);
+    const stored = JSON.parse(window.localStorage.getItem(KEY)!);
+    expect(stored.entries).toContainEqual(bad);
+    expect(stored.entries).toContainEqual(good);
+    expect(stored.pending).toEqual([{ odd: true }]);
+  });
+
+  it('works for the visit when there is no storage', () => {
+    expect(readBook(2, ME, null).state).toBe('off');
+    window.localStorage.removeItem(KEY);
   });
 });

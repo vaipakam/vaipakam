@@ -20,7 +20,7 @@ const KEEPER = getAddress('0xabc0000000000000000000000000000000000def');
 const SIGNER = getAddress('0x1230000000000000000000000000000000000456');
 const DEST = getAddress('0x7770000000000000000000000000000000000888');
 const NOMINEE = getAddress('0x4440000000000000000000000000000000000555');
-const EMPTY: AddressBook = { entries: [], pending: [] } as unknown as AddressBook;
+const EMPTY: AddressBook = { entries: [], pending: [], state: 'ok', keptAside: { entries: [], pending: [] } };
 
 const NO_ROUTE = parseAbi(['error FunctionDoesNotExist()']);
 const noRoute = (functionName: string) =>
@@ -104,5 +104,14 @@ describe('knownAddresses', () => {
     expect(knownAddresses(ME, EMPTY, null, { ...used, nominees: null }, 'ready').state).toBe('failed');
     expect(entryReady(c, true, partial)).toBeNull();
     expect(entryReady(c, true, knownAddresses(ME, EMPTY, null, used, 'ready'))).toBe(fresh);
+  });
+});
+
+describe('a saved book that was not read in full', () => {
+  const USED: UsedAddresses = { destinations: [], pending: [], signers: [], nominees: [], keepers: [] };
+  it('makes the whole list failed', () => {
+    expect(knownAddresses(ME, EMPTY, null, USED, 'ready').state).toBe('complete');
+    expect(knownAddresses(ME, { ...EMPTY, state: 'unreadable' }, null, USED, 'ready').state).toBe('failed');
+    expect(knownAddresses(ME, { ...EMPTY, keptAside: { entries: [{}], pending: [] } }, null, USED, 'ready').state).toBe('failed');
   });
 });
