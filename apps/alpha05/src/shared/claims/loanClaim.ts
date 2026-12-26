@@ -183,19 +183,6 @@ export function slicesUnread(side: ClaimSide, c: SideClaim): boolean {
   return side === 'lender' && c.basket !== null && c.basket.slicesRecorded && c.basket.slices === 'unread';
 }
 
-/** Each leg's lender share: the leg's record less the rest held for the
- *  borrower's side, matched by leg position (both reads are in leg order),
- *  legs with nothing left out. The contract's own rule. */
-export function slicesFromLegs(legs: readonly BasketAmount[], rest: readonly BasketAmount[]): BasketAmount[] {
-  const out: BasketAmount[] = [];
-  legs.forEach((leg, i) => {
-    const r = rest[i];
-    const held = r && r.asset.toLowerCase() === leg.asset.toLowerCase() ? r.amount : 0n;
-    if (leg.amount > held) out.push({ asset: leg.asset, amount: leg.amount - held });
-  });
-  return out;
-}
-
 /** Whether `side` may have a basket record on this loan, so only these spend
  *  the basket reads. Borrower: a rest held for a flagged holder, on every
  *  status the borrower claim runs on (the contract's

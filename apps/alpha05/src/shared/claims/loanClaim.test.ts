@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { claimVerdict, type ClaimInputs } from '../eligibility/claim';
-import { claimCall, claimLanes, extraLiened, mayCarryBasketRecord, sideClaimableStatus, sideOpen, sideReadStatus, sideShown, slicesFromLegs, slicesOnly, slicesUnread, type SideClaim } from './loanClaim';
+import { claimCall, claimLanes, extraLiened, mayCarryBasketRecord, sideClaimableStatus, sideOpen, sideReadStatus, sideShown, slicesOnly, slicesUnread, type SideClaim } from './loanClaim';
 
 const A = '0x00000000000000000000000000000000000000aa' as const;
 const B = '0x00000000000000000000000000000000000000bb' as const;
@@ -131,12 +131,6 @@ describe('a basket closed in kind (#4537 C4)', () => {
     for (const status of [1, 2, 5]) expect(mayCarryBasketRecord('borrower', { status, assetType: 0 })).toBe(true);
     for (const status of [0, 3, 4]) expect(mayCarryBasketRecord('borrower', { status, assetType: 0 })).toBe(false);
     expect(mayCarryBasketRecord('borrower', { status: 1, assetType: 1 })).toBe(false);
-  });
-
-  it('works out each lender share as the leg less the rest held, by leg position', () => {
-    expect(slicesFromLegs([{ asset: A, amount: 10n }, { asset: B, amount: 4n }], [{ asset: A, amount: 3n }, { asset: B, amount: 4n }])).toEqual([{ asset: A, amount: 7n }]);
-    // A rest read at another position or token is not taken off.
-    expect(slicesFromLegs([{ asset: A, amount: 10n }], [{ asset: B, amount: 3n }])).toEqual([{ asset: A, amount: 10n }]);
   });
 
   it('reads the lender basket record only on an ERC-20 loan that defaulted or settled', () => {
