@@ -66,10 +66,11 @@ gas) or expose the discount path before audit clearance.
 
 ## 1. Set deploy-side env vars
 
-Add to the committed settings file of the network set
-(`contracts/deployments/mainnets.settings.env`; #5225) (Base mainnet shown — see the
+Add to the committed settings file of the main networks (`mainnets.settings.env`
+beside `contracts/deployments/testnets.settings.env`; it is written before their
+first deploy, #5225). Base mainnet is shown; see the
 [multi-chain table](#multi-chain-address-table) for other
-chains):
+chains:
 
 ```bash
 # The EOA the keeper bot will sign txs from.
