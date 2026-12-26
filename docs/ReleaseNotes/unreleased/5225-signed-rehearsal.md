@@ -1,4 +1,4 @@
-## Thread — GitHub prepares and signs a deploy (PR #<n>)
+## Thread — GitHub prepares and signs a deploy (PR #5242)
 
 A deploy of the contracts can now be built, checked and rehearsed on GitHub. It starts when the owner puts a deploy tag on a commit of the main branch, and the rehearsal waits for the owner's approval. GitHub sends nothing and holds no wallet key; a separate machine sends later.
 

@@ -112,6 +112,8 @@ cmd_rehearse() {
   done
   [ -f "$work/env" ] || die "the read-only forwarder did not answer"
 
+  # Made here: the driver below may not have opened it yet when it is read.
+  : > "$work/log"
   RH_ENV_FILE="$work/env" bash "$PD_REHEARSE" "${args[@]}" --save-at-budget "$minutes" < /dev/null > "$work/log" 2>&1 &
   local driver=$!
   tail -n +1 -f --pid="$driver" "$work/log"

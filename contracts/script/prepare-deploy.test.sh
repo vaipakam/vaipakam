@@ -14,7 +14,7 @@ fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 PD="$SCRIPT_DIR/prepare-deploy.sh"
-SECRET="https://rpc.example/v2/s3cretKey0123456789abcdef"
+SECRET="https://rpc.example/v2/s3cretKey0123456789abcdef-$RUN" # this run's own
 RPCS="BASE_SEPOLIA_RPC_URL=$SECRET
 ARB_SEPOLIA_RPC_URL=
 "
@@ -78,7 +78,7 @@ done
 # One part as the workflow starts it: the addresses are in no environment
 # another process could read.
 cat > "$WORK/rehearse" <<'S'
-grep -lz "^RPCS=" /proc/[0-9]*/environ 2>/dev/null > "$STUB_SEEN" || true
+grep -lz "^RPCS=.*s3cretKey[0-9a-f]*-$RUN" /proc/[0-9]*/environ 2>/dev/null > "$STUB_SEEN" || true
 cat 2>/dev/null >> "$STUB_SEEN"
 S
 env RPCS="$RPCS" PART=2 SAVE="$D" PD_REHEARSE="$WORK/rehearse" STUB_SEEN="$WORK/seen" GITHUB_OUTPUT="$WORK/output" WORK="$WORK" PD="$PD" RUN="$RUN" bash -c '
