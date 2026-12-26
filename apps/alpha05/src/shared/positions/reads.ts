@@ -111,10 +111,11 @@ export interface PayoutRow {
 export interface Payouts {
   rows: PayoutRow[];
   complete: boolean;
-  /** Ended (or fallback) loans whose position the wallet holds but did not
-   *  originate on that side: the protocol's pending rule is listed only for
-   *  the recorded party, so whether these pay out is not known here. Each
-   *  keeps its side, so a side choice narrows them with the listed rows. */
+  /** Held positions on ended (or fallback) loans that may still have
+   *  something to claim but that the pending view does not list, so whether
+   *  these pay out is not known here. Never a position already in `rows`.
+   *  Each keeps its side, so a side choice narrows them with the listed
+   *  rows. */
   unlisted: PayoutRow[];
 }
 
@@ -136,10 +137,10 @@ export interface PositionBook {
  * deadlines, values and health readings) and payouts ready to collect.
  *
  * A payout is listed when the protocol's pending rule (#941, the dashboard's
- * claimables view) says a claim would pay the recorded party AND the wallet
- * still holds that side's position, since the claim pays the holder. A held
- * position on an ended loan the wallet received from someone else is not
- * covered by that view; it is listed apart (`unlisted`) rather than guessed.
+ * claimables view) says a claim is pending on a position the wallet holds,
+ * received ones included, since the claim pays the holder. A held position
+ * that view does not list, but that may still have something to claim, is
+ * listed apart (`unlisted`) rather than guessed.
  */
 export async function readPositionBook(client: PublicClient, diamond: Hex, account: Hex): Promise<PositionBook> {
   const inventory = await walkInventory(client, diamond, account, 'getUserPositionLoansPaginated');
@@ -233,20 +234,19 @@ async function readPayouts(client: PublicClient, diamond: Hex, account: Hex, hel
   const rows = [...lender.rows, ...borrower.rows]
     .filter((p) => heldKeys.has(positionKey({ loan: { id: p.loanId }, borrowerSide: p.side === 'borrower' })))
     .sort((a, b) => (a.loanId < b.loanId ? -1 : a.loanId > b.loanId ? 1 : 0));
-  // Positions the pending view cannot cover: received from another wallet,
-  // on a loan that is no longer simply Active (ended, or in fallback). Also
-  // (#4537 C4) a lender position still held on an ERC-20 loan that ended
-  // Defaulted or has settled and is not listed: the pending view drops a
-  // claimed lender, while basket shares a token refused keep the position
-  // open for the retry. Each is kept only once its own claim reads open.
+  // Held positions the pending view did not list but that may still have
+  // something to claim: received from another wallet on a loan that is no
+  // longer simply Active (ended, or in fallback); also (#4537 C4) a lender
+  // position on an ERC-20 loan that ended Defaulted or has settled, since
+  // the pending view drops a claimed lender while basket shares a token
+  // refused keep the position open for the retry. Each is kept only once its
+  // own claim reads open. A position in `rows` is never repeated here: the
+  // screens join the two lists.
   const listed = new Set(rows.map((p) => positionKey({ loan: { id: p.loanId }, borrowerSide: p.side === 'borrower' })));
   const basketRetry = (h: HeldPosition) =>
-    !h.borrowerSide &&
-    h.loan.assetType === ASSET_ERC20 &&
-    (h.loan.status === LOAN_STATUS_DEFAULTED || h.loan.status === LOAN_STATUS_SETTLED) &&
-    !listed.has(positionKey(h));
+    !h.borrowerSide && h.loan.assetType === ASSET_ERC20 && (h.loan.status === LOAN_STATUS_DEFAULTED || h.loan.status === LOAN_STATUS_SETTLED);
   const unlisted = held
-    .filter((h) => (h.loan.status !== LOAN_STATUS_ACTIVE && h.recordedParty.toLowerCase() !== account.toLowerCase()) || basketRetry(h))
+    .filter((h) => !listed.has(positionKey(h)) && ((h.loan.status !== LOAN_STATUS_ACTIVE && h.recordedParty.toLowerCase() !== account.toLowerCase()) || basketRetry(h)))
     .map((h): PayoutRow => ({ loanId: h.loan.id, side: h.borrowerSide ? 'borrower' : 'lender' }));
   return { rows, complete: inventoryComplete && lender.complete && borrower.complete, unlisted };
 }
