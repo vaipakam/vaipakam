@@ -15,14 +15,15 @@
  * the owner's vault. The routes are a convenience over that data. They do not
  * hide who rents: by-collection lists every renter of a collection.
  *
- * WHAT THEY NEVER DO. Each reads `rental_rights`, plus the cursor and the
- * latest recorded block time for `asOf`, so it can never join anything the
+ * WHAT THEY NEVER DO. Each reads `rental_rights`, the rental's loan status,
+ * and the cursor and latest recorded block time for `asOf`, so it can never join anything the
  * platform keeps for a wallet (alert links, subscriptions, settings). Each takes exactly one collection, and may-use
  * exactly one user: a repeated parameter, a list or a wildcard is refused.
  * `publicFeedContract.test.ts` holds both.
  *
  * ACTIVE is judged at `activeAt` by the vault's own comparison
- * (`expires >= activeAt`, `isActiveRental`). `activeAt` is the later of the
+ * (`expires >= activeAt`, `isActiveRental`), and a rental whose loan has
+ * ended is left out (`ACTIVE_RENTAL_SQL`). `activeAt` is the later of the
  * server's clock and the chain time the index holds at or below `asOf`
  * (`rentalActiveAt`), so a server clock behind the chain cannot show a rental
  * the chain already treats as ended. An expiry is a time, not an event, so a
@@ -40,7 +41,7 @@ import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { CURSOR_KIND } from './chainIndexer';
-import { RENTAL_SEED_CURSOR_KIND, rentalActiveAt } from './rentalRights';
+import { ACTIVE_RENTAL_SQL, RENTAL_SEED_CURSOR_KIND, rentalActiveAt } from './rentalRights';
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const TOKEN_ID_RE = /^\d{1,78}$/;
@@ -175,7 +176,7 @@ export async function handleRentalsByCollection(req: Request, env: Env): Promise
       `SELECT loan_id, token_id, owner, user, expires, quantity
          FROM rental_rights
         WHERE chain_id = ? AND collection = ? AND (? IS NULL OR token_id = ?)
-          AND quantity <> '0' AND expires >= ? AND loan_id > ?
+          AND ${ACTIVE_RENTAL_SQL} AND loan_id > ?
         ORDER BY loan_id
         LIMIT ?`,
     )
@@ -228,7 +229,7 @@ export async function handleRentalsMayUse(req: Request, env: Env): Promise<Respo
       `SELECT loan_id, token_id, owner, user, expires, quantity
          FROM rental_rights
         WHERE chain_id = ? AND collection = ? AND user = ? AND (? IS NULL OR token_id = ?)
-          AND quantity <> '0' AND expires >= ?
+          AND ${ACTIVE_RENTAL_SQL}
         ORDER BY loan_id
         LIMIT ?`,
     )

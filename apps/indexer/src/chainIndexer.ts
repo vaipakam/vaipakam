@@ -1241,6 +1241,51 @@ function liveSideSql(column: 'lender_current_owner' | 'borrower_current_owner' |
 }
 
 /**
+ * The statements that write a position token's holder on every row that records
+ * the token: the lender and borrower sides of a loan, and the offer it was
+ * minted for. A closed side stays closed ({@link liveSideSql}).
+ */
+function positionHolderStatements(
+  env: Env,
+  chainId: number,
+  tokenId: string,
+  holder: string,
+  now: number,
+  pos: RowPosition,
+): D1PreparedStatement[] {
+  return [
+    env.DB.prepare(
+      `UPDATE loans SET lender_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
+       WHERE chain_id = ? AND lender_token_id = ?
+         AND ${liveSideSql('lender_current_owner')}`,
+    ).bind(holder, now, ...lastEventBinds(pos), chainId, tokenId),
+    env.DB.prepare(
+      `UPDATE loans SET borrower_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
+       WHERE chain_id = ? AND borrower_token_id = ?
+         AND ${liveSideSql('borrower_current_owner')}`,
+    ).bind(holder, now, ...lastEventBinds(pos), chainId, tokenId),
+    env.DB.prepare(
+      `UPDATE offers SET creator_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
+       WHERE chain_id = ? AND position_token_id = ?
+         AND ${liveSideSql('creator_current_owner')}`,
+    ).bind(holder, now, ...lastEventBinds(pos), chainId, tokenId),
+  ];
+}
+
+/** Run {@link positionHolderStatements}. Returns the rows written. */
+async function writePositionHolder(
+  env: Env,
+  chainId: number,
+  tokenId: string,
+  holder: string,
+  now: number,
+  pos: RowPosition,
+): Promise<number> {
+  const writes = await env.DB.batch(positionHolderStatements(env, chainId, tokenId, holder, now, pos));
+  return writes.reduce((n, r) => n + (r.meta?.changes ?? 0), 0);
+}
+
+/**
  * The CURRENT holder of each side of a position, read from the chain.
  *
  * The repair cannot use the index's own `*_current_owner` columns to decide
@@ -4907,10 +4952,11 @@ export async function runHealLanes(
 }
 
 /** What one `refreshOfferDetails` normally spends: the details read and the
- *  position-NFT `ownerOf` read on the chain, and the row UPDATE in D1. A
+ *  position-NFT `ownerOf` read on the chain, and in D1 the row UPDATE and the
+ *  three holder writes. A
  *  NORMAL figure for a soft stop, not a bound: a retried read costs more.
  *  Correctness comes from where the lanes run (see `runChainPass`). */
-const OFFER_DETAIL_REFRESH_COST: Cost = { external: 2, d1Queries: 1 };
+const OFFER_DETAIL_REFRESH_COST: Cost = { external: 2, d1Queries: 4 };
 /** The same for one `refreshStubLoans` row: the read and the UPDATE. */
 const LOAN_DETAIL_REFRESH_COST: Cost = { external: 1, d1Queries: 1 };
 /** A stub lane's own selection: one D1 read, no chain read. */
@@ -4963,6 +5009,8 @@ export async function refreshStubOffers(
   // the refresh set. Genuinely-deleted offers (zero-fill cancels) are handled in
   // `refreshOfferDetails`, which clears `is_stub` on a zero read so the dead row
   // drops out of this queue instead of starving real stubs.
+  // The same marker (`collateral_range_stale`) also stands for a holder that
+  // could not be read: the row is read again until that read answers.
   // #2382 r6 — the range is re-read on an EXPLICIT marker, set by every path
   // that can change it (migration 0054's backfill of active rows, an insert,
   // a match) and cleared only by a completed read. Earlier revisions inferred
@@ -5140,17 +5188,23 @@ async function refreshOfferDetails(
   // holder's `/offers/by-owner`. So an unanswered read keeps what is stored,
   // and only a row with NOTHING stored (a stub's empty seed) falls back to
   // the creator, the old no-transfer default.
+  //
+  // An unanswered read also leaves the row marked (`collateral_range_stale`),
+  // so the holder is read again. `'gone'` is an answer; a token id of 0 has
+  // nothing to read.
   await recordOfferPositionToken(env, chainId, offerId, o.positionTokenId);
   let observedOwner: string | null = null;
+  let holderAnswered = o.positionTokenId <= 0n;
   if (o.positionTokenId > 0n) {
     try {
       const holder = await readPositionHolder(client, positionNftForDiamond(diamond), o.positionTokenId, atBlock);
+      holderAnswered = true;
       if (holder !== 'gone') observedOwner = holder.toLowerCase();
     } catch {
       // unanswered — keep the stored holder (see above).
     }
   }
-  await env.DB.prepare(
+  const details = env.DB.prepare(
     `UPDATE offers SET
        creator = ?, offer_type = ?, lending_asset = ?, collateral_asset = ?,
        asset_type = ?, collateral_asset_type = ?,
@@ -5168,7 +5222,7 @@ async function refreshOfferDetails(
        min_term_days = COALESCE(?, min_term_days),
        creator_current_owner = COALESCE(?, NULLIF(creator_current_owner, ''), ?),
        is_stub = 0,
-       collateral_range_stale = 0,
+       collateral_range_stale = ?,
        updated_at = ?,
        ${LAST_EVENT_SET}
      WHERE chain_id = ? AND offer_id = ?`,
@@ -5210,15 +5264,24 @@ async function refreshOfferDetails(
       minTermFromDetail(o.periodicInterestCadence),
       observedOwner,
       o.creator.toLowerCase(),
+      holderAnswered ? 0 : 1,
       now,
       // #3921 B2 — a read pinned at the pass's settled block: the row now
       // reflects every event up to the end of it.
       ...lastEventBinds(readPosition(atBlock)),
       chainId,
       offerId,
-    )
-    .run();
-  return 'healed';
+    );
+  // A loan opened meanwhile copied the unconfirmed holder from this offer. One
+  // batch with the details: the row leaves the queue only if that copy is
+  // corrected too.
+  await env.DB.batch([
+    details,
+    ...(observedOwner === null
+      ? []
+      : positionHolderStatements(env, chainId, o.positionTokenId.toString(), observedOwner, now, readPosition(atBlock))),
+  ]);
+  return holderAnswered ? 'healed' : 'failed';
 }
 
 // ──────────────────────────────────────────────────────────────────
@@ -8347,32 +8410,12 @@ export async function processLoanLogs(
         },
         liveSideSql,
       );
-      const ownerWrites = await env.DB.batch([
-        env.DB.prepare(
-          `UPDATE loans SET lender_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
-           WHERE chain_id = ? AND lender_token_id = ?
-             AND ${liveSideSql('lender_current_owner')}`,
-        ).bind(to, now, ...lastEventBinds(eventPosition(log)), chainId, tokenId),
-        env.DB.prepare(
-          `UPDATE loans SET borrower_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
-           WHERE chain_id = ? AND borrower_token_id = ?
-             AND ${liveSideSql('borrower_current_owner')}`,
-        ).bind(to, now, ...lastEventBinds(eventPosition(log)), chainId, tokenId),
-        env.DB.prepare(
-          `UPDATE offers SET creator_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
-           WHERE chain_id = ? AND position_token_id = ?
-             AND ${liveSideSql('creator_current_owner')}`,
-        ).bind(to, now, ...lastEventBinds(eventPosition(log)), chainId, tokenId),
-      ]);
       // RPC read-diet PR 0 — count only Transfers that re-pointed a TRACKED
       // row (mint-before-insert Transfers match nothing and are seeded by
       // the LoanInitiated/OfferCreated handlers, whose own keys fire in the
       // same scan). Trades AND claim-burns both count: each changes who the
       // holder is, which is what claimables/own-position views key on.
-      const ownerRowsTouched = ownerWrites.reduce(
-        (n, r) => n + (r.meta?.changes ?? 0),
-        0,
-      );
+      const ownerRowsTouched = await writePositionHolder(env, chainId, tokenId, to, now, eventPosition(log));
       if (ownerRowsTouched > 0) ownershipTransfers++;
       // #1130 — append-only participation history: the transfer RECIPIENT
       // becomes a participant of whichever loan side this tokenId sits on.

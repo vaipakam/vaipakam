@@ -149,9 +149,12 @@ export function RecyclingAccountView({
           {copy.recycling.unavailable}
         </p>
       )}
-      {state.status === 'ready' && (
-        <AccountBody data={state.data} locale={locale} />
-      )}
+      {state.status === 'ready' &&
+        (state.data.cumulative === null ? (
+          <PendingBody data={state.data} locale={locale} />
+        ) : (
+          <AccountBody data={{ ...state.data, cumulative: state.data.cumulative }} locale={locale} />
+        ))}
     </section>
   );
 }
@@ -160,10 +163,10 @@ function AccountBody({
   data,
   locale,
 }: {
-  data: RecyclingAccountData;
+  data: RecyclingAccountData & { cumulative: RecyclingCumulative };
   locale: string | undefined;
 }) {
-  const { cumulative, daily, scope, coverageFromDay } = data;
+  const { daily, scope, coverageFromDay, cumulative } = data;
   const amt = (wei: string) => formatVpfiWei(wei, locale);
   // A day index is an identifier, not a quantity: the reader's digits,
   // but no grouping separators.
@@ -278,25 +281,7 @@ function AccountBody({
         </p>
       )}
 
-      <h3 className="rc-subheading">{copy.recycling.backingHeading}</h3>
-      {/* THE RETAINED RESERVE, AND THE TOKENS BEHIND IT — both or neither.
-          Every other figure here is counter-derived, and a counter cannot
-          notice that the tokens behind it have left; this block is the one
-          that can, and the reserve on its own is the confident-looking,
-          uncheckable number the requirement exists to prevent. */}
-      {data.backing.kind === 'published' ? (
-        <BackingFigures backing={data.backing.backing} locale={locale} />
-      ) : (
-        // The REASON, never a dash: a dash reads as a zero reserve, which
-        // is the opposite claim to "no current reading is available".
-        <p className="an-note" data-testid="recycling-backing-unavailable">
-          {copy.recycling.backingUnavailable}{' '}
-          {backingWithheldText(data.backing.reason)}
-          {data.backing.reason.kind === 'indexer' && data.backing.reason.pendingMigration !== null
-            ? ' ' + copy.recycling.custodyPendingMigration(data.backing.reason.pendingMigration)
-            : null}
-        </p>
-      )}
+      <BackingSection backing={data.backing} locale={locale} />
 
       {coverageGapShown && (
         <p className="an-note" data-testid="recycling-coverage">
@@ -370,6 +355,77 @@ function AccountBody({
           {copy.recycling.drawnBounds}
         </p>
       )}
+    </>
+  );
+}
+
+/** The retained reserve and the tokens behind it, or why there is no reading. */
+function BackingSection({
+  backing,
+  locale,
+}: {
+  backing: RecyclingAccountData['backing'];
+  locale: string | undefined;
+}) {
+  return (
+    <>
+      <h3 className="rc-subheading">{copy.recycling.backingHeading}</h3>
+      {/* THE RETAINED RESERVE, AND THE TOKENS BEHIND IT — both or neither.
+          Every other figure here is counter-derived, and a counter cannot
+          notice that the tokens behind it have left; this block is the one
+          that can, and the reserve on its own is the confident-looking,
+          uncheckable number the requirement exists to prevent. */}
+      {backing.kind === 'published' ? (
+        <BackingFigures backing={backing.backing} locale={locale} />
+      ) : (
+        // The REASON, never a dash: a dash reads as a zero reserve, which
+        // is the opposite claim to "no current reading is available".
+        <p className="an-note" data-testid="recycling-backing-unavailable">
+          {copy.recycling.backingUnavailable}{' '}
+          {backingWithheldText(backing.reason)}
+          {backing.reason.kind === 'indexer' && backing.reason.pendingMigration !== null
+            ? ' ' + copy.recycling.custodyPendingMigration(backing.reason.pendingMigration)
+            : null}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * The answer while the indexer is still replaying this chain's records: every
+ * total is stated as not yet recorded, never as zero, and no day is listed.
+ * The backing reading does not come from that replay, so it stays.
+ */
+function PendingBody({
+  data,
+  locale,
+}: {
+  data: RecyclingAccountData;
+  locale: string | undefined;
+}) {
+  const figures = [
+    ['recycling-absorbed', copy.recycling.absorbedTotal],
+    ['recycling-absorbed-local', copy.recycling.absorbedLocal],
+    ['recycling-absorbed-mirror', copy.recycling.absorbedMirror],
+    ['recycling-prelaunch', copy.recycling.absorbedPreLaunch],
+    ['recycling-drawn', copy.recycling.drawnTotal],
+    ['recycling-runway', copy.recycling.runway],
+  ] as const;
+  return (
+    <>
+      <p className="an-note rc-lede">{copy.recycling.lede}</p>
+      <dl className="rc-figures">
+        {figures.map(([testId, label]) => (
+          <div key={testId}>
+            <dt>{label}</dt>
+            <dd className="rc-refusal" data-testid={testId}>
+              {copy.loopClosure.notRecorded}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <BackingSection backing={data.backing} locale={locale} />
     </>
   );
 }

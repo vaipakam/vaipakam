@@ -34,6 +34,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
+import { ACTIVE_RENTAL_SQL } from '../src/rentalRights';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
 import { signedOfferCurrentSql, signedTakeableSql, signedTermAtSql, signedUnexpiredSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { lenderSliceOpenSql } from '../src/loanRoutes';
@@ -86,6 +87,9 @@ function extractPreparedSql(): Extracted[] {
         .join(LAST_EVENT_SET)
         .split('${LAST_EVENT_UPSERT_SET}')
         .join(LAST_EVENT_UPSERT_SET)
+        // The one rule for which rentals are active, likewise a constant.
+        .split('${ACTIVE_RENTAL_SQL}')
+        .join(ACTIVE_RENTAL_SQL)
         // #4810 — the signed book's one publication rule, called with a
         // literal table alias, is expanded the same way, so every read that
         // applies it stays checked whole against the schema.

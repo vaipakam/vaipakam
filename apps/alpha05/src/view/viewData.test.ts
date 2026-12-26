@@ -17,7 +17,7 @@ const BOOK: PositionBook = {
 const OFFERS: OpenOffers = { rows: [], complete: true };
 const HOLDINGS: VaultHoldings = {
   vault: A,
-  rows: [{ standard: 'erc20', asset: T, tokenId: 0n, sources: ['deposit'], inVault: 5n, tracked: 5n, withdrawable: 5n, untracked: 0n }],
+  rows: [{ standard: 'erc20', asset: T, tokenId: 0n, sources: ['deposit'], inVault: 5n, listed: 0n, tracked: 5n, withdrawable: 5n, untracked: 0n }],
   collections: [],
   listComplete: true,
   positionsComplete: true,

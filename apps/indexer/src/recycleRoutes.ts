@@ -90,6 +90,7 @@ import { chainNotConfigured, requestedChainId } from './servedChain';
 import { getChainConfigs, getDeployedChainCount } from './env';
 import { DO_PATH_CADENCE_MINUTES } from './cronRouting';
 import { jsonResponse } from './offerRoutes';
+import { replayPending } from './recordCompleteness';
 import { resolveSettledHead, SAFE_FALLBACK_BUFFER } from './settledHead';
 
 const DEFAULT_DAYS = 30;
@@ -1410,6 +1411,38 @@ export async function handleRecyclingSeries(
   if (refused) return refused;
 
   try {
+    // Read FIRST, before any figure. The rebuilds write `backfill_done` and
+    // the projection version LAST, so observing them here guarantees the rows
+    // fetched afterwards are complete. Reading them after inverts that: a
+    // concurrent first scan can populate everything and commit the marks in
+    // between, so the request holds stale figures AND sees them as ready
+    // (Codex #1513 r9).
+    const seriesState = await env.DB.prepare(
+      `SELECT projection_version, backfill_done FROM recycle_series_state WHERE chain_id = ?`,
+    )
+      .bind(chainId)
+      .first<{ projection_version: number; backfill_done: number }>()
+      .catch(() => null);
+
+    // While the first replay has not finished, every day and total would be
+    // part-recorded, so none is stated. The backing block is a separate live
+    // reading and is served as ever.
+    const pending = replayPending(seriesState);
+    if (pending !== null) {
+      return liveJsonResponse({
+        chainId,
+        days,
+        pending,
+        fromDay: null,
+        toDay: null,
+        daily: [],
+        scope: 'empty',
+        coverageFromDay: null,
+        cumulative: null,
+        backing: await readBacking(env, chainId),
+      });
+    }
+
     // The window is the last `days` REWARD days present for this chain.
     // Anchoring on the highest stored day rather than on wall-clock time
     // keeps this endpoint free of the launch timestamp (see the header):
@@ -1482,20 +1515,6 @@ export async function handleRecyclingSeries(
     // reported so a consumer can see the boundary rather than infer it.
     const coverageFromDay = head?.min_day ?? maxDay;
     const cutoff = Math.max(coverageFromDay, maxDay - days + 1);
-
-    // Projection readiness is read FIRST, before the attribution rows
-    // (Codex #1513 r9). The rebuild writes the version LAST, so observing
-    // version 2 here guarantees the rows fetched afterwards are complete.
-    // Reading it after them inverts that: a concurrent first post-migration
-    // scan can populate everything and commit the version in between, so
-    // the request holds stale zeroes AND sees version 2 — publishing the
-    // exact inflated runway the gate exists to suppress.
-    const projectionState = await env.DB.prepare(
-      `SELECT projection_version FROM recycle_series_state WHERE chain_id = ?`,
-    )
-      .bind(chainId)
-      .first<{ projection_version: number }>()
-      .catch(() => null);
 
     // ONE view of the days, consumed by BOTH the lifetime fold and the
     // windowed series, so the two cannot disagree about which days exist.
@@ -1778,7 +1797,7 @@ export async function handleRecyclingSeries(
     // if there is attribution to be stale about: with no reported rows and
     // no mirror fold the mirror term is zero either way — the gate measures
     // the risk, not the rebuild.
-    const rebuildStale = (projectionState?.projection_version ?? 0) < 2;
+    const rebuildStale = (seriesState?.projection_version ?? 0) < 2;
     // Only OBSERVED MIRROR ABSORPTION can be missing attribution (Codex
     // #1513 r9). My r8 version also tripped on "any report row exists",
     // which is true for a canonical self-report — whose accepted value is

@@ -117,6 +117,11 @@ export function knownAddresses(
   );
   const answered =
     used !== null && used.destinations !== null && used.pending !== null && used.signers !== null && used.nominees !== null && used.keepers !== null;
+  // A saved book not read in full could hold the very address a look-alike
+  // imitates.
+  const bookProblem =
+    book.state === 'unreadable' ? 'unreadable' : book.keptAside.entries.length + book.keptAside.pending.length > 0 ? 'kept' : undefined;
+  if (bookProblem !== undefined) return { list, state: 'failed', bookProblem };
   const state = read === 'ready' && answered ? 'complete' : read === 'reading' && used === null ? 'reading' : 'failed';
   return { list, state };
 }

@@ -216,6 +216,13 @@ test('a grants list that moves is compared with the one it replaces', () => {
   has(run(root, { base: 'HEAD' }), `${moved}: the entry "## 2027-01-05: Example grant" was removed or changed`);
 });
 
+test('a base that names a grants file it does not hold is refused', () => {
+  const root = fixture({ withGit: true });
+  git(root, 'rm', '-q', '--cached', MAP.grants.file);
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'drop');
+  has(run(root, { base: 'HEAD' }), 'was not compared');
+});
+
 test('a malformed grants heading is refused', () => {
   const root = fixture();
   const file = join(root, MAP.grants.file);

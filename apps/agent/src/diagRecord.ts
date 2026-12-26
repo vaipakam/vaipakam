@@ -15,7 +15,7 @@
  *     "errorName": "InsufficientFunds",
  *     "errorSelector": "0x12345678",
  *     "errorMessage": "…",            // truncated to 1000 chars at write
- *     "redactedWallet": "0x…abcd",    // pre-redacted by frontend
+ *     "redactedWallet": "0x…abcd",    // accepted but ignored; derived here
  *     "wallet": "0x1234…full",        // optional, full address — see note
  *     "chainId": 84532,
  *     "loanId": "42",
@@ -42,8 +42,9 @@
  *     same fingerprint were identical with no different fingerprint
  *     between. Belt-and-suspenders against a frontend that fails to
  *     respect its local 5-streak cap.
- *   - Field-length caps on every string. Numeric fields are coerced
- *     and clamped.
+ *   - Every free-text field has any wallet address shortened by the shared
+ *     `redactText`, THEN is capped. The ids and the error selector are kept
+ *     only in their exact formats. Numeric fields are coerced and clamped.
  *
  * T-075 capture-path note — the `wallet` field. The frontend sends
  * the FULL connected wallet address (when one is connected) so the
@@ -66,6 +67,7 @@
 import type { Env } from './env';
 import { slotRefusalStatus, takeCallerSlot } from './rateLimit';
 import { isHexAddress, walletHash } from './diagHash';
+import { redactAddress, redactText } from '@vaipakam/lib/redactAddresses';
 import { DIAG_RECORD_NOT_HELD } from './diagRetention';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 
@@ -83,10 +85,9 @@ const CAP_FLOW = 96;
 const CAP_STEP = 96;
 const CAP_ERROR_TYPE = 64;
 const CAP_ERROR_NAME = 96;
-const CAP_ERROR_SELECTOR = 12; // '0x' + 8 hex
 const CAP_ERROR_MESSAGE = 1000;
-const CAP_WALLET = 64; // '0x…abcd' is short, but ENS names can be longer
-const CAP_LOAN_OR_OFFER_ID = 32; // bigint string fits in 78 chars; cap defensively
+const LOAN_OR_OFFER_ID_RE = /^[0-9]{1,32}$/; // bigint string; bounded defensively
+const SELECTOR_RE = /^0x[0-9a-fA-F]{8}$/;
 const CAP_LOCALE = 16;
 const CAP_THEME = 16;
 const CAP_VIEWPORT = 16; // '99999x99999'
@@ -131,7 +132,7 @@ interface ValidatedRecord {
   redactedWallet: string | null;
   /** Full wallet address — transient only. Used to compute
    *  `wallet_hash`; NEVER persisted to D1. Null when the session has
-   *  no connected wallet or the field was malformed. */
+   *  no connected wallet (a malformed one is refused). */
   wallet: string | null;
   chainId: number | null;
   loanId: string | null;
@@ -171,29 +172,35 @@ function validate(body: RecordBody, nowSeconds: number):
     return { ok: false, reason: 'flow is required' };
   }
 
+  // A wallet that is sent but is not an address would store a row its owner
+  // could never erase, so the record is refused.
+  if (body.wallet !== undefined && body.wallet !== null && !isHexAddress(body.wallet)) {
+    return { ok: false, reason: 'wallet must be an address' };
+  }
+  const wallet = isHexAddress(body.wallet) ? body.wallet : null;
+
   return {
     ok: true,
     record: {
       id: body.id,
       clientAt,
-      area: trim(body.area, CAP_AREA),
-      flow: trim(body.flow, CAP_FLOW),
+      area: clean(body.area, CAP_AREA),
+      flow: clean(body.flow, CAP_FLOW),
       step: optStr(body.step, CAP_STEP),
       errorType: optStr(body.errorType, CAP_ERROR_TYPE),
       errorName: optStr(body.errorName, CAP_ERROR_NAME),
-      errorSelector: optStr(body.errorSelector, CAP_ERROR_SELECTOR),
+      errorSelector: matching(body.errorSelector, SELECTOR_RE),
       errorMessage: optStr(body.errorMessage, CAP_ERROR_MESSAGE),
-      redactedWallet: optStr(body.redactedWallet, CAP_WALLET),
-      // Full address kept transiently for the HMAC; reject anything
-      // that isn't a syntactically valid EVM address so a malformed
-      // value never reaches the hashing step.
-      wallet: isHexAddress(body.wallet) ? body.wallet : null,
+      // Derived from the checked address, never taken from the sender.
+      redactedWallet: wallet ? redactAddress(wallet) : null,
+      // Full address kept transiently for the HMAC.
+      wallet,
       chainId:
         typeof body.chainId === 'number' && isFinite(body.chainId)
           ? Math.floor(body.chainId)
           : null,
-      loanId: optStr(body.loanId, CAP_LOAN_OR_OFFER_ID),
-      offerId: optStr(body.offerId, CAP_LOAN_OR_OFFER_ID),
+      loanId: matching(body.loanId, LOAN_OR_OFFER_ID_RE),
+      offerId: matching(body.offerId, LOAN_OR_OFFER_ID_RE),
       appLocale: optStr(body.appLocale, CAP_LOCALE),
       appTheme: optStr(body.appTheme, CAP_THEME),
       viewport: optStr(body.viewport, CAP_VIEWPORT),
@@ -202,13 +209,20 @@ function validate(body: RecordBody, nowSeconds: number):
   };
 }
 
-function trim(s: string, cap: number): string {
-  return s.length > cap ? s.slice(0, cap) : s;
+/** The one treatment of a free-text field: addresses shortened first, then
+ *  the cap. Cutting first could leave a piece the redaction no longer knows. */
+function clean(s: string, cap: number): string {
+  const safe = redactText(s);
+  return safe.length > cap ? safe.slice(0, cap) : safe;
 }
 
 function optStr(v: unknown, cap: number): string | null {
   if (typeof v !== 'string' || v.length === 0) return null;
-  return trim(v, cap);
+  return clean(v, cap);
+}
+
+function matching(v: unknown, re: RegExp): string | null {
+  return typeof v === 'string' && re.test(v) ? v : null;
 }
 
 /** Stable fingerprint: hash of the dimensions that define "same

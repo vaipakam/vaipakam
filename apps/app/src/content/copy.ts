@@ -8132,6 +8132,13 @@ const copySource = {
       FallbackPending: 'Settlement pending after a failed sale',
       InternalMatched: 'Loan closed by internal matching',
     } as Record<string, string>,
+    // A vault movement that stayed in the vault, or whose destination was not
+    // read (lib/activityView VAULT_MOVE_LABELS; parity-tested). A movement
+    // out keeps `labels.VaultOutflow`.
+    vaultMoveLabels: {
+      inside: 'Released inside your vault',
+      unknown: 'Vault movement',
+    } as Record<string, string>,
     repairStatus: {
       repaid: 'repaid',
       defaulted: 'defaulted',
@@ -10153,9 +10160,9 @@ const copySource = {
     rowsShown: tmpl('{{shown}} rows shown', ['shown']),
     loadMore: 'Show more rows',
     totalsTitle: 'Totals for the period',
-    totalsNote: 'Totals cover the whole period, per asset and direction. A total marked incomplete has a row with no stated amount or a marked row.',
+    totalsNote: 'Totals cover the whole period, per asset and direction. A total marked incomplete has a row with no stated amount or a marked row, or the period was not read in full.',
     totalIncomplete: 'Incomplete',
-    valueIncomplete: 'Some rows have no value',
+    valueIncomplete: 'The value may be missing something',
     // #4145 part 2b — the wallet's own share of money lent over the period.
     // Past facts about its own money: never a rate, a forecast or a ranking.
     ownShare: {
@@ -10323,6 +10330,7 @@ const copySource = {
       sellerClaimCloseShort: 'Not paid in full',
       sellerClaimOwed: 'owed in all:',
       sellerClaimOpen: 'Still open',
+      sellerClaimIncomplete: 'The period was not read in full, so the seller claim amounts may be missing something.',
     },
   },
   copyAddress: {

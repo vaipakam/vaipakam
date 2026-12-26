@@ -8,6 +8,7 @@ import { createSqliteD1 } from './helpers/sqliteD1';
 import { adoptDeployment, requestChainRebuild } from '../src/deploymentEpoch';
 import {
   REPLAY_CAUGHT_UP_BLOCKS,
+  chainHeadStatement,
   readReplayState,
   readReplayStates,
   recordChainHead,
@@ -100,6 +101,43 @@ describe('the replay latch', () => {
       reason: null,
       lagBlocks: REPLAY_CAUGHT_UP_BLOCKS,
     });
+  });
+
+  it('a head below the cursor proves nothing, so it never ends a replay', async () => {
+    const h = fresh();
+    await adoptDeployment(h.d1 as never, {
+      chainId: BASE,
+      diamond: NEW,
+      deployBlock: 1000,
+      nowSec: 5,
+    });
+    const head = (safeHead: bigint) => recordChainHead(h.d1 as never, { chainId: BASE, safeHead });
+    const state = () => readReplayState(h.d1 as never, BASE);
+    setCursor(h, 50_000);
+    await head(100_000n);
+    await head(40_000n);
+    expect(await state()).toMatchObject({ replaying: true, lagBlocks: -10_000 });
+    // The batched write (cursor and head in one transaction) holds the same rule.
+    await h.d1.batch([chainHeadStatement(h.d1, { chainId: BASE, safeHead: 49_999n })]);
+    expect(await state()).toMatchObject({ replaying: true, lagBlocks: -1 });
+    await head(100_000n);
+    expect(await state()).toMatchObject({ replaying: true });
+    setCursor(h, 99_000);
+    await head(100_000n);
+    expect(await state()).toMatchObject({ replaying: false, lagBlocks: 1000 });
+  });
+
+  it('a head level with the cursor ends a replay', async () => {
+    const h = fresh();
+    await adoptDeployment(h.d1 as never, {
+      chainId: BASE,
+      diamond: NEW,
+      deployBlock: 1000,
+      nowSec: 5,
+    });
+    setCursor(h, 10_000);
+    await recordChainHead(h.d1 as never, { chainId: BASE, safeHead: 10_000n });
+    expect(await readReplayState(h.d1 as never, BASE)).toMatchObject({ replaying: false, lagBlocks: 0 });
   });
 
   it('a pass with no settled head records the head as unknown and never ends a replay on a guess', async () => {

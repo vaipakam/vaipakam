@@ -545,6 +545,30 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
     }
     const undecodedTx = new Set((undecodedRes!.results as Array<{ tx_hash: string }>).map((r) => r.tx_hash.toLowerCase()));
 
+    // The statement's own reach.
+    const readThrough = (cursorRes!.results[0] as { last_block?: number } | undefined)?.last_block ?? null;
+    const participantsDone = (partStateRes!.results[0] as { done?: number } | undefined)?.done === 1;
+    const coverageRow = coverageRes!.results[0] as { first_block?: number | null; first_at?: number | null } | undefined;
+    const coverage = coverageRow?.first_block ?? null;
+    const coverageAt = coverageRow?.first_at ?? null;
+    const coverageMarks: StatementMark[] = [];
+    // The newest block the index recorded bounds what it can state: a period
+    // ending after it is stated only up to it.
+    const newestAt = (newestRes!.results[0] as { block_at?: number } | undefined)?.block_at ?? null;
+    if (readThrough === null || newestAt === null || p.to > newestAt) {
+      coverageMarks.push({ code: 'index-reach', block: readThrough, text: MARK_INDEX_REACH(readThrough ?? 0) });
+    }
+    if (!participantsDone) coverageMarks.push({ code: 'participants-incomplete', block: null, text: MARK_PARTICIPANTS_INCOMPLETE });
+    // Measured against the period asked for (from its start, or from the
+    // loan's opening for a loan view, else from the beginning), not against
+    // the wallet's first event:
+    // an event in a range the full log never read is absent, not early.
+    const openedAt = p.loanId !== undefined ? openings.get(p.loanId)?.openedAt ?? null : null;
+    const readFrom = p.loanId !== undefined ? (openedAt !== null ? Math.min(p.from, openedAt) : 0) : p.from;
+    if (coverage === null || coverageAt === null || readFrom < coverageAt) {
+      const block = coverage ?? readThrough ?? 0;
+      coverageMarks.push({ code: 'unread-coverage', block, text: MARK_UNREAD_COVERAGE(block) });
+    }
     const input: StatementInput = {
       wallet: p.address,
       chainId: p.chainId,
@@ -558,34 +582,10 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
       prices,
       undecodedTx,
       loanMarks,
+      coverageMarks,
     };
-    const st = buildStatement(input, getDeployment(p.chainId)?.vpfiToken);
-
-    // The statement's own reach.
-    const readThrough = (cursorRes!.results[0] as { last_block?: number } | undefined)?.last_block ?? null;
-    const participantsDone = (partStateRes!.results[0] as { done?: number } | undefined)?.done === 1;
-    const coverageRow = coverageRes!.results[0] as { first_block?: number | null; first_at?: number | null } | undefined;
-    const coverage = coverageRow?.first_block ?? null;
-    const coverageAt = coverageRow?.first_at ?? null;
-    const marks: StatementMark[] = [...st.marks];
-    // The newest block the index recorded bounds what it can state: a period
-    // ending after it is stated only up to it.
-    const newestAt = (newestRes!.results[0] as { block_at?: number } | undefined)?.block_at ?? null;
-    if (readThrough === null || newestAt === null || p.to > newestAt) {
-      marks.push({ code: 'index-reach', block: readThrough, text: MARK_INDEX_REACH(readThrough ?? 0) });
-    }
-    if (!participantsDone) marks.push({ code: 'participants-incomplete', block: null, text: MARK_PARTICIPANTS_INCOMPLETE });
-    // Measured against the period asked for (from its start, or from the
-    // loan's opening for a loan view, else from the beginning), not against
-    // the wallet's first event:
-    // an event in a range the full log never read is absent, not early.
-    const openedAt = p.loanId !== undefined ? openings.get(p.loanId)?.openedAt ?? null : null;
-    const readFrom = p.loanId !== undefined ? (openedAt !== null ? Math.min(p.from, openedAt) : 0) : p.from;
-    if (coverage === null || coverageAt === null || readFrom < coverageAt) {
-      const block = coverage ?? readThrough ?? 0;
-      marks.push({ code: 'unread-coverage', block, text: MARK_UNREAD_COVERAGE(block) });
-    }
-    const statement = { ...st, marks };
+    const statement = buildStatement(input, getDeployment(p.chainId)?.vpfiToken);
+    const { marks } = statement;
     const marksHeader = { 'X-Statement-Marks': String(marks.length) };
 
     if (p.format === 'csv') {

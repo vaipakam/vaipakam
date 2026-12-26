@@ -17,7 +17,7 @@ import { formatUtc } from '../ui/format';
 import { consentStands, consentSubject } from '../ui/consentFor';
 import { Notice } from '../ui/Notice';
 import { AddressEntry, entryReady, FullAddress } from './AddressEntry';
-import { addPending, bookSnapshot, bookStored, dropPending, LABEL_MAX, provePending, removeEntry, saveEntry, subscribeBook, type AddressBook, type PendingProof } from './book';
+import { addPending, bookSnapshot, bookStored, dropPending, forgetKept, LABEL_MAX, provePending, readBook, removeEntry, saveEntry, startNewBook, subscribeBook, type AddressBook, type PendingProof } from './book';
 import { classifyCandidate, type KnownAddresses } from './lookalike';
 import { CHALLENGE_LIFETIME_S, decodeProof, encodeChallenge, newChallenge, verifyProof } from './proof';
 
@@ -58,6 +58,10 @@ export function AddressBookSection({ chain, own, known }: Props) {
   const { text, format } = useCopy();
   const book = useAddressBook(chain.chainId, own.account);
   const stored = bookStored(chain.chainId, own.account);
+  const unreadable = book.state === 'unreadable';
+  const aside = book.keptAside.entries.length + book.keptAside.pending.length;
+  const [refused, setRefused] = useState(false);
+  const written = (ok: boolean) => setRefused(!ok);
   return (
     <section className="home-section address-book" aria-labelledby="book-title" data-testid="address-book">
       <h2 id="book-title">{text('book.title')}</h2>
@@ -68,7 +72,33 @@ export function AddressBookSection({ chain, own, known }: Props) {
           {text('book.notStored')}
         </Notice>
       )}
-      {book.entries.length === 0 ? (
+      {refused && (
+        <Notice tone="danger" tier="A">
+          {text('book.refused')}
+        </Notice>
+      )}
+      {unreadable && (
+        <div data-testid="address-book-unreadable">
+          <Notice tone="danger" tier="A">
+            {text('book.unreadable')}
+          </Notice>
+          <p className="tier-a">{text('book.startNewNote')}</p>
+          <p className="actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                startNewBook(chain.chainId, own.account);
+                setRefused(false);
+              }}
+            >
+              {text('book.startNew')}
+            </button>
+          </p>
+        </div>
+      )}
+      {aside > 0 && <KeptItems chain={chain} own={own} book={book} />}
+      {unreadable ? null : book.entries.length === 0 ? (
         <p className="tier-b" data-testid="address-book-empty">
           {text('book.empty')}
         </p>
@@ -82,7 +112,7 @@ export function AddressBookSection({ chain, own, known }: Props) {
               {e.proof !== null && <p className="tier-b">{format('book.verifiedAt', { at: formatUtc(Math.floor(e.proof.at / 1000)) })}</p>}
               <p className="tier-b">{text('book.removeNote')}</p>
               <p className="actions">
-                <button type="button" className="btn" onClick={() => removeEntry(chain.chainId, own.account, e.address)}>
+                <button type="button" className="btn" onClick={() => written(removeEntry(chain.chainId, own.account, e.address))}>
                   {text('book.remove')}
                 </button>
               </p>
@@ -91,15 +121,74 @@ export function AddressBookSection({ chain, own, known }: Props) {
         </ul>
       )}
       {book.pending.map((p) => (
-        <PendingRow key={p.challenge.destination} chain={chain} own={own} pending={p} />
+        <PendingRow key={p.challenge.destination} chain={chain} own={own} pending={p} onWritten={written} />
       ))}
-      <AddAddress chain={chain} own={own} known={known} />
+      {!unreadable && <AddAddress chain={chain} own={own} known={known} onWritten={written} />}
       <WhyLink summaryKey="address.whySummary" detailKey="address.why" />
     </section>
   );
 }
 
-function PendingRow({ chain, own, pending }: { chain: SupportedChain; own: OwnStateClient; pending: PendingProof }) {
+/** How much of the kept text is shown; the copy button gives all of it. */
+const KEPT_SHOWN = 600;
+
+/** The items this build cannot read, shown as the text stored, with the one
+ *  action that removes them, on a second step. */
+function KeptItems({ chain, own, book }: { chain: SupportedChain; own: OwnStateClient; book: AddressBook }) {
+  const { text, format } = useCopy();
+  const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const count = String(book.keptAside.entries.length + book.keptAside.pending.length);
+  const all = JSON.stringify([...book.keptAside.entries, ...book.keptAside.pending], null, 2);
+  const raw = book.raw;
+  return (
+    <div data-testid="address-book-kept">
+      <Notice tone="warn" tier="A">
+        {format('book.keptAside', { count })}
+      </Notice>
+      <textarea readOnly rows={4} value={all.length > KEPT_SHOWN ? `${all.slice(0, KEPT_SHOWN)}…` : all} aria-label={text('book.keptText')} />
+      {raw !== undefined && <p className="tier-a">{text('book.removeKeptNote')}</p>}
+      <p className="actions">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            navigator.clipboard.writeText(all).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? text('book.copied') : text('book.copyKept')}
+        </button>
+        {raw !== undefined && !confirming && (
+          <button type="button" className="btn" onClick={() => setConfirming(true)}>
+            {format('book.removeKept', { count })}
+          </button>
+        )}
+      </p>
+      {raw !== undefined && confirming && (
+        <p className="actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              forgetKept(chain.chainId, own.account, raw);
+              setConfirming(false);
+            }}
+          >
+            {text('book.removeKeptConfirm')}
+          </button>
+          <button type="button" className="btn" onClick={() => setConfirming(false)}>
+            {text('book.removeKeptCancel')}
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PendingRow({ chain, own, pending, onWritten }: { chain: SupportedChain; own: OwnStateClient; pending: PendingProof; onWritten: (ok: boolean) => void }) {
   const { text, format } = useCopy();
   const [code, setCode] = useState('');
   const [note, setNote] = useState<string | null>(null);
@@ -125,7 +214,10 @@ function PendingRow({ chain, own, pending }: { chain: SupportedChain; own: OwnSt
           exchange: null,
           savedAt: Date.now(),
         });
-        if (!saved) setNote(text('book.proofSuperseded'));
+        if (!saved) {
+          if (readBook(chain.chainId, own.account).state === 'unreadable') onWritten(false);
+          else setNote(text('book.proofSuperseded'));
+        }
         return;
       }
       setNote(
@@ -181,7 +273,7 @@ function PendingRow({ chain, own, pending }: { chain: SupportedChain; own: OwnSt
         <button type="button" className="btn btn-primary" disabled={code.trim() === '' || checking} onClick={() => void check()} data-testid="address-book-check">
           {text('book.checkProof')}
         </button>
-        <button type="button" className="btn" onClick={() => dropPending(chain.chainId, own.account, destination)}>
+        <button type="button" className="btn" onClick={() => onWritten(dropPending(chain.chainId, own.account, destination))}>
           {text('book.cancelRequest')}
         </button>
       </p>
@@ -189,7 +281,7 @@ function PendingRow({ chain, own, pending }: { chain: SupportedChain; own: OwnSt
   );
 }
 
-function AddAddress({ chain, own, known }: Props) {
+function AddAddress({ chain, own, known, onWritten }: Props & { onWritten: (ok: boolean) => void }) {
   const { text } = useCopy();
   const [label, setLabel] = useState('');
   const [value, setValue] = useState('');
@@ -217,13 +309,14 @@ function AddAddress({ chain, own, known }: Props) {
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!canSave || ready === null) return;
+    let ok: boolean;
     if (kind === 'wallet') {
-      addPending(chain.chainId, own.account, {
+      ok = addPending(chain.chainId, own.account, {
         label: label.trim().slice(0, LABEL_MAX),
         challenge: newChallenge({ chainId: chain.chainId, diamond: chain.diamondAddress, account: own.account, destination: ready, purpose: 'destination' }),
       });
     } else {
-      saveEntry(chain.chainId, own.account, {
+      ok = saveEntry(chain.chainId, own.account, {
         address: ready,
         label: label.trim().slice(0, LABEL_MAX),
         kind: 'exchange',
@@ -232,7 +325,8 @@ function AddAddress({ chain, own, known }: Props) {
         savedAt: Date.now(),
       });
     }
-    reset();
+    onWritten(ok);
+    if (ok) reset();
   };
   return (
     <form className="approval-add" onSubmit={onSubmit} data-testid="address-book-add">

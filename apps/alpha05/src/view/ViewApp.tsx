@@ -376,7 +376,8 @@ function HoldingLine({ row: r, meta }: { row: HoldingRow; meta: TokenMetaMap }) 
         <dd>{figure(f.held)}</dd>
       </dl>
       {f.unread && <p className="tier-a">{text('viewPage.rowUnread')}</p>}
-      {f.short && r.inVault !== null && r.tracked !== null && <p className="tier-a">{format('viewPage.short', { held: amount(r.inVault), tracked: amount(r.tracked) })}</p>}
+      {f.listed !== null && f.listed > 0n && <p className="tier-b">{format('viewPage.listed', { amount: amount(f.listed) })}</p>}
+      {f.short && r.inVault !== null && r.listed !== null && r.tracked !== null && <p className="tier-a">{format('viewPage.short', { held: amount(r.inVault + r.listed), tracked: amount(r.tracked) })}</p>}
       {f.untracked !== null && f.untracked > 0n && <p className="tier-a">{format('viewPage.untracked', { amount: amount(f.untracked) })}</p>}
     </li>
   );

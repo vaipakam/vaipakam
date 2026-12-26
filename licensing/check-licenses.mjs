@@ -375,7 +375,9 @@ export function check({ root, base = null, releaseDay = null }) {
         // The base's own map names its grants list, so a list that moves is
         // still compared, entry by entry, with the one it replaces.
         const baseMap = readBase(root, base, 'licensing.json');
-        baseText = readBase(root, base, baseMap === null ? map.grants.file : JSON.parse(baseMap).grants.file);
+        const baseFile = baseMap === null ? map.grants.file : JSON.parse(baseMap).grants.file;
+        baseText = readBase(root, base, baseFile);
+        if (baseMap !== null && baseText === null) errors.push(`${baseFile}: named by licensing.json at base ${base} but cannot be read there, so the grants list was not compared`);
       }
     }
     if (baseText !== null) {

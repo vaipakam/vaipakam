@@ -16,7 +16,7 @@ const { readReminderFacts } = await import('./protectPrompt');
 
 const E18 = 10n ** 18n;
 const row = (r: Partial<HoldingRow>): HoldingRow =>
-  ({ standard: 'erc20', asset: '0x00000000000000000000000000000000000000aa', tokenId: null, inVault: 0n, tracked: 0n, withdrawable: 0n, untracked: 0n, ...r }) as HoldingRow;
+  ({ standard: 'erc20', asset: '0x00000000000000000000000000000000000000aa', tokenId: null, inVault: 0n, listed: 0n, tracked: 0n, withdrawable: 0n, untracked: 0n, ...r }) as HoldingRow;
 const c = {} as PublicClient;
 const D = '0x00000000000000000000000000000000000000dd';
 const A = '0x00000000000000000000000000000000000000ee';

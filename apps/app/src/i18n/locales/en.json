@@ -4149,6 +4149,10 @@
         "FallbackPending": "Settlement pending after a failed sale",
         "InternalMatched": "Loan closed by internal matching"
       },
+      "vaultMoveLabels": {
+        "inside": "Released inside your vault",
+        "unknown": "Vault movement"
+      },
       "repairStatus": {
         "repaid": "repaid",
         "defaulted": "defaulted",
@@ -5478,9 +5482,9 @@
       "rowsShown": "{{shown}} rows shown",
       "loadMore": "Show more rows",
       "totalsTitle": "Totals for the period",
-      "totalsNote": "Totals cover the whole period, per asset and direction. A total marked incomplete has a row with no stated amount or a marked row.",
+      "totalsNote": "Totals cover the whole period, per asset and direction. A total marked incomplete has a row with no stated amount or a marked row, or the period was not read in full.",
       "totalIncomplete": "Incomplete",
-      "valueIncomplete": "Some rows have no value",
+      "valueIncomplete": "The value may be missing something",
       "ownShare": {
         "title": "Your money lent",
         "lede": "Of the money you had out to lend in each asset, the share that was lent. It is sampled once a day at 00:00 UTC. Lent is the principal outstanding on your open loans as lender. Waiting is what your open lender offers still had to lend, plus your lending balance while an Auto-lend slot on that asset was active. Past facts only, not a forecast.",
@@ -5642,7 +5646,8 @@
         "sellerClaimCloseNet": "after the fee:",
         "sellerClaimCloseShort": "Not paid in full",
         "sellerClaimOwed": "owed in all:",
-        "sellerClaimOpen": "Still open"
+        "sellerClaimOpen": "Still open",
+        "sellerClaimIncomplete": "The period was not read in full, so the seller claim amounts may be missing something."
       }
     },
     "copyAddress": {
