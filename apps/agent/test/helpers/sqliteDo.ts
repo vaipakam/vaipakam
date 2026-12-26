@@ -6,6 +6,7 @@
  * write inside it.
  */
 import { DatabaseSync } from 'node:sqlite';
+import { assertCompoundTerms } from '@vaipakam/lib/d1Limits';
 import type { SqlCursorLike, SqlLike, TxRunner } from '../../src/telegramState/store';
 
 export interface SqliteDo {
@@ -19,6 +20,8 @@ export function sqliteDo(): SqliteDo {
   const changes = db.prepare('SELECT changes() AS c');
   const sql: SqlLike = {
     exec<T extends Record<string, unknown>>(query: string, ...bindings: unknown[]): SqlCursorLike<T> {
+      // The storage's limit, which Node's SQLite does not have.
+      assertCompoundTerms(query);
       const rows = db.prepare(query).all(...(bindings as never[])) as T[];
       const isWrite = /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(query);
       const written = isWrite ? Number((changes.get() as { c: number }).c) : 0;

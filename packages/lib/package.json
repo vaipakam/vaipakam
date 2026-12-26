@@ -444,6 +444,10 @@
       "types": "./src/requestReference.ts",
       "default": "./src/requestReference.ts"
     },
+    "./d1Limits": {
+      "types": "./src/d1Limits.ts",
+      "default": "./src/d1Limits.ts"
+    },
     "./serviceErrors": {
       "types": "./src/serviceErrors.ts",
       "default": "./src/serviceErrors.ts"

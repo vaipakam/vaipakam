@@ -84,8 +84,10 @@ const OFFER_QUOTABLE = `o.asset_type = 0 AND o.collateral_asset_type = 0
        AND o.is_stub = 0 AND o.is_sale_vehicle = 0 AND o.is_offset_vehicle = 0 AND o.takeover_loan_id = 0`;
 
 /** Every PAIR a window's writes OR time-expiries touched — the shared
- *  subquery both batch statements scope on. Binds: ?1 chainId, ?2 sinceSec,
- *  ?3 nowSec, ?4 chainSince, ?5 chainNow. The `updated_at` legs ride
+ *  subqueries both batch statements scope on, joined in `TOUCHED_SCOPE`.
+ *  They are two because D1 joins at most five SELECTs in one compound
+ *  (`D1_MAX_COMPOUND_TERMS`); the test database refuses a sixth.
+ *  Binds: ?1 chainId, ?2 sinceSec, ?3 nowSec, ?4 chainSince, ?5 chainNow. The `updated_at` legs ride
  *  idx_*_chain_updated (handlers stamp wall-clock scan time, so catch-up
  *  scans over old blocks are still caught); the expiry legs catch rows whose
  *  expires_at/deadline LAPSED in the window. The offers expiry leg keeps
@@ -105,8 +107,7 @@ const OFFER_QUOTABLE = `o.asset_type = 0 AND o.collateral_asset_type = 0
 // signed-offer-read: which pairs to recompute, never served; the recompute
 // applies signedOfferPublicSql.
 // takeable-term: which pairs to recompute; the recompute applies the rule.
-const TOUCHED_PAIRS = `
-  SELECT DISTINCT lending_asset, collateral_asset FROM (
+const TOUCHED_BY_WRITE_OR_END = `
     SELECT o.lending_asset AS lending_asset, o.collateral_asset AS collateral_asset
       FROM offers o WHERE o.chain_id = ?1 AND o.updated_at >= ?2
     UNION ALL
@@ -128,8 +129,12 @@ const TOUCHED_PAIRS = `
       FROM signed_offers s
      WHERE s.chain_id = ?1 AND s.status = 'active'
        -- The deadline's own second is still valid, so it ends one second later.
-       AND s.deadline + 1 > ?2 AND s.deadline + 1 <= ?3
-    UNION ALL
+       AND s.deadline + 1 > ?2 AND s.deadline + 1 <= ?3`;
+
+// signed-offer-read: which pairs to recompute, never served; the recompute
+// applies signedOfferPublicSql.
+// takeable-term: which pairs to recompute; the recompute applies the rule.
+const TOUCHED_BY_OPENING_OR_TERM = `
     -- #4810 — an order held for a named wallet or a list that opened to
     -- anyone in the window joins its market's figures. The hold ends on the
     -- chain's indexed time, so this leg's window is in chain time:
@@ -151,8 +156,10 @@ const TOUCHED_PAIRS = `
     SELECT s.lending_asset, s.collateral_asset
       FROM signed_offers s
      WHERE s.chain_id = ?1 AND s.status = 'active' AND s.duration_days = 0
-       AND ${signedTermAtSql('s.', '?2')} <> ${signedTermAtSql('s.', '?3')}
-  )`;
+       AND ${signedTermAtSql('s.', '?2')} <> ${signedTermAtSql('s.', '?3')}`;
+
+const TOUCHED_SCOPE = `((lending_asset, collateral_asset) IN (${TOUCHED_BY_WRITE_OR_END})
+      OR (lending_asset, collateral_asset) IN (${TOUCHED_BY_OPENING_OR_TERM}))`;
 
 /** #4537 — an ERC-20 offer whose single collateral is the zero address is a
  *  basket (two or three collateral legs, `collateralLegs.ts`). A basket is
@@ -242,10 +249,9 @@ export async function refreshMarketSummaries(
   chainNow: number,
 ): Promise<void> {
   const binds = [chainId, sinceSec, nowSec, chainSince, chainNow] as const;
-  const scope = `(lending_asset, collateral_asset) IN (${TOUCHED_PAIRS})`;
   await db.batch([
-    db.prepare(deleteWhere(scope)).bind(...binds),
-    db.prepare(recomputeWhere(scope)).bind(...binds),
+    db.prepare(deleteWhere(TOUCHED_SCOPE)).bind(...binds),
+    db.prepare(recomputeWhere(TOUCHED_SCOPE)).bind(...binds),
   ]);
 }
 
