@@ -1,4 +1,4 @@
-## Thread — The sanctions services state what they could not read (PR #TBD)
+## Thread — One shared rule for what the sanctions services read
 
 The service that adds addresses to the sanctions list now stops a chain's run when it can't read how many addresses the list still takes that day. It sends nothing there, reports the run as failed, and the next run reads again. A list counts as having no daily limit only when its code shows that it was built before the limit.
 
