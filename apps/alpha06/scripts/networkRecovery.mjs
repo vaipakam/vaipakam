@@ -14,6 +14,7 @@ try {
   for (const theme of ['dark', 'light']) {
     const page = await browser.newPage({ serviceWorkers: 'block', colorScheme: theme, locale: 'en-US' })
     page.setDefaultTimeout(8000)
+    let replay=false
     let offline=false
     let recover=false
     let calls={}
@@ -26,7 +27,7 @@ try {
         return route.fulfill({
           headers: {'access-control-allow-origin': origin},
           json: {chains: [84532, 421614, 97].map(chainId => ({
-            chainId, deployment: {diamond: deployments[chainId].diamond, resetPending: false},
+            chainId, replay: {replaying: replay && chainId===84532}, deployment: {diamond: deployments[chainId].diamond, resetPending: false},
           }))},
         })
       }
@@ -90,6 +91,16 @@ try {
         await page.getByRole('button',{name:'Retry Base Sepolia'}).click()
         await page.waitForFunction(()=>document.querySelectorAll('.networkFailure').length===2)
         assert.deepEqual(calls,{...offlineCalls,84532:offlineCalls[84532]+1})
+        // A matching address can report partial history. Other networks remain usable.
+        replay=true
+        calls={}
+        await page.reload()
+        await page.locator('footer').getByText('2/3',{exact:true}).waitFor()
+        await page.getByRole('button',{name:'Retry Base Sepolia'}).waitFor()
+        assert.equal(calls[84532],undefined)
+        assert.ok(calls[97] && calls[421614])
+        if(output)await page.screenshot({path:join(output,id+'-replay.png')})
+        replay=false
         if(width===390) {
           calls={}
           recover=false

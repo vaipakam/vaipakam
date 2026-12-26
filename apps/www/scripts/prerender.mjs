@@ -357,8 +357,23 @@ async function snapshot(context, route, locale, kind = 'page') {
       // #1778 r6 P2). Shipped HTML carries no marker; only a store that
       // actually ran in the visitor's document writes one.
       document.documentElement.removeAttribute('data-protocol-config');
+      // Vite's preload helper adds its links with this server's full
+      // address. Shipped, they would send every visitor's browser to its
+      // own machine and leave the route's stylesheet out until the scripts
+      // run, so they are written as paths, like the built page's own.
+      for (const [selector, name] of [['link[href]', 'href'], ['script[src]', 'src']]) {
+        for (const el of document.querySelectorAll(selector)) {
+          const value = el.getAttribute(name);
+          if (value.startsWith(`${location.origin}/`)) el.setAttribute(name, value.slice(location.origin.length));
+        }
+      }
       return '<!doctype html>\n' + document.documentElement.outerHTML;
     });
+
+    // Nothing else may name this server either.
+    if (html.includes(`127.0.0.1:${PORT}`)) {
+      throw new Error("the page names the prerender server's own address");
+    }
 
     // Output path mirrors the URL scheme: '/' → index.html at the
     // locale root; '/help/basic' → help/basic/index.html.

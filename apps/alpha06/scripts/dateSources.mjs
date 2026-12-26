@@ -34,7 +34,7 @@ try {
             headers: { 'access-control-allow-origin': '*' },
             json: {
               chains: [
-                { chainId: 84532, deployment: { diamond: deployments[84532].diamond, resetPending: false } },
+                { chainId: 84532, replay: {replaying: false}, deployment: { diamond: deployments[84532].diamond, resetPending: false } },
               ],
             },
           })

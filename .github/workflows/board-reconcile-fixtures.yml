@@ -35,6 +35,12 @@ on:
     # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
     branches: [main]
 
+# A newer push to the same PR replaces the run of the older one. A push to main
+# keeps its own run: each one checks its own merge.
+concurrency:
+  group: board-reconcile-fixtures-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

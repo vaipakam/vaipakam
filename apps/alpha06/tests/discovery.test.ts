@@ -1,5 +1,5 @@
 import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'}
-const health=()=>Response.json({chains:[{chainId:97,deployment:{diamond:deployments[97].diamond,resetPending:false}}]})
+const health=()=>Response.json({chains:[{chainId:97,replay: {replaying: false}, deployment:{diamond:deployments[97].diamond,resetPending:false}}]})
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { walletLabels } from '../src/walletLabels.ts'
