@@ -1,4 +1,4 @@
-## Grace-period sale, basket shares, overdue checks and loan history
+## Thread — Grace sale times, basket shares, overdue checks and loan history
 
 The grace-period sale card now follows the exact times: an order by anyone can
 be posted only after the due date and before the grace period ends, and an order
