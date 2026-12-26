@@ -1,3 +1,4 @@
+import { networkName } from './networkNames';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { resolveD1Binding } from '@vaipakam/lib/d1Maintenance';
 import type { RateLimitBinding } from './rateLimit';
@@ -538,20 +539,20 @@ function knownChains(env: Env): { id: number; name: string; rpc: string | undefi
   return [
     // Mainnets — included once both the deployment artifact and the
     // matching RPC secret land.
-    { id: 8453, name: 'Base', rpc: env.RPC_BASE },
-    { id: 1, name: 'Ethereum', rpc: env.RPC_ETH },
-    { id: 42161, name: 'Arbitrum', rpc: env.RPC_ARB },
-    { id: 10, name: 'Optimism', rpc: env.RPC_OP },
-    { id: 1101, name: 'Polygon zkEVM', rpc: env.RPC_ZKEVM },
-    { id: 56, name: 'BNB Chain', rpc: env.RPC_BNB },
-    { id: 137, name: 'Polygon', rpc: env.RPC_POLYGON },
+    { id: 8453, name: networkName(8453), rpc: env.RPC_BASE },
+    { id: 1, name: networkName(1), rpc: env.RPC_ETH },
+    { id: 42161, name: networkName(42161), rpc: env.RPC_ARB },
+    { id: 10, name: networkName(10), rpc: env.RPC_OP },
+    { id: 1101, name: networkName(1101), rpc: env.RPC_ZKEVM },
+    { id: 56, name: networkName(56), rpc: env.RPC_BNB },
+    { id: 137, name: networkName(137), rpc: env.RPC_POLYGON },
     // Testnets.
-    { id: 84532, name: 'Base Sepolia', rpc: env.RPC_BASE_SEPOLIA },
-    { id: 11155111, name: 'Sepolia', rpc: env.RPC_SEPOLIA },
-    { id: 421614, name: 'Arbitrum Sepolia', rpc: env.RPC_ARB_SEPOLIA },
-    { id: 11155420, name: 'Optimism Sepolia', rpc: env.RPC_OP_SEPOLIA },
-    { id: 80002, name: 'Polygon Amoy', rpc: env.RPC_POLYGON_AMOY },
-    { id: 97, name: 'BNB Testnet', rpc: env.RPC_BNB_TESTNET },
+    { id: 84532, name: networkName(84532), rpc: env.RPC_BASE_SEPOLIA },
+    { id: 11155111, name: networkName(11155111), rpc: env.RPC_SEPOLIA },
+    { id: 421614, name: networkName(421614), rpc: env.RPC_ARB_SEPOLIA },
+    { id: 11155420, name: networkName(11155420), rpc: env.RPC_OP_SEPOLIA },
+    { id: 80002, name: networkName(80002), rpc: env.RPC_POLYGON_AMOY },
+    { id: 97, name: networkName(97), rpc: env.RPC_BNB_TESTNET },
   ];
 }
 

@@ -137,7 +137,7 @@
  */
 
 import { handleSafetyRelayerStatus, handleSafetyStepPost, handleSafetyStepRead } from './safetyStepIntake';
-import { getChainConfigs, getRpcChains, isArmed, resolveEnv, WORKER_NAME, type Env, type WorkerEnv } from './env';
+import { getChainConfigs, isArmed, resolveEnv, WORKER_NAME, type Env, type WorkerEnv } from './env';
 import {
   hasD1Binding,
   maintenanceRefusal,
@@ -215,6 +215,7 @@ import { sendPush } from '@vaipakam/push';
 import { pushMeant, pushRailConfigOf, pushSignerOf } from './pushRail';
 import { makeOwnerAlertPush, type OwnerAlertPush } from './ownerAlertPush';
 import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
+import { networkName } from './networkNames';
 import { channelCopy, chatStatus, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
   authoriseAlertRequest,
@@ -1245,7 +1246,7 @@ async function pushChatChanged(env: Env, wallet: string, chainId: number): Promi
       .bind(wallet.toLowerCase(), chainId)
       .first<{ push_channel: string | null; locale: string | null }>();
     if (!row?.push_channel) return;
-    const network = getRpcChains(env).find((c) => c.id === chainId)?.name ?? String(chainId);
+    const network = networkName(chainId);
     const { title, body } = chatChangedPush(row.locale, network);
     await sendPush(
       { ...pushRailConfigOf(env), channelPk: signer },
@@ -1444,11 +1445,10 @@ function rotated<T>(chains: readonly T[], pass: OwnerAlertPass): T[] {
  *  keeper's. The notice itself is written by the one Push renderer
  *  (`ownerAlertPush.ts`, #4889). */
 function ownerAlertPush(env: Env): OwnerAlertPush {
-  const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
   return makeOwnerAlertPush({
     db: env.DB,
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
-    chainName: (chainId) => names.get(chainId) ?? String(chainId),
+    chainName: networkName,
     meant: pushMeant(env),
     send: (notice) => sendPush(pushRailConfigOf(env), notice),
   });
@@ -1467,7 +1467,6 @@ function ownPassPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<
  *  origin. */
 function keeperRouteDeps(env: Env): KeeperRouteDeps {
   const token = env.TG_BOT_TOKEN;
-  const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
   return {
     token: env.KEEPER_AGENT_TOKEN,
     state: stateStub(env),
@@ -1475,7 +1474,7 @@ function keeperRouteDeps(env: Env): KeeperRouteDeps {
     send: token ? (chatId, text) => sendMessage(token, chatId, text) : undefined,
     push: ownerAlertPush(env),
     diamondOf: (chainId) => getDeployment(chainId)?.diamond ?? null,
-    chainName: (chainId) => names.get(chainId) ?? String(chainId),
+    chainName: networkName,
     appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
     now: () => Math.floor(Date.now() / 1000),
     graceRelay: (r) => handOffGraceOrder(env, r),

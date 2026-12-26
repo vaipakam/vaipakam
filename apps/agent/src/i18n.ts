@@ -16,6 +16,7 @@
  */
 
 import { alertMarkerEmoji } from '@vaipakam/lib/alertsMessage';
+import { networkName } from './networkNames';
 import { markKeyOf, type AlertMark } from './telegramState/store';
 
 export const SUPPORTED_LOCALES = [
@@ -36,7 +37,7 @@ function resolveLocale(s: string | null | undefined): Locale {
 type Catalogue = {
   /** Telegram handshake responses. */
   handshakeExpired: string;
-  handshakeLinked: (walletShort: string, chainId: number) => string;
+  handshakeLinked: (walletShort: string, network: string) => string;
   /** UX-012 — the one-off message the Send-a-test-alert button triggers.
    *  It claims only what the platform knows (#4889). */
   testAlert: string;
@@ -46,80 +47,80 @@ const CAT: Record<Locale, Catalogue> = {
   en: {
     handshakeExpired:
       'That code is expired or unrecognised. Head back to Vaipakam → Alerts and request a new one.',
-    handshakeLinked: (walletShort, chainId) =>
-      `Linked — HF alerts for wallet ${walletShort} on chain ${chainId} will be sent to this chat.`,
+    handshakeLinked: (walletShort, network) =>
+      `Linked — HF alerts for wallet ${walletShort} on ${network} will be sent to this chat.`,
     testAlert:
       '✅ Vaipakam test alert. This is the one message you asked for; the alert service accepted it. Real alerts are sent only when a loan needs your attention.',
   },
   es: {
     handshakeExpired:
       'Ese código ha caducado o no se reconoce. Vuelve a Vaipakam → Alertas y solicita uno nuevo.',
-    handshakeLinked: (walletShort, chainId) =>
-      `Vinculado — las alertas HF de la billetera ${walletShort} en la cadena ${chainId} se enviarán a este chat.`,
+    handshakeLinked: (walletShort, network) =>
+      `Vinculado — las alertas HF de la billetera ${walletShort} en ${network} se enviarán a este chat.`,
     testAlert:
       '✅ Alerta de prueba de Vaipakam. Este es el único mensaje que solicitaste; el servicio de alertas lo aceptó. Las alertas reales se envían solo cuando un préstamo necesita tu atención.',
   },
   fr: {
     handshakeExpired:
       "Ce code est expiré ou non reconnu. Retournez sur Vaipakam → Alertes et demandez-en un nouveau.",
-    handshakeLinked: (walletShort, chainId) =>
-      `Lié — les alertes HF du portefeuille ${walletShort} sur la chaîne ${chainId} seront envoyées à ce chat.`,
+    handshakeLinked: (walletShort, network) =>
+      `Lié — les alertes HF du portefeuille ${walletShort} sur ${network} seront envoyées à ce chat.`,
     testAlert:
       '✅ Alerte de test Vaipakam. Ceci est le seul message demandé ; le service d’alertes l’a accepté. Les vraies alertes ne sont envoyées que lorsqu’un prêt requiert votre attention.',
   },
   de: {
     handshakeExpired:
       'Dieser Code ist abgelaufen oder unbekannt. Zurück zu Vaipakam → Alerts und einen neuen anfordern.',
-    handshakeLinked: (walletShort, chainId) =>
-      `Verknüpft — HF-Warnungen werden an Wallet ${walletShort} auf Chain ${chainId} gesendet.`,
+    handshakeLinked: (walletShort, network) =>
+      `Verknüpft — HF-Warnungen werden an Wallet ${walletShort} auf ${network} gesendet.`,
     testAlert:
       '✅ Vaipakam-Testwarnung. Dies ist die einzige angeforderte Nachricht; der Warndienst hat sie angenommen. Echte Warnungen werden nur gesendet, wenn ein Kredit deine Aufmerksamkeit braucht.',
   },
   ja: {
     handshakeExpired:
       'そのコードは期限切れか認識できません。Vaipakam → アラートに戻り、新しいコードをリクエストしてください。',
-    handshakeLinked: (walletShort, chainId) =>
-      `リンク完了 — ウォレット ${walletShort}(チェーン ${chainId})宛にHFアラートを送信します。`,
+    handshakeLinked: (walletShort, network) =>
+      `リンク完了 — ウォレット ${walletShort}(${network})宛にHFアラートを送信します。`,
     testAlert:
       '✅ Vaipakam テストアラート。これは依頼された唯一のメッセージで、アラートサービスが受け付けました。実際のアラートはローンに対応が必要なときだけ送信されます。',
   },
   zh: {
     handshakeExpired:
       '该验证码已过期或无法识别。请返回 Vaipakam → 警报页面重新申请。',
-    handshakeLinked: (walletShort, chainId) =>
-      `已关联 — 钱包 ${walletShort}(链 ${chainId})的 HF 警报将发送到此聊天。`,
+    handshakeLinked: (walletShort, network) =>
+      `已关联 — 钱包 ${walletShort}(${network})的 HF 警报将发送到此聊天。`,
     testAlert:
       '✅ Vaipakam 测试警报。这是你请求的唯一一条消息,警报服务已接受。只有当贷款需要你关注时才会发送真实警报。',
   },
   ko: {
     handshakeExpired:
       '해당 코드는 만료되었거나 알 수 없는 코드입니다. Vaipakam → 알림 페이지로 돌아가 새 코드를 요청하세요.',
-    handshakeLinked: (walletShort, chainId) =>
-      `연결됨 — 지갑 ${walletShort}(체인 ${chainId})에 HF 알림이 발송됩니다.`,
+    handshakeLinked: (walletShort, network) =>
+      `연결됨 — 지갑 ${walletShort}(${network})에 HF 알림이 발송됩니다.`,
     testAlert:
       '✅ Vaipakam 테스트 알림. 요청하신 유일한 메시지이며, 알림 서비스가 이를 접수했습니다. 실제 알림은 대출에 주의가 필요할 때만 전송됩니다.',
   },
   hi: {
     handshakeExpired:
       'वह कोड समाप्त हो गया है या पहचाना नहीं गया। Vaipakam → अलर्ट पर वापस जाकर नया कोड अनुरोध करें।',
-    handshakeLinked: (walletShort, chainId) =>
-      `लिंक हो गया — वॉलेट ${walletShort} (चेन ${chainId}) के HF अलर्ट इस चैट पर भेजे जाएंगे।`,
+    handshakeLinked: (walletShort, network) =>
+      `लिंक हो गया — वॉलेट ${walletShort} (${network}) के HF अलर्ट इस चैट पर भेजे जाएंगे।`,
     testAlert:
       '✅ Vaipakam परीक्षण अलर्ट। यह आपके द्वारा मांगा गया एकमात्र संदेश है; अलर्ट सेवा ने इसे स्वीकार किया। असली अलर्ट तभी भेजे जाते हैं जब किसी लोन को आपके ध्यान की ज़रूरत हो।',
   },
   ta: {
     handshakeExpired:
       'அந்த குறியீடு காலாவதியானது அல்லது அறியப்படாதது. Vaipakam → Alerts க்குத் திரும்பி புதிய ஒன்றை கோருங்கள்.',
-    handshakeLinked: (walletShort, chainId) =>
-      `இணைக்கப்பட்டது — வாலெட் ${walletShort} (சங்கிலி ${chainId}) க்கான HF எச்சரிக்கைகள் இந்த அரட்டைக்கு அனுப்பப்படும்.`,
+    handshakeLinked: (walletShort, network) =>
+      `இணைக்கப்பட்டது — வாலெட் ${walletShort} (${network}) க்கான HF எச்சரிக்கைகள் இந்த அரட்டைக்கு அனுப்பப்படும்.`,
     testAlert:
       '✅ Vaipakam சோதனை எச்சரிக்கை. நீங்கள் கேட்ட ஒரே செய்தி இதுதான்; எச்சரிக்கை சேவை இதை ஏற்றுக்கொண்டது. ஒரு கடனுக்கு உங்கள் கவனம் தேவைப்படும்போது மட்டுமே உண்மையான எச்சரிக்கைகள் அனுப்பப்படும்.',
   },
   ar: {
     handshakeExpired:
       'انتهت صلاحية هذا الرمز أو لم يتم التعرف عليه. عُد إلى Vaipakam ← التنبيهات واطلب رمزًا جديدًا.',
-    handshakeLinked: (walletShort, chainId) =>
-      `تم الربط — سترسل تنبيهات HF الخاصة بالمحفظة ${walletShort} على السلسلة ${chainId} إلى هذه المحادثة.`,
+    handshakeLinked: (walletShort, network) =>
+      `تم الربط — سترسل تنبيهات HF الخاصة بالمحفظة ${walletShort} على ${network} إلى هذه المحادثة.`,
     testAlert:
       '✅ تنبيه اختباري من Vaipakam. هذه هي الرسالة الوحيدة التي طلبتها، وقد قبلتها خدمة التنبيهات. تُرسل التنبيهات الحقيقية فقط عندما يحتاج قرض إلى انتباهك.',
   },
@@ -134,7 +135,7 @@ export function handshakeLinked(
   walletShort: string,
   chainId: number,
 ): string {
-  return CAT[resolveLocale(locale)].handshakeLinked(walletShort, chainId);
+  return CAT[resolveLocale(locale)].handshakeLinked(walletShort, networkName(chainId));
 }
 
 /** UX-012 — the one-off test message. It says only that the alert service
@@ -150,8 +151,8 @@ export function testAlert(locale: string | null | undefined): string {
 // yet, never that it is.
 
 type LockCatalogue = {
-  /** One linked wallet and chain, as the request names it. */
-  lockEntry: (walletShort: string, chainId: number) => string;
+  /** One linked wallet and its network's name (`entryList`). */
+  lockEntry: (walletShort: string, network: string) => string;
   /** The request was recorded for every entry in `list`. */
   lockRecorded: (list: string) => string;
   /** The chat is linked to no wallet. */
@@ -172,7 +173,7 @@ type LockCatalogue = {
 
 const LOCK_CAT: Record<Locale, LockCatalogue> = {
   en: {
-    lockEntry: (w, c) => `wallet ${w} on chain ${c}`,
+    lockEntry: (w, n) => `wallet ${w} on ${n}`,
     lockRecorded: (list) =>
       `LOCK received for ${list}. Nothing is locked yet: the keeper locks each one that has protected mode on and that you have allowed it to lock, usually within two minutes, and tells you the result here.`,
     lockNotLinked:
@@ -184,7 +185,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `The keeper has not answered your LOCK for ${e} within an hour, so the vault may not be locked. Lock it from the Vaipakam app now.`,
   },
   es: {
-    lockEntry: (w, c) => `la billetera ${w} en la cadena ${c}`,
+    lockEntry: (w, n) => `la billetera ${w} en ${n}`,
     lockRecorded: (list) =>
       `LOCK recibido para ${list}. Todavía no se ha bloqueado nada: el keeper bloquea cada una que tenga el modo protegido activado y que le hayas permitido bloquear, normalmente en menos de dos minutos, y te informa aquí del resultado.`,
     lockNotLinked:
@@ -196,7 +197,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `El keeper no ha respondido a tu LOCK para ${e} en una hora, así que es posible que la bóveda no esté bloqueada. Bloquéala ahora desde la app de Vaipakam.`,
   },
   fr: {
-    lockEntry: (w, c) => `le portefeuille ${w} sur la chaîne ${c}`,
+    lockEntry: (w, n) => `le portefeuille ${w} sur ${n}`,
     lockRecorded: (list) =>
       `LOCK reçu pour ${list}. Rien n'est encore verrouillé : le keeper verrouille chacun de ceux dont le mode protégé est activé et que vous l'avez autorisé à verrouiller, en général en moins de deux minutes, et vous indique le résultat ici.`,
     lockNotLinked:
@@ -208,7 +209,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `Le keeper n'a pas répondu à votre LOCK pour ${e} en une heure : le coffre n'est peut-être pas verrouillé. Verrouillez-le maintenant depuis l'application Vaipakam.`,
   },
   de: {
-    lockEntry: (w, c) => `Wallet ${w} auf Chain ${c}`,
+    lockEntry: (w, n) => `Wallet ${w} auf ${n}`,
     lockRecorded: (list) =>
       `LOCK empfangen für ${list}. Noch ist nichts gesperrt: Der Keeper sperrt jede davon, bei der der geschützte Modus aktiv ist und der Sie das Sperren erlaubt haben, meist innerhalb von zwei Minuten, und meldet Ihnen das Ergebnis hier.`,
     lockNotLinked:
@@ -220,7 +221,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `Der Keeper hat auf Ihr LOCK für ${e} seit einer Stunde nicht geantwortet, daher ist der Tresor möglicherweise nicht gesperrt. Sperren Sie ihn jetzt in der Vaipakam-App.`,
   },
   ja: {
-    lockEntry: (w, c) => `チェーン ${c} のウォレット ${w}`,
+    lockEntry: (w, n) => `${n} のウォレット ${w}`,
     lockRecorded: (list) =>
       `${list} の LOCK を受け付けました。まだ何もロックされていません。保護モードが有効で、ロックを許可しているものをキーパーが通常2分以内にロックし、結果をここでお知らせします。`,
     lockNotLinked:
@@ -232,7 +233,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `${e} の LOCK に 1 時間以内にキーパーから応答がないため、ボールトはロックされていない可能性があります。今すぐ Vaipakam アプリからロックしてください。`,
   },
   zh: {
-    lockEntry: (w, c) => `链 ${c} 上的钱包 ${w}`,
+    lockEntry: (w, n) => `${n} 上的钱包 ${w}`,
     lockRecorded: (list) =>
       `已收到 ${list} 的 LOCK 请求。目前尚未锁定任何内容：keeper 会锁定其中已开启保护模式且你已允许其锁定的每一个，通常在两分钟内完成，并在这里告诉你结果。`,
     lockNotLinked: '此聊天未关联任何钱包，因此没有可锁定的内容。请改在 Vaipakam 应用中锁定金库。',
@@ -243,7 +244,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `keeper 在一小时内没有回应您针对 ${e} 的 LOCK，因此金库可能尚未锁定。请立即在 Vaipakam 应用中锁定。`,
   },
   ko: {
-    lockEntry: (w, c) => `체인 ${c}의 지갑 ${w}`,
+    lockEntry: (w, n) => `${n}의 지갑 ${w}`,
     lockRecorded: (list) =>
       `${list}에 대한 LOCK을 받았습니다. 아직 잠긴 것은 없습니다. 보호 모드가 켜져 있고 잠금을 허용한 항목을 키퍼가 보통 2분 안에 잠그고, 결과를 여기에서 알려 드립니다.`,
     lockNotLinked:
@@ -255,7 +256,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `${e}에 대한 LOCK에 키퍼가 1시간 안에 응답하지 않아 볼트가 잠기지 않았을 수 있습니다. 지금 Vaipakam 앱에서 잠그세요.`,
   },
   hi: {
-    lockEntry: (w, c) => `चेन ${c} पर वॉलेट ${w}`,
+    lockEntry: (w, n) => `${n} पर वॉलेट ${w}`,
     lockRecorded: (list) =>
       `${list} के लिए LOCK मिला। अभी कुछ भी लॉक नहीं हुआ है: keeper उनमें से हर उस को लॉक करता है जिसमें सुरक्षित मोड चालू है और जिसे लॉक करने की आपने अनुमति दी है, आमतौर पर दो मिनट के भीतर, और परिणाम यहीं बताता है।`,
     lockNotLinked:
@@ -267,7 +268,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `${e} के लिए आपके LOCK का कीपर ने एक घंटे में जवाब नहीं दिया, इसलिए हो सकता है कि वॉल्ट लॉक न हुआ हो। अभी Vaipakam ऐप से इसे लॉक करें।`,
   },
   ta: {
-    lockEntry: (w, c) => `சங்கிலி ${c} இல் உள்ள வாலெட் ${w}`,
+    lockEntry: (w, n) => `${n} இல் உள்ள வாலெட் ${w}`,
     lockRecorded: (list) =>
       `${list} க்கான LOCK பெறப்பட்டது. இன்னும் எதுவும் பூட்டப்படவில்லை: பாதுகாப்பு முறை இயக்கத்தில் உள்ள, நீங்கள் பூட்ட அனுமதித்த ஒவ்வொன்றையும் keeper வழக்கமாக இரண்டு நிமிடங்களுக்குள் பூட்டி, முடிவை இங்கே தெரிவிக்கும்.`,
     lockNotLinked:
@@ -279,7 +280,7 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
     lockUnanswered: (e) => `${e} க்கான உங்கள் LOCK-க்கு ஒரு மணி நேரத்துக்குள் கீப்பர் பதில் அளிக்கவில்லை, எனவே வால்ட் பூட்டப்படாமல் இருக்கலாம். இப்போதே Vaipakam செயலியில் அதைப் பூட்டுங்கள்.`,
   },
   ar: {
-    lockEntry: (w, c) => `المحفظة ${w} على السلسلة ${c}`,
+    lockEntry: (w, n) => `المحفظة ${w} على ${n}`,
     lockRecorded: (list) =>
       `تم استلام LOCK لـ ${list}. لم يُقفل أي شيء بعد: يقفل الـ keeper كل واحدة فُعّل فيها الوضع المحمي وسمحت له بقفلها، عادةً خلال دقيقتين، ويخبرك بالنتيجة هنا.`,
     lockNotLinked: 'هذه المحادثة غير مرتبطة بأي محفظة، لذا لا يوجد ما يُقفل. أقفل الخزنة من تطبيق Vaipakam بدلاً من ذلك.',
@@ -291,13 +292,22 @@ const LOCK_CAT: Record<Locale, LockCatalogue> = {
   },
 };
 
+type Entry = { walletShort: string; chainId: number };
+
+/** The one way a reply names linked wallets: each with its network's name,
+ *  never the network's number. */
+function entryList(locale: string | null | undefined, entries: readonly Entry[]): string {
+  const { lockEntry } = LOCK_CAT[resolveLocale(locale)];
+  return entries.map((e) => lockEntry(e.walletShort, networkName(e.chainId))).join('; ');
+}
+
 /** #3088 — the reply to a LOCK the agent recorded for `entries`. */
 export function lockRecorded(
   locale: string | null | undefined,
-  entries: readonly { walletShort: string; chainId: number }[],
+  entries: readonly Entry[],
 ): string {
   const c = LOCK_CAT[resolveLocale(locale)];
-  return c.lockRecorded(entries.map((e) => c.lockEntry(e.walletShort, e.chainId)).join('; '));
+  return c.lockRecorded(entryList(locale, entries));
 }
 
 // ─── the answer to `start`, `help` and `stop` ────────────────────────────
@@ -365,13 +375,13 @@ const CHAT_STATUS_CAT: Record<Locale, ChatStatusCatalogue> = {
  *  not be read. */
 export function chatStatus(
   locale: string | null | undefined,
-  entries: readonly { walletShort: string; chainId: number }[] | null,
+  entries: readonly Entry[] | null,
 ): string {
   const l = resolveLocale(locale);
   const c = CHAT_STATUS_CAT[l];
   if (entries === null) return c.unread;
   if (entries.length === 0) return c.notLinked;
-  return c.linked(entries.map((e) => LOCK_CAT[l].lockEntry(e.walletShort, e.chainId)).join('; '));
+  return c.linked(entryList(locale, entries));
 }
 
 /** #3088 — the reply to a LOCK from a chat linked to no wallet. */
@@ -388,10 +398,10 @@ export function lockPrivateOnly(locale: string | null | undefined): string {
  *  currently working LOCK requests: nothing was recorded for them. */
 export function lockNotRunning(
   locale: string | null | undefined,
-  entries: readonly { walletShort: string; chainId: number }[],
+  entries: readonly Entry[],
 ): string {
   const c = LOCK_CAT[resolveLocale(locale)];
-  return c.lockNotRunning(entries.map((e) => c.lockEntry(e.walletShort, e.chainId)).join('; '));
+  return c.lockNotRunning(entryList(locale, entries));
 }
 
 /** #3088 — the reply to a LOCK the agent could not store. */
@@ -402,7 +412,7 @@ export function lockNotRecorded(locale: string | null | undefined): string {
 /** #1722 — a recorded LOCK no keeper answered within an hour. */
 export function lockUnanswered(locale: string | null | undefined, walletShort: string, chainId: number): string {
   const c = LOCK_CAT[resolveLocale(locale)];
-  return c.lockUnanswered(c.lockEntry(walletShort, chainId));
+  return c.lockUnanswered(entryList(locale, [{ walletShort, chainId }]));
 }
 
 /** A LOCK sent longer ago than the age limit, not recorded (#3088). */
@@ -677,38 +687,33 @@ const CHANNEL_CAT: Record<Locale, ChannelCatalogue> = {
   },
 };
 
-type Entry = { walletShort: string; chainId: number };
-function channelList(locale: string | null | undefined, entries: readonly Entry[]): string {
-  const c = LOCK_CAT[resolveLocale(locale)];
-  return entries.map((e) => c.lockEntry(e.walletShort, e.chainId)).join('; ');
-}
 
 /** #3246 — notices about a pending or applied removal of an alert chat. */
 export const channelCopy = {
   removalPending: (locale: string | null | undefined, entries: readonly Entry[], when: string) =>
-    CHANNEL_CAT[resolveLocale(locale)].removalPending(channelList(locale, entries), when),
+    CHANNEL_CAT[resolveLocale(locale)].removalPending(entryList(locale, entries), when),
   movePending: (locale: string | null | undefined, entries: readonly Entry[], when: string) =>
-    CHANNEL_CAT[resolveLocale(locale)].movePending(channelList(locale, entries), when),
+    CHANNEL_CAT[resolveLocale(locale)].movePending(entryList(locale, entries), when),
   moveIncoming: (locale: string | null | undefined, entries: readonly Entry[], when: string) =>
-    CHANNEL_CAT[resolveLocale(locale)].moveIncoming(channelList(locale, entries), when),
+    CHANNEL_CAT[resolveLocale(locale)].moveIncoming(entryList(locale, entries), when),
   moveWaitingForNotice: (locale: string | null | undefined, entries: readonly Entry[]) =>
-    CHANNEL_CAT[resolveLocale(locale)].moveWaitingForNotice(channelList(locale, entries)),
+    CHANNEL_CAT[resolveLocale(locale)].moveWaitingForNotice(entryList(locale, entries)),
   protectionUnknown: (locale: string | null | undefined) => CHANNEL_CAT[resolveLocale(locale)].protectionUnknown,
   cancelDone: (locale: string | null | undefined, entries: readonly Entry[]) =>
-    CHANNEL_CAT[resolveLocale(locale)].cancelDone(channelList(locale, entries)),
+    CHANNEL_CAT[resolveLocale(locale)].cancelDone(entryList(locale, entries)),
   cancelNone: (locale: string | null | undefined) => CHANNEL_CAT[resolveLocale(locale)].cancelNone,
   cancelPrivateOnly: (locale: string | null | undefined) => CHANNEL_CAT[resolveLocale(locale)].cancelPrivateOnly,
   cancelNotRecorded: (locale: string | null | undefined) => CHANNEL_CAT[resolveLocale(locale)].cancelNotRecorded,
   removalApplied: (locale: string | null | undefined, entries: readonly Entry[]) =>
-    CHANNEL_CAT[resolveLocale(locale)].removalApplied(channelList(locale, entries)),
+    CHANNEL_CAT[resolveLocale(locale)].removalApplied(entryList(locale, entries)),
   moveApplied: (locale: string | null | undefined, entries: readonly Entry[]) =>
-    CHANNEL_CAT[resolveLocale(locale)].moveApplied(channelList(locale, entries)),
+    CHANNEL_CAT[resolveLocale(locale)].moveApplied(entryList(locale, entries)),
   removalNow: (locale: string | null | undefined, entries: readonly Entry[]) =>
-    CHANNEL_CAT[resolveLocale(locale)].removalNow(channelList(locale, entries)),
+    CHANNEL_CAT[resolveLocale(locale)].removalNow(entryList(locale, entries)),
   moveNow: (locale: string | null | undefined, entries: readonly Entry[]) =>
-    CHANNEL_CAT[resolveLocale(locale)].moveNow(channelList(locale, entries)),
+    CHANNEL_CAT[resolveLocale(locale)].moveNow(entryList(locale, entries)),
   addedNow: (locale: string | null | undefined, entries: readonly Entry[]) =>
-    CHANNEL_CAT[resolveLocale(locale)].addedNow(channelList(locale, entries)),
+    CHANNEL_CAT[resolveLocale(locale)].addedNow(entryList(locale, entries)),
 };
 
 // ─── #3346 — the alert phrase ─────────────────────────────────────────────
@@ -847,7 +852,7 @@ export const phraseCopy = {
    *  what to do if the owner did not make it (`protectedAccount`: lock). */
   changed: (locale: string | null | undefined, entries: readonly Entry[], mark: AlertMark | null, protectedAccount: boolean): string => {
     const l = resolveLocale(locale);
-    const list = channelList(locale, entries);
+    const list = entryList(locale, entries);
     const body = mark === null ? PHRASE_CAT[l].phraseRemoved(list) : PHRASE_CAT[l].phraseSet(list, quote(mark));
     return `${body} ${CHECK[l][protectedAccount ? 1 : 0]}`;
   },

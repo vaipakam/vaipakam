@@ -45,7 +45,7 @@ describe('the answer to a plain start', () => {
     expect((await post('/start')).status).toBe(200);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.chat_id).toBe('42');
-    expect(sent[0]!.text).toContain('This chat is linked to wallet 0x111111…112222 on chain 84532.');
+    expect(sent[0]!.text).toContain('This chat is linked to wallet 0x111111…112222 on Base Sepolia.');
   });
 
   it("uses the owner's language", async () => {
