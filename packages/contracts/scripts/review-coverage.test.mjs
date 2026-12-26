@@ -22,6 +22,7 @@ import {
   piecesOf,
   unitDeclarations,
 } from '../../../contracts/script/review-coverage.mjs';
+import { commitId, countedAt, countedOnDisk } from '../../../contracts/script/lib/coverage-identity.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(HERE, 'fixtures', 'review-coverage');
@@ -813,4 +814,41 @@ test('parts: a head records a part by name, and it is found and cut again there'
   const byPath = new Map([[BIG.path, BEFORE.filter((d) => d.path === BIG.path)]]);
   const u = unitFromRecord({ unit: 'LibStore', slice: 1, of: 2, limit: 5, members: [[first.path, first.label]] }, { unit: 'LibStore', slice: 1 }, { byPath });
   assert.deepEqual(u.slices[0].declarations.map((d) => [d.start, d.end]), [[first.start, first.end]]);
+});
+
+test('a coverage report names the code it counted: the files on disk and the commit agree only when they are the same', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coverage-identity-'));
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' });
+  const put = (path, text) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  git('init', '-q');
+  put('contracts/src/A.sol', 'contract A {}\n');
+  put('contracts/src/lib/B é.sol', 'contract B {}\n');
+  put('contracts/review-coverage/accepted.json', '{}\n');
+  put('README.md', 'one\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'one');
+  const first = commitId(dir);
+  assert.match(first, /^[0-9a-f]{40}$/);
+  const counted = countedAt(dir, first);
+  assert.equal(countedOnDisk(dir), counted);
+
+  for (const [path, before] of [['contracts/src/A.sol', 'contract A {}\n'], ['contracts/review-coverage/accepted.json', '{}\n']]) {
+    put(path, 'changed\n');
+    assert.notEqual(countedOnDisk(dir), counted, `an edited ${path} is other code`);
+    put(path, before);
+  }
+  assert.equal(countedOnDisk(dir), counted);
+  put('README.md', 'two\n');
+  assert.equal(countedOnDisk(dir), counted, 'a file nobody counts');
+  put('contracts/src/C.sol', 'contract C {}\n');
+  assert.notEqual(countedOnDisk(dir), counted, 'a file more is other code');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'two');
+  assert.equal(countedAt(dir, commitId(dir)), countedOnDisk(dir));
+  assert.equal(countedAt(dir, first), counted, 'an older commit is read as it was');
+  assert.equal(commitId(dir, 'f'.repeat(40)), null);
+  assert.equal(countedAt(dir, 'f'.repeat(40)), null);
 });

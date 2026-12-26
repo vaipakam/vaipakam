@@ -1,0 +1,60 @@
+/**
+ * Which code a coverage report counted (#3937).
+ *
+ * The report names the commit it was made on and a hash of what it read: the
+ * contract sources and the review records beside them. The launch check
+ * computes the same hash from the commit being launched and refuses a report
+ * whose two values are not that commit's. The producer hashes the files on
+ * disk, so a changed, added or missing file shows even where the commit is
+ * the right one.
+ */
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+
+/** What a coverage report is counted from, below the repository root. */
+export const COUNTED_PATHS = ['contracts/review-coverage', 'contracts/src'];
+
+const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+
+/** One hash of `[path, git blob id]` rows, in path order. */
+const hashRows = (rows) =>
+  createHash('sha256').update(rows.map(([p, id]) => `${id} ${p}`).sort().join('\n')).digest('hex');
+
+/** The hash of the counted files as they are on disk. */
+export function countedOnDisk(root) {
+  const rows = COUNTED_PATHS.flatMap((dir) =>
+    readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+      .filter((f) => !f.isDirectory())
+      .map((f) => {
+        const file = join(f.parentPath ?? f.path, f.name);
+        const bytes = readFileSync(file);
+        const id = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+        return [relative(root, file).split(sep).join('/'), id];
+      }));
+  return hashRows(rows);
+}
+
+/** The full id of `ref`, or null when the repository does not have it. */
+export function commitId(root, ref = 'HEAD') {
+  try {
+    return git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The hash of the counted files as `commit` has them, or null. */
+export function countedAt(root, commit) {
+  try {
+    const out = git(root, ['ls-tree', '-r', '-z', '--full-tree', commit, '--', ...COUNTED_PATHS]);
+    const rows = out.split('\0').filter(Boolean).map((l) => {
+      const [meta, path] = l.split('\t');
+      return [path, meta.split(' ')[2]];
+    });
+    return rows.length ? hashRows(rows) : null;
+  } catch {
+    return null;
+  }
+}
