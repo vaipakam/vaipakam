@@ -6,6 +6,10 @@
  *   digest        prints {"buildDigest":"<sha256>","files":<count>}
  *   list <file>   writes one `<sha256>  <path>` line per file to <file>, and
  *                 prints what `digest` prints
+ *   pack <file>   puts the build into one archive (`.tar.gz`)
+ *   open <file> <digest>
+ *                 unpacks an archive `pack` made, into a checkout that has no
+ *                 build, and refuses it unless it has exactly this digest
  *
  * The tree digest says which SOURCE was rehearsed. It cannot say which
  * bytecode was: `out/` is ignored by git, so a second build, another compiler
@@ -31,9 +35,10 @@
  * the content change without this digest seeing it.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openArchive, readPlain, tar } from './plain-archive.mjs';
 
 export const CONTRACTS_DIR = fileURLToPath(new URL('..', import.meta.url));
 
@@ -48,21 +53,13 @@ const TIME_KEYS = new Set(['lastModificationDate']);
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
-/** Read a regular file through one descriptor, never through a link. */
+/** A build file's content; a missing one is named with the way to make it. */
 function readRegular(abs, rel) {
-  let fd;
   try {
-    fd = openSync(abs, constants.O_RDONLY | constants.O_NOFOLLOW);
+    return readPlain(abs, rel);
   } catch (e) {
-    if (e.code === 'ELOOP') throw new Error(`${rel} is a symbolic link; the build output must be plain files`);
     if (e.code === 'ENOENT') throw new Error(`${rel} is missing: build first (forge build --skip test, then storage-layout-guard.mjs check)`);
     throw e;
-  }
-  try {
-    if (!fstatSync(fd).isFile()) throw new Error(`${rel} is not a regular file`);
-    return readFileSync(fd);
-  } finally {
-    closeSync(fd);
   }
 }
 
@@ -132,22 +129,37 @@ export const listText = (files) => files.map(([p, h]) => `${h}  ${p}\n`).join(''
 /** The build digest: the SHA-256 of the list's text. */
 export const buildDigest = (files) => sha256(listText(files));
 
+/** Put the build in `contractsDir` into the archive `file`. */
+export function packBuild(file, contractsDir = CONTRACTS_DIR) {
+  tar(['-czf', file, '-C', contractsDir, ...FOLDERS, ...INDEXES]);
+}
+
+/** Unpack `file` into `contractsDir` and require its build to have `digest`. */
+export function openBuild(file, digest, contractsDir = CONTRACTS_DIR) {
+  for (const f of [...FOLDERS, ...INDEXES]) if (existsSync(join(contractsDir, f))) throw new Error(`contracts/${f} already exists; remove the old build first`);
+  openArchive(file, contractsDir, (n) => INDEXES.includes(n) || FOLDERS.some((f) => n.startsWith(`${f}/`)));
+  // Refuses links and other odd files too, and names any that is missing.
+  if (buildDigest(buildFiles(contractsDir)) !== digest) throw new Error('the unpacked build does not have the expected digest');
+}
+
 export function main(argv = process.argv.slice(2), contractsDir = CONTRACTS_DIR) {
-  const [cmd, out] = argv;
-  if (cmd !== 'digest' && !(cmd === 'list' && out)) {
-    console.error('usage: build-output.mjs digest | list <file>');
+  const [cmd, out, digest] = argv;
+  if (cmd !== 'digest' && !(['list', 'pack'].includes(cmd) && out) && !(cmd === 'open' && out && digest)) {
+    console.error('usage: build-output.mjs digest | list <file> | pack <file> | open <file> <digest>');
     return 2;
   }
   let files;
   try {
     const elsewhere = otherLocation(contractsDir);
     if (elsewhere) throw new Error(elsewhere);
+    if (cmd === 'open') openBuild(out, digest, contractsDir);
     files = buildFiles(contractsDir);
   } catch (e) {
     console.error(`  ✗ build output: ${e.message}`);
     return 1;
   }
   if (cmd === 'list') writeFileSync(out, listText(files));
+  if (cmd === 'pack') packBuild(out, contractsDir);
   console.log(JSON.stringify({ buildDigest: buildDigest(files), files: files.length }));
   return 0;
 }

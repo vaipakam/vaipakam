@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkContext, contextDigest, KIND, main, verdictPath, whyNot, withoutLocations } from '../../../contracts/script/predeploy-verdict.mjs';
+import { checkContext, contextDigest, KIND, main, verdictPath, whyNot, whyNotSigned, withoutLocations } from '../../../contracts/script/predeploy-verdict.mjs';
 import { treeDigest } from '../../../contracts/script/rehearsal-tree.mjs';
 
 const H = (c) => c.repeat(64);
@@ -120,4 +120,18 @@ test('an unreadable verdict file does not cover, and bad arguments are refused',
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a signed result covers a step of its own tree, up to the check it ran', () => {
+  const signed = (mode, tree = H('a')) => ({ predeploy: { mode, treeDigest: tree } });
+  assert.equal(whyNotSigned(signed('full'), { treeDigest: H('a'), mode: 'full' }), '');
+  assert.equal(whyNotSigned(signed('full'), { treeDigest: H('a'), mode: 'default' }), '');
+  assert.match(whyNotSigned(signed('default'), { treeDigest: H('a'), mode: 'full' }), /needs the full one/);
+  assert.match(whyNotSigned(signed('full', H('b')), { treeDigest: H('a'), mode: 'default' }), /another tree/);
+  assert.match(whyNotSigned({}, { treeDigest: undefined, mode: 'default' }), /missing/);
+  const { digest } = treeDigest();
+  const covers = (result) => main(['covers', '--mode', 'full', '--signed', 'deploy/mainnets-1'], { signedResult: result });
+  assert.equal(covers(() => ({ signed: signed('full', digest) })), 0);
+  assert.equal(covers(() => ({ signed: signed('default', digest) })), 1);
+  assert.equal(covers(() => { throw new Error('not signed'); }), 1);
 });

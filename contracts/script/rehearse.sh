@@ -13,7 +13,7 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 # Usage (from contracts/):
 #   bash script/rehearse.sh --plan <plan-file> [--network testnet|mainnet]
 #                           [--run <name>] [--port-base <n>]
-#                           [--save-at-budget <minutes>]
+#                           [--save-at-budget <minutes>] [--for-signing]
 #   bash script/rehearse.sh --continue <run> [--save-digest <hex>]
 #                           [--save-at-budget <minutes>]
 #
@@ -25,6 +25,13 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 # folder path. A saved run is not a result: it exits 3 and its verdict says
 # "saved", which no gate accepts. --save-digest names the exact save to carry
 # on (the digest the saving run printed). See script/rehearsal-save.mjs.
+#
+# --for-signing is the rehearsal GitHub runs and signs
+# (.github/workflows/prepare-deploy.yml). It differs in two points. The
+# pre-deploy check is left to that workflow's own jobs, so the verdict says
+# `predeploy: "elsewhere"` and counts for nothing until signed-result.mjs
+# joins it with them. And a second provider must confirm the block every fork
+# was taken from (script/fork-agreement.mjs), or the run stops there.
 #
 # The plan is a text file, one step per line (`#` starts a comment):
 #
@@ -113,6 +120,7 @@ RH_ENV_FILE="${RH_ENV_FILE:-$CONTRACTS_DIR/.env}"
 RH_SETTINGS_FILE="${RH_SETTINGS_FILE:-}"
 RH_MAX_VERDICT_AGE_HOURS="${RH_MAX_VERDICT_AGE_HOURS:-24}"
 RH_READBACK="${RH_READBACK:-$SCRIPT_DIR/readback.mjs}"
+RH_FORK_AGREEMENT="${RH_FORK_AGREEMENT:-$SCRIPT_DIR/fork-agreement.mjs}"
 
 PLAN=""
 NETWORK="testnet"
@@ -122,16 +130,18 @@ BUDGET_MIN=""
 CONTINUE=0
 SAVE_DIGEST=""
 GIVEN_FOR_A_NEW_RUN=""
+PREDEPLOY=here   # who runs the pre-deploy check: here, or elsewhere (--for-signing)
 while [ $# -gt 0 ]; do
   case "$1" in
     --plan) PLAN="$2"; GIVEN_FOR_A_NEW_RUN="$1"; shift ;;
     --network) NETWORK="$2"; GIVEN_FOR_A_NEW_RUN="$1"; shift ;;
     --run) RUN_NAME="$2"; GIVEN_FOR_A_NEW_RUN="$1"; shift ;;
     --port-base) PORT_BASE="$2"; GIVEN_FOR_A_NEW_RUN="$1"; shift ;;
+    --for-signing) PREDEPLOY=elsewhere; GIVEN_FOR_A_NEW_RUN="$1" ;;
     --save-at-budget) BUDGET_MIN="$2"; shift ;;
     --continue) CONTINUE=1; RUN_NAME="$2"; shift ;;
     --save-digest) SAVE_DIGEST="$2"; shift ;;
-    -h | --help) sed -n '5,64p' "$0"; exit 0 ;;
+    -h | --help) sed -n '5,/^# Stages/{/^# Stages/!p}' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -419,11 +429,11 @@ save_run() {
     --argjson smokeRows "$(json_lines "${SMOKE_ROWS[@]+"${SMOKE_ROWS[@]}"}")" \
     --argjson smokeChanges "$(json_lines "${SMOKE_CHANGES[@]+"${SMOKE_CHANGES[@]}"}")" \
     --argjson smokeFailed "$(json_lines "${smoke_failed[@]+"${smoke_failed[@]}"}")" \
-    --arg readback "$READBACK_SUMMARY" --arg offchain "$OFFCHAIN_SUMMARY" \
+    --arg predeploy "$PREDEPLOY" --arg readback "$READBACK_SUMMARY" --arg offchain "$OFFCHAIN_SUMMARY" \
     '{network:$network,portBase:$portBase,planDigest:$planDigest,tree:$tree,build:$build,input:$input,
       forkTakenAt:$forkTakenAt,savedAt:$savedAt,unitsDone:$unitsDone,lastUnit:$lastUnit,next:$next,forks:$forks,saves:$saves,
       memory:{stages:$stages,uncovered:$uncovered,smokeRows:$smokeRows,smokeChanges:$smokeChanges,smokeFailed:$smokeFailed,
-              readback:$readback,offchain:$offchain}}' > "$SCRATCH/save/body.json" || return 1
+              predeploy:$predeploy,readback:$readback,offchain:$offchain}}' > "$SCRATCH/save/body.json" || return 1
   log "  ✓ $UNITS steps done; carry on with --continue $RUN_NAME"
   rh_fork_stop_all
   digest=$("$RH_NODE" "$RH_SAVE" seal "$SCRATCH" "$SCRATCH/save/body.json") || return 1
@@ -476,6 +486,7 @@ continue_run() {
   while IFS= read -r c; do uncovered "$c"; done < <(jq -r '.memory.uncovered[]' "$SAVE_FILE")
   READBACK_SUMMARY=$(save_field memory.readback)
   OFFCHAIN_SUMMARY=$(save_field memory.offchain)
+  PREDEPLOY=$(save_field memory.predeploy)
   # Used up: what follows changes the folder, so this save cannot be opened
   # again. Its digest stays in the run's chain of saves.
   rm -rf "${SCRATCH:?}/save"
@@ -529,6 +540,7 @@ write_report_and_verdict() {
   "forks": $forks_json,
   "forkTakenAt": ${FORK_TIME:-null},
   "saves": $saves_json,
+  "predeploy": "$PREDEPLOY",
   "maxAgeHours": $RH_MAX_VERDICT_AGE_HOURS,
   "createdAt": "$created"
 }
@@ -543,6 +555,7 @@ JSON
     echo "- Build digest: ${build_digest:-not reached} (every file: \`build-files.txt\`)"
     echo "- Input digest: ${input_digest:-not reached}; plan digest: ${PLAN_DIGEST:-not reached}"
     echo "- Stages run: ${STAGES_RUN[*]+"${STAGES_RUN[*]}"}"
+    [ "$PREDEPLOY" = here ] || echo "- The pre-deploy check is not part of this run: another job runs it, and this verdict counts only once the two are joined and signed"
     if [ "${#SAVES[@]}" -gt 0 ]; then
       echo "- Saved and carried on ${#SAVES[@]} time(s), from saves: ${SAVES[*]}"
     fi
@@ -735,10 +748,14 @@ stage build
 # recorded for this tree is reused, and the deploy that follows reuses the one
 # this run records. A mainnet rehearsal runs the full check, as the mainnet
 # deploy does; the full check is never reused.
-predeploy_mode=()
-[ "$NETWORK" = mainnet ] && predeploy_mode=(--full)
-(cd "$CONTRACTS_DIR" && predeploy_check_once_with "$RH_PREDEPLOY" "${predeploy_mode[@]+"${predeploy_mode[@]}"}") 2>&1 | rh_redact >> "$LOGS/build.log"
-log "  ✓ built once; storage-layout guard and pre-deploy check passed for this tree"
+if [ "$PREDEPLOY" = here ]; then
+  predeploy_mode=()
+  [ "$NETWORK" = mainnet ] && predeploy_mode=(--full)
+  (cd "$CONTRACTS_DIR" && predeploy_check_once_with "$RH_PREDEPLOY" "${predeploy_mode[@]+"${predeploy_mode[@]}"}") 2>&1 | rh_redact >> "$LOGS/build.log"
+  log "  ✓ built once; storage-layout guard and pre-deploy check passed for this tree"
+else
+  log "  ✓ built once; storage-layout guard passed; the pre-deploy check is another job's"
+fi
 
 # ── 3. snapshot ────────────────────────────────────────────────────────
 stage snapshot
@@ -769,6 +786,12 @@ done
 if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
   # shellcheck disable=SC2046 # loopback URLs, no spaces
   rh_clock_align $(fork_urls)
+fi
+if [ "$PREDEPLOY" = elsewhere ]; then
+  sources=()
+  for c in "${CHAINS[@]}"; do read -r _ rpc_var _ <<<"$(chain_of "$c")"; sources+=("$c=$rpc_var"); done
+  "$RH_NODE" "$RH_FORK_AGREEMENT" check --forks "$LOGS/forks.tsv" --out "$SCRATCH/fork-agreement.json" "${sources[@]}" 2>&1 \
+    | rh_redact | tee -a "$LOGS/driver.log" || { FAILED_STAGE="forks (second provider)"; exit 1; }
 fi
 FORK_TIME=$(date -u +%s)
 

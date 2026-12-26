@@ -97,8 +97,6 @@ What this stage changes on the forks is listed in the report: test actors funded
 
 ## 8. The verdict and the gate
 
-The signed verdict and the missing override for main networks described here and in section 18 are being built in the parts of #5225. Until their part lands, the gate reads local verdicts only.
-
 The **build digest** covers every file of forge's output folder and of the storage-layout output folder, by path and content, plus the two compile indexes that decide whether forge would compile again. Only the modification times in those indexes are left out, because a copied build has other ones. A symbolic link in the output, a missing folder or a missing index is refused by name. The driver keeps the full list of files beside the verdict, so a refusal can be traced to the file. The pre-deploy check runs its tests in a copy of the build and removes the copy afterwards, so the build that was recorded is the build that is sent.
 
 The report is a plain file and a machine-readable verdict: the commit, the tree digest, the build digest, the input digest, the plan digest, the chain set, the fork block and time per chain, every step with its result, every transaction with its sender and gas used, the readback rows, the off-chain and smoke results, the six differences, and the limits.
@@ -213,6 +211,12 @@ The records comparison reads the run's broadcast journals: every created address
 - **The regression is not run again.** The rehearsal reuses the pre-deploy gate's recorded verdict for the tree and refuses without one. For a main network the full regression counts only as part of a signed verdict; a local one is never reused.
 - **The gate** is one function in each deploy script, called at the top of the first broadcasting phase of a fresh deploy. It prints which of the values differ, or the forks' age.
 - **The override** is `--without-rehearsal "<reason>"`. The reason goes into the phase marker and the chain's history record. It exists for test networks only: a main network has no override.
+- **The signed verdict** (#5225) is made by `.github/workflows/prepare-deploy.yml`, whose steps are `contracts/script/prepare-deploy.sh` and hold no logic of their own.
+  - It starts on a tag `deploy/testnets-<name>` or `deploy/mainnets-<name>`, on a commit of `main`. The jobs: one build that every later job unpacks by its digest; the pre-deploy check, cut over several machines (for a main network the full regression and the review findings); the rehearsal, as up to four jobs that carry one another on; and one job that signs.
+  - The signing job alone can write to the repository or ask for a signature. It runs no deploy script and holds no secret, and it takes plain files only from the other jobs, never a link. It joins the parts only when the build is the one the first job made, every save digest names the run it carried on, and the commit is on `main`.
+  - `contracts/script/signed-result.mjs` is the one reader. It accepts a result only with a signature made by this workflow file, for this tag, at this commit, from a runner of GitHub, and checks itself that the commit is on `main`. A copy of the workflow on a branch or a tag outside `main` therefore signs nothing that is accepted.
+  - The rehearsal is never given a provider address, by variable, file or argument. It reaches the networks through a local forwarder that passes read calls only and refuses anything that sends. Before any upload, the files are searched for secrets, those addresses included. The addresses are made for rehearsals alone, with a daily limit: code that takes over the runner itself could still find them.
+  - A second provider, from a committed list, must give the same block hash and the same reads at the fork block, so one provider's wrong answer stops the run.
 
 ## 19. In-place refreshes
 

@@ -21,10 +21,14 @@
 # FOUNDRY_CACHE_PATH the caller set: the check never writes to the folders a
 # deploy reads. Only with no build to copy does it run where it is.
 #
-#   predeploy_check_once [--full]
+#   predeploy_check_once [--full] [--signed <deploy tag>]
 #       Runs the repository's predeploy-check.sh once per tree and returns its
 #       status. With STORAGE_LAYOUT_BASE set it always runs the check, since
 #       the baseline it compares against is not part of the tree digest.
+#       With --signed the check GitHub ran and signed for that tag is taken,
+#       the full one too; when it does not cover this step, the step refuses
+#       rather than run a check of its own. It refuses STORAGE_LAYOUT_BASE as
+#       well: GitHub never saw that baseline.
 #   predeploy_check_once_with <script> [--full]
 #       The same with the script named as an argument: only the rehearsal
 #       driver uses it (its tests pass a stand-in). The script is never read
@@ -60,9 +64,28 @@ predeploy_check_once() {
 }
 
 predeploy_check_once_with() {
-  local mode=default found script="$1"
+  local mode=default found script="$1" args=()
   shift
+  local signed=0 tag=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --signed) signed=1; tag="${2:-}"; shift ;;
+      *) args+=("$1") ;;
+    esac
+    shift
+  done
+  set -- "${args[@]+"${args[@]}"}"
   [ "${1:-}" = "--full" ] && mode=full
+  if [ "$signed" = 1 ]; then
+    if [ -n "${STORAGE_LAYOUT_BASE:-}" ]; then
+      echo "  ✗ the signed check did not compare the storage layout with STORAGE_LAYOUT_BASE" >&2
+      echo "    Compare it first (script/storage-layout-guard.mjs check --base <file>), then unset the variable." >&2
+      return 1
+    fi
+    found=$(node "$PREDEPLOY_ONCE_LIB_DIR/../predeploy-verdict.mjs" covers --mode "$mode" --signed "$tag") || return 1
+    echo "  ✓ the pre-deploy check passed on GitHub for this tree ($mode): $found"
+    return 0
+  fi
   # Never answered from a verdict: the full check (its live-fork suites read
   # chains and deployment records outside the tree), and a requested
   # storage-layout baseline comparison (the baseline file is outside it too).

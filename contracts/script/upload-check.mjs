@@ -8,11 +8,14 @@
  * files themselves, last, whatever wrote them, and refuses the upload when one
  * of them holds a secret value.
  *
- *   node script/upload-check.mjs [--need NAME]... <file or folder>...
+ *   node script/upload-check.mjs [--need NAME]... [--no-secret-here] <file or folder>...
  *
  * The values come from the environment: every name matching a
  * pattern `deploy-inputs.json` lists under `secrets`, every name that reads like a secret (`…_RPC_URL`, `…_KEY`,
- * `…_TOKEN`, …), and every `--need` name, which must be set.
+ * `…_TOKEN`, …), and every `--need` name, which must be set. A run that finds
+ * no value at all is refused, because the secrets were probably left out by
+ * mistake. `--no-secret-here` says that this job is given none on purpose; a
+ * value that is there all the same is still searched for.
  *
  * Each value is searched for as written and in the forms text usually takes on
  * the way to a file: URL-encoded, JSON-escaped, base64 at each of its three
@@ -228,16 +231,18 @@ export function checkPaths(paths, values, { base = process.cwd() } = {}) {
 function main(argv) {
   const need = [];
   const paths = [];
+  let noneHere = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--need') {
       if (!argv[i + 1]) return usage('--need wants a name');
       need.push(argv[++i]);
-    } else if (argv[i].startsWith('--')) return usage('unknown option');
+    } else if (argv[i] === '--no-secret-here') noneHere = true;
+    else if (argv[i].startsWith('--')) return usage('unknown option');
     else paths.push(argv[i]);
   }
   if (!paths.length) return usage('name the files or folders that will be uploaded');
   const { values, problems } = collectSecrets(process.env, { listed: readInputs().secrets, need });
-  if (!problems.length && !values.length) return usage('no secret is set here, so there is nothing to search for');
+  if (!noneHere && !problems.length && !values.length) return usage('no secret is set here, so there is nothing to search for');
   let found;
   try {
     found = checkPaths(paths, values);
@@ -252,12 +257,13 @@ function main(argv) {
     console.error('  ✗ refused: nothing may be uploaded');
     return 1;
   }
-  console.log(`  ✓ ${found.files} files (${(found.bytes / 1e6).toFixed(1)} MB) hold none of ${values.map(([n]) => n).join(', ')}`);
+  const result = values.length ? `hold none of ${values.map(([n]) => n).join(', ')}` : 'can be read, and this job was given no secret they could hold';
+  console.log(`  ✓ ${found.files} files (${(found.bytes / 1e6).toFixed(1)} MB) ${result}`);
   return 0;
 }
 
 function usage(why) {
-  console.error(`  ✗ ${why}\n  usage: upload-check.mjs [--need NAME]... <file or folder>...`);
+  console.error(`  ✗ ${why}\n  usage: upload-check.mjs [--need NAME]... [--no-secret-here] <file or folder>...`);
   return 2;
 }
 

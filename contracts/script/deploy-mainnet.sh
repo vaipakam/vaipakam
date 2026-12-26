@@ -29,12 +29,13 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #       deploy day, and the operator has eyeballed the .env one more
 #       time.
 #       A FRESH deploy (--fresh, or the first on a chain with no Diamond
-#       recorded) also needs `--plan <file>`: the plan file a green
-#       rehearsal ran (script/rehearse.sh) of this commit, these .env
-#       inputs and this chain set, forked under 24 hours ago (#3896).
-#       In an emergency `--without-rehearsal "<reason>"` passes instead,
-#       and the reason is written into the phase marker, the chain's
-#       history record and deployment_source.json.
+#       recorded) also needs `--plan <file> --signed <deploy tag>`: the
+#       plan and the result GitHub signed for a rehearsal of this commit,
+#       this build, these inputs and this chain set, forked under 24 hours
+#       ago (#3896, #5225), with the message the admin's hardware wallet
+#       signed. `node script/signed-result.mjs fetch <tag>` brings it here.
+#       There is no override: an urgent fix of a live network goes through
+#       the Timelock.
 #
 #   bash contracts/script/deploy-mainnet.sh <chain-slug> --phase ccip-wire
 #       Runs ConfigureCcip.s.sol — wires CCIP chain selectors, remote
@@ -409,15 +410,17 @@ while [ $# -gt 0 ]; do
     --confirm-i-have-multisig-ready) CONFIRM_MULTISIG=1 ;;
     --fresh)                         FRESH=1 ;;
     # #3896 — the rehearsal gate on a fresh deploy: the plan the rehearsal
-    # ran, or the emergency override with its reason.
+    # ran.
     --plan)
       shift
       REHEARSAL_GATE_PLAN="${1:-}"
       ;;
-    --without-rehearsal)
+    # #5225: the result GitHub signed for this deploy tag, in place of a
+    # verdict made on this machine.
+    --signed)
       shift
-      REHEARSAL_GATE_OVERRIDE_SET=1
-      REHEARSAL_GATE_OVERRIDE_REASON="${1:-}"
+      REHEARSAL_GATE_SIGNED="${1:-}"
+      [ -n "$REHEARSAL_GATE_SIGNED" ] || { echo "Error: --signed needs a deploy tag" >&2; exit 1; }
       ;;
     # #3891 — a deploy rehearsal on a local fork of the mainnet chain. Set
     # already by rehearsal_prescan; entered (or refused) once the RPC is known.
@@ -874,8 +877,8 @@ EOF
   # #3896 — the rehearsal gate, once per chain, before anything this phase
   # sends: a fresh deploy (--fresh, or no Diamond recorded yet) needs a green
   # rehearsal of this commit, these inputs and this plan, forked less than
-  # 24 hours ago, or --without-rehearsal "<reason>". A rehearsal run itself is
-  # what produces the verdict, so it skips this.
+  # 24 hours ago, signed by GitHub and approved by the admin (--signed). A
+  # rehearsal run itself is what produces the verdict, so it skips this.
   if [ "$FRESH" = "1" ] || ! jq -e '.diamond // empty' "$DEPLOY_DIR/addresses.json" >/dev/null 2>&1; then
     rehearsal_gate_check mainnet "$CHAIN_SLUG" || exit 1
   fi
@@ -1084,12 +1087,12 @@ EOF
   # the first step; running it again per chain would repeat a gate whose
   # verdict is a property of the tree, not of the chain. The full check is
   # the exception to the once-per-tree reuse (#3896): its live-fork suites
-  # read chains and deployment records outside the tree, so a real mainnet
-  # run always runs it.
+  # read chains and deployment records outside the tree. Only the run GitHub
+  # made for this commit and signed (--signed, #5225) stands in for it.
   if [ "$REHEARSE" = 1 ]; then
     echo "  · rehearsal: the driver ran the pre-deploy check for this tree"
   else
-    predeploy_check_once --full
+    predeploy_check_once --full ${REHEARSAL_GATE_SIGNED:+--signed "$REHEARSAL_GATE_SIGNED"}
   fi
 
   # Arbitrum L2-block override (#853 Codex P2): forge sim can't emulate

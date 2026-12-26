@@ -1,0 +1,108 @@
+# One part of a deploy rehearsal: start it, or carry it on from the part
+# before (prepare-deploy.yml; #5225 part 5). GitHub ends a job after six
+# hours, so a rehearsal that needs longer saves itself between two of its
+# steps and the next job continues exactly that save.
+#
+# `rpcs` holds the provider addresses, one NAME=address per line. They go to
+# two processes, each on standard input: the read-only forwarder, which is all
+# the rehearsal is given, and the search for secrets before the upload. The
+# shell that hands them on replaces itself first (`exec env -u RPCS`), because
+# a process's starting environment stays readable to every other process of the
+# same user. This keeps the addresses out of the deploy code's ordinary reach.
+# It is no wall against code that sets out to take over the runner, whose user
+# may become root: so these are addresses made for rehearsals alone, with a
+# daily limit, and they can only read.
+name: Rehearse one part
+description: Run, or carry on, one part of a deploy rehearsal without giving it a provider address.
+
+inputs:
+  part:
+    description: This part's number, from 1.
+    required: true
+  network:
+    description: testnet or mainnet.
+    required: true
+  build-digest:
+    description: The digest of the build artifact.
+    required: true
+  save-digest:
+    description: The save the part before ended with (parts after the first).
+    default: ''
+  rpcs:
+    description: The provider addresses, one NAME=address per line.
+    required: true
+
+outputs:
+  state:
+    description: passed or saved.
+    value: ${{ steps.rehearse.outputs.state }}
+  save-digest:
+    description: The digest of the save this part ended with.
+    value: ${{ steps.rehearse.outputs.save-digest }}
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-foundry
+      with:
+        cache: 'false'
+    - uses: ./.github/actions/setup-solc
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    # No `cache:`, so nothing is restored that another workflow wrote.
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 # zizmor: ignore[cache-poisoning]
+      with:
+        node-version: 22
+    - shell: bash
+      run: pnpm install --frozen-lockfile --ignore-scripts
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build
+        path: ${{ runner.temp }}/build
+    - if: inputs.part != '1'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: rehearsal-*
+        path: ${{ runner.temp }}/before
+    - name: The build every part runs on
+      shell: bash
+      working-directory: contracts
+      env:
+        DIGEST: ${{ inputs.build-digest }}
+      run: node script/build-output.mjs open "$RUNNER_TEMP/build/build.tar.gz" "$DIGEST"
+    - name: Rehearse
+      id: rehearse
+      shell: bash
+      working-directory: contracts
+      env:
+        PART: ${{ inputs.part }}
+        NETWORK: ${{ inputs.network }}
+        SAVE: ${{ inputs.save-digest }}
+        RPCS: ${{ inputs.rpcs }}
+      run: |
+        # 5 h 15 min of the job's 6 h: the rest is for the installs above and
+        # the pack and upload below.
+        exec env -u RPCS bash script/prepare-deploy.sh part signed 315 "$RUNNER_TEMP/before" <<< "$RPCS"
+    # Also after a failure: the report says what stopped it.
+    - name: Look for secrets, then pack the run
+      id: pack
+      if: ${{ !cancelled() && steps.rehearse.outcome != 'skipped' }}
+      shell: bash
+      working-directory: contracts
+      env:
+        RPCS: ${{ inputs.rpcs }}
+      run: exec env -u RPCS bash script/prepare-deploy.sh pack-run signed "$RUNNER_TEMP/run/run.tar.gz" <<< "$RPCS"
+    # Only what the search above has passed is shown.
+    - name: Show the report
+      if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+      shell: bash
+      working-directory: contracts
+      run: |
+        report=deployments/.forge-test/rehearsal/signed/report.md
+        [ ! -f "$report" ] || head -c 60000 "$report" >> "$GITHUB_STEP_SUMMARY"
+    - if: ${{ !cancelled() && steps.rehearse.outcome != 'skipped' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: rehearsal-${{ inputs.part }}
+        path: ${{ runner.temp }}/run/run.tar.gz
+        if-no-files-found: error
+        retention-days: 14

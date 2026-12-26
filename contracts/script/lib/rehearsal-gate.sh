@@ -16,7 +16,10 @@
 #       driver works out its own, so the two compare equal for equal inputs.
 #   the argument loop sets REHEARSAL_GATE_PLAN from `--plan <file>`, and
 #       REHEARSAL_GATE_OVERRIDE_SET=1 / REHEARSAL_GATE_OVERRIDE_REASON from
-#       `--without-rehearsal <reason>`.
+#       `--without-rehearsal <reason>` (test networks only), and
+#       REHEARSAL_GATE_SIGNED from `--signed <deploy tag>`: the result GitHub
+#       signed for that tag, fetched before with `signed-result.mjs fetch`
+#       (#5225). A main network accepts nothing else.
 #   rehearsal_gate_check <network> <chain>
 #       At the top of the contracts phase of a fresh deploy, in a real run.
 #       Refuses (returns 1) or sets REHEARSAL_GATE_RESULT to one JSON line.
@@ -42,12 +45,13 @@
 #       never erases it. `null` when there is neither.
 #
 # A rehearsal (REHEARSE=1) is what produces a verdict, so it never runs the
-# gate. The verdict is a local file: the gate guards against mistakes, and
-# its refusal says it does not guard against someone who means to skip it.
+# gate. A verdict made here is a local file: the gate then guards against
+# mistakes, not against someone who means to skip it, and its refusal says so.
 
 REHEARSAL_GATE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REHEARSAL_GATE_INPUT_DIGEST=""
 REHEARSAL_GATE_PLAN=""
+REHEARSAL_GATE_SIGNED=""
 REHEARSAL_GATE_OVERRIDE_SET=0
 REHEARSAL_GATE_OVERRIDE_REASON=""
 REHEARSAL_GATE_RESULT=""
@@ -71,6 +75,7 @@ rehearsal_gate_check() {
   args=(check --network "$network" --chain "$chain" --input-digest "$REHEARSAL_GATE_INPUT_DIGEST"
     --build "$REHEARSAL_GATE_BUILD")
   [ -n "$REHEARSAL_GATE_PLAN" ] && args+=(--plan "$REHEARSAL_GATE_PLAN")
+  [ -n "$REHEARSAL_GATE_SIGNED" ] && args+=(--signed "$REHEARSAL_GATE_SIGNED")
   [ "$REHEARSAL_GATE_OVERRIDE_SET" = 1 ] && args+=(--without-rehearsal "$REHEARSAL_GATE_OVERRIDE_REASON")
   REHEARSAL_GATE_RESULT=$(node "$REHEARSAL_GATE_LIB_DIR/../rehearsal-gate.mjs" "${args[@]}") || return 1
   [ -n "$REHEARSAL_GATE_RESULT" ]

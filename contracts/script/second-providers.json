@@ -1,0 +1,8 @@
+{
+  "about": "The second provider a rehearsal asks for each network (#5225 part 5). Public endpoints that need no key, each run by another operator than the provider a fork is taken from. A network with no entry cannot be rehearsed.",
+  "providers": {
+    "84532": { "operator": "Base", "url": "https://sepolia.base.org" },
+    "421614": { "operator": "Arbitrum", "url": "https://sepolia-rollup.arbitrum.io/rpc" },
+    "97": { "operator": "PublicNode", "url": "https://bsc-testnet-rpc.publicnode.com" }
+  }
+}
