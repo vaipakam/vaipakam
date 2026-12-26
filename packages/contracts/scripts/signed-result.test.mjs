@@ -195,7 +195,7 @@ test('the signing job copies plain files only: a link in the run would carry a f
     const secret = join(root, 'secret');
     mkdirSync(runDir);
     writeFileSync(secret, 'of the signing machine');
-    const texts = { 'plan.txt': 'chains base-sepolia\n', 'build-files.txt': 'list\n', 'report.md': 'r' };
+    const texts = { 'plan.txt': 'chains base-sepolia\n', 'build-files.txt': 'list\n', 'report.md': 'r', 'live-code.json': '{}' };
     const verdict = { ...rehearsal('testnet'), planDigest: sha(texts['plan.txt']), buildDigest: sha(texts['build-files.txt']) };
     texts['verdict.json'] = JSON.stringify(verdict);
     texts['fork-agreement.json'] = JSON.stringify([{ chain: 'base', block: 5 }]);
