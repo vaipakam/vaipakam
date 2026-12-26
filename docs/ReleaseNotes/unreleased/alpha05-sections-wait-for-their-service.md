@@ -1,4 +1,4 @@
-## alpha05 — A section waits for the service it rests on (PR #TBD)
+## alpha05 — A section waits for the service it rests on (PR #5211)
 
 Three alpha05 sections read or save through a service route: Goals, Watch a loan, and the list of unrecognised items on Vault and Recover. Each is now shown only when that route is part of the same release. Until then the section is not on the page, so nobody is offered a step that cannot work.
 
