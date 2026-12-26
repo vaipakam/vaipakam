@@ -39,8 +39,10 @@
  * nothing; an owner with no settings row on the network has asked for no
  * alerts there. Nothing is told about a proposal past its `executableAt`, or
  * a withdrawal older than 7 days: stale news is not an alert. So a cursor
- * that starts at the registry's first row (a new deployment, a new Diamond)
- * announces only what is still ahead.
+ * that starts at the registry's first row (a new deployment, a new Diamond, a
+ * rebuild of the network's rows) announces only what is still ahead. During a
+ * rebuild the pass waits until the indexer has read the network again, and the
+ * record of who was told is kept, so nobody is told twice.
  *
  * WHERE. The Telegram chat linked to the owner's wallet on the network
  * (through the keeper routes' own `deliver`, so the owner's alert phrase leads
@@ -60,6 +62,7 @@
  * `VAULT_CODE_ALERTS_ENABLED` is `"true"`.
  */
 import { parseAddressedAlert, type AddressedAlert, type VaultCodeAlert, type VaultCodeNotice } from '@vaipakam/lib/telegramAlerts/message';
+import { INDEX_SETTLED_SQL, readReplayState } from '@vaipakam/lib/indexReplay';
 import type { ProtectionReader } from './alertChannelChange';
 import { take, type AlertBudget } from './ownerAlertBudget';
 import type { KeeperChannelResult } from './keeperRoutes';
@@ -182,8 +185,12 @@ export async function runVaultCodePass(d: VaultCodePassDeps): Promise<VaultCodeP
   const out: VaultCodePassResult = { read: 0, told: 0, skipped: 0, retry: 0 };
   if (!d.beacon) return out;
   if (!take(d.budget, CODE_OPEN_COST)) return out;
-  const indexed = await ingestedThrough(d.db, d.chainId);
-  if (indexed === null) return out;
+  // While the indexer reads the network again from the start, the registry's
+  // history is partial: a proposal could be read without its cancellation.
+  // Unknown is not settled either.
+  const index = await readReplayState(d.db, d.chainId);
+  const indexed = index.cursorBlock;
+  if (indexed === null || index.replaying !== false) return out;
   const registry = await readRegistry(d, indexed);
   out.read = registry.read;
   // Nothing is announced from part of the history: a proposal read now may
@@ -541,13 +548,16 @@ async function readRegistry(d: VaultCodePassDeps, indexed: number): Promise<{ re
   writes.push(
     d.db
       .prepare(
-        `INSERT INTO vault_code_alert_cursor (chain_id, block_number, log_index, updated_at) VALUES (?, ?, ?, ?)
+        `INSERT INTO vault_code_alert_cursor (chain_id, block_number, log_index, updated_at)
+         SELECT ?, ?, ?, ? WHERE ${INDEX_SETTLED_SQL}
          ON CONFLICT (chain_id) DO UPDATE SET block_number = excluded.block_number, log_index = excluded.log_index, updated_at = excluded.updated_at`,
       )
-      .bind(d.chainId, last.block_number, last.log_index, d.now),
+      .bind(d.chainId, last.block_number, last.log_index, d.now, d.chainId),
   );
   // One batch: the rows and the cursor move together, so a failure reads the
-  // same rows again, and every write is idempotent.
+  // same rows again, and every write is idempotent. Neither a new change nor
+  // the cursor is written once a rebuild has been claimed: it clears both, and
+  // these rows may be of a replaced block.
   await d.db.batch(writes);
   return { read: rows.length, caughtUp };
 }
@@ -622,10 +632,10 @@ function statementsFor(d: VaultCodePassDeps, row: EventRow): D1PreparedStatement
       .prepare(
         `INSERT INTO vault_code_proposal
            (chain_id, proposal_key, kind, version_id, successor_id, executable_at, tx_hash, state, opened_at, closed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${INDEX_SETTLED_SQL}
          ON CONFLICT (chain_id, proposal_key) DO NOTHING`,
       )
-      .bind(d.chainId, key, kind, id, successor, at, row.tx_hash.toLowerCase(), state, row.block_at, closedAt);
+      .bind(d.chainId, key, kind, id, successor, at, row.tx_hash.toLowerCase(), state, row.block_at, closedAt, d.chainId);
   const close = (kind: 'current' | 'revoke', id: number, state: 'withdrawn' | 'applied') =>
     d.db
       .prepare(
@@ -666,14 +676,4 @@ function statementsFor(d: VaultCodePassDeps, row: EventRow): D1PreparedStatement
         ...(e.successorId > 0 ? [close('revoke', e.successorId, 'withdrawn')] : []),
       ];
   }
-}
-
-/** The last block the indexer has finished storing on a chain (its `diamond`
- *  scan cursor), or null when it has finished none. */
-async function ingestedThrough(db: D1Database, chainId: number): Promise<number | null> {
-  const row = await db
-    .prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = 'diamond'`)
-    .bind(chainId)
-    .first<{ last_block: number }>();
-  return row && Number.isSafeInteger(Number(row.last_block)) ? Number(row.last_block) : null;
 }

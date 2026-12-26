@@ -349,6 +349,107 @@ describe('a rebuild is the narrower reset', () => {
   });
 });
 
+/**
+ * Work no replay restores: a signed safety step still queued, an accepted
+ * lock request, who was told of a vault code change, where the outflow alerts
+ * had read to (one owner of the held transaction already told), a health
+ * alert the keeper wrote from a live reading, and a daily reading.
+ */
+function seedUnfinishedWork(h: ReturnType<typeof chainDb>) {
+  const wallet = `0x${'22'.repeat(20)}`;
+  h.db
+    .prepare(
+      `INSERT INTO safety_step_queue (chain_id, diamond, kind, signer, loan_id, nonce, deadline, digest, wire, received_at, updated_at)
+       VALUES (?, ?, 'repay', ?, '7', '1', 9999999999, '0xd', '{}', 1, 1)`,
+    )
+    .run(BASE, bundle!.diamond, wallet);
+  h.db
+    .prepare('INSERT INTO protected_lock_requests (chain_id, wallet, update_id, requested_at) VALUES (?, ?, 1, 1)')
+    .run(BASE, wallet);
+  h.db
+    .prepare(
+      `INSERT INTO vault_code_alert_sent (chain_id, proposal_key, notice, wallet, outcome, telegram_done, push_done, told, attempts, attempted_at)
+       VALUES (?, '10:0', 'proposed', ?, 'sent', 1, 1, 1, 1, 1)`,
+    )
+    .run(BASE, wallet);
+  h.db
+    .prepare(
+      `INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, held_tx, held_done, updated_at)
+       VALUES (?, ?, 3, '12:0xab', '{"seen":["0x1"]}', 1)`,
+    )
+    .run(BASE, CURSOR + 1);
+  for (const [kind, eventKind] of [
+    ['hf_critical', null],
+    ['loan_repaid', 'LoanRepaid'],
+  ]) {
+    h.db
+      .prepare(
+        `INSERT INTO notifications (chain_id, recipient, kind, loan_id, event_kind, block_number, log_index, created_at, dedup_key)
+         VALUES (?, ?, ?, 7, ?, ?, 0, 1, ?)`,
+      )
+      .run(BASE, wallet, kind!, eventKind!, CURSOR, `${kind}:7`);
+  }
+  h.db
+    .prepare(
+      `INSERT INTO auto_lend_share_daily (chain_id, lending_asset, day, block_number, block_at, block_settled, lent_from_slots, available, captured_at)
+       VALUES (?, '0xa', 1, 1, 1, 1, '1', '1', 1)`,
+    )
+    .run(BASE);
+}
+const unfinishedWork = (h: ReturnType<typeof chainDb>) => {
+  const count = (t: string) => (h.db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE chain_id = ?`).get(BASE) as { n: number }).n;
+  return {
+    steps: count('safety_step_queue'),
+    locks: count('protected_lock_requests'),
+    told: count('vault_code_alert_sent'),
+    readings: count('auto_lend_share_daily'),
+    notices: (h.db.prepare('SELECT kind FROM notifications WHERE chain_id = ? ORDER BY kind').all(BASE) as { kind: string }[]).map((r) => r.kind),
+    outflow: h.db
+      .prepare('SELECT block_number AS b, log_index AS l, held_tx AS tx, held_done AS done FROM vault_outflow_alert_cursor WHERE chain_id = ?')
+      .get(BASE),
+  };
+};
+
+describe('a rebuild keeps what no replay restores', () => {
+  it('keeps the unfinished work and marks the outflow alerts to restart', async () => {
+    const h = chainDb();
+    seedUnfinishedWork(h);
+    expect(await requestChainRebuild(h.d1, { chainId: BASE, diamond: bundle!.diamond })).toBe(true);
+    const r = await adoptDeployment(h.d1, { chainId: BASE, diamond: bundle!.diamond, deployBlock: bundle!.deployBlock });
+    expect(r.outcome).toBe('reset-resumed');
+    expect(unfinishedWork(h)).toEqual({
+      steps: 1,
+      locks: 1,
+      told: 1,
+      readings: 1,
+      // The event's own row is written again by the replay; the health alert is not.
+      notices: ['hf_critical'],
+      outflow: { b: -1, l: -1, tx: null, done: null },
+    });
+  });
+
+  it('a new Diamond clears all of it', async () => {
+    const h = chainDb();
+    seedUnfinishedWork(h);
+    const r = await adoptDeployment(h.d1, {
+      chainId: BASE,
+      diamond: `0x${'99'.repeat(20)}`,
+      deployBlock: bundle!.deployBlock + 1_000,
+      nowSec: 5,
+    });
+    expect(r.outcome).toBe('reset');
+    expect(unfinishedWork(h)).toEqual({ steps: 0, locks: 0, told: 0, readings: 0, notices: [], outflow: undefined });
+  });
+
+  it('leaves other networks alone', async () => {
+    const h = chainDb();
+    h.db.prepare('INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, updated_at) VALUES (97, 5, 1, 1)').run();
+    await requestChainRebuild(h.d1, { chainId: BASE, diamond: bundle!.diamond });
+    await adoptDeployment(h.d1, { chainId: BASE, diamond: bundle!.diamond, deployBlock: bundle!.deployBlock });
+    expect(h.db.prepare('SELECT block_number AS b FROM vault_outflow_alert_cursor WHERE chain_id = 97').get()).toEqual({ b: 5 });
+  });
+});
+
 describe('the anchor is read before the logs (Codex #3528 r1 P2)', () => {
   it('a fork landing while the logs are read is caught by the next pass, not adopted as the anchor', { timeout: 120_000 }, async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});

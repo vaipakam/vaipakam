@@ -268,6 +268,10 @@
       "types": "./src/buildFile.d.mts",
       "default": "./src/buildFile.mjs"
     },
+    "./indexReplay": {
+      "types": "./src/indexReplay.ts",
+      "default": "./src/indexReplay.ts"
+    },
     "./d1SchemaGate": {
       "types": "./src/d1SchemaGate.ts",
       "default": "./src/d1SchemaGate.ts"

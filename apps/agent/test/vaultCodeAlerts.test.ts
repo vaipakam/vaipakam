@@ -30,11 +30,13 @@ const MIGRATIONS = [
   '0005_loans_and_activity.sql',
   '0027_notify_maturity_opt_in.sql',
   '0034_test_alert_cooldown.sql',
+  '0063_indexer_deployment.sql',
   '0116_settings_issued_at.sql',
   '0125_event_and_state_history.sql',
   '0145_user_vaults_and_vault_events.sql',
   '0148_owner_outflow_and_delegation_alerts.sql',
   '0149_vault_code_alerts.sql',
+  '0170_indexer_replay_state.sql',
 ];
 
 const CHAIN = 84532;
@@ -49,6 +51,7 @@ function sqliteD1() {
   const db = new DatabaseSync(':memory:');
   for (const name of MIGRATIONS) db.exec(readFileSync(new URL(`../../indexer/migrations/${name}`, import.meta.url), 'utf8'));
   db.prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'diamond', 1000000, 0)`).run(CHAIN);
+  db.prepare(`INSERT INTO indexer_deployment (chain_id, diamond, deploy_block, adopted_at, replay_reason) VALUES (?, '0xd', 1, 1, NULL)`).run(CHAIN);
   const stmt = (sql: string) => {
     let args: unknown[] = [];
     const s = {
@@ -297,6 +300,30 @@ describe('runVaultCodePass', () => {
     const third = deps(d1);
     await runVaultCodePass(third.d);
     expect(third.sent).toHaveLength(0);
+  });
+
+  it('waits while the indexer reads the network again, and tells nobody a second time after it', async () => {
+    const { d1, db } = sqliteD1();
+    owner(db, 1);
+    registry(db, 10, 'CurrentVaultVersionProposed', { id: '3', executableAt: String(NOW + 7 * DAY) });
+    const before = deps(d1);
+    await runVaultCodePass(before.d);
+    expect(before.sent).toHaveLength(1);
+
+    // The rebuild clears what is read again and keeps who was told.
+    db.prepare(`UPDATE indexer_deployment SET replay_reason = 'rebuild'`).run();
+    db.exec(`DELETE FROM vault_code_alert_cursor; DELETE FROM vault_code_proposal`);
+    owner(db, 2);
+    const during = deps(d1);
+    await runVaultCodePass(during.d);
+    expect(during.sent).toEqual([]);
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM vault_code_alert_cursor`).get()).toEqual({ n: 0 });
+
+    db.prepare(`UPDATE indexer_deployment SET replay_reason = NULL`).run();
+    const after = deps(d1);
+    await runVaultCodePass(after.d);
+    expect(after.sent.map((s) => s.wallet)).toEqual([wallet(2)]);
+    expect(after.pushed.map((s) => s.wallet)).toEqual([wallet(2)]);
   });
 
   it('retries a Telegram send without repeating Push, and gives up after the last attempt', async () => {

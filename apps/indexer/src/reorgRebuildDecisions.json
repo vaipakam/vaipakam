@@ -1,0 +1,314 @@
+{
+  "_doc": "What a reorg REBUILD (#3411, src/reorgGuard.ts) does with each table carrying a chain_id column, one decision and its reason per table. A rebuild replays the SAME Diamond from its deploy block, so it clears only what that replay, or the pass that owns the table, writes again. This is a question of its own, not the restore class: a table nobody archives (its copy would be out of date) can still hold live work a rebuild must keep. The tables src/diamondEpochKeep.json keeps on every Diamond change are kept here too and are not repeated. `keep`: left alone. `clear`: this chain's rows are deleted, except those whose `keepWhereNull` column is null. `restart`: the row stays, with the columns in `set` marking it as to be started again by the pass that owns it. `project`: a hybrid table, kept with its replay-maintained columns set back to where the scan starts, the same values as the restore converter's RESTORE_PROJECTIONS; `pendingThrough` names the column stamped with the chain's indexed height before the rebuild, which hides the row from the live book until the scan's cursor reaches it, and `touch` the timestamp bumped when the scan clears the stamp. scripts/check-table-classification.mjs refuses a chain-scoped table with no decision here.",
+  "decisions": {
+    "activity_events": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "activity_participants": {
+      "do": "clear",
+      "reason": "derived from activity_events, which the replay writes again"
+    },
+    "activity_participants_state": {
+      "do": "clear",
+      "reason": "the watermark over activity_events, which starts again with it"
+    },
+    "auction_holds": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "auto_lend_share_daily": {
+      "do": "keep",
+      "reason": "one reading a day of the market ledger as it stood that day, taken live; the replay cannot take a past day's reading again, and the readings are of this same Diamond"
+    },
+    "auto_lend_slot": {
+      "do": "clear",
+      "reason": "folded from the Diamond's own events alone; the replay folds it again"
+    },
+    "basket_leg_stamps": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "basket_slot_assets": {
+      "do": "clear",
+      "reason": "folded from the Diamond's own events alone; the replay folds it again"
+    },
+    "chain_event_log": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "collateral_leg_reads": {
+      "do": "clear",
+      "reason": "the block each basket holder was last read at; goes with collateral_legs"
+    },
+    "collateral_legs": {
+      "do": "clear",
+      "reason": "read from the chain; the scan reads it again as it replays"
+    },
+    "facet_history": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "grace_sale_orders": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "grace_sale_relay": {
+      "do": "clear",
+      "reason": "the relay status of each grace-period sale order; the agent hands every order still live to the relay again, which accepts a repeat, and records the answer"
+    },
+    "indexer_chain_anchor": {
+      "do": "clear",
+      "reason": "the block the scan last stood on, which was the replaced one; the replay anchors again as it advances"
+    },
+    "indexer_cursor": {
+      "do": "clear",
+      "reason": "the scan position; clearing it is what makes the replay start at the deploy block"
+    },
+    "keeper_pass_posture": {
+      "do": "clear",
+      "reason": "rewritten whole on every run of the pass that owns it, so a cleared row returns on its next run"
+    },
+    "keeper_step_status": {
+      "do": "clear",
+      "reason": "rewritten whole on every run of the pass that owns it, so a cleared row returns on its next run"
+    },
+    "lender_pair_wait_daily": {
+      "do": "clear",
+      "reason": "daily figures computed from offers, signed offers, loans and events; computed again from the replayed rows"
+    },
+    "lending_balance": {
+      "do": "clear",
+      "reason": "folded from the Diamond's own events alone; the replay folds it again"
+    },
+    "liquidity_confidence": {
+      "do": "clear",
+      "reason": "written by no pass now; nothing is lost"
+    },
+    "loan_lifecycle_state": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "loan_lifecycle_violation": {
+      "do": "clear",
+      "reason": "announcements that disagreed with the status diagram; the replay sees every loan from its start and records each again"
+    },
+    "loan_participants": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "loan_principal_at_match": {
+      "do": "clear",
+      "reason": "read at each match event's own block; the replay reads it again"
+    },
+    "loan_reconcile_quarantine": {
+      "do": "clear",
+      "reason": "findings about loans rows, which are cleared; the pass finds them again"
+    },
+    "loans": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "market_summary": {
+      "do": "clear",
+      "reason": "an aggregate of offers and signed offers; recomputed from both"
+    },
+    "notifications": {
+      "do": "clear",
+      "keepWhereNull": "event_kind",
+      "reason": "rows written from an event are written again when the replay reaches it. Rows born of no event (a health-factor warning, a calendar reminder) are kept: the pass that wrote one remembers it did, so it would not write it again, and the row's own key stops a second copy"
+    },
+    "notify_state": {
+      "do": "keep",
+      "reason": "HF-band alert dedupe for the same Diamond's loans; clearing it would send every open loan's alert again"
+    },
+    "offer_position_token": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "offer_refund_holds": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "offers": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "oracle_snapshot_state": {
+      "do": "clear",
+      "reason": "the last day the price snapshot was sent; cleared, the keeper asks once more, and the contract skips a day already taken"
+    },
+    "pending_activity_events": {
+      "do": "clear",
+      "reason": "the events above the safe block, replaced whole by every caught-up pass"
+    },
+    "pending_activity_window": {
+      "do": "clear",
+      "reason": "what the pending lane last covered; written again with the lane"
+    },
+    "position_side_moves": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "pre_grace_notify_state": {
+      "do": "keep",
+      "reason": "pre-grace warning dedupe for the same Diamond's loans; clearing it would send every warning again"
+    },
+    "prenotify_pass": {
+      "do": "clear",
+      "reason": "the number of the reminder pass; the examined marks it counts are on the loan rows, which are read again, and with no record the lane begins a new pass"
+    },
+    "prepay_listing_match_breadcrumbs": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "prepay_listings": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "protected_lock_readiness": {
+      "do": "clear",
+      "reason": "written by no pass now (lock requests moved to the agent's own storage); nothing is lost"
+    },
+    "protected_lock_requests": {
+      "do": "keep",
+      "reason": "a request the owner sent, not a chain fact, so no replay writes one again. Requests go to the agent's own storage now; the rows here are its history"
+    },
+    "protocol_config": {
+      "do": "clear",
+      "reason": "a snapshot of live state; the next pass that takes it writes it again"
+    },
+    "rate_curve_daily": {
+      "do": "clear",
+      "reason": "daily figures computed from loans alone; computed again from the replayed rows"
+    },
+    "recycle_backing_snapshot": {
+      "do": "clear",
+      "reason": "a snapshot of live state; the next pass that takes it writes it again"
+    },
+    "recycle_chain_reported": {
+      "do": "clear",
+      "reason": "the recycling series, folded from its events; cleared with its other tables, so the replay counts each event once"
+    },
+    "recycle_day_pool": {
+      "do": "clear",
+      "reason": "the recycling series, folded from its events; cleared with its other tables, so the replay counts each event once"
+    },
+    "recycle_prelaunch": {
+      "do": "clear",
+      "reason": "the recycling series, folded from its events; cleared with its other tables, so the replay counts each event once"
+    },
+    "recycle_series_events": {
+      "do": "clear",
+      "reason": "the recycling series, folded from its events; cleared with its other tables, so the replay counts each event once"
+    },
+    "recycle_series_state": {
+      "do": "clear",
+      "reason": "the recycling series, folded from its events; cleared with its other tables, so the replay counts each event once"
+    },
+    "rental_rights": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "reward_day_user": {
+      "do": "clear",
+      "reason": "the reward ledger, folded from reward events in order; cleared with its other tables, so the replay counts each event once"
+    },
+    "reward_loop_day": {
+      "do": "clear",
+      "reason": "the reward ledger, folded from reward events in order; cleared with its other tables, so the replay counts each event once"
+    },
+    "reward_loop_events": {
+      "do": "clear",
+      "reason": "the reward ledger, folded from reward events in order; cleared with its other tables, so the replay counts each event once"
+    },
+    "reward_loop_totals": {
+      "do": "clear",
+      "reason": "the reward ledger, folded from reward events in order; cleared with its other tables, so the replay counts each event once"
+    },
+    "reward_retention": {
+      "do": "clear",
+      "reason": "the reward ledger, folded from reward events in order; cleared with its other tables, so the replay counts each event once"
+    },
+    "safety_relayer_status": {
+      "do": "clear",
+      "reason": "rewritten whole on every run of the pass that owns it, so a cleared row returns on its next run"
+    },
+    "safety_step_queue": {
+      "do": "keep",
+      "reason": "a step its holder signed and is waiting on, with its outcome; no replay writes it again, and the relayer checks it whole against the chain before it sends"
+    },
+    "settings_history": {
+      "do": "clear",
+      "reason": "the settings read at each change's block; the replay reads them again"
+    },
+    "signed_offer_withdrawals": {
+      "do": "keep",
+      "reason": "orders their makers withdrew from the book for the same Diamond (#4810); a withdrawal is final and no replay recreates it, so clearing it would let the order's old consent list it again"
+    },
+    "signed_offers": {
+      "do": "project",
+      "reason": "the user's signed orders: the order and signature were posted by the user and no replay can recreate them; their fill and cancel state is the chain's, so it restarts as unfilled and the replay re-applies every fill, cancel and nonce burn. Until the replay passes the height the chain was indexed to before the rebuild (`pendingThrough`), the order is not listed, so an order already filled or cancelled is never shown as live; the scan clears the mark and bumps `touch` when it gets there",
+      "set": {
+        "status": "active",
+        "filled_amount": "0",
+        "ended_at": null,
+        "last_event_block": null,
+        "last_event_tx_index": null,
+        "last_event_log_index": null
+      },
+      "pendingThrough": "replay_pending_through",
+      "touch": "updated_at"
+    },
+    "statement_prices": {
+      "do": "clear",
+      "reason": "the price guard's answer at each money event's block; the replay reads it again"
+    },
+    "swap_to_repay_intents": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "terms_acceptance": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "terms_change": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "user_vaults": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
+    "vault_arrival_candidates": {
+      "do": "clear",
+      "reason": "a scan position and what it found; the scan starts again and finds the same"
+    },
+    "vault_arrival_scan": {
+      "do": "clear",
+      "reason": "a scan position and what it found; the scan starts again and finds the same"
+    },
+    "vault_code_alert_cursor": {
+      "do": "clear",
+      "reason": "the position over the registry's stored events, which are cleared; the pass reads them again once the replay is over"
+    },
+    "vault_code_alert_sent": {
+      "do": "keep",
+      "reason": "who was already told of a vault code change; no replay knows it, and clearing it would tell every owner again"
+    },
+    "vault_code_proposal": {
+      "do": "clear",
+      "reason": "the changes read from the registry's stored events; read again with them"
+    },
+    "vault_outflow_alert_cursor": {
+      "do": "restart",
+      "set": {
+        "block_number": -1,
+        "log_index": -1,
+        "held_tx": null,
+        "held_done": null
+      },
+      "reason": "where the outflow alerts had read to. A stored block may be a replaced one, and deleting the row would start the pass at the newest movement and never tell the ones waiting. So the row is kept, marked at block -1: the pass waits for the replay to end and then takes up from the movements still recent enough to tell"
+    }
+  }
+}

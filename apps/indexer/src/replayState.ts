@@ -46,22 +46,13 @@
  * (CLAUDE.md, D1 schema discipline). So the read treats a missing 0170
  * column as "unknown", never as an error and never as "not
  * replaying".
+ *
+ * WHERE THE READ IS. In `@vaipakam/lib/indexReplay`, because the agent's
+ * alert passes ask the same question of the same record. This module is the
+ * write side.
  */
-import { REPLAY_DEPLOYMENT, REPLAY_REBUILD, RESET_REBUILD, type ReplayReason } from './deploymentEpoch';
+import { REPLAY_CAUGHT_UP_BLOCKS, SCAN_CURSOR_KIND } from '@vaipakam/lib/indexReplay';
 import { redactedError } from '@vaipakam/lib/errorDescription';
-
-/**
- * How close to the safe head the cursor must come for a replay to count as
- * caught up: one scan pass's window, so the NEXT pass reaches the head. It is
- * the same cut the ingest alarm uses to call a pass a backlog pass
- * (`chainIngestDO.shouldRearmForBacklog`). It is pinned equal to
- * `SCAN_PASS_MAX_BLOCKS` by test. It is not imported from there, because
- * `chainIndexer.ts` imports this module.
- */
-export const REPLAY_CAUGHT_UP_BLOCKS = 2000;
-
-/** The cursor kind of the diamond scan (`chainIndexer.CURSOR_KIND`, pinned by test). */
-const SCAN_CURSOR_KIND = 'diamond';
 
 /** The write side: one statement. */
 export interface ReplayWriteDb {
@@ -70,131 +61,6 @@ export interface ReplayWriteDb {
       run(): Promise<unknown>;
     };
   };
-}
-
-/** The read side alone: `/health/ingest` reads with a narrower handle. */
-export interface ReplayReadDb {
-  prepare(sql: string): {
-    bind(...args: unknown[]): {
-      all<T = unknown>(): Promise<{ results?: T[] }>;
-    };
-  };
-}
-
-/** One chain's replay state, as `/health/ingest` and the read envelopes state it. */
-export interface ReplayState {
-  /** True while the chain's rows are being replayed; null when the indexer cannot say. */
-  replaying: boolean | null;
-  /** Why it is replaying: a deployment was adopted, or a reorganised block forced a rebuild. Null when not replaying or unknown. */
-  reason: ReplayReason | null;
-  /** The last block the scan completed through; null when there is no cursor. */
-  cursorBlock: number | null;
-  /** The chain's safe head as the last pass read it; null when that pass could not read one, or none has been recorded. */
-  safeHead: number | null;
-  /** When that head was read (unix seconds); null when none is recorded. */
-  safeHeadObservedAt: number | null;
-  /**
-   * `safeHead - cursorBlock`, or null (unknown) when either is unknown.
-   * Negative when the latest head read sits below the cursor (a lagging
-   * provider). Kept as it is, not clamped to 0.
-   */
-  lagBlocks: number | null;
-  /** The replay counts as caught up once `lagBlocks` is at most this. */
-  caughtUpWithinBlocks: number;
-}
-
-/** The state when nothing is known. */
-export function unknownReplayState(): ReplayState {
-  return {
-    replaying: null,
-    reason: null,
-    cursorBlock: null,
-    safeHead: null,
-    safeHeadObservedAt: null,
-    lagBlocks: null,
-    caughtUpWithinBlocks: REPLAY_CAUGHT_UP_BLOCKS,
-  };
-}
-
-interface Row {
-  chain_id: number;
-  reset_pending: number | null;
-  replay_reason: string | null;
-  last_block: number | null;
-  safe_head: number | null;
-  safe_head_at: number | null;
-}
-
-function toReason(raw: string | null): ReplayReason | null {
-  return raw === REPLAY_DEPLOYMENT || raw === REPLAY_REBUILD ? raw : null;
-}
-
-function fromRow(r: Row): ReplayState {
-  const cursorBlock = r.last_block;
-  const safeHead = r.safe_head;
-  const lagBlocks = cursorBlock === null || safeHead === null ? null : safeHead - cursorBlock;
-  let replaying: boolean | null;
-  let reason: ReplayReason | null;
-  if ((r.reset_pending ?? 0) !== 0) {
-    // A reset claimed and not yet landed: the rows are about to be cleared.
-    replaying = true;
-    reason = r.reset_pending === RESET_REBUILD ? REPLAY_REBUILD : REPLAY_DEPLOYMENT;
-  } else {
-    reason = toReason(r.replay_reason);
-    // Only an empty latch says it is not replaying. A value that names no
-    // reason ('unrecorded') says nobody noted it.
-    replaying = r.replay_reason === null ? false : reason === null ? null : true;
-  }
-  return {
-    replaying,
-    reason,
-    cursorBlock,
-    safeHead,
-    safeHeadObservedAt: r.safe_head_at,
-    lagBlocks,
-    caughtUpWithinBlocks: REPLAY_CAUGHT_UP_BLOCKS,
-  };
-}
-
-/** True for the errors a database without migration 0170 (or 0063) raises. */
-function isPreMigration(err: unknown): boolean {
-  return /no such (table|column)/i.test((err as Error)?.message ?? '');
-}
-
-/**
- * Read the replay state of every chain with a deployment record, or of one
- * chain. A chain without a record is absent from the map. Callers state it
- * as {@link unknownReplayState}. On a database that predates migration 0170
- * the map is empty. Any other failure propagates, so a broken read is never
- * reported as "not replaying".
- */
-export async function readReplayStates(db: ReplayReadDb, chainId?: number): Promise<Map<number, ReplayState>> {
-  // One fixed statement for both uses: a null chain id reads every chain.
-  const sql = `SELECT d.chain_id, d.reset_pending, d.replay_reason, c.last_block, d.safe_head, d.safe_head_at
-                 FROM indexer_deployment d
-                 LEFT JOIN indexer_cursor c ON c.chain_id = d.chain_id AND c.kind = ?
-                WHERE ? IS NULL OR d.chain_id = ?`;
-  const one = chainId ?? null;
-  const args: unknown[] = [SCAN_CURSOR_KIND, one, one];
-  let rows: Row[];
-  try {
-    rows =
-      (
-        await db
-          .prepare(sql)
-          .bind(...args)
-          .all<Row>()
-      ).results ?? [];
-  } catch (err) {
-    if (isPreMigration(err)) return new Map();
-    throw err;
-  }
-  return new Map(rows.map((r) => [r.chain_id, fromRow(r)]));
-}
-
-/** One chain's replay state, or {@link unknownReplayState} when it has no record. */
-export async function readReplayState(db: ReplayReadDb, chainId: number): Promise<ReplayState> {
-  return (await readReplayStates(db, chainId)).get(chainId) ?? unknownReplayState();
 }
 
 /**

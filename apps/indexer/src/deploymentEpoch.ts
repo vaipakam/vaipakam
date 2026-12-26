@@ -63,8 +63,9 @@
  * from a retired Diamond would SUPPRESS the first alert on a fresh loan that
  * reuses the id. Restore treatment and epoch treatment are different axes.
  */
+import { REPLAY_DEPLOYMENT, REPLAY_REBUILD, RESET_DIAMOND_CHANGE, RESET_REBUILD } from '@vaipakam/lib/indexReplay';
 import keep from './diamondEpochKeep.json';
-import rebuildKeep from './reorgRebuildKeep.json';
+import rebuildDecisions from './reorgRebuildDecisions.json';
 
 /** The D1 surface this module uses; the sqlite test adapter provides the same. */
 export interface EpochDb {
@@ -83,15 +84,43 @@ export interface EpochDb {
 /** Tables a Diamond change on a chain leaves alone, with the reason each is the user's. */
 export const KEEP_ON_DIAMOND_CHANGE: Readonly<Record<string, string>> = keep.keep;
 
+/** A column value a rebuild writes on a row it does not delete. */
+type RebuildSet = Record<string, string | number | null>;
+
+/** What a reorg REBUILD does with one chain-scoped table, and why. */
+export type RebuildDecision =
+  | { do: 'keep'; reason: string }
+  /** Delete the chain's rows, except those whose `keepWhereNull` column is null. */
+  | { do: 'clear'; reason: string; keepWhereNull?: string }
+  /** Keep the row, set to the mark its owner reads as "start again". */
+  | { do: 'restart'; reason: string; set: RebuildSet }
+  | ({ do: 'project' } & RebuildProjection);
+
+export interface RebuildProjection {
+  reason: string;
+  set: RebuildSet;
+  pendingThrough: string;
+  touch: string;
+}
+
 /**
- * Tables a reorg REBUILD leaves alone on top of {@link KEEP_ON_DIAMOND_CHANGE}
- * (#3411, Codex #3528 r1). A rebuild replays the SAME Diamond, so every row
- * born off chain stays valid for it: the restore runbook's §6 clear-and-replay
- * treatment, applied to one chain. `scripts/check-table-classification.mjs`
- * holds this list equal to the chain-scoped born-off-chain tables the Diamond
- * keep list does not already cover.
+ * A rebuild replays the SAME Diamond (#3411), so it clears only what that
+ * replay, or the pass that owns the table, writes again: a queued signed
+ * step, a lock request or the record of who was already told would otherwise
+ * be lost for good. Every chain-scoped table that
+ * {@link KEEP_ON_DIAMOND_CHANGE} does not already keep has its own decision
+ * and reason in the JSON; `scripts/check-table-classification.mjs` refuses a
+ * table without one.
  */
-export const KEEP_ON_REBUILD: Readonly<Record<string, string>> = rebuildKeep.keep;
+export const REBUILD_DECISIONS = rebuildDecisions.decisions as Readonly<Record<string, RebuildDecision>>;
+
+/** The tables with one kind of decision, with their entries. */
+function decided<K extends RebuildDecision['do']>(kind: K): Record<string, Extract<RebuildDecision, { do: K }>> {
+  return Object.fromEntries(Object.entries(REBUILD_DECISIONS).filter(([, d]) => d.do === kind)) as Record<
+    string,
+    Extract<RebuildDecision, { do: K }>
+  >;
+}
 
 /**
  * Hybrid tables a rebuild keeps but whose replay-maintained columns it hands
@@ -100,9 +129,10 @@ export const KEEP_ON_REBUILD: Readonly<Record<string, string>> = rebuildKeep.kee
  * holds the two equal). The replay then re-applies every fill and cancel from
  * the chain as it now is.
  */
-export const PROJECT_ON_REBUILD: Readonly<
-  Record<string, { reason: string; set: Record<string, string | null>; pendingThrough: string; touch: string }>
-> = rebuildKeep.project;
+export const PROJECT_ON_REBUILD: Readonly<Record<string, RebuildProjection>> = decided('project');
+
+/** Tables whose row a rebuild marks for its owner to start again. */
+const RESTART_ON_REBUILD = decided('restart');
 
 /**
  * The stamp a rebuild writes on a projected row (`pendingThrough`): the height
@@ -130,7 +160,7 @@ export function releaseReplayedRows<S>(
 ): S[] {
   return Object.entries(PROJECT_ON_REBUILD).map(([t, p]) => {
     if (!IDENTIFIER.test(t) || !IDENTIFIER.test(p.pendingThrough) || !IDENTIFIER.test(p.touch)) {
-      throw new Error(`reorgRebuildKeep.json: malformed projection for ${t}`);
+      throw new Error(`reorgRebuildDecisions.json: malformed projection for ${t}`);
     }
     return db
       .prepare(
@@ -141,21 +171,6 @@ export function releaseReplayedRows<S>(
   });
 }
 
-/**
- * `replay_reason` values (migration 0170): why the chain's rows are being
- * replayed from the deploy block. Set together with the reset that starts the
- * replay, and cleared by the scan once its cursor first comes within
- * one scan pass of the safe head (`replayState.ts`).
- * `deployment`: a deployment was adopted, the first adoption included.
- * `rebuild`: the reorg guard found an indexed block replaced (#3411).
- */
-export const REPLAY_DEPLOYMENT = 'deployment';
-export const REPLAY_REBUILD = 'rebuild';
-export type ReplayReason = typeof REPLAY_DEPLOYMENT | typeof REPLAY_REBUILD;
-
-/** `reset_pending` values: which reset a set flag asks for. */
-export const RESET_DIAMOND_CHANGE = 1;
-export const RESET_REBUILD = 2;
 export type ResetKind = 'diamond-change' | 'rebuild';
 const resetValue = (k: ResetKind): number => (k === 'rebuild' ? RESET_REBUILD : RESET_DIAMOND_CHANGE);
 
@@ -250,13 +265,12 @@ export async function listTablesResetOnDiamondChange(db: EpochDb): Promise<strin
 }
 
 /**
- * The chain-scoped tables a reorg rebuild DELETES: the Diamond-change set minus
- * the born-off-chain tables ({@link KEEP_ON_REBUILD}) and the hybrid ones,
- * which it keeps and projects ({@link PROJECT_ON_REBUILD}).
+ * The chain-scoped tables a reorg rebuild DELETES from: the Diamond-change set
+ * minus every table {@link REBUILD_DECISIONS} keeps, restarts or projects.
  */
 export async function listTablesResetOnRebuild(db: EpochDb): Promise<string[]> {
   return (await listTablesResetOnDiamondChange(db)).filter(
-    (t) => !Object.hasOwn(KEEP_ON_REBUILD, t) && !Object.hasOwn(PROJECT_ON_REBUILD, t),
+    (t) => !Object.hasOwn(REBUILD_DECISIONS, t) || REBUILD_DECISIONS[t]!.do === 'clear',
   );
 }
 
@@ -307,7 +321,7 @@ export async function resetChainAs(
         !cols.every((c) => IDENTIFIER.test(c)) ||
         !IDENTIFIER.test(p.pendingThrough)
       ) {
-        throw new Error(`reorgRebuildKeep.json: malformed projection for ${t}`);
+        throw new Error(`reorgRebuildDecisions.json: malformed projection for ${t}`);
       }
       statements.push(
         db
@@ -319,10 +333,29 @@ export async function resetChainAs(
       );
       projected.push(t);
     }
+    // A position a pass keeps over the cleared rows may name a replaced block:
+    // the row is kept, marked for that pass to start again. A pass that has
+    // written no row yet has none to mark.
+    for (const [t, r] of Object.entries(RESTART_ON_REBUILD)) {
+      const cols = Object.keys(r.set);
+      if (!IDENTIFIER.test(t) || cols.length === 0 || !cols.every((c) => IDENTIFIER.test(c))) {
+        throw new Error(`reorgRebuildDecisions.json: malformed restart for ${t}`);
+      }
+      statements.push(
+        db
+          .prepare(`UPDATE "${t}" SET ${cols.map((c) => `"${c}" = ?`).join(', ')} WHERE chain_id = ? AND ${owns}`)
+          .bind(...cols.map((c) => r.set[c]), chainId, chainId, diamond, deployBlock, flag),
+      );
+    }
   }
   for (const t of tables) {
+    const d = kind === 'rebuild' && Object.hasOwn(REBUILD_DECISIONS, t) ? REBUILD_DECISIONS[t]! : null;
+    const kept = d?.do === 'clear' ? d.keepWhereNull : undefined;
+    if (kept !== undefined && !IDENTIFIER.test(kept)) throw new Error(`reorgRebuildDecisions.json: malformed keepWhereNull for ${t}`);
     statements.push(
-      db.prepare(`DELETE FROM "${t}" WHERE chain_id = ? AND ${owns}`).bind(chainId, chainId, diamond, deployBlock, flag),
+      db
+        .prepare(`DELETE FROM "${t}" WHERE chain_id = ?${kept === undefined ? '' : ` AND "${kept}" IS NOT NULL`} AND ${owns}`)
+        .bind(chainId, chainId, diamond, deployBlock, flag),
     );
   }
   statements.push(
@@ -345,9 +378,9 @@ export async function resetChainAs(
  *
  * Sets `reset_pending` to {@link RESET_REBUILD} on the adopted record, guarded
  * on the Diamond the caller believes is adopted and on no reset already
- * pending. A rebuild is the narrower reset: it keeps every row born off chain
- * (the user's signed orders, alert settings and dedupe, tickets) and clears
- * only what the replay rebuilds. It deletes
+ * pending. A rebuild is the narrower reset: it keeps what no replay restores
+ * (the user's signed orders, queued steps, alert settings and dedupe, tickets)
+ * and clears only what is written again ({@link REBUILD_DECISIONS}). It deletes
  * nothing itself: the NEXT pass's {@link adoptDeployment} finds the same
  * Diamond with the flag set and finishes the reset under the same claim, with
  * a fresh invocation's whole D1 budget, exactly as it finishes one a dying
@@ -476,7 +509,7 @@ export function describeAdoption(chainId: number, diamond: string, deployBlock: 
       return (
         r.kind === 'rebuild'
           ? `[deploymentEpoch] chain ${chainId}: rebuilt Diamond ${diamond}'s rows after a reorganisation — cleared ` +
-            `${r.tables.length} table(s), kept rows born off chain; the scan replays from the deploy block`
+            `${r.tables.length} table(s), kept what no replay restores; the scan replays from the deploy block`
           : `[deploymentEpoch] chain ${chainId}: finished an interrupted Diamond-change reset for ${diamond} (${r.tables.length} table(s))`
       );
     case 'raced':
