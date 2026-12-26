@@ -93,12 +93,13 @@ test('an empty Borrowed view still lets the wallet reach its goals', async ({ la
   await expect(page.getByRole('region', { name: 'Lending tools' }).getByRole('heading', { name: 'Goals' })).toBeVisible();
 });
 
-test('a position received on an ended loan is stated apart under Ready to collect, and the side choice narrows it too', async ({ launchWallet }) => {
+test('a position received on an ended loan is listed once under Ready to collect, and the side choice narrows it too', async ({ launchWallet }) => {
   const sc = scenario();
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', principalWeth: '0.1', collateralTliq: '500', rateBps: 400, days: 30 });
   await repayInFull(sc, 'borrower', loanId);
   // The lender hands the ended loan's lender position to the visitor, who is
-  // not the recorded party: the protocol's pending view does not cover it.
+  // not the recorded party. The protocol's pending view goes by the holder,
+  // so it lists the payout itself and the app states it once.
   // The suite reverts the chain after the test, so the visitor still holds
   // nothing for the specs that need a wallet with nothing yet.
   const { lenderTokenId } = await sc.read<{ lenderTokenId: bigint }>('getLoanDetails', [loanId]);
@@ -108,18 +109,20 @@ test('a position received on an ended loan is stated apart under Ready to collec
   await page.goto('/positions');
   await connectWallet(page);
   const payouts = page.getByRole('region', { name: 'Ready to collect' });
-  await expect(payouts).toContainText(/received from another wallet: \d+\. Claims shows whether they pay\./, { timeout: 60_000 });
+  const row = payouts.locator(`[data-payout="lender:${loanId}"]`);
+  await expect(row).toHaveCount(1, { timeout: 60_000 });
+  await expect(payouts).not.toContainText(/received from another wallet/);
   await expect(page.getByRole('region', { name: 'Ended loans' }).locator(`[data-loan-id="${loanId}"]`)).toBeVisible();
   await expect(page.getByTestId('positions-history')).toHaveCount(0);
 
   // Every position the visitor received is a lender one, so "Borrowed"
-  // leaves nothing: not the loan, and not the unverified payout either.
+  // leaves nothing: not the loan, and not its payout either.
   const sideGroup = page.getByRole('group', { name: 'Which positions to show' });
   await sideGroup.getByRole('button', { name: 'Borrowed' }).click();
   await expect(page.getByText(/None of your positions on .* match this choice\./)).toBeVisible();
   await expect(payouts).toHaveCount(0);
   await expect(page.locator(`[data-loan-id="${loanId}"]`)).toHaveCount(0);
   await sideGroup.getByRole('button', { name: 'Lent' }).click();
-  await expect(payouts).toContainText(/received from another wallet: \d+\./);
+  await expect(row).toHaveCount(1);
   await ctx.close();
 });

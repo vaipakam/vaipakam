@@ -301,7 +301,7 @@ export const copy = {
     payoutsAction: B('Open in Claims'),
     payoutsUnlisted: B('Closed or settling loans whose position you received from another wallet: {{count}}. Claims shows whether they pay.'),
     payoutsWhy: C(
-      'A payout is ready when the loan has ended and a claim would pay you now: the repayment or settlement for a lender, the collateral back (or what remains of it) for a borrower, or an NFT returned at the end of a rental. A payout can be paid in more than one asset, so Home names it and Claims shows every amount before you collect. A claim pays whoever holds the position, so Home lists payouts on positions this wallet holds; an ended loan whose position you received from another wallet is counted, and Claims shows whether it pays.',
+      'A payout is ready when the loan has ended and a claim would pay you now: the repayment or settlement for a lender, the collateral back (or what remains of it) for a borrower, or an NFT returned at the end of a rental. A payout can be paid in more than one asset, so Home names it and Claims shows every amount before you collect. A claim pays whoever holds the position, so Home lists payouts on positions this wallet holds, ones received from another wallet included. A received position on a closed or settling loan that is not listed is counted instead, and Claims shows whether it pays.',
       'home-payouts',
     ),
     sideLender: B('lender'),
