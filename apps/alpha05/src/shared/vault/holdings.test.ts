@@ -1,3 +1,4 @@
+import { VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
 import { describe, expect, it } from 'vitest';
 import {
   holdingFigures,
@@ -235,7 +236,7 @@ describe('units listed for sale (ERC-1155)', () => {
   const leg = (standard: 1 | 2) => ({
     principalAsset: ZERO, assetType: 0, tokenId: 0n, collateralAsset: N, collateralAssetType: standard, collateralTokenId: 7n, prepayAsset: ZERO,
   });
-  const read = async (p: { vault: bigint; locker: bigint | 'fails'; standard?: 'erc721' | 'erc1155'; loans?: boolean }) => {
+  const read = async (p: { vault: bigint; locker: bigint | 'fails'; standard?: 'erc721' | 'erc1155'; loans?: boolean; positionsComplete?: boolean }) => {
     const calls: string[] = [];
     const standard = p.standard ?? 'erc1155';
     const client = {
@@ -262,7 +263,7 @@ describe('units listed for sale (ERC-1155)', () => {
         }
       },
     } as unknown as PublicClient;
-    const h = await readVaultHoldings(client, D, ME, { erc20: [], nfts: [], loanIds: [], complete: true });
+    const h = await readVaultHoldings(client, D, ME, { erc20: [], nfts: [], loanIds: [], complete: p.positionsComplete ?? true });
     return { row: h.rows.find((r) => r.asset === N)!, calls };
   };
 
@@ -281,6 +282,15 @@ describe('units listed for sale (ERC-1155)', () => {
   it('a locker that cannot be read makes the row unknown, never short', async () => {
     const f = holdingFigures((await read({ vault: 0n, locker: 'fails' })).row);
     expect(f).toMatchObject({ unread: true, counted: null, short: false, listed: null });
+  });
+  it('an unread held-positions list leaves a short row unknown: a received loan’s locker may be unnamed', async () => {
+    const f = holdingFigures((await read({ vault: 0n, locker: 0n, positionsComplete: false })).row);
+    expect(f).toMatchObject({ listed: null, short: false, unread: true });
+  });
+  it('the ABI the locker is read with has its getter', () => {
+    // A contract change moves the getter to another ABI; the read here turns
+    // every error into "unknown", so without this it would stay unknown.
+    expect((VaipakamVaultImplementationABI as readonly { name?: string }[]).some((f) => f.name === 'listingEscrowAddress')).toBe(true);
   });
   it('an ERC-721 row reads no locker', async () => {
     const { calls } = await read({ vault: 1n, locker: 0n, standard: 'erc721' });

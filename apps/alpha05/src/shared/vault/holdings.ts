@@ -238,7 +238,7 @@ export async function readVaultHoldings(c: PublicClient, diamond: Hex, account: 
   // whose collateral is that token. A source that was not read whole means a
   // locker may be unnamed.
   const lots = [...listingLots(records.loans, false), ...listingLots(offerRecords.loans, true)];
-  const lotsComplete = history.complete && records.complete && offerIds.complete && offerRecords.complete;
+  const lotsComplete = positions.complete && history.complete && records.complete && offerIds.complete && offerRecords.complete;
   const rows = await Promise.all(subjects.map((s) => readHoldingRow(c, diamond, account, vault, s, block, lots, lotsComplete)));
   return {
     vault,
