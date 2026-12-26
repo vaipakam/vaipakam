@@ -337,16 +337,30 @@ export function AlertsCard() {
           setLink(null);
           // The service found the chat and sent to it: that much it has
           // said. Whether a change waits there is the status read's.
-          setLinkRead({
-            kind: 'read',
-            status: { kind: 'linked', linkedAt: null, pending: null, chat: null },
-            at: Math.floor(Date.now() / 1000),
-            source: 'test',
-          });
+          // A status already read says more, so it stays.
+          setLinkRead((known) =>
+            known.kind === 'read' && known.status.kind === 'linked'
+              ? known
+              : {
+                  kind: 'read',
+                  status: { kind: 'linked', linkedAt: null, pending: null, chat: null },
+                  at: Math.floor(Date.now() / 1000),
+                  source: 'test',
+                },
+          );
           setNotice(copy.alerts.testAlertSent);
         });
-      } else {
+      } else if (link) {
         shown.ifShowing(mine, () => setError(copy.alerts.testAlertNotLinked, result.reference));
+      } else {
+        // No code is waiting for the bot: the service has simply said that
+        // it holds no chat, which is the status itself.
+        const next = { ...prefs, telegramLinked: false };
+        storeAlertPrefs(chainId, address, next);
+        shown.ifShowing(mine, () => {
+          setPrefs(next);
+          setLinkRead({ kind: 'read', status: { kind: 'not-linked' }, at: Math.floor(Date.now() / 1000), source: 'test' });
+        });
       }
     } catch (e) {
       shown.ifShowing(mine, () => setError(e instanceof Error ? e.message : String(e), referenceOf(e)));
@@ -686,9 +700,21 @@ export function AlertsCard() {
                       ? copy.alerts.linkStatusCheck
                       : copy.alerts.linkStatusCheckAgain}
                 </button>
+                {confirmedLinked ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void sendTest()}
+                    disabled={anyBusy}
+                    data-testid="telegram-test-alert"
+                  >
+                    {copy.alerts.testAlertButton}
+                  </button>
+                ) : null}
                 <span className="muted" style={{ flexBasis: '100%' }}>
                   {showLinkButton ? `${copy.alerts.linkSignNote} ` : ''}
                   {copy.alerts.linkStatusSignNote}
+                  {confirmedLinked ? ` ${copy.alerts.testAlertLinkedNote}` : ''}
                 </span>
               </div>
               {/* UX-043 — while the status is not known (not read yet, or the
@@ -956,7 +982,7 @@ function AdvancedBands({
 
 /** #3573 — what the card knows of the Telegram link on this network. `read`
  *  is an answer from the alert service: its status read (`service`), a test
- *  alert it delivered (`test`) or an unlink it applied (`unlink`).
+ *  alert it delivered or had no chat for (`test`) or an unlink it applied (`unlink`).
  *  `unreachable` is a status read that could not be made. */
 type LinkRead =
   | { kind: 'unread' }

@@ -14,6 +14,8 @@
  *     cleared, not shown.
  *  2. LINKED, REMOVAL WAITING: the card says it is linked and that a removal
  *     waits under protected mode until the stated time; Unlink is offered.
+ *     So is a test alert: with a chat linked it is sent and the status
+ *     read stays; with none held any more, the card says not linked.
  *  3. UNREACHABLE: a read the service cannot answer is stated as unknown,
  *     and the browser's record ("linked from here") is not shown in its
  *     place.
@@ -22,7 +24,7 @@ import http from 'node:http';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { Page } from '@playwright/test';
 import { verifyMessage } from 'viem';
-import { buildTelegramStatusMessage, isRequestKey, requestKeyHash } from '@vaipakam/lib/alertsMessage';
+import { buildTelegramStatusMessage, buildTelegramTestMessage, isRequestKey, requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import { test, expect, connectWallet } from '../lib/wallet-fixture';
 import { ANVIL_URL } from '../lib/anvil';
 import { accountFor } from '../lib/wallets';
@@ -40,13 +42,15 @@ let agentStub: http.Server | undefined;
 let mode: 'not-linked' | 'linked-pending' | 'unavailable' = 'not-linked';
 /** Every status body the stub accepted, as it arrived. */
 const reads: Record<string, unknown>[] = [];
+/** How many signed test alerts the stub was asked for. */
+let testsAsked = 0;
 const usedSignatures = new Set<string>();
 
-async function signedRead(b: Record<string, unknown>): Promise<'ok' | 'unsigned' | 'repeat'> {
+async function signedRead(b: Record<string, unknown>, build = buildTelegramStatusMessage): Promise<'ok' | 'unsigned' | 'repeat'> {
   if (typeof b.signature !== 'string' || typeof b.issuedAt !== 'number' || !isRequestKey(b.requestKey)) return 'unsigned';
   const valid = await verifyMessage({
     address: b.wallet as `0x${string}`,
-    message: buildTelegramStatusMessage(b.wallet as string, b.chain_id as number, b.issuedAt, requestKeyHash(b.requestKey)),
+    message: build(b.wallet as string, b.chain_id as number, b.issuedAt, requestKeyHash(b.requestKey)),
     signature: b.signature as `0x${string}`,
   }).catch(() => false);
   if (!valid) return 'unsigned';
@@ -95,6 +99,20 @@ test.beforeAll(async () => {
           pending: { kind: 'unlink', delay_seconds: 3 * 86_400, requested_at: 1_700_000_100, effective_at: EFFECTIVE_AT },
           chat: { kind: 'private', label: '@owner_account' },
         });
+      });
+      return;
+    }
+    if (req.url === '/telegram/test' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c: Buffer) => {
+        body += c.toString();
+      });
+      req.on('end', async () => {
+        const signed = await signedRead(JSON.parse(body) as Record<string, unknown>, buildTelegramTestMessage);
+        if (signed === 'unsigned') return json(401, { error: 'verification_failed' });
+        if (signed === 'repeat') return json(409, { error: 'request-already-used' });
+        testsAsked += 1;
+        return mode === 'linked-pending' ? json(200, { ok: true }) : json(404, { error: 'not-linked' });
       });
       return;
     }
@@ -191,6 +209,29 @@ test('a link with a removal waiting under protected mode is stated with its end 
   await expect(chat).toHaveAttribute('data-kind', 'private');
   await expect(chat).toContainText('@owner_account');
   await expect(page.getByRole('button', { name: /^unlink$/i })).toBeVisible();
+});
+
+test('a linked wallet can send a test alert, and a link gone meanwhile reads not linked', async ({ launchWallet }) => {
+  mode = 'linked-pending';
+  const { page } = await launchWallet('lender');
+  await openAlertsRememberingLink(page, accountFor('lender').address);
+  // Offered only once the service has said that a chat is linked.
+  await expect(page.getByTestId('telegram-test-alert')).toHaveCount(0);
+  await page.getByTestId('telegram-link-status-check').click();
+  const send = page.getByTestId('telegram-test-alert');
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  const before = testsAsked;
+  await send.click();
+  await expect(page.getByTestId('alerts-notice')).toContainText(/test alert/i, { timeout: 15_000 });
+  expect(testsAsked).toBe(before + 1);
+  // The account the status read named is still shown.
+  await expect(page.getByTestId('telegram-link-status-chat')).toContainText('@owner_account');
+
+  mode = 'not-linked';
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByTestId('telegram-link-status-not-linked')).toBeVisible({ timeout: 15_000 });
+  await expect(send).toHaveCount(0);
 });
 
 test("a read the service cannot answer is stated as unknown, never as this browser's record", async ({ launchWallet }) => {
