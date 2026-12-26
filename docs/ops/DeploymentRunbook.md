@@ -1792,13 +1792,12 @@ The pictures show side and status only: no web address, amount or id (Raaj, 2026
 
 `DeployDiamond.s.sol` uses simple CREATE — the Diamond address is nonce-dependent, so every chain produces a different address. Cross-chain address parity (if ever required) would need a Singleton-Factory CREATE2 variant, which is not shipped in Phase 1.
 
-1. Set envs:
-   ```bash
-   export ADMIN_ADDRESS=0x...        # the deploy-time admin; must be the address of ADMIN_PRIVATE_KEY when that is set (#947)
-   export TREASURY_ADDRESS=0x...     # multisig
-   export PRIVATE_KEY=0x...          # hot deployer key (DEPLOYER_ADDRESS)
-   export RPC_URL=https://...
-   ```
+1. Put the values in their two places. The committed settings file
+   (`contracts/deployments/<testnets|mainnets>.settings.env`, #5225) holds
+   `ADMIN_ADDRESS` (the deploy-time admin; it must be the address of
+   `ADMIN_PRIVATE_KEY` when that is set, #947) and `TREASURY_ADDRESS` (the
+   multisig). `contracts/.env` holds the secrets: the deployer key and the RPC
+   addresses.
    Phase-1 2-EOA topology: the deployer EOA owns the Diamond during the cut, then the script hands over ERC-173 ownership + all 7 access-control roles to `ADMIN_ADDRESS` and renounces the deployer's roles. Verify post-deploy that the deployer holds zero roles.
 2. Dry-run (simulation only). A dry-run never writes the artifact: without
    `--broadcast` the deploy script skips the writes itself, since the
@@ -1806,8 +1805,11 @@ The pictures show side and status only: no web address, amount or id (Raaj, 2026
    local Anvil chain or under `forge test`; a live broadcast that carries it
    is refused before any transaction, so never set it for a real deploy.
    ```bash
+   # from contracts/; <CHAIN>_RPC_URL is the network's own name, e.g. BASE_SEPOLIA_RPC_URL
+   bash script/with-env.sh --network testnet '
    forge script script/DeployDiamond.s.sol:DeployDiamond \
-     --rpc-url $RPC_URL --sender $(cast wallet address $PRIVATE_KEY)
+     --rpc-url "$<CHAIN>_RPC_URL" --sender "$DEPLOYER_ADDRESS"
+   '
    ```
 3. Broadcast — through a wrapper, never directly. The identity-bearing
    artifact keys (`diamond`, `vpfiToken`, `vpfiMirror`, `chainId`,

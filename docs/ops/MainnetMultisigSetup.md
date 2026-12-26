@@ -24,7 +24,7 @@ The companion docs are:
 [A]  Pick signer set + threshold for the governance Safe + the Pauser Safe
 [B]  Deploy both Safes per chain via app.safe.global (or via SafeProxyFactory CLI)
 [C]  Set TIMELOCK_PROPOSER, EMERGENCY_REVOKER_ADDRESS (governance Safe) and
-     PAUSER_ADDRESS (Pauser Safe) in .env
+     PAUSER_ADDRESS (Pauser Safe) in the committed settings file
 [D]  forge script DeployTimelock.s.sol --broadcast
 [E]  forge script Handover.s.sol --broadcast
 [F]  Accept the cross-chain ownerships through the Timelock, then verify
@@ -151,7 +151,7 @@ Polygon zkEVM, BNB Chain — repeat:
    yet — they're just listed as approved signers)
 4. Set threshold (2-of-3 for governance, 1-of-3 for the Pauser Safe)
 5. Deploy. Cost: ~0.005 ETH on Ethereum, dust on L2s
-6. Record the Safe address — you'll paste it into `.env` next
+6. Record the Safe address — you'll put it in the settings file next
 
 ### B.2 Same-address-everywhere (cross-chain via SafeProxyFactory)
 
@@ -171,7 +171,7 @@ across chains.
 
 This is the recommended path if you have ops bandwidth to set it up
 once. Otherwise per-chain Safes (different addresses) work fine — the
-deploy script reads `TIMELOCK_PROPOSER` per chain from `.env` so the
+deploy script reads one `TIMELOCK_PROPOSER` per run from the settings, so the
 fan-out is just an env-var bookkeeping concern.
 
 ### B.3 Two Safes per chain × six chains = 12 Safes total
@@ -183,9 +183,13 @@ from the deployer is enough.
 
 ---
 
-## C. Wire the Safe addresses into `.env`
+## C. Put the Safe addresses in the settings file
 
-Edit [contracts/.env](../../contracts/.env):
+They are public addresses, not secrets, so they go in the committed settings
+file of the main networks (`mainnets.settings.env`, beside
+`contracts/deployments/testnets.settings.env`; it is written before their first
+deploy, #5225), through a reviewed pull request. `contracts/.env` holds secrets
+only:
 
 ```bash
 TIMELOCK_PROPOSER=0x<governance-safe>          # queues Timelock operations
@@ -219,8 +223,8 @@ TIMELOCK_EXECUTOR=0x0000000000000000000000000000000000000000
 ```
 
 The deploy scripts read one value of each per run. If the Safes have
-different addresses on different chains (you skipped B.2), keep a `.env`
-per chain.
+different addresses on different chains (you skipped B.2), change the settings
+file, in a reviewed commit, before each chain's run.
 
 ---
 

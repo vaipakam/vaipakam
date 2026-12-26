@@ -128,13 +128,22 @@ or without `0x`, as the env file holds it). Only then does the address
 
 ## 2. Deploy `FlashLoanLiquidator`
 
+`with-env.sh --network mainnet` reads the main networks' settings file (Step 1)
+and then the secrets in `contracts/.env`, both as data. A plain `forge script`
+sees neither and stops on the missing `KEEPER_BOT_OWNER`. On a test network,
+use `--network testnet`. Keep the single quotes: the values are filled in after
+the load.
+
 ```bash
+cd contracts
+bash script/with-env.sh --network mainnet '
 forge script script/DeployFlashLoanLiquidator.s.sol:DeployFlashLoanLiquidator \
-  --rpc-url $VITE_BASE_RPC_URL \
+  --rpc-url "$BASE_RPC_URL" \
   --broadcast \
   --verify \
-  --etherscan-api-key $BASESCAN_API_KEY \
+  --etherscan-api-key "$ETHERSCAN_API_KEY" \
   -vv
+'
 ```
 
 What it does:
@@ -437,9 +446,12 @@ match the address derived from the keeper's `KEEPER_PRIVATE_KEY`.
 Step 1's mismatch — no on-chain damage done, just redeploy:
 
 ```bash
-# Fix the settings file first, then:
+# Fix the settings file first, then, from contracts/:
+bash script/with-env.sh --network mainnet '
 forge script script/DeployFlashLoanLiquidator.s.sol:DeployFlashLoanLiquidator \
-  --rpc-url $VITE_BASE_RPC_URL --broadcast --verify
+  --rpc-url "$BASE_RPC_URL" --broadcast --verify \
+  --etherscan-api-key "$ETHERSCAN_API_KEY"
+'
 # Re-run Step 3 (export deployments), Step 4 (update
 # flashLoanProviders.ts to the NEW address), Step 5 (no change).
 ```

@@ -776,7 +776,7 @@ Order:
    `getDeliveredFreshBound()` shows no headroom.
 2. **Anchor, Base first, then mirrors, SAME value** (one-shot; a mirror on a
    different value has every day zeroed on Base):
-   `INTERACTION_LAUNCH_TIMESTAMP=<unix ts, 00:00 UTC> forge script script/SetInteractionLaunch.s.sol --rpc-url "$<RPC_VAR>" --broadcast`
+   `bash script/with-env.sh --network testnet 'INTERACTION_LAUNCH_TIMESTAMP=<unix ts, 00:00 UTC> forge script script/SetInteractionLaunch.s.sol --rpc-url "$<RPC_VAR>" --broadcast'`
    (reads the Diamond from the artifact; `ADMIN_PRIVATE_KEY`). Precedent: the
    midnight UTC of the relaunch day.
 3. **Base: arm D*** — no script exists:
@@ -1040,8 +1040,9 @@ such an asset. They are off at the deploy and go on later, per network:
 
 1. `--phase verify` green on every chain (§3.10) + per-lane limiter reads
    (§4.3).
-2. Launch report all `met` (`forge script script/Launch.s.sol --sig "report()" --rpc-url ...`
-   with `CHAIN_SLUG` set, as `phase_verify` runs it).
+2. Launch report all `met` (as `phase_verify` runs it; by hand, from `contracts/`:
+   `bash script/with-env.sh --network testnet 'CHAIN_SLUG=<slug> forge script script/Launch.s.sol --sig "report()" --rpc-url "$<RPC_VAR>"'`,
+   which reads the settings file and then the secrets).
 3. Reward reads (DeploymentRunbook "3b" post-step verification): identical
    `getInteractionLaunchTimestamp()` on all chains; Base
    `getDeliveredFreshBound()` remaining > 0.
