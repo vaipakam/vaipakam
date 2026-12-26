@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeFunctionData, getAddress } from 'viem';
 import { sanctionsListAbi, sourceHash } from './ofac-sanctions-diff.mjs';
-import { awaitFinality, failureReport, hasOutstanding, loadPublication, needsAlert, planChains, readConfig, runAdder, runChain, summarize, summarizeFailure } from './sanctions-adder.mjs';
+import { awaitFinality, failureReport, hasOutstanding, loadPublication, needsAlert, planChains, readAdditionsLeft, readConfig, runAdder, runChain, summarize, summarizeChain, summarizeFailure } from './sanctions-adder.mjs';
 import { SERVICE_CHAINS, loadDeployments } from './sanctions-service.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -35,7 +35,7 @@ function fakeChain(list, sent, overrides = {}) {
       blockHash: `0x${'c'.repeat(64)}`,
     }),
     latestVersion: async () => list.latest ?? list.version,
-    roles: async () => ({ adder: list.isAdder ?? true, remover: list.isRemover ?? false, owner: list.isOwner ?? false }),
+    roles: async () => ({ adder: list.isAdder ?? true, remover: list.isRemover ?? false, owner: list.isOwner ?? false, pendingOwner: list.isPendingOwner ?? false }),
     send: async (call, { onSubmitted }) => {
       sent.push(call);
       const hash = `0x${String(sent.length).padStart(64, '0')}`;
@@ -110,7 +110,7 @@ test('run: the list\'s daily cap holds the rest of a publication for a later UTC
   assert.equal(args[5], 1, 'the other is declared outstanding');
   assert.equal(first.chain.added.length, 1);
   assert.equal(first.chain.heldForLaterDay, 1);
-  assert.match(summarize(first.report), /1 addition\(s\) of this publication wait for the next UTC day/);
+  assert.match(summarize(first.report), /1 addition\(s\) of this publication wait under the list's daily cap on the adder; the runs of one or more later UTC days list them/);
   assert.doesNotMatch(summarize(first.report), /overstated/);
 
   left = 0;
@@ -127,6 +127,40 @@ test('run: the list\'s daily cap holds the rest of a publication for a later UTC
   assert.equal(args[5], 0, 'the publication is complete');
   assert.equal(nextDay.chain.heldForLaterDay, undefined);
   assert.equal(list.addresses.length, 3);
+});
+
+test('run: a daily limit that cannot be read stops the chain before anything is sent', async () => {
+  const LIST = getAddress(`0x${'5a'.repeat(20)}`);
+  const client = (left, code) => ({
+    readContract: async ({ address, functionName }) => {
+      assert.deepEqual([address, functionName], [LIST, 'adderAdditionsLeftToday']);
+      return left instanceof Error ? Promise.reject(left) : left;
+    },
+    getCode: async () => (code instanceof Error ? Promise.reject(code) : code),
+  });
+  const read = (...a) => readAdditionsLeft(client(...a), LIST, sanctionsListAbi());
+  const WITH_LIMIT = '0x608063c6ddf2f014';
+  assert.equal(await read(7n, WITH_LIMIT), 7);
+  await assert.rejects(read(new Error('timeout'), WITH_LIMIT), /could not be read \(timeout\); the next run reads it again/);
+  await assert.rejects(read(new Error('timeout'), new Error('also down')), /could not be read \(timeout\), nor whether it has a daily limit \(also down\)/);
+  await assert.rejects(read(new Error('returned no data'), undefined), /no contract code/);
+  // Only code that is shown to lack the read means "no limit".
+  assert.equal(await read(new Error('execution reverted'), '0x6080604052'), Infinity);
+
+  const r = await run({ version: 7n, addresses: [C] }, { additionsLeftToday: () => read(new Error('timeout'), WITH_LIMIT) });
+  assert.equal(r.report.status, 'failed');
+  assert.equal(r.chain.status, 'refused');
+  assert.match(r.chain.error, /could not be read \(timeout\)/);
+  assert.equal(r.sent.length, 0);
+});
+
+test('summary: additions waiting for the daily limit and unexplained ones carry their own numbers', () => {
+  const chain = (heldForLaterDay, pendingAdditions) => summarizeChain({ status: 'up-to-date', heldForLaterDay, pendingAdditions, pendingDelistings: 0 }, 'f.xml');
+  const both = chain(20, 30);
+  assert.match(both, /20 addition\(s\) of this publication wait/);
+  assert.match(both, /still declares 10 addition\(s\) outstanding that this publication does not supply/);
+  assert.doesNotMatch(chain(20, 20), /overstated/);
+  assert.doesNotMatch(chain(undefined, 10), /wait under/);
 });
 
 test('run: up to date when the list holds the recorded publication', async () => {
@@ -155,6 +189,10 @@ test('run: refuses a chain before sending when its list moved past the finalized
   assert.equal(r.sent.length, 0);
   r = await run({ version: 7n, addresses: [C], isOwner: true });
   assert.match(r.chain.error, /also the list's owner/);
+  assert.equal(r.sent.length, 0);
+  // So is one offered the ownership: it takes the list whenever it accepts.
+  r = await run({ version: 7n, addresses: [C], isPendingOwner: true });
+  assert.match(r.chain.error, /also the list's pending owner on this chain — an unattended key must be the adder alone/);
   assert.equal(r.sent.length, 0);
 });
 
@@ -648,7 +686,7 @@ test('sent: an applied chain lists only the transactions that reached the networ
     publication,
     readCurrent,
     latestVersion: async () => 7n,
-    roles: async () => ({ adder: true, remover: false, owner: false }),
+    roles: async () => ({ adder: true, remover: false, owner: false, pendingOwner: false }),
     maxChangesPerCall: 1,
     send: async (call, { onSubmitted }) => {
       n += 1;

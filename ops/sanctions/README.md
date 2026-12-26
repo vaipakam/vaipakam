@@ -46,8 +46,9 @@ It **never delists, never rolls back, and never runs on a mainnet**. Every
 refusal of the diff tool stops the run before anything is sent — a malformed
 or moved record, a delisting the file does not support, more delistings than
 the cap, an older or conflicting publication — as do a list that moved past
-the finalized block and a key that is not the list's adder alone (also a
-remover or the owner).
+the finalized block, a key that is not the list's adder alone (also a
+remover, the owner or an account offered the ownership) and a daily limit that
+could not be read.
 
 ## 2. The delister
 
@@ -450,8 +451,9 @@ recoverable by the owner and the Safe. The key cannot delist and cannot
 appoint anyone.
 
 The adder plans within the cap: it reads what the day still allows, lists
-that much, and reports the rest of the publication as waiting for the next
-UTC day. A large first population is faster through the Safe, which the cap
+that much, and reports the rest of the publication as waiting for one or
+more later UTC days. If the limit can't be read, the run sends nothing on that
+chain and is reported as failed; the next run reads it again. A large first population is faster through the Safe, which the cap
 does not limit.
 
 A stolen **delister** key can propose wrongful delistings, no more in total
