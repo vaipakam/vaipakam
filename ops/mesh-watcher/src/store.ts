@@ -19,6 +19,7 @@
  */
 
 import { classify, type Failure } from './errors';
+import type { EventCursor } from './eventAlerts';
 import type { StreakState } from './invariants';
 import { alertKeyChainId } from './rotation';
 // THE SHARED CHUNKER, reached by relative path rather than a package
@@ -36,8 +37,8 @@ export type StoreResult<T> =
 
 /** A write, described rather than prepared — see the module note. */
 export type StoreOp =
-  | { kind: 'saveStreak'; signal: string; chainId: number; state: StreakState; at: number }
-  | { kind: 'clearStreak'; signal: string; chainId: number }
+  | { kind: 'saveStreak'; signal: string; chainId: number; state: StreakState; at: number; slot?: number }
+  | { kind: 'clearStreak'; signal: string; chainId: number; slot?: number }
   | { kind: 'pruneStreaks'; keepChainIds: readonly number[] }
   | { kind: 'recordAlert'; key: string; fingerprint: string; at: number }
   /**
@@ -69,6 +70,20 @@ export type StoreOp =
       nextBlock: bigint;
       /** Whether the contract's first-scan notice has been delivered. */
       notified: boolean;
+      /** The address the position belongs to. */
+      address?: string;
+      at: number;
+    }
+  /**
+   * Fix a contract's first start block: inserted if there is no position for
+   * this address, and otherwise left alone.
+   */
+  | {
+      kind: 'startEventCursor';
+      chainId: number;
+      contract: string;
+      address: string;
+      nextBlock: bigint;
       at: number;
     };
 
@@ -86,12 +101,16 @@ export class AlertStore {
   async loadStreaks(signal: string): Promise<StoreResult<Map<number, StreakState>>> {
     try {
       const rows = await this.db
-        .prepare('SELECT chain_id, marker, streak FROM streak_state WHERE signal = ?')
+        .prepare('SELECT chain_id, marker, streak, last_slot FROM streak_state WHERE signal = ?')
         .bind(signal)
-        .all<{ chain_id: number; marker: string; streak: number }>();
+        .all<{ chain_id: number; marker: string; streak: number; last_slot: number | null }>();
       const out = new Map<number, StreakState>();
       for (const row of rows.results ?? []) {
-        out.set(row.chain_id, { marker: row.marker, streak: row.streak });
+        out.set(row.chain_id, {
+          marker: row.marker,
+          streak: row.streak,
+          ...(row.last_slot === null ? {} : { lastSlot: row.last_slot }),
+        });
       }
       return { ok: true, value: out };
     } catch (err) {
@@ -100,17 +119,28 @@ export class AlertStore {
   }
 
   /** The event-alert scan position of every watched contract on `chainId`. */
-  async loadEventCursors(
-    chainId: number,
-  ): Promise<StoreResult<Map<string, { nextBlock: bigint; notified: boolean }>>> {
+  async loadEventCursors(chainId: number): Promise<StoreResult<Map<string, EventCursor>>> {
     try {
       const rows = await this.db
-        .prepare('SELECT contract, next_block, start_notified FROM event_cursor WHERE chain_id = ?')
+        .prepare(
+          'SELECT contract, next_block, start_notified, address, previous_address FROM event_cursor WHERE chain_id = ?',
+        )
         .bind(chainId)
-        .all<{ contract: string; next_block: number; start_notified: number }>();
-      const out = new Map<string, { nextBlock: bigint; notified: boolean }>();
+        .all<{
+          contract: string;
+          next_block: number;
+          start_notified: number;
+          address: string | null;
+          previous_address: string | null;
+        }>();
+      const out = new Map<string, EventCursor>();
       for (const row of rows.results ?? []) {
-        out.set(row.contract, { nextBlock: BigInt(row.next_block), notified: row.start_notified === 1 });
+        out.set(row.contract, {
+          nextBlock: BigInt(row.next_block),
+          notified: row.start_notified === 1,
+          ...(row.address === null ? {} : { address: row.address }),
+          ...(row.previous_address === null ? {} : { previousAddress: row.previous_address }),
+        });
       }
       return { ok: true, value: out };
     } catch (err) {
@@ -215,23 +245,31 @@ export class AlertStore {
   private async build(op: StoreOp): Promise<D1PreparedStatement[]> {
     switch (op.kind) {
       case 'saveStreak':
+        // The slot guard is in the statement itself, so two deliveries of one
+        // scheduled time cannot both count, however they overlap.
         return [
           this.db
             .prepare(
-              `INSERT INTO streak_state (chain_id, signal, marker, streak, updated_at)
-             VALUES (?, ?, ?, ?, ?)
+              `INSERT INTO streak_state (chain_id, signal, marker, streak, updated_at, last_slot)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (chain_id, signal) DO UPDATE SET
                marker = excluded.marker,
                streak = excluded.streak,
-               updated_at = excluded.updated_at`,
+               updated_at = excluded.updated_at,
+               last_slot = excluded.last_slot
+             WHERE streak_state.last_slot IS NULL OR excluded.last_slot IS NULL
+                OR excluded.last_slot > streak_state.last_slot`,
             )
-            .bind(op.chainId, op.signal, op.state.marker, op.state.streak, op.at),
+            .bind(op.chainId, op.signal, op.state.marker, op.state.streak, op.at, op.slot ?? null),
         ];
       case 'clearStreak':
         return [
           this.db
-            .prepare('DELETE FROM streak_state WHERE signal = ? AND chain_id = ?')
-            .bind(op.signal, op.chainId),
+            .prepare(
+              `DELETE FROM streak_state WHERE signal = ? AND chain_id = ?
+             AND (last_slot IS NULL OR ? IS NULL OR last_slot < ?)`,
+            )
+            .bind(op.signal, op.chainId, op.slot ?? null, op.slot ?? null),
         ];
       case 'pruneStreaks': {
         if (op.keepChainIds.length === 0) return [this.db.prepare('DELETE FROM streak_state')];
@@ -252,16 +290,40 @@ export class AlertStore {
         return [
           this.db
             .prepare(
-              `INSERT INTO event_cursor (chain_id, contract, next_block, start_notified, updated_at)
-             VALUES (?, ?, ?, ?, ?)
+              `INSERT INTO event_cursor (chain_id, contract, next_block, start_notified, updated_at, address)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (chain_id, contract) DO UPDATE SET
                next_block = excluded.next_block,
                start_notified = excluded.start_notified,
-               updated_at = excluded.updated_at`,
+               updated_at = excluded.updated_at,
+               address = COALESCE(excluded.address, event_cursor.address)`,
             )
             // A block number is far below 2^53, so a JS number holds it
             // exactly; D1 binds numbers, not bigints.
-            .bind(op.chainId, op.contract, Number(op.nextBlock), op.notified ? 1 : 0, op.at),
+            .bind(
+              op.chainId,
+              op.contract,
+              Number(op.nextBlock),
+              op.notified ? 1 : 0,
+              op.at,
+              op.address?.toLowerCase() ?? null,
+            ),
+        ];
+      case 'startEventCursor':
+        return [
+          this.db
+            .prepare(
+              `INSERT INTO event_cursor (chain_id, contract, next_block, start_notified, updated_at, address)
+             VALUES (?, ?, ?, 0, ?, ?)
+             ON CONFLICT (chain_id, contract) DO UPDATE SET
+               previous_address = event_cursor.address,
+               address = excluded.address,
+               next_block = excluded.next_block,
+               start_notified = 0,
+               updated_at = excluded.updated_at
+             WHERE event_cursor.address IS NOT excluded.address`,
+            )
+            .bind(op.chainId, op.contract, Number(op.nextBlock), op.at, op.address.toLowerCase()),
         ];
       case 'recordAlert':
         return [

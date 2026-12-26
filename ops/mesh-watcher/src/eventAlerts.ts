@@ -481,6 +481,10 @@ export interface EventScanInput {
 export interface EventCursor {
   nextBlock: bigint;
   notified: boolean;
+  /** Absent on a position stored before the address was recorded. */
+  address?: string | null;
+  /** The address this position replaced, if the contract moved. */
+  previousAddress?: string | null;
 }
 
 /** One alerted event, with where it sits so the position can follow it. */
@@ -494,6 +498,8 @@ export interface ContractScan {
   address: Address;
   from: bigint;
   to: bigint;
+  /** No position was stored for this address: the first block is fixed now. */
+  firstStart: boolean;
   /** Set on a first scan: the key of the advisory naming where it started. */
   startNoticeKey: string | null;
   events: ScannedEvent[];
@@ -597,8 +603,17 @@ export function fitDetail(essential: string, tail: string | null, tx: string): s
   return room > 0 ? `${essential}\n${tail.slice(0, room)}\n${n}` : `${essential}\n${n}`;
 }
 
-function gapOf(chainId: number, detail: string): CoverageGap {
-  return { chainId, reason: 'no-rpc', source: 'event-logs', detail };
+function gapOf(chainId: number, detail: string, mark: string): CoverageGap {
+  return { chainId, reason: 'no-rpc', source: 'event-logs', detail, mark };
+}
+
+/**
+ * Whether a stored position belongs to this address. One stored without an
+ * address is taken only if it lies at or after this deployment's block.
+ */
+function positionIsFor(row: EventCursor, address: string, deployBlock: bigint | null): boolean {
+  if (row.address) return row.address.toLowerCase() === address.toLowerCase();
+  return deployBlock === null || row.nextBlock >= deployBlock;
 }
 
 interface DecodedLog {
@@ -619,6 +634,7 @@ interface DecodedLog {
 export async function scanEvents(input: EventScanInput): Promise<EventScan> {
   const out: EventScan = { findings: [], scans: [], gap: null, backlogBlocks: 0n };
   const failures: string[] = [];
+  const marks: string[] = [];
   /** Built on the first timelock call this tick: most ticks have none. */
   let targets: GovernanceTarget[] | undefined;
 
@@ -631,9 +647,11 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
     if (block.number === null) throw new Error('the finalized block has no number');
     finalized = block.number;
   } catch (err) {
+    const failure = classify(err, `finalized block on chain ${input.chainId}`);
     out.gap = gapOf(
       input.chainId,
-      `event alerts not read this tick — ${describeFailure(classify(err, `finalized block on chain ${input.chainId}`))}`,
+      `event alerts not read this tick — ${describeFailure(failure)}`,
+      `finalized-block:${failure.kind}`,
     );
     return out;
   }
@@ -642,7 +660,10 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
 
   for (const contract of present) {
     const address = input.addresses[contract.id]!;
-    const stored = input.cursors.get(contract.id);
+    const row = input.cursors.get(contract.id);
+    const stored = row && positionIsFor(row, address, input.deployBlock) ? row : undefined;
+    const movedFrom =
+      stored === undefined ? (row?.address ?? undefined) : (stored.previousAddress ?? undefined);
     const floor = input.deployBlock ?? 0n;
     const lookbackStart = finalized > input.initialLookback ? finalized - input.initialLookback : 0n;
     const from = stored?.nextBlock ?? (floor > lookbackStart ? floor : lookbackStart);
@@ -650,7 +671,7 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
     const to = from + input.logRange - 1n < finalized ? from + input.logRange - 1n : finalized;
     out.backlogBlocks += finalized - to;
 
-    const scan: ContractScan = { contract: contract.id, address, from, to, startNoticeKey: null, events: [] };
+    const scan: ContractScan = { contract: contract.id, address, from, to, firstStart: stored === undefined, startNoticeKey: null, events: [] };
 
     let logs: DecodedLog[];
     try {
@@ -665,9 +686,9 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
         strict: false,
       })) as unknown as DecodedLog[];
     } catch (err) {
-      failures.push(
-        `${contract.label}: ${describeFailure(classify(err, `event logs of ${contract.id} on chain ${input.chainId}`))}`,
-      );
+      const failure = classify(err, `event logs of ${contract.id} on chain ${input.chainId}`);
+      failures.push(`${contract.label}: ${describeFailure(failure)}`);
+      marks.push(`${contract.id}:${failure.kind}`);
       continue;
     }
 
@@ -679,8 +700,11 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
         severity: 'advisory',
         chainId: input.chainId,
         title: `${contract.label}: event alerts started`,
-        identity: [contract.id, from.toString()],
+        identity: [contract.id, from.toString(), address.toLowerCase()],
         detail:
+          (movedFrom && movedFrom.toLowerCase() !== address.toLowerCase()
+            ? `The watched address changed (it was ${movedFrom}). `
+            : '') +
           `First scan of ${contract.label} (${address}). Reading from block ${from}` +
           (input.deployBlock !== null && from === input.deployBlock
             ? ', the deploy block, so every event since deployment is covered.'
@@ -761,9 +785,31 @@ export async function scanEvents(input: EventScanInput): Promise<EventScan> {
   }
 
   if (failures.length > 0) {
-    out.gap = gapOf(input.chainId, `event alerts not read this tick for: ${failures.join('; ')}`);
+    out.gap = gapOf(
+      input.chainId,
+      `event alerts not read this tick for: ${failures.join('; ')}`,
+      marks.sort().join(','),
+    );
   }
   return out;
+}
+
+/**
+ * The first block of each contract read for the first time, stored once, so
+ * a later attempt cannot start past it. Written on every run, manual ones
+ * too; it moves no position already stored for the address.
+ */
+export function eventStartWrites(chainId: number, scan: EventScan, at: number): StoreOp[] {
+  return scan.scans
+    .filter((s) => s.firstStart)
+    .map((s) => ({
+      kind: 'startEventCursor',
+      chainId,
+      contract: s.contract,
+      address: s.address,
+      nextBlock: s.from,
+      at,
+    }));
 }
 
 /**
@@ -792,7 +838,7 @@ export function eventCursorWrites(
     const pending = s.events.filter((e) => !delivered.has(e.key)).map((e) => e.block);
     if (!notified) pending.push(s.from);
     const next = pending.length > 0 ? pending.reduce((a, b) => (b < a ? b : a)) : s.to + 1n;
-    ops.push({ kind: 'setEventCursor', chainId, contract: s.contract, nextBlock: next, notified, at });
+    ops.push({ kind: 'setEventCursor', chainId, contract: s.contract, nextBlock: next, notified, address: s.address, at });
     // Records the position has now passed are never read again, so their
     // acknowledgements can go. Anything at or after the new position keeps
     // its record, whatever happens to the next read (Codex #3301 r3).

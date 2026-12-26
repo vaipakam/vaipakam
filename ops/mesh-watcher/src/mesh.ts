@@ -175,6 +175,7 @@ export function repatDrawUnavailableGap(
     chainId,
     reason: 'view-unavailable',
     source: 'base-books-repat',
+    mark: failure.kind,
     detail:
       `getChainRepatriationDraw() could not be read for chain ${chainId} — ${describeFailure(failure)}.\n\n` +
       `The draw is UNKNOWN this tick, so the availability-formula, repat-cap AND keeper-cap checks for this chain did NOT run (substituting zero would page a false CRITICAL on any chain with a live repatriation). keeper-cap is included because its remaining-capacity figure is measured AFTER the repatriation draw, so an unreadable repat draw disables it too — the keeper draw's own capacity bound is NOT monitored in this window either.\n\n` +
@@ -204,6 +205,7 @@ export function keeperDrawUnavailableGap(
     chainId,
     reason: 'view-unavailable',
     source: 'base-books-keeper',
+    mark: failure.kind,
     detail:
       `getChainKeeperDraw() could not be read for chain ${chainId} — ${describeFailure(failure)}.\n\n` +
       `The draw is UNKNOWN this tick, so the availability-formula, keeper-cap AND (on the canonical chain) the base-self-inert keeper leg did NOT run (substituting zero would page a false CRITICAL on any chain with an armed keeper allocation, and the cap check has nothing to compare). Naming all three matters during an incident: the draw's capacity bound is NOT monitored in this window, and on Base the self-inertness leg is the ONLY check that would catch a keeper draw booked against the canonical id.\n\n` +
@@ -226,6 +228,7 @@ export function remittedRecycledUnavailableGap(chainId: number, err: unknown): C
     chainId,
     reason: 'view-unavailable',
     source: 'base-books-relocation',
+    mark: failure.kind,
     detail:
       `${view}() could not be read for chain ${chainId} — ${describeFailure(failure)}.\n\n` +
       `The acknowledged recycled share is UNKNOWN this tick, so the relocated-custody leg of base-ahead-of-chain did NOT run for this chain: an arrival credited as absorption instead of relocated custody is NOT being watched in this window.\n\n` +
@@ -345,6 +348,7 @@ export function repatPositionUnavailableGap(
     chainId,
     reason: 'view-unavailable',
     source: 'own-ledger-repat',
+    mark: failure.kind,
     detail:
       `getRepatriationPosition() could not be read on chain ${chainId} — ${describeFailure(failure)}.\n\n` +
       `The repatriated-out cumulative is UNKNOWN this tick, so bucket composition for this chain did NOT run (substituting zero would page a false CRITICAL after any real repatriation).\n\n` +
@@ -370,6 +374,7 @@ export function reattributionUnavailableGap(
     chainId,
     reason: 'view-unavailable',
     source: 'own-ledger-reattribution',
+    mark: failure.kind,
     detail:
       `getReconciliationTotals() could not be read on chain ${chainId} — ${describeFailure(failure)}.\n\n` +
       `The two reattribution cumulatives are UNKNOWN this tick, so bucket composition for this chain did NOT run (substituting zero would page a false CRITICAL after any real correction of a classification).\n\n` +
@@ -395,6 +400,7 @@ export function backingSnapshotUnavailableGap(
     chainId,
     reason: 'view-unavailable',
     source: 'own-ledger-backing',
+    mark: failure.kind,
     detail:
       `getRecycleBackingSnapshotV2() could not be read on chain ${chainId} — ${describeFailure(failure)}.\n\n` +
       `The balance / arrival-reservation tuple AND the custody activation state are UNKNOWN this tick, so the recovery-reservation backing check did NOT run for this chain (substituting zero would page a false CRITICAL after any real quarantine, substituting the reservation as zero would silently stop alarming on spent recovery backing, and assuming non-activation would apply the Diamond-only relation to custody that may be on the holder).\n\n` +
@@ -413,6 +419,7 @@ export function compositionUnavailableGap(
     chainId,
     reason: 'view-unavailable',
     source: 'own-ledger-composition',
+    mark: failure.kind,
     detail:
       `getRecycleCompositionPosition() could not be read on chain ${chainId} — ${describeFailure(failure)}.\n\n` +
       `Most likely a chain missed during a facet refresh. For this chain THIS TICK: bucket composition and the canonical-role cross-check did NOT run, and bucket coverage fell back to the pre-#1444 rule (strict on a mirror; not evaluated on the canonical chain, where a released remittance legitimately produces a shortfall and the figure that would explain it is the one missing).`,
@@ -779,6 +786,7 @@ export async function observeMesh(
       chainId: id,
       reason: 'no-rpc',
       source: 'base-books',
+      mark: classify(result.reason).kind,
       // CLASSIFIED, never forwarded — the classification boundary has to
       // hold here too, or a credential in an encoding the redactor does
       // not know still reaches the alert (#1443 r9).
@@ -842,6 +850,7 @@ export async function observeMesh(
           chainId: id,
           reason: 'no-rpc',
           source: 'own-ledger',
+          mark: classify(localResult.reason).kind,
           detail: describeFailure(
             classify(localResult.reason, `own-ledger read on chain ${id}`),
           ),
@@ -907,6 +916,7 @@ export async function observeMesh(
           chainId: id,
           reason: 'no-rpc',
           source: 'own-ledger',
+          mark: classify(err).kind,
           detail: describeFailure(
             classify(err, `own-ledger snapshot processing on chain ${id}`),
           ),
@@ -918,6 +928,7 @@ export async function observeMesh(
   return {
     canonicalChainId: config.canonicalChainId,
     expectedChainIds: rotation,
+    membershipCurrent: canonicalAge <= config.staleLocalSeconds && expected.length > 0,
     observedChainId,
     rotation,
     books,

@@ -74,6 +74,12 @@ export interface CoverageGap {
    * collided on one dedup key, sending one detail twice and discarding
    * the other (Codex #1443 r7).
    */
+  /**
+   * The kind of failure, and which contracts it hit, where the gap has one.
+   * Part of the alert's identity, so a second thing failing is told. Never
+   * an age, a height or a provider's own words.
+   */
+  mark?: string;
   source:
     | 'config'
     | 'base-books'

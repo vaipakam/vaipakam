@@ -12,22 +12,24 @@ import {
   verifyChainIdentity,
   type CoverageGap,
 } from './chains';
-import { deliverFindings } from './deliver';
+import { deliverFindings, verdictOf } from './deliver';
 import { classify, describeFailure } from './errors';
 import {
   EVENT_ALERT_CODES,
   assertEventAbiShape,
   eventCursorWrites,
+  eventStartWrites,
   scanEvents,
   type EventScan,
   type WatchedContractId,
 } from './eventAlerts';
 import { hashIdentity, makeFinding } from './finding';
 import { assessHealth } from './health';
+import { unjudgedCodes } from './judged';
 import { stepSignal, type Observation } from './signal';
 import { AlertStore, type StoreOp } from './store';
 import {
-  readAlertRepeatSeconds,
+  readAlertRepeatFallback,
   readConfig,
   readTelegramTarget,
   type Env,
@@ -177,6 +179,7 @@ async function runEventScan(
         reason: 'no-rpc',
         source: 'event-logs',
         detail: `event alerts not read this tick — ${describeFailure(cursors.failure)}`,
+        mark: `positions:${cursors.failure.kind}`,
       },
     };
   }
@@ -200,11 +203,12 @@ function pushStreak(
   chainId: number,
   transition: { action: 'save'; state: StreakState } | { action: 'clear' } | { action: 'keep' },
   at: number,
+  slot: number,
 ): void {
   if (transition.action === 'save') {
-    into.push({ kind: 'saveStreak', signal, chainId, state: transition.state, at });
+    into.push({ kind: 'saveStreak', signal, chainId, state: transition.state, at, slot });
   } else if (transition.action === 'clear') {
-    into.push({ kind: 'clearStreak', signal, chainId });
+    into.push({ kind: 'clearStreak', signal, chainId, slot });
   }
   // 'keep' — deliberately no write.
 }
@@ -233,8 +237,9 @@ export async function runTick(
   // advisory advertised as 1.5 hours of stasis (Codex #1443 r6).
   const persistState = options.persistState ?? true;
   const now = Math.floor(Date.now() / 1000);
-  let deliveryFailures = 0;
-  let deliveryVerified: boolean | null = null;
+  // The scheduled time this run is counted under, so one firing delivered
+  // twice advances a windowed run once.
+  const slot = options.scope?.kind === 'cron' ? options.scope.scheduledTimeMs : Date.now();
 
   try {
     // Fail before any read if the compiled ABI no longer matches what the
@@ -313,9 +318,12 @@ export async function runTick(
       const local = obs.freshLocals.get(books.chainId);
 
       const stuck = stuckSettlementCondition(books, local);
-      const stuckObs: Observation = stuck.holds
-        ? { state: 'holds', marker: stuck.marker }
-        : { state: 'clear' };
+      // Judged against Base's mesh as it is now, or not at all.
+      const stuckObs: Observation = !obs.membershipCurrent
+        ? { state: 'unknown' }
+        : stuck.holds
+          ? { state: 'holds', marker: stuck.marker }
+          : { state: 'clear' };
       const stuckOutcome = stepSignal(
         stuckPrior.get(books.chainId) ?? null,
         stuckObs,
@@ -326,8 +334,9 @@ export async function runTick(
           ? config.stuckWindowTicks
           : config.reportLagWindowTicks,
         persistState,
+        slot,
       );
-      pushStreak(streakWrites, STUCK_SIGNAL, books.chainId, stuckOutcome.transition, now);
+      pushStreak(streakWrites, STUCK_SIGNAL, books.chainId, stuckOutcome.transition, now, slot);
       if (stuckOutcome.fire) {
         findings.push(makeFinding({
           code: STUCK_SIGNAL,
@@ -363,7 +372,7 @@ export async function runTick(
       // intermittent RPC gaps erase up to 32.5 hours of valid evidence
       // repeatedly (Codex #1443 r7). Both sides are monotonic, so the
       // next real observation decides whether the run continues.
-      const lagObservable = local !== undefined;
+      const lagObservable = local !== undefined && obs.membershipCurrent;
       const firing = reportLagConditions(books, local).filter((c) => {
         // No local snapshot ⇒ UNKNOWN, not false. `stepSignal` keeps the
         // run rather than erasing it — see `signal.ts`.
@@ -377,6 +386,7 @@ export async function runTick(
           obs,
           config.reportLagWindowTicks,
           persistState,
+          slot,
         );
         pushStreak(
           streakWrites,
@@ -384,6 +394,7 @@ export async function runTick(
           books.chainId,
           outcome.transition,
           now,
+          slot,
         );
         return outcome.fire;
       });
@@ -452,7 +463,9 @@ export async function runTick(
         identity:
           gap.reason === 'chain-mismatch' && gap.observedChainId !== undefined
             ? [gap.reason, gap.source, String(gap.observedChainId)]
-            : [gap.reason, gap.source],
+            : gap.mark
+              ? [gap.reason, gap.source, gap.mark]
+              : [gap.reason, gap.source],
         severity: 'advisory',
         chainId: gap.chainId,
         title: 'Chain not covered this tick',
@@ -460,7 +473,7 @@ export async function runTick(
       }));
     }
 
-    if (stateAvailable && persistState) {
+    if (stateAvailable && persistState && obs.membershipCurrent) {
       streakWrites.push(
         // Runs for chains that have LEFT the mesh are stale — a later
         // re-add must serve its full window, not resume the old count.
@@ -474,7 +487,8 @@ export async function runTick(
           kind: 'retainAlerts',
           keepKeys: findings.map((f) => f.key),
           ownedChainIds: ownedAlertChainIds(obs.observedChainId),
-          spareCodes: EVENT_ALERT_CODES,
+          // Also spared: whatever this tick could not judge.
+          spareCodes: [...EVENT_ALERT_CODES, ...unjudgedCodes(obs, gaps)],
         },
       );
     }
@@ -490,6 +504,21 @@ export async function runTick(
       now,
       dedupAvailable: stateAvailable,
       writes: streakWrites,
+      // The event pass's position moves only after delivery, and only past
+      // what was delivered (`eventCursorWrites`). A manual run never moves
+      // it, like the streaks: the next cron tick reads the same events, and
+      // repeat suppression keeps an alert this run already sent from going
+      // out twice. What a manual run does store is a FIRST start block
+      // (`eventStartWrites`), or each run would start from a later one.
+      cursorWrites:
+        eventScan && stateAvailable && obs.observedChainId !== null
+          ? (delivered) => [
+              ...eventStartWrites(obs.observedChainId!, eventScan, now),
+              ...(persistState
+                ? eventCursorWrites(obs.observedChainId!, eventScan, delivered, now)
+                : []),
+            ]
+          : undefined,
       probeText: options.probeDelivery
         ? `✅ vaipakam-mesh-watcher delivery probe — manual POST /run. ` +
           `Chain observed: ${obs.observedChainId === null ? 'none' : chainLabel(obs.observedChainId)} ` +
@@ -508,24 +537,10 @@ export async function runTick(
         }),
     });
 
-    // The event pass's position moves only after delivery, and only past
-    // what was delivered (`eventCursorWrites`). A manual run never moves
-    // it, like the streaks: the next cron tick reads the same events, and
-    // repeat suppression keeps an alert this run already sent from going
-    // out twice.
-    let cursorDegraded = false;
-    if (eventScan && stateAvailable && persistState && obs.observedChainId !== null) {
-      const committed = await store.commit(
-        eventCursorWrites(obs.observedChainId, eventScan, delivery.delivered, now),
-      );
-      if (!committed.ok) {
-        // Not lost: the events are read again next tick and suppressed as
-        // already sent. Reported so the position does not silently stall.
-        cursorDegraded = true;
-        console.error(
-          `mesh-watcher: event-alert position not saved — ${describeFailure(committed.failure)}`,
-        );
-      }
+    if (delivery.storage.cursors) {
+      // Not lost: the events are read again next tick and suppressed as
+      // already sent. Reported so the position does not silently stall.
+      console.error(`mesh-watcher: event-alert position not saved — ${delivery.storage.cursors}`);
     }
 
     const critical = findings.filter((f) => f.severity === 'critical').length;
@@ -538,10 +553,10 @@ export async function runTick(
     const health = assessHealth({
       criticalFindings: ledgerCritical,
       deliveryConfigured,
-      deliveryFailures: delivery.failures,
+      deliveryFailures: delivery.rejected,
       deliveryVerified: delivery.verified,
       coverageGaps: gaps.length,
-      stateDegraded: delivery.stateDegraded || cursorDegraded,
+      stateDegraded: delivery.stateDegraded,
     });
     return {
       // Undeliverable alerts are not a healthy state, however clean the
@@ -556,8 +571,8 @@ export async function runTick(
       unhealthyBecause: health.failing,
       deliveryConfigured,
       deliveryVerified: delivery.verified,
-      deliveryFailures: delivery.failures,
-      stateDegraded: delivery.stateDegraded || cursorDegraded,
+      deliveryFailures: delivery.rejected,
+      stateDegraded: delivery.stateDegraded,
       chainsObserved: obs.books.length,
       observedChainId: obs.observedChainId,
       rotation: [...obs.rotation],
@@ -596,12 +611,13 @@ export async function runTick(
     // may itself be what failed — see `readTelegramTarget`. The repeat
     // window falls back to its default here for the same reason.
     const telegram = readTelegramTarget(env);
-    const config = {
-      telegram,
-      // The operator's configured cadence, resolved independently of
-      // whatever knob made the tick throw.
-      alertRepeatSeconds: readAlertRepeatSeconds(env),
-    };
+    // The operator's configured cadence, resolved independently of
+    // whatever knob made the tick throw.
+    const repeat = readAlertRepeatFallback(env);
+    const config = { telegram, alertRepeatSeconds: repeat.seconds };
+    let attempted = 0;
+    let rejected = 0;
+    let stateDegraded = false;
     if (config.telegram) {
       // Route the self-failure alert through the same quiet window where
       // possible: an RPC or config outage lasts hours, and one message per
@@ -620,6 +636,7 @@ export async function runTick(
         now,
       );
       const due = picked.ok ? picked.value.length > 0 : true;
+      stateDegraded = !picked.ok;
 
       if (due) {
         const ok = await sendOpsMessage(
@@ -630,14 +647,19 @@ export async function runTick(
             chainLabel: 'n/a',
             detail: message,
             footer:
-              'The watcher itself is down — every invariant it checks is UNVERIFIED until this clears.',
+              'The watcher itself is down — every invariant it checks is UNVERIFIED until this clears.' +
+              (repeat.fallbackUsed
+                ? ` ALERT_REPEAT_SECONDS could not be read, so this alert repeats on the default of ${repeat.seconds} s.`
+                : ''),
           }),
         );
-        if (!ok) deliveryFailures += 1;
+        attempted += 1;
+        if (!ok) rejected += 1;
         if (ok) {
-          await store.commit([
+          const committed = await store.commit([
             { kind: 'recordAlert', key: candidate.key, fingerprint: candidate.fingerprint, at: now },
           ]);
+          if (!committed.ok) stateDegraded = true;
         }
       }
     }
@@ -645,9 +667,9 @@ export async function runTick(
     return {
       ok: false,
       deliveryConfigured: telegram !== null,
-      deliveryVerified,
-      deliveryFailures,
-      stateDegraded: true,
+      deliveryVerified: verdictOf(attempted, rejected),
+      deliveryFailures: rejected,
+      stateDegraded,
       unhealthyBecause: ['tick failed before completion'],
       chainsObserved: 0,
       observedChainId: null,
