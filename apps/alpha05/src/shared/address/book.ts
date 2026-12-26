@@ -48,6 +48,9 @@ export interface AddressBook {
   state: 'ok' | 'off' | 'unreadable';
   /** Stored items this build cannot read, written back unchanged. */
   keptAside: { entries: unknown[]; pending: unknown[] };
+  /** The stored text this book was read from, so that an action on what the
+   *  page shows can tell that another tab changed it since. */
+  raw?: string;
 }
 
 const bare = (state: AddressBook['state']): AddressBook => ({ entries: [], pending: [], state, keptAside: { entries: [], pending: [] } });
@@ -131,7 +134,9 @@ function storedBook(k: string, storage: Pick<Storage, 'getItem'> | null): Addres
   if (!storage) return bare('off');
   try {
     const raw = storage.getItem(k);
-    return raw === null ? bare('ok') : parseBook(JSON.parse(raw));
+    if (raw === null) return bare('ok');
+    const book = parseBook(JSON.parse(raw));
+    return book.state === 'unreadable' ? book : { ...book, raw };
   } catch {
     return bare('unreadable');
   }
@@ -145,11 +150,10 @@ export function readBook(chainId: number, account: Hex, storage: Pick<Storage, '
 function writeBook(k: string, next: AddressBook, storage: Pick<Storage, 'setItem'> | null = safeStorage()): void {
   try {
     if (!storage) throw new Error('no storage');
-    storage.setItem(
-      k,
-      JSON.stringify({ entries: [...next.entries, ...next.keptAside.entries], pending: [...next.pending, ...next.keptAside.pending] }),
-    );
+    const raw = JSON.stringify({ entries: [...next.entries, ...next.keptAside.entries], pending: [...next.pending, ...next.keptAside.pending] });
+    storage.setItem(k, raw);
     unsaved.delete(k);
+    next = { ...next, raw };
   } catch {
     unsaved.set(k, next);
   }
@@ -162,7 +166,11 @@ function writeBook(k: string, next: AddressBook, storage: Pick<Storage, 'setItem
  * just before the write; a book that cannot be read is never written over,
  * and the caller is told (false).
  */
-function change(chainId: number, account: Hex, edit: (b: AddressBook) => Pick<AddressBook, 'entries' | 'pending'>): boolean {
+function change(
+  chainId: number,
+  account: Hex,
+  edit: (b: AddressBook) => Pick<AddressBook, 'entries' | 'pending'> & Partial<Pick<AddressBook, 'keptAside'>>,
+): boolean {
   const k = key(chainId, account);
   const storage = safeStorage();
   if (storedBook(k, storage).state === 'unreadable') {
@@ -173,6 +181,28 @@ function change(chainId: number, account: Hex, edit: (b: AddressBook) => Pick<Ad
   const b = readBook(chainId, account, storage);
   writeBook(k, { ...b, ...edit(b) });
   return true;
+}
+
+/**
+ * The reader's explicit choice to remove the items kept aside, and nothing
+ * else. `seenRaw` is the stored text the page showed; if it changed since,
+ * nothing is removed and the page reads again. An unreadable book is
+ * refused, as by every writer.
+ */
+export function forgetKept(chainId: number, account: Hex, seenRaw: string): boolean {
+  const k = key(chainId, account);
+  let now: string | null;
+  try {
+    now = safeStorage()?.getItem(k) ?? null;
+  } catch {
+    now = null;
+  }
+  if (now !== seenRaw) {
+    snapshots.delete(k);
+    for (const l of listeners) l();
+    return false;
+  }
+  return change(chainId, account, (b) => ({ entries: b.entries, pending: b.pending, keptAside: { entries: [], pending: [] } }));
 }
 
 /** The reader's explicit choice to replace a book that cannot be read. */

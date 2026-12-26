@@ -119,8 +119,10 @@ export function knownAddresses(
     used !== null && used.destinations !== null && used.pending !== null && used.signers !== null && used.nominees !== null && used.keepers !== null;
   // A saved book not read in full could hold the very address a look-alike
   // imitates.
-  const bookWhole = book.state !== 'unreadable' && book.keptAside.entries.length === 0 && book.keptAside.pending.length === 0;
-  const state = !bookWhole ? 'failed' : read === 'ready' && answered ? 'complete' : read === 'reading' && used === null ? 'reading' : 'failed';
+  const bookProblem =
+    book.state === 'unreadable' ? 'unreadable' : book.keptAside.entries.length + book.keptAside.pending.length > 0 ? 'kept' : undefined;
+  if (bookProblem !== undefined) return { list, state: 'failed', bookProblem };
+  const state = read === 'ready' && answered ? 'complete' : read === 'reading' && used === null ? 'reading' : 'failed';
   return { list, state };
 }
 

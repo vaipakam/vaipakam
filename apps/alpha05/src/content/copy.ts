@@ -3114,6 +3114,10 @@ export const copy = {
     knownSaved: B('Saved as “{{label}}”.'),
     knownOwn: B('This is your own wallet.'),
     knownOther: B('You already use this address.'),
+    knownBook: A(
+      'Your saved addresses in this browser were not read in full, so a look-alike of one of them cannot be ruled out. Nothing can be saved until this is settled in the address book.',
+    ),
+    openBook: B('Open the address book'),
     knownReading: B('Reading the addresses you already use, to check this one against them…'),
     knownFailed: A(
       'The addresses you already use could not all be read, so a look-alike of one of them cannot be ruled out. Nothing can be saved until they are read; try again shortly.',
@@ -3135,6 +3139,12 @@ export const copy = {
     startNew: B('Start a new book'),
     keptAside: A('{{count}} saved item(s) can’t be read. They are kept unchanged.'),
     refused: A('Not saved: your saved addresses could not be read.'),
+    keptText: B('Items that can’t be read, as stored'),
+    copyKept: B('Copy the items'),
+    removeKept: B('Remove the {{count}} item(s) that can’t be read'),
+    removeKeptNote: A('Removed items can’t be recovered. They are removed from this browser only, and any address among them will no longer be compared when you enter a new one.'),
+    removeKeptConfirm: B('Yes, remove them'),
+    removeKeptCancel: B('Keep them'),
     notStored: A('This browser would not store the list, so it lasts only until you leave this page.'),
     empty: B('No saved addresses yet.'),
     kindWallet: B('Verified wallet'),

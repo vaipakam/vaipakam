@@ -17,7 +17,7 @@ import { formatUtc } from '../ui/format';
 import { consentStands, consentSubject } from '../ui/consentFor';
 import { Notice } from '../ui/Notice';
 import { AddressEntry, entryReady, FullAddress } from './AddressEntry';
-import { addPending, bookSnapshot, bookStored, dropPending, LABEL_MAX, provePending, readBook, removeEntry, saveEntry, startNewBook, subscribeBook, type AddressBook, type PendingProof } from './book';
+import { addPending, bookSnapshot, bookStored, dropPending, forgetKept, LABEL_MAX, provePending, readBook, removeEntry, saveEntry, startNewBook, subscribeBook, type AddressBook, type PendingProof } from './book';
 import { classifyCandidate, type KnownAddresses } from './lookalike';
 import { CHALLENGE_LIFETIME_S, decodeProof, encodeChallenge, newChallenge, verifyProof } from './proof';
 
@@ -97,11 +97,7 @@ export function AddressBookSection({ chain, own, known }: Props) {
           </p>
         </div>
       )}
-      {aside > 0 && (
-        <Notice tone="warn" tier="A">
-          {format('book.keptAside', { count: String(aside) })}
-        </Notice>
-      )}
+      {aside > 0 && <KeptItems chain={chain} own={own} book={book} />}
       {unreadable ? null : book.entries.length === 0 ? (
         <p className="tier-b" data-testid="address-book-empty">
           {text('book.empty')}
@@ -130,6 +126,65 @@ export function AddressBookSection({ chain, own, known }: Props) {
       {!unreadable && <AddAddress chain={chain} own={own} known={known} onWritten={written} />}
       <WhyLink summaryKey="address.whySummary" detailKey="address.why" />
     </section>
+  );
+}
+
+/** How much of the kept text is shown; the copy button gives all of it. */
+const KEPT_SHOWN = 600;
+
+/** The items this build cannot read, shown as the text stored, with the one
+ *  action that removes them, on a second step. */
+function KeptItems({ chain, own, book }: { chain: SupportedChain; own: OwnStateClient; book: AddressBook }) {
+  const { text, format } = useCopy();
+  const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const count = String(book.keptAside.entries.length + book.keptAside.pending.length);
+  const all = JSON.stringify([...book.keptAside.entries, ...book.keptAside.pending], null, 2);
+  const raw = book.raw;
+  return (
+    <div data-testid="address-book-kept">
+      <Notice tone="warn" tier="A">
+        {format('book.keptAside', { count })}
+      </Notice>
+      <textarea readOnly rows={4} value={all.length > KEPT_SHOWN ? `${all.slice(0, KEPT_SHOWN)}…` : all} aria-label={text('book.keptText')} />
+      {raw !== undefined && <p className="tier-a">{text('book.removeKeptNote')}</p>}
+      <p className="actions">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            navigator.clipboard.writeText(all).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? text('book.copied') : text('book.copyKept')}
+        </button>
+        {raw !== undefined && !confirming && (
+          <button type="button" className="btn" onClick={() => setConfirming(true)}>
+            {format('book.removeKept', { count })}
+          </button>
+        )}
+      </p>
+      {raw !== undefined && confirming && (
+        <p className="actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              forgetKept(chain.chainId, own.account, raw);
+              setConfirming(false);
+            }}
+          >
+            {text('book.removeKeptConfirm')}
+          </button>
+          <button type="button" className="btn" onClick={() => setConfirming(false)}>
+            {text('book.removeKeptCancel')}
+          </button>
+        </p>
+      )}
+    </div>
   );
 }
 
