@@ -123,7 +123,10 @@ export function patterns(values) {
       else add(name, what, piece);
       add(name, `${what}, URL-encoded`, encodeURIComponent(piece));
       add(name, `${what}, URL-encoded`, encodeURIComponent(piece).replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()));
-      add(name, `${what}, JSON-escaped`, piece.replace(/\//g, '\\/'));
+      // JSON always escapes quotes, backslashes and control characters; some writers escape "/" too.
+      const json = JSON.stringify(piece).slice(1, -1);
+      add(name, `${what}, JSON-escaped`, json);
+      add(name, `${what}, JSON-escaped`, json.replaceAll('/', '\\/'));
       for (const f of base64Forms(piece)) {
         add(name, `${what}, base64`, f);
         add(name, `${what}, base64`, f.replace(/\+/g, '-').replace(/\//g, '_'));

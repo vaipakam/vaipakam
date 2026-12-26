@@ -52,6 +52,12 @@ for (const [form, text] of [
     assert.match(p[0], /x\.log holds (BASE_SEPOLIA_RPC_URL|ADMIN_PRIVATE_KEY)/);
   });
 
+test('finds a value with a quote or a backslash after JSON escaped it, with or without "/" escaped', () => {
+  const odd = [['BASE_SEPOLIA_RPC_URL', 'Qw"7f_x\\K2m/9ZpLw4Tn8']];
+  const json = JSON.stringify({ v: odd[0][1] });
+  for (const text of [json, json.replaceAll('/', '\\/')]) assert.equal(checkPaths([folder({ 'x.log': text })], odd).problems.length, 1, text);
+});
+
 test('finds base64 wherever the value starts and ends in the encoded text', () => {
   for (const before of ['', 'a', 'ab', 'abc'])
     for (const behind of ['', 'z', 'zy', 'zyx'])
