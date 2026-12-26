@@ -68,5 +68,30 @@ want="$(sed -n 's/^ADMIN_ADDRESS=//p' "$CONTRACTS/deployments/testnets.settings.
 with --network other 'true'; [ $? = 2 ] \
   && echo "ok    with-env refuses an unknown set" || { fails=$((fails + 1)); echo "FAIL  with-env unknown set"; }
 
+# pause-all-chains.sh reads each chain's settings from the file of its networks.
+T="$WORK/pause/contracts"; mkdir -p "$T/script/lib" "$T/deployments/base-sepolia" "$T/deployments/base" "$WORK/bin"
+cp "$SCRIPT_DIR/pause-all-chains.sh" "$T/script/"; cp "$SCRIPT_DIR"/lib/{load-env,deploy-env}.sh "$T/script/lib/"
+for c in base-sepolia base; do echo '{"diamond":"0xd1","timelock":"0x71"}' > "$T/deployments/$c/addresses.json"; done
+for t in bash dirname basename date mkdir find sort jq cat seq grep sed head tail printf realpath tr cut mktemp rm; do ln -sf "$(command -v "$t")" "$WORK/bin/$t"; done
+pause() { # pause CHAIN [NAME=value...] -- ARGS
+  local c="$1" e=(); shift; while [ "$1" != -- ]; do e+=("$1"); shift; done; shift
+  env -i PATH="${P:-$WORK/bin}" HOME="$WORK" "${e[@]}" bash "$T/script/pause-all-chains.sh" --chains "$c" "$@" 2>&1
+}
+pcase() { local name="$1" want="$2" pat="$3" out st=0; shift 3; out="$(pause "$@")" || st=$?
+  if [ "$st" = "$want" ] && grep -q -- "$pat" <<<"$out"; then echo "ok    $name"
+  else fails=$((fails + 1)); echo "FAIL  $name (exit $st)"; sed 's/^/      /' <<<"$out" | tail -8; fi; }
+printf 'POST_HANDOVER=1\nUNPAUSE_TIMELOCK_DELAY=172800\nUNPAUSE_TIMELOCK_SALT=0x5a\nPAUSER_ADDRESS=0xsafe\n' > "$T/deployments/testnets.settings.env"
+pcase 'unpause without cast stops on a chain its settings call handed over' 1 "POST_HANDOVER=1 but 'cast'" base-sepolia -- --unpause-calldata
+pcase 'an explicit value in the environment wins' 0 'direct calls above are valid here' base-sepolia POST_HANDOVER=0 -- --unpause-calldata
+pcase 'unpause stops when a chain has no settings file' 1 'settings of base could not be read' base -- --unpause-calldata
+pcase 'unless the environment says it' 0 'direct calls above are valid here' base POST_HANDOVER=0 -- --unpause-calldata
+pcase 'pause shows the settings file'"'"'s Pauser Safe' 0 'Pauser Safe: 0xsafe' base-sepolia -- --self-test
+pcase 'pause never stops on a missing settings file' 0 'diamond  *to=0xd1' base -- --self-test
+printf '#!/bin/sh\necho "cast:$*"\n' > "$WORK/bin/cast"; chmod +x "$WORK/bin/cast"
+pcase 'the timelock wait comes from the settings' 0 '0x5a 172800' base-sepolia -- --unpause-calldata
+printf 'not a line\n' > "$T/deployments/testnets.settings.env"
+pcase 'unpause stops on a settings file that cannot be read' 1 'settings of base-sepolia could not be read' base-sepolia -- --unpause-calldata
+pcase 'pause does not' 0 'diamond  *to=0xd1' base-sepolia -- --self-test
+
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }
 echo "all passed"
