@@ -61,6 +61,8 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MARKS } from '../../contracts/script/lib/review-marks.mjs';
 
 export const REVIEW_BASE_PREFIX = 'claude/review-';
@@ -507,7 +509,7 @@ async function main(argv) {
   if (!reportOnly && result.verdict !== 'pass') process.exit(1);
 }
 
-main(process.argv.slice(2)).catch(() => {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main(process.argv.slice(2)).catch(() => {
   // Never print the error object: it can carry a request's text.
   console.log('REVIEW_FINDINGS_VERDICT=refuse');
   console.log('  - the check could not run');

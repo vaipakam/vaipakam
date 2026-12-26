@@ -63,7 +63,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findSolc } from './check-signer-seam.mjs';
 import { atCommit, declarationHashes, hashOf, KINDS, normalize, ownSpan, resolvedUnits, sourceIdAt } from './lib/declaration-hash.mjs';
-import { MARKS } from './lib/review-marks.mjs';
+import { MARKS, THREAD_FIELDS } from './lib/review-marks.mjs';
 import { mostDerived, routedCallAt } from './refactor-reports.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -95,7 +95,7 @@ const typeText = (t) => {
     case 'UserDefinedTypeName':
       return t.pathNode?.name ?? t.name ?? '?';
     case 'ArrayTypeName':
-      return `${typeText(t.baseType)}[]`;
+      return `${typeText(t.baseType)}[${t.length ? t.length.value ?? t.length.name ?? '?' : ''}]`;
     case 'Mapping':
       return `mapping(${typeText(t.keyType)}=>${typeText(t.valueType)})`;
     case 'FunctionTypeName':
@@ -182,7 +182,9 @@ function fieldRows(node, bytes, line) {
  * With `hashesFor` ({@link declarationHashes}, which needs a resolved tree)
  * each also carries `hashes`, `[{ hash, contracts }]`: one per meaning, with
  * the contracts it has that meaning in. `hash` stands for the declaration as a
- * whole: its one hash, or a hash of them all.
+ * whole: its one hash, or a hash of them all. `relied` is the hash of the text
+ * of what it calls by a full name; the ledger does not use it, the second round
+ * does.
  */
 export function declarationsOf(path, ast, bytes, hashesFor) {
   const out = [];
@@ -204,6 +206,7 @@ export function declarationsOf(path, ast, bytes, hashesFor) {
     if (node.nodeType === 'StructDefinition') d.fields = fieldRows(node, bytes, line);
     if (hashesFor) {
       d.hashes = hashesFor(node);
+      d.relied = hashesFor.relied(node);
       d.hash = d.hashes.length === 1 ? d.hashes[0].hash : hashOf(d.hashes.map((h) => h.hash).sort().join('\n'));
     }
     out.push(d);
@@ -369,6 +372,22 @@ export const treeDeclarations = (root, solc) => unitDeclarations(resolvedUnits(r
 /** The declarations of contracts/src as `commit` has it. The working tree is not read. */
 export const declarationsAtCommit = (commit, solc) => atCommit(CONTRACTS_DIR, commit, (root) => treeDeclarations(root, solc));
 
+/**
+ * `declsAt(commit)` for every check that reads several commits: one resolved
+ * tree for each different source tree, never a build. The working tree stands
+ * for a commit with the same sources.
+ */
+export function treesAt(solc) {
+  const clean = spawnSync('git', ['status', '--porcelain', '--', 'src', 'lib', 'remappings.txt'], { cwd: CONTRACTS_DIR, encoding: 'utf8' }).stdout.trim() === '';
+  const now = clean ? sourceIdAt(CONTRACTS_DIR, 'HEAD') : null;
+  const trees = new Map();
+  return (commit) => {
+    const id = sourceIdAt(CONTRACTS_DIR, commit);
+    if (!trees.has(id)) trees.set(id, id === now ? treeDeclarations(CONTRACTS_DIR, solc) : declarationsAtCommit(commit, solc));
+    return trees.get(id);
+  };
+}
+
 // ─── Ledger and report ───────────────────────────────────────────────────
 
 export function readJson(p, fallback) {
@@ -525,7 +544,7 @@ export function ledgerProblems(ledger, declsAt) {
       continue;
     }
     if (!MARKS.some((m) => e[m])) problems.push(`entry ${hash.slice(0, 12)}: carries no mark`);
-    for (const k of Object.keys(e)) if (![...MARKS, 'commit', 'firstReaderThread', 'secondReaderThread', 'secondReadBy', 'fixThread', 'crossReviewThread', 'secondReadAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
+    for (const k of Object.keys(e)) if (![...MARKS, ...THREAD_FIELDS, 'commit', 'secondReadBy', 'secondReadAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
     const { wrote, readFirst, read } = workedOn(hash, e);
     if (e.firstRead && !e.firstReaderThread) problems.push(`entry ${hash.slice(0, 12)}: a first security read names no thread`);
     if (e.secondReadBy !== undefined && e.secondReadBy !== OUTSIDE_REVIEWER) problems.push(`entry ${hash.slice(0, 12)}: secondReadBy is only ever ${OUTSIDE_REVIEWER}`);
@@ -1561,16 +1580,7 @@ export async function main(argv = process.argv.slice(2)) {
     if (jsonOut) writeFileSync(jsonOut, `${JSON.stringify(r, null, 2)}\n`);
     return 0;
   }
-  // check: one resolved tree for each different source tree the entries name,
-  // never a build. The working tree stands for a commit with the same sources.
-  const clean = spawnSync('git', ['status', '--porcelain', '--', 'src', 'lib', 'remappings.txt'], { cwd: CONTRACTS_DIR, encoding: 'utf8' }).stdout.trim() === '';
-  const now = clean ? sourceIdAt(CONTRACTS_DIR, 'HEAD') : null;
-  const trees = new Map();
-  const problems = ledgerProblems(ledger, (commit) => {
-    const id = sourceIdAt(CONTRACTS_DIR, commit);
-    if (!trees.has(id)) trees.set(id, id === now ? here() : declarationsAtCommit(commit, solc));
-    return trees.get(id);
-  });
+  const problems = ledgerProblems(ledger, treesAt(solc));
   for (const p of problems) console.error(`  ✗ ${p}`);
   if (!problems.length) console.log(`  ✓ review-coverage ledger: ${Object.keys(ledger.entries ?? {}).length} entries, every hash a declaration at its commit`);
   return problems.length ? 1 : 0;

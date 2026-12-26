@@ -15,6 +15,11 @@ is made this way and checked the same way.
   and no bypass list. Setting it is an owner step.
 - The commit to tag is on `main`, its CI is green, and nothing is waiting to
   land on it.
+- For any tag after `v0.9-pre-refactor`: the second round is complete for this
+  commit (#5016), so `node contracts/script/second-round.mjs gate` passes in a
+  checkout with the full history and tags. The record generator asks this
+  itself and writes nothing otherwise, and the release gate asks it again when
+  the tag is pushed.
 - You can sign tags (`git config user.signingkey` and `gpg.format` set), with
   a key GitHub shows as verified for the account that pushes.
 

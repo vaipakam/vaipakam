@@ -10,3 +10,11 @@
  * check stays free of the coverage tool's compiler reads.
  */
 export const MARKS = ['firstRead', 'secondRead', 'reviewer', 'specification', 'crossReview'];
+
+/**
+ * The ledger fields that name a thread which took part in a declaration's
+ * review: who read it, who wrote its fix, who cross-reviewed it. The one list;
+ * the ledger check allows these and the second round refuses a run by any of
+ * them, so a renamed field cannot leave one of the two behind.
+ */
+export const THREAD_FIELDS = ['firstReaderThread', 'secondReaderThread', 'fixThread', 'crossReviewThread'];

@@ -21,7 +21,9 @@
  * A name written with its library or contract in front (`LibX.f`) folds in
  * nothing: the text already says which declaration it is, and that one has a
  * hash of its own. Where an import renamed the library (`T.f`), the text does
- * not say it, so the library's header is folded in.
+ * not say it, so the library's header is folded in. What such names say is
+ * answered apart, by `relied(node)`: the second round reads a caller again when
+ * the function or constant it calls by a full name was edited (#5016).
  *
  * Code the pass leaves out (an interface, code under src/vendor/ or lib/) has
  * no review of its own, so an edit there would reach nobody. Its hash is
@@ -137,6 +139,9 @@ export function ownSpan(node, bytes) {
  * own declaration names the file). `leftOut({ path, contractKind })` says
  * whether the pass leaves out a declaration of src/, given the kind of the
  * contract it is or sits in; code outside src/ always is.
+ * `of.relied(node)` is one hash of the text of every function, modifier and
+ * constant the declaration names with its library or contract in front, or null
+ * when there is none.
  */
 export function declarationHashes(units, read, leftOut) {
   const decl = new Map(); // node id → { node, owner, path }
@@ -179,10 +184,16 @@ export function declarationHashes(units, read, leftOut) {
 
   /** The names in one declaration that fold something in, in source order: `{ at, id, how }`. */
   const names = new Map();
+  const reliedOn = new Map(); // id → the ids it names in full, types and events left out
+  const RELIED = new Set(['FunctionDefinition', 'ModifierDefinition', 'VariableDeclaration']);
   const namesIn = (id) => {
     if (names.has(id)) return names.get(id);
     const { node } = decl.get(id);
     const out = [];
+    const relied = new Set();
+    const rely = (target) => {
+      if (RELIED.has(decl.get(target)?.node.nodeType)) relied.add(target);
+    };
     const add = (n, target, how = 'name') => {
       if (decl.has(target)) out.push({ at: Number(n.src.split(':')[0]), id: target, how });
     };
@@ -201,8 +212,10 @@ export function declarationHashes(units, read, leftOut) {
           add(n, n.referencedDeclaration);
           return undefined;
         case 'IdentifierPath':
-          if (n.name.includes('.')) qualified(n, n.name.split('.')[0], decl.get(n.referencedDeclaration)?.owner, n.referencedDeclaration);
-          else add(n, n.referencedDeclaration);
+          if (n.name.includes('.')) {
+            rely(n.referencedDeclaration);
+            qualified(n, n.name.split('.')[0], decl.get(n.referencedDeclaration)?.owner, n.referencedDeclaration);
+          } else add(n, n.referencedDeclaration);
           return undefined;
         case 'MemberAccess': {
           const e = n.expression;
@@ -211,6 +224,7 @@ export function declarationHashes(units, read, leftOut) {
             return false;
           }
           if (isContract(e) && (e.nodeType === 'Identifier' || e.nodeType === 'MemberAccess')) {
+            rely(n.referencedDeclaration);
             qualified(e, e.name ?? e.memberName, ctx.byId.get(e.referencedDeclaration), n.referencedDeclaration);
             return false;
           }
@@ -253,6 +267,7 @@ export function declarationHashes(units, read, leftOut) {
     else walk(node, visit);
     out.sort((a, b) => a.at - b.at || a.id - b.id);
     names.set(id, out);
+    reliedOn.set(id, relied);
     return out;
   };
 
@@ -332,7 +347,7 @@ export function declarationHashes(units, read, leftOut) {
       carriers.get(b).push(node);
     }
   }
-  return (node) => {
+  const of = (node) => {
     const { owner, path } = decl.get(node.id);
     if (!owner) return [{ hash: hashAt(node.id, null), contracts: [node.nodeType === 'ContractDefinition' ? node.name : path] }];
     const list = owner.contractKind === 'contract' ? (carriers.get(owner.id) ?? [owner]) : [owner];
@@ -344,6 +359,14 @@ export function declarationHashes(units, read, leftOut) {
     }
     return [...byHash].map(([hash, contracts]) => ({ hash, contracts: contracts.sort() })).sort((a, b) => (a.contracts[0] < b.contracts[0] ? -1 : 1));
   };
+  of.relied = (node) => {
+    namesIn(node.id);
+    // In the order the declaration names them, so each text stays with its name:
+    // two library functions that swap bodies change what the caller does.
+    const ids = [...reliedOn.get(node.id)];
+    return ids.length ? sha(ids.map(textHash).join('\n')) : null;
+  };
+  return of;
 }
 
 // ─── The resolved tree ───────────────────────────────────────────────────

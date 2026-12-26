@@ -947,6 +947,99 @@ one the launch was judged on.
   reason and the owner's acceptance.
 - The auditors are given the ledger and the report.
 
+### 9.1 The second round: the frozen code read again
+
+The owner decided on 2026-12-22 that the whole launched tree is read once
+more after the refactor, before the code goes to the auditors (#5016).
+
+**The ledger cannot show this.** It is keyed by hash, so code the refactor
+carries unchanged keeps its marks. That is right for coverage, and it means
+a full coverage report says nothing about a second read. The second round
+therefore has a record of its own, `contracts/review-coverage/second-round.json`,
+in which each run names the commit it read. Coverage stays the measure of the
+first round, and both must be full before the audit tag.
+
+- **The freeze.** When the refactor pass ends, its last commit is recorded as
+  the frozen commit. It must come after the pre-refactor tag. Runs read that
+  commit, or a later one that carries a fix.
+- **A run** is one complete read of one unit that found no P1 and no P2. A run
+  that stopped part-way or found something is not recorded here: its findings
+  go to the review repository like any other, and the unit is run again.
+- **A fix makes the whole unit run again.** A run holds only while every
+  declaration it read is unchanged, so one edited line voids the run and not
+  only the edited function's share of it.
+- **Fresh.** A run is refused if its thread read or fixed any code in the first
+  round, or if it reuses a first-round review number. It is any code, not that
+  code: the refactor edits, moves and renames, so no record can say which of
+  today's code a thread has met before. Who took part is read from every
+  committed version of the ledger, since a planted-fault miss or a newer read
+  takes marks out of the present one. The reader is
+  given the unit, the rules and the approved statements, and none of the first
+  round's findings. That last point is a working rule: no check can prove it.
+- **The size and the measured proof** are the first round's: the limit in force
+  when the run was made, with a struct over it cut at its fields as section 3.2
+  states and nothing else cut, proved by two planted-fault runs that each carried a
+  missing-rule fault. A miss in the next planted-fault run voids the runs since
+  the one before it.
+- **What voids a run** is a change of what the code means, by the hash of
+  section 2.1, or an edit to the text of a function, modifier or constant the
+  unit names with its library in front (`LibX.f`). The ledger leaves the second
+  out on purpose (section 2.1); here it counts, so every place where edited code
+  meets the code that calls it is read again. It goes one step, not further: a
+  function whose own text did not change is read again as part of its own unit,
+  and that read answers for its callers. A type named that way is left out: a
+  change its users can notice either stops them compiling or is a change of
+  stored layout, which the storage-layout guard refuses. Each text counts under
+  the name that calls it, so two library functions that swap bodies void it too.
+  Where an inherited declaration means different things in different contracts,
+  which contract has which meaning counts as well, so two contracts that
+  exchange meanings void it.
+- **An exception** is the owner's alone, recorded by declaration with the
+  reason and the owner's own words.
+
+`contracts/script/second-round.mjs` decides it, in three places: the tool that
+writes a tag's record refuses to make an audit or mainnet tag, the release gate
+asks again when the tag is pushed, and the mainnet deploy asks before it sends
+anything. Its output is counts and the names still to read, never a finding.
+It is row A10 of the register.
+
+**Root check.**
+
+1. *The root.* No check knew at which commit a piece of code was read. The one
+   rule is the verdict in `second-round.mjs`, over one record bound to commits.
+2. *Can it take the fix?* Yes. Every caller asks that verdict and none has a
+   copy of it.
+3. *Downstream, found by searching the tree for the script's name and for every
+   user of the functions it changed:*
+   - `baseline-record.mjs` (writes a tag's record): changed, it asks the verdict
+     and writes nothing on a refusal.
+   - `mainnet-gate.yml`, the release gate: changed, one step asks it with the
+     ref. The job already has the full history, the libraries and the compiler.
+   - `deploy-mainnet.sh`: changed, it asks before the first broadcast.
+   - `predeploy-check.sh`: changed, it asks only whether the record is well
+     formed. With no run recorded that reads no commit, so a shallow clone
+     passes. Once runs are recorded, it reads the full history, and a shallow
+     clone fetches the rest itself (`fullHistory`), as it already does for a
+     commit it lacks. So its callers with a shallow checkout, the contracts
+     checks in `ci.yml` and the regression shards in `mainnet-gate.yml`, need
+     no change. A history that can't be fetched is refused.
+   - `review-coverage.mjs`, the first round: works unchanged. It shares the
+     reader of several commits (`treesAt`), which was its own code before. The
+     ledger's hash is unchanged; the text of what is called by a full name is a
+     separate answer that only the second round reads. Its names now show an
+     array's length, so a review record written under an old name of such a
+     function is refused by name, and derived again.
+   - `review-findings-check.mjs`, the launch verdict: works unchanged. It reads
+     the coverage report, whose fields are the same.
+   - The apps, the keeper and the indexer read none of these.
+4. *Path fixes:* none.
+
+**Alternatives considered.** Clearing the ledger at the freeze was rejected: it
+would destroy the first round's proof, which the audit pack states. A second
+set of marks inside the ledger was rejected: a hash carries no commit of its
+own, so moved or duplicated text would look read. A signed statement that the
+round was done was rejected: it is not a proof the check can read.
+
 ## 10. Tests (acceptance)
 
 1. A function moved to another file keeps its coverage. The same function
@@ -1068,6 +1161,19 @@ one the launch was judged on.
     in the library. A property proved only at a reduced width is listed
     as bounded, and one the tool did not finish is listed as not finished
     and reported as sampled. Neither is ever listed as proved.
+
+37. With every mark of the first round in place and no second-round run, the
+    audit tag is refused. It passes once each declaration of the tagged code
+    is in a complete clean run on its present text.
+38. A fix to one function of a unit voids the unit's whole run. The other
+    units' runs hold, except one that calls the edited function by its full
+    name: that one is void too.
+39. A second-round run is refused when it reads a commit from before the
+    freeze, when its thread took part in the first round, when it is over
+    the size limit in force (a struct's part counts by itself, so one field over
+    the limit is refused), and when the next planted-fault run has a miss. Two
+    declarations under one name in a file are refused too: one would hide the
+    other.
 
 ## 11. Residuals
 

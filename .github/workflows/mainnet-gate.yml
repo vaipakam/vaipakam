@@ -263,6 +263,15 @@ jobs:
         run: |
           export REVIEW_COVERAGE_JSON="$RUNNER_TEMP/review-coverage.json"
           node .github/scripts/review-findings-check.mjs
+      # Every declaration read again, fresh and in full, after the refactor
+      # (#5016). Asked of every release ref but the v0.9-pre-refactor tags. It
+      # needs the full history and tags the checkout above fetches. It runs
+      # when the step before it refused too, so one run names everything owed.
+      - name: Second round complete
+        if: ${{ !cancelled() }}
+        env:
+          REF: ${{ github.ref }}
+        run: node contracts/script/second-round.mjs gate --ref "$REF"
 
   mainnet-gate-full:
     name: mainnet-gate-full (forge + predeploy-check --full)

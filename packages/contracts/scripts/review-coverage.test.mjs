@@ -70,6 +70,14 @@ test('every kind of declaration is listed, and a contract header is its own entr
   assert.ok(decls('src/Iface.sol').some((d) => d.label === 'LibText.using LibText for uint256'));
 });
 
+test('overloads that differ only in an array length have names of their own', () => {
+  const text = 'contract C{function f()public{}function f()public{}}';
+  const array = (length) => ({ nodeType: 'ArrayTypeName', baseType: { nodeType: 'ElementaryTypeName', name: 'uint256' }, ...(length && { length: { nodeType: 'Literal', value: length } }) });
+  const f = (at, type) => ({ nodeType: 'FunctionDefinition', kind: 'function', name: 'f', src: `${at}:20:0`, parameters: { parameters: [{ typeName: type }] } });
+  const contract = { nodeType: 'ContractDefinition', name: 'C', contractKind: 'contract', src: `0:${text.length}:0`, nodes: [f(11, array('1')), f(31, array('2')), f(31, array())] };
+  assert.deepEqual(declarationsOf('src/C.sol', { nodes: [contract] }, Buffer.from(text)).map((d) => d.label), ['C (header)', 'C.f(uint256[1])', 'C.f(uint256[2])', 'C.f(uint256[])']);
+});
+
 test('the report: code with all five marks over all code, each mark beside it, exclusions with reasons (design §2.1, §10.6, §10.11, §10.21, §10.26)', () => {
   const all = [...decls('src/Original.sol'), ...decls('src/Iface.sol')];
   const add = all.find((d) => d.label === 'Original.add(uint256)');
@@ -597,9 +605,9 @@ test('a slice of one declaration over the limit is refused, never reviewed whole
 
 // ─── The dependency-aware hash (#4007, design §2.1) and struct parts (#4008, §3.2) ──
 
-const tree = (name) => {
+const tree = (name, edit = (text) => text) => {
   const root = join(HERE, 'fixtures', 'declaration-hash', name);
-  return unitDeclarations(Object.values(JSON.parse(readFileSync(join(root, 'ast.json'), 'utf8')).units), (p) => readFileSync(join(root, p)));
+  return unitDeclarations(Object.values(JSON.parse(readFileSync(join(root, 'ast.json'), 'utf8')).units), (p) => Buffer.from(edit(readFileSync(join(root, p), 'utf8'))));
 };
 const BEFORE = tree('before');
 const EDITED = tree('edited');
@@ -661,6 +669,16 @@ test('hash: `LibX.f` folds in nothing; a library an import renamed folds in whic
   assert.notEqual(hashIn(EDITED, 'LibX.f(uint256)', 'LibX'), hashIn(BEFORE, 'LibX.f(uint256)', 'LibX'), 'the library function itself changed');
   assert.equal(hashIn(EDITED, 'Four.named(uint256)', 'Four'), hashIn(BEFORE, 'Four.named(uint256)', 'Four'));
   assert.notEqual(hashIn(EDITED, 'Four.renamed(uint256)', 'Four'), hashIn(BEFORE, 'Four.renamed(uint256)', 'Four'), 'X is now another library, with the same text around it');
+});
+
+test('hash: what a declaration calls by its full name is answered apart, by the text called (§9.1)', () => {
+  const relied = (list, label) => at(list, label).relied;
+  assert.notEqual(relied(EDITED, 'Four.named(uint256)'), relied(BEFORE, 'Four.named(uint256)'), 'LibX.f was edited');
+  assert.match(relied(BEFORE, 'Four.named(uint256)'), /^[0-9a-f]{64}$/);
+  assert.equal(relied(BEFORE, 'LibX.f(uint256)'), null);
+  // `LibX.f(LibY.f(x))` with the two bodies swapped: the same texts, each under the other's name.
+  const swapped = tree('before', (text) => text.replace(/x \+ ([79]);/g, (_, n) => `x + ${n === '7' ? 9 : 7};`));
+  assert.notEqual(relied(swapped, 'Both.chain(uint256)'), relied(BEFORE, 'Both.chain(uint256)'), 'the swap changes what the caller does');
 });
 
 test('hash: code moved to another file, with what it names unchanged, keeps its hash (§10.1)', () => {
