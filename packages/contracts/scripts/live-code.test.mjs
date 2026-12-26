@@ -20,6 +20,14 @@ test('the addresses are what the journals made, the records name and the address
   writeFileSync(join(root, 'plan.json'), JSON.stringify({ factory: a(4) }));
   const got = addressesOf('base-sepolia', { records: root, broadcast: join(root, 'b'), planFile: join(root, 'plan.json') });
   assert.deepEqual([...got], [[a(1), 'One'], [a(2), ''], [a(3), ''], [a(4), '']]);
+  // A feed the rehearsal replaced: an older one is left out, a deployed one stops it.
+  const row = (chain, address, how) => [chain, address, 'eth-numeraire', how, '1', '1', '2'].join('\t');
+  const feeds = (...rows) => writeFileSync(join(root, 'feeds.tsv'), `${rows.join('\n')}\n`);
+  const read = () => addressesOf('base-sepolia', { records: root, broadcast: join(root, 'b'), planFile: join(root, 'plan.json') });
+  feeds(row('base-sepolia', a(3), 'replaced'), row('base-sepolia', a(1), 'current'), row('arb-sepolia', a(4), 'replaced'));
+  assert.deepEqual([...read().keys()], [a(1), a(2), a(4)]);
+  feeds(row('base-sepolia', a(2), 'replaced'));
+  assert.throws(read, /replaced the code of .*, which the deploy made on base-sepolia/);
 });
 
 test('only contracts are kept: no plain wallet and no wallet with a delegation', async () => {

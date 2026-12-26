@@ -16,6 +16,10 @@
  * of that moment, is named in deployments/live-code-differences.json with its
  * reason. A contract that was made live and that no rehearsal made fails too.
  *
+ * A price feed whose code the rehearsal replaced to move its time (feeds.tsv) is
+ * no code of the deploy: a feed that was there before is left out, and one the
+ * deploy made fails the collection, because its code could no longer be proven.
+ *
  * The hash is SHA-256 over the hex text `cast code` prints.
  */
 import { execFile } from 'node:child_process';
@@ -37,6 +41,14 @@ const isWallet = (code) => code.startsWith('0xef0100');
 
 const parse = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
+/** The feeds whose code the rehearsal itself replaced on `chain`, from its feeds.tsv. */
+export function replacedFeeds(chain, records) {
+  const file = join(records, 'feeds.tsv');
+  if (!existsSync(file)) return new Set();
+  const rows = readFileSync(file, 'utf8').split('\n').map((l) => l.split('\t'));
+  return new Set(rows.filter((r) => r[0] === chain && r[3] === 'replaced').map((r) => r[1].toLowerCase()));
+}
+
 /** Each address to look at on `chain`, with the best name known for it. */
 export function addressesOf(chain, { records, broadcast, planFile = PLAN }) {
   const out = new Map();
@@ -44,12 +56,17 @@ export function addressesOf(chain, { records, broadcast, planFile = PLAN }) {
     const a = address.toLowerCase();
     if (!out.get(a)) out.set(a, name);
   };
-  for (const c of createdAddresses(broadcast).get(CHAINS[chain].chainId) ?? []) add(c.address, c.name);
+  const replaced = replacedFeeds(chain, records);
+  for (const c of createdAddresses(broadcast).get(CHAINS[chain].chainId) ?? []) {
+    if (replaced.has(c.address.toLowerCase())) throw new Error(`the rehearsal replaced the code of ${c.address} (${c.name || 'unnamed'}), which the deploy made on ${chain}`);
+    add(c.address, c.name);
+  }
   const dir = join(records, chain);
   for (const f of existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith('.json')).sort() : []) {
     for (const a of addressesIn(parse(join(dir, f)))) add(a, '');
   }
   if (existsSync(planFile)) for (const a of addressesIn(parse(planFile))) add(a, '');
+  for (const a of replaced) out.delete(a);
   return out;
 }
 
