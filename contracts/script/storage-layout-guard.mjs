@@ -125,16 +125,25 @@ export const BUILD_CACHE_DIR = join(CONTRACTS_DIR, 'cache-storage-layout');
  * and lib/ only, which is every root and every source a root's contract
  * compiles; storage layouts and ASTs do not depend on the optimizer or on
  * which tests exist. Both outputs are requested here rather than in
- * foundry.toml, and the directories are the guard's own. The cache path is
- * given twice because forge lets FOUNDRY_CACHE_PATH win over the flag: a deploy
- * rehearsal exports that variable, so this build overwrote the rehearsal's
- * compile index and every later script compiled the tree again.
+ * foundry.toml, and the directories are the guard's own.
  */
 export function buildCommand() {
+  return ownBuildCommand(['--ast', '--extra-output', 'storageLayout'], BUILD_OUT_DIR, BUILD_CACHE_DIR);
+}
+
+/**
+ * The one way a check makes a build of its own: src/ under `quick`, into
+ * `outDir` and `cacheDir` and nowhere else. Both places are given twice because
+ * forge lets FOUNDRY_CACHE_PATH win over the flag, and a caller may have set
+ * either variable for the build the deploy uses. A deploy rehearsal sets the
+ * first, so a check's build used to replace the rehearsal's compile index, and
+ * every later script compiled again or was refused.
+ */
+export function ownBuildCommand(args, outDir, cacheDir) {
   return {
     cmd: 'forge',
-    args: ['build', '--ast', '--extra-output', 'storageLayout', '--out', BUILD_OUT_DIR, '--cache-path', BUILD_CACHE_DIR],
-    env: { ...process.env, FOUNDRY_PROFILE: 'quick', FOUNDRY_CACHE_PATH: BUILD_CACHE_DIR },
+    args: ['build', ...args, '--out', outDir, '--cache-path', cacheDir],
+    env: { ...process.env, FOUNDRY_PROFILE: 'quick', FOUNDRY_OUT: outDir, FOUNDRY_CACHE_PATH: cacheDir },
   };
 }
 

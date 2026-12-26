@@ -97,7 +97,9 @@ What this stage changes on the forks is listed in the report: test actors funded
 
 ## 8. The verdict and the gate
 
-The build digest, the signed verdict and the missing override for main networks described here and in section 18 are being built in the parts of #5225. Until its part lands, the gate compares the other values and reads local verdicts only.
+The signed verdict and the missing override for main networks described here and in section 18 are being built in the parts of #5225. Until their part lands, the gate reads local verdicts only.
+
+The **build digest** covers every file of forge's output folder and of the storage-layout output folder, by path and content, plus the two compile indexes that decide whether forge would compile again. Only the modification times in those indexes are left out, because a copied build has other ones. A symbolic link in the output, a missing folder or a missing index is refused by name. The driver keeps the full list of files beside the verdict, so a refusal can be traced to the file. The pre-deploy check runs its tests in a copy of the build and removes the copy afterwards, so the build that was recorded is the build that is sent.
 
 The report is a plain file and a machine-readable verdict: the commit, the tree digest, the build digest, the input digest, the plan digest, the chain set, the fork block and time per chain, every step with its result, every transaction with its sender and gas used, the readback rows, the off-chain and smoke results, the six differences, and the limits.
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkContext, contextDigest, KIND, main, verdictPath, whyNot } from '../../../contracts/script/predeploy-verdict.mjs';
+import { checkContext, contextDigest, KIND, main, verdictPath, whyNot, withoutLocations } from '../../../contracts/script/predeploy-verdict.mjs';
 import { treeDigest } from '../../../contracts/script/rehearsal-tree.mjs';
 
 const H = (c) => c.repeat(64);
@@ -47,6 +47,14 @@ function quiet(fn) {
     console.error = e;
   }
 }
+
+test('where forge writes is not part of the context: the check runs in its own folders', () => {
+  const opts = { tool: () => TOOL, config: () => 'cfg' };
+  assert.deepEqual(checkContext({ ...opts, env: { FOUNDRY_OUT: 'out-check', FOUNDRY_CACHE_PATH: 'cache-check' } }), CTX);
+  const own = withoutLocations(JSON.stringify({ out: 'out-check', cache_path: 'cache-check', optimizer_runs: 200 }));
+  assert.equal(own, withoutLocations(JSON.stringify({ out: 'out', cache_path: 'cache', optimizer_runs: 200 })));
+  assert.notEqual(own, withoutLocations(JSON.stringify({ out: 'out', cache_path: 'cache', optimizer_runs: 1 })));
+});
 
 test('the context reads every FOUNDRY_ setting and treats the default profile as none', () => {
   const opts = (env) => ({ env, tool: () => TOOL, config: () => 'cfg' });

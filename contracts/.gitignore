@@ -4,6 +4,10 @@ out/
 # The storage-layout guard's own build (script/storage-layout-guard.mjs).
 cache-storage-layout/
 out-storage-layout/
+# The pre-deploy check's own folders, while a deploy or a rehearsal runs it
+# (script/lib/predeploy-once.sh).
+cache-check/
+out-check/
 # The measured-delivery check's own build (script/check-measured-delivery.mjs).
 cache-measured-delivery/
 out-measured-delivery/

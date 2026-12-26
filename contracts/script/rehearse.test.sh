@@ -132,13 +132,20 @@ drive() {
   RUNDIR="$CONTRACTS_DIR/deployments/.forge-test/rehearsal/t-$name-$$"
   OUT=$(env "$@" RH_SKIP_FORKS=1 RH_FAKE_FORKS="base-sepolia=http://127.0.0.1:1 arb-sepolia=http://127.0.0.1:2" \
     RH_FORGE="$WORK/bin/stub-ok" RH_PREDEPLOY="$WORK/bin/stub-ok" RH_LAYOUT_GUARD="$WORK/bin/stub-ok.mjs" \
-    RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_READBACK="$WORK/bin/readback.mjs" \
+    RH_BUILD_OUTPUT="$WORK/bin/build-output.mjs" RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_READBACK="$WORK/bin/readback.mjs" \
     RH_CAST="$WORK/bin/cast" RH_SMOKE_RUN="$WORK/bin/smoke" RH_SCENARIOS_RUN="$WORK/bin/scenarios" RH_FLOWS_DIR="$WORK/flows" STUB_CAST_LOG="$WORK/cast.log" \
     RH_INDEXER_DB="${RH_INDEXER_DB:-$WORK/bin/d1}" RH_OFFCHAIN="${RH_OFFCHAIN:-$WORK/bin/offchain}" RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-$WORK/bin/publish}" \
     bash "$HERE/rehearse.sh" --plan "$WORK/plan-$name" --run "t-$name-$$" 2>&1)
   RC=$?
 }
 echo 'process.exit(0)' > "$WORK/bin/stub-ok.mjs"
+# The build-output stub: this test builds nothing, so it answers for a build of
+# one file. The real script is tested in build-output.test.mjs.
+cat > "$WORK/bin/build-output.mjs" <<'S'
+import { writeFileSync } from 'node:fs';
+writeFileSync(process.argv[3], `${'a'.repeat(64)}  out/A.sol/A.json\n`);
+console.log(JSON.stringify({ buildDigest: 'b'.repeat(64), files: 1 }));
+S
 # The readback stub records its arguments and fails on STUB_READBACK_FAIL.
 cat > "$WORK/bin/readback.mjs" <<'S'
 console.log(`ARGS ${process.argv.slice(2).join(' ')}`);
@@ -166,12 +173,14 @@ drive good "$GOOD"
 if node -e '
   const v = require(process.argv[1]);
   const ok = v.result === "pass" && /^[0-9a-f]{64}$/.test(v.treeDigest) && /^[0-9a-f]{64}$/.test(v.inputDigest)
+    && v.buildDigest === "b".repeat(64)
     && /^[0-9a-f]{64}$/.test(v.planDigest) && /^[0-9a-f]{40}$/.test(v.commit) && v.chains.join() === "base-sepolia,arb-sepolia";
   process.exit(ok ? 0 : 1);' "$RUNDIR/verdict.json"; then
-  ok "the verdict carries the commit, the three digests and the chain set"
+  ok "the verdict carries the commit, the four digests and the chain set"
 else
   bad "the verdict is incomplete: $(cat "$RUNDIR/verdict.json" 2>/dev/null)"
 fi
+[ -s "$RUNDIR/build-files.txt" ] && ok "the run keeps the list of every built file" || bad "no list of built files"
 log1="$RUNDIR/logs/002-base-sepolia-contracts.log"
 grep -q "ARGS base-sepolia --phase contracts --confirm-i-have-multisig-ready --rehearse" "$log1" && ok "each step runs the deploy phase with --rehearse" || bad "step arguments: $(head -2 "$log1")"
 grep -q "RPC http://127.0.0.1:1" "$log1" && ok "each step reaches its own chain's fork" || bad "wrong fork"

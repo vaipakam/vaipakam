@@ -4,17 +4,20 @@
  * broadcast (#3896; deploy rehearsal design sections 8 and 18).
  *
  *   check --network <testnet|mainnet> --chain <slug> --plan <file>
- *         --input-digest <hex> [--verdicts <dir>] [--now <unix>]
+ *         --input-digest <hex> [--verdicts <dir>] [--build <contracts dir>]
+ *         [--now <unix>]
  *         [--without-rehearsal <reason>]
  *       Accepts when a rehearsal verdict under <dir> (default: every run under
  *       `contracts/deployments/.forge-test/rehearsal/`) passed, and its commit,
- *       tree digest, input digest, plan digest, network and chain set equal the
- *       present ones, the chain is in that set, and its forks were taken less
+ *       tree digest, build digest, input digest, plan digest, network and
+ *       chain set equal the present ones, the chain is in that set, and its forks were taken less
  *       than {@link MAX_AGE_HOURS} hours ago. Otherwise it prints, for the
  *       newest verdict found, every value that differs, and refuses.
  *
  *       The present values are worked out here, the same way the rehearsal
  *       records them: the commit and tree digest from `rehearsal-tree.mjs`,
+ *       the build digest from `build-output.mjs` (the compiled output on disk:
+ *       with no build here there is none, and the gate refuses),
  *       the plan digest as the plan file's SHA-256, the chain set from the
  *       plan's `chains` line. The input digest is passed in: the deploy script
  *       computes it right after it loads `.env`, before it derives anything,
@@ -38,6 +41,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildDigest, buildFiles, otherLocation } from './build-output.mjs';
 import { REPO_ROOT, treeDigest } from './rehearsal-tree.mjs';
 
 const CONTRACTS_DIR = join(REPO_ROOT, 'contracts');
@@ -85,8 +89,8 @@ export function differences(verdict, present, nowSec) {
   if (verdict.kind !== 'vaipakam-deploy-rehearsal-verdict') return ['it is not a rehearsal verdict'];
   if (verdict.result !== 'pass') out.push(`the rehearsal did not pass (result ${verdict.result || 'none'}${verdict.failedStage ? `, at ${verdict.failedStage}` : ''})`);
   if (verdict.network !== present.network) out.push(`network: rehearsed ${verdict.network || 'none'}, deploying ${present.network}`);
-  for (const k of ['commit', 'treeDigest', 'inputDigest', 'planDigest']) {
-    if (!verdict[k] || verdict[k] !== present[k]) out.push(`${k}: rehearsed ${verdict[k] || 'none'}, now ${present[k]}`);
+  for (const k of ['commit', 'treeDigest', 'buildDigest', 'inputDigest', 'planDigest']) {
+    if (!verdict[k] || verdict[k] !== present[k]) out.push(`${k}: rehearsed ${verdict[k] || 'none'}, now ${present[k] || 'none'}`);
   }
   const rehearsed = Array.isArray(verdict.chains) ? [...verdict.chains].sort() : [];
   const now = [...present.chains].sort();
@@ -137,6 +141,18 @@ export function decide(found, present, nowSec, override) {
   return { ok: false, newest, diffs };
 }
 
+/** The digest of the build on disk, or '' (saying why) when there is none. */
+function presentBuild(contractsDir) {
+  try {
+    const elsewhere = otherLocation(contractsDir);
+    if (elsewhere) throw new Error(elsewhere);
+    return buildDigest(buildFiles(contractsDir));
+  } catch (e) {
+    console.error(`  · build output: ${e.message}`);
+    return '';
+  }
+}
+
 function option(args, name) {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
@@ -145,7 +161,7 @@ function option(args, name) {
 export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() / 1000)) {
   const [cmd, ...args] = argv;
   if (cmd !== 'check') {
-    console.error('usage: rehearsal-gate.mjs check --network <n> --chain <slug> --plan <file> --input-digest <hex> [--verdicts <dir>] [--now <unix>] [--without-rehearsal <reason>]');
+    console.error('usage: rehearsal-gate.mjs check --network <n> --chain <slug> --plan <file> --input-digest <hex> [--verdicts <dir>] [--build <contracts dir>] [--now <unix>] [--without-rehearsal <reason>]');
     return 2;
   }
   const network = option(args, '--network');
@@ -178,7 +194,7 @@ export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() /
   }
 
   const { commit, digest } = treeDigest();
-  const present = { network, chain, commit, treeDigest: digest, inputDigest, planDigest: plan?.planDigest ?? '', chains: plan?.chains ?? [] };
+  const present = { network, chain, commit, treeDigest: digest, buildDigest: presentBuild(resolve(option(args, '--build') ?? CONTRACTS_DIR)), inputDigest, planDigest: plan?.planDigest ?? '', chains: plan?.chains ?? [] };
   const result = planProblems.length
     ? override !== undefined && /[A-Za-z]{3,}/.test(String(override).trim())
       ? { ok: true, override: String(override).trim(), diffs: planProblems }
@@ -199,7 +215,7 @@ export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() /
   if (result.override !== undefined) {
     console.error(`  ! rehearsal gate overridden for ${chain}: ${result.override}`);
     for (const d of result.diffs) console.error(`    - not covered: ${d}`);
-    console.log(JSON.stringify({ gate: 'overridden', reason: result.override, notCovered: result.diffs, chain, network, commit, treeDigest: digest, inputDigest, planDigest: present.planDigest, checkedAt: at }));
+    console.log(JSON.stringify({ gate: 'overridden', reason: result.override, notCovered: result.diffs, chain, network, commit, treeDigest: digest, buildDigest: present.buildDigest, inputDigest, planDigest: present.planDigest, checkedAt: at }));
     return 0;
   }
   const v = result.verdict;
@@ -213,6 +229,7 @@ export function main(argv = process.argv.slice(2), now = Math.floor(Date.now() /
       network,
       commit,
       treeDigest: digest,
+      buildDigest: present.buildDigest,
       inputDigest,
       planDigest: present.planDigest,
       chains: present.chains,

@@ -878,6 +878,11 @@ EOF
     rehearsal_gate_check mainnet "$CHAIN_SLUG" || exit 1
   fi
 
+  # The build comes before the phase's first script: every `forge script` here
+  # runs with --no-compile, so what is sent is what the gate just compared.
+  echo "[1] build"
+  rehearsal_gate_build || exit 1
+
   # #857 — VPFI-token config validation: ONE pre-broadcast gate. The single
   # source of truth for the fresh-mint / force-rotate / carry-forward decision
   # (and every reuse-address check) lives in DeployVPFIToken._resolveMode(); run
@@ -1068,18 +1073,6 @@ EOF
   # archive just recreated (#3896).
   rehearsal_gate_record "$MARKERS_DIR" "$HISTORY_DIR"
 
-  echo "[1] forge build (--skip test — see #636)"
-  # `--skip test` is load-bearing (#636, mirrored from predeploy-check.sh).
-  # A deploy needs `src/` + the deploy/config `script/`s compiled; every
-  # `forge script` below compiles that same sparse closure. A bare
-  # `forge build` instead folds ALL of `test/` into one non-sparse viaIR
-  # unit — the whole-unit form this codebase has outgrown (the 2026-10-17
-  # Base Sepolia deploy sat 57 min in a 19 GB solc that swapped, then
-  # aborted). The test closure a deploy relies on is compiled where it is
-  # exercised: the deploy-sanity suite inside predeploy-check.sh.
-  forge build --skip test
-
-  echo
   echo "[1b] Pre-deploy sanity check"
   # Deploy-sanity forge suite (facet sizes + selector coverage) + deploy
   # shell-script lint + committed-ABI sync. `--full` additionally runs

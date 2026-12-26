@@ -1005,7 +1005,7 @@ fi
 # snapshot precedes the first write.
 #
 # COVERAGE LIMIT, stated rather than implied: "first write" is found by
-# looking for `forge inspect`, `python3 - `, `jq ` and `cat > "$`. A script
+# looking for `forge inspect`, `contract_abi `, `python3 - `, `jq ` and `cat > "$`. A script
 # writing by some other means is checked for the idiom but NOT for ordering.
 # Widen the pattern rather than trusting silence.
 # Discovery keys on the SHAPE of the emission, never on the NAMES of the
@@ -1083,7 +1083,7 @@ else
     # this check exists to forbid.
     commit_snap_line="$(grep -n '^TREE_COMMIT_AT_START=' "$f" | head -1 | cut -d: -f1)"
     commit_snap_total="$(grep -oE '(^|[;[:space:]])TREE_COMMIT_AT_START=' "$f" | wc -l | tr -d ' ')"
-    first_write="$(grep -nE 'forge inspect|python3 - |jq |cat > "\$' "$f" \
+    first_write="$(grep -nE 'forge inspect|contract_abi |python3 - |jq |cat > "\$' "$f" \
       | grep -v '^[0-9]*:#' | head -1 | cut -d: -f1)"
     if [ "$extra_pairs" -ne 0 ]; then
       echo "  ✗ $s — emits more than one provenance stamp with DIFFERENT variables; every emission must use the validated pair (#1490)" >&2
@@ -1205,7 +1205,7 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "  ✗ jq not installed — required to compare ABIs" >&2
   FAIL=1
 else
-  # Compare one committed per-facet ABI JSON against `forge inspect`.
+  # Compare one committed per-facet ABI JSON against step 1's build.
   # A non-facet JSON (no resolvable contract) is skipped.
   #
   # `hard` arg: 1 = drift fails the gate (frontend ABIs ship inside this
@@ -1222,6 +1222,12 @@ else
   # call drift that actually breaks the keeper bot.
   # shellcheck source=lib/abi-drift.sh
   source "$SCRIPT_DIR/lib/abi-drift.sh"
+  # shellcheck source=lib/contract-abi.sh
+  source "$SCRIPT_DIR/lib/contract-abi.sh"
+  # Step 1's build is what is compared; without one, forge compiles again.
+  compiled_abi() {
+    if [ "$BUILD_OK" -eq 1 ]; then contract_abi "$1"; else forge inspect "$1" abi --json; fi
+  }
   # A 5th argument names the facet manifest of a SPLIT directory (#4443):
   # there a facet's file holds its functions only, and the errors and events
   # every facet shares are written once in _shared.json. For a facet the
@@ -1252,7 +1258,7 @@ else
       fi
       local proxy_name proxy_abi
       for proxy_name in $(jq -r '.proxy[]?' "$manifest"); do
-        if proxy_abi="$(forge inspect "$proxy_name" abi --json 2>/dev/null)"; then
+        if proxy_abi="$(compiled_abi "$proxy_name" 2>/dev/null)"; then
           printf '%s' "$proxy_abi" \
             | jq -c '.[] | select(.type == "error" or .type == "event")' >>"$tmp_seen"
         fi
@@ -1287,7 +1293,7 @@ else
         fi
         continue
       fi
-      if ! fresh="$(forge inspect "$name" abi --json 2>/dev/null)"; then
+      if ! fresh="$(compiled_abi "$name" 2>/dev/null)"; then
         # No resolvable contract for this JSON. For a hard dir that is a
         # failure — a facet renamed/removed but its committed ABI left
         # behind would otherwise ship stale selectors while the gate
@@ -1300,7 +1306,7 @@ else
         fi
         continue
       fi
-      # Compare the COMMITTED content (git HEAD) against `forge inspect`,
+      # Compare the COMMITTED content (git HEAD) against the compiled ABI,
       # not the working-tree file. The deploy's consumers receive the
       # committed/published package, not the local working tree — a
       # regenerated-but-uncommitted JSON would otherwise read in-sync

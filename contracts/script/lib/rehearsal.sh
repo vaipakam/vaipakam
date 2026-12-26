@@ -306,11 +306,19 @@ rehearsal_copy_contracts_pkg() {
 # each transaction's sender among the impersonated role addresses, and the
 # fork refuses any other. A broadcasting script in a plan's hand step also gets
 # its chain's gas price (vk_pin_hand_step), in a rehearsal and a real run
-# alike. Every other forge call passes through unchanged.
+# alike.
+#
+# Every `forge script` runs with `--no-compile` (#5225 part 2), in a rehearsal
+# and a real run: the output is built once, before the first step, and a step
+# that would compile again is refused by forge, naming the sources, instead of
+# deploying bytecode nobody rehearsed. A machine with no build runs
+# `forge build --skip test` first. Every other forge call passes through
+# unchanged.
 forge() {
   local a broadcasting=0
   if [ "${1:-}" = script ]; then
     for a in "$@"; do [ "$a" = "--broadcast" ] && broadcasting=1; done
+    set -- "$@" --no-compile
   fi
   if [ "$broadcasting" = 0 ]; then
     command forge "$@"
