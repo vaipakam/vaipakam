@@ -52,7 +52,7 @@ const row = (releaseAt: bigint) => ({
   asset: `0x${'03'.repeat(20)}`, recipient: OWNER, tokenId: 0n, amount: 25_000_000n,
 });
 
-async function page(payouts: unknown[] | null) {
+async function page(payouts: unknown[] | null, signers: unknown[] = []) {
   state.writes = [];
   state.snap = {
     supported: true, vault: `0x${'04'.repeat(20)}`, recordFailed: false,
@@ -61,7 +61,7 @@ async function page(payouts: unknown[] | null) {
       delaySeconds: 0, pendingDelay: 0, cooldownUntil: 0n, lockedAt: 0n,
       pendingDelayAt: 0n, pendingDisableAt: 0n, pendingUnlockAt: 0n, pendingCosignOffAt: 0n,
     },
-    signers: [], allowlist: [], pendingAllowlist: [], pendingSigners: [], payouts, holderLock: null,
+    signers, allowlist: [], pendingAllowlist: [], pendingSigners: [], payouts, holderLock: null,
     replacement: null, escapeOpen: false, delayBounds: null, recovery: null,
     chainNowSec: NOW, fetchedAtMs: Date.now(),
   };
@@ -104,5 +104,27 @@ describe('the payout queue while protection is off', () => {
   it('draws no queue when it is empty, and says so when it could not be read', async () => {
     expect((await page([])).host.textContent).not.toContain(p.payoutsTitle);
     expect((await page(null)).host.textContent).toContain(p.payoutsUnknown);
+  });
+});
+
+describe('the co-signature of a waiting payout', () => {
+  const OTHER = `0x${'05'.repeat(20)}`;
+  const me = [{ signer: OWNER, removeAt: 0n }];
+  const due = { ...row(NOW - 1n), recipient: OTHER };
+
+  it('says that the answer could not be read, and offers neither release nor co-sign', async () => {
+    const { host, button } = await page([{ ...due, needsCosign: null }], me);
+    expect(host.textContent).toContain(p.statusCosignUnknown);
+    expect(button(p.release)).toBeUndefined();
+    expect(button(p.cosign)).toBeUndefined();
+  });
+
+  it('lets another signer add theirs, once', async () => {
+    const { host, button } = await page([{ ...due, needsCosign: true, cosigned: true }], me);
+    expect(host.textContent).toContain(p.cosignAnother);
+    await act(async () => button(p.cosign)!.click());
+    expect(state.writes).toEqual([['cosignPayout', [7n]]]);
+    expect(button(p.cosign)).toBeUndefined();
+    expect(host.textContent).not.toContain(p.cosignAnother);
   });
 });

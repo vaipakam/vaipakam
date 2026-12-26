@@ -63,7 +63,7 @@ import {
   isDue,
   isManager,
   payoutStatus,
-  needsCosign,
+  cosignOffer,
   replacementStage,
   useProtectedAccount,
   useRetiredAccountsOf,
@@ -299,8 +299,18 @@ function PayoutQueue({
   const now = chainNowOf(snap, nowSec);
   const signer = isSignerOf(snap, address);
   const canGuard = signer || isManager(account, record, address);
-  const act = (fn: 'releasePayout' | 'cosignPayout' | 'cancelPayout', id: bigint) =>
+  const act = (fn: 'releasePayout' | 'cancelPayout', id: bigint) =>
     run((flow) => write(flow, fn, [id]));
+  // The chain has no read of WHO co-signed, so this visit remembers its own:
+  // signing twice changes nothing, and the button would only invite it.
+  const [signedHere, setSignedHere] = useState<ReadonlySet<string>>(new Set());
+  const signedKey = (id: bigint) => `${address?.toLowerCase()}:${id}`;
+  const cosign = (id: bigint) =>
+    run(async (flow) => {
+      const key = signedKey(id);
+      await write(flow, 'cosignPayout', [id]);
+      setSignedHere((prev) => new Set(prev).add(key));
+    });
   return (
     <section className="card">
       <h2 className="card-title">{p.payoutsTitle}</h2>
@@ -311,6 +321,7 @@ function PayoutQueue({
       ) : (
         snap.payouts.map((row) => {
           const status = payoutStatus(row, record, now);
+          const offer = signedHere.has(signedKey(row.id)) ? 'none' : cosignOffer(row, signer, address);
           return (
             <div key={row.id.toString()} className="item-row">
               <span className="row-main">
@@ -326,8 +337,16 @@ function PayoutQueue({
                       ? p.statusDue
                       : status === 'needsCosign'
                         ? p.statusNeedsCosign
-                        : p.statusLockedRow}
+                        : status === 'cosignUnknown'
+                          ? p.statusCosignUnknown
+                          : p.statusLockedRow}
                 </span>
+                {offer === 'another' || (offer === 'unknown' && status !== 'cosignUnknown') ? (
+                  <>
+                    <br />
+                    <span className="row-sub">{offer === 'another' ? p.cosignAnother : p.statusCosignUnknown}</span>
+                  </>
+                ) : null}
               </span>
               <span className="cluster">
                 {status === 'due' ? (
@@ -340,13 +359,12 @@ function PayoutQueue({
                     {p.release}
                   </button>
                 ) : null}
-                {/* A signer never co-signs a payout to itself (the contract refuses it). */}
-                {signer && needsCosign(row, record) && !row.cosigned && row.recipient.toLowerCase() !== address?.toLowerCase() ? (
+                {offer === 'first' || offer === 'another' ? (
                   <button
                     type="button"
                     className="btn btn-secondary"
                     disabled={busy}
-                    onClick={() => act('cosignPayout', row.id)}
+                    onClick={() => cosign(row.id)}
                   >
                     {p.cosign}
                   </button>

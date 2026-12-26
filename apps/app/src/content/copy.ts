@@ -3854,6 +3854,8 @@ const copySource = {
     statusWaiting: tmpl('Waits until {{when}}', ['when']),
     statusDue: 'Ready to release',
     statusNeedsCosign: 'Needs a co-signature',
+    statusCosignUnknown: 'Whether a co-signature is needed could not be read',
+    cosignAnother: 'A co-signature is in. You can add yours too.',
     statusLockedRow: 'Held by the lock',
     release: 'Release',
     cosign: 'Co-sign',
