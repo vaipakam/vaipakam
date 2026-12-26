@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RpcRequestError, TransactionNotFoundError } from 'viem';
-import { SERVICE_CHAINS, TELEGRAM_MAX_TEXT, configuredChains, createSendQueues, keepPublication, notifyOps, privateKeySecret, readPrivateKey, redact, sendTransaction, writeStateFile } from './sanctions-service.mjs';
+import { SERVICE_CHAINS, TELEGRAM_MAX_TEXT, configuredChains, createSendQueues, keepPublication, lacksFunction, notifyOps, privateKeySecret, readPrivateKey, redact, sendTransaction, writeStateFile } from './sanctions-service.mjs';
 
 const KEY = `0x${'1'.repeat(64)}`;
 
@@ -199,4 +199,15 @@ test('writeStateFile: replaces the file whole, and reports a failure instead of 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('lacksFunction: only code that is shown not to hold the selector proves it', async () => {
+  const of = (code) => lacksFunction({ getCode: async () => code }, '0x01', 'adderAdditionsLeftToday()'); // 0xc6ddf2f0
+  assert.equal(await of('0x608060405260043610'), true);
+  assert.equal(await of('0x608063c6ddf2f0146100'), false);
+  assert.equal(await of('0x608063C6DDF2F0146100'), false);
+  // The compiler may drop a constant's trailing zero bits and shift it back.
+  assert.equal(await of('0x6080630c6ddf2f60041b'), false);
+  await assert.rejects(of('0x'), /no contract code/);
+  await assert.rejects(of(undefined), /no contract code/);
 });
