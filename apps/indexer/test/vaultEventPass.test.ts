@@ -7,7 +7,7 @@
  * a vault event waits until the record is complete below the cursor.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { encodeAbiParameters, encodeEventTopics, getAbiItem, type Abi } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, getAbiItem, type Abi, type AbiEvent } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
@@ -17,6 +17,7 @@ import { RECONCILE_BUDGET_SHARED_TICK, runChainIndexerForChain } from '../src/ch
 import { createBudget } from '../src/subrequestBudget';
 import { USER_VAULT_SEED_PAGE } from '../src/userVaults';
 import { readVaultEventScanHealth } from '../src/healthRoutes';
+import { GAP_KEEP_HEALED_SEC, GAP_PIECE_BLOCKS, healVaultEventGap, openGapStatements, type GapHealDeps } from '../src/vaultEventGaps';
 import type { ChainConfig, Env } from '../src/env';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -55,14 +56,16 @@ interface FixtureLog {
   logIndex: number;
 }
 
-function wire(l: FixtureLog) {
+type TxOf = (l: FixtureLog) => number | null;
+
+function wire(l: FixtureLog, txOf: TxOf = () => null) {
   return {
     address: l.address,
     topics: l.topics,
     data: l.data,
     blockNumber: hex(l.block),
     blockHash: `0x${l.block.toString(16).padStart(64, '0')}`,
-    transactionHash: `0x${(l.block * 7 + l.logIndex).toString(16).padStart(64, '0')}`,
+    transactionHash: `0x${(txOf(l) ?? l.block * 7 + l.logIndex).toString(16).padStart(64, '0')}`,
     transactionIndex: hex(l.logIndex),
     logIndex: hex(l.logIndex),
     removed: false,
@@ -86,9 +89,33 @@ function roleChanged(emitter: string, block: number, logIndex: number, account: 
   return { address: emitter, topics, data, block, logIndex };
 }
 
+/** The two records of one switch-off: the vault's and the platform's. */
+function disabled(emitter: string, block: number, logIndex: number, account: string): FixtureLog {
+  const event = getAbiItem({ abi: VAULT_ABI, name: 'ProtectionDisabled' })!;
+  return eventLog(event as AbiEvent, emitter, block, logIndex, { account });
+}
+function protectionOff(block: number, logIndex: number, account: string): FixtureLog {
+  const event = getAbiItem({ abi: DIAMOND_ABI_VIEM as Abi, name: 'ProtectionApplied' })!;
+  return eventLog(event as AbiEvent, DIAMOND, block, logIndex, { account, enabled: false });
+}
+/** A log of `event`: the named arguments, every other one zero. */
+function eventLog(event: AbiEvent, address: string, block: number, logIndex: number, args: Record<string, unknown>): FixtureLog {
+  const value = (i: { type: string; name?: string }) =>
+    args[i.name!] ?? (i.type === 'address' ? ZERO : i.type === 'bool' ? false : i.type.startsWith('bytes') ? `0x${'00'.repeat(Number(i.type.slice(5)) || 0)}` : /int(8|16|24|32|40|48)$/.test(i.type) ? 0 : 0n);
+  const all = Object.fromEntries(event.inputs.map((i) => [i.name!, value(i)]));
+  const plain = event.inputs.filter((i) => !i.indexed);
+  return {
+    address,
+    topics: encodeEventTopics({ abi: [event] as Abi, eventName: event.name, args: all } as never) as string[],
+    data: encodeAbiParameters(plain, plain.map(value) as never),
+    block,
+    logIndex,
+  };
+}
+
 /** The fixture chain: Diamond logs answer the address-filtered read, vault
  *  logs the address-less one (which names the vault events by topic). */
-function rpc(diamondLogs: FixtureLog[], vaultLogs: FixtureLog[], blockReads: number[] = []) {
+function rpc(diamondLogs: FixtureLog[], vaultLogs: FixtureLog[], blockReads: number[] = [], refusing = false, txOf?: TxOf) {
   const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
     const req = JSON.parse(String(init?.body)) as { id: number; method: string; params?: unknown[] };
     if (req.method === 'eth_getBlockByNumber' && String(req.params?.[0]).startsWith('0x')) blockReads.push(Number(req.params?.[0]));
@@ -106,9 +133,10 @@ function rpc(diamondLogs: FixtureLog[], vaultLogs: FixtureLog[], blockReads: num
       if (q.address === undefined) {
         // The address-less read names every vault event by topic.
         expect(Array.isArray(q.topics?.[0]) && (q.topics![0] as unknown[]).length).toBe(41);
-        return ok(vaultLogs.filter(inRange).map(wire));
+        if (refusing) return fail();
+        return ok(vaultLogs.filter(inRange).map((l) => wire(l, txOf)));
       }
-      return ok(diamondLogs.filter(inRange).map(wire));
+      return ok(diamondLogs.filter(inRange).map((l) => wire(l, txOf)));
     }
     if (req.method === 'eth_getBlockByNumber') {
       const tag = req.params?.[0] as string;
@@ -156,15 +184,21 @@ function chainDb() {
 
 const chain = { id: BASE, rpc: 'https://rpc.invalid', diamond: bundle.diamond } as unknown as ChainConfig;
 
-async function pass(h: ReturnType<typeof chainDb>, diamondLogs: FixtureLog[], vaultLogs: FixtureLog[], blockReads: number[] = []) {
-  vi.stubGlobal('fetch', rpc(diamondLogs, vaultLogs, blockReads));
+async function pass(
+  h: ReturnType<typeof chainDb>,
+  diamondLogs: FixtureLog[],
+  vaultLogs: FixtureLog[],
+  blockReads: number[] = [],
+  opts: { refusing?: boolean; txOf?: TxOf; budget?: ReturnType<typeof createBudget> } = {},
+) {
+  vi.stubGlobal('fetch', rpc(diamondLogs, vaultLogs, blockReads, opts.refusing, opts.txOf));
   // A generous allowance: what is under test is the check, not the budget
   // (a cold pass also pays every seed's first step).
   return runChainIndexerForChain(
     { DB: h.d1 } as unknown as Env,
     chain,
     RECONCILE_BUDGET_SHARED_TICK,
-    createBudget('test pass', { external: 500, d1Queries: 500 }),
+    opts.budget ?? createBudget('test pass', { external: 500, d1Queries: 500 }),
   );
 }
 
@@ -276,5 +310,191 @@ describe('vault-emitted events through a chain pass', () => {
     // Only the genuine log's block was read; the forged ones cost nothing per block.
     expect(blockReads.filter((b) => b > CURSOR && b < HEAD)).toEqual([CURSOR + 70]);
     expect((await readVaultEventScanHealth(h.d1 as never))?.chains[0]).toMatchObject({ lastRejected: { block: CURSOR + 57 } });
+  });
+});
+
+describe('a range whose vault events the provider refused', () => {
+  const quiet = () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  };
+  const A = CURSOR + 10;
+  const B = CURSOR + 20;
+  const platform = [created(A, 0, ALICE, ALICE_VAULT)];
+  const vault = [
+    locked(ALICE_VAULT, A, 1, ALICE),
+    locked(FAKE, B, 0, ALICE), // someone else's contract: rejected on the later read too
+    roleChanged(ALICE_VAULT, B, 1, ALICE),
+  ];
+  const healed = [
+    { block_number: A, log_index: 1, kind: 'VaultLocked', actor: ALICE, vault_emitter: ALICE_VAULT },
+    { block_number: B, log_index: 1, kind: 'ProtectionRoleChanged', actor: ALICE, vault_emitter: ALICE_VAULT },
+  ];
+
+  const gaps = (h: ReturnType<typeof chainDb>) =>
+    h.db.prepare('SELECT from_block, to_block, attempts, healed_at IS NOT NULL AS healed, rows_added FROM vault_event_gap ORDER BY id').all();
+  /** A pass at `at` seconds after the first one. */
+  const START = Math.floor(Date.UTC(2026, 11, 1) / 1000);
+  const passAt = async (h: ReturnType<typeof chainDb>, at: number, ...rest: Parameters<typeof pass> extends [unknown, ...infer R] ? R : never) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: (START + at) * 1000 });
+    try {
+      return await pass(h, ...rest);
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const openGaps = async (h: ReturnType<typeof chainDb>) => (await readVaultEventScanHealth(h.d1 as never))?.chains[0]?.openGaps;
+
+  it('is read again once the provider answers, with every row there once', async () => {
+    quiet();
+    const h = chainDb();
+    await passAt(h, 0, platform, vault, [], { refusing: true });
+    // The platform's own events were stored and the cursor moved on.
+    expect(cursorOf(h)).toBe(HEAD);
+    expect(h.db.prepare(`SELECT COUNT(*) AS n FROM activity_events WHERE chain_id = ? AND kind = 'UserVaultCreated'`).get(BASE)).toEqual({ n: 1 });
+    expect(vaultRows(h)).toEqual([]);
+    // The range is written down, and stated as still to be read.
+    expect(gaps(h)).toEqual([{ from_block: CURSOR + 1, to_block: HEAD, attempts: 0, healed: 0, rows_added: 0 }]);
+    expect(await openGaps(h)).toEqual({ count: 1, oldest: { fromBlock: CURSOR + 1, toBlock: HEAD }, since: START });
+    const late = await passAt(h, 61, platform, vault);
+    expect(vaultRows(h)).toEqual(healed);
+    expect(late).toMatchObject({ activityEvents: 2, calendarNotifications: 2, hints: { truncated: true } });
+    // The participant rows too, and the range as read, with what it held.
+    expect(h.db.prepare('SELECT wallet FROM activity_participants WHERE block_number = ? AND log_index = 1').all(B)).toEqual([{ wallet: ALICE }]);
+    expect(gaps(h)).toEqual([{ from_block: CURSOR + 1, to_block: HEAD, attempts: 0, healed: 1, rows_added: 2 }]);
+    expect(await openGaps(h)).toBeNull();
+    await passAt(h, 200, platform, vault);
+    expect(vaultRows(h)).toEqual(healed);
+    expect(cursorOf(h)).toBe(HEAD);
+  });
+
+  it("puts a late step in the inbox once, unread, with the event's own time", async () => {
+    quiet();
+    const h = chainDb();
+    await passAt(h, 0, platform, vault, [], { refusing: true });
+    await passAt(h, 61, platform, vault);
+    const inbox = () =>
+      h.db
+        .prepare(`SELECT recipient, event_kind, block_number, log_index, created_at FROM notifications WHERE chain_id = ? ORDER BY created_at`)
+        .all(BASE);
+    // Placed at the block the inbox is complete to, above all it held before.
+    expect(inbox()).toEqual([
+      { recipient: ALICE, event_kind: 'VaultLocked', block_number: HEAD, log_index: 1_000_000, created_at: 1_700_000_000 + A },
+      { recipient: ALICE, event_kind: 'ProtectionRoleChanged', block_number: HEAD, log_index: 1_000_000, created_at: 1_700_000_000 + B },
+    ]);
+    // A piece read twice (its record lost) tells nothing twice.
+    h.db.prepare('INSERT INTO vault_event_gap (chain_id, from_block, to_block, since) VALUES (?, ?, ?, ?)').run(BASE, A, B, START);
+    await passAt(h, 200, platform, vault);
+    expect(inbox()).toHaveLength(2);
+    expect(vaultRows(h)).toEqual(healed);
+  });
+
+  it('does not repeat a switch-off that the platform event of its transaction already told', async () => {
+    quiet();
+    const h = chainDb();
+    const off = [...platform, protectionOff(B, 3, ALICE)];
+    const fromVault = [disabled(ALICE_VAULT, B, 2, ALICE)];
+    const tx = { txOf: (l: FixtureLog) => (l.block === B ? 1 : null) };
+    await passAt(h, 0, off, fromVault, [], { refusing: true, ...tx });
+    await passAt(h, 61, off, fromVault, [], tx);
+    expect(vaultRows(h)).toMatchObject([{ kind: 'ProtectionDisabled' }]);
+    expect(h.db.prepare('SELECT event_kind FROM notifications WHERE chain_id = ?').all(BASE)).toEqual([{ event_kind: 'ProtectionApplied' }]);
+  });
+
+  it('waits longer and asks for less after each refusal, and one range grows while it lasts', async () => {
+    quiet();
+    const h = chainDb();
+    await passAt(h, 0, platform, vault, [], { refusing: true });
+    await passAt(h, 30, platform, vault, [], { refusing: true });
+    expect(gaps(h)).toMatchObject([{ attempts: 0 }]); // too early to ask again
+    await passAt(h, 61, platform, vault, [], { refusing: true });
+    expect(gaps(h)).toMatchObject([{ attempts: 1 }]);
+    await passAt(h, 122, platform, vault);
+    expect(vaultRows(h)).toEqual([]); // 120 seconds after the second refusal
+    await passAt(h, 182, platform, vault);
+    expect(vaultRows(h)).toEqual(healed);
+  });
+
+  it('reads nothing late when the pass cannot afford it, and leaves the range open', async () => {
+    quiet();
+    const h = chainDb();
+    await passAt(h, 0, platform, vault, [], { refusing: true });
+    await passAt(h, 61, platform, vault, [], { budget: createBudget('test pass', { external: 8, d1Queries: 500 }) });
+    expect(vaultRows(h)).toEqual([]);
+    expect(await openGaps(h)).toMatchObject({ count: 1 });
+  });
+});
+
+describe('the open ranges', () => {
+  const db = chainDb;
+  const open = async (h: ReturnType<typeof chainDb>, refused: { from: bigint; to: bigint }[], through: bigint) => {
+    await h.d1.batch([
+      ...openGapStatements(h.d1, { chainId: BASE, cursorKind: 'diamond', refused, through, nowSec: 100 }),
+      h.d1.prepare(`UPDATE indexer_cursor SET last_block = MAX(last_block, ?) WHERE chain_id = ? AND kind = 'diamond'`).bind(Number(through), BASE),
+    ]);
+  };
+  const rows = (h: ReturnType<typeof chainDb>) =>
+    h.db.prepare('SELECT from_block - ? AS f, to_block - ? AS t FROM vault_event_gap WHERE healed_at IS NULL ORDER BY id').all(CURSOR, CURSOR);
+  const at = (n: number) => BigInt(CURSOR + n);
+
+  it('join when they touch, end where the pass ended, and open nothing for a pass that moved no cursor', async () => {
+    const h = db();
+    await open(h, [{ from: at(1), to: at(50) }, { from: at(51), to: at(90) }], at(60));
+    expect(rows(h)).toEqual([{ f: 1, t: 60 }]);
+    await open(h, [{ from: at(61), to: at(80) }], at(80));
+    expect(rows(h)).toEqual([{ f: 1, t: 80 }]);
+    // An overlapping pass that finished after a newer one: its cursor write changes nothing.
+    await open(h, [{ from: at(70), to: at(75) }], at(75));
+    expect(rows(h)).toEqual([{ f: 1, t: 80 }]);
+    await open(h, [{ from: at(101), to: at(110) }], at(120));
+    expect(rows(h)).toEqual([{ f: 1, t: 80 }, { f: 101, t: 110 }]);
+  });
+
+  const heal = (h: ReturnType<typeof chainDb>, over: Partial<GapHealDeps>) =>
+    healVaultEventGap({
+      db: h.d1,
+      chainId: BASE,
+      nowSec: 1_000,
+      canRead: () => true,
+      recordComplete: async () => true,
+      readLogs: async () => ({ logs: [], refused: false }),
+      blockTime: async () => 1,
+      notify: async () => 0,
+      recordStatements: async () => [],
+      ...over,
+    });
+
+  it('are read in pieces, a few a pass, each piece its own finished row', async () => {
+    const h = db();
+    const size = BigInt(GAP_PIECE_BLOCKS);
+    await open(h, [{ from: at(1), to: at(1) + 6n * size }], at(1) + 6n * size);
+    const asked: string[] = [];
+    await heal(h, { readLogs: async (r) => (asked.push(`${r.from - at(0)}-${r.to - at(0)}`), { logs: [], refused: false }) });
+    expect(asked).toEqual(['1-5000', '5001-10000', '10001-15000', '15001-20000']);
+    expect(rows(h)).toEqual([{ f: 20_001, t: 30_001 }]);
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM vault_event_gap WHERE healed_at = 1000').get()).toEqual({ n: 4 });
+  });
+
+  it('stay open when the piece could not be told or recorded', async () => {
+    const h = db();
+    await open(h, [{ from: at(1), to: at(9) }], at(9));
+    h.db.prepare('INSERT INTO user_vaults (chain_id, account, vault, block_number, log_index) VALUES (?, ?, ?, ?, 0)').run(BASE, ALICE, ALICE_VAULT, CURSOR - 1);
+    const logs = [{ eventName: 'VaultLocked', args: { account: ALICE }, account: ALICE, emitter: ALICE_VAULT, blockNumber: at(5), logIndex: 0, transactionHash: '0x1' }] as never;
+    const readLogs = async () => ({ logs, refused: false });
+    await expect(heal(h, { readLogs, notify: async () => Promise.reject(new Error('inbox')) })).rejects.toThrow('inbox');
+    expect(rows(h)).toEqual([{ f: 1, t: 9 }]);
+    await expect(heal(h, { readLogs, recordStatements: async () => [h.d1.prepare('INSERT INTO vault_event_gap (chain_id) VALUES (NULL)')] })).rejects.toThrow();
+    expect(rows(h)).toEqual([{ f: 1, t: 9 }]);
+    expect(await heal(h, { readLogs })).toEqual({ events: 1, notifications: 0 });
+    expect(rows(h)).toEqual([]);
+  });
+
+  it('are forgotten 30 days after they were read, never while open', async () => {
+    const h = db();
+    await open(h, [{ from: at(1), to: at(9) }], at(9));
+    await heal(h, { nowSec: 1_000 });
+    await open(h, [{ from: at(20), to: at(29) }], at(29));
+    await heal(h, { nowSec: 1_000 + GAP_KEEP_HEALED_SEC + 1 });
+    expect(h.db.prepare('SELECT from_block - ? AS f FROM vault_event_gap').all(CURSOR)).toEqual([{ f: 20 }]);
   });
 });

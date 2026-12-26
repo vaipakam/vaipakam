@@ -20,6 +20,7 @@ import {
 import {
   ABI,
   CHANGE_FLOOR_ITEM,
+  CHANGE_LATE_ITEM,
   CHANGE_EVENTS,
   changeApplied,
   changeOf,
@@ -31,7 +32,7 @@ import {
   type ProtectedAccount,
 } from '../src/protectedAccount';
 import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
-import { encodePos, type EventLedger, type LedgerPos, type LedgerRow } from '../src/eventLedger';
+import { encodePos, posAfter, type EventLedger, type LateLedger, type LateRange, type LedgerPos, type LedgerRow } from '../src/eventLedger';
 import { SEND_RESERVE_MS } from '../src/runWindow';
 import { forgetTurns } from '../src/itemTurns';
 import { memoryScanCursors } from '../src/scanCursors';
@@ -39,7 +40,7 @@ import type { KeeperContext } from '../src/keeper';
 import { pushOf, type Alert, type ChannelResult, type DeliveryOutcome } from '../src/alertDelivery';
 import { STEP_SENDS } from '../src/protectedAccount';
 import { AgentDiamondMismatch, AgentRequestFailed } from '../src/agentClient';
-import { ALERT_NEXT_ITEM, ALERT_PAGE, decodePlace, encodePlace, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
+import { ALERT_LATE_ITEM, ALERT_NEXT_ITEM, ALERT_PAGE, decodePlace, encodePlace, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
 import { renderTelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
 
 const CHAIN = 84532;
@@ -451,8 +452,13 @@ const LEDGER_FIELDS = new Map(
   ([...DIAMOND_ABI_VIEM, ...VaultProtectionABI] as Abi).flatMap((e) => (e.type === 'event' ? [[e.name, new Set(e.inputs.map((x) => x.name))] as const] : [])),
 );
 
-class FakeLedger implements EventLedger {
+class FakeLedger implements EventLedger, LateLedger {
   rows: LedgerRow[] = [];
+  late: LateRange[] = [];
+
+  async lateRanges(_chainId: number, afterId: number, limit: number) {
+    return this.late.filter((r) => r.id > afterId).slice(0, limit);
+  }
 
   add(kind: string, args: Record<string, unknown>, block?: number): void {
     // A row carries only the event's own fields, by their own names: a row the
@@ -469,7 +475,8 @@ class FakeLedger implements EventLedger {
   }
 
   async page(_chainId: number, kinds: readonly string[], after: LedgerPos | null, limit: number) {
-    const rest = this.rows.filter((r) => kinds.includes(r.kind) && (after === null || r.block > after.block || (r.block === after.block && r.log > after.log)));
+    const rest = this.rows.filter((r) => kinds.includes(r.kind) && (after === null || r.block > after.block || (r.block === after.block && r.log > after.log)))
+      .sort((a, b) => (posAfter(a, b) ? 1 : -1));
     return { rows: rest.slice(0, limit), more: rest.length > limit };
   }
 }
@@ -554,6 +561,19 @@ describe('a run', () => {
     d.payouts.set(id, { user: ALICE, state: 1, cosigned: false, releaseAt: NOW - 1n, recipient: ALICE, amount: 100n, ...p });
     ledger.add(PAYOUT_EVENT, { account: p.user ?? ALICE, id: String(id) });
   };
+
+  describe('events that arrived late', () => {
+    it('finishes a change whose request arrived below the floor', async () => {
+      const at = NOW - 5n;
+      ledger.add('ProtectionSettingRequested', { account: ALICE, action: 4, value: '0', at: String(at) }, 50);
+      d.accounts.set(ALICE, account({ locked: true, pendingUnlockAt: at }));
+      cursors.rows.set(CHANGE_FLOOR_ITEM, encodePos({ block: 100, log: 0 }));
+      expect((await run()).finalized, 'below the floor').toEqual([]);
+      ledger.late.push({ id: 7, from: 40, to: 60, since: 1, arrivedAt: 2 });
+      expect((await run()).finalized).toHaveLength(1);
+      expect(cursors.rows.get(CHANGE_LATE_ITEM)).toBe('7');
+    });
+  });
 
   describe('payouts', () => {
     it('pays each due payout, leaves one not yet due, and passes released rows with the floor', async () => {
@@ -1208,6 +1228,89 @@ describe('the Telegram steps', () => {
     sent = [];
     await run(false, true);
     expect(sent).toEqual([]);
+  });
+
+  describe('events that arrived late', () => {
+    const SINCE = NOW_SEC - 1800;
+    const lock = (block: number, p: Partial<LedgerRow> = {}, account: Address = ALICE) =>
+      ledger.rows.push({ kind: 'VaultLocked', args: { account, by: account }, blockAt: SINCE - 60, block, log: 0, tx: `0x${block}`, fromVault: true, ...p });
+    const arrive = (id: number, from: number, to: number, p: Partial<LateRange> = {}) => ledger.late.push({ id, from, to, since: SINCE, arrivedAt: NOW_SEC - 20, ...p });
+
+    beforeEach(() => {
+      store.subs.set(`${CHAIN}:${ALICE}`, { push: true, locale: 'en' });
+      store.chats.set(ALICE, '42');
+      cursors.rows.set(ALERT_NEXT_ITEM, encodePos({ block: 100, log: 0 }));
+    });
+
+    it('tells the owner once, late, of an event the cursor had already passed', async () => {
+      lock(50);
+      expect((await run(false, true)).alerts!.sent, 'behind the cursor').toBe(0);
+      arrive(3, 40, 60);
+      expect((await run(false, true)).alerts!.sent).toBe(1);
+      expect(sent[0].message).toMatchObject({ wallet: ALICE, happenedAt: SINCE - 60, alert: { kind: 'locked' } });
+      expect(tgText(sent[0]).split('\n')[0]).toMatch(/^Late alert: this happened at \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
+      expect(pushText(sent[0])).toBe(tgText(sent[0]));
+      expect(cursors.rows.get(ALERT_LATE_ITEM)).toBe('3/');
+      expect((await run(false, true)).alerts!.sent, 'never again').toBe(0);
+    });
+
+    it("tells only the vaults' own rows of the range", async () => {
+      lock(50, { fromVault: undefined });
+      lock(61); // past the range
+      arrive(3, 40, 60);
+      expect((await run(false, true)).alerts).toMatchObject({ sent: 0, stale: 0 });
+    });
+
+    it('leaves an event the ordinary cursor has still to reach in time to it, and tells it once', async () => {
+      lock(150);
+      arrive(3, 140, 160);
+      expect((await run(false, true)).alerts!.sent).toBe(1);
+      expect(sent[0].message.happenedAt, 'not late').toBeUndefined();
+    });
+
+    it('tells one the ordinary cursor would find too old', async () => {
+      lock(150, { blockAt: NOW_SEC - 7000 });
+      arrive(3, 140, 160, { since: NOW_SEC - 6900 });
+      expect((await run(false, true)).alerts).toMatchObject({ sent: 1, stale: 1 });
+      expect(sent[0].message.happenedAt).toBe(NOW_SEC - 7000);
+    });
+
+    it('passes an event that was old when its range was refused, and a range that arrived long ago', async () => {
+      lock(50, { blockAt: SINCE - 3601 });
+      lock(70);
+      arrive(3, 40, 60);
+      arrive(4, 65, 75, { arrivedAt: NOW_SEC - 3601 });
+      expect((await run(false, true)).alerts).toMatchObject({ sent: 0, stale: 2 });
+      expect(cursors.rows.get(ALERT_LATE_ITEM)).toBe('4/');
+    });
+
+    it('holds the range while a channel refuses for now, and repeats nothing it sent', async () => {
+      lock(50);
+      lock(51, {}, BOB);
+      store.subs.set(`${CHAIN}:${BOB}`, { push: true, locale: 'en' });
+      arrive(3, 40, 60);
+      outcomes = [SENT, { telegram: 'retry', push: 'retry' }];
+      expect((await run(false, true)).alerts).toMatchObject({ sent: 1, retrying: 1 });
+      expect(cursors.rows.get(ALERT_LATE_ITEM)).toBe('0/50:0');
+      sent = [];
+      expect((await run(false, true)).alerts).toMatchObject({ sent: 1, retrying: 0 });
+      expect(sent.map((a) => a.message.wallet)).toEqual([BOB]);
+      expect(cursors.rows.get(ALERT_LATE_ITEM)).toBe('3/');
+    });
+
+    it('works a range longer than a page to its end', async () => {
+      for (let i = 0; i < ALERT_PAGE + 5; i += 1) lock(200 + i, { blockAt: SINCE - 60 });
+      cursors.rows.set(ALERT_NEXT_ITEM, encodePos({ block: 900, log: 0 }));
+      arrive(3, 200, 400);
+      expect((await run(false, true)).alerts!.sent).toBe(ALERT_PAGE + 5);
+      expect(cursors.rows.get(ALERT_LATE_ITEM)).toBe('3/');
+    });
+
+    it('goes on with the ordinary alerts when the late ranges cannot be read', async () => {
+      vi.spyOn(ledger, 'lateRanges').mockResolvedValue(null);
+      lock(150);
+      expect((await run(false, true)).alerts!.sent).toBe(1);
+    });
   });
 
   it('alerts the borrowing owner on a queued gather, and waits while the owner cannot be read', async () => {

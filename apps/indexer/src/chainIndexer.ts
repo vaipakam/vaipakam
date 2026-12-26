@@ -130,6 +130,7 @@ import {
   MARKET_SWEEP_CHAIN_TIME_KIND,
 } from './marketSummary';
 import {
+  materializeLateSteps,
   materializeNotifications,
   notifiedFloor,
   notifiedFrontier,
@@ -189,12 +190,14 @@ import {
   eventParticipants,
   inlineParticipants,
   participantRows,
+  participantStatements,
   writeParticipants,
   type ParticipantRow,
 } from './walletActivity';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { POSITION_NFT_EVENTS, positionNftForDiamond, readPositionHolder, scannedAddresses } from './positionNft';
 import { recordVaultScanState, scanVaultEventLogs, type VaultEventLog } from './vaultEventScan';
+import { GAP_BLOCK_TIMES_PER_PIECE, healVaultEventGap, openGapStatements, type BlockRange, type GapHealReport } from './vaultEventGaps';
 import { PROTECTION_STEP_ROW_EVENTS } from '@vaipakam/lib/termsAlertNotifications';
 
 /** The vault-emitted events the inbox reads (#3719, #4890): the bare role
@@ -2814,6 +2817,9 @@ async function runChainPass(
     // blocks above it are what is pending. Before the heal lanes, which spend
     // what is left of the budget by design.
     const quietPendingChanged = await refreshPendingLane(env, client, chainId, diamond, lastBlock, budget);
+    // The vault events of ranges a provider refused, before the histories: an
+    // account's own protection alerts wait on them.
+    const quietLate = await healVaultEventGapStep(env, budget, chainId, client, lastBlock, vaultRecordComplete, vaultSeedMarks);
     // #3921 — the settings history's values, after the pending lane (which
     // users read) and before the heal lanes (which take what is left).
     await fillSettingsHistoryStep(env, budget, chainId, client, diamond, lastBlock);
@@ -2840,13 +2846,14 @@ async function runChainPass(
       // #2476 r4 — a ledger-settled loan IS a status change, just late.
       loanStatusUpdates: quietHeal.ledgerSettledLoanIds.length,
       loanDetailRefreshes: quietHeal.loanDetailRefreshes,
-      activityEvents: 0,
+      // Vault events of an earlier range, read on this tick.
+      activityEvents: quietLate.events,
       // #1213 PR 2 (Codex #1298 r3) — a reminder minted on this quiet
       // tick must still reach the bell promptly: the count maps to the
       // `notification.created` push key, and the reminded loan ids ride
       // the hints so client relevance scoping keeps the refetch on the
       // wallets that hold those loans.
-      calendarNotifications: quietCal.inserted,
+      calendarNotifications: quietCal.inserted + quietLate.notifications,
       // #2101 — a quiet tick that repaired a ghost has changed loan state
       // with no event behind it, so it must broadcast like any other loan
       // change. This path used to return a hard-coded zero result, which is
@@ -2863,9 +2870,11 @@ async function runChainPass(
       hints:
         quietCal.inserted > 0 ||
         quietReconciledIds.length > 0 ||
-        quietHeal.ledgerSettledLoanIds.length > 0
+        quietHeal.ledgerSettledLoanIds.length > 0 ||
+        quietLate.events > 0
           ? mergeHintLoanIds(
-              quietReconciledIds.length > 0 || quietHeal.ledgerSettledLoanIds.length > 0
+              // Late vault events name no position, so their set is truncated.
+              quietReconciledIds.length > 0 || quietHeal.ledgerSettledLoanIds.length > 0 || quietLate.events > 0
                 ? { ...emptyHints(), truncated: true }
                 : emptyHints(),
               [...quietCal.loanIds, ...quietReconciledIds, ...quietHeal.ledgerSettledLoanIds],
@@ -2888,6 +2897,7 @@ async function runChainPass(
   // decoded here, checked block by block below (vaultEventScan.ts).
   const vaultLogs: VaultEventLog[] = [];
   let vaultScanRefusedThrough: bigint | null = null;
+  const vaultRefused: BlockRange[] = [];
   // #3921 — every log of every platform contract on the network, decoded or
   // not, for the event history (`stateHistory.ts`). The handlers still see
   // only the Diamond's and the position token's logs (`allLogs`).
@@ -2947,11 +2957,15 @@ async function runChainPass(
     }
     // The vault-emitted events (#3719, VLT-600/602/641/420), read by topic
     // with no address filter. Unchecked here: each block's logs are checked
-    // against the factory's record before anything is written. A refusal is
-    // recorded and never fails the pass.
+    // against the factory's record before anything is written. A refusal
+    // never fails the pass: the range is written down with the cursor that
+    // passes it, and read again by a later pass (`vaultEventGaps.ts`).
     const vault = await scanVaultEventLogs(client, chainId, cursor, chunkEnd);
     vaultLogs.push(...vault.logs);
-    if (vault.refused) vaultScanRefusedThrough = chunkEnd;
+    if (vault.refused) {
+      vaultScanRefusedThrough = chunkEnd;
+      vaultRefused.push({ from: cursor, to: chunkEnd });
+    }
     cursor = chunkEnd + 1n;
   }
 
@@ -3385,6 +3399,11 @@ async function runChainPass(
     // A rebuild's kept signed orders are listed again once the cursor reaches
     // the height they were stamped with (Codex #3528 r2), in this same write.
     await env.DB.batch([
+      // The ranges below the new cursor whose vault events the provider
+      // refused, in this same write: the cursor never passes a range that is
+      // neither read nor written down. First, while the cursor still stands
+      // where this pass found it.
+      ...openGapStatements(env.DB, { chainId, cursorKind: CURSOR_KIND, refused: vaultRefused, through: scanTo, nowSec: now }),
       cursorWrite,
       ...(nextAnchor && scanTo >= scanFrom
         ? [anchorUpsert(env.DB, { chainId, block: nextAnchor.block, hash: nextAnchor.hash, nowSec: now })]
@@ -3571,6 +3590,9 @@ async function runChainPass(
     stoppedAt === null && scanTo === head
       ? await refreshPendingLane(env, client, chainId, diamond, scanTo, budget)
       : false;
+  // The vault events of ranges a provider refused, before the histories: an
+  // account's own protection alerts wait on them.
+  const late = await healVaultEventGapStep(env, budget, chainId, client, scanTo, vaultRecordComplete, vaultSeedMarks);
   // #3921 — the settings history's values, read at the end of each block
   // that changed them, a few blocks a pass and only within the budget: after
   // the pending lane (which users read), before the heal lanes (which take
@@ -3640,14 +3662,14 @@ async function runChainPass(
     // changes all the same.
     loanStatusUpdates: loanStats.statusUpdates + ledgerSettledLoanIds.length,
     loanDetailRefreshes,
-    activityEvents,
+    activityEvents: activityEvents + late.events,
     signedOfferUpdates,
     loanEntitlementUpdates: loanStats.entitlementUpdates,
     ownershipTransfers: loanStats.ownershipTransfers,
     // #1213 PR 2 (Codex #1298 r3) — calendar rows minted at this scan's
     // tail feed the `notification.created` push key; their loan ids join
     // the hints below so client relevance scoping still applies.
-    calendarNotifications: cal.inserted,
+    calendarNotifications: cal.inserted + late.notifications,
     reconciledLoans: reconciledLoanIds.length,
     // RPC read-diet PR D — one central pass over the SAME decoded log
     // set every handler consumed; a handler can't drift out of a list
@@ -3681,7 +3703,8 @@ async function runChainPass(
         detailRefreshes > 0 ||
         loanDetailRefreshes > 0 ||
         reconciledLoanIds.length > 0 ||
-        ledgerSettledLoanIds.length > 0
+        ledgerSettledLoanIds.length > 0 ||
+        late.events > 0
         ? { ...collectPushHints(scannedLogs), truncated: true }
         : collectPushHints(scannedLogs),
       [...cal.loanIds, ...reconciledLoanIds, ...ledgerSettledLoanIds],
@@ -8606,6 +8629,29 @@ export async function recordActivityEvents(
    *  emitter in `vault_emitter`. A Diamond row leaves it null. */
   opts: { vaultEmitted?: boolean } = {},
 ): Promise<number> {
+  const { events, participants } = await activityRowStatements(logs, env, chainId, blockTimestamps, opts);
+  let inserted = 0;
+  for (const statement of events) {
+    const result = await statement.run();
+    if ((result.meta?.changes ?? 0) > 0) inserted++;
+  }
+  await writeParticipants(env.DB, chainId, participants);
+  return inserted;
+}
+
+/**
+ * The statements that record `logs` in the ledger, one insert per log, and
+ * the wallets each one names. {@link recordActivityEvents} runs them as the
+ * scan goes; a range read late puts them in the one batch that says the range
+ * was read (`vaultEventGaps.ts`). Both write the same rows.
+ */
+async function activityRowStatements(
+  logs: readonly DecodedLog[],
+  env: Env,
+  chainId: number,
+  blockTimestamps: Map<bigint, number>,
+  opts: { vaultEmitted?: boolean },
+): Promise<{ events: D1PreparedStatement[]; participants: ParticipantRow[] }> {
   // T-086 Round-8 §19.7e + Codex round-16 P2 #2 — `OfferConsumedBySale`
   // events carry only (offerId, executor) in args. The executor is the
   // protocol's CollateralListingExecutor singleton — never the
@@ -8620,16 +8666,16 @@ export async function recordActivityEvents(
   // OfferConsumedBySale in the same indexer batch) leave creator
   // null and the borrower hidden — matches the pre-fix behaviour,
   // not a new degradation.
-  const creatorByOfferId = await loadSaleCreators(env, chainId, logs);
+  const creatorByOfferId = await loadSaleCreators(env, chainId, [...logs]);
 
   // #2383 — the asset/amount each row moved or offered, fixed here where the
   // sibling events and the loan/offer records are at hand (see
   // activityValue.ts for why not in the client).
-  const valueCtx = await loadActivityValueContext(env, chainId, logs);
+  const valueCtx = await loadActivityValueContext(env, chainId, [...logs]);
 
-  let inserted = 0;
+  const events: D1PreparedStatement[] = [];
   // #3677 — each event's participants, written beside it so `/activity?wallet=`
-  // can answer for a wallet. Collected and batched after the loop.
+  // can answer for a wallet.
   const participantWrites: ParticipantRow[] = [];
   for (const log of logs) {
     const args = withSaleCreator(log, creatorByOfferId);
@@ -8644,37 +8690,36 @@ export async function recordActivityEvents(
     const v = activityValue(log.eventName, args as Record<string, unknown>, valueCtx);
     const argsJson = serializeArgs(args);
     const blockAt = chainTimeOf(blockTimestamps, log.blockNumber);
-    const result = await env.DB.prepare(
-      `INSERT OR IGNORE INTO activity_events
-        (chain_id, block_number, log_index, tx_hash, kind,
-         loan_id, offer_id, actor, args_json, block_at,
-         asset, asset_type, amount, amount_max, token_id, quantity, vault_emitter)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(
-        chainId,
-        Number(log.blockNumber),
-        log.logIndex,
-        log.transactionHash.toLowerCase(),
-        log.eventName,
-        loanId,
-        offerId,
-        actor,
-        argsJson,
-        blockAt,
-        v.asset,
-        v.assetType,
-        v.amount,
-        v.amountMax,
-        v.tokenId,
-        v.quantity,
-        opts.vaultEmitted ? ((log as { emitter?: string }).emitter ?? null) : null,
+    events.push(
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO activity_events
+          (chain_id, block_number, log_index, tx_hash, kind,
+           loan_id, offer_id, actor, args_json, block_at,
+           asset, asset_type, amount, amount_max, token_id, quantity, vault_emitter)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run();
-    if ((result.meta?.changes ?? 0) > 0) inserted++;
+        .bind(
+          chainId,
+          Number(log.blockNumber),
+          log.logIndex,
+          log.transactionHash.toLowerCase(),
+          log.eventName,
+          loanId,
+          offerId,
+          actor,
+          argsJson,
+          blockAt,
+          v.asset,
+          v.assetType,
+          v.amount,
+          v.amountMax,
+          v.tokenId,
+          v.quantity,
+          opts.vaultEmitted ? ((log as { emitter?: string }).emitter ?? null) : null,
+        ),
+    );
   }
-  await writeParticipants(env.DB, chainId, participantWrites);
-  return inserted;
+  return { events, participants: participantWrites };
 }
 
 /**
@@ -9506,6 +9551,66 @@ async function fillStatementPricesStep(
     });
   } catch (err) {
     console.warn(`[chainIndexer] chain ${chainId}: statement price fill failed`, redactedError(err));
+  }
+}
+
+/** What reading one piece of a late vault-event range costs: its log read and
+ *  its blocks' times (external); the range, the vault record, the block's
+ *  stored events, the inbox insert, the value reads and the batch (D1). */
+const GAP_PIECE_COST: Cost = { external: 1 + GAP_BLOCK_TIMES_PER_PIECE, d1Queries: 8 };
+
+/**
+ * Read some of the ranges whose vault events a provider refused
+ * (`vaultEventGaps.healVaultEventGap`), while this pass affords another piece
+ * and the scan's tail. Needs the vault record complete below the cursor, so
+ * it may take one seed step first. Fail-open: a range not read now stays open
+ * for a later pass, and `/health/ingest` states it.
+ */
+async function healVaultEventGapStep(
+  env: Env,
+  budget: TickBudget,
+  chainId: number,
+  client: PublicClient,
+  through: bigint,
+  recordComplete: boolean,
+  seedMarks: Parameters<typeof seedUserVaults>[4],
+): Promise<GapHealReport> {
+  try {
+    if (!affords(budget, plus({ external: 0, d1Queries: 1 }, SCAN_TAIL_RESERVE))) return { events: 0, notifications: 0 };
+    const nowSec = Math.floor(Date.now() / 1000);
+    let complete = recordComplete;
+    let seedTried = false;
+    return await healVaultEventGap({
+      db: env.DB,
+      chainId,
+      nowSec,
+      canRead: () => affords(budget, plus(GAP_PIECE_COST, SCAN_TAIL_RESERVE)),
+      recordComplete: async () => {
+        if (!complete && !seedTried && affords(budget, plus(plus(USER_VAULT_SEED_PASS_COST, GAP_PIECE_COST), SCAN_TAIL_RESERVE))) {
+          seedTried = true;
+          complete = (await seedUserVaults(env.DB, chainId, Number(through), nowSec, seedMarks)).state !== 'progress';
+        }
+        return complete;
+      },
+      readLogs: ({ from, to }) => scanVaultEventLogs(client, chainId, from, to),
+      blockTime: async (blockNumber) => Number((await client.getBlock({ blockNumber })).timestamp),
+      notify: (logs, times) =>
+        materializeLateSteps(
+          env.DB,
+          chainId,
+          logs.filter((l) => INBOX_VAULT_EVENTS.has(l.eventName)),
+          times,
+          through,
+          nowSec,
+        ),
+      recordStatements: async (logs, times) => {
+        const rows = await activityRowStatements(logs, env, chainId, times, { vaultEmitted: true });
+        return [...rows.events, ...participantStatements(env.DB, chainId, rows.participants)];
+      },
+    });
+  } catch (err) {
+    console.warn(`[chainIndexer] chain ${chainId}: late vault-event read failed`, redactedError(err));
+    return { events: 0, notifications: 0 };
   }
 }
 

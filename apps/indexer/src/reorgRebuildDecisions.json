@@ -284,6 +284,10 @@
       "do": "clear",
       "reason": "a scan position and what it found; the scan starts again and finds the same"
     },
+    "vault_event_gap": {
+      "do": "clear",
+      "reason": "ranges of the blocks being read again; the replay reads each of them and writes a range it is refused"
+    },
     "vault_arrival_scan": {
       "do": "clear",
       "reason": "a scan position and what it found; the scan starts again and finds the same"

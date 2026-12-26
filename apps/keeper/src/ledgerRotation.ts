@@ -26,8 +26,8 @@
 // nominates carry the cutoff themselves and keep the batches they finished.
 
 import { boundedCall } from './passReader';
-import type { EventLedger, LedgerRow } from './eventLedger';
-import { decodePos, encodePos, posAfter, rowFinalized } from './eventLedger';
+import type { EventLedger, LateLedger, LedgerPos, LedgerRow } from './eventLedger';
+import { decodePos, encodePos, LOG_END, posAfter, rowFinalized } from './eventLedger';
 import { finalFloor, type FinalBlock, type ScanCursors } from './scanCursors';
 
 /** What a pass reads its rotation with. */
@@ -47,6 +47,31 @@ export interface RotationSpec<K> {
   id: (k: K) => string;
   /** No storage wait of the rotation runs past this. */
   cutoff: number;
+  /** For kinds a vault emits: their rows can arrive after the floor passed
+   *  their blocks, so the floor goes back to below every range that arrived
+   *  late. `item` is the cursor of the last such range taken into account. */
+  late?: { ledger: LateLedger; item: string };
+}
+
+/** Late ranges taken into account a run. */
+const LATE_RANGES = 50;
+
+/** The floor, put back below each range that arrived since the last run; null
+ *  when those ranges cannot be read. The floor is written before the ranges
+ *  are marked as seen, so a run cut between the two does this again. */
+async function floorBelowLate<K>(spec: RotationSpec<K>, floor: LedgerPos | null, seen: string | undefined): Promise<{ floor: LedgerPos | null } | null> {
+  if (!spec.late) return { floor };
+  const { ledger, item } = spec.late;
+  const ranges = await boundedCall(spec.cutoff, 'the ranges that arrived late', () => ledger.lateRanges(spec.chainId, Number(seen ?? 0), LATE_RANGES));
+  if (ranges === null) return null;
+  if (ranges.length === 0) return { floor };
+  const low = Math.min(...ranges.map((r) => r.from));
+  const lowered = floor !== null && floor.block >= low ? { block: Math.max(0, low - 1), log: LOG_END } : floor;
+  await boundedCall(spec.cutoff, 'the ledger floor', async () => {
+    if (lowered !== floor) await spec.cursors.put(spec.floorItem, encodePos(lowered!));
+    await spec.cursors.put(item, String(ranges[ranges.length - 1].id));
+  }).catch(() => undefined);
+  return { floor: lowered };
 }
 
 /** One run's page of a rotation. */
@@ -75,8 +100,10 @@ export interface LedgerRotation<K> {
  *  `PastRunDeadline` when its cursors or page are not read by the cutoff. */
 export async function readLedgerRotation<K>(spec: RotationSpec<K>): Promise<LedgerRotation<K> | null> {
   const { cursors } = spec;
-  const stored = await boundedCall(spec.cutoff, 'the ledger cursors', () => cursors.get([spec.floorItem, spec.nextItem]));
-  const floor = decodePos(stored.get(spec.floorItem));
+  const stored = await boundedCall(spec.cutoff, 'the ledger cursors', () => cursors.get([spec.floorItem, spec.nextItem, ...(spec.late ? [spec.late.item] : [])]));
+  const base = await floorBelowLate(spec, decodePos(stored.get(spec.floorItem)), spec.late && stored.get(spec.late.item));
+  if (base === null) return null;
+  const floor = base.floor;
   const next = decodePos(stored.get(spec.nextItem));
   const start = next !== null && (floor === null || posAfter(next, floor)) ? next : floor;
   const page = await boundedCall(spec.cutoff, 'the event ledger', () => spec.ledger.page(spec.chainId, spec.kinds, start, spec.limit));
