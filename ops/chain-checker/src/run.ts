@@ -4,7 +4,8 @@
  */
 import { activityKey, compareActivityRow, chainBook, compareAutoLend, compareLoans, compareOffers, isPair, pairKey, type ChainLoanView } from './compare';
 import { confirmed, track, type TrackedFinding } from './debounce';
-import { checkpointHours, OVERDUE_FLAGS, overdueFindings, pastGrace, type OverdueCounts } from './overdue';
+import { checkpointHours, OVERDUE_FLAGS, overdueFindings, pastGrace, type OverdueCounts, type OverdueKind } from './overdue';
+import { BASKET_SLOT_COLLATERAL } from '@vaipakam/lib/lendBookAnswer';
 import { IndexReadFailure } from './indexApi';
 import { choosePin, type BlockTime, type Pin } from './pin';
 import { stateGone, statedText } from '@vaipakam/lib/nodeRpc';
@@ -141,6 +142,8 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
   let autoLendPairs: string[] = [...(i.previous?.autoLendPairs ?? [])];
   const active: ChainLoanView[] = [];
   let loansRead = false;
+  // Each open loan's collateral legs as the index gives them, for the baskets.
+  const indexLegs = new Map<number, IndexLoan['collateralLegs']>();
 
   // Each part is read on its own: a part the chain or the index cannot answer
   // (a Diamond that predates a read, a route the indexer does not serve) is
@@ -184,6 +187,7 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
     }
     const indexActive = await i.index.activeLoans(i.chainId);
     const indexActiveIds = new Set(indexActive.map((l) => Number(l.loanId)));
+    for (const l of indexActive) indexLegs.set(Number(l.loanId), l.collateralLegs);
     const indexById = new Map<number, IndexLoan | null>();
     for (const v of chainOpen) {
       const id = Number(v.loan.id);
@@ -199,42 +203,64 @@ export async function checkChain(i: ChainCheckInput): Promise<ChainStatus> {
   });
 
   // ── Overdue steps, from the chain alone ─────────────────────────────────
-  await part('overdue steps', `overdue:${i.chainId}:`, async () => {
+  // Each kind is its own part, with its own key and its own carry-forward:
+  // one read that fails leaves what the others counted in full.
+  async function overduePart(kind: OverdueKind, name: string, fn: () => Promise<number | null>): Promise<void> {
+    const key = `overdue:${i.chainId}:${kind}`;
     // Counted over the open loans the loans part read; with none read, no
     // count is given rather than a zero that was never measured.
     if (!loansRead) {
-      notCompared.push(`overdue:${i.chainId}:`);
+      notCompared.push(key);
       return;
     }
-    if (i.armed.has(OVERDUE_FLAGS.grace)) {
-      let n = 0;
-      for (const v of active) if (pastGrace(now, await i.chain.graceEnd(at, v.loan.id))) n++;
-      counts.grace = n;
+    if (!i.armed.has(OVERDUE_FLAGS[kind])) return;
+    await part(name, key, async () => {
+      counts[kind] = await fn();
+      findings.push(...overdueFindings(i.chainId, { grace: null, periodic: null, checkpoint: null, [kind]: counts[kind] }));
+    });
+  }
+
+  await overduePart('grace', 'overdue grace steps', async () => {
+    let n = 0;
+    for (const v of active) if (pastGrace(now, await i.chain.graceEnd(at, v.loan.id))) n++;
+    return n;
+  });
+  await overduePart('periodic', 'overdue interest steps', async () => {
+    let n = 0;
+    for (const v of active) {
+      const due = await i.chain.periodicDue(at, v.loan.id);
+      if (due && pastGrace(now, due.graceEndsAt)) n++;
     }
-    if (i.armed.has(OVERDUE_FLAGS.periodic)) {
-      let n = 0;
-      for (const v of active) {
-        const due = await i.chain.periodicDue(at, v.loan.id);
-        if (due && pastGrace(now, due.graceEndsAt)) n++;
+    return n;
+  });
+  await overduePart('checkpoint', 'missing price records', async () => {
+    const assets = new Set<string>();
+    let basketsUnread = 0;
+    for (const v of active) {
+      if (v.loan.assetType !== 0 || v.loan.collateralAssetType !== 0) continue;
+      assets.add(v.loan.principalAsset.toLowerCase());
+      if (v.loan.collateralAsset.toLowerCase() !== BASKET_SLOT_COLLATERAL.toLowerCase()) {
+        assets.add(v.loan.collateralAsset.toLowerCase());
+        continue;
       }
-      counts.periodic = n;
+      // A basket loan records no single collateral: its legs are the index's.
+      const legs = indexLegs.get(Number(v.loan.id));
+      if (legs?.state === 'read' && legs.found === 'basket' && legs.legs.length > 0) {
+        for (const l of legs.legs) assets.add(l.asset.toLowerCase());
+      } else basketsUnread++;
     }
-    if (i.armed.has(OVERDUE_FLAGS.checkpoint)) {
-      const assets = new Set<string>();
-      for (const v of active) {
-        if (v.loan.assetType === 0 && v.loan.collateralAssetType === 0) {
-          assets.add(v.loan.principalAsset.toLowerCase());
-          assets.add(v.loan.collateralAsset.toLowerCase());
-        }
-      }
-      const [h1, h2] = checkpointHours(now);
-      let n = 0;
-      for (const a of assets) {
-        if ((await i.chain.checkpoint(at, a, h1)) === 0n && (await i.chain.checkpoint(at, a, h2)) === 0n && (await i.chain.priceReads(at, a))) n++;
-      }
-      counts.checkpoint = n;
+    const [h1, h2] = checkpointHours(now);
+    let n = 0;
+    for (const a of assets) {
+      if ((await i.chain.checkpoint(at, a, h1)) === 0n && (await i.chain.checkpoint(at, a, h2)) === 0n && (await i.chain.priceReads(at, a))) n++;
     }
-    findings.push(...overdueFindings(i.chainId, counts));
+    if (basketsUnread === 0) return n;
+    // Short of the legs, a count of none says nothing: what was found is
+    // still reported, and the last run's finding stands otherwise.
+    unchecked.push(`missing price records: the basket collateral of ${basketsUnread} loan${basketsUnread === 1 ? '' : 's'} (the index does not give it)`);
+    if (n > 0) return n;
+    notCompared.push(`overdue:${i.chainId}:checkpoint`);
+    return null;
   });
 
   await part('offers', `offer:${i.chainId}:`, async () => {

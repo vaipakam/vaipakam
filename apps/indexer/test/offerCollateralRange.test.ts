@@ -403,7 +403,7 @@ describe('a holder read that did not answer keeps the row queued', () => {
   const dropped = () => {
     throw new Error('rpc dropped');
   };
-  const run = async (h: ReturnType<typeof createSqliteD1>, owner: () => string, retired = false) => {
+  const run = async (h: ReturnType<typeof createSqliteD1>, owner: () => string, retired = false, noBlock = false) => {
     const budget = createBudget('test', { external: 1_000, d1Queries: 1_000 });
     const seen: string[] = [];
     await refreshStubOffers(
@@ -413,6 +413,10 @@ describe('a holder read that did not answer keeps the row queued', () => {
           if (functionName === 'getOfferDetails') return detail;
           if (functionName === 'isPositionRetired') return retired;
           return owner();
+        },
+        async getBlock() {
+          if (noBlock) throw new Error('rpc dropped');
+          return { timestamp: 4_242n };
         },
       }) as never,
       DIAMOND,
@@ -454,6 +458,30 @@ describe('a holder read that did not answer keeps the row queued', () => {
       .prepare('SELECT lender_current_owner AS l, borrower_current_owner AS b FROM loans')
       .get() as { l: string; b: string };
     expect(loan).toEqual({ l: HOLDER, b: NEW_HOLDER });
+    // The holder just learnt is in the loan's history, dated by the chain.
+    const history = () => h.db.prepare('SELECT wallet, role, from_at FROM loan_participants ORDER BY wallet, role').all();
+    expect(history()).toEqual([{ wallet: NEW_HOLDER, role: 'borrower', from_at: 4_242 }]);
+    h.db.exec('UPDATE offers SET collateral_range_stale = 1');
+    await run(h, () => NEW_HOLDER);
+    expect(history()).toHaveLength(1);
+  });
+
+  it('keeps the row queued until the history row can be dated', async () => {
+    const h = createSqliteD1(migrations());
+    seed(h, { creator_current_owner: CREATOR });
+    h.db
+      .prepare(
+        `INSERT INTO loans (chain_id, loan_id, offer_id, lender, borrower, principal, collateral_amount,
+           start_block, start_at, updated_at, lender_token_id, borrower_token_id,
+           lender_current_owner, borrower_current_owner)
+         VALUES (84532, 1, 7, ?, ?, '1', '1', 1, 1, 1, '9', '5', ?, ?)`,
+      )
+      .run(HOLDER, CREATOR, HOLDER, CREATOR);
+    await run(h, () => NEW_HOLDER, false, true);
+    expect(offer(h).s).toBe(1);
+    await run(h, () => NEW_HOLDER);
+    expect(h.db.prepare('SELECT wallet FROM loan_participants').all()).toEqual([{ wallet: NEW_HOLDER }]);
+    expect(offer(h).s).toBe(0);
   });
 
   it('leaves the row in the queue when the loan side cannot be written', async () => {

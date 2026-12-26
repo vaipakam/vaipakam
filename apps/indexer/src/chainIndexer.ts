@@ -4956,7 +4956,7 @@ export async function runHealLanes(
  *  three holder writes. A
  *  NORMAL figure for a soft stop, not a bound: a retried read costs more.
  *  Correctness comes from where the lanes run (see `runChainPass`). */
-const OFFER_DETAIL_REFRESH_COST: Cost = { external: 2, d1Queries: 4 };
+const OFFER_DETAIL_REFRESH_COST: Cost = { external: 3, d1Queries: 6 };
 /** The same for one `refreshStubLoans` row: the read and the UPDATE. */
 const LOAN_DETAIL_REFRESH_COST: Cost = { external: 1, d1Queries: 1 };
 /** A stub lane's own selection: one D1 read, no chain read. */
@@ -5057,6 +5057,52 @@ export async function refreshStubOffers(
   }
   if (lastTried !== null) await saveRotation(env.DB, chainId, OFFER_HEAL_ROTATION_KIND, lastTried);
   return refreshed;
+}
+
+/**
+ * The participation rows a repaired holder is owed (#763). The Transfer
+ * handler records each holder in history; the offer repair learns one the
+ * handler missed, so it records it too, under the same rule as the status
+ * repair ({@link _verifiedParticipantStatements}): an existing row keeps its
+ * time, and a new one is dated by the chain's block time. A row wrongly seeded
+ * for the creator earlier stays, since history is only added to. Null when a
+ * loan needs a row and the block time could not be read.
+ */
+async function repairedParticipantStatements(
+  client: PublicClient,
+  env: Env,
+  chainId: number,
+  offer: { positionTokenId: bigint },
+  holder: string,
+  atBlock: bigint,
+): Promise<D1PreparedStatement[] | null> {
+  const token = offer.positionTokenId.toString();
+  const loans = await env.DB.prepare(
+    `SELECT loan_id, lender_token_id, borrower_token_id FROM loans
+      WHERE chain_id = ? AND (lender_token_id = ? OR borrower_token_id = ?)`,
+  )
+    .bind(chainId, token, token)
+    .all<{ loan_id: number; lender_token_id: string; borrower_token_id: string }>();
+  if (loans.results.length === 0) return [];
+  let observedAt: number;
+  try {
+    observedAt = Number((await client.getBlock({ blockNumber: atBlock })).timestamp);
+  } catch {
+    return null;
+  }
+  return loans.results.flatMap((l) =>
+    _verifiedParticipantStatements(
+      env,
+      chainId,
+      l.loan_id,
+      {
+        lender: l.lender_token_id === token ? holder : null,
+        borrower: l.borrower_token_id === token ? holder : null,
+      },
+      observedAt,
+      readPosition(atBlock),
+    ),
+  );
 }
 
 /**
@@ -5204,6 +5250,10 @@ async function refreshOfferDetails(
       // unanswered — keep the stored holder (see above).
     }
   }
+  // Null: a row is undated; keep it queued.
+  const participants =
+    observedOwner === null ? [] : await repairedParticipantStatements(client, env, chainId, o, observedOwner, atBlock);
+  const rowDone = holderAnswered && participants !== null;
   const details = env.DB.prepare(
     `UPDATE offers SET
        creator = ?, offer_type = ?, lending_asset = ?, collateral_asset = ?,
@@ -5264,7 +5314,7 @@ async function refreshOfferDetails(
       minTermFromDetail(o.periodicInterestCadence),
       observedOwner,
       o.creator.toLowerCase(),
-      holderAnswered ? 0 : 1,
+      rowDone ? 0 : 1,
       now,
       // #3921 B2 — a read pinned at the pass's settled block: the row now
       // reflects every event up to the end of it.
@@ -5273,15 +5323,15 @@ async function refreshOfferDetails(
       offerId,
     );
   // A loan opened meanwhile copied the unconfirmed holder from this offer. One
-  // batch with the details: the row leaves the queue only if that copy is
-  // corrected too.
+  // batch: the row leaves the queue only if that copy is corrected too.
   await env.DB.batch([
     details,
     ...(observedOwner === null
       ? []
       : positionHolderStatements(env, chainId, o.positionTokenId.toString(), observedOwner, now, readPosition(atBlock))),
+    ...(participants ?? []),
   ]);
-  return holderAnswered ? 'healed' : 'failed';
+  return rowDone ? 'healed' : 'failed';
 }
 
 // ──────────────────────────────────────────────────────────────────

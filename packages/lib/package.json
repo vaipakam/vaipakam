@@ -31,6 +31,10 @@
       "types": "./src/copyright.ts",
       "default": "./src/copyright.ts"
     },
+    "./basketRest": {
+      "types": "./src/basketRest.ts",
+      "default": "./src/basketRest.ts"
+    },
     "./basketValue": {
       "types": "./src/basketValue.ts",
       "default": "./src/basketValue.ts"

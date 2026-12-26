@@ -5185,6 +5185,7 @@ const copySource = {
     anyoneTitle: 'Post the order anyone may post',
     anyoneIntro: 'Inside the grace period anyone may post one order for this loan, unless its holder opted out or has an order open. Its amount and price follow the default the loan would take, as the network reads them now. Posting is unpaid.',
     anyoneNotYet: tmpl('This order can be posted from the due date ({{due}}) until the grace period ends.', ['due']),
+    anyoneNotOpen: 'This order can only be posted after the due date and before the grace period ends. Nothing was sent.',
     anyoneOptedOut: 'The holder opted this loan out of the order by anyone.',
     planRoute: 'Default route read now:',
     routeSale: 'sale of the collateral',

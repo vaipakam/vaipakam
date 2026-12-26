@@ -86,6 +86,8 @@ export interface IndexLoan {
   borrowerTokenId: string;
   lenderCurrentOwner: string | null;
   borrowerCurrentOwner: string | null;
+  /** A basket loan's collateral legs (#4537); null for single collateral. */
+  collateralLegs?: { state: 'not-read' } | { state: 'read'; found: string; legs: { asset: string }[] } | null;
 }
 
 export interface IndexChainHealth {

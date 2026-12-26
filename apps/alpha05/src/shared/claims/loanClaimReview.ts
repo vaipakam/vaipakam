@@ -45,14 +45,13 @@ import {
   extraLiened,
   mayCarryBasketRecord,
   sideReadStatus,
-  slicesFromLegs,
-  type BasketAmount,
   type BasketClaim,
   type ClaimCall,
   type ClaimLane,
   type ClaimSide,
   type SideClaim,
 } from './loanClaim';
+import { basketSlicesFromRest, pairBasketRest } from '@vaipakam/lib/basketRest';
 import { answerOrNull } from '../reads/answer';
 
 type Hex = `0x${string}`;
@@ -123,9 +122,9 @@ type Read = <T>(abi: Abi, functionName: string, args: readonly unknown[]) => Pro
  */
 async function readBasketClaim(read: Read, loanId: bigint, side: ClaimSide): Promise<BasketClaim | null | 'unread'> {
   const restRead = await read<readonly [readonly Hex[], readonly bigint[]]>(BASKET_IN_KIND, 'getBasketRestHeld', [loanId]);
-  const rest: BasketAmount[] = restRead === null ? [] : restRead[0].map((asset, i) => ({ asset, amount: restRead[1][i] ?? 0n }));
+  const rest = restRead === null ? null : pairBasketRest(restRead[0], restRead[1]);
   if (side === 'borrower') {
-    if (restRead === null) return 'unread';
+    if (rest === null) return 'unread';
     const heldRest = rest.filter((r) => r.amount > 0n);
     return heldRest.length === 0 ? null : { slicesRecorded: false, slices: [], heldRest };
   }
@@ -133,7 +132,7 @@ async function readBasketClaim(read: Read, loanId: bigint, side: ClaimSide): Pro
   if (recorded === null) return 'unread';
   if (!recorded) return null;
   const collateral = await read<readonly [number, readonly { asset: Hex; amount: bigint }[]]>(BASKET, 'getLoanCollateral', [loanId]);
-  const slices = collateral === null || restRead === null ? 'unread' : slicesFromLegs(collateral[1], rest);
+  const slices = (collateral === null ? null : basketSlicesFromRest(collateral[1], rest)) ?? 'unread';
   return { slicesRecorded: true, slices, heldRest: [] };
 }
 

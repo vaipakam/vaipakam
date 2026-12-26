@@ -326,7 +326,7 @@ describe('overdue steps', () => {
     };
     const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(['PERIODIC_SETTLE_ENABLED']), previous: null, now: '2026-12-13T06:00:00Z', random: () => 0 });
     expect(s.overdue?.periodic).toBeNull();
-    expect(s.findings.map((f) => f.key)).toContain(`unchecked:${C}:overdue steps`);
+    expect(s.findings.map((f) => f.key)).toContain(`unchecked:${C}:overdue interest steps`);
   });
 
   it('counts nothing for a pass the chain does not arm', async () => {
@@ -455,5 +455,39 @@ describe('Auto-lend in a whole chain', () => {
       expect(s.autoLendPairs).toEqual(first.autoLendPairs);
       expect(s.findings.filter((f) => f.kind === 'autolend-capital').every((f) => f.carried)).toBe(true);
     });
+  });
+});
+
+describe('the three overdue checks stand alone', () => {
+  const all = ['GRACE_DEFAULT_ENABLED', 'PERIODIC_SETTLE_ENABLED', 'PRICE_CHECKPOINT_ENABLED'];
+
+  it('confirms what two checks found while the third cannot be read', async () => {
+    const m = agreeingModel(C);
+    m.graceEnd.set(1, m.timestamp - 7200n);
+    m.pricesRead.add(USDC.toLowerCase());
+    const chain = { ...fakeChain(m), periodicDue: async () => Promise.reject(new RpcFailure('periodicDue', 'no-answer')) };
+    const at = (previous: ChainStatus | null) =>
+      checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(all), previous, now: '2026-12-13T06:00:00Z', random: () => 0 });
+    const s = await at(await at(null));
+    expect(s.confirmed).toContain(`overdue:${C}:grace`);
+    expect(s.confirmed).toContain(`overdue:${C}:checkpoint`);
+    expect(s.overdue).toEqual({ grace: 1, periodic: null, checkpoint: 1 });
+    expect(s.line).toContain('overdue interest steps not checked');
+  });
+
+  it('counts a basket loan’s legs, and says so when the index does not give them', async () => {
+    const m = agreeingModel(C);
+    const basket = chainLoan(1, { collateralAsset: BASKET_SLOT_COLLATERAL });
+    m.loans.set(1, basket);
+    m.pricesRead.add(WETH.toLowerCase());
+    m.index.active = [indexLoan(basket, { collateralLegs: { state: 'read', found: 'basket', legs: [{ asset: WETH }] } })];
+    const read = await run(m, null, ['PRICE_CHECKPOINT_ENABLED']);
+    expect(read.overdue?.checkpoint).toBe(1);
+
+    m.index.active = [indexLoan(basket, { collateralLegs: { state: 'not-read' } })];
+    const unread = await run(m, read, ['PRICE_CHECKPOINT_ENABLED']);
+    expect(unread.overdue?.checkpoint).toBeNull();
+    expect(unread.line).toContain('basket collateral');
+    expect(unread.findings.map((f) => f.key)).toContain(`overdue:${C}:checkpoint`);
   });
 });

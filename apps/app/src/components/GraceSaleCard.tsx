@@ -34,6 +34,8 @@ import { freshData } from '../lib/freshData';
 import {
   ROUTE_NOT_READ,
   graceRelayBlock,
+  graceOrderExpired,
+  gracePostingOpen,
   readGraceExtension,
   graceOrderSending,
   useAnyonePlan,
@@ -240,7 +242,7 @@ export function GraceSaleCard({
 
   const now = useNowSec();
   const order = g?.order ?? null;
-  const inGrace = g ? now >= g.dueAt && now < g.graceEnd : false;
+  const inGrace = g ? gracePostingOpen(g.dueAt, g.graceEnd, now) : false;
   const anyoneOpen = Boolean(g && g.enabled && g.allowed && !g.optedOut && !order && inGrace);
   const plan = useAnyonePlan(loanId, g?.anyoneDeadline ?? 0, shown && anyoneOpen);
 
@@ -327,6 +329,10 @@ export function GraceSaleCard({
 
   const postAnyone = () =>
     run(async (flow) => {
+      // The card's clock ticks slowly: ask again with the time of the press.
+      if (!gracePostingOpen(g.dueAt, g.graceEnd, Math.floor(Date.now() / 1000))) {
+        throw new Error(copy.graceSale.anyoneNotOpen);
+      }
       const ext = await extension();
       const f = freshGraceOrderFields({ deadline: BigInt(g.anyoneDeadline), namedTaker: null, extension: ext });
       await write(flow, 'postGraceSaleByAnyone', [BigInt(loanId), f.salt, f.makerTraits, ext]);
@@ -594,14 +600,15 @@ export function LiveOrder({
   // The commit outlives its end time until someone takes it down, so the
   // contract still reads it live; past the end, or with the position moved,
   // no buyer can ever fill it.
-  if (order.endTime <= now || order.fill.blocks.includes('moved')) {
+  const expired = graceOrderExpired(order.endTime, now);
+  if (expired || order.fill.blocks.includes('moved')) {
     return (
       <div data-testid="grace-sale-expired" style={{ marginBottom: 12 }}>
         <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.expiredTitle}</h4>
         <p className="muted">{who}</p>
         <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
         <p className="muted">
-          {order.endTime <= now ? copy.graceSale.expiredLine(formatDateTime(order.endTime)) : copy.graceSale.movedLine}
+          {expired ? copy.graceSale.expiredLine(formatDateTime(order.endTime)) : copy.graceSale.movedLine}
         </p>
         {cureLine}
       </div>
