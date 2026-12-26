@@ -16,8 +16,8 @@
   "rewards": {
     "anchor": null,
     "baseRewardPoolVpfi": "100000",
-    "poolFundedFrom": "TREASURY",
-    "_why": "Owner decision 2026-11-16: 100,000 VPFI to the Base reward pool, sourced from the treasury wallet through the admin. The anchor is set per run (deploy-plan --anchor today) unless fixed here."
+    "poolFundedFrom": "MINT",
+    "_why": "Owner decision 2026-11-16: 100,000 VPFI to the Base reward pool, newly minted to the admin, who puts them into the pool (owner decision 2026-12-24, for test networks; the treasury is untouched. MINT is refused for a main network, where the pool is paid by transfer). The anchor is set per run (deploy-plan --anchor today) unless fixed here."
   },
   "roles": {
     "admin": "ADMIN_ADDRESS",
@@ -515,7 +515,11 @@
       "base-sepolia",
       "arb-sepolia"
     ],
-    "_why": "Owner decision 2026-11-16: rewire the sanctions delisting route after all three chains are deployed; BNB testnet answers clearance requests for the Base and Arbitrum timelocks (ConfigureSanctionsClearance header)."
+    "freshTimelocks": [
+      "base-sepolia",
+      "arb-sepolia"
+    ],
+    "_why": "The two delisting timelocks are deployed again with each fresh deploy, so they run the deployed commit's code. Owner decision 2026-11-16: rewire the sanctions delisting route after all three chains are deployed; BNB testnet answers clearance requests for the Base and Arbitrum timelocks (ConfigureSanctionsClearance header)."
   },
   "notDeployedHere": {
     "getBaseRewardDeployment()": {

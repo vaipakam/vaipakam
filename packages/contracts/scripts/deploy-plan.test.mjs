@@ -2,7 +2,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -97,6 +98,10 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.roles.unheld.NOTIF_BILLER_ROLE.reason = ' '; }, /reason must say why nobody holds it/],
     [(d) => { d.records.keeperAddress = 'nobody'; }, /not under roles.bots/],
     [(d) => { d.sanctionsClearance.timelocks = ['bnb-testnet']; }, /sanctionsClearance.timelocks/],
+    [(d) => { d.sanctionsClearance.freshTimelocks = ['bnb-testnet']; }, /freshTimelocks must list chains of sanctionsClearance.timelocks/],
+    [(d) => { d.sanctionsClearance.freshTimelocks = []; }, /freshTimelocks must list chains/],
+    [(d) => { d.network = 'mainnet'; }, /freshTimelocks: DeploySanctionsDelisting refuses a main network/],
+    [(d) => { d.network = 'mainnet'; }, /poolFundedFrom: MINT is for a test network/],
     [(d) => { delete d.settings[0].source; }, /source must say where the value comes from/],
     [(d) => { d.network = 'mainnet'; d.settings[0].source = CARRIED; }, /a carried row is refused/],
     [(d) => { d.settings[4].expect = []; }, /needs value, or args and expect/],
@@ -168,7 +173,40 @@ test('the reward steps run in the guide order: fund, anchor canonical first, arm
   const relay = at(/^relay base-sepolia arb-sepolia/);
   const launchArb = at(/^step arb-sepolia launch/);
   assert.ok(at(/^step bnb-testnet configure/) < fund && fund < anchors[0] && anchors[2] < arm && arm < clock && clock < launchBase && launchBase < relay && relay < launchArb);
-  assert.match(lines[fund - 2], /TREASURY "\$V" 'transfer\(address,uint256\)' "\$\(vk_role_address ADMIN\)" 100000000000000000000000 /);
+  assert.match(lines[fund - 1], /'approve\(address,uint256\)' "\$D" 100000000000000000000000 /);
+});
+
+test('the reward pool is minted to the admin, who gives the minting right back, or paid from a role', () => {
+  const before = (d) => { const l = plan(d).split('\n'); return l[l.findIndex((x) => /fundRewardPool/.test(x)) - 2]; };
+  const mint = before(real());
+  const at = ['minter()(address)', `'setMinter(address)' "$A"`, `'mint(address,uint256)' "$A" 100000000000000000000000 `, `'setMinter(address)' "$D"`, 'test "$(cast call "$V" \'balanceOf'].map((x) => mint.indexOf(x));
+  assert.ok(at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1])), `${at}`);
+  assert.ok(mint.lastIndexOf('minter()(address)') > at[3], 'the right is read back');
+  assert.doesNotMatch(mint, /'transfer\(/);
+  const d = real();
+  d.rewards.poolFundedFrom = 'TREASURY';
+  assert.match(before(d), /vk_cast_send TREASURY "\$V" 'transfer\(address,uint256\)' "\$\(vk_role_address ADMIN\)" 100000000000000000000000 /);
+});
+
+test('the minting step does what it says, and fails when the balance does not add up', () => {
+  const line = plan().split('\n').find((l) => l.includes("'mint(address,uint256)'")).replace(/^cmd \S+ -- /, '');
+  const run = (short) => {
+    const dir = mkdtempSync(join(tmpdir(), 'plan-mint-'));
+    mkdirSync(join(dir, 'base-sepolia'));
+    writeFileSync(join(dir, 'base-sepolia/addresses.json'), '{"diamond":"0xDd","vpfiToken":"0xVV"}');
+    const stubs = `M=${dir}/minter; H=${dir}/held; echo 0xDd > $M; echo 90000000000000000000000001 > $H
+sleep() { :; }; vk_role_address() { echo 0xAA; }
+vk_cast_send() { case "$3" in setMinter*) echo "$4" > $M ;; mint*) [ "$(cat $M)" = 0xAA ] || return 1; echo ${short ? '1' : '90100000000000000000000001'} > $H ;; esac; echo "$3 $4" >> ${dir}/sent; }
+cast() { case "$1 $3" in "call minter"*) cat $M ;; "call balanceOf"*) echo "$(cat $H) [9e25]" ;; to-check*) echo "$2" ;; esac; }
+RPC=x; `;
+    const r = spawnSync('bash', ['-c', stubs + line], { encoding: 'utf8', env: { ...process.env, VAIPAKAM_REHEARSAL_ROOT: dir } });
+    return { r, sent: readFileSync(join(dir, 'sent'), 'utf8').trim().split('\n'), minter: readFileSync(join(dir, 'minter'), 'utf8').trim() };
+  };
+  const good = run(false);
+  assert.equal(good.r.status, 0, good.r.stderr);
+  assert.deepEqual(good.sent, ['setMinter(address) 0xAA', 'mint(address,uint256) 0xAA', 'setMinter(address) 0xDd']);
+  assert.equal(good.minter, '0xDd');
+  assert.notEqual(run(true).r.status, 0);
 });
 
 test('the canonical chain closes, finalizes and broadcasts the day before the armed day, after the reward grace', () => {
@@ -190,6 +228,21 @@ test('the sanctions clearance is rewired attestor first, after every chain is co
   assert.deepEqual(runs.map(([l]) => l.split(' ')[1]), ['bnb-testnet', 'base-sepolia', 'arb-sepolia']);
   assert.ok(runs.every(([l]) => /SANCTIONS_CLEARANCE_ATTESTOR_CHAIN_ID=97 SANCTIONS_CLEARANCE_TIMELOCK_CHAIN_IDS=84532,421614 /.test(l)));
   assert.ok(runs[0][1] > lines.indexOf('step bnb-testnet configure'));
+});
+
+test('fresh delisting timelocks come before the clearance rewiring, and the old one loses its right first', () => {
+  const lines = plan().split('\n');
+  const fresh = lines.map((l, i) => [l, i]).filter(([l]) => l.includes('DeploySanctionsDelisting'));
+  assert.deepEqual(fresh.map(([l]) => l.split(' ')[1]), ['base-sepolia', 'arb-sepolia']);
+  assert.ok(fresh[1][1] < lines.findIndex((l) => l.includes('ConfigureSanctionsClearance')));
+  assert.ok(fresh[0][1] > lines.indexOf('step bnb-testnet configure'));
+  for (const [l] of fresh) {
+    const at = [`'setRemover(address,bool)' "$OLD" false`, 'del(.sanctionsDelistingTimelock)', 'forge script script/DeploySanctionsDelisting.s.sol', 'test "$NEW" != "$OLD"'].map((x) => l.indexOf(x));
+    assert.ok(at.every((x, i) => x > 0 && (i === 0 || x > at[i - 1])));
+  }
+  const d = real();
+  delete d.sanctionsClearance.freshTimelocks;
+  assert.ok(!plan(d).includes('DeploySanctionsDelisting'));
 });
 
 test('a setting with several arguments is sent whole and read back by its first words', () => {

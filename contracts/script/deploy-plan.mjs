@@ -304,7 +304,8 @@ export function validate(d, { flags, terms, getters, switches, launch = keeperLa
     p.push('rewards.anchor must be null or a unix time at 00:00 UTC');
   }
   if (!/^[1-9][0-9]*$/.test(String(r.baseRewardPoolVpfi ?? ''))) p.push('rewards.baseRewardPoolVpfi must be a whole number of VPFI');
-  if (r.poolFundedFrom !== undefined && !/^[A-Z][A-Z0-9_]*$/.test(r.poolFundedFrom)) p.push('rewards.poolFundedFrom must be a signing role name');
+  if (r.poolFundedFrom !== undefined && !/^[A-Z][A-Z0-9_]*$/.test(r.poolFundedFrom)) p.push(`rewards.poolFundedFrom must be a signing role name, or ${MINTED}`);
+  if (r.poolFundedFrom === MINTED && d.network !== 'testnet') p.push(`rewards.poolFundedFrom: ${MINTED} is for a test network; a main network's pool is paid from tokens that exist`);
 
   const roles = d.roles ?? {};
   for (const k of ['admin', 'deployer', 'treasury']) {
@@ -469,10 +470,16 @@ export function validate(d, { flags, terms, getters, switches, launch = keeperLa
     if (e !== 'all' && !(Array.isArray(e) && e.every((c) => slugs.includes(c)))) p.push('serviceCapacityEscrow must be "all" or a list of the file\'s chains');
   }
   if (d.sanctionsClearance !== undefined) {
-    const { attestor, timelocks } = d.sanctionsClearance ?? {};
+    const { attestor, timelocks, freshTimelocks } = d.sanctionsClearance ?? {};
     if (!slugs.includes(attestor)) p.push('sanctionsClearance.attestor must be one of the file\'s chains');
     if (!Array.isArray(timelocks) || !timelocks.length || timelocks.some((t) => !slugs.includes(t) || t === attestor) || new Set(timelocks).size !== timelocks.length) {
       p.push('sanctionsClearance.timelocks must list other chains of the file, each once');
+    }
+    if (freshTimelocks !== undefined) {
+      if (!Array.isArray(freshTimelocks) || !freshTimelocks.length || freshTimelocks.some((t) => !(timelocks ?? []).includes(t)) || new Set(freshTimelocks).size !== freshTimelocks.length) {
+        p.push('sanctionsClearance.freshTimelocks must list chains of sanctionsClearance.timelocks, each once');
+      }
+      if (d.network !== 'testnet') p.push('sanctionsClearance.freshTimelocks: DeploySanctionsDelisting refuses a main network');
     }
   }
   // #3893: a deployment getter allowed to answer zero, per chain (design
@@ -579,6 +586,50 @@ export function envDisagreements(d, env) {
 
 const VPFI_DECIMALS = 18n;
 
+/** `rewards.poolFundedFrom` when the pool's amount is newly minted to the admin. */
+export const MINTED = 'MINT';
+
+/**
+ * Replaces a chain's recorded sanctions delisting timelock with a new one:
+ * the old one first loses its right to delist, so the two are never both
+ * removers of the list, then its record goes and the deploy script makes,
+ * appoints and records the new one. Every step is read back.
+ */
+function freshTimelockSteps(slug) {
+  return [
+    'set -eo pipefail;',
+    on(slug),
+    `F="\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${slug}/addresses.json"; OLD=$(jq -er .sanctionsDelistingTimelock "$F"); S=$(jq -er .sanctionsList "$F");`,
+    `vk_cast_send ADMIN "$S" 'setRemover(address,bool)' "$OLD" false --rpc-url "$R";`,
+    `test "$(cast call "$S" 'isRemover(address)(bool)' "$OLD" --rpc-url "$R")" = false;`,
+    `T=$(mktemp); jq 'del(.sanctionsDelistingTimelock)' "$F" > "$T"; cp "$T" "$F";`,
+    'forge script script/DeploySanctionsDelisting.s.sol --rpc-url "$R" --broadcast --slow;',
+    'NEW=$(jq -er .sanctionsDelistingTimelock "$F"); test "$NEW" != "$OLD";',
+    `test "$(cast call "$S" 'isRemover(address)(bool)' "$NEW" --rpc-url "$R")" = true;`,
+    `test "$(cast call "$NEW" 'isProposer(address)(bool)' "$SANCTIONS_DELISTER_ADDRESS" --rpc-url "$R")" = true`,
+  ].join(' ');
+}
+
+/**
+ * Mints `wei` VPFI to the admin on a test network. The Diamond holds the
+ * minting right and is still paused here, so its own mint refuses: the
+ * token's owner (the admin) is the minter for this one mint and hands the
+ * right back at once. The pauses let an RPC that answers from several nodes
+ * catch up with the call before it.
+ */
+function mintToAdminSteps(wei) {
+  const minter = `"$(cast call "$V" 'minter()(address)' --rpc-url "$R")" = "$(cast to-check-sum-address "$D")"`;
+  const held = `$(cast call "$V" 'balanceOf(address)(uint256)' "$A" --rpc-url "$R" | cut -d' ' -f1)`;
+  return [
+    'set -eo pipefail; A="$(vk_role_address ADMIN)";',
+    `test ${minter}; B=${held};`,
+    `vk_cast_send ADMIN "$V" 'setMinter(address)' "$A" --rpc-url "$R"; sleep 6;`,
+    `vk_cast_send ADMIN "$V" 'mint(address,uint256)' "$A" ${wei} --rpc-url "$R"; sleep 6;`,
+    `vk_cast_send ADMIN "$V" 'setMinter(address)' "$D" --rpc-url "$R"; sleep 6;`,
+    `test ${minter}; test "${held}" = "$(node -p "String(\${B}n + ${wei}n)")"`,
+  ].join(' ');
+}
+
 /** The prefix every hand step on a chain starts with: its name (which the
  *  shared send helpers pin the chain's gas price by), its Diamond and its RPC. */
 function on(slug) {
@@ -678,6 +729,10 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   }
 
   const sc = d.sanctionsClearance;
+  if (sc?.freshTimelocks) {
+    say('Fresh sanctions delisting timelocks, in place of the recorded ones (guide 5.1).');
+    for (const s of ordered.filter((x) => sc.freshTimelocks.includes(x))) cmd(s, freshTimelockSteps(s));
+  }
   if (sc) {
     const ids = sc.timelocks.map((x) => CHAINS[x].chainId).join(',');
     say(`Rewire the sanctions delisting clearance: the attestor on ${sc.attestor} first, then each timelock chain (guide 5.1).`);
@@ -694,7 +749,8 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   const from = d.rewards.poolFundedFrom ?? 'ADMIN';
   say(`Fund the canonical reward pool with ${d.rewards.baseRewardPoolVpfi} VPFI before its anchor (guide 5.5 step 1).`);
   const V = `V=$(jq -r .vpfiToken "\${VAIPAKAM_REHEARSAL_ROOT:-deployments}/${canon}/addresses.json");`;
-  if (from !== 'ADMIN') cmd(canon, `${on(canon)} ${V} vk_cast_send ${from} "$V" 'transfer(address,uint256)' "$(vk_role_address ADMIN)" ${wei} --rpc-url "$R"`);
+  if (from === MINTED) cmd(canon, `${on(canon)} ${V} ${mintToAdminSteps(wei)}`);
+  else if (from !== 'ADMIN') cmd(canon, `${on(canon)} ${V} vk_cast_send ${from} "$V" 'transfer(address,uint256)' "$(vk_role_address ADMIN)" ${wei} --rpc-url "$R"`);
   cmd(canon, `${on(canon)} ${V} vk_cast_send ADMIN "$V" 'approve(address,uint256)' "$D" ${wei} --rpc-url "$R"`);
   cmd(canon, `${on(canon)} vk_cast_send ADMIN "$D" 'fundRewardPool(uint256)' ${wei} --rpc-url "$R"`);
 

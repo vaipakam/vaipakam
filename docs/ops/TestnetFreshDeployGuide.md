@@ -685,8 +685,11 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   the new messengers, see `ConfigureSanctionsClearance.s.sol`,
   `DeploySanctionsDelisting.s.sol` (precedent ReleaseNotes-2026-11-04 BNB
   thread). The stand-in must be marked updated at least every 7 days or the
-  automated delisting route closes (same thread). Exact commands:
-  **UNVERIFIED** — read those scripts' headers before running.
+  automated delisting route closes (same thread). The plan has the exact
+  steps: the chains listed under `sanctionsClearance.freshTimelocks` in the
+  desired file get a new timelock in place of the recorded one, then the
+  clearance is wired on every chain. Leave that list out to keep the recorded
+  timelocks.
 
 ### 5.2 Keeper and bot roles (no handover path)
 
@@ -1222,6 +1225,11 @@ then take `main` at that point as the deploy's commit (§1.1).
    `fundRewardPool(100000e18)` (§5.5 step 1). Read `getDeliveredFreshBound()`
    afterwards. The pool's funding then records the admin as payer; the
    treasury-to-admin transfer is the visible first leg.
+   **Replaced on 2026-12-24 for test networks:** the 100,000 VPFI are newly
+   minted to the admin, who puts them into the pool; the treasury is
+   untouched. `rewards.poolFundedFrom` in the desired file says `MINT`, and
+   the plan has the steps (the admin takes the minting right for that one
+   mint and gives it back). A main network's file may not say so.
 4. **Rewards start: as soon as all three chains are deployed; Arbitrum
    Sepolia and BNB testnet may launch after Base Sepolia.** Concretely:
    once `contracts`, `ccip-wire`, `testnet-mocks`, `configure` and custody
