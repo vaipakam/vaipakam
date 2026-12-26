@@ -22,7 +22,8 @@
  * {@link chainHeadStatement}, which every settled pass runs: in its cursor
  * write's batch when it scanned, on its own when it was already caught up.
  * It clears once a settled pass finds the cursor
- * within {@link REPLAY_CAUGHT_UP_BLOCKS} of the safe head, and never while
+ * within {@link REPLAY_CAUGHT_UP_BLOCKS} of the safe head, with the head not
+ * below the cursor (a lagging provider proves nothing), and never while
  * a reset is still pending. After that, ordinary lag (a slow provider, a
  * held tick) is reported as lag. It is not called a replay, because the rows
  * were complete up to the cursor all along.
@@ -202,6 +203,9 @@ export async function readReplayState(db: ReplayReadDb, chainId: number): Promis
  * read a settled head (the hold of #2201): the head is then recorded as
  * unknown, and no replay ends on a guess.
  *
+ * A head below the stored cursor never ends a replay: it says nothing about
+ * how far the chain is ahead. The head is still recorded as read.
+ *
  * It reads the scan cursor itself, so a replay ends only against the cursor
  * actually stored. The scanned path puts it in the same batch as its cursor
  * write (one transaction), where it sees the cursor that write just stored. It
@@ -221,7 +225,7 @@ export function chainHeadStatement<S>(
               replay_reason = CASE
                 WHEN ?1 IS NOT NULL AND reset_pending = 0
                  AND ?1 - (SELECT c.last_block FROM indexer_cursor c
-                            WHERE c.chain_id = indexer_deployment.chain_id AND c.kind = ?3) <= ?4
+                            WHERE c.chain_id = indexer_deployment.chain_id AND c.kind = ?3) BETWEEN 0 AND ?4
                 THEN NULL ELSE replay_reason END
         WHERE chain_id = ?5`,
     )
