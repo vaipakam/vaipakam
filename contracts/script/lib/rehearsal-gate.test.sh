@@ -158,7 +158,11 @@ else grep -q "fetch the tag's signed result first" "$WORK/err" && ok "a named si
 reset; REHEARSAL_GATE_PLAN="$WORK/plan"; REHEARSAL_GATE_OVERRIDE_SET=1; REHEARSAL_GATE_OVERRIDE_REASON="urgent fix of a live network"
 if rehearsal_gate_check mainnet base 2>"$WORK/err"; then bad "a main network was deployed without a rehearsal"
 else grep -q "goes through the Timelock" "$WORK/err" && ok "a main network has no override" || bad "refusal unclear: $(cat "$WORK/err")"; fi
-if (REHEARSAL_GATE_SIGNED=x; source "$SCRIPT_DIR/lib/rehearsal-gate.sh"; [ -z "$REHEARSAL_GATE_SIGNED" ]); then ok "a tag is named by the flag, never by the environment"; else bad "the environment names the signed result"; fi
+if (
+  REHEARSAL_GATE_SIGNED=x
+  source "$SCRIPT_DIR/lib/rehearsal-gate.sh"
+  [ -z "$REHEARSAL_GATE_SIGNED" ]
+); then ok "a tag is named by the flag, never by the environment"; else bad "the environment names the signed result"; fi
 if predeploy_check_once_with "$WORK/never" --full --signed deploy/mainnets-not-fetched >"$WORK/err" 2>&1; then bad "an unfetched signed check covered the full check"
 else grep -q "fetch the tag's signed result first" "$WORK/err" && ok "with --signed the pre-deploy step takes the signed check or refuses" || bad "refusal unclear: $(cat "$WORK/err")"; fi
 if STORAGE_LAYOUT_BASE="$WORK/base.json" predeploy_check_once_with "$WORK/never" --signed deploy/testnets-not-fetched >"$WORK/err" 2>&1; then bad "a requested baseline comparison was skipped"
