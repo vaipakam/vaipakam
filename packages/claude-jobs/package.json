@@ -18,12 +18,12 @@
     "release-notes-intro": "tsx bin/release-notes-intro.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "@vaipakam/lib": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "tsx": "^4.19.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.0",
     "vitest": "^4.1.4"
   }
