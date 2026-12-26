@@ -1,4 +1,4 @@
-## Indexer and alerts — what each table does when a network is read again (PR #<n>)
+## Indexer and alerts — what each table does when a network is read again
 
 When a network reorganises past the blocks already indexed, the indexer clears that network's rows and reads the chain again from the deploy block. What happens to each table then is now its own written decision, with a reason: keep the rows, clear them, mark them for their owner to start again, or hand the chain's part back while keeping the user's part.
 
