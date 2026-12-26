@@ -63,7 +63,9 @@ expect_true "the loader loads everything in a real run" '[ -z "$(rehearsal_env_l
 
 # ── real run: forge and cast pass through ──
 out=$(forge script script/X.s.sol --rpc-url http://x --broadcast)
-expect_true "real run: forge script is unchanged" '[ "$out" = "forge script script/X.s.sol --rpc-url http://x --broadcast" ]'
+expect_true "real run: forge script only gets --no-compile" '[ "$out" = "forge script script/X.s.sol --rpc-url http://x --broadcast --no-compile" ]'
+expect_true "real run: a simulation gets --no-compile too" '[ "$(forge script X)" = "forge script X --no-compile" ]'
+expect_true "other forge commands are unchanged" '[ "$(forge build --skip test)" = "forge build --skip test" ]'
 ADMIN_PRIVATE_KEY=0xabc out=$(ADMIN_PRIVATE_KEY=0xabc vk_cast_send ADMIN 0xdiamond "f()")
 expect_true "real run: cast send signs with the role's key" '[[ "$out" == "cast send --private-key 0xabc 0xdiamond f()" ]]'
 out=$(ADMIN_PRIVATE_KEY=0xabc ADMIN_ADDRESS=0x2222222222222222222222222222222222222222 vk_cast_send ADMIN 0xd "f()" 2>&1)
@@ -129,9 +131,9 @@ expect_true "records go to the scratch root" '[ "$RECORDS_ROOT" = "$WORK/contrac
 expect_true "forge broadcast and cache go to scratch" '[[ "$FOUNDRY_BROADCAST" == "$RECORDS_ROOT"/* && "$FOUNDRY_CACHE_PATH" == "$RECORDS_ROOT"/* ]]'
 expect_true "the scratch cache is seeded from the real index" '[ -f "$FOUNDRY_CACHE_PATH/solidity-files-cache.json" ]'
 out=$(forge script script/X.s.sol --rpc-url http://x --broadcast)
-expect_true "rehearsal: a broadcasting script is unlocked as the deployer" '[ "$out" = "forge script script/X.s.sol --rpc-url http://x --broadcast --unlocked --sender $DEPLOYER_ADDRESS" ]'
+expect_true "rehearsal: a broadcasting script is unlocked as the deployer" '[ "$out" = "forge script script/X.s.sol --rpc-url http://x --broadcast --no-compile --unlocked --sender $DEPLOYER_ADDRESS" ]'
 out=$(forge script script/X.s.sol --sig "preflight()")
-expect_true "rehearsal: a simulation is unchanged" '[ "$out" = "forge script script/X.s.sol --sig preflight()" ]'
+expect_true "rehearsal: a simulation only gets --no-compile" '[ "$out" = "forge script script/X.s.sol --sig preflight() --no-compile" ]'
 out=$(vk_cast_send ADMIN 0xd "f()")
 expect_true "rehearsal: cast send goes from the impersonated address, no key" '[ "$out" = "cast send --unlocked --from $ADMIN_ADDRESS 0xd f()" ]'
 # shellcheck source=retired-deployment.sh
@@ -177,6 +179,37 @@ else
   bad "a rehearsal's records export"; tail -5 "$WORK/export.log"
 fi
 expect_true "the rehearsal's bundle names the active chains only" '[ "$(python3 -c "import json,sys;print(sorted(map(int,json.load(open(sys.argv[1])))))" "$CONTRACTS/$XROOT/.bundle/contracts-pkg/src/deployments.json")" = "$(python3 -c "import json,sys;print(sorted(map(int,json.load(open(sys.argv[1])))))" "$CONTRACTS/../packages/contracts/src/deployments.json")" ]'
+
+# ── no forge script goes around the wrapper ──
+# `forge script` reaches the binary only through forge() in lib/rehearsal.sh,
+# which adds --no-compile. A bare word `forge` in a shell that sourced that file
+# is the function; `command forge`, a path or variable holding the binary, or a
+# program that starts it itself (env, xargs, nice, bash -c) is not. The files:
+# the deploy scripts, the driver, the staged runner, and every library.
+# around FILE... — each line that starts `forge script` or `forge create` some
+# other way than as a plain command, as file:line:text.
+around() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    {
+      line = $0
+      # Text the script prints or searches for, not runs.
+      if (line ~ /^[[:space:]]*(echo|printf|warn|log|bad|ok|expect_[a-z]+) /) next
+      if (line ~ /forge"?[[:space:]]+create([[:space:]]|$)/ ||
+          line ~ /(command|env|xargs|nice|ionice|exec|time|timeout[[:space:]]+[^[:space:]]+)[[:space:]]+([^;|&]*[[:space:]])?"?forge"?[[:space:]]+script/ ||
+          line ~ /(FORGE\}?|FORGE_BIN\}?|\/forge|[A-Z]+\[@\]\}"[[:space:]]+forge)"?[[:space:]]+script/)
+        print FILENAME ":" FNR ":" line
+    }' "$@"
+}
+printf '%s\n' 'command forge script X' '"$RH_FORGE" script X' '/usr/bin/forge script X' 'env A=1 forge script X' \
+  '"${NICE[@]}" forge script X' 'forge create X' 'A=1 forge script X' '# command forge script X' 'forge build' > "$WORK/around.sh"
+expect_true "the bypass search finds each way around, and only those" '[ "$(around "$WORK/around.sh" | cut -d: -f2 | paste -sd,)" = 1,2,3,4,5,6 ]'
+scanned=("$SCRIPT_DIR/deploy-testnet.sh" "$SCRIPT_DIR/deploy-mainnet.sh" "$SCRIPT_DIR/rehearse.sh" "$SCRIPT_DIR/positive-flows/run-staged.sh")
+for f in "$SCRIPT_DIR"/lib/*.sh; do [[ "$f" == *.test.sh ]] || scanned+=("$f"); done
+expect_true "no deploy or rehearsal script starts forge script around the wrapper" '[ -z "$(around "${scanned[@]}" | tee /dev/stderr)" ]'
+for f in deploy-testnet.sh deploy-mainnet.sh positive-flows/run-staged.sh lib/rehearsal-forks.sh; do
+  expect_true "$f reads the wrapper" 'grep -qE "^ *source .*rehearsal\.sh\"?$" "$SCRIPT_DIR/$f"'
+done
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails rehearsal case(s) failed." >&2; exit 1; fi

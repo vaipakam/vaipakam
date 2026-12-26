@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decide, differences, main, MAX_AGE_HOURS, readPlan } from '../../../contracts/script/rehearsal-gate.mjs';
+import { buildDigest, buildFiles } from '../../../contracts/script/build-output.mjs';
 import { treeDigest } from '../../../contracts/script/rehearsal-tree.mjs';
 
 const NOW = 1_800_000_000;
@@ -16,6 +17,7 @@ const present = {
   chain: 'base-sepolia',
   commit: 'c'.repeat(40),
   treeDigest: H('a'),
+  buildDigest: H('f'),
   inputDigest: H('b'),
   planDigest: H('d'),
   chains: ['base-sepolia', 'arb-sepolia'],
@@ -28,18 +30,19 @@ const green = {
   network: 'testnet',
   commit: present.commit,
   treeDigest: present.treeDigest,
+  buildDigest: present.buildDigest,
   inputDigest: present.inputDigest,
   planDigest: present.planDigest,
   chains: ['arb-sepolia', 'base-sepolia'],
   forkTakenAt: NOW - 3600,
 };
 
-test('a green verdict of the same commit, tree, inputs, plan, network and chains, forked an hour ago, covers the deploy', () => {
+test('a green verdict of the same commit, tree, build, inputs, plan, network and chains, forked an hour ago, covers the deploy', () => {
   assert.deepEqual(differences(green, present, NOW), []);
 });
 
-test('test 10: the gate refuses on each of the five values, naming it', () => {
-  for (const k of ['commit', 'treeDigest', 'inputDigest', 'planDigest']) {
+test('test 10: the gate refuses on each of the six values, naming it', () => {
+  for (const k of ['commit', 'treeDigest', 'buildDigest', 'inputDigest', 'planDigest']) {
     const d = differences({ ...green, [k]: k === 'commit' ? 'e'.repeat(40) : H('e') }, present, NOW);
     assert.equal(d.length, 1, k);
     assert.match(d[0], new RegExp(`^${k}: rehearsed`));
@@ -109,10 +112,13 @@ function scene() {
   const { commit, digest } = treeDigest();
   const verdicts = join(dir, 'runs');
   mkdirSync(join(verdicts, 'r1'), { recursive: true });
-  const verdict = { ...green, commit, treeDigest: digest, planDigest: createHash('sha256').update(planText).digest('hex') };
+  const build = join(dir, 'build');
+  for (const d of ['out/A.sol', 'out-storage-layout/A.sol', 'cache', 'cache-storage-layout']) mkdirSync(join(build, d), { recursive: true });
+  for (const f of ['out/A.sol/A.json', 'out-storage-layout/A.sol/A.json', 'cache/solidity-files-cache.json', 'cache-storage-layout/solidity-files-cache.json']) writeFileSync(join(build, f), '{}');
+  const verdict = { ...green, commit, treeDigest: digest, buildDigest: buildDigest(buildFiles(build)), planDigest: createHash('sha256').update(planText).digest('hex') };
   writeFileSync(join(verdicts, 'r1', 'verdict.json'), JSON.stringify(verdict));
-  const args = ['check', '--network', 'testnet', '--chain', 'base-sepolia', '--plan', plan, '--input-digest', present.inputDigest, '--verdicts', verdicts, '--now', String(NOW)];
-  return { dir, desired, plan, verdicts, args };
+  const args = ['check', '--network', 'testnet', '--chain', 'base-sepolia', '--plan', plan, '--input-digest', present.inputDigest, '--verdicts', verdicts, '--build', build, '--now', String(NOW)];
+  return { dir, desired, plan, verdicts, build, args };
 }
 
 function capture(fn) {
@@ -155,6 +161,23 @@ test('main refuses other inputs, says the verdict is a local file, and points at
     assert.match(r.err, /local file/);
     assert.match(r.err, /--without-rehearsal/);
     assert.equal(r.out, '');
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('main refuses a changed output file and a missing build, naming the build digest', () => {
+  const s = scene();
+  try {
+    writeFileSync(join(s.build, 'out/A.sol/A.json'), '{"bytecode":"0x02"}');
+    const r = capture(() => main(s.args));
+    assert.equal(r.code, 1);
+    assert.match(r.err, /buildDigest: rehearsed [0-9a-f]{64}, now [0-9a-f]{64}/);
+    rmSync(join(s.build, 'out'), { recursive: true });
+    const r2 = capture(() => main(s.args));
+    assert.equal(r2.code, 1);
+    assert.match(r2.err, /out\/ is missing/);
+    assert.match(r2.err, /buildDigest: rehearsed [0-9a-f]{64}, now none/);
   } finally {
     rmSync(s.dir, { recursive: true, force: true });
   }

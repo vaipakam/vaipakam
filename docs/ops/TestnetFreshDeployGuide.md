@@ -304,6 +304,18 @@ guard; `[1e]` permissionless-steps ledger; `[2/4]` deploy-sanity suite
 `[3/4]` deploy shell-script lint; `[4/4]`/`[4b]` committed ABIs and TS
 `Deployment` keys match.
 
+Inside the rehearsal and the `contracts` phase the check works in a copy of the
+build (`out-check/`, `cache-check/`, removed at the end), because a test run
+rewrites forge's record of the build. Run by hand, as above, it uses `out/`
+itself, so build again with `forge build --skip test` before a deploy step.
+
+**One build per deploy.** The deploy scripts run every `forge script` with
+`--no-compile`. A phase that finds no build, or a source changed after the
+build, stops and names the file; it never compiles quietly. The rehearsal's
+verdict records the build digest, and the `contracts` phase refuses a build
+whose files differ. On a machine without the rehearsed build, a later phase
+started by hand needs `FOUNDRY_PROFILE=default forge build --skip test` first.
+
 A passing run records its verdict against the tree digest (every tracked or
 untracked file outside `contracts/deployments`, plus the commit) under the
 ignored `deployments/.forge-test/predeploy/`. The rehearsal driver and the
@@ -451,7 +463,8 @@ bash contracts/script/deploy-testnet.sh base-sepolia --phase contracts \
 What it does (`phase_contracts`): the rehearsal gate (`--plan`, or
 `--without-rehearsal "<reason>"`); `[1c]` VPFI token preflight (canonical);
 orphan guard; `[0a]` archive + manifest; `[0b]` retired-Diamond seed attempt;
-`[1]` `forge build --skip test`; `[1b]` predeploy-check; `[2·arb]`
+`[1]` build (kept as rehearsed when the gate passed, else `forge build --skip
+test`); `[1b]` predeploy-check; `[2·arb]`
 `ARB_L2_DEPLOY_BLOCK` on Arbitrum; manifest `live-begin`;
 `[2]` `DeployDiamond.s.sol` (`--ffi`); `[3]` `DeployTimelock.s.sol`; `[3a]`
 `DeployLaunchGate.s.sol`; `[3a']` `DeployFeedRegistry.s.sol`; `[3b]`

@@ -535,3 +535,14 @@ test('no plan line stops reading a cast answer early', () => {
   // lines run with pipefail, so that race then stops the deploy (#5225).
   for (const l of plan().split('\n').filter((x) => x.startsWith('cmd '))) assert.doesNotMatch(l, /\|\s*head\b/, l);
 });
+
+test('no step starts forge around the wrapper that adds --no-compile', () => {
+  // `cmd` lines run in a shell that sourced script/lib/rehearsal.sh, where the
+  // word `forge` is its function (#5225 part 2).
+  const forge = plan().split('\n').filter((l) => l.startsWith('cmd ') && /\bforge\b/.test(l));
+  assert.ok(forge.length > 0);
+  for (const l of forge) {
+    assert.doesNotMatch(l, /(command|env|xargs|exec|nice)\s+(\S+\s+)*forge\b|\/forge\b|\bforge\s+(create|build|test)\b/, l);
+    assert.match(l, /(^|[\s;(])forge script /, l);
+  }
+});

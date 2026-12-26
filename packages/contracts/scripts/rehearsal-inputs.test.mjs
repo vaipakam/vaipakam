@@ -39,7 +39,9 @@ test('a name only the .env file carries is in the set', () => {
 
 test('no key, RPC value or declared difference is in the set', () => {
   const { names } = inputDigest(rehearsalEnv, fileNames, spec);
-  for (const n of names) assert.doesNotMatch(n, /PRIVATE_KEY$|_RPC_URL$|^VAIPAKAM_REHEARSAL|^FOUNDRY_/);
+  for (const n of names) assert.doesNotMatch(n, /PRIVATE_KEY$|_RPC_URL$|^VAIPAKAM_REHEARSAL|^FOUNDRY_(BROADCAST|CACHE_PATH)$/);
+  // Another output folder is another build, so it must match.
+  assert.ok(names.includes('FOUNDRY_OUT'));
 });
 
 test('test 10: a variable read outside the input set and the left-out list fails the check', () => {

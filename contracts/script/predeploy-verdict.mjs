@@ -70,6 +70,17 @@ export function toolchain() {
 
 export const verdictPath = (dir, digest) => join(dir, `${digest}.json`);
 
+/** Where forge writes, in its resolved configuration and in the environment. */
+export const LOCATION_KEYS = ['out', 'cache_path'];
+const LOCATION_ENV = new Set(['FOUNDRY_OUT', 'FOUNDRY_CACHE_PATH']);
+
+/** Forge's resolved configuration without the location keys. Pure. */
+export function withoutLocations(json) {
+  const config = JSON.parse(json);
+  for (const k of LOCATION_KEYS) delete config[k];
+  return JSON.stringify(config);
+}
+
 /**
  * forge's own resolved configuration, as the check's forge sees it (run from
  * contracts/, like the check): foundry.toml, the selected profile, every
@@ -77,11 +88,16 @@ export const verdictPath = (dir, digest) => join(dir, `${digest}.json`);
  * folded into one digest. Reading forge's answer instead of each source in
  * turn is what keeps a setting from reaching forge without reaching the
  * verdict (#3896).
+ *
+ * Where the output and the compile index are written ({@link LOCATION_KEYS})
+ * is left out: it changes no decision of the check, and the check runs in
+ * folders of its own (lib/predeploy-once.sh), whose verdict the deploy reads
+ * back from the ordinary ones.
  */
 export function forgeConfig() {
   try {
     const out = execFileSync('forge', ['config', '--json'], { cwd: join(REPO_ROOT, 'contracts'), encoding: 'utf8', maxBuffer: 1 << 26 });
-    return createHash('sha256').update(out).digest('hex');
+    return createHash('sha256').update(withoutLocations(out)).digest('hex');
   } catch {
     return 'forge config unavailable';
   }
@@ -90,7 +106,7 @@ export function forgeConfig() {
 /** Everything outside the tree that changes what the check decides. */
 export function checkContext({ env = process.env, tool = toolchain, config = forgeConfig } = {}) {
   const foundry = Object.keys(env)
-    .filter((k) => k.startsWith('FOUNDRY_') && !(k === 'FOUNDRY_PROFILE' && env[k] === 'default'))
+    .filter((k) => k.startsWith('FOUNDRY_') && !LOCATION_ENV.has(k) && !(k === 'FOUNDRY_PROFILE' && env[k] === 'default'))
     .sort()
     .map((k) => `${k}=${env[k]}`);
   return { toolchain: tool(), forgeConfig: config(), foundry: foundry.join(' ') || 'none' };

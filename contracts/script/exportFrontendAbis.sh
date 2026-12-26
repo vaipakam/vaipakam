@@ -41,7 +41,9 @@
 #
 # What it DOES do, and what it does NOT claim to fix (#1893):
 #   - Runs `forge build --skip test` itself, from `contracts/`, and
-#     aborts before touching the bundle if that fails.
+#     aborts before touching the bundle if that fails. Since #5225 the
+#     ABIs are read from that build instead of one `forge inspect` per
+#     facet, so it is also what keeps stale ones out. As it stood then:
 #
 #     This is a FAIL-FAST + DIAGNOSTICS fix, not a correctness one,
 #     and the distinction is worth recording because #1893 originally
@@ -140,12 +142,9 @@ if ! command -v forge >/dev/null 2>&1; then
 fi
 
 # ── Build once, up front, with diagnostics intact (#1893) ────────────────────
-# `forge inspect` already compiles on demand and already fails loudly, so this
-# is NOT what stands between the bundle and stale artifacts — the per-facet
-# `fail=1` path below is. What this fixes is the operator's view: the loop
-# discards each inspect's stderr, so a compile error arrived as 74 copies of a
-# hint naming the wrong cause and not one line of the actual error. Building
-# here surfaces it once, in full, before anything is written.
+# The ABIs below are read from what this build writes (lib/contract-abi.sh), so
+# it must succeed first. A compile error shows once, in full, before anything
+# is written, instead of once per facet under a hint naming another cause.
 #
 # Runs from CONTRACTS_DIR — guaranteed by the `cd` above regardless of the
 # caller's working directory, which matters because remappings live in
@@ -648,6 +647,9 @@ _cleanup_stage() {
 trap _cleanup_stage EXIT
 STAGE_DIR="$(mktemp -d "$OUT_DIR/.stage.XXXXXX")"
 
+# shellcheck source=lib/contract-abi.sh
+source "$SCRIPT_DIR/lib/contract-abi.sh"
+
 echo "Exporting ABIs to $OUT_DIR"
 fail=0
 for facet in "${FACETS[@]}"; do
@@ -656,8 +658,8 @@ for facet in "${FACETS[@]}"; do
   # diagnostic thrown away. The build above has already succeeded by the
   # time we get here, so a failure now means the NAME is wrong — a contract
   # renamed or deleted while its entry stayed in FACETS — and forge says so.
-  if ! forge inspect "$facet" abi --json > "$STAGE_DIR/$facet.json"; then
-    echo "  ✗ $facet — forge inspect failed (renamed or removed? check the FACETS list)" >&2
+  if ! contract_abi "$facet" > "$STAGE_DIR/$facet.json"; then
+    echo "  ✗ $facet — no compiled ABI (renamed or removed? check the FACETS list)" >&2
     rm -f "$STAGE_DIR/$facet.json"
     fail=1
     # Deliberately `continue` rather than `break`: one run should name EVERY

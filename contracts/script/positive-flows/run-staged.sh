@@ -87,10 +87,15 @@ anvil=false
 source "$SCRIPT_DIR/../lib/rehearsal.sh"
 if ! $anvil && rehearsal_node_has_marker "$RPC"; then anvil=true; fi
 
+# Every `forge script` here runs with --no-compile (lib/rehearsal.sh). A deploy
+# rehearsal has built already and records that build; a run by hand builds
+# first, once.
+[ "$REHEARSE" = 1 ] || command forge build --skip test
+
 record_path() {
   # The record lives beside the chain's deployment artifact; the module
   # names it, so this script never re-derives the chain's folder.
-  forge script "$TARGET" --sig "recordPath()" --rpc-url "$RPC" 2>/dev/null \
+  forge script "$TARGET" --sig "recordPath()" --rpc-url "$RPC" \
     | sed -n 's/^ *STAGED_RECORD=//p' | tail -n 1
 }
 

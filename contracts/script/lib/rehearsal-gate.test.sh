@@ -41,11 +41,20 @@ printf '# desired %s sha256 %s\nchains base-sepolia arb-sepolia\nstep base-sepol
 tree=$(node "$SCRIPT_DIR/rehearsal-tree.mjs" digest)
 commit=$(printf '%s' "$tree" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
 tdig=$(printf '%s' "$tree" | sed -n 's/.*"treeDigest":"\([0-9a-f]*\)".*/\1/p')
+# A small build in the layout the gate reads: the output folders and their
+# compile indexes.
+B="$WORK/build"
+mkdir -p "$B/out/A.sol" "$B/out-storage-layout/A.sol" "$B/cache" "$B/cache-storage-layout"
+echo '{"bytecode":"0x01"}' > "$B/out/A.sol/A.json"
+echo '{"storage":[]}' > "$B/out-storage-layout/A.sol/A.json"
+echo '{"files":{"src/A.sol":{"lastModificationDate":1,"contentHash":"aa"}}}' | tee "$B/cache/solidity-files-cache.json" > "$B/cache-storage-layout/solidity-files-cache.json"
+REHEARSAL_GATE_BUILD="$B"
+bdig=$(node -e 'import(process.argv[2]).then((m) => console.log(m.buildDigest(m.buildFiles(process.argv[3]))))' digest "$SCRIPT_DIR/build-output.mjs" "$B")
 write_verdict() { # <input digest> <fork taken at>
   mkdir -p "$RUN"
   cat > "$RUN/verdict.json" <<JSON
 {"kind":"vaipakam-deploy-rehearsal-verdict","version":1,"result":"pass","failedStage":"","network":"testnet",
- "commit":"$commit","treeDigest":"$tdig","inputDigest":"$1","planDigest":"$(sha256sum "$WORK/plan" | cut -d' ' -f1)",
+ "commit":"$commit","treeDigest":"$tdig","buildDigest":"$bdig","inputDigest":"$1","planDigest":"$(sha256sum "$WORK/plan" | cut -d' ' -f1)",
  "chains":["base-sepolia","arb-sepolia"],"forks":[],"forkTakenAt":$2,"maxAgeHours":24,"createdAt":"x"}
 JSON
 }
@@ -81,6 +90,29 @@ else
   grep -q "inputDigest: rehearsed" "$WORK/err" && grep -q "local file" "$WORK/err" \
     && ok "a verdict of other inputs is refused, naming the input digest" || bad "refusal unclear: $(cat "$WORK/err")"
 fi
+
+# ── a changed or missing output file stops the deploy ──
+write_verdict "$REHEARSAL_GATE_INPUT_DIGEST" "$(date +%s)"
+echo '{"bytecode":"0x02"}' > "$B/out/A.sol/A.json"
+reset; REHEARSAL_GATE_PLAN="$WORK/plan"
+if rehearsal_gate_check testnet base-sepolia 2>"$WORK/err"; then bad "a changed output file passed the gate"
+else grep -q "buildDigest: rehearsed $bdig, now [0-9a-f]\{64\}" "$WORK/err" && ok "a changed output file stops the deploy, naming the build digest" || bad "refusal unclear: $(cat "$WORK/err")"; fi
+rm -r "$B/out"
+if rehearsal_gate_check testnet base-sepolia 2>"$WORK/err"; then bad "a deploy with no build passed the gate"
+else grep -q "out/ is missing" "$WORK/err" && ok "with no build on disk the gate refuses and says so" || bad "refusal unclear: $(cat "$WORK/err")"; fi
+mkdir -p "$B/out/A.sol"; echo '{"bytecode":"0x01"}' > "$B/out/A.sol/A.json"
+
+# ── the build step: only a deploy no rehearsal covers compiles ──
+forge() { echo "forge $*"; }
+reset; REHEARSAL_GATE_PLAN="$WORK/plan"; rehearsal_gate_check testnet base-sepolia 2>/dev/null
+[[ "$(rehearsal_gate_build)" != *"forge "* ]] && [[ "$REHEARSAL_GATE_RESULT" == *'"gate":"passed"'* ]] \
+  && ok "a covered deploy keeps the rehearsed build and compiles nothing" || bad "a covered deploy built again"
+reset; REHEARSE=1
+[[ "$(rehearsal_gate_build)" != *"forge "* ]] && ok "a rehearsal step keeps the driver's build" || bad "a rehearsal step built again"
+reset; [ "$(rehearsal_gate_build)" = "forge build --skip test" ] && ok "with no gate result the phase builds" || bad "no build without a gate result"
+reset; REHEARSAL_GATE_RESULT='{"gate":"overridden","reason":"x"}'
+[ "$(rehearsal_gate_build)" = "forge build --skip test" ] && ok "an overridden gate builds" || bad "no build after an override"
+unset -f forge
 
 # ── an old rehearsal is refused ──
 reset; REHEARSAL_GATE_PLAN="$WORK/plan"

@@ -91,6 +91,7 @@ source "$SCRIPT_DIR/lib/rehearsal-forks.sh"
 source "$SCRIPT_DIR/lib/predeploy-once.sh"
 
 RH_FORGE="${RH_FORGE:-forge}"
+RH_BUILD_OUTPUT="${RH_BUILD_OUTPUT:-$SCRIPT_DIR/build-output.mjs}"
 RH_NODE="${RH_NODE:-node}"
 RH_PREDEPLOY="${RH_PREDEPLOY:-$SCRIPT_DIR/predeploy-check.sh}"
 RH_LAYOUT_GUARD="${RH_LAYOUT_GUARD:-$SCRIPT_DIR/storage-layout-guard.mjs}"
@@ -220,10 +221,11 @@ stage() {
 # tree digest, the input digest, the plan digest, the chain set, and when the
 # forks were taken. The report is for a person, redacted like every log.
 write_report_and_verdict() {
-  local commit tree_digest input_digest chains_json forks_json created
+  local commit tree_digest build_digest input_digest chains_json forks_json created
   created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   commit=$(printf '%s' "${TREE_JSON:-}" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
   tree_digest=$(printf '%s' "${TREE_JSON:-}" | sed -n 's/.*"treeDigest":"\([0-9a-f]*\)".*/\1/p')
+  build_digest=$(printf '%s' "${BUILD_JSON:-}" | sed -n 's/.*"buildDigest":"\([0-9a-f]*\)".*/\1/p')
   input_digest=$(printf '%s' "${INPUT_JSON:-}" | sed -n 's/.*"inputDigest":"\([0-9a-f]*\)".*/\1/p')
   chains_json=$(printf '"%s",' "${CHAINS[@]+"${CHAINS[@]}"}"); chains_json="[${chains_json%,}]"
   [ "$chains_json" = '[""]' ] && chains_json='[]'
@@ -242,6 +244,7 @@ write_report_and_verdict() {
   "network": "$NETWORK",
   "commit": "${commit}",
   "treeDigest": "${tree_digest}",
+  "buildDigest": "${build_digest}",
   "inputDigest": "${input_digest}",
   "planDigest": "${PLAN_DIGEST:-}",
   "chains": $chains_json,
@@ -258,6 +261,7 @@ JSON
     echo "- Run: \`$VAIPAKAM_REHEARSAL_ROOT\`, $created"
     echo "- Network: $NETWORK; chains: ${CHAINS[*]+"${CHAINS[*]}"}"
     echo "- Commit: ${commit:-not reached}; tree digest: ${tree_digest:-not reached}"
+    echo "- Build digest: ${build_digest:-not reached} (every file: \`build-files.txt\`)"
     echo "- Input digest: ${input_digest:-not reached}; plan digest: ${PLAN_DIGEST:-not reached}"
     echo "- Stages run: ${STAGES_RUN[*]+"${STAGES_RUN[*]}"}"
     echo
@@ -433,8 +437,11 @@ log "  ✓ built once; storage-layout guard and pre-deploy check passed for this
 stage snapshot
 "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.before.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
 TREE_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" digest)
+# The compiled output, file by file: the real deploy's gate compares it, so
+# what is sent is what was rehearsed.
+BUILD_JSON=$("$RH_NODE" "$RH_BUILD_OUTPUT" list "$SCRATCH/build-files.txt")
 INPUT_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-inputs.mjs" digest "$RH_ENV_FILE")
-log "  ✓ tree recorded"
+log "  ✓ tree and build recorded"
 
 # ── 4. forks ───────────────────────────────────────────────────────────
 stage forks
