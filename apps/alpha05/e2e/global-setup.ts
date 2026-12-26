@@ -57,7 +57,7 @@ export default async function globalSetup(): Promise<void> {
   if (anvil.child.pid) pids.push(anvil.child.pid);
   fs.writeFileSync(PIDS_FILE, JSON.stringify(pids));
   // A history below the head, so every client's fee query has blocks to read.
-  await anvil.control.rpc('anvil_mine', ['0x400']);
+  await anvil.control.mineHistory(1024);
   console.log('[e2e] anvil ready (bare chain)');
 
   const { diamond, admin, adminKey, artifact } = await deployFromSource(ANVIL_URL);

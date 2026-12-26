@@ -417,11 +417,13 @@ export async function deployFromSource(
   // `--slow`, as the operator deploy passes it: one transaction per receipt.
   // Without it forge sends the batch at once and anvil can leave the
   // remainder pending with nothing to mine it (#2347/#2348).
-  foundry(['forge', 'script', FIXTURE_SCRIPT, '--rpc-url', url, '--broadcast', '--slow'], {
-    DEPLOYER_PRIVATE_KEY: deployerKey,
-    ADMIN_PRIVATE_KEY: adminKey,
-    TREASURY_ADDRESS: treasury,
-  });
+  await anvil.withClockHeld(async () =>
+    foundry(['forge', 'script', FIXTURE_SCRIPT, '--rpc-url', url, '--broadcast', '--slow'], {
+      DEPLOYER_PRIVATE_KEY: deployerKey,
+      ADMIN_PRIVATE_KEY: adminKey,
+      TREASURY_ADDRESS: treasury,
+    }),
+  );
 
   const artifact = JSON.parse(fs.readFileSync(FIXTURE_ARTIFACT, 'utf8')) as Record<string, unknown>;
   const diamond = artifact.diamond as `0x${string}` | undefined;

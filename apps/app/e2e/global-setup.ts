@@ -136,7 +136,9 @@ export default async function globalSetup(): Promise<void> {
   // 1,024 is the largest window `eth_feeHistory` serves on standard nodes
   // (geth caps blockCount there), so every client's fee query now has
   // blocks to read, whatever window it picks.
-  await anvilRpc('anvil_mine', ['0x400']);
+  // All at one time (interval 0): anvil ≥1.10 otherwise puts each block a
+  // second after the last, and the chain starts 17 minutes ahead (#5225).
+  await anvilRpc('anvil_mine', ['0x400', '0x0']);
   console.log('[e2e] anvil ready (bare chain)');
 
   const fixture = await deployFixture();
