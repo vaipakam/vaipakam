@@ -21,6 +21,7 @@ import {
 import { seedDeskOffer } from '../lib/desk';
 import { accountFor } from '../lib/wallets';
 import { increaseTime } from '../lib/anvil';
+import { waitOutTermsAge } from '../lib/termsAge';
 import { pub, DIAMOND, DIAMOND_ABI_VIEM } from '../lib/chain';
 
 async function loanDetails(loanId: bigint): Promise<{
@@ -81,6 +82,9 @@ test('chooser surfaces every path; obligation handover completes (Option 2)', as
     days: 1,
     takeoverLoanId: loanId,
   });
+  // The handover fills that request, so its terms must have stood their
+  // minimum age (#3443), like any other offer a spec fills.
+  await waitOutTermsAge(seededOfferId);
 
   // BASIC mode: the chooser names the paths and offers the explicit
   // switch — the discoverability half of this feature.

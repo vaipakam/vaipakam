@@ -529,3 +529,9 @@ test('the plan reads the reward custody back and never activates it: configure d
     assert.ok(rec.includes(`/${s}/reward-custody-activated.json`) && rec.includes('.diamond') && rec.includes('.holder'));
   }
 });
+
+test('no plan line stops reading a cast answer early', () => {
+  // `cast … | head` closes the pipe while cast may still be writing. The hand
+  // lines run with pipefail, so that race then stops the deploy (#5225).
+  for (const l of plan().split('\n').filter((x) => x.startsWith('cmd '))) assert.doesNotMatch(l, /\|\s*head\b/, l);
+});

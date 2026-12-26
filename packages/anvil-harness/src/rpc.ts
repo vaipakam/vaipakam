@@ -19,6 +19,14 @@ export interface AnvilControl {
   increaseTime(seconds: number): Promise<void>;
   /** Mine `blocks` blocks. */
   mine(blocks?: number): Promise<void>;
+  /** Give a fresh chain `blocks` empty blocks of history, all at its present
+   *  time (see `withClockHeld` for why that has to be said). */
+  mineHistory(blocks: number): Promise<void>;
+  /** Run `work` with every block at the head's time, then mine one at the
+   *  present. Anvil ≥ 1.10 puts each block at least a second after the last,
+   *  so a deploy of hundreds of blocks a minute ends minutes AHEAD of the
+   *  pages and servers reading it, and no later block can go back (#5225). */
+  withClockHeld<T>(work: () => Promise<T>): Promise<T>;
   /** The latest block's timestamp, in unix seconds. */
   latestTimestamp(): Promise<number>;
   /** Wait until the node answers `eth_chainId` with `chainId`. `cancel`
@@ -124,6 +132,18 @@ export function anvilControl(url: string): AnvilControl {
     },
     async mine(blocks = 1) {
       for (let i = 0; i < blocks; i++) await rpc('evm_mine', []);
+    },
+    async mineHistory(blocks) {
+      await rpc('anvil_mine', [`0x${blocks.toString(16)}`, '0x0']);
+    },
+    async withClockHeld(work) {
+      await rpc('anvil_setBlockTimestampInterval', [0]);
+      try {
+        return await work();
+      } finally {
+        await rpc('anvil_removeBlockTimestampInterval', []);
+        await rpc('evm_mine', []);
+      }
     },
     async latestTimestamp() {
       const block = await rpc<{ timestamp: string }>('eth_getBlockByNumber', ['latest', false]);

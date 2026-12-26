@@ -16,6 +16,14 @@ viaIR = true
 optimizer = true
 optimizer_runs = 200
 threads = 8
+# #5225: tests and scripts are compiled as they are written. Forge's default
+# since v1.8.4 rewrites them before compiling (it links the contracts they
+# create at run time), and a `forge test` after a `forge build` then compiles
+# them all a second time: measured on GitHub with v1.10.1, 129 files and
+# 995 s before one deploy test, against 2 files and 53 s with this off. The
+# build is also the same whatever ran before it, which a build that is signed
+# once and used everywhere needs. Every other profile takes it from here.
+dynamic_test_linking = false
 # #594 — the deploy-sanity SelectorCoverageTest reads every cut facet's
 # compiled artifact JSON into EVM memory and unions their selectors. EVM memory
 # expansion is priced QUADRATICALLY in gas, so as the facet count grew (61 with
@@ -139,8 +147,7 @@ fs_permissions = [
 # it peaked at ~3.2 GB RSS in ~5:22. Measured cold on CI on 2026-10-23
 # (#2603, Foundry v1.8.3) it took ~43 min and peaked at ~15.8 GB of the
 # runner's 16 GB, almost all of it in the deploy-sanity compile.
-# predeploy-check.sh now runs that suite in chunks (#2712): ~63 min cold,
-# solc peak under 10 GB.
+# predeploy-check.sh now runs that suite in chunks (#2712).
 #
 # IN scope (compiled):
 #   - all of src/

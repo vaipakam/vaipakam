@@ -2447,20 +2447,23 @@ Three profiles live in `contracts/foundry.toml`:
   re-pays the codegen of the deploy scripts its tests instantiate: step 2
   went from 22 to 29–38 minutes, and the job's timeout is 90 (#2718 tracks
   the repeated codegen). The
-  old "~5 min, ~3.2 GB" figure is history. That compile also depends on the CI Foundry
-  pin. From v1.8.4, `forge test` stops reusing the `forge build --skip
-  test` artifacts and recompiles 469 files, and the runner dies. So
-  contracts-fast and slither (which share its forge cache) are pinned to
-  v1.8.3. Move the pin only to a version that still compiles 33 files in
-  that step. The pin is scoped to those two jobs on purpose: v1.8.3
-  predates a Foundry fix for stale cached bytecode behind
-  `type(X).runtimeCode`, which the full regression's
-  `test/helpers/LibOneTx*Fill` use, so the release gate and the e2e jobs
-  are on a different pin: v1.8.6, which has that fix and ran the last green
-  sharded full regression. No CI job floats on `stable` any more (owner
-  decision 2026-10-28, #1984): a toolchain bump is a reviewed commit, and
-  the release gate and the three e2e workflows move together. The docs
-  jobs stay on v1.7.1 for `forge doc --build`.
+  old "~5 min, ~3.2 GB" figure is history. That compile also depends on the Foundry
+  version. From v1.8.4, `forge test` stopped reusing the `forge build --skip
+  test` artifacts (469 files recompiled instead of 33, and the runner died),
+  because it rewrites tests and scripts before compiling them.
+  `dynamic_test_linking = false` in `foundry.toml` turns that off: on v1.10.1
+  one deploy test after a build then compiles 2 files instead of 129. Keep it
+  off. Since v1.10.1 the build itself runs four compilers side by side and
+  peaks at about 15 GB on the 16 GB runner (measured 2026-12-26, 16 to 23
+  min cold). **There is one Foundry pin for every job**, the release
+  gate included: the `version` default in
+  `.github/actions/setup-foundry/action.yml` (v1.10.1, #5225). A bump is a
+  reviewed commit there, never `stable` (owner decision 2026-10-28, #1984);
+  it moves `contracts/gas-suite/budgets.json` (figures retaken on the new
+  version) and `docs/ops/TestnetFreshDeployGuide.md` with it, and the PR
+  shows how many files the deploy-suite jobs compile. The docs jobs alone
+  stay on v1.7.1 for `forge doc --build`. Scripts need v1.10.1 or later:
+  the deploy runs `forge script --no-compile`.
 - **`quick`** — fast inner-loop iteration. Compiles `src/` + `lib/`
   only (skips project `test/` and `script/`); viaIR + optimizer still
   ON (some src/ facets, e.g. `VaultFactoryFacet.sol:631`,

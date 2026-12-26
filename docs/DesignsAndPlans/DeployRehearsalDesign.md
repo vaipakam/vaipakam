@@ -97,15 +97,20 @@ What this stage changes on the forks is listed in the report: test actors funded
 
 ## 8. The verdict and the gate
 
-The report is a plain file and a machine-readable verdict: the commit, the tree digest, the input digest, the plan digest, the chain set, the fork block and time per chain, every step with its result, every transaction with its sender and gas used, the readback rows, the off-chain and smoke results, the six differences, and the limits.
+The build digest, the signed verdict and the missing override for main networks described here and in section 18 are being built in the parts of #5225. Until its part lands, the gate compares the other values and reads local verdicts only.
 
-The first broadcasting step of a deploy (the contracts phase with `--fresh`, and its mainnet equivalent) refuses unless a green verdict exists whose commit, tree digest, input digest, plan digest and chain set equal the present ones, and whose forks are less than 24 hours old. It is checked once per chain, at that chain's first broadcasting step, so the later steps of a launch that spans two days are not turned away by the age. An override exists for emergencies. It needs a stated reason, and the reason is written into the deploy's record.
+The report is a plain file and a machine-readable verdict: the commit, the tree digest, the build digest, the input digest, the plan digest, the chain set, the fork block and time per chain, every step with its result, every transaction with its sender and gas used, the readback rows, the off-chain and smoke results, the six differences, and the limits.
 
-The verdict is a local file. It guards against mistakes, not against someone who means to skip it. That is stated in the gate's own message.
+The first broadcasting step of a deploy (the contracts phase with `--fresh`, and its mainnet equivalent) refuses unless a green verdict exists whose commit, tree digest, build digest, input digest, plan digest and chain set equal the present ones, and whose forks are less than 24 hours old. It is checked once per chain, at that chain's first broadcasting step, so the later steps of a launch that spans two days are not turned away by the age. An override exists for emergencies. It needs a stated reason, and the reason is written into the deploy's record.
+
+A verdict comes from one of two places, and the gate names which one it read:
+
+- **A local verdict** is a file the rehearsal wrote on the same machine. It guards against mistakes, not against someone who means to skip it, and the gate's own message says so.
+- **A signed verdict** comes from the one GitHub workflow that rehearses a deploy (#5225). It is accepted only through the one reader that checks its signature: this repository, that workflow, a `deploy/` tag, the commit being deployed, and a GitHub-hosted runner. A main network accepts nothing else.
 
 ## 9. The CI companion
 
-The same mode runs in CI on bare local nodes: no fork, no secret, development keys, the harness's local lane, the mock rig. It runs on a pull request that touches the deploy scripts, the desired-state file or the harness, and on request. It keeps the script path from rotting between deploys. The "Deploy smoke" step stays as it is, because it runs on every contract change and this job does not. It is its own job with the shared forge cache. It is never a verdict for the gate.
+The same mode runs in CI on bare local nodes: no fork, no secret, development keys, the harness's local lane, the mock rig. It runs on a pull request that touches the deploy scripts, the desired-state file or the harness, and on request. It keeps the script path from rotting between deploys. The "Deploy smoke" step stays as it is, because it runs on every contract change and this job does not. It is its own job with the shared forge cache. It is never a verdict for the gate: it forks nothing. The workflow that rehearses a deploy on GitHub is a separate one, described in #5225.
 
 ## 10. Limits, printed in every report
 
@@ -148,7 +153,7 @@ One scratch folder per run, `contracts/deployments/.forge-test/rehearsal/<run>/`
 
 - **Solidity.** `Deployments.artifactRoot()`, the bottom of the path API, gains one rule: outside a test, on a node carrying the marker, the root is the scratch root from the environment, which must pass the two existing total tests (it starts with the scratch prefix and contains no parent segment). On such a node with no scratch root, every write is refused. The environment is read only outside the test context, so the reason it was avoided (parallel tests sharing one process) does not arise. A wrapper's own override still wins, so the scenario suites are unchanged.
 - **Shell.** One variable replaces each hard-coded `contracts/deployments` and `packages/contracts/src` path in the two deploy scripts, the export scripts and the manifest writer. The sibling keeper bot export is skipped in a rehearsal and reported.
-- **Forge.** Forge keeps a script's run file under its cache folder, beside the compile cache, with no separate setting. So for each command the broadcast folder and the cache folder are both set to the scratch folder, and the driver seeds the scratch cache with a copy of the real compile cache's index. The real cache is never written, and nothing recompiles, because the driver's build before the first step uses the same profile and flags as the steps. A step that does recompile writes compiled output outside the scratch folder, and the check below fails the run for it. That is the intended result, since it means the tree changed during the run. The receipt check reads the same broadcast variable.
+- **Forge.** Forge keeps a script's run file under its cache folder, beside the compile cache, with no separate setting. So for each command the broadcast folder and the cache folder are both set to the scratch folder, and the driver seeds the scratch cache with a copy of the real compile cache's index. The real cache is never written, and no step compiles: the driver builds once before the first step, and every `forge script` after it is run with forge's own refusal to compile, added in one place, the shell library's `forge` wrapper (#5225). A changed source or a missing or changed output file stops the step at once with the file's name, where it used to cost a silent recompile. No test runs in the folder the build was made in, because a test rewrites forge's record of the build. The check below stays as the second net: it still fails a run whose compiled output changed. The receipt check reads the same broadcast variable.
 - **The check.** The driver builds everything first. Then, before the first step, it records every file in the working tree by path and content hash: tracked, untracked and ignored alike. That includes the ignored deployment state a real deploy keeps beside the records (the phase markers, the history, the archives and the carry-forward file under `contracts/deployments/<chain>/`) and forge's `broadcast/` and run cache folders. After the last step it compares. Any difference outside the scratch folder fails the run and is listed. This is one comparison over everything, so a write nobody thought of is still caught. If a tool is found to rewrite a compile output during a run, that path is left out by name in a committed list with its reason. A test refuses a list entry at or under `contracts/deployments`, a broadcast folder or a run cache, so the list can never hide deploy state.
 
 ## 14. The forks, the clock and the prices
@@ -190,11 +195,12 @@ The records comparison reads the run's broadcast journals: every created address
 
 ## 18. The verdict and the gate, exactly
 
+- **Build digest:** a hash over every file of the build, by path and content: the compiled contracts and forge's record of them. It is taken once, right after the build, and compared again before a deploy sends its first transaction on each network, so what is sent is the code that was checked and rehearsed.
 - **Tree digest:** the commit plus a hash of every tracked file as it is on disk, excluding `contracts/deployments`, the one directory boundary the deploy scripts already use for this. The pre-deploy gate records its own verdict against the same digest, so it runs once per tree and not once per chain (hardening lesson 10).
 - **Input digest:** a hash over a canonical input set, worked out the same way in a rehearsal and in the real deploy. The set is the names and values of the variables the deploy reads, less three kinds left out by name: the key variables, the RPC values, and the variables the declared differences of section 5 set (the rehearsal flag, the scratch root and the path variable, and forge's broadcast and cache settings). Those last ones differ between a rehearsal and its real deploy by design, so hashing them would make every digest unequal. Addresses, lane lists, gas pins and settings stay in, so a change to any of them is a different deploy. A variable a deploy script reads that is in neither the input set nor the left-out list fails the run, so a new input cannot sit outside the digest unnoticed.
-- **The regression is not run again.** The rehearsal reuses the pre-deploy gate's recorded verdict for the tree and refuses without one.
-- **The gate** is one function in each deploy script, called at the top of the first broadcasting phase of a fresh deploy. It prints which of the five values differ, or the forks' age.
-- **The override** is `--without-rehearsal "<reason>"`. The reason goes into the phase marker and the chain's history record.
+- **The regression is not run again.** The rehearsal reuses the pre-deploy gate's recorded verdict for the tree and refuses without one. For a main network the full regression counts only as part of a signed verdict; a local one is never reused.
+- **The gate** is one function in each deploy script, called at the top of the first broadcasting phase of a fresh deploy. It prints which of the values differ, or the forks' age.
+- **The override** is `--without-rehearsal "<reason>"`. The reason goes into the phase marker and the chain's history record. It exists for test networks only: a main network has no override.
 
 ## 19. In-place refreshes
 
@@ -257,7 +263,7 @@ Build #3891 to #3896 and finish #3111 and #3109, in the order of section 21, wit
 - No change to any contract under `contracts/src/`.
 - No published Worker, no write to the shared database and no transaction on a real chain during a rehearsal.
 - No model of Arbitrum's gas, of the messaging network's own checks, or of sequencer behaviour.
-- No verdict from CI.
+- No verdict from the ordinary CI jobs, and no transaction from GitHub at all. GitHub holds no wallet key: the one rehearsal workflow builds, checks, rehearses and signs its result, and a separate machine sends (#5225).
 
 ## 25. Open items for the builders to raise, not decide silently
 
