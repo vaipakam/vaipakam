@@ -446,6 +446,18 @@ export async function acceptStoredOffer(offerId, acceptor, overrides = {}) {
 }
 
 /**
+ * Move the fork to `at`, if it is not there yet. The latest BLOCK must have
+ * reached it, not the next one: a dry run reads the latest block's time, so a
+ * second short is a refusal.
+ */
+async function advanceTo(at) {
+  const now = BigInt(await chainNow());
+  if (at <= now) return;
+  await rpc('evm_increaseTime', [Number(at - now)]);
+  await rpc('evm_mine');
+}
+
+/**
  * #3443 — an offer can be filled only once its terms have stood the
  * Diamond's minimum age (`getMinTermsAgeSec`). A live taker simply arrives
  * later; a scenario that posts and accepts back to back advances the fork by
@@ -456,12 +468,7 @@ export async function waitOutTermsAge(offerId) {
   if (minAge === null) return; // a Diamond without the rule
   const { termsSetAt } = await read(ABIS.offerCancel, 'getOffer', [offerId]);
   if (!termsSetAt) return; // terms that carry no age
-  const readyAt = BigInt(termsSetAt) + BigInt(minAge);
-  const now = BigInt(await chainNow());
-  if (readyAt > now + 1n) {
-    await rpc('evm_increaseTime', [Number(readyAt - now)]);
-    await rpc('evm_mine');
-  }
+  await advanceTo(BigInt(termsSetAt) + BigInt(minAge));
 }
 
 /**
@@ -473,11 +480,7 @@ export async function waitOutTermsAge(offerId) {
  */
 export async function waitOutHolderStep(loanId, borrower) {
   const [, opensAt] = await read(ABIS.vaultOutflow, 'holderStepBlocker', [loanId, borrower.address]);
-  const now = BigInt(await chainNow());
-  if (opensAt > now) {
-    await rpc('evm_increaseTime', [Number(opensAt - now)]);
-    await rpc('evm_mine');
-  }
+  await advanceTo(opensAt);
 }
 
 export async function acceptOffer(offerId, offer, acceptor, creator, overrides = {}) {
