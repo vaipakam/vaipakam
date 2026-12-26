@@ -70,6 +70,13 @@ async function nearest(env: Env, id: number, limit?: number) {
 }
 
 describe('/offers/:id/nearest (#3623)', () => {
+  it('lists no offer that still waits for its own chain read', async () => {
+    const env = setup([{ id: 1, type: 0, rate: 600 }, { id: 2, type: 1, rate: 600 }, { id: 3, type: 1, rate: 700 }]);
+    await env.DB.prepare('UPDATE offers SET is_stub = 1 WHERE offer_id = 2').run();
+    const { body } = await nearest(env, 1);
+    expect(body).toMatchObject({ oppositeOpen: 1, candidates: [{ offerId: 3 }] });
+  });
+
   it('ranks the other side by rate gap, then term distance, and counts them all', async () => {
     const env = setup([
       { id: 1, type: 0, rate: 600 }, // my lender offer at 6%

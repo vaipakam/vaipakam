@@ -162,6 +162,9 @@ describe('every key-spending route at the entry point', () => {
     ]) {
       expect(callerBudgetFor(m, p)).toBe('ALERT_WRITE_RATELIMIT');
     }
+    for (const p of ['/diag/erasure', '/diag/erasure/status', '/diag/legal-hold']) {
+      expect(callerBudgetFor('POST', p)).toBe('DIAG_SIGNED_RATELIMIT');
+    }
     expect(callerBudgetFor('GET', '/quote/readiness')).toBeNull();
   });
 });

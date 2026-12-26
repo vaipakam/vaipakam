@@ -10,7 +10,7 @@ import { WhyLink } from '../help/WhyLink';
 import { ASSET_TYPE, MAX_1155_QUANTITY, parseQuantity, parseTokenId, quantityMoved, tokenMoved, type Standard } from '../nft/nft';
 import { moved } from '../offers/acceptOutcome';
 import { parseAmount } from '../post/postModel';
-import { payoutOutcomes } from '../protection/payout';
+import { payoutOutcomes, type PayoutOutcome } from '../protection/payout';
 import { payoutLegs } from '../protection/payoutCopy';
 import { assetName, exactTokenAmount, tokenAmount, useTokenMeta, type TokenMetaMap } from '../reads/tokens';
 import { useOwnRead } from '../reads/useOwnRead';
@@ -31,6 +31,7 @@ import {
   withdrawBlockers,
   withdrawCall,
   withdrawChanged,
+  withdrawRecovery,
   withdrawRequested,
   escapeRequested,
   type WithdrawDraft,
@@ -261,7 +262,7 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('vaultWithdraw.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('vaultWithdraw.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('vaultWithdraw.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measure(review, receipt.logs) : []),
@@ -274,8 +275,11 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
     const d = r.draft;
     const want = withdrawAmount(d);
     const legs: LegOutcome[] = [];
+    // Who the review said is paid: this wallet, or the recovery address.
+    const recovery = withdrawRecovery(r);
+    const payee = recovery ?? account;
     const escaped = r.via === 'escape' ? escapeRequested(logs, diamond, account, d) : null;
-    const asked = r.via === 'escape' ? (escaped === null ? null : { amount: escaped, queued: false }) : withdrawRequested(logs, diamond, account, d);
+    const asked = r.via === 'escape' ? (escaped === null ? null : { amount: escaped, queued: false }) : withdrawRequested(logs, diamond, account, d, payee);
     const leftLabel = format('vaultWithdraw.legLeft', { what: nft ? withdrawName(d, meta, copy) : amountText(asked?.amount ?? want) });
     if (asked === null) legs.push({ status: 'not-done', label: leftLabel, reason: text('vaultWithdraw.notRequested') });
     else if (asked.amount !== want)
@@ -286,30 +290,33 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
       });
     else if (!asked.queued) legs.push({ status: 'done', label: leftLabel });
     if (asked === null) return legs;
-    // What reached the wallet itself: the token's own transfer logs, from
-    // the vault to this wallet.
+    // What reached the payee itself: the token's own transfer logs, from
+    // the vault to that address.
     const vault = r.vault;
     const wallet =
       vault === null
         ? 0n
         : d.standard === 'erc721'
-          ? tokenMoved(logs, d.asset, d.tokenId, vault, account)
+          ? tokenMoved(logs, d.asset, d.tokenId, vault, payee)
             ? 1n
             : 0n
           : d.standard === 'erc1155'
-            ? quantityMoved(logs, d.asset, d.tokenId, vault, account)
-            : moved(logs, d.asset, vault, account);
+            ? quantityMoved(logs, d.asset, d.tokenId, vault, payee)
+            : moved(logs, d.asset, vault, payee);
     legs.push(
       ...payoutLegs(
         {
-          outcomes: payoutOutcomes(logs, diamond, account, d.asset, nft ? d.tokenId : undefined),
+          outcomes: payoutOutcomes(logs, diamond, payee, d.asset, nft ? d.tokenId : undefined),
           wallet,
           expected: want,
           protection: r.protection,
           what: (v) => (nft ? withdrawName({ ...d, amount: v }, meta, copy) : amountText(v)),
           exact,
-          walletLeg: (what) => format('vaultWithdraw.legReceived', { what }),
-          walletOther: (got, expected) => format('vaultWithdraw.receivedOther', { amount: got, expected }),
+          walletLeg: (what) => format(recovery === null ? 'vaultWithdraw.legReceived' : 'vaultWithdraw.legRecovery', { what }),
+          walletOther: (got, expected) => format(recovery === null ? 'vaultWithdraw.receivedOther' : 'vaultWithdraw.recoveryOther', { amount: got, expected }),
+          // A recovery address that is itself a protected account is paid
+          // into its own vault.
+          ...(recovery === null ? {} : { routed: (_o: PayoutOutcome, what: string) => format('vaultWithdraw.legRecoveryVault', { what }) }),
         },
         copy,
       ),
@@ -337,9 +344,9 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
     review,
     read: (before) => read(before.draft, before.identity),
     sameSubject: (a, b) => sameDraft(a.draft, b.draft),
-    changed: (before, next) => withdrawChanged(before, next, copy) !== null,
+    changed: (before, next) => withdrawChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

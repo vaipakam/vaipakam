@@ -511,6 +511,7 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
           canSign: () => deps.context() !== null,
           lockOn: tg.lock === true,
           nowSec: tg.nowSec ?? (() => Math.floor(Date.now() / 1000)),
+          cadenceMs: PASS_CADENCE_SEC * 1000,
           markLocked: (w: Address) => step.markLocked(w),
           sendDeadline: deps.sendDeadline,
         }

@@ -6,8 +6,8 @@
  * Which assets are checked: no chain read lists every approval a wallet has
  * given, so the list is built from what the chain does record for this
  * wallet here: the suggested assets, every asset its deposit record, its
- * loans, its offers and its standing offers name, and any token the reader
- * adds. Each answer is read at one block. An approval for a token outside
+ * loans, its offers and its standing offers name, any token the reader
+ * adds, and what this device asked the wallet to approve. Each answer is read at one block. An approval for a token outside
  * that set is not found, and the page says so; a read that failed is
  * counted and stated, never shown as "no approval".
  */
@@ -17,6 +17,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { NFT_ABI, readStandard, type Standard } from '../nft/nft';
 import { suggestedAssets, suggestedCollateral } from '../offers/assets';
 import { answerOrNull, isContractAnswer } from '../reads/answer';
+import type { AskedApproval } from '../tx/approvalMemory';
 import { intentAssets, loanAssets, offerLegs, readLoanLegs, readPagedList, type IntentRow, type LoanLegs, type OfferRecord } from '../vault/holdings';
 
 type Hex = `0x${string}`;
@@ -101,8 +102,9 @@ function addUnique(list: Hex[], a: Hex): void {
 }
 
 /** Every subject from the suggested assets, the wallet's own records on
- *  chain and any token the reader added. */
-export async function readApprovalSubjects(c: PublicClient, diamond: Hex, account: Hex, chain: SupportedChain, added: readonly Hex[]): Promise<ApprovalSubjects> {
+ *  chain, any token the reader added, and what this device asked the wallet
+ *  to approve (an approval whose action never finished names no position). */
+export async function readApprovalSubjects(c: PublicClient, diamond: Hex, account: Hex, chain: SupportedChain, added: readonly Hex[], asked: readonly AskedApproval[] = []): Promise<ApprovalSubjects> {
   const block = await c.getBlockNumber({ cacheTime: 0 });
   const at = { blockNumber: block };
   const paged = (abi: Abi, functionName: string) =>
@@ -138,12 +140,20 @@ export async function readApprovalSubjects(c: PublicClient, diamond: Hex, accoun
     addCollection(n.asset, n.standard);
     if (n.standard === 'erc721' && !tokens.some((t) => t.asset.toLowerCase() === n.asset.toLowerCase() && t.tokenId === n.tokenId)) tokens.push({ asset: getAddress(n.asset), tokenId: n.tokenId });
   }
-  // The suggested NFT collections, the deposit record's assets and the
-  // reader's own additions say nothing of their standard: it is read.
+  for (const a of asked) {
+    if (a.tokenId === null) continue;
+    const tokenId = BigInt(a.tokenId);
+    addCollection(a.asset, 'erc721');
+    if (!tokens.some((t) => t.asset.toLowerCase() === a.asset.toLowerCase() && t.tokenId === tokenId)) tokens.push({ asset: getAddress(a.asset), tokenId });
+  }
+  // The suggested NFT collections, the deposit record's assets, the reader's
+  // own additions and the approvals asked for say nothing of their standard:
+  // it is read.
   const unknown: Hex[] = [];
   for (const s of suggestedCollateral(chain)) if (s.nft) addUnique(unknown, s.address);
   for (const a of deposited.assets as Hex[]) addUnique(unknown, a);
   for (const a of added) addUnique(unknown, a);
+  for (const a of asked) if (a.tokenId === null) addUnique(unknown, a.asset);
   const standards = await Promise.all(unknown.map(async (a) => ({ asset: a, standard: await readStandard(c, a) })));
   for (const { asset, standard } of standards) {
     if (standard === 'erc20') addUnique(erc20, asset);

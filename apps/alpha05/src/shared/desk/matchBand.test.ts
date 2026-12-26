@@ -257,6 +257,9 @@ describe('the review', () => {
   it('notices a change in the terms, the switch, the share, the capacity and the verdict', () => {
     expect(matchChanged(review(), review(), copy)).toBeNull();
     expect(matchChanged(review(), review({ verdict: { ...OK, amount: 999n } }), copy)).toBe('matchBand.changedTerms');
+    // An open review restates what a price moves, and still asks for the rate.
+    expect(matchChanged(review(), review({ verdict: { ...OK, amount: 999n } }), copy, false)).toBeNull();
+    expect(matchChanged(review(), review({ verdict: { ...OK, rateBps: OK.rateBps + 1n } }), copy, false)).toBe('matchBand.changedTerms');
     expect(matchChanged(review(), review({ settings: { ...SETTINGS, switchOn: false } }), copy)).toBe('matchBand.changedSwitch');
     expect(matchChanged(review(), review({ settings: { ...SETTINGS, matcherBps: 200n } }), copy)).toBe('matchBand.changedShare');
     expect(matchChanged(review(), review({ settings: { ...SETTINGS, capacityLimited: true } }), copy)).toBe('matchBand.changedCapacity');

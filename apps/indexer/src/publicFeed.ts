@@ -307,6 +307,7 @@ export function feedCatalogue() {
       chainId: 'the chain answered for',
       asOf: '{ block, scannedAt } — the indexer had reached this block when the read began; null when the chain has no cursor yet',
       about: '{ what, source, excludes[], cacheSeconds }',
+      ingest: "the chain's replay state, as on /health/ingest: while `ingest.replaying` is true its records are being read again from the deploy block, so `data` may be incomplete whatever `asOf` says; null means the indexer cannot say",
       notice: 'as above',
       data: 'the route’s own answer',
     },

@@ -33,6 +33,7 @@ function directory(chain, now, accounts) {
       amountMax: String(o.amount),
       amountFilled: '0',
       durationDays: o.days,
+      dueBy: 0,
       collateralAmount: String(o.collateral),
       interestRateBps: o.rate,
       interestRateBpsMax: o.rate,
@@ -73,6 +74,13 @@ export async function visuals(url, chain, block) {
       await page.routeWebSocket('**/*', (ws) => ws.close())
       await page.route('**/*', (route) => {
         const u = new URL(route.request().url())
+        if (u.origin === 'https://indexer.vaipakam.com' && u.pathname === '/health/ingest') {
+          return route.fulfill({ headers: { 'access-control-allow-origin': origin }, json: {
+            chains: [97,421614,84532].map(chainId => ({
+              chainId, replay: {replaying:false}, deployment: {diamond:deployments[chainId].diamond,resetPending:false},
+            })),
+          } })
+        }
         if (u.origin === 'https://indexer.vaipakam.com' && u.pathname === '/notifications/'+account.toLowerCase()) {
           return route.fulfill({headers:{'access-control-allow-origin':origin}, json:{
             address:account, chainId:chain, nextBefore:null,
@@ -191,9 +199,9 @@ export async function visuals(url, chain, block) {
           ]) {
             await page.evaluate((r) => (location.hash = '/' + r), route)
             const section = route.split('/')[0]
-            if (route.endsWith('/new')) await page.locator('h2').filter({ hasText: 'New order' }).waitFor()
+            if (route.endsWith('/new')) await page.locator('.rentEditor').getByLabel('Token ID').waitFor()
             else if (route === 'markets/nft' || route === 'markets/rent')
-              await page.getByLabel('Order network').waitFor()
+              await page.locator('a[href="#/' + route + '/new"]').waitFor()
             else if (!route.includes('/') || section === 'activity') {
               const title = {
                 guide: 'User guide', insights: 'Insights',
@@ -299,7 +307,7 @@ export async function visuals(url, chain, block) {
               assert.ok(await button('About Explore markets').evaluate(b=>document.activeElement===b))
             }
             if (route === 'guide') {
-              const query=page.getByLabel('Search guide')
+              const query=page.getByLabel('Search the guide')
               await query.fill('unknown-topic-123')
               await page.getByText(/No topics found/).waitFor()
               await query.fill('reinvestment')
@@ -310,35 +318,6 @@ export async function visuals(url, chain, block) {
               await query.waitFor()
             }
             await capture(route)
-            if (route === 'markets') {
-              await page.locator('.pairline .chainTag').first().waitFor()
-              const trigger = page.locator('.networkTrigger')
-              await trigger.click()
-              await capture('network-filter')
-              await button('Only Arbitrum Sepolia').click()
-              assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '421614')
-              await page.locator('.pairline .chainTag').filter({hasNotText:'Arbitrum'}).first().waitFor({state:'hidden'})
-              await trigger.click()
-              await page.getByRole('checkbox', {name:/Base Sepolia/}).check()
-              await button('Apply').click()
-              await page.evaluate(()=>location.hash='/orders')
-              await page.getByRole('heading',{name:'Orders',exact:true}).first().waitFor()
-              assert.match(await trigger.getAttribute('aria-label'), /Base Sepolia, Arbitrum Sepolia/)
-              await button('Refresh selected networks').click()
-              await page.evaluate(()=>location.hash='/markets')
-              await page.locator('.hero').waitFor()
-              await trigger.click()
-              await button('Reset').click()
-              await button('Apply').click()
-              assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '')
-            }
-            if (route === 'portfolio') {
-              await page.locator('.networkNav > button').click()
-              const picker = page.locator('.networkNav dialog')
-              await picker.locator('a[href="?network=84532#/' + route + '"]').waitFor()
-              await capture(route+'-networks')
-              await page.keyboard.press('Escape')
-            }
             if (route === 'markets/mUSDC-mWETH') {
               const views = page.locator('.bookViews')
               await views.getByText('Lend offers', { exact: true }).click()
@@ -407,7 +386,7 @@ export async function visuals(url, chain, block) {
           await button('Settings').click()
           await page.getByLabel('Appearance').waitFor()
           const channel = page.locator('.preferences .channelSettings')
-          await channel.getByText(/Setup unavailable in Alpha06/).waitFor()
+          await channel.getByText(/Notification setup is off/).waitFor()
           assert.equal(await channel.locator('a').count(), 0)
           await channel.locator('summary').click()
           await capture('channel-details')

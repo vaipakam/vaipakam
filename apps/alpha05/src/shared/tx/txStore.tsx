@@ -67,11 +67,14 @@ export interface TxEntry {
    *  it; null between steps. Kept here, not in the page, so it is shown in
    *  every phase a step can happen in and survives the page unmounting. */
   note: string | null;
+  /** What changed in the review while it was on screen, in words, until the
+   *  reader's next press of Confirm says they have seen it (`takeMoved`). */
+  moved: string | null;
   /** How many flows on screen show this entry right now. */
   shown: number;
 }
 
-const IDLE: TxEntry = { phase: { kind: 'idle' }, frozen: null, submission: null, note: null, shown: 0 };
+const IDLE: TxEntry = { phase: { kind: 'idle' }, frozen: null, submission: null, note: null, moved: null, shown: 0 };
 
 /** Out with the wallet or the chain: never reset, never re-opened. */
 export function inFlight(phase: TxPhase): boolean {
@@ -147,6 +150,18 @@ export function useTxEntry(key: string): TxEntry {
 export function useTxNote(key: string): (note: string | null) => void {
   const store = useTxStore();
   return (note) => void store.update(key, (e) => (e.note === note ? e : { ...e, note }));
+}
+
+/** A refresh put new figures in place of the ones the reader was looking at. */
+export function markMoved(store: TxStore, key: string, what: string): void {
+  store.update(key, (e) => (e.phase.kind === 'review' ? { ...e, moved: what } : e));
+}
+
+/** What changed and is not acknowledged yet, taken off by this press. */
+export function takeMoved(store: TxStore, key: string): string | null {
+  const { moved } = store.get(key);
+  if (moved !== null) store.update(key, (e) => ({ ...e, moved: null }));
+  return moved;
 }
 
 export function useTxEntries(): readonly [string, TxEntry][] {

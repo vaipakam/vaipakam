@@ -15,7 +15,8 @@ import { MetricsDashboardFacetABI, MetricsFacetABI } from '@vaipakam/contracts/a
 import { inBatches, walkInventory } from '../positions/reads';
 import { readPagedList } from '../vault/holdings';
 import { readOfferDueBys } from '@vaipakam/lib/offerDueByRead';
-import { OFFER_STATES, readOfferRouteDead, type OfferState } from './reads';
+import { readOfferHolder } from './parties';
+import { OFFER_STATES, readOffer, readOfferRouteDead, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
 
@@ -63,6 +64,10 @@ export interface MyOffer {
   created: boolean;
   /** The wallet holds its position token now. */
   held: boolean;
+  /** #3744 — whether the offer is the wallet's to cancel: it holds the
+   *  token, or created it where the token carries nothing (`readOfferHolder`).
+   *  Null for an offer not open, or when that was not read. */
+  owns: boolean | null;
   /** #4245 — for an open offer, whether the route it is bound to is dead
    *  (it can never complete, and anyone may cancel it); null for an offer
    *  not open, or when the chain gave no answer. */
@@ -106,6 +111,21 @@ export async function readMyOffers(client: PublicClient, diamond: Hex, account: 
   const dead = await Promise.all(
     ids.map((id, i) => (offerState(Number(views[i]!.state)) === 'open' ? readOfferRouteDead(client, diamond, id).catch(() => null) : Promise.resolve(null))),
   );
+  // An offer the wallet both posted and holds is its own. For the few it only
+  // did one of, the offer itself says whose it is.
+  const owns = await Promise.all(
+    ids.map(async (id, i): Promise<boolean | null> => {
+      const key = id.toString();
+      if (offerState(Number(views[i]!.state)) !== 'open') return null;
+      if (createdSet.has(key) && heldSet.has(key)) return true;
+      try {
+        const owner = await readOfferHolder(client, diamond, await readOffer(client, diamond, id));
+        return owner.toLowerCase() === account.toLowerCase();
+      } catch {
+        return null;
+      }
+    }),
+  );
   // #4734 — each request's due date; one that could not be read leaves the
   // row's terms unread (shown by number only), never its stored term.
   const dueBys = await readOfferDueBys(client, diamond, views);
@@ -118,6 +138,7 @@ export async function readMyOffers(client: PublicClient, diamond: Hex, account: 
       terms: v.id === id && dueBy !== null && dueBy !== undefined ? { ...v, dueBy } : null,
       created: createdSet.has(id.toString()),
       held: heldSet.has(id.toString()),
+      owns: owns[i] ?? null,
       routeDead: dead[i] ?? null,
     };
   });

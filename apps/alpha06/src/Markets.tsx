@@ -1,3 +1,10 @@
+import { termSnapshot, type MarketIntent } from './termComparison.ts'
+import { useDisplayText } from './displayContext.ts'
+import {useOrderClock} from './useOrderClock.ts'
+import {currentOrders, utcStamp} from './datedOrder.ts'
+import './marketFilters.css'
+import { assetMatch, marketMatches, persistMarketPreference, readMarketPreference, recordMarket } from './marketPreferences.ts'
+import { names } from './model.ts'
 import { WalletAction } from './walletContext.ts'
 import { recentLoans } from './discovery.ts'
 import { Help } from './help/Guide.tsx'
@@ -68,8 +75,19 @@ function SearchBox({ q, set, placeholder }: { q: string; set: (s: string) => voi
 export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books; side?: string }) {
   const [q, set] = useState(''),
     [tab, choose] = useState('Active'),
-    [sort, order] = useState('Orders')
-  const [stars, save] = useState((localStorage.getItem('watch') ?? '').split(',').filter(Boolean))
+    [sort, setSort] = useState(() => {
+      const value = readMarketPreference('alpha06:sort')[0]
+      return ['Name', 'Recent loans'].includes(value) ? value : 'Orders'
+    })
+  const [stars, save] = useState(() => readMarketPreference('watch'))
+  const [loan, setLoan] = useState('')
+  const [pledge, setPledge] = useState('')
+  const [temporary, warn] = useState(false)
+  function order(value: string) {
+    setSort(value)
+    if (!persistMarketPreference('alpha06:sort', [value])) warn(true)
+  }
+  const opened = readMarketPreference('alpha06:opened')
   const rows = books.flatMap(({ id, feed }) =>
     pairs.map((pair) => ({
       id,
@@ -82,8 +100,9 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
   )
   const list = rows
     .filter(
-      ({ pair, orders, loans, assets, key }) =>
-        [pair.id, assets[pair.coin], assets[pair.pledge]].join(' ').toLowerCase().includes(q.trim().toLowerCase()) &&
+      ({ pair, orders, loans, assets, key, id }) =>
+        assetMatch(pair, loan, pledge) &&
+        marketMatches(q, [pair.id, assets[pair.coin], assets[pair.pledge], chains.find(c=>c.id===id)?.name ?? '']) &&
         (tab === 'Active' ? orders.length || loans.length : tab === 'Watchlist' ? stars.includes(key) : true),
     )
     .sort((a, b) =>
@@ -98,10 +117,10 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
       <div className="hero">
         <Wave />
         <div className="eyebrow">
-          <span className="dot" /> TEST NETWORKS
+          <span className="dot" /> {t('Test networks')}
         </div>
         <h1>{t(side === 'lend' ? 'Lend' : side === 'borrow' ? 'Borrow' : 'Fixed-rate markets')}<Help topic="markets/explore"/></h1>
-        <p>Choose a token pair to lend or borrow at a fixed annual rate.</p>
+        <p>{t('Choose a token pair to lend or borrow at a fixed annual rate.')}</p>
         <div className="metrics">
           {(
             [
@@ -115,7 +134,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                 <Icon />
                 {t(label)}
               </span>
-              <strong>{n}</strong>
+              <strong>{books.length ? n : '—'}</strong>
             </div>
           ))}
         </div>
@@ -133,22 +152,41 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <SearchBox q={q} set={set} placeholder={t('Search markets')} />
           <label className="sort">
             <ArrowDownUp />
-            <select value={sort} aria-label="Sort markets" onChange={(e) => order(e.target.value)}>
+            <select value={sort} aria-label={t('Sort markets')} onChange={(e) => order(e.target.value)}>
               {['Orders', 'Name', 'Recent loans'].map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>{t(x)}</option>
               ))}
             </select>
           </label>
         </div>
       </div>
+      <details className="panel pad marketFilters">
+        <summary>{t('Filters and recent markets')}{loan || pledge ? <bdi dir="ltr"> · {loan || t('All')} / {pledge || t('All')}</bdi> : null}</summary>
+        <div className="privGrid">
+          <label>{t('Loan asset')}<select aria-label={t('Loan asset')} value={loan} onChange={e=>setLoan(e.target.value)}>
+            <option value="">{t('All')}</option>{names.map(n=><option key={n}>{n}</option>)}
+          </select></label>
+          <label>{t('Collateral asset')}<select aria-label={t('Collateral asset')} value={pledge} onChange={e=>setPledge(e.target.value)}>
+            <option value="">{t('All')}</option>{names.map(n=><option key={n}>{n}</option>)}
+          </select></label>
+        </div>
+        <button onClick={()=>{setLoan(''); setPledge(''); set('')}}>{t('Clear asset filters and search')}</button>
+        <p>{t('Recent markets · this tab and selected networks')}</p>
+        {opened.map(k=>rows.find(r=>r.key===k)).filter(r=>r!==undefined).map(r=>
+          <a className="between" key={r.key} href={marketLink(r.id, 'markets/'+r.pair.id + (side ? '/' + side : ''))}
+            onClick={()=>recordMarket(r.key)}><bdi dir="ltr">{r.pair.coin} / {r.pair.pledge}</bdi> <Badge id={r.id}/></a>)}
+        {!opened.some(k=>rows.some(r=>r.key===k)) && <small>{t('No recent markets here.')}</small>}
+      </details>
+      {tab==='Watchlist' && <small>Watchlist · saved in this browser when storage is available.</small>}
+      {temporary && <p role="status">Browser storage unavailable. Changes apply to this view only.</p>}
       <section className="panel pairs">
         <div className="pairline labels">
           <span>Loan / Collateral</span>
           <span>Highest lend APR</span>
           <span>Lowest borrow APR</span>
-          <span>Offered</span>
-          <span>Requested</span>
-          <span>Orders</span>
+          <span>{t('Offered')}</span>
+          <span>{t('Requested')}</span>
+          <span>{t('Orders')}</span>
           <span />
         </div>
         {list.map(({ pair, orders, id, key }) => {
@@ -162,12 +200,12 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                 onClick={() => {
                   const next = starred ? stars.filter((x) => x !== key) : [...stars, key]
                   save(next)
-                  localStorage.setItem('watch', next.join(','))
+                  if (!persistMarketPreference('watch', next)) warn(true)
                 }}
               >
                 <Star fill={starred ? 'currentColor' : 'none'} />
               </button>
-              <a className="pairline" href={marketLink(id, 'markets/' + pair.id + (side ? '/' + side : ''))}>
+              <a className="pairline" onClick={()=>recordMarket(key)} href={marketLink(id, 'markets/' + pair.id + (side ? '/' + side : ''))}>
                 <div>
                   <Identity pair={pair} />
                   <Badge id={id} />
@@ -181,12 +219,12 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                   {best(orders, false)}
                 </span>
                 <span>
-                  <small>Offered</small>
-                  {count(orders, true)} <em>{pair.coin}</em>
+                  <small>{t('Offered')}</small>
+                  <bdi dir="ltr">{count(orders, true)} <em>{pair.coin}</em></bdi>
                 </span>
                 <span>
-                  <small>Requested</small>
-                  {count(orders, false)} <em>{pair.coin}</em>
+                  <small>{t('Requested')}</small>
+                  <bdi dir="ltr">{count(orders, false)} <em>{pair.coin}</em></bdi>
                 </span>
                 <span>{orders.length}</span>
                 <ChevronRight />
@@ -198,8 +236,8 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <p className="empty">
             {tab === 'Watchlist' && !stars.length
               ? 'Use the star beside a market to save it here.'
-              : !books.length ? 'Waiting for market data. Check network availability.' : 'No matching markets.'}
-            {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>Include empty pairs</button>}
+              : !books.length ? t('Waiting for market data. Check network availability.') : t('No matching markets.')}
+            {tab==='Active'&&books.length>0&&<button onClick={()=>choose('All pairs')}>{t('Include empty pairs')}</button>}
           </p>
         )}
       </section>
@@ -210,9 +248,9 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
       <div className="between section">
         <h2>
           <ChartNoAxesCombined />
-          Recent loans<Help topic="settings/activity"/>
+          {t('Recent loans')}<Help topic="settings/activity"/>
         </h2>
-        <small>Newest first · Selected networks</small>
+        <small>{t('Newest first · Selected networks')}</small>
       </div>
       <section className="panel">
         <History key={books.map(b => b.id).join()} loans={recentLoans(books)} market={(id, pair) => (
@@ -252,6 +290,7 @@ function Chart({ loans }: { loans: Loan[] }) {
 }
 
 export function Book({ rows, account, review }: { rows: Quote[]; account?: string; review: (t: Trade) => void }) {
+  const t = useDisplayText()
   const [q, set] = useState(''),
     [side, choose] = useState('All'),
     [term, days] = useState(''),
@@ -275,29 +314,30 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
     <>
       <div className="row controls">
         <SearchBox q={q} set={set} placeholder="Pair, #ID or address" />
-        <select value={side} aria-label="Order side" onChange={(e) => choose(e.target.value)}>
+        <select value={side} aria-label={t('Order side')} onChange={(e) => choose(e.target.value)}>
           {['All', 'Lenders', 'Borrowers'].map((x) => (
-            <option key={x}>{x}</option>
+            <option key={x} value={x}>{t(x)}</option>
           ))}
         </select>
-        <select value={term} aria-label="Loan term" onChange={(e) => days(e.target.value)}>
-          <option value="">All terms</option>
+        <div className="termFilter"><select value={term} aria-label={t('Loan term')} onChange={(e) => days(e.target.value)}>
+          <option value="">{t('All terms')}</option>
           {[...new Set(rows.map((o) => o.days))]
             .sort((a, b) => a - b)
             .map((n) => (
               <option value={n} key={n}>
-                {n} days
+                {n} {t('days')}
               </option>
             ))}
         </select>
-        <select value={sort} aria-label="Sort orders" onChange={(e) => order(e.target.value)}>
+        <Help topic="markets/order-term" /></div>
+        <select value={sort} aria-label={t('Sort orders')} onChange={(e) => order(e.target.value)}>
           {['APR by side', 'Newest', 'Shortest term'].map((x) => (
-            <option key={x}>{x}</option>
+            <option key={x} value={x}>{t(x)}</option>
           ))}
         </select>
       </div>
       {!list.length ? (
-        <p className="empty">No matching posted orders.</p>
+        <p className="empty">{t('No matching posted orders.')}</p>
       ) : (
         <Pages
           key={[q, side, sort, term].join()}
@@ -310,7 +350,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                 return (
                   <div className="order" key={String(o.network ?? networkId) + ':' + o.id}>
                     <span className={o.lender ? 'mint' : 'blue'}>
-                      {o.lender ? 'Lender' : 'Borrower'} #{o.id}
+                      {t(o.lender ? 'Lender' : 'Borrower')} #{o.id}
                       <Badge id={o.network ?? networkId} />
                       <small>
                         {pair.coin} / {pair.pledge}
@@ -318,24 +358,24 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
                     </span>
                     <b>
                       {pct(o.rate)}
-                      <small>{o.days} days</small>
+                      <small>{o.days} {t('days')}{o.dueBy ? ' '+t('if filled now')+' · '+t('Due by')+' '+utcStamp(o.dueBy) : ''}</small>
                     </b>
                     <span className="volume">
                       <i style={{ width: Number((o.open * 100n) / max) + '%' }} />
                       {number(units(o.open))} {pair.coin}
-                      <small>Listed</small>
+                      <small>{t('Listed')}</small>
                     </span>
                     <span>
                       {number(units(o.filled ? o.open : o.direct))} {pair.coin}
-                      <small>{o.filled ? 'Match only' : 'Direct take'}</small>
+                      <small>{o.filled ? t('Match only') : t('Direct take')}</small>
                     </span>
                     {o.network && o.network !== networkId ? (
                       <a href={marketLink(o.network, 'markets/' + pair.id + '/' + (o.lender ? 'borrow' : 'lend'))}>
-                        Open market →
+                        {t('Open market')} →
                       </a>
                     ) : (
                       <button disabled={mine || o.filled} onClick={() => review(direct(pair, o))}>
-                        {mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend'}
+                        {t(mine ? 'Yours' : o.filled ? 'Partial' : o.lender ? 'Borrow' : 'Lend')}
                       </button>
                     )}
                   </div>
@@ -346,19 +386,19 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
         />
       )}
       <p className="note">
-        Direct takes use the displayed term and direct amount. A direct take can close a larger request at its minimum.
-        Matching can split some orders. APRs are posted quotes and may change.
+        {t('Direct takes use the displayed term and direct amount. A direct take can close a larger request at its minimum. Matching can split some orders. APRs are posted quotes and may change.')}
       </p>
     </>
   )
 }
 
 function CompareNetworks({ pair, lend, account }: { pair: Pair; lend: boolean; account?: Address }) {
+  const t = useDisplayText()
   const [open, setOpen] = useState(false)
   const { all, states } = useNetworks(open ? 'home' : 'off', undefined, false)
   return (
     <details className="panel pad comparison" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>Compare this pair across networks</summary>
+      <summary>{t('Compare this pair across networks')}</summary>
       <strong>Network availability<Help topic="settings/networks"/></strong>
       <p>
         Other networks use separate tokens and balances. These indicative rates include all terms and exclude your own
@@ -442,23 +482,38 @@ export function Market({
     }
   }
   const current = verified ? mergeMarket(feed, verified.changes, verified.snapshot) : feed
-  const orders = current.orders.filter((x) => x.pair === pair.id),
+  useOrderClock(current.orders)
+  const now = Date.now()
+  const orders = currentOrders(current.orders, now / 1000).filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [picked, copy] = useState<PickRate>()
+  const text = useDisplayText()
   const [tab, choose] = useState('Order book')
   const [date, setDate] = useState('')
-  const [budget, setBudget] = useState({ apr: 0, amount: 0n })
+  const [budget, setBudget] = useState<MarketIntent>({ apr: 0, amount: 0n, mode: 'find' })
   const [lend, setLend] = useState(initialLend)
-  const days = termDays(date, Date.now())
+  // Re-evaluate the UTC term even if the market feed is idle.
+  const [, refreshTerm] = useState(0)
+  useEffect(() => {
+    const refresh = () => refreshTerm(value => value + 1)
+    const timer = setInterval(refresh, 15000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+  const days = termDays(date, now)
+  const snapshot = termSnapshot(orders, pair.id, now, viewer ?? account, lend, days, budget.draft, feed.time)
   return (
     <>
       <a href="#/markets" className="back">
         <ArrowLeft />
-        All markets
+        {text('All markets')}
       </a>
       <div className="between">
-        <h1>
-          <Identity pair={pair} />
+        <h1 className="pairHeading">
+          <Identity pair={pair} /><Help topic="markets/pair" />
         </h1>
         <span className="tag"><Badge id={networkId} /></span>
       </div>
@@ -467,9 +522,9 @@ export function Market({
         <TokenChecks key={pair.id} pair={pair} />
       </div>
       {!orders.some(o=>!o.expiry||o.expiry>Date.now()/1000)&&<div className="panel pad">
-        <strong>No open direct orders in this snapshot</strong>
-        <p>Check Auto-lend for other liquidity or post your own terms. Funding depends on matching. Cancel an unfilled order to release its reserved funds.</p>
-        <div className="networks"><a href={'#/markets/'+pair.id+'/post-lend'}>Post lending offer</a><a href={'#/markets/'+pair.id+'/post-borrow'}>Post borrowing request</a></div>
+        <strong>{text('No open direct orders in this snapshot')}</strong>
+        <p>Auto-lend and posted orders have separate availability. Funding depends on matching. Cancelling an unfilled order releases its reserved funds.</p>
+        <div className="networks"><a href={'#/markets/'+pair.id+'/post-lend'}>{text('Post lending offer')}</a><a href={'#/markets/'+pair.id+'/post-borrow'}>{text('Post borrowing request')}</a></div>
       </div>}
       {account && (
         <div className="between orderCheck">
@@ -496,14 +551,14 @@ export function Market({
           document.querySelector('.marketTabs')?.scrollIntoView()
         }}
       >
-        View order book ↓
+        {text('View order book')} ↓
       </button>
       <div className="desk">
         <div>
           <div className="tabs marketTabs">
             {['Order book', 'Rates', 'Orders', 'Loan history', 'Risk'].map((t) => (
               <button aria-pressed={tab === t} key={t} onClick={() => choose(t)}>
-                {t}
+                {text(t)}
               </button>
             ))}
           </div>
@@ -512,6 +567,7 @@ export function Market({
               <Chart loans={loans} />
             ) : tab === 'Order book' ? (
               <Depth
+                date={date}
                 key={[pair.id, days, account, viewer].join('/')}
                 pick={(selection) => {
                   setLend(selection.lend)
@@ -519,6 +575,9 @@ export function Market({
                   document.querySelector('.ticket')?.scrollIntoView({ block: 'start' })
                 }}
                 budget={budget}
+                lend={lend}
+                snapshot={snapshot}
+                setDate={setDate}
                 pair={pair}
                 rows={orders}
                 account={account}
@@ -564,7 +623,15 @@ export function Market({
             </section>
           )}
         </div>
-        <Ticket initialPost={initialPost}
+        <Ticket initialPost={initialPost} snapshot={snapshot}
+          compareTerm={() => {
+            choose('Order book')
+            requestAnimationFrame(() => {
+              const panel = document.getElementById('date-sources')
+              panel?.focus({preventScroll:true})
+              panel?.scrollIntoView({block:'start'})
+            })
+          }}
           draft={draft}
           picked={picked}
           setBudget={setBudget}

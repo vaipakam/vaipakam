@@ -124,7 +124,7 @@ export function VaultCodeActionFlow({ chain, own, action, onClose }: { chain: Su
         if (nonce === null) return stop(text('vaultCode.nonceUnread'));
         if (chainNow === null) return stop(text('vaultCode.clockUnread'));
         expiry = pinSignatureExpiry(chainNow);
-        setStep(format('accept.stepOf', { n: '1', total: String(steps), what: text('vaultCode.stepSign') }));
+        setStep(format('flow.stepOf', { n: '1', total: String(steps), what: text('vaultCode.stepSign') }));
         signature =
           action === 'cancel'
             ? await signTypedDataFor(config, chain.chainId, { account, domain, types: CANCEL_PIN_TYPES, primaryType: 'CancelPin', message: { vault: f.vault, nonce, expiry } })
@@ -140,7 +140,7 @@ export function VaultCodeActionFlow({ chain, own, action, onClose }: { chain: Su
       const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account }));
       if (dry.kind === 'reverted') return stop(format('vaultCode.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: String(steps), total: String(steps), what: text('vaultCode.stepSend') }));
+      setStep(format('flow.stepOf', { n: String(steps), total: String(steps), what: text('vaultCode.stepSend') }));
       return sendWrite(config, { ...call, chainId: chain.chainId, account } as never);
     },
     measure: async (receipt) => (review ? measurePin(review, receipt.logs, copy) : []),
@@ -166,9 +166,9 @@ export function VaultCodeActionFlow({ chain, own, action, onClose }: { chain: Su
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.action === b.action,
-    changed: (before, next) => factsKey(before.facts) !== factsKey(next.facts),
+    changed: (before, next) => (factsKey(before.facts) !== factsKey(next.facts) ? text('vaultCode.changed') : null),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

@@ -89,7 +89,7 @@ export function SellerClaim({ loanId, chain, own, meta, onClose }: SellerClaimPr
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: SELLER, functionName: 'claimAsSeller', args: [loanId], account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('accept.stepOf', { n: '1', total: '1', what: text('sellerClaim.stepSend') }));
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('sellerClaim.stepSend') }));
       return sendWrite(config, { address: diamond, abi: SELLER, functionName: 'claimAsSeller', args: [loanId], chainId: chain.chainId, account });
     },
     measure: async (receipt) => (review ? measureSellerClaim(review, receipt.logs, diamond, account, words, copy) : []),
@@ -117,9 +117,9 @@ export function SellerClaim({ loanId, chain, own, meta, onClose }: SellerClaimPr
     review,
     read: (before) => read(before.identity),
     sameSubject: (a, b) => a.loanId === b.loanId,
-    changed: (before, next) => sellerClaimChanged(before, next, copy) !== null,
+    changed: (before, next) => sellerClaimChanged(before, next, copy),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

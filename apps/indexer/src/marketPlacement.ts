@@ -78,7 +78,8 @@ export interface UnplacedCount {
 }
 
 /**
- * Loans on one ERC-20 pair, started at or after `sinceSec`, that NO tenor
+ * Loans on one ERC-20 pair, started at or after `sinceSec` (and before
+ * `untilSec`, when a reader's window ends earlier than now), that NO tenor
  * market holds: the complement of `PLACED_IN_TENOR_SQL`, over the candles'
  * fill scope minus the tenor (sale vehicles and NFT legs are not fills).
  * Pair-wide on purpose: an unconfirmed loan's tenor is unknown, so it can be
@@ -98,19 +99,20 @@ export function unplacedOnPairStatement(
   lendingAsset: string,
   collateralAsset: string,
   sinceSec: number,
+  untilSec: number = Number.MAX_SAFE_INTEGER,
 ): D1PreparedStatement {
   return db
     .prepare(
       `SELECT COUNT(*) AS n FROM (
          SELECT 1 FROM loans
          WHERE chain_id = ? AND lending_asset = ? AND collateral_asset = ?
-           AND start_at >= ?
+           AND start_at >= ? AND start_at < ?
            AND init_terms_unbacked = 1
            AND is_sale_vehicle = 0 AND asset_type = 0 AND collateral_asset_type = 0
          LIMIT ?
        )`,
     )
-    .bind(chainId, lendingAsset, collateralAsset, sinceSec, UNPLACED_COUNT_CAP + 1);
+    .bind(chainId, lendingAsset, collateralAsset, sinceSec, untilSec, UNPLACED_COUNT_CAP + 1);
 }
 
 /** Read `unplacedOnPairStatement`'s result into the response's disclosure. */

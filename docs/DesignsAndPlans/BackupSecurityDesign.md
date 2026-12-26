@@ -467,6 +467,14 @@ These need the owner's accounts. Exact commands go in each slice's PR.
   repository (ProjectProcedures §7.7). `npm run backup:ledger:setup` in
   `ops/offchain-data-warm` makes the keys and stores them there. Before
   slice 1.
+- **List and revoke keys with `npm run backup:keys`** (#5140), not on the B2
+  web page. Every key here is confined to a list of buckets, which only API
+  version 4 can state (#3222), and Backblaze documents that older versions of
+  the key list leave such keys out. A list that can miss a key is no use on
+  the day one must be revoked. The step needs the master key, prints no
+  secret, takes a key's id and its name together, and lists again to say
+  whether the key is gone. The master pair may come from the environment, so
+  it still works once the pair has left `.env` (below).
 - **Correct the live lifecycle** to the declared 20 + 9 (§7.2). Now.
 - **Delete `BACKUP_ENCRYPTION_KEY` and the two `B2_READ_*` secrets** from the
   Worker after slice 2. Keep a copy of the old AES key in the offline store for

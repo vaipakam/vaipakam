@@ -5,6 +5,7 @@ import type { IntentSummary } from '../offers/intents';
 import { worldKey } from '../reads/identityKey';
 import { IndexerUnavailable } from '../reads/world/indexerClient';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { IndexNote } from '../ui/IndexNote';
 import { formatBps, formatUtcDate } from '../ui/format';
 import { readSlotHistory, type LentShare, type SlotRates } from './slotHistory';
 
@@ -84,6 +85,7 @@ export function SlotHistoryCard({ intent, chain }: { intent: IntentSummary; chai
   return (
     <div className="autolend-history" data-testid="slot-history">
       <p className="tier-a">{text('slotHistory.title')}</p>
+      <IndexNote chainId={chain.chainId} />
       {body}
     </div>
   );

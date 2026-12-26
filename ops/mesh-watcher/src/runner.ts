@@ -61,7 +61,7 @@ const REPORT_LAG_SIGNAL = 'report-lag';
  * alert so the operator does not have to remember it.
  */
 const STUCK_CAVEAT =
-  'ADVISORY — this condition is NECESSARY but NOT SUFFICIENT. A chain with no claims, forfeits or expiries falling due in the window satisfies it legitimately: commitments stay reserved until a user or horizon event retires them. The settlement-EXPECTED qualifier that would make this pageable is open design work on vaipakam#1442. Treat as a prompt to look, not as evidence of a fault.';
+  'ADVISORY — this condition is NECESSARY but NOT SUFFICIENT. A chain with no claims, forfeits or expiries falling due in the window satisfies it legitimately: commitments stay reserved until a user or horizon event retires them. The settlement-EXPECTED qualifier that would make this pageable is open design work on vaipakam#5184. Treat as a prompt to look, not as evidence of a fault.';
 
 export interface TickSummary {
   ok: boolean;

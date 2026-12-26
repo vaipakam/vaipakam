@@ -194,7 +194,7 @@
     "precloseTitle": "Cierre anticipado y refinanciación",
     "precloseDesc": "El prestatario puede pagar antes, transferir la deuda a otro prestatario o compensarla con una nueva posición de prestamista, siempre protegiendo al prestamista original.",
     "alertsTitle": "Alertas de posición",
-    "alertsDesc": "Alertas gratuitas por Telegram cuando baja el factor de salud de un préstamo, antes de que termine un pago o un periodo de gracia y antes de que venzan los intereses periódicos. Las notificaciones Push se ofrecen donde el remitente las admite, pagadas solo con el consentimiento de tu billetera."
+    "alertsDesc": "Alertas gratuitas por Telegram cuando baja el factor de salud de un préstamo, antes de que termine un pago o un periodo de gracia y antes de que venzan los intereses periódicos."
   },
   "howItWorksSection": {
     "sectionLabel": "Cómo funciona",
@@ -214,7 +214,7 @@
     "step3Desc": "Supervisar la posición desde el panel. Añadir colateral si sube el LTV. Retirar excedentes si el Health Factor es sólido. Recibir avisos antes de superar umbrales críticos.",
     "step3Detail1": "Seguimiento de LTV en tiempo real",
     "step3Detail2": "Gestión del colateral",
-    "step3Detail3": "Alertas por Telegram y Push",
+    "step3Detail3": "Alertas por Telegram",
     "step4Title": "Liquidar o reclamar",
     "step4Desc": "Reembolsar a tiempo y recuperar el colateral. El prestamista reclama el principal más intereses utilizando el NFT. En caso de incumplimiento, la liquidación o la transferencia total del colateral siguen las reglas del protocolo.",
     "step4Detail1": "Presentar el NFT para reclamar fondos",

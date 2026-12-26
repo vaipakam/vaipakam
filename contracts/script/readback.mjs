@@ -42,6 +42,7 @@ import {
   REPO_ROOT,
   addressGetters,
   governedSwitches,
+  grantableRoles,
   canonicalOf,
   derivedLanes,
   derivedRewardSources,
@@ -65,6 +66,9 @@ export const INFO = 'info';
 export const AWAITING = 'awaiting ruling';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
+/** Where the launch gate is made: LaunchGateDeployment.sol's factory and salt text. */
+const CREATE2_FACTORY = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
+const LAUNCH_GATE_SALT_TEXT = 'vaipakam.launch-gate';
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 
 export const row = (id, chain, expected, found, result, by) => ({ id, chain, expected: String(expected), found: String(found), result, by });
@@ -80,12 +84,15 @@ export function words(out) {
     .map((w) => w.toLowerCase());
 }
 
-/** The roles `LibAccessControl.grantableRoles()` lists, by constant name, read from its source. */
-export function grantableRoles(root = REPO_ROOT) {
-  const text = readFileSync(join(root, 'contracts/src/libraries/LibAccessControl.sol'), 'utf8');
-  const body = text.match(/function grantableRoles\(\)[\s\S]*?\{([\s\S]*?)\n\s*\}/);
-  if (!body) throw new Error('LibAccessControl.grantableRoles() not found');
-  return [...body[1].matchAll(/roles\[\d+\]\s*=\s*([A-Z_]+);/g)].map((m) => m[1]);
+/**
+ * The accounts `logs` (the Diamond's role events) grant `role` to. `counted`
+ * is the Diamond's own number of role changes: another number of events means
+ * the answer is not whole, so it throws instead of leaving a holder out.
+ */
+export function grantsOf(logs, grantedTopic, role, counted) {
+  if (logs.length !== counted) throw new Error(`${logs.length} role events read, but the Diamond counts ${counted} role changes`);
+  const same = (x, y) => x?.toLowerCase() === y.toLowerCase();
+  return logs.filter((l) => same(l.topics[0], grantedTopic) && same(l.topics[1], role)).map((l) => `0x${l.topics[2].slice(26)}`);
 }
 
 /** Every selector the facets in diamond-facets.json carry, from their compiled artifacts. */
@@ -148,6 +155,52 @@ export function createdAddresses(dir, since) {
   return byChain;
 }
 
+/** The three code contracts a vault code set names, and the vault code beside it. */
+const CODE_SET_PARTS = ['LEDGER()(address)', 'OUTSIDE_CALLS()(address)', 'COMMITMENTS()(address)'];
+/** The two companions a launch gate creates in its constructor. */
+const LAUNCH_GATE_PARTS = ['crossChainChecks()(address)', 'priceChecks()(address)'];
+
+/**
+ * The addresses among `left` (created, not recorded) that are accounted for by
+ * something the records or this build already name:
+ *   - the one-use step of a same-address deploy (AddressPlan.sol, CREATE3): the
+ *     address whose first created contract is a recorded one;
+ *   - the vault code set and its three parts, when the recorded vault code
+ *     answers the same three addresses as the set;
+ *   - the launch gate, when it sits at the address this build's gate has
+ *     (LaunchGateDeployment.predicted), and the two companions it names.
+ * A read that fails, or an answer that differs, leaves the address unaccounted.
+ */
+export function madeWithRecorded(s, left, known, rec, ctx) {
+  const out = new Set();
+  const parts = (at, sigs) => {
+    try {
+      const got = sigs.map((g) => words(ctx.call(s, at, g, []))[0]);
+      return got.every((a) => ADDR_RE.test(a) && a !== ZERO) ? got : undefined;
+    } catch { return undefined; }
+  };
+  for (const c of left) {
+    const a = c.address.toLowerCase();
+    if (ctx.firstCreated) {
+      let first;
+      try { first = ctx.firstCreated(a).toLowerCase(); } catch { /* not computable: unaccounted */ }
+      if (first && known.has(first)) { out.add(a); continue; }
+    }
+    if (c.name === 'VaultCodeSet' && rec.vaultImpl) {
+      const set = parts(a, CODE_SET_PARTS);
+      const used = parts(rec.vaultImpl, CODE_SET_PARTS);
+      if (set && used && set.join() === used.join()) [a, ...set].forEach((x) => out.add(x));
+    }
+    if (c.name === 'LaunchGate' && ctx.launchGateAddress) {
+      let gate;
+      try { gate = ctx.launchGateAddress().toLowerCase(); } catch { /* no artifact: unaccounted */ }
+      const companions = gate === a ? parts(a, LAUNCH_GATE_PARTS) : undefined;
+      if (companions) [a, ...companions].forEach((x) => out.add(x));
+    }
+  }
+  return out;
+}
+
 /** Every address string anywhere in a JSON value, lower-cased. */
 export function addressesIn(v, out = new Set()) {
   if (typeof v === 'string' && ADDR_RE.test(v)) out.add(v.toLowerCase());
@@ -160,7 +213,8 @@ export function addressesIn(v, out = new Set()) {
  * The rows. Pure over its inputs: `call(slug, to, sig, args)` returns cast's
  * answer or throws, `code(slug, addr)` returns the runtime code as hex.
  * `records[slug]` / `prior[slug]` are parsed addresses.json objects (or
- * undefined), `files` answers file questions about the records.
+ * undefined), `roleGrants(slug, diamond, role, fromBlock)` returns the accounts
+ * the Diamond ever granted a role to, or throws. `files` answers file questions about the records.
  */
 export function readback(d, ctx) {
   const { call, code, records, prior, env, terms, roles, getters, selectors, created, manifest, files, anchor } = ctx;
@@ -183,6 +237,7 @@ export function readback(d, ctx) {
   const admin = addr(d.roles.admin);
   const deployer = addr(d.roles.deployer);
   const treasury = addr(d.roles.treasury);
+  const unheld = Object.keys(d.roles.unheld ?? {});
   const roleHash = (name) => (name === 'DEFAULT_ADMIN_ROLE' ? `0x${'0'.repeat(64)}` : ctx.keccak(name));
 
   const anchors = new Map();
@@ -242,7 +297,7 @@ export function readback(d, ctx) {
     // ── Roles ───────────────────────────────────────────────────────────
     if (!admin) R.push(row('roles.admin', s, `${d.roles.admin} set to an address`, env[d.roles.admin] ?? 'unset', UNREADABLE, 'roles'));
     else {
-      for (const name of roles) cmp(`roles.admin.${name}`, s, 'admin holds every grantable role', D, 'hasRole(bytes32,address)(bool)', [roleHash(name), admin], ['true']);
+      for (const name of roles.filter((x) => !unheld.includes(x))) cmp(`roles.admin.${name}`, s, 'admin holds every grantable role but the unheld ones', D, 'hasRole(bytes32,address)(bool)', [roleHash(name), admin], ['true']);
       cmp('roles.owner', s, 'ERC-173 owner is the admin', D, 'owner()(address)', [], [admin]);
     }
     // A deployer that cannot be identified is a failure to read, never a pass:
@@ -253,6 +308,32 @@ export function readback(d, ctx) {
     }
     for (const [bot, h] of Object.entries(d.roles.bots ?? {})) {
       for (const name of h.roles) cmp(`roles.${bot}.${name}`, s, `bot ${bot} holds its roles`, D, 'hasRole(bytes32,address)(bool)', [roleHash(name), h.address], ['true']);
+    }
+    // A role nobody may hold: asked of every account this file names and of
+    // every account the Diamond's own events say was ever given it, so a
+    // holder the file does not know fails the row too.
+    for (const name of unheld) {
+      const id = `roles.unheld.${name}`;
+      const by = 'nobody holds it';
+      const named = new Map();
+      const add = (a, label) => { if (a && ADDR_RE.test(a) && !named.has(a.toLowerCase())) named.set(a.toLowerCase(), label); };
+      add(admin, 'the admin');
+      add(deployer, 'the deployer');
+      add(treasury, 'the treasury');
+      for (const [bot, h] of Object.entries(d.roles.bots ?? {})) add(h.address, `bot ${bot}`);
+      let unread;
+      try {
+        for (const a of ctx.roleGrants(s, D, roleHash(name), rec.deployBlock)) add(a, a);
+      } catch (e) { unread = `grants not read: ${String(e.message ?? e).split('\n')[0]}`; }
+      const holders = [];
+      for (const [a, label] of named) {
+        const r = ask(s, D, 'hasRole(bytes32,address)(bool)', [roleHash(name), a]);
+        if (!r.ok) unread ??= r.err;
+        else if (r.w[0] !== 'false') holders.push(label);
+      }
+      if (holders.length) R.push(row(id, s, by, `held by ${holders.join(', ')}`, NOT_MET, 'roles'));
+      else if (unread) R.push(row(id, s, by, unread, UNREADABLE, 'roles'));
+      else R.push(row(id, s, by, `none of ${named.size} accounts asked holds it`, MET, 'roles'));
     }
     if (treasury) cmp('roles.treasury', s, 'treasury the vault code names', D, 'getTreasury()(address)', [], [treasury]);
     else R.push(row('roles.treasury', s, `${d.roles.treasury} set to an address`, env[d.roles.treasury] ?? 'unset', UNREADABLE, 'roles'));
@@ -378,8 +459,9 @@ export function readback(d, ctx) {
     }
     // Accounted for: an address the records name, the implementation behind a
     // recorded proxy, one the Diamond's swap registry names (DeployUniV3Adapter
-    // registers its adapter there and writes no record), or a contract the
-    // file lists by name with a reason.
+    // registers its adapter there and writes no record), what one of those was
+    // made with (madeWithRecorded), or a contract the file lists by name with
+    // a reason.
     const known = addressesIn(rec);
     for (const a of swapAdapters) known.add(a);
     if (!created) R.push(row('records.created', s, 'every created address recorded or listed', unscoped, UNREADABLE, 'broadcast journals'));
@@ -397,6 +479,12 @@ export function readback(d, ctx) {
             if (/^0x[0-9a-f]{64}$/.test(w) && !/^0x0{64}$/.test(w)) known.add(`0x${w.slice(26)}`);
           } catch { /* not readable: the address stays unaccounted for */ }
         }
+        unrecorded = made.filter((c) => !listed(c));
+      }
+      // What a recorded contract was made with or carries, proven from the
+      // chain or by address arithmetic (madeWithRecorded), never by name alone.
+      if (unrecorded.length) {
+        for (const a of madeWithRecorded(s, unrecorded, known, rec, ctx)) known.add(a);
         unrecorded = made.filter((c) => !listed(c));
       }
       R.push(row('records.created', s, 'every created address recorded or listed', unrecorded.length ? unrecorded.map((c) => `${c.name || '?'} ${c.address}`).join('; ') : `${made.length} created, all accounted for`, unrecorded.length ? NOT_MET : MET, 'broadcast journals'));
@@ -483,7 +571,7 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   const cast = env.RH_CAST || 'cast';
   const run = (args) => {
     const r = spawnSync(cast, args, { encoding: 'utf8' });
-    if (r.status !== 0) throw new Error((r.stderr || r.error?.message || `cast exited ${r.status}`).trim());
+    if (r.status !== 0) throw new Error((r.stderr || r.error?.message || r.stdout || `cast exited ${r.status}`).trim());
     return r.stdout.trim();
   };
   const call = (s, to, sig, args) => {
@@ -492,10 +580,43 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   };
   const code = (s, a) => run(['code', a, '--rpc-url', rpcOf(s)]);
   const storageAt = (s, a, slot) => run(['storage', a, slot, '--rpc-url', rpcOf(s)]);
+  // Every account the Diamond's RoleGranted events name for a role since its
+  // deploy block. RPCs cap a query's block range differently, so the range is
+  // asked whole and halved until the RPC answers; the size found is kept.
+  // The Diamond counts its own role changes (`roleEpoch`), so an answer that
+  // left an event out is told from a full one.
+  const roleGrants = (s, D, role, from) => {
+    if (!Number.isInteger(from)) throw new Error('the record states no deployBlock');
+    const [granted, revoked, adminChanged] = ['RoleGranted(bytes32,address,address)', 'RoleRevoked(bytes32,address,address)', 'RoleAdminChanged(bytes32,bytes32,bytes32)'].map(keccak);
+    const head = Number(run(['block-number', '--rpc-url', rpcOf(s)]));
+    const hex = (n) => `0x${n.toString(16)}`;
+    const logs = [];
+    for (let at = from, size = head - from + 1; at <= head;) {
+      const to = Math.min(at + size - 1, head);
+      try {
+        const filter = { address: D, fromBlock: hex(at), toBlock: hex(to), topics: [[granted, revoked, adminChanged]] };
+        logs.push(...JSON.parse(run(['rpc', 'eth_getLogs', JSON.stringify(filter), '--rpc-url', rpcOf(s)])));
+        at = to + 1;
+      } catch (e) {
+        if (size <= 1000) throw new Error(`this RPC does not answer event queries over ${size} blocks, pass one that does (--rpc ${s}=<url>): ${e.message}`);
+        size = Math.ceil(size / 2);
+      }
+    }
+    const counted = Number(words(run(['call', D, 'roleEpoch()(uint64)', '--block', String(head), '--rpc-url', rpcOf(s)]))[0]);
+    return grantsOf(logs, granted, role, counted);
+  };
   const keccakCache = new Map();
   const keccak = (t) => {
     if (!keccakCache.has(t)) keccakCache.set(t, run(['keccak', t]).toLowerCase());
     return keccakCache.get(t);
+  };
+
+  // The address of the first contract `a` creates (nonce 1).
+  const firstCreated = (a) => run(['compute-address', '--nonce', '1', a]).match(/0x[0-9a-fA-F]{40}/)[0];
+  // LaunchGateDeployment.predicted(), from this build's artifact.
+  const launchGateAddress = () => {
+    const init = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'out/LaunchGate.sol/LaunchGate.json'), 'utf8')).bytecode.object;
+    return run(['create2', '--deployer', CREATE2_FACTORY, '--salt', keccak(LAUNCH_GATE_SALT_TEXT), '--init-code-hash', run(['keccak', init])]).match(/0x[0-9a-fA-F]{40}/)[0];
   };
 
   const readJson = (p) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : undefined);
@@ -510,7 +631,7 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
   const a = arg(rest, '--anchor');
 
   const rows = readback(d, {
-    call, code, storageAt, keccak, records, prior, env: values, terms,
+    call, code, storageAt, keccak, roleGrants, firstCreated, launchGateAddress, records, prior, env: values, terms,
     roles: grantableRoles(),
     getters: [...getters],
     selectors: expectedSelectors(),

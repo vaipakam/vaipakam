@@ -43,6 +43,7 @@ import { indexerOrigin } from '../src/lib/indexerOrigin.ts';
 // the rendered pages consulted another, with nothing saying so.
 import { readViteEnv } from './viteEnv.mjs';
 import { GUIDE_CONTENT_ROOT } from '@vaipakam/user-guide/paths';
+import { completeGuide } from '@vaipakam/user-guide/segments';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(__dirname, '..', 'src', 'content');
@@ -213,6 +214,14 @@ function projectStatement(locale) {
   return text;
 }
 
+/** A document's text; a user-guide section with no translation yet is the
+ *  English one, as the page shows it. */
+function docText(set, srcDir, file) {
+  const text = readFileSync(resolve(srcDir, file), 'utf8');
+  if (set.root !== GUIDE_CONTENT_ROOT) return text;
+  return completeGuide(readFileSync(resolve(srcDir, `${set.filePrefix}.en.md`), 'utf8'), text);
+}
+
 const published = []; // { slug, locale, url }
 for (const set of DOC_SETS) {
   const srcDir = resolve(set.root ?? SRC, set.dir);
@@ -233,7 +242,7 @@ for (const set of DOC_SETS) {
       figureProvenanceNote() +
         (set.projectStatement ? `> ${projectStatement(locale)}\n\n` : '') +
         substituteLiveValuesInMarkdown(
-          readFileSync(resolve(srcDir, file), 'utf8'),
+          docText(set, srcDir, file),
           locale,
           publishedConfig?.config ?? null,
         ),

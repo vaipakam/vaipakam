@@ -9,10 +9,12 @@ export async function scan(path, key, request = fetch, network = 84532) {
     if (!r.ok) throw Error('Index unavailable')
     const body = await r.json()
     if (body.chainId !== network || !Array.isArray(body[key])) throw Error('Invalid feed')
+    // A replay can start after the browser health check or between pages.
+    if (body.ingest?.chainId !== network || body.ingest.replaying !== false) throw Error('Index catching up')
     for (const item of body[key]) {
       const id = item[key === 'offers' ? 'offerId' : 'loanId']
       if (!Number.isSafeInteger(id)) throw Error('Invalid ID')
-      if(item.collateralLegs != null || (key==='offers' && (item.dueBy === null || item.dueBy))) continue
+      if(item.collateralLegs != null || (key==='offers' && (item.dueBy === null || (item.dueBy && item.offerType !== 1)))) continue
       if (!rows.has(id)) rows.set(id, item)
     }
     if (key === 'loans' || !body.nextBefore) return [...rows.values()]

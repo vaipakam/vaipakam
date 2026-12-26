@@ -17,6 +17,8 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import type { CleanUpResult } from './cleanUp';
+import { rememberApproval } from './approvalMemory';
+import { submissionUnknown } from './submission';
 import { NFT_ABI, readErc1155, type Erc1155State } from '../nft/nft';
 
 type Hex = `0x${string}`;
@@ -77,6 +79,7 @@ export function operatorApproval(d: OperatorApprovalDeps, asset: Hex, tokenId: b
   async function grant(): Promise<bigint> {
     const before = await read();
     if (before.approvedForAll) throw new StatedRefusal({ code: 'OperatorApprovalChanged', reason: text('operatorApproval.moved'), reopensAt: null, remedy: null });
+    rememberApproval(chainId, account, asset);
     const r = await setTo(true);
     if (r.landed && r.at !== null) return r.at;
     if (r.hash !== null && r.at !== null) {
@@ -111,6 +114,7 @@ export function operatorApproval(d: OperatorApprovalDeps, asset: Hex, tokenId: b
         ? { status: 'unknown', sentence: format('operatorApproval.revokePending', { hash: r.hash, collection: d.collection }) }
         : { status: 'not-done', sentence: format('operatorApproval.revokeNotLanded', { collection: d.collection }) };
     } catch (e) {
+      if (submissionUnknown(e)) return { status: 'unknown', sentence: format('operatorApproval.revokeMaybeSent', { collection: d.collection }) };
       // Thrown before anything landed: the read before, or the wallet's refusal.
       return { status: 'not-done', sentence: format('operatorApproval.revokeFailed', { collection: d.collection, reason: refusalFromError(e).reason }) };
     } finally {

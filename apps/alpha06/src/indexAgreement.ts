@@ -2,13 +2,14 @@ import deployments from '@vaipakam/contracts/deployments.json' with { type: 'jso
 import type { Network } from './chains.ts'
 import { indexer } from './network.ts'
 
-type Chain = { chainId: number; deployment?: { diamond: string; resetPending: boolean } }
+type Chain = { chainId: number; replay?: { replaying?: unknown } | null; deployment?: { diamond: string; resetPending: boolean } }
 export function agrees(body: { chains?: Chain[] }, id: Network) {
   if (!Array.isArray(body?.chains)) return false
   const rows = body.chains.filter((c) => c?.chainId === id)
   const current = rows[0]?.deployment
   return (
     rows.length === 1 &&
+    rows[0].replay?.replaying === false &&
     current?.resetPending === false &&
     current.diamond?.toLowerCase() === deployments[id].diamond.toLowerCase()
   )

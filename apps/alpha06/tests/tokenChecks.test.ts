@@ -163,4 +163,13 @@ test('testnet token identities are scoped to deployment and network', async () =
     }
   }
   assert.notEqual(fingerprint(97, contracts(97)[3]), fingerprint(421614, contracts(421614)[3]))
+  // The three tokens of a deployment share one code. The previous deployment's have no identity here.
+  for (const id of [84532, 421614, 97])
+    assert.equal(new Set(contracts(id).slice(0, 3).map((x) => fingerprint(id, x))).size, 1)
+  for (const [id, retired] of [
+    [84532, '0x5fdb0ffa8c5e3af967e3219ad95c8ba7c929dc10'],
+    [421614, '0x7373406f7d21ee2a8f53f8128d04cd0d4295e34c'],
+    [97, '0x8f457b3a2dd0cdaefe3b5705909f7662e0cfe159'],
+  ] as const)
+    assert.equal(fingerprint(id, retired), undefined)
 })

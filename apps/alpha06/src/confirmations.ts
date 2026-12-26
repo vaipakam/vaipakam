@@ -143,3 +143,9 @@ export function unindexed(rows: Confirmation[] | undefined, events: { hash: stri
   const hashes = new Set(events.map((e) => e.hash.toLowerCase()))
   return rows?.filter((r) => now - r.at < 30 * 60000 && !hashes.has(r.hash.toLowerCase())) ?? []
 }
+
+// Multiple writes can share a block. A late receipt must also invalidate a
+// balance read even when the highest confirmed block did not change.
+export function receiptRevision(rows: readonly Pick<Confirmation,'block'|'hash'>[] | undefined) {
+  return (rows ?? []).map(r=>r.block+'-'+r.hash).join(',')
+}

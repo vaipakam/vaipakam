@@ -377,10 +377,11 @@ Expected end-state:
 | EMERGENCY_REVOKER_ROLE | — | ✓ | — | — |
 | ERC-173 owner | ✓ | — | — | — |
 
-`KEEPER_ROLE`, `WATCHER_ROLE` and `NOTIF_BILLER_ROLE` go to their bot
-keys in the same run (`KEEPER_ADDRESS`, `WATCHER_ADDRESS`,
-`NOTIF_BILLER_ADDRESS`; the zero address leaves one unheld), and the admin
-EOA ends with **no** Diamond role (#669). If the admin column has any ✓,
+`KEEPER_ROLE` and `WATCHER_ROLE` go to their bot keys in the same run
+(`KEEPER_ADDRESS`, `WATCHER_ADDRESS`; the zero address leaves one unheld).
+**Nobody holds `NOTIF_BILLER_ROLE`**: nothing bills a notification, so the
+handover refuses a holder, and the gate and the daily launch check fail on
+one. The admin EOA ends with **no** Diamond role (#669). If the admin column has any ✓,
 step E did not complete. `--phase handover-gate` checks this table against
 the chain, holder by holder, and fails on any key it does not name (#944).
 

@@ -16,8 +16,12 @@
  *
  * The app builds the save message from what {@link parseGoalInput} returns
  * (the addresses lower-cased, loan ids de-duplicated and sorted), exactly as the
- * agent does, so both sides sign and check the same text.
+ * agent does, so both sides sign and check the same text. Each message ends
+ * with the shared lines of every signed message to the agent, the one-time
+ * request key's hash among them, so one signature is used once.
  */
+
+import { trailer } from './alertsMessage';
 
 /** Default limits; the agent reads its own configuration first. */
 export const GOALS_DEFAULT_MAX_PER_WALLET = 20;
@@ -118,13 +122,6 @@ export function parseGoalInput(raw: unknown): { ok: true; goal: GoalInput } | { 
   };
 }
 
-const footer = (wallet: string, chainId: number, issuedAt: number) => [
-  '',
-  `Wallet: ${wallet.toLowerCase()}`,
-  `Chain id: ${chainId}`,
-  `Issued at (unix): ${issuedAt}`,
-];
-
 const attachmentLines = (a: GoalAttachment): string[] =>
   a.kind === 'slot'
     ? [
@@ -139,7 +136,7 @@ const attachmentLines = (a: GoalAttachment): string[] =>
  * already have passed {@link parseGoalInput}; the message is built from the
  * checked values, which are the values stored.
  */
-export function buildSaveGoalMessage(wallet: string, chainId: number, goalId: number | null, goal: GoalInput, issuedAt: number): string {
+export function buildSaveGoalMessage(wallet: string, chainId: number, goalId: number | null, goal: GoalInput, issuedAt: number, keyHash: string): string {
   return [
     'Vaipakam — Save a goal',
     '',
@@ -153,12 +150,13 @@ export function buildSaveGoalMessage(wallet: string, chainId: number, goalId: nu
     `Target: ${goal.targetAmount} (smallest unit) of ${goal.asset.toLowerCase()}`,
     `By (unix): ${goal.targetDate}`,
     ...attachmentLines(goal.attachTo),
-    ...footer(wallet, chainId, issuedAt),
+    '',
+    ...trailer(wallet, chainId, issuedAt, keyHash),
   ].join('\n');
 }
 
 /** Delete one goal. */
-export function buildDeleteGoalMessage(wallet: string, chainId: number, goalId: number, issuedAt: number): string {
+export function buildDeleteGoalMessage(wallet: string, chainId: number, goalId: number, issuedAt: number, keyHash: string): string {
   return [
     'Vaipakam — Delete a goal',
     '',
@@ -167,18 +165,20 @@ export function buildDeleteGoalMessage(wallet: string, chainId: number, goalId: 
     'transaction and costs no gas.',
     '',
     `Goal: id ${goalId}`,
-    ...footer(wallet, chainId, issuedAt),
+    '',
+    ...trailer(wallet, chainId, issuedAt, keyHash),
   ].join('\n');
 }
 
 /** List the wallet's goals: they are private, so reading is signed too. */
-export function buildListGoalsMessage(wallet: string, chainId: number, issuedAt: number): string {
+export function buildListGoalsMessage(wallet: string, chainId: number, issuedAt: number, keyHash: string): string {
   return [
     'Vaipakam — Show my goals',
     '',
     'I request the goals saved for the wallet below. Signing this',
     'message proves ownership of the wallet. It is not a transaction and',
     'costs no gas.',
-    ...footer(wallet, chainId, issuedAt),
+    '',
+    ...trailer(wallet, chainId, issuedAt, keyHash),
   ].join('\n');
 }

@@ -28,8 +28,8 @@ const ACCESS_ABI = [
   { type: 'function', name: 'owner', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
 ] as const;
 
-/** The bot roles the fresh-deploy guide grants, each to its own wallet. */
-export const BOT_ROLES = ['KEEPER_ROLE', 'WATCHER_ROLE', 'NOTIF_BILLER_ROLE'] as const;
+/** The bot roles that have a holder, each its own wallet. Nobody holds the notification-billing role. */
+export const BOT_ROLES = ['KEEPER_ROLE', 'WATCHER_ROLE'] as const;
 export type BotRole = (typeof BOT_ROLES)[number];
 
 /** ETH each run-made bot key is funded with on the fork. */

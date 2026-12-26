@@ -48,7 +48,8 @@
 
 import { readFileSync } from 'node:fs';
 import { assertPolicyCeilings } from './lifecycle-policy.mjs';
-import { authorize, call, isMasterKey, keyScopeDrift } from './lib/b2-native.mjs';
+import { authorize, call, isMasterKey, keyScopeDrift, listKeys } from './lib/b2-native.mjs';
+import { parseDotEnv } from './lib/env-file.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -70,21 +71,6 @@ const DEFAULTS = {
   writeKeyName: 'vaipakam-offchain-data-warm-write-only',
   readKeyName: 'vaipakam-offchain-data-warm-read-only',
 };
-
-function parseDotEnv(path) {
-  const text = readFileSync(path, 'utf8');
-  const out = {};
-  for (const line of text.split('\n')) {
-    const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)\s*$/);
-    if (!m) continue;
-    let v = m[2];
-    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
-      v = v.slice(1, -1);
-    }
-    out[m[1]] = v;
-  }
-  return out;
-}
 
 function log(msg) {
   console.log(`[setup-backblaze] ${msg}`);
@@ -194,39 +180,13 @@ async function createScopedKey(auth, bucketId, keyName, capabilities) {
       // secret in CF). The operator handles rotation explicitly.
       fail(
         `Application Key named "${keyName}" already exists. To rotate, ` +
-        `revoke the existing one in the B2 dashboard (or via ` +
-        `b2_delete_key) and re-run. The original Application Key ` +
+        `revoke the existing one (npm run backup:keys lists every key and ` +
+        `revokes one) and re-run. The original Application Key ` +
         `string cannot be retrieved from B2 after creation.`,
       );
     }
     throw e;
   }
-}
-
-/**
- * Page through `b2_list_keys` until exhausted, then filter by name.
- * B2 returns up to 10,000 keys per page; the previous single-page
- * shape would miss matching keys on accounts with more total keys
- * than that and cause the idempotent flow to attempt creation +
- * abort with `duplicate_key_name`.
- */
-async function listKeysByName(auth, keyName) {
-  const matches = [];
-  let startApplicationKeyId = undefined;
-  for (let page = 0; page < 1000; page++) {
-    const body = { accountId: auth.accountId, maxKeyCount: 10000 };
-    if (startApplicationKeyId) body.startApplicationKeyId = startApplicationKeyId;
-    const json = await call(auth, 'b2_list_keys', body);
-    for (const k of json.keys ?? []) {
-      if (k.keyName === keyName) matches.push(k);
-    }
-    startApplicationKeyId = json.nextApplicationKeyId;
-    if (!startApplicationKeyId) return matches;
-  }
-  fail(
-    `b2_list_keys exceeded 1000 pages while searching for "${keyName}". ` +
-    `Account has > 10M application keys — investigate before re-running.`,
-  );
 }
 
 /**
@@ -367,7 +327,7 @@ async function main() {
   // the operator with credentials that fail later at runtime.
   log(`Checking for existing write-only key "${writeKeyName}"...`);
   const writeCaps = ['listBuckets', 'writeFiles'];
-  const writeExisting = await listKeysByName(auth, writeKeyName);
+  const writeExisting = (await listKeys(auth)).filter((k) => k.keyName === writeKeyName);
   let newWriteKey = null;
   if (writeExisting.length > 0) {
     verifyKeyMatches(writeExisting[0], bucket.bucketId, writeCaps);
@@ -384,7 +344,7 @@ async function main() {
 
   log(`Checking for existing read-only key "${readKeyName}"...`);
   const readCaps = ['listBuckets', 'listFiles', 'readFiles'];
-  const readExisting = await listKeysByName(auth, readKeyName);
+  const readExisting = (await listKeys(auth)).filter((k) => k.keyName === readKeyName);
   let newReadKey = null;
   if (readExisting.length > 0) {
     verifyKeyMatches(readExisting[0], bucket.bucketId, readCaps);

@@ -44,7 +44,7 @@ test('Borrowing requires reviewed limits and zero discount remains binding',()=>
 import { agrees } from '../src/indexAgreement.ts'
 import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'}
 test('No cross-deployment records or pending reset',()=>{
-  const row={chainId:84532,deployment:{diamond:deployments[84532].diamond,resetPending:false}}
+  const row={chainId:84532,replay: {replaying: false}, deployment:{diamond:deployments[84532].diamond,resetPending:false}}
   assert.ok(agrees({chains:[row]},84532))
   assert.ok(!agrees({chains:[row]},97))
   assert.ok(!agrees({chains:[row,row]},84532))
@@ -75,7 +75,7 @@ test('Verified vault address and recognized refusal without exposing error text'
 import {scan} from '../feed.mjs'
 test('Directory pages exclude unresolved and dated orders and basket collateral',async()=>{
   const offers=[{offerId:1,dueBy:0},{offerId:2,dueBy:1900000000},{offerId:3,dueBy:null},{offerId:4,dueBy:0,collateralLegs:[{}]}]
-  const rows=await scan('offers/active','offers',async()=>Response.json({chainId:84532,offers}))
+  const rows=await scan('offers/active','offers',async()=>Response.json({chainId:84532, ingest: {chainId: 84532, replaying: false},offers}))
   assert.deepEqual(rows,[offers[0]])
 })
 
@@ -88,4 +88,22 @@ test('An expired request needs a verified fixed term before it can seed another 
   assert.equal(expiredTerm(order, { ...detail, positionTokenId: 7n }), 'unknown')
   assert.equal(expiredTerm(order, { ...detail, id: 43n }), 'unknown')
   assert.equal(expiredTerm(order), 'unknown')
+})
+
+import {readStamp} from '../src/openingStamp.ts'
+test('no ERC-20 borrower signature with zero, fractional or invalid liquidation terms',async()=>{
+ const borrower={lend:false,pair:{}}
+ for(const [line,discount] of [[0,0],[0,300],[1.2,0],[-1,1],[10001,0],[8000,10001],[8000,-1],[8000,NaN]]) {
+   await assert.rejects(readStamp(async()=>[line,discount],'0x00'),/Liquidation terms/)
+   assert.throws(()=>signedBound(borrower,{line,discount}),/Liquidation terms/)
+ }
+ assert.equal(signedBound(borrower,{line:1,discount:0}).minLiquidationLtvBps,1)
+ assert.equal(signedBound({lend:false,pair:{collectible:true}}).minLiquidationLtvBps,0)
+})
+
+test('a matching deployment can still be rebuilding or have unknown history',()=>{
+  const row={chainId:84532,deployment:{diamond:deployments[84532].diamond,resetPending:false}}
+  for(const replay of [undefined,null,{replaying:true},{replaying:null},{replaying:'false'}]){
+    assert.equal(agrees({chains:[{...row,replay}]},84532),false)
+  }
 })

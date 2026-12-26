@@ -9,7 +9,9 @@ import { useQuery } from '@tanstack/react-query';
 import { erc20Abi } from 'viem';
 import type { PublicClient, WalletClient } from 'viem';
 import { usePublicClient } from 'wagmi';
+import { cleanTokenLabel } from '@vaipakam/lib/tokenLabel';
 import { useActiveChain } from '../chain/useActiveChain';
+import { shortAddress } from '../lib/format';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
 import { ownerHasPendingTx, settled } from './ownReceipt';
@@ -51,7 +53,9 @@ export function useTokenMeta(tokenAddress: string | undefined) {
         publicClient.readContract({ address, abi: erc20Abi, functionName: 'symbol' }),
         publicClient.readContract({ address, abi: erc20Abi, functionName: 'decimals' }),
       ]);
-      return { address, symbol, decimals };
+      // The symbol is whatever the token's maker wrote: cleaned here, once,
+      // for every screen; one with nothing usable shows as its address.
+      return { address, symbol: cleanTokenLabel(symbol) || shortAddress(address), decimals };
     },
   });
 }

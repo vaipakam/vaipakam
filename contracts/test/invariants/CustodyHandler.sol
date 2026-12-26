@@ -18,6 +18,7 @@ import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {AddCollateralFacet} from "../../src/facets/AddCollateralFacet.sol";
 import {RiskFacet} from "../../src/facets/RiskFacet.sol";
+import {VaultOutflowFacet} from "../../src/facets/VaultOutflowFacet.sol";
 import {DefaultedFacet} from "../../src/facets/DefaultedFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
@@ -445,7 +446,7 @@ contract CustodyHandler is Test {
         _setRisk(b, HF_HEALTHY, LTV_HEALTHY);
     }
 
-    /// @notice Commit a swap-to-repay intent on a fresh forward loan.
+    /// @notice Commit a swap-to-repay intent on a forward loan that has none.
     function commitIntent(uint256 seed) external {
         ++calls["commitIntent"];
         _commitFresh(seed);
@@ -696,10 +697,38 @@ contract CustodyHandler is Test {
         if (!_liquidate(loanId, true)) return 0;
     }
 
+    /// @dev The one place an order is posted, for all three order actions. The lot leaves the
+    ///      borrower's vault at the fill, and that step opens only once the borrower side has been
+    ///      held for the withdrawal delay (`LibHolderStepGuard`), so the order goes on a loan whose
+    ///      wait is over: an open one when the scan finds it, else a new one after its wait. Time
+    ///      jumps only in the second case, so a long run does not age every open loan. The auction
+    ///      is shorter than the wait, so waiting after the post would be too late.
     function _commitFresh(uint256 seed) internal returns (uint256 loanId) {
-        loanId = _openLoanOf(_forwardKind(seed), seed, _principal(seed), LOAN_DAYS);
-        if (loanId == 0) return 0;
+        loanId = _orderSubject(seed);
+        if (loanId == 0) {
+            loanId = _openLoanOf(_forwardKind(seed), seed, _principal(seed), LOAN_DAYS);
+            if (loanId == 0) return 0;
+            (, uint256 opensAt) = VaultOutflowFacet(diamond).holderStepBlocker(loanId, _loan(loanId).borrower);
+            if (opensAt > block.timestamp) vm.warp(opensAt);
+        }
         if (!_commit(loanId, seed)) return 0;
+    }
+
+    /// @dev An open forward loan that never had an order, with a clean borrower, its wait over and
+    ///      its term longer than the auction; 0 when none of the scanned ones is.
+    function _orderSubject(uint256 seed) internal view returns (uint256) {
+        uint256 n = _loanIds.length;
+        uint256 tries = n < SCAN ? n : SCAN;
+        for (uint256 k; k < tries; ++k) {
+            uint256 id = _loanIds[(seed % n + k) % n];
+            if (_intentTracked[id] || !_wants(Want.ActiveForward, id, _statusOf(id))) continue;
+            LibVaipakam.Loan memory loan = _loan(id);
+            if (_flagged(loan.borrower)) continue;
+            if (block.timestamp + INTENT_AUCTION_SECONDS >= loan.startTime + loan.durationDays * 1 days) continue;
+            (uint8 code,) = VaultOutflowFacet(diamond).holderStepBlocker(id, loan.borrower);
+            if (code == 0) return id;
+        }
+        return 0;
     }
 
     /// @dev Commits at the preview's minimum ask plus 10%, so a fill inside the auction always clears

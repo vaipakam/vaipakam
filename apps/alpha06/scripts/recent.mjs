@@ -1,3 +1,5 @@
+import { createPublicClient, http } from 'viem'
+import { registeredActions, registrationReport } from './deploymentActions.mjs'
 import assert from 'node:assert/strict'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 
@@ -18,6 +20,11 @@ export async function smoke(url, block, chain = 84532) {
   assert.equal(Number(await call('eth_chainId')), chain)
   assert.equal(Number(await call('eth_blockNumber')), Number(block.number))
   const { diamond, testnetMocks: m, weth } = deployments[chain]
+  const client = createPublicClient({ transport: http(url, { retryCount: 0 }) })
+  const blockNumber = BigInt(block.number)
+  const routes = registrationReport(await registeredActions(client, diamond, blockNumber))
+  console.log('Local Anvil', blockNumber, routes.summary)
+  assert.ok(routes.complete, routes.summary)
   for (const to of [diamond, m.mWeth, m.liquidToken, m.liquidToken2, weth]) {
     const code = await call('eth_getCode', [to, 'latest'])
     assert.match(code, /^0x([a-f0-9]{2})+$/i, 'Missing deployed contract')
