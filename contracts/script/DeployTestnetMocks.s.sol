@@ -73,6 +73,7 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
  *         `.testnetMocks` object (`liquidToken`, `liquidToken2`,
  *         `illiquidToken`, `illiquidToken2`, `rentalNft`, `multiToken`, `feedRegistry`,
  *         `liquidTokenUsdFeed`, `liquidToken2UsdFeed`, `ethUsdFeed`,
+ *         `gasTokenUsdFeed` where the gas token is not the WETH,
  *         `uniswapV3Factory`, `liquidTokenWethPool`,
  *         `liquidToken2WethPool`, `zeroExProxy`, `mockSwapAdapter`)
  *         — the exact shape the `TestnetMocks` interface
@@ -702,6 +703,9 @@ contract DeployTestnetMocks is Script {
         // the live MWETH_USD_FEED override) so the pool stays 1:1.
         vm.serializeAddress(obj, "mWethUsdFeed", ethUsdFeedAddr);
         vm.serializeAddress(obj, "ethUsdFeed", ethUsdFeedAddr);
+        // Only where the rig made one: a network whose gas token is its WETH
+        // has no such key.
+        if (gasTokenFeed != address(0)) vm.serializeAddress(obj, "gasTokenUsdFeed", gasTokenFeed);
         vm.serializeAddress(obj, "uniswapV3Factory", address(univ3));
         vm.serializeAddress(obj, "liquidTokenWethPool", liquidPool);
         vm.serializeAddress(obj, "liquidToken2WethPool", liquid2Pool);
