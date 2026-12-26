@@ -364,6 +364,29 @@ export function requireSigned({ dir, signed, chains, began, nowSec = Math.floor(
   if (age) throw new Error(`${age}, and this run has not begun; rehearse again`);
 }
 
+/**
+ * Refuses to begin where a signing role has sent anything since the forks were
+ * taken. The addresses of the new contracts follow from the sender's
+ * transaction count, so one transaction in between moves them, and the
+ * comparison after the deploy (live-code.mjs) would find out too late. It
+ * happened between two of our own rehearsals: the admin role had answered a
+ * price change on one network. Read from the live networks, before any line.
+ */
+export async function requireUnusedSenders({ forks, chains, world, dir }) {
+  const moved = [];
+  for (const c of chains) {
+    const nonces = Object.entries(forks?.find((f) => f.chain === c)?.nonces ?? {});
+    if (!nonces.length) throw new Error(`the signed result does not say how many transactions the signing roles had sent on ${c}`);
+    for (const [address, was] of nonces) {
+      if (!/^0x[0-9a-f]{40}$/.test(address) || !Number.isSafeInteger(was)) throw new Error(`the signed result's transaction counts on ${c} do not read as counts`);
+      const is = await world.read(`cast nonce ${address} --rpc-url "$${CHAINS[c].prefix}_RPC_URL"`, { dir, log: join(dir, 'output.log') });
+      if (!/^\d+$/.test(is ?? '')) throw new Error(`the transaction count of ${address} on ${c} could not be read; nothing was sent`);
+      if (Number(is) !== was) moved.push(`${address} on ${c} (${was} then, ${is} now)`);
+    }
+  }
+  if (moved.length) throw new Error(`a signing role was used since the rehearsal, so the new addresses would not be the rehearsed ones: ${moved.join(', ')}. Nothing was sent; rehearse again`);
+}
+
 async function runLive(args) {
   const tag = option(args, '--tag') ?? '';
   const state = option(args, '--state');
@@ -382,7 +405,8 @@ async function runLive(args) {
   if (!existsSync(bound)) writeDurable(bound, sha256);
   // forge reads this file by itself, and git ignores it.
   if (process.env.CREDENTIALS_DIRECTORY && existsSync(join(CONTRACTS_DIR, '.env'))) throw new Error('there is a contracts/.env here; on the sending machine every secret comes from the service');
-  requireSigned({ dir, signed, chains, began: new Progress(home).last.size > 0 });
+  const began = new Progress(home).last.size > 0;
+  requireSigned({ dir, signed, chains, began });
   const world = liveWorld({ tag, planFile });
   const check = join(home, 'networks');
   mkdirSync(check, { recursive: true });
@@ -390,6 +414,7 @@ async function runLive(args) {
     const got = await world.read(`cast chain-id --rpc-url "$${CHAINS[c].prefix}_RPC_URL"`, { dir: check, log: join(check, 'output.log') });
     if (got !== String(CHAINS[c].chainId)) throw new Error(`the address given for ${c} answers as network ${got ?? 'unknown'}; nothing was sent`);
   }
+  if (!began) await requireUnusedSenders({ forks: signed.rehearsal.forks, chains, world, dir: check });
   console.log(`${tag} at ${signed.commit}: ${chains.join(', ')}`);
   const code = await runPlan({ text, state: home, world, answer: readAnswer(option(args, '--answer')) });
   if (code !== 0) return code;

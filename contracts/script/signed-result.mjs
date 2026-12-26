@@ -203,6 +203,7 @@ export function joinProblems(verdict, agreement, { commit, network, buildDigest:
   if ((verdict.saves ?? []).join(',') !== saves.join(',')) out.push('the saves the rehearsal went through are not the ones its jobs handed on');
   const agreed = new Map(agreement.map((a) => [a.chain, a.block]));
   for (const f of verdict.forks ?? []) {
+    if (!Object.keys(f.nonces ?? {}).length) out.push(`the rehearsal does not say how many transactions the signing roles had sent on ${f.chain}`);
     if (agreed.get(f.chain) !== f.forkBlock) out.push(`no second provider confirmed ${f.chain}'s fork block ${f.forkBlock}`);
   }
   if ((verdict.forks ?? []).length !== (verdict.chains ?? []).length || !verdict.chains?.length) out.push('the rehearsal does not state a fork for every network');

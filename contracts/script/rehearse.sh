@@ -240,7 +240,7 @@ READBACK_SUMMARY=""
 OFFCHAIN_SUMMARY=""
 SMOKE_ROWS=()
 SMOKE_CHANGES=()
-declare -A FORK_URL FORK_BLOCK
+declare -A FORK_URL FORK_BLOCK FORK_NONCES
 CHAINS=()
 STEP_LINES=()
 UNCOVERED=()
@@ -414,6 +414,7 @@ save_run() {
       read -r cid _ <<<"$(chain_of "$c")"
       facts+=("$(rh_fork_save "$c" "$cid" "${FORK_BLOCK[$c]}" "${FORK_URL[$c]}" "$SCRATCH/save")") || return 1
       [ -n "${facts[-1]}" ] || return 1
+      facts[-1]=$(jq -c --argjson n "${FORK_NONCES[$c]}" '. + {nonces: $n}' <<<"${facts[-1]}") || return 1
       log "  ✓ $c saved at block $(jq -r .latestBlock <<<"${facts[-1]}")"
     done
   fi
@@ -444,6 +445,19 @@ save_run() {
   echo "save digest: $digest"
 }
 
+# fork_nonces CHAIN — how many transactions each signing role had sent when the
+# fork was taken, as {"<address>":<count>}. The new contracts' addresses follow
+# from it, so a deploy begins only where the counts are still these
+# (run-deploy.mjs).
+fork_nonces() {
+  local a n out='{}'
+  for a in "${roles[@]}"; do
+    n=$(cast nonce "$a" --rpc-url "${FORK_URL[$1]}") || return 1
+    out=$(jq -c --arg a "$a" --argjson n "$n" '.[$a | ascii_downcase] = $n' <<<"$out") || return 1
+  done
+  printf '%s' "$out"
+}
+
 # save_field NAME — one text field of the save this run came from.
 save_field() { jq -r ".$1" "$SAVE_FILE"; }
 
@@ -471,6 +485,7 @@ continue_run() {
     rh_fork_resume "$facts" "$rpc_var" "$SCRATCH/save" "$LOGS" "$@" || return 1
     FORK_URL[$c]="$RH_LAST_URL"
     FORK_BLOCK[$c]=$(jq -r .forkBlock <<<"$facts")
+    FORK_NONCES[$c]=$(jq -c .nonces <<<"$facts")
     log "  ✓ $c carried on from block $(jq -r .latestBlock <<<"$facts") (forked at ${FORK_BLOCK[$c]})"
   done
   if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
@@ -520,7 +535,7 @@ write_report_and_verdict() {
   forks_json=""
   local c
   for c in "${CHAINS[@]+"${CHAINS[@]}"}"; do
-    forks_json+=$(printf '{"chain":"%s","forkBlock":%s},' "$c" "${FORK_BLOCK[$c]:-null}")
+    forks_json+=$(printf '{"chain":"%s","forkBlock":%s,"nonces":%s},' "$c" "${FORK_BLOCK[$c]:-null}" "${FORK_NONCES[$c]:-null}")
   done
   forks_json="[${forks_json%,}]"
   saves_json=$(printf '"%s",' "${SAVES[@]+"${SAVES[@]}"}"); saves_json="[${saves_json%,}]"
@@ -781,6 +796,9 @@ for c in "${CHAINS[@]}"; do
     FORK_BLOCK[$c]=$(awk -F'\t' -v s="$c" '$1 == s { print $3 }' "$LOGS/forks.tsv" | tail -1)
   fi
   [ -n "${FORK_URL[$c]}" ] || { log "✗ no fork for $c"; exit 1; }
+  if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
+    FORK_NONCES[$c]=$(fork_nonces "$c") || { log "✗ the signing roles' transaction counts on $c could not be read"; exit 1; }
+  fi
   log "  ✓ $c forked at block ${FORK_BLOCK[$c]} (chain id $cid)"
   i=$((i + 1))
 done

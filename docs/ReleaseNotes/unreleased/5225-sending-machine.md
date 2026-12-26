@@ -6,6 +6,8 @@ One program runs the plan. The rehearsal uses the same program, line by line, so
 
 A deploy that is cut off in the middle can now go on. The program writes down every step before and after it runs. It never repeats a finished step, and after a power cut it waits until a person has looked at the network and said whether the open step should be repeated. A repeated step sends only the transactions that are not on the network yet, in the same order.
 
+It also refuses to begin when one of the deploy wallets has sent anything since the rehearsal, because the new contracts would then get other addresses than the rehearsed ones. That is found before anything is sent.
+
 At the end the code of every contract on every network is compared with the code that was rehearsed.
 
 > Caveat: a hand step that sends a single transaction has no such memory. There a person has to look at the network before answering.

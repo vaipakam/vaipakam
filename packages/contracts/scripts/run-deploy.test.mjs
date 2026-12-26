@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { INDEXES, buildDigest, buildFiles } from '../../../contracts/script/build-output.mjs';
-import { liveWorld, localWorld, main, masker, planChains, planLines, Progress, readAnswer, requireSigned, runLogged, runPlan } from '../../../contracts/script/run-deploy.mjs';
+import { liveWorld, localWorld, main, masker, planChains, planLines, Progress, readAnswer, requireSigned, requireUnusedSenders, runLogged, runPlan } from '../../../contracts/script/run-deploy.mjs';
 
 const PLAN = `# written by deploy-plan.mjs
 chains base-sepolia arb-sepolia
@@ -156,6 +156,17 @@ test('a run begins on a rehearsal younger than a day, and goes on whatever its a
   m.ask({ nowSec: m.NOW + 22 * 3600 });
   assert.throws(() => m.ask({ nowSec: m.NOW + 23 * 3600 }), /24\.0 hours old.*this run has not begun; rehearse again/);
   m.ask({ nowSec: m.NOW + 48 * 3600, began: true });
+});
+
+test('a run begins only while the signing roles have sent nothing since the rehearsal', async () => {
+  const [one, two] = ['1', '2'].map((d) => `0x${d.repeat(40)}`);
+  const forks = [{ chain: 'base-sepolia', forkBlock: 1, nonces: { [one]: 7, [two]: 0 } }];
+  const ask = (now, from = forks) => requireUnusedSenders({ forks: from, chains: ['base-sepolia'], dir: temp(), world: { read: async (text) => now[text.split(' ')[2]] ?? null } });
+  await ask({ [one]: '7', [two]: '0' });
+  await assert.rejects(ask({ [one]: '9', [two]: '0' }), /used since the rehearsal.*0x1+ on base-sepolia \(7 then, 9 now\)\. Nothing was sent; rehearse again/);
+  await assert.rejects(ask({ [one]: '7' }), /0x2+ on base-sepolia could not be read; nothing was sent/);
+  await assert.rejects(ask({}, [{ chain: 'base-sepolia', forkBlock: 1, nonces: null }]), /does not say how many transactions/);
+  await assert.rejects(ask({}, [{ ...forks[0], nonces: { '$(x)': 1 } }]), /do not read as counts/);
 });
 
 test('a wait sends nothing, so it goes on without an answer', async () => {

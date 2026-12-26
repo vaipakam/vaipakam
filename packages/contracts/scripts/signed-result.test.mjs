@@ -16,7 +16,7 @@ const COMMIT = 'c'.repeat(40);
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const rehearsal = (network) => ({
   kind: 'vaipakam-deploy-rehearsal-verdict', version: 1, result: 'pass', network, commit: COMMIT, predeploy: 'elsewhere',
-  treeDigest: H('a'), buildDigest: H('f'), inputDigest: H('b'), planDigest: H('d'), chains: ['base'], forks: [{ chain: 'base', forkBlock: 5 }], saves: [H('1'), H('2')],
+  treeDigest: H('a'), buildDigest: H('f'), inputDigest: H('b'), planDigest: H('d'), chains: ['base'], forks: [{ chain: 'base', forkBlock: 5, nonces: { [`0x${'5'.repeat(40)}`]: 7 } }], saves: [H('1'), H('2')],
 });
 
 /**
@@ -142,6 +142,7 @@ test('the parts are joined only when they belong together', () => {
   one(v, agreement, { ...want, saves: [H('2')] }, /saves/);
   one(v, [], want, /no second provider confirmed/);
   one(v, [{ chain: 'base', block: 6 }], want, /no second provider confirmed/);
+  one({ ...v, forks: [{ chain: 'base', forkBlock: 5, nonces: null }] }, agreement, want, /how many transactions the signing roles/);
   one({ ...v, chains: ['base', 'x'] }, agreement, want, /a fork for every network/);
 });
 
