@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { check, plusFourYears, solidityImports } from './check-licenses.mjs';
+import { check, plusFourYears } from './check-licenses.mjs';
 import { applyHeaders, setLicenseField } from './apply-headers.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -193,26 +193,27 @@ test('the grants list may widen but never narrow', () => {
   has(run(root, { base: 'HEAD' }), 'was removed or changed');
 });
 
-test('a renamed grants file is still compared with the base', () => {
-  const root = fixture({ withGit: true });
+test('a grants list that moves is compared with the one it replaces', () => {
+  const root = fixture();
   const old = join(root, MAP.grants.file);
-  writeFileSync(old, `${readFileSync(old, 'utf8').trimEnd()}\n\n## 2027-01-05: Example grant\n\nAn example widening.\n`);
+  const text = `${readFileSync(old, 'utf8').trimEnd()}\n\n## 2027-01-05: Example grant\n\nAn example widening.\n`;
+  writeFileSync(old, text);
+  git(root, 'init', '-q');
   git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'grant');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
 
-  // The same list under a new name, named there by licensing.json.
-  const renamed = 'licensing/grants-renamed.md';
-  const map = JSON.parse(readFileSync(join(root, 'licensing.json'), 'utf8'));
-  map.grants.file = renamed;
-  writeFileSync(join(root, 'licensing.json'), JSON.stringify(map, null, 2));
-  const text = readFileSync(old, 'utf8');
-  write(root, renamed, text);
+  // The list moves: the map names its new path.
+  const moved = 'licensing/moved-grants.md';
+  const map = readFileSync(join(root, 'licensing.json'), 'utf8').replace(`"file": "${MAP.grants.file}"`, `"file": "${moved}"`);
+  assert.ok(map.includes(moved));
+  writeFileSync(join(root, 'licensing.json'), map);
   rmSync(old);
-  const grantsErrors = (errors) => errors.filter((e) => e.includes('was removed or changed') || e.includes('was not compared'));
-  assert.deepEqual(grantsErrors(run(root, { base: 'HEAD' })), []);
 
-  write(root, renamed, text.replace(/## 2027-01-05[\s\S]*$/, ''));
-  has(run(root, { base: 'HEAD' }), 'the entry "## 2027-01-05: Example grant" was removed or changed');
+  write(root, moved, text);
+  assert.ok(!run(root, { base: 'HEAD' }).some((e) => e.includes('was removed or changed')));
+
+  write(root, moved, text.replace('An example widening.', 'A narrower grant.'));
+  has(run(root, { base: 'HEAD' }), `${moved}: the entry "## 2027-01-05: Example grant" was removed or changed`);
 });
 
 test('a base that names a grants file it does not hold is refused', () => {
@@ -220,12 +221,6 @@ test('a base that names a grants file it does not hold is refused', () => {
   git(root, 'rm', '-q', '--cached', MAP.grants.file);
   git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'drop');
   has(run(root, { base: 'HEAD' }), 'was not compared');
-});
-
-test('every import form names its path', () => {
-  const root = fixture();
-  const forms = ['import "./A.sol";', 'import "./B.sol" as B;', 'import {C} from "./C.sol";', 'import * as D from "./D.sol";'];
-  assert.deepEqual(solidityImports(root, 'contracts/src/X.sol', forms.join('\n')), ['A', 'B', 'C', 'D'].map((n) => `contracts/src/${n}.sol`));
 });
 
 test('a malformed grants heading is refused', () => {
@@ -277,6 +272,14 @@ test('an Apache file importing a BUSL file is refused', () => {
   const root = fixture();
   write(root, 'contracts/src/interfaces/IOwn.sol', '// SPDX-License-Identifier: Apache-2.0\npragma solidity 0.8.29;\nimport {Own} from "../Own.sol";\n');
   has(run(root), 'contracts/src/interfaces/IOwn.sol: is Apache-2.0 but imports contracts/src/Own.sol, which is BUSL-1.1');
+});
+
+test('every form of import is read', () => {
+  for (const line of ['import "../Own.sol";', 'import "../Own.sol" as Own;', 'import * as Own from "../Own.sol";', "import {Own as O} from '../Own.sol';"]) {
+    const root = fixture();
+    write(root, 'contracts/src/interfaces/IOwn.sol', `// SPDX-License-Identifier: Apache-2.0\npragma solidity 0.8.29;\n${line}\n`);
+    has(run(root), 'imports contracts/src/Own.sol, which is BUSL-1.1');
+  }
 });
 
 test('an Apache file importing Apache files, remapped dependencies or outside copies passes', () => {

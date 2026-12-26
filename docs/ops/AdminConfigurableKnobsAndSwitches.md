@@ -2075,9 +2075,17 @@ The switch for loans that carry two or three ERC-20 collateral legs
   delay. Turning it off is `ADMIN_ROLE` or `PAUSER_ROLE` and takes
   effect at once. Emits `BasketsEnabledSet(enabled, by)`.
 - **What `false` blocks:** new basket offers and new basket loans.
-- **What `false` does NOT block:** anything on a basket loan already
-  open (repayment, top-ups, liquidation, default, claims). Those keep
-  running so both parties can be made whole.
+- **What `false` does NOT block:** the steps on a basket loan already
+  open. The switch is read only when an offer or a loan is opened, so
+  turning it off closes no step on an open loan.
+- **When it may be on:** only once the Diamond carries every step of an
+  open basket loan, which `basketRoutesCarried()` states with one bit for
+  each: full and partial repayment, adding collateral by hand, partial
+  withdrawal, preclose, the lender's direct and listed sale, payments from
+  the reserve, and the public reads. A Diamond without that read counts
+  as carrying none. Until all nine are set the switch
+  stays off on every network, and the launch check
+  (`basket-loans-complete`) reports a network where it is on.
 
 ### Lowest tier allowed in a basket (`basketLowestTier`)
 
@@ -2099,9 +2107,10 @@ chain (no write at deploy), **1** on test networks (written by the deploy).
   (`BasketLegTierBelowLowest(asset, tier, lowest)`). An asset that has
   earned no tier (0) is below every setting. A narrowing refuses a later
   fill of an offer or slot posted before it.
-- **What it does NOT block:** anything on a basket loan already open
-  (repayment, top-ups, partial withdrawal, liquidation, default, exit,
-  claims). A leg whose tier falls after opening stays.
+- **What it does NOT block:** the steps on a basket loan already open: the
+  setting is read when an offer, a slot or a loan is opened, never after.
+  A leg whose tier falls after opening stays. Which steps an open basket
+  loan has is stated by `basketRoutesCarried()` (see `basketsEnabled`).
 
 ### Collateral sale listing (`prepayListingEnabled`, `prepayListingBufferBps`)
 
