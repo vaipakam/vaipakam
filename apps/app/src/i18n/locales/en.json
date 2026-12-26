@@ -4149,6 +4149,10 @@
         "FallbackPending": "Settlement pending after a failed sale",
         "InternalMatched": "Loan closed by internal matching"
       },
+      "vaultMoveLabels": {
+        "inside": "Released inside your vault",
+        "unknown": "Vault movement"
+      },
       "repairStatus": {
         "repaid": "repaid",
         "defaulted": "defaulted",

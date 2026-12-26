@@ -8132,6 +8132,13 @@ const copySource = {
       FallbackPending: 'Settlement pending after a failed sale',
       InternalMatched: 'Loan closed by internal matching',
     } as Record<string, string>,
+    // A vault movement that stayed in the vault, or whose destination was not
+    // read (lib/activityView VAULT_MOVE_LABELS; parity-tested). A movement
+    // out keeps `labels.VaultOutflow`.
+    vaultMoveLabels: {
+      inside: 'Released inside your vault',
+      unknown: 'Vault movement',
+    } as Record<string, string>,
     repairStatus: {
       repaid: 'repaid',
       defaulted: 'defaulted',
