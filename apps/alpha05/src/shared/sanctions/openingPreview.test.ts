@@ -44,7 +44,7 @@ describe('the wallets an acceptance is screened for', () => {
   const base = { creator: OWNER, positionTokenId: 0n, refinanceTargetLoanId: 0n };
   const BASE_SEPOLIA = DEPLOYMENTS['84532']!.diamond as Hex;
   const error = async (status: Record<string, number>, over: Partial<typeof base> = {}) =>
-    (await readPreview(chain(status, { previewAccept: { errorCode: 0 }, getOffer: { ...base, ...over }, ownerOf: HOLDER }), BASE_SEPOLIA, 1n, ME)).error;
+    (await readPreview(chain(status, { previewAccept: { errorCode: 0 }, getOffer: { ...base, ...over }, holderOf: HOLDER }), BASE_SEPOLIA, 1n, ME)).error;
 
   it('are the acceptor, the creator and whoever holds the offer now', async () => {
     expect(await error({ [ME]: 0, [OWNER]: 0 })).toBe('None');

@@ -21,8 +21,8 @@ export function positionSurfaceFor(chainId) {
 }
 
 /** `(tokenId, blockNumber?) => holder`: the LIVE holder on that contract.
- *  Throws as a pre-#3205 `ownerOf` did: a revert, a `PositionRetiredError`
- *  for a retired token, or a transport failure. */
+ *  Throws a `PositionGoneError` for a retired or never-minted token, and a
+ *  read that failed as itself. */
 export function positionHolderReader(pub, chainId) {
   const surface = positionSurfaceFor(chainId);
   return (tokenId, blockNumber) => readPositionOwner(pub, surface, tokenId, blockNumber);

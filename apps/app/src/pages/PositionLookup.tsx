@@ -24,8 +24,8 @@
  * app's position pages link to). The old `/nft` paths redirect here; the
  * old `/nft/<id>` reads as the token on the network reads target.
  *
- * Existence honesty: `ownerOf` reverts identically for a retired token
- * and one never minted, so the negative verdict asks the contract's
+ * Existence honesty: a token with no live holder was retired or never
+ * minted, so the negative verdict asks the contract's
  * `highestTokenId` which it is (#2529, `data/nftAbsence.ts`). Where the
  * deployment predates that view, or the read fails, the verdict states
  * both possibilities rather than guessing.
@@ -487,12 +487,12 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
     queryFn: async (): Promise<VerifierResult> => {
       const diamond = chain.diamondAddress;
       const id = BigInt(tokenId);
-      // One block for the existence read and, on a revert, the read that
+      // One block for the existence read and, when nobody holds it, the read that
       // says why — see `readNftAbsence`.
       const blockNumber = await readClient!.getBlockNumber();
       // #3205: a retired token keeps its owner but no longer represents a
-      // position; `readPositionHolder` reads it as gone, as an `ownerOf`
-      // revert is. A transport error throws.
+      // position; `readPositionHolder` reads it as gone, as it does a token
+      // never minted. A read that failed throws.
       const holder = await readPositionHolder(readClient!, chain.positionNft, id, blockNumber);
       if (holder === 'gone') {
         return {

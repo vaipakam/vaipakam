@@ -30,7 +30,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   decodeFunctionData,
   encodeFunctionResult,
-  erc721Abi,
   toFunctionSelector,
   type Abi,
   type AbiFunction,
@@ -43,6 +42,7 @@ import {
   LoanFacetABI,
   MetricsFacetABI,
   OfferCancelFacetABI,
+  PositionNFTABI,
 } from '@vaipakam/contracts/abis';
 import { MULTICALL3_ADDRESS } from '../src/multicall3';
 
@@ -511,7 +511,7 @@ describe('watcher batching (#1896)', () => {
  * turned up: 612 subrequests per tick with ZERO of them on a transaction path.
  * Unlike the liquidator (9% write) or the matcher (55% write), every call it
  * made was book scan — three sequential per-loan reads
- * (`getAutoRefinanceCaps` -> `getLoanDetails` -> `ownerOf`) plus one `getOffer`
+ * (`getAutoRefinanceCaps` -> `getLoanDetails` -> `holderOf`) plus one `getOffer`
  * per offer in the pre-check book. Scan is precisely the cost batching fixes,
  * which is why this one was taken and the action-dominated passes were not.
  *
@@ -536,7 +536,7 @@ function fn(abi: unknown, name: string): AbiFunction {
  * hand-writing the struct is deliberate: `getLoanDetails` carries 20+ fields
  * and a hand-written copy would drift silently the next time one is added.
  *
- * An UNNAMED parameter is keyed `_`. `getActiveLoansCount` and `ownerOf` both
+ * An UNNAMED parameter is keyed `_`. `getActiveLoansCount` and `holderOf` both
  * return one, and a name-only lookup silently skipped their overrides — the
  * count came back 0, the pass returned before its first batch, and the test
  * failed as though nothing were batched. That is the same unnamed-output trap
@@ -591,7 +591,7 @@ const PG_FNS = {
   // #4425 — the contract's own due window: the warning opens at
   // maturity - lead / 3, and the maturity already carries paused time.
   dueWindow: fn(LoanClockFacetABI, 'getDueWindow'),
-  ownerOf: fn(erc721Abi, 'ownerOf'),
+  holderOf: fn(PositionNFTABI, 'holderOf'),
   // #2808 — the one pause-log read per chain that dates every loan.
   pauseLog: fn(AdminFacetABI, 'getPauseIntervals'),
 } as const;
@@ -659,11 +659,11 @@ function pgAnswer(data: string): string {
         lead: pgLead,
       });
     }
-    case PG_SEL.ownerOf:
+    case PG_SEL.holderOf:
       // Deliberately NOT a subscribed wallet: the dispatch tail then returns at
       // its subscription lookup, so this test covers the read path only and
       // needs no Telegram / Push / D1 write fixture.
-      return answerFor(PG_FNS.ownerOf, { _: '0x00000000000000000000000000000000000000ff' });
+      return answerFor(PG_FNS.holderOf, { _: '0x00000000000000000000000000000000000000ff' });
     // Never paused by default: every due date is the original one. An
     // unreadable log answers with no data, which no decoder accepts.
     case PG_SEL.pauseLog:
@@ -766,7 +766,7 @@ describe('preGraceWatcher batching (#1896)', () => {
     //    selector rather than checked in aggregate: they are separate stages,
     //    and one stage falling back to per-item reads while the others batch is
     //    exactly the partial regression a combined count hides.
-    for (const key of ['caps', 'details', 'dueWindow', 'ownerOf'] as const) {
+    for (const key of ['caps', 'details', 'dueWindow', 'holderOf'] as const) {
       expect(inner, `${key} not batched`).toContain(PG_SEL[key]);
       expect(
         seen.filter((s) => s.selector === PG_SEL[key]),
@@ -777,7 +777,7 @@ describe('preGraceWatcher batching (#1896)', () => {
     // 3. The pass reached the END of the walk. Without this, a version that
     //    returned early at any filter would satisfy everything above by simply
     //    not making the later reads.
-    expect(inner.filter((s) => s === PG_SEL.ownerOf)).toHaveLength(PG_LOANS);
+    expect(inner.filter((s) => s === PG_SEL.holderOf)).toHaveLength(PG_LOANS);
 
     // 4. The offer book is never read (#2761): no offer can silence the
     //    warning, so there is nothing to read it for.
@@ -828,7 +828,7 @@ describe('preGraceWatcher on the loan clock (#2808)', () => {
     pgMaturityIn = 5n * HOUR;
     const { inner } = await run();
     expect(inner).toContain(PG_SEL.dueWindow);
-    expect(inner.filter((s) => s === PG_SEL.ownerOf)).toHaveLength(0);
+    expect(inner.filter((s) => s === PG_SEL.holderOf)).toHaveLength(0);
   });
 
   it('warns a 30-day loan from one day before its due date (#4425)', async () => {
@@ -836,7 +836,7 @@ describe('preGraceWatcher on the loan clock (#2808)', () => {
     pgLead = 3n * DAY;
     pgMaturityIn = 20n * HOUR;
     const { inner } = await run();
-    expect(inner.filter((s) => s === PG_SEL.ownerOf)).toHaveLength(5);
+    expect(inner.filter((s) => s === PG_SEL.holderOf)).toHaveLength(5);
   });
 
   it('skips the chain and says why when the pause log does not read', async () => {

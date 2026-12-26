@@ -46,8 +46,14 @@ export function positionNftSurfaceForDiamond(
     Record<string | number, { diamond: string; positionNFT?: string | undefined; chainId?: number | undefined } | undefined>
   >,
 ): PositionNftSurface | null;
-export class PositionRetiredError extends Error {
+/** The chain answered that the token has no live holder. */
+export abstract class PositionGoneError extends Error {
   readonly tokenId: bigint;
+}
+export class PositionRetiredError extends PositionGoneError {
+  constructor(tokenId: bigint | number | string);
+}
+export class PositionNotMintedError extends PositionGoneError {
   constructor(tokenId: bigint | number | string);
 }
 export function positionHolderCalls(

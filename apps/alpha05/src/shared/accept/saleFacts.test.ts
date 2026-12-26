@@ -136,7 +136,7 @@ describe('readSaleFacts', () => {
             return deadlines;
           case 'getEffectiveGraceSeconds':
             return 50n;
-          case 'ownerOf':
+          case 'holderOf':
             return HOLDER;
           case 'isPositionRetired':
             return false;
@@ -150,7 +150,7 @@ describe('readSaleFacts', () => {
     const f = await readSaleFacts(client([90n, 5n, 100n, 200n], 100n, 200n), LIVE, 9n);
     expect(f.borrowerHolder).toBe(HOLDER);
     // The owner is asked of the PositionNFT, never the Diamond (#4440 CI).
-    expect(asked.find((a) => a.functionName === 'ownerOf')?.address.toLowerCase()).toBe(record.positionNFT.toLowerCase());
+    expect(asked.find((a) => a.functionName === 'holderOf')?.address.toLowerCase()).toBe(record.positionNFT.toLowerCase());
     expect(f.dueAt).toBe(100);
     expect(f.graceEnd).toBe(200);
     expect(f.pauseCredit).toBe(5n);

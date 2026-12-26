@@ -1,11 +1,11 @@
 /**
  * Why a position NFT id does not currently exist (#2529).
  *
- * `ownerOf` reverts the same way for a token the protocol retired and for
- * an id never minted, so the verifier used to state both possibilities.
+ * A reader told only that a token has no live holder cannot say whether the
+ * protocol retired it or it was never minted here.
  * `VaipakamNFTFacet.highestTokenId()` closes that: ids are never reused,
  * and every id from the network's base + 1 up to that value was minted
- * once, so an id in that range whose `ownerOf` reverts was retired, and an
+ * once, so an id in that range with no live holder was retired, and an
  * id outside it was never minted on this network.
  *
  * The base is `positionTokenIdBase()` (#4365): the position token contract
@@ -14,7 +14,7 @@
  * missing view reads as base 0.
  *
  * Both reads are taken at ONE block. Read separately, a token minted
- * between them would have `ownerOf` revert at the earlier block and
+ * between them would have no holder at the earlier block and
  * `highestTokenId` cover it at the later one, and a brand-new position
  * would be reported retired.
  */
@@ -40,7 +40,7 @@ export function classifyAbsence(
 }
 
 /** Read why `tokenId` is absent, at `blockNumber` — the block whose
- *  `ownerOf` revert established the absence. */
+ *  holder read established the absence. */
 export async function readNftAbsence(
   client: PublicClient,
   diamond: `0x${string}`,
@@ -59,7 +59,7 @@ export async function readNftAbsence(
     ]);
     return classifyAbsence(tokenId, highest, base);
   } catch (err) {
-    // The absence itself is already proven by the `ownerOf` revert, so a
+    // The absence itself is already proven by the holder read, so a
     // failure here costs only the reason, never the verdict.
     return isMissingSelectorError(err) ? 'unrecorded' : 'unchecked';
   }

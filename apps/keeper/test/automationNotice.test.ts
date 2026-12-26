@@ -157,7 +157,7 @@ function fakeClient(loans: Map<bigint, FakeLoan>, opts: { switchOn?: boolean; sk
       }
       case 'getLoanDetails':
         return yes({ status: loan!.status, borrowerTokenId: id * 10n });
-      case 'ownerOf':
+      case 'holderOf':
         return yes(loans.get(id / 10n)?.holder ?? HOLDER);
       case 'getAutoRefinanceCaps':
         return yes({ enabled: loan?.refinance ?? false });
