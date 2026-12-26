@@ -1,5 +1,10 @@
 # Treasury Subsystem — Functional Specification (Auditor Copy)
 
+> **To be replaced in part.** The treasury becomes its own contract, apart from the
+> platform: [`TreasuryVaultDesign.md`](TreasuryVaultDesign.md) (#3977, approved by the
+> owner on 23 December 2026). Once it is built, that document governs; the
+> conversion and the payroll described here go.
+
 **Status:** As-built (T-600), branch `feat/t600-treasury-founder-comp`.
 **Audience:** Security auditors, the contracts engineer, governance.
 **Companion docs:**

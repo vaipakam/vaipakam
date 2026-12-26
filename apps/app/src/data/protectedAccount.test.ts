@@ -5,9 +5,7 @@
  * the FIRST thing that would refuse its release.
  */
 import { describe, expect, it } from 'vitest';
-import { encodeEventTopics, encodeAbiParameters, getAbiItem, type Log } from 'viem';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { additionStatus, ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, payoutOutcomes, MAX_OPEN_ROWS, chainNowOf, hasReplacement, isDue, isManager, payoutStatus, replacementStage, type ProtectedAccountRecord } from './protectedAccount';
+import { additionStatus, ownFundingVerdict, chainNowOf, hasReplacement, isDue, isManager, payoutStatus, replacementStage, type ProtectedAccountRecord } from './protectedAccount';
 
 const ACCOUNT = '0x00000000000000000000000000000000000000a1';
 const CONTROLLER = '0x00000000000000000000000000000000000000c2';
@@ -173,56 +171,3 @@ describe('ownFundingVerdict', () => {
   });
 });
 
-describe('ownWithdrawalVerdict', () => {
-  const snap = (over: Partial<ProtectedAccountRecord>, rows = 0) => ({
-    supported: true,
-    recordFailed: false,
-    record: record({ enabled: true, ...over }),
-    payouts: Array.from({ length: rows }) as never[],
-  });
-  it('queues for a protected account with room', () => {
-    expect(ownWithdrawalVerdict(snap({}), false)).toEqual({ kind: 'open', queued: true });
-  });
-  it('refuses a full queue, a lock, and the old wallet of a retired account', () => {
-    expect(ownWithdrawalVerdict(snap({}, MAX_OPEN_ROWS), false).kind).toBe('queueFull');
-    expect(ownWithdrawalVerdict(snap({ locked: true }), false).kind).toBe('locked');
-    expect(ownWithdrawalVerdict(snap({ retired: true }), false).kind).toBe('retired');
-  });
-  it('lets the controller of a retired account withdraw', () => {
-    expect(ownWithdrawalVerdict(snap({ retired: true }), false, true).kind).toBe('open');
-  });
-  it('is unread while the queue is unread, and pays now with protection off', () => {
-    expect(ownWithdrawalVerdict({ ...snap({}), payouts: null }, false).kind).toBe('unread');
-    expect(ownWithdrawalVerdict(snap({ enabled: false }), false)).toEqual({ kind: 'open', queued: false });
-  });
-});
-
-describe('payoutOutcomes', () => {
-  const me = '0x00000000000000000000000000000000000000a1';
-  const token = '0x00000000000000000000000000000000000000e2';
-  const log = (eventName: 'PayoutQueued' | 'PayoutHeldInVault', args: Record<string, unknown>): Log => {
-    const item = getAbiItem({ abi: DIAMOND_ABI_VIEM, name: eventName }) as {
-      inputs: readonly { name: string; type: string; indexed?: boolean }[];
-    };
-    const data = item.inputs.filter((i) => !i.indexed);
-    return {
-      address: '0x0000000000000000000000000000000000000d00',
-      topics: encodeEventTopics({ abi: DIAMOND_ABI_VIEM, eventName, args } as never) as Log['topics'],
-      data: encodeAbiParameters(data as never, data.map((i) => args[i.name]) as never),
-      blockHash: null, blockNumber: null, logIndex: null, transactionHash: null, transactionIndex: null, removed: false,
-    } as Log;
-  };
-  const queued = log('PayoutQueued', { account: me, id: 1n, asset: token, kind: 0, tokenId: 0n, amount: 5n, recipient: me, releaseAt: 9n });
-  const held = log('PayoutHeldInVault', { account: me, asset: token, tokenId: 0n, amount: 5n });
-  it('states every outcome of a batch that both queues and holds', () => {
-    expect(payoutOutcomes([queued, held], me)).toEqual([
-      { kind: 'queued', recipient: me },
-      { kind: 'held', account: me },
-    ]);
-  });
-  it('is empty when the wallet was paid, and ignores another account\'s events', () => {
-    expect(payoutOutcomes([], me)).toEqual([]);
-    expect(payoutOutcomes([held], '0x00000000000000000000000000000000000000ff')).toEqual([]);
-    expect(payoutOutcome([], me).kind).toBe('paid');
-  });
-});

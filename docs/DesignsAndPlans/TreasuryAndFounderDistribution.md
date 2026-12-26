@@ -1,5 +1,10 @@
 # Treasury Management and Founder Distribution — Design Document
 
+> **To be replaced in part.** The treasury becomes its own contract, apart from the
+> platform: [`TreasuryVaultDesign.md`](TreasuryVaultDesign.md) (#3977, approved by the
+> owner on 23 December 2026). Once it is built, that document governs where
+> fees rest, how they are sold and how regular payments run.
+
 **Status:** Design proposal pending review.
 **Audience:** Founders, legal counsel, governance designers, and the
 contracts engineer who will eventually implement T-056.

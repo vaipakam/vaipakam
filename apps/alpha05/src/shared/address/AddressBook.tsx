@@ -14,6 +14,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { formatUtc } from '../ui/format';
+import { consentStands, consentSubject } from '../ui/consentFor';
 import { Notice } from '../ui/Notice';
 import { AddressEntry, entryReady, FullAddress } from './AddressEntry';
 import { addPending, bookSnapshot, bookStored, dropPending, LABEL_MAX, provePending, removeEntry, saveEntry, subscribeBook, type AddressBook, type PendingProof } from './book';
@@ -195,20 +196,23 @@ function AddAddress({ chain, own, known }: Props) {
   const [checked, setChecked] = useState(false);
   const [kind, setKind] = useState<'wallet' | 'exchange'>('wallet');
   const [exchange, setExchange] = useState('');
-  const [ack, setAck] = useState(false);
+  /** The deposit address the three risks were accepted for. */
+  const [ackFor, setAckFor] = useState<string | null>(null);
   const candidate = classifyCandidate(value, known.list);
   const ready = entryReady(candidate, checked, known);
   // Your own wallet needs no entry, and one already saved needs no second.
   const usable = ready !== null && !(candidate.kind === 'known' && (candidate.entry.source === 'own' || candidate.entry.source === 'book'));
   const named = label.trim() !== '';
   const exchangeNamed = exchange.trim() !== '';
+  const ackSubject = consentSubject(ready, exchange.trim());
+  const ack = consentStands(ackFor, ackSubject);
   const canSave = usable && named && (kind === 'wallet' || (exchangeNamed && ack));
   const reset = () => {
     setLabel('');
     setValue('');
     setChecked(false);
     setExchange('');
-    setAck(false);
+    setAckFor(null);
   };
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -270,7 +274,7 @@ function AddAddress({ chain, own, known }: Props) {
             {text('book.exchangeReassign')}
           </Notice>
           <label className="address-check">
-            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="address-book-exchange-ack" />
+            <input type="checkbox" checked={ack} disabled={ackSubject === null} onChange={(e) => setAckFor(e.target.checked ? ackSubject : null)} data-testid="address-book-exchange-ack" />
             <span>{text('book.exchangeAck')}</span>
           </label>
         </>

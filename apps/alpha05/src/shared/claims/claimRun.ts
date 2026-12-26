@@ -6,6 +6,10 @@
  * into the holder's own vault, and the wallet that runs it chooses no
  * recipient, swap or route and is paid nothing (it pays its own gas).
  *
+ * The holder's side of it is taken by the wallet that manages the holder's
+ * account (`protection/manager.ts`): the holder's own wallet, or the one that
+ * replaced it. What a run pays goes to the holder's vault either way.
+ *
  * The allowance names the holder and the position token's transfer count,
  * so it lapses when the token moves; the holder may withdraw it at any time.
  * Granting and running need the network's switch on (`claimRunEnabled`, off
@@ -20,6 +24,7 @@ import { ClaimFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
+import { actingFor, readManagerOf } from '../protection/manager';
 import { creditLots } from '../protection/payout';
 import { answerOrNull } from '../reads/answer';
 import type { Refusal } from '../eligibility/types';
@@ -63,21 +68,25 @@ export interface ClaimRunFacts {
   enabled: boolean | null;
   /** The side's allowance, or null when unread. */
   consent: ClaimRunConsent | null;
+  /** The wallet that manages the side's holder now, or null when unread or
+   *  when the holder is. */
+  manager: Hex | null;
 }
 
-export async function readClaimRunFacts(c: PublicClient, diamond: Hex, loanId: bigint, side: ClaimSide, blockNumber?: bigint): Promise<ClaimRunFacts> {
+export async function readClaimRunFacts(c: PublicClient, diamond: Hex, loanId: bigint, side: ClaimSide, holderNow: Hex | null, blockNumber?: bigint): Promise<ClaimRunFacts> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   // RB-RAILS: a revert is the contract's own answer (said unread); a source
   // that failed is thrown, so the own rail tries its next source.
-  const [enabled, consent] = await Promise.all([
+  const [enabled, consent, manager] = await Promise.all([
     answerOrNull(c.readContract({ address: diamond, abi: CLAIM, functionName: 'claimRunEnabled', args: [], ...at })).then((v) => (v === null ? null : (v as boolean))),
     answerOrNull(c.readContract({ address: diamond, abi: CLAIM, functionName: 'getClaimRunConsent', args: [loanId, borrowerSide(side)], ...at })).then((v) => {
       if (v === null) return null;
       const [holder, inForce] = v as readonly [Hex, boolean];
       return { holder: holder.toLowerCase() === ZERO ? null : holder, inForce } satisfies ClaimRunConsent;
     }),
+    holderNow === null ? null : readManagerOf(c, diamond, holderNow, blockNumber),
   ]);
-  return { enabled, consent };
+  return { enabled, consent, manager };
 }
 
 /** The loan facts the card's choice uses, from the loan page's own read. */
@@ -96,13 +105,15 @@ export type ClaimRunState =
   | { kind: 'none' }
   /** Something it stands on could not be read: said, nothing offered. */
   | { kind: 'unread' }
-  /** The holder: the switch is off, so no allowance can be given now. */
-  | { kind: 'off' }
-  /** The holder, no allowance in force: allowing is offered. */
-  | { kind: 'allowable'; lapsed: boolean }
-  /** The holder, an allowance in force: withdrawing is offered. `off`
-   *  says the switch is off, so nobody can run it while it is. */
-  | { kind: 'allowed'; off: boolean }
+  /** For the wallet acting for the holder, each with `managed`: the holder
+   *  when it is another account that wallet manages, else null. Here the
+   *  switch is off, so no allowance can be given now. */
+  | { kind: 'off'; managed: Hex | null }
+  /** No allowance in force: allowing is offered. */
+  | { kind: 'allowable'; lapsed: boolean; managed: Hex | null }
+  /** An allowance in force: withdrawing is offered. `off` says the switch
+   *  is off, so nobody can run it while it is. */
+  | { kind: 'allowed'; off: boolean; managed: Hex | null }
   /** Not the holder, an allowance in force on a repaid loan: running is
    *  offered, for the named holder. */
   | { kind: 'runnable'; holder: Hex };
@@ -115,13 +126,17 @@ export function claimRunState(f: ClaimRunFacts, loan: ClaimRunLoan, reader: Hex)
   if (loan.status !== ACTIVE && loan.status !== REPAID) return { kind: 'none' };
   if (loan.status === REPAID && loan.open === false) return { kind: 'none' };
   if (loan.holderNow === null) return { kind: 'unread' };
-  const holder = same(loan.holderNow, reader);
-  if (holder) {
+  const acting = actingFor(loan.holderNow, f.manager, reader);
+  // Until it is read, the holder's own choice is said unread to the holder;
+  // whether anyone may run the side does not depend on it.
+  if (acting === 'unread' && same(loan.holderNow, reader)) return { kind: 'unread' };
+  if (acting === 'self' || acting === 'manager') {
+    const managed = acting === 'manager' ? loan.holderNow : null;
     if (f.consent === null || f.enabled === null || (loan.status === REPAID && loan.open === null)) return { kind: 'unread' };
-    const mine = f.consent.inForce && same(f.consent.holder, reader);
-    if (mine) return { kind: 'allowed', off: !f.enabled };
-    if (!f.enabled) return { kind: 'off' };
-    return { kind: 'allowable', lapsed: f.consent.holder !== null };
+    const given = f.consent.inForce && same(f.consent.holder, loan.holderNow);
+    if (given) return { kind: 'allowed', off: !f.enabled, managed };
+    if (!f.enabled) return { kind: 'off', managed };
+    return { kind: 'allowable', lapsed: f.consent.holder !== null, managed };
   }
   // Someone else's side: offered only when a run would be taken now. A
   // confirmed disqualification hides the row; anything it stands on that
@@ -140,9 +155,12 @@ export interface ClaimRunReview {
   side: ClaimSide;
   action: ClaimRunAction;
   facts: ClaimRunFacts;
-  /** The holder the step concerns (the reader when allowing or withdrawing;
-   *  the named holder when running), or null when unread. */
+  /** The holder the step concerns (the side's holder when allowing or
+   *  withdrawing; the one the allowance names when running), or null when
+   *  unread. */
   holder: Hex | null;
+  /** The holder when the sender acts for it as its manager, else null. */
+  managed: Hex | null;
   /** null when the dry run passes, its refusal when it refuses, 'unread'
    *  when it could not be run. */
   dryRun: Refusal | null | 'unread';
@@ -184,20 +202,22 @@ export async function readClaimRunReview(
   action: ClaimRunAction,
   identity: string,
   known: RunAsset[],
+  holderNow: Hex | null,
 ): Promise<ClaimRunReview> {
   const facts = await own
-    .read(async (c: PublicClient) => readClaimRunFacts(c, diamond, loanId, side, await c.getBlockNumber({ cacheTime: 0 })))
+    .read(async (c: PublicClient) => readClaimRunFacts(c, diamond, loanId, side, holderNow, await c.getBlockNumber({ cacheTime: 0 })))
     .then((x) => x.value);
   const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...claimRunCall(loanId, side, action), account: own.account }));
   const dryRun: ClaimRunReview['dryRun'] = dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null;
-  const holder = action === 'run' ? (facts.consent?.holder ?? null) : own.account;
-  return { identity, loanId, side, action, facts, holder, dryRun, known, readAt: Date.now() };
+  const holder = action === 'run' ? (facts.consent?.holder ?? null) : holderNow;
+  const managed = action !== 'run' && holderNow !== null && actingFor(holderNow, facts.manager, own.account) === 'manager' ? holderNow : null;
+  return { identity, loanId, side, action, facts, holder, managed, dryRun, known, readAt: Date.now() };
 }
 
 /** What a re-read found changed, in words, or null. */
 export function claimRunChanged(a: ClaimRunReview, b: ClaimRunReview, copy: Pick<CopyAccess, 'text'>): string | null {
   if (a.facts.enabled !== b.facts.enabled) return copy.text('claimRun.changedSwitch');
-  if (!same(a.holder, b.holder) || a.facts.consent?.inForce !== b.facts.consent?.inForce) return copy.text('claimRun.changedAllowance');
+  if (!same(a.holder, b.holder) || a.managed !== b.managed || a.facts.consent?.inForce !== b.facts.consent?.inForce) return copy.text('claimRun.changedAllowance');
   if ((a.dryRun === null) !== (b.dryRun === null)) return copy.text('claimRun.changedAllowed');
   return null;
 }
@@ -206,7 +226,7 @@ export function claimRunChanged(a: ClaimRunReview, b: ClaimRunReview, copy: Pick
 export function claimRunBlockers(r: ClaimRunReview, copy: Copy): string[] {
   if (r.dryRun === 'unread') return [copy.text('claimRun.unread')];
   if (r.dryRun !== null) return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
-  if (r.action === 'run' && r.holder === null) return [copy.text('claimRun.unread')];
+  if (r.holder === null) return [copy.text('claimRun.unread')];
   return [];
 }
 
@@ -217,6 +237,9 @@ export function claimRunReceipt(r: ClaimRunReview, short: (a: Hex) => string, co
   const sideName = text(sideKey(r.side));
   const holder = r.holder === null ? text('receipt.unknown') : short(r.holder);
   const id = r.loanId.toString();
+  // The sender acts for another account: name it, and whose vault is paid.
+  const forRow = r.managed === null ? [] : [{ label: text('claimRun.rowHolder'), value: { kind: 'text' as const, text: holder }, binding: false }];
+  const forNote = r.managed === null ? [] : [format('claimRun.managedNote', { holder })];
   if (r.action === 'run')
     return {
       title: format('claimRun.titleRun', { id, side: sideName }),
@@ -233,17 +256,18 @@ export function claimRunReceipt(r: ClaimRunReview, short: (a: Hex) => string, co
     return {
       title: format('claimRun.titleAllow', { id, side: sideName }),
       rows: [
+        ...forRow,
         { label: text('claimRun.rowWho'), value: { kind: 'text', text: text('claimRun.whoValue') }, binding: false },
         { label: text('claimRun.rowPaidTo'), value: { kind: 'text', text: text('claimRun.paidToValue') }, binding: false },
       ],
-      consequences: [text('claimRun.allowWhen'), text('claimRun.allowSame'), text('claimRun.allowNoPay'), text('claimRun.allowLapses'), text('claimRun.allowYouStill')],
+      consequences: [text('claimRun.allowWhen'), text('claimRun.allowSame'), text('claimRun.allowNoPay'), text('claimRun.allowLapses'), text('claimRun.allowYouStill'), ...forNote],
       prompts: 1,
       readAt: r.readAt,
     };
   return {
     title: format('claimRun.titleWithdraw', { id, side: sideName }),
-    rows: [{ label: text('claimRun.rowWho'), value: { kind: 'text', text: text('claimRun.whoNoneValue') }, binding: false }],
-    consequences: [text('claimRun.withdrawEffect'), text('claimRun.allowYouStill')],
+    rows: [...forRow, { label: text('claimRun.rowWho'), value: { kind: 'text', text: text('claimRun.whoNoneValue') }, binding: false }],
+    consequences: [text('claimRun.withdrawEffect'), text('claimRun.allowYouStill'), ...forNote],
     prompts: 1,
     readAt: r.readAt,
   };

@@ -255,3 +255,38 @@ test('Auto-lend distinguishes missing price hours from a failed read or unusable
   assert.match(wait(), /Waiting for usable/)
   assert.match(wait(1n, 1n, undefined, 1n, 1n, 0n), /Waiting for usable/)
 })
+
+import { directSearch } from '../src/planning.ts'
+import { differenceLabels, matchLabels, matchText, preferenceNotes } from '../src/matchText.ts'
+import { languages } from '../src/language.ts'
+import { allocate } from '../src/routing.ts'
+
+test('direct search counts one difference per opposite order without discarding combined legs', () => {
+  const rows = [
+    base, {...base, id:2, direct:3n}, {...base, id:3, direct:2n},
+    {...base, id:4, days:20, rate:900}, {...base, id:5, lender:false}, {...base, id:6, pair:'other'},
+  ]
+  const q = {...prefs, collateral:20n}
+  const {list, reasons, skipped, checked} = directSearch(rows, q,10)
+  assert.deepEqual(list,matches(rows,q,10))
+  assert.equal(checked,4)
+  assert.equal(skipped,3)
+  assert.deepEqual([...reasons],[['Different loan amount',2],['Term too short',1]])
+  const smaller = rows.slice(1)
+  assert.equal(directSearch(smaller,q,10).list.length,0)
+  assert.equal(allocate(smaller,q,10,[0n,0n,0n])?.orders.length,2)
+  const lender = directSearch(rows,{...q,lend:true,apr:301},10)
+  assert.equal(lender.checked,1)
+  assert.equal(lender.reasons.get('Below your minimum APR'),1)
+  assert.equal(directSearch([],q,10).checked,0)
+})
+test('direct differences and ranking explanations are available in every display language', () => {
+  for (const language of languages) {
+    const msg=matchText(language)
+    for (const row of Object.values(matchLabels)) assert.ok(row[language].trim())
+    assert.equal(new Set(Object.values(preferenceNotes).map(msg)).size,3)
+    assert.equal(new Set(Object.values(differenceLabels).map(msg)).size,11)
+    assert.notEqual(msg('none'),msg('missing'))
+    assert.notEqual(msg('noFees'),msg('noRoute'))
+  }
+})

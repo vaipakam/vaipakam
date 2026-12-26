@@ -1,4 +1,5 @@
 import { PlaceIcon } from '../../shared/ui/Icon';
+import { ServiceSection } from '../../shared/capability/ServiceSection';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -228,7 +229,9 @@ export function VaultPage() {
                     </ul>
                   </div>
                 )}
-                <p className="tier-b">{text('vault.discoveryNote')}</p>
+                <ServiceSection of="unrecognised" instead={<p className="tier-a">{text('vault.discoveryUnlisted')}</p>}>
+                  <p className="tier-b">{text('vault.discoveryNote')}</p>
+                </ServiceSection>
               </section>
               {book.loans.data !== null && (slots.data !== null || slots.state === 'failed') && (
                 <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
@@ -239,7 +242,9 @@ export function VaultPage() {
                 </p>
               </DisclosureCard>
               <p className="tier-a">{text('vault.ownNote')}</p>
-              <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />
+              <ServiceSection of="unrecognised">
+                <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />
+              </ServiceSection>
             </>
           )}
           {/* Read on its own facts, never behind holdings discovery, so a failed

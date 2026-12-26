@@ -8,8 +8,8 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingReads, termsVersions, validate, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
-import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantableRoles, readback, words } from '../../../contracts/script/readback.mjs';
+import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingReads, termsVersions, validate, grantableRoles, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
+import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantsOf, madeWithRecorded, readback, words } from '../../../contracts/script/readback.mjs';
 
 // The committed file, with the rate model's entry taken out so each test
 // states the getter rule it exercises on its own.
@@ -45,7 +45,7 @@ function world(d) {
     w.created.set(CHAINS[s].chainId, [{ address: D, name: 'VaipakamDiamond' }, { address: A(0x2000 + i), name: 'ERC1967Proxy' }]);
     w.paused[s] = 'false';
     w.owner[s] = ADMIN;
-    w.roles[s] = new Set([...grantableRoles().map((r) => `${r}|${ADMIN}`), ...Object.values(d.roles.bots).flatMap((b) => b.roles.map((r) => `${r}|${b.address.toLowerCase()}`))]);
+    w.roles[s] = new Set([...grantableRoles().filter((r) => !(r in d.roles.unheld)).map((r) => `${r}|${ADMIN}`), ...Object.values(d.roles.bots).flatMap((b) => b.roles.map((r) => `${r}|${b.address.toLowerCase()}`))]);
     w.settings[s] = {};
     w.getters[s] = { 'getPriceGuard()': A(0x3000 + i), 'getRateModel()': A(0x5000 + i) };
     w.selectors[s] = [...SEL];
@@ -123,6 +123,8 @@ function fakeCtx(d, w, over = {}) {
     code: () => '0x6080',
     storageAt: (s, a) => w.impls?.[a.toLowerCase()] ?? `0x${'0'.repeat(64)}`,
     keccak: fakeKeccak,
+    // The deploy gave every role to the admin, so its grant is always there.
+    roleGrants: (s, D, role) => [ADMIN, ...[...w.roles[s]].map((x) => x.split('|')).filter(([r]) => fakeKeccak(r) === role).map(([, a]) => a)],
     records: w.records,
     prior: w.prior,
     env: { ADMIN_ADDRESS: ADMIN, DEPLOYER_ADDRESS: DEPLOYER, TREASURY_ADDRESS: TREASURY },
@@ -224,6 +226,48 @@ test('a role missing, a deployer left holding one, and a wrong owner each fail',
   ]);
 });
 
+test('a role nobody may hold fails whoever holds it: the admin, a bot, the deployer, the treasury or a stranger', () => {
+  const d = desired();
+  const keeper = d.roles.bots.keeper.address.toLowerCase();
+  for (const [who, found] of [[ADMIN, /the admin$/], [keeper, /bot keeper$/], [TREASURY, /the treasury$/], [A(0x5a), new RegExp(`${A(0x5a)}$`)]]) {
+    const w = world(d);
+    w.roles['arb-sepolia'].add(`NOTIF_BILLER_ROLE|${who.toLowerCase()}`);
+    const rows = readback(d, fakeCtx(d, w));
+    assert.deepEqual(bad(rows), ['arb-sepolia roles.unheld.NOTIF_BILLER_ROLE']);
+    assert.match(failed(rows)[0].found, found);
+  }
+  const w = world(d);
+  w.roles['bnb-testnet'].add(`NOTIF_BILLER_ROLE|${DEPLOYER.toLowerCase()}`);
+  assert.ok(bad(readback(d, fakeCtx(d, w))).includes('bnb-testnet roles.unheld.NOTIF_BILLER_ROLE'));
+  // Held by nobody: one met row per chain, and the admin is not asked to hold it.
+  const clean = readback(d, fakeCtx(d, world(d)));
+  assert.equal(clean.filter((r) => r.id === 'roles.unheld.NOTIF_BILLER_ROLE' && r.result === MET).length, 3);
+  assert.ok(!clean.some((r) => r.id === 'roles.admin.NOTIF_BILLER_ROLE'));
+});
+
+test('grants that cannot be read never count as held by nobody, and a known holder still fails', () => {
+  const d = desired();
+  const w = world(d);
+  const down = { roleGrants: () => { throw new Error('rate limited'); } };
+  const of = (rows) => rows.filter((r) => r.id === 'roles.unheld.NOTIF_BILLER_ROLE').map((r) => r.result);
+  assert.deepEqual(of(readback(d, fakeCtx(d, w, down))), [UNREADABLE, UNREADABLE, UNREADABLE]);
+  w.roles['base-sepolia'].add(`NOTIF_BILLER_ROLE|${ADMIN}`);
+  assert.deepEqual(of(readback(d, fakeCtx(d, w, down))), [NOT_MET, UNREADABLE, UNREADABLE]);
+});
+
+test('role events count as read only when they are as many as the Diamond counts', () => {
+  const topic = (a) => `0x${'0'.repeat(24)}${a.slice(2)}`;
+  const [granted, revoked, role, other] = ['g', 'r', 'role', 'other'].map(fakeKeccak);
+  const logs = [
+    { topics: [granted, role, topic(ADMIN), topic(DEPLOYER)] },
+    { topics: [granted, other, topic(TREASURY), topic(DEPLOYER)] },
+    { topics: [revoked, role, topic(DEPLOYER), topic(DEPLOYER)] },
+  ];
+  assert.deepEqual(grantsOf(logs, granted, role, 3), [ADMIN.toLowerCase()]);
+  assert.throws(() => grantsOf(logs.slice(1), granted, role, 3), /2 role events read, but the Diamond counts 3/);
+  assert.throws(() => grantsOf([], granted, role, 3), /0 role events read/);
+});
+
 test('an unset admin variable is unreadable, never met', () => {
   const d = desired();
   const rows = readback(d, fakeCtx(d, world(d), { env: { DEPLOYER_ADDRESS: DEPLOYER, TREASURY_ADDRESS: TREASURY } }));
@@ -304,6 +348,45 @@ test('a record dropped, an address not recorded, and a missing layout record eac
   // Listed under notRecorded with its reason, the mock is accepted.
   d.notRecorded = { MockFeed: 'a rehearsal stand-in feed, never part of the deployment' };
   assert.ok(!bad(readback(d, fakeCtx(d, w))).includes('base-sepolia records.created'));
+});
+
+test('what a recorded contract was made with is accounted for by proof, never by name', () => {
+  const step = A(0xa001), set = A(0xa002), impl = A(0xa003), gate = A(0xa004);
+  const three = [A(0xa011), A(0xa012), A(0xa013)], two = [A(0xa021), A(0xa022)];
+  const left = [
+    { address: step, name: '' }, { address: set, name: 'VaultCodeSet' }, { address: gate, name: 'LaunchGate' },
+    ...three.map((address) => ({ address, name: 'part' })), ...two.map((address) => ({ address, name: 'companion' })),
+  ];
+  const answers = (over = {}) => ({
+    [`${set} LEDGER()(address)`]: three[0], [`${set} OUTSIDE_CALLS()(address)`]: three[1], [`${set} COMMITMENTS()(address)`]: three[2],
+    [`${impl} LEDGER()(address)`]: three[0], [`${impl} OUTSIDE_CALLS()(address)`]: three[1], [`${impl} COMMITMENTS()(address)`]: three[2],
+    [`${gate} crossChainChecks()(address)`]: two[0], [`${gate} priceChecks()(address)`]: two[1],
+    ...over,
+  });
+  const run = (over = {}, ctx = {}, list = left) => {
+    const t = answers(over);
+    return madeWithRecorded('base-sepolia', list, new Set([A(0x1000)]), { vaultImpl: impl }, {
+      call: (_s, to, sig) => { const v = t[`${to} ${sig}`]; if (!v) throw new Error('execution reverted'); return v; },
+      firstCreated: (a) => (a === step ? A(0x1000) : A(0xffff)),
+      launchGateAddress: () => gate,
+      ...ctx,
+    });
+  };
+  assert.deepEqual([...run()].sort(), left.map((c) => c.address.toLowerCase()).sort());
+  // The step's first contract is not a recorded one.
+  assert.ok(!run({}, { firstCreated: () => A(0xffff) }).has(step));
+  // The recorded vault code runs other parts than this set names: none of the four.
+  const other = run({ [`${impl} COMMITMENTS()(address)`]: A(0xbad) });
+  for (const a of [set, ...three]) assert.ok(!other.has(a));
+  // A set that does not answer, and a gate that is not this build's.
+  assert.ok(!run({ [`${set} LEDGER()(address)`]: undefined }).has(set));
+  assert.ok(!run({}, { firstCreated: () => { throw new Error('cast exited 1'); } }).has(step));
+  const mute = run({ [`${gate} priceChecks()(address)`]: undefined });
+  for (const a of [gate, ...two]) assert.ok(!mute.has(a));
+  const foreign = run({}, { launchGateAddress: () => A(0xbad) });
+  for (const a of [gate, ...two]) assert.ok(!foreign.has(a));
+  // A stranger under a known name is not accounted for.
+  assert.equal(run({}, {}, [{ address: A(0xeee), name: 'VaultCodeSet' }, { address: A(0xeef), name: 'LaunchGate' }, { address: A(0xef0), name: 'VaultLedger' }]).size, 0);
 });
 
 test('the archive manifest must name the retired Diamond, and the Diamond must be new', () => {

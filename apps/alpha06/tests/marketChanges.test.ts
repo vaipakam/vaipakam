@@ -8,6 +8,7 @@ const offer = {
   id: 36n,
   creator: '0x123',
   offerType: 1,
+  dueBy: 0n,
   assetType: 0,
   collateralAssetType: 0,
   lendingAsset: assets.mUSDC,

@@ -60,8 +60,9 @@ describe('parseRateBps', () => {
 
 describe('terms and expiry', () => {
   it('offers only the buckets inside the live maximum', () => {
-    expect(bucketsWithin(90n)).toEqual([7, 14, 30, 60, 90]);
-    expect(bucketsWithin(3n)).toEqual([]);
+    expect(bucketsWithin(90n)).toEqual([1, 3, 7, 14, 30, 60, 90]);
+    expect(bucketsWithin(3n)).toEqual([1, 3]);
+    expect(bucketsWithin(0n)).toEqual([]);
     expect(durationOk(30, 30n)).toBe(true);
     expect(durationOk(31, 30n)).toBe(false);
     expect(durationOk(0, 30n)).toBe(false);

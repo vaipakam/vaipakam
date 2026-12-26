@@ -8,6 +8,7 @@ import { OFFER_TYPE_LENDER } from '../positions/model';
 import { worldKey } from '../reads/identityKey';
 import { useOwnRead } from '../reads/useOwnRead';
 import { useWorldRail } from '../reads/world/WorldRailContext';
+import { IndexNote, NoneFound } from '../ui/IndexNote';
 import { formatAge, formatBps } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import type { StoredOffer } from './acceptTerms';
@@ -75,6 +76,7 @@ export function WhyNotMatching({ offer, chain, own }: { offer: StoredOffer; chai
     <section className="home-section" aria-labelledby="why-match-title" data-testid="why-match" id="why-match">
       <h2 id="why-match-title">{text('whyMatch.title')}</h2>
       <p className="tier-b">{text('whyMatch.lead')}</p>
+      <IndexNote chainId={chain.chainId} />
       {indexFailed ? (
         <p className="tier-a notice-warn" data-testid="why-match-index-failed">
           {format('whyMatch.indexFailed', { reason: !sameChain || world.indexer.origin === null ? text('offerBook.noIndex') : indexReason(index.error, text) })}
@@ -92,7 +94,7 @@ export function WhyNotMatching({ offer, chain, own }: { offer: StoredOffer; chai
       ) : (
         <>
           <p className="tier-a" data-testid="why-match-verdict" data-why={why.kind}>
-            <WhyLine why={why} mine={chainRead.data?.mine ?? offer} />
+            {why.kind === 'none' ? <NoneFound chainId={chain.chainId}>{text('whyMatch.none')}</NoneFound> : <WhyLine why={why} mine={chainRead.data?.mine ?? offer} />}
           </p>
           {why.kind === 'gap' && why.closerUnknown > 0 && (
             <p className="tier-a notice-warn" data-testid="why-match-closer-unknown">
@@ -143,12 +145,10 @@ function RowVerdict({ c }: { c: Counterparty }) {
   return <>{refusalText(c.code, copy)}</>;
 }
 
-function WhyLine({ why, mine }: { why: Why; mine: StoredOffer }) {
+function WhyLine({ why, mine }: { why: Exclude<Why, { kind: 'none' }>; mine: StoredOffer }) {
   const copy = useCopy();
   const { text, format } = copy;
   switch (why.kind) {
-    case 'none':
-      return <>{text('whyMatch.none')}</>;
     case 'switch-off':
       return <>{text('whyMatch.switchOff')}</>;
     case 'switch-unread':

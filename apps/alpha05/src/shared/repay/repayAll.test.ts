@@ -153,6 +153,7 @@ describe('repayAllChanged', () => {
   it('reopens on a part’s figure at the moment, its loan, its holders or its refinance request', () => {
     const at = (f: (p: RepayAllPart) => RepayAllPart) => ({ ...review, parts: [review.parts[0]!, f(review.parts[1]!)] });
     expect(repayAllChanged(review, at((p) => ({ ...p, atBy: p.atBy + 1n })), copy)).toBe('repay.changedPayoff');
+    expect(repayAllChanged(review, at((p) => ({ ...p, atBy: p.atBy - 1n, maturity: p.maturity! + 1n, graceEnd: p.graceEnd! + 1n, lenderHolder: null })), copy)).toBeNull();
     expect(repayAllChanged(review, at((p) => ({ ...p, loan: { ...p.loan, collateralAmount: 1n } })), copy)).toBe('repay.changedLoan');
     expect(repayAllChanged(review, at((p) => ({ ...p, borrowerHolder: B })), copy)).toBe('repay.changedHolders');
     expect(repayAllChanged(review, at((p) => ({ ...p, refinance: { offerId: 4n, live: true } })), copy)).toBe('repay.changedHolders');

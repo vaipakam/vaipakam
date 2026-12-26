@@ -158,7 +158,7 @@ export function limitedRefusal(slot: Exclude<SlotOutcome, 'taken'>): { status: 4
 
 /**
  * The chain-consulting primitive, injectable for tests (the same
- * pattern as `AdminVerifier` in diagAdminAuth.ts): given a chain's
+ * way a test supplies its own network): given a chain's
  * RPC url and the chain id it is SUPPOSED to serve, does the account
  * at `wallet` validate `signature` over `message`? Throws on
  * transport failure — the caller treats a throw as "no answer from

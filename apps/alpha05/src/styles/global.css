@@ -984,6 +984,104 @@ dd.value-unknown > .icon {
   background: var(--surface-sunken);
   overflow-wrap: anywhere;
 }
+/* #4531 — the amount open at a rate, against the most open at any rate. The
+   figure stands in words above each bar. */
+.ladder-bar {
+  height: 6px;
+  margin-top: 6px;
+  background: var(--surface-sunken);
+  border-radius: 3px;
+}
+.ladder-bar span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--chart-series);
+  border-radius: 3px;
+}
+.first-visit {
+  margin-block: 16px 0;
+  padding-block: 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.first-visit h2 {
+  margin-top: 0;
+}
+/* #4531 — loan-to-value before and after a step, on one scale. The key under
+   the track carries every figure, so nothing is told by colour alone. */
+.risk-bar {
+  margin: 0 0 16px;
+}
+.risk-bar p {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+}
+.risk-track {
+  position: relative;
+  height: 8px;
+  margin-inline: 8px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+.risk-past {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  background: var(--danger-soft);
+}
+.risk-mark {
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+}
+[dir='rtl'] .risk-mark {
+  translate: 50% -50%;
+}
+.risk-mark,
+.risk-key {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  background: var(--chart-series);
+  border: 2px solid var(--chart-series);
+  border-radius: 50%;
+}
+.risk-mark[data-mark='now'],
+.risk-key[data-mark='now'] {
+  background: var(--surface-raised);
+}
+.risk-mark[data-mark='limit'],
+.risk-key[data-mark='limit'],
+.risk-mark[data-mark='line'],
+.risk-key[data-mark='line'] {
+  width: 0;
+  height: 20px;
+  background: none;
+  border: 0;
+  border-inline-start: 2px dashed var(--text-muted);
+  border-radius: 0;
+}
+.risk-mark[data-mark='line'],
+.risk-key[data-mark='line'] {
+  border-inline-start: 3px solid var(--danger);
+}
+.risk-key[data-mark] {
+  max-height: 14px;
+  margin-inline-end: 6px;
+  vertical-align: -2px;
+}
+.risk-bar ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
 /* #3763 — a review's titled statements (what "no end date" means here,
    how funds come back): plain text under a small heading. */
 .receipt-section {

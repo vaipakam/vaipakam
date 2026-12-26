@@ -7,7 +7,7 @@ import { useMode } from "../../app/ModeContext";
 import type { OwnStateClient } from "../../chain/ownRail";
 import type { SupportedChain } from "../../chain/chains";
 import { useCopy } from "../copy/useCopy";
-import { refusalFromError, StatedRefusal } from "../eligibility/refusal";
+import { refusalFromError, StatedRefusal, stopped, stoppedSend } from "../eligibility/refusal";
 import { WhyLink } from "../help/WhyLink";
 import { FirstDepositProtectionOffer } from "../protection/ProtectionOffer";
 import { offerProtectionAtDeposit } from "../protection/protectPrompt";
@@ -574,7 +574,7 @@ function DepositFlow({
     );
   const say = (what: string) =>
     setStep(
-      format("accept.stepOf", {
+      format("flow.stepOf", {
         n: String(++counter.current.n),
         total: String(counter.current.total),
         what,
@@ -619,13 +619,10 @@ function DepositFlow({
       primaryType: "PermitTransferFrom",
       message: permitMessage(permit, diamond),
     });
+    const withUnused = (reason: string) =>
+      `${reason} ${format("vpfiPermit.unused", { lapse: formatSpan(PERMIT_DEADLINE_SECONDS) })}`;
     const stop = (reason: string): never => {
-      throw new StatedRefusal({
-        code: "DepositStopped",
-        reason: `${reason} ${format("vpfiPermit.unused", { lapse: formatSpan(PERMIT_DEADLINE_SECONDS) })}`,
-        reopensAt: null,
-        remedy: null,
-      });
+      throw stopped("DepositStopped", withUnused(reason));
     };
     // The dry run with the real signature: the protocol's verdict on the
     // whole deposit, the full-arrival check included.
@@ -650,7 +647,7 @@ function DepositFlow({
         account,
       });
     } catch (e) {
-      return stop(refusalFromError(e).reason);
+      throw stoppedSend("DepositStopped", e, withUnused);
     }
   };
 
@@ -670,7 +667,6 @@ function DepositFlow({
 
       // 1. The approval, read again first so a change since the review stops
       //    before any prompt, and a stop puts back exactly what was there.
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run is asked of a source
       // that has reached it, never one that has not seen the approval yet.
       let approvedAt: bigint | null = null;
@@ -702,7 +698,6 @@ function DepositFlow({
             prior: now.approved,
             since,
           };
-          putItBack = () => ap.putBack(now.approved, since);
         }
       } else if (h.kind === "erc1155") {
         const ap = operator(d.asset, d.tokenId, say);
@@ -718,10 +713,6 @@ function DepositFlow({
           const since = await ap.grant();
           approvedAt = since;
           grantLeft.current = { token: d.asset, tokenId: d.tokenId, since };
-          putItBack = () => {
-            grantLeft.current = null;
-            return ap.revoke(since);
-          };
         }
       } else {
         const io = allowanceIo(d.asset, (v, i, of) =>
@@ -746,26 +737,12 @@ function DepositFlow({
             amount: d.amount,
             since,
           };
-          putItBack = () => putBack(d.asset, prior, d.amount, since);
         }
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null)
-          throw new StatedRefusal({
-            code: "DepositStopped",
-            reason,
-            reopensAt: null,
-            remedy: null,
-          });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({
-          code: "DepositStopped",
-          reason: `${reason} ${after.sentence}`,
-          reopensAt: null,
-          remedy: null,
-        });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped("DepositStopped", reason);
       };
 
       // 2. The dry run with the approval in place: the protocol's verdict on
@@ -793,14 +770,11 @@ function DepositFlow({
           account,
         });
       } catch (e) {
-        return stop(
-          format("repay.stoppedAfterApproval", {
-            reason: refusalFromError(e).reason,
-          }),
-        );
+        throw stoppedSend("DepositStopped", e, (reason) => format("repay.stoppedAfterApproval", { reason }));
       }
     },
     // A sent deposit that did not take effect used none of the approval.
+    approvalStands: () => approvalLeft.current !== null || grantLeft.current !== null,
     unwind: async () => {
       const left = approvalLeft.current;
       approvalLeft.current = null;
@@ -987,9 +961,9 @@ function DepositFlow({
       readDepositReview(own, diamond, before.draft, before.identity),
     sameSubject: (a, b) => sameDraft(a.draft, b.draft),
     changed: (before, next) =>
-      depositChanged(before, next, copy, route) !== null,
+      depositChanged(before, next, copy, route),
     setReview,
-    onChanged: () => undefined,
+    tx,
   });
 
   const reviewOpened = useRef(false);

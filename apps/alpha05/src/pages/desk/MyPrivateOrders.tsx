@@ -8,7 +8,9 @@ import { withNickname } from '../../shared/contacts/contactText';
 import { forgetPrivateOffer, useEarlierFormatCount, usePrivateOffers, type KeptPrivateOffer } from '../../shared/desk/privateOffers';
 import { namesList } from '../../shared/desk/privateLink';
 import { PrivateLinks } from '../../shared/desk/PrivateLinks';
-import { stageSentences } from '../../shared/desk/takerText';
+import { stageSentences, takerSentence } from '../../shared/desk/takerText';
+import { signedFormatOf } from '../../shared/desk/signNew';
+import { useCapabilities } from '../../shared/capability/CapabilityContext';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { useStoredValue } from '../../shared/tx/txStore';
@@ -43,6 +45,10 @@ export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; o
   const { text, format } = copy;
   const kept = usePrivateOffers(own.chainId, own.account);
   const earlier = useEarlierFormatCount(own.chainId, own.account);
+  const capabilities = useCapabilities();
+  // Whether an order signed for an earlier version can still be taken is the
+  // deployment's answer, read from the functions it routes.
+  const takes = capabilities.chainId === own.chainId ? signedFormatOf(capabilities.caps?.routedSelectors, capabilities.error) : 'reading';
   const contacts = useContacts();
   const assets = kept.flatMap((k) => [k.order.lendingAsset as Hex, k.order.collateralAsset as Hex]);
   const meta = useTokenMeta(assets).data;
@@ -68,7 +74,7 @@ export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; o
         {list ? (
           <p className="tier-b" data-testid="desk-private-stages">{stageSentences(k.order, k.listed ?? [], (w) => withNickname(w, contacts, copy), copy).join(' ')}</p>
         ) : (
-          <p className="tier-b">{format('privateLink.yoursFor', { taker: withNickname(k.order.allowedTaker, contacts, copy) })}</p>
+          <p className="tier-b">{takerSentence(k.order, copy, withNickname(k.order.allowedTaker, contacts, copy))}</p>
         )}
         <p className="tier-b">
           {lapseText(k.order, copy)} {text(list && fillable(s) ? 'privateLink.standingOpenList' : STANDING_TEXT[s])}
@@ -101,7 +107,12 @@ export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; o
       <p className="tier-b">{text('privateLink.yoursLead')}</p>
       {earlier > 0 && (
         <p className="tier-a" data-testid="desk-private-earlier">
-          {format('privateLink.earlierFormat', { count: String(earlier) })}
+          {format('privateLink.earlierFormat', { count: String(earlier) })}{' '}
+          {takes === 'current'
+            ? text('privateLink.earlierNotTaken')
+            : takes === 'reading'
+              ? text('privateLink.earlierReading')
+              : `${text(takes === 'earlier' ? 'privateLink.earlierTaken' : 'privateLink.earlierUnread')} ${text('privateLink.earlierStop')}`}
         </p>
       )}
       {kept.length === 0 ? (

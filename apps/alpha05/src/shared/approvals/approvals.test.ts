@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ContractFunctionZeroDataError, type PublicClient } from 'viem';
-import { PERMIT2, isUnlimited, readApprovals, readOverlap, readRow, revokeCall, sameOverlap, type ApprovalRow, type ApprovalSubjects } from './approvals';
+import { PERMIT2, isUnlimited, readApprovals, readApprovalSubjects, readOverlap, readRow, revokeCall, sameOverlap, type ApprovalRow, type ApprovalSubjects } from './approvals';
+import { getSupportedChain } from '../../chain/chains';
 import { afterRevoke } from './approvalReceipt';
 
 type Hex = `0x${string}`;
@@ -66,6 +67,31 @@ describe('reading the approvals', () => {
     const scan = await readApprovals(client(), diamond, account, { ...subjects, erc20: [broken], collections: [], tokens: [] });
     expect(scan.rows).toEqual([]);
     expect(scan.unreadable).toBe(1);
+  });
+});
+
+describe('what is checked', () => {
+  /** No records on chain; `nft` answers as an ERC-721 collection. */
+  const empty = {
+    getBlockNumber: async () => 10n,
+    readContract: async ({ address, functionName, args }: { address: Hex; functionName: string; args: readonly unknown[] }) => {
+      if (functionName === 'supportsInterface') return address.toLowerCase() === nft && args[0] === '0x80ac58cd';
+      return [[], 0n];
+    },
+  } as unknown as PublicClient;
+  const chain = getSupportedChain(84532)!;
+  it('includes a token no position names that this device asked to approve', async () => {
+    const before = await readApprovalSubjects(empty, diamond, account, chain, []);
+    expect(before.erc20.map((a) => a.toLowerCase())).not.toContain(tokA);
+    const s = await readApprovalSubjects(empty, diamond, account, chain, [], [{ asset: tokA, tokenId: null }]);
+    expect(s.erc20.map((a) => a.toLowerCase())).toContain(tokA);
+  });
+  it('includes one NFT, and a whole collection, that this device asked to approve', async () => {
+    const one = await readApprovalSubjects(empty, diamond, account, chain, [], [{ asset: nft, tokenId: '7' }]);
+    expect(one.tokens).toContainEqual({ asset: expect.stringMatching(new RegExp(nft, 'i')) as Hex, tokenId: 7n });
+    const all = await readApprovalSubjects(empty, diamond, account, chain, [], [{ asset: nft, tokenId: null }]);
+    expect(all.collections.map((x) => x.asset.toLowerCase())).toContain(nft);
+    expect(all.tokens).toEqual([]);
   });
 });
 

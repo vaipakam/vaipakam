@@ -14,6 +14,7 @@ import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { useTokenMeta } from '../../shared/reads/tokens';
 import { simulateCall } from '../../shared/tx/simulate';
 import { holdsFlow, useStoredValue } from '../../shared/tx/txStore';
+import { askedApprovals } from '../../shared/tx/approvalMemory';
 import { useMounted } from '../../shared/tx/useReviewRefresh';
 import { useTrackedTx } from '../../shared/tx/useTrackedTx';
 import { SectionHeading } from '../../shared/ui/SectionHeading';
@@ -49,7 +50,8 @@ export function Approvals({ chain, own }: { chain: SupportedChain; own: OwnState
   const [added, setAdded] = useStoredValue<Hex[]>(`settings.approvals:added:${chain.chainId}`);
   const extra = added ?? [];
   const scan = useOwnRead(['approvals', diamond, ...extra.map((a) => a.toLowerCase())], async (c) => {
-    const subjects = await readApprovalSubjects(c, diamond, account, chain, extra);
+    // Read here, so each refresh takes what was asked for since the last one.
+    const subjects = await readApprovalSubjects(c, diamond, account, chain, extra, askedApprovals(chain.chainId, account));
     return readApprovals(c, diamond, account, subjects);
   });
   const s = scan.data;

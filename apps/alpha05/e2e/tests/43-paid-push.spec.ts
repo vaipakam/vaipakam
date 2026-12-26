@@ -74,6 +74,15 @@ test('where the service charges, agreeing records a cap on chain and withdrawing
   await page.reload();
   await expect(card.getByTestId('paid-push-billing')).toHaveAttribute('data-billing', 'unknown', { timeout: 60_000 });
   await expect(card.getByTestId('paid-push-billing')).toContainText('could not be checked, so agreeing is not offered until it can');
+
+  // Push alerts are not offered: no fee and no agreeing, but what is stored
+  // is still shown and can be withdrawn.
+  await controlAgent({ push: 'not-offered' });
+  await page.reload();
+  await expect(card.getByTestId('paid-push-billing')).toHaveAttribute('data-billing', 'not-offered', { timeout: 60_000 });
+  await expect(consent).toContainText('You agreed to pay up to 0.5 VPFI per loan side.', { timeout: 60_000 });
+  await expect(card.getByTestId('paid-push-fee')).toHaveCount(0);
+  await expect(card.getByTestId('paid-push-agree')).toHaveCount(0);
   await card.getByTestId('paid-push-withdraw').click();
   await expect(receipt).toContainText('Withdraw the paid push agreement', { timeout: 60_000 });
   await expect(receipt).toContainText('From 0.5 VPFI to 0');

@@ -20,6 +20,7 @@ import {
   todayAnchor,
   validate,
 } from '../../../contracts/script/deploy-plan.mjs';
+import { KEEPER_SRC, keeperLaunchList } from '../../../contracts/script/check-permissionless-steps.mjs';
 
 const DESIRED = join(CONTRACTS_DIR, 'deployments/testnets.desired.json');
 const real = () => JSON.parse(readFileSync(DESIRED, 'utf8'));
@@ -89,6 +90,11 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.settings[0].chains = ['sepolia']; }, /chains must be "all" or a list of the file's chains/],
     [(d) => { d.rewards.anchor = 1795305601; }, /00:00 UTC/],
     [(d) => { d.roles.bots.keeper.roles = ['keeper']; }, /\*_ROLE names/],
+    [(d) => { d.roles.bots.keeper.roles.push('WATCHER_ROLE'); }, /roles.bots.keeper: the account holding WATCHER_ROLE may hold no other role/],
+    [(d) => { d.roles.bots.keeper.roles.push('NOTIF_BILLER_ROLE'); }, /roles.bots.keeper: NOTIF_BILLER_ROLE is under roles.unheld/],
+    [(d) => { d.roles.unheld.DEFAULT_ADMIN_ROLE = { reason: 'x' }; }, /DEFAULT_ADMIN_ROLE is not a grantable role the admin can give up/],
+    [(d) => { d.roles.unheld.NOT_A_ROLE = { reason: 'x' }; }, /NOT_A_ROLE is not a grantable role/],
+    [(d) => { d.roles.unheld.NOTIF_BILLER_ROLE.reason = ' '; }, /reason must say why nobody holds it/],
     [(d) => { d.records.keeperAddress = 'nobody'; }, /not under roles.bots/],
     [(d) => { d.sanctionsClearance.timelocks = ['bnb-testnet']; }, /sanctionsClearance.timelocks/],
     [(d) => { delete d.settings[0].source; }, /source must say where the value comes from/],
@@ -247,9 +253,22 @@ test('every setting is applied and read back on its own chains only', () => {
   const grace = lines.filter((l) => l.includes('RewardGraceSeconds'));
   assert.equal(grace.length, 2);
   assert.ok(grace.every((l) => l.startsWith('cmd base-sepolia ')));
-  const gate = lines.filter((l) => l.includes('RiskAccessGateEnabled'));
-  assert.equal(gate.length, 6);
-  assert.ok(lines.some((l) => /test "\$\(cast call "\$D" 'getRiskAccessGateEnabled\(\)\(bool\)'/.test(l)));
+  const fills = lines.filter((l) => l.includes('PartialFillEnabled'));
+  assert.equal(fills.length, 6);
+  assert.ok(lines.some((l) => /test "\$\(cast call "\$D" 'getPartialFillEnabled\(\)\(bool\)'/.test(l)));
+});
+
+test('the switches that need an earned tier start off, and no step of the deploy turns them on', () => {
+  const lines = plan().split('\n');
+  for (const [setter, getter] of [
+    ['setRiskAccessGateEnabled(bool)', 'getRiskAccessGateEnabled()(bool)'],
+    ['setDepthTieredLtvEnabled(bool)', 'getDepthTieredLtvEnabled()(bool)'],
+  ]) {
+    const e = real().switches[setter];
+    assert.equal(e.getter, getter);
+    assert.deepEqual(e.expect, ['false']);
+    assert.ok(!lines.some((l) => l.includes(`'${setter}' true`)));
+  }
 });
 
 test('hand steps sign through vk_cast_send and never carry a key or a literal RPC', () => {
@@ -259,6 +278,10 @@ test('hand steps sign through vk_cast_send and never carry a key or a literal RP
     assert.doesNotMatch(l, /--private-key|PRIVATE_KEY|cast send /);
     assert.doesNotMatch(l, /https?:\/\//);
     assert.doesNotMatch(l, /#/);
+  }
+  // Each names its chain, so its sends take that chain's gas price.
+  for (const l of cmds.filter((x) => /vk_cast_send|--broadcast/.test(x))) {
+    assert.ok(l.includes(` VK_CHAIN=${l.split(' ')[1]}; `), l);
   }
   assert.ok(cmds.filter((l) => / R=/.test(l)).every((l) => /R="\$\{RPC:-\$[A-Z_]+_RPC_URL\}"/.test(l)));
 });
@@ -355,4 +378,154 @@ test('the prepay buffer is set before its switch, and a refused call is asked on
   assert.equal(asks.length, 3);
   const lastLaunch = lines.map((l) => / launch\b/.test(l) && l.startsWith('step ')).lastIndexOf(true);
   assert.ok(asks.every(([l, i]) => i > lastLaunch && l.includes('*0x045f33d1*)')));
+});
+
+const launchList = {
+  required: new Map([
+    ['A_ENABLED', { reason: 'liveness', step: 'C.a()' }],
+    ['P_ENABLED', { reason: 'with-feature', feature: 'setPeriodicInterestEnabled(bool)', step: 'C.p()' }],
+  ]),
+  parents: new Map([['REWARD_ENTRY_SETTLE_ENABLED', 'REWARD_HORIZON_HEARTBEAT_ENABLED']]),
+};
+const armedProblems = (d, launch) => validate(d, { ...ctx, ...(launch ? { launch } : {}) }).filter((x) => /required on a main network|arms a step|writes nothing without/.test(x));
+
+test('a main network must arm every required keeper flag; a test network need not', () => {
+  const d = real();
+  assert.deepEqual(armedProblems(d, launchList), []);
+  d.network = 'mainnet';
+  const p = armedProblems(d, launchList);
+  assert.equal(p.length, 6);
+  assert.ok(p.includes('keeper.armed.arb-sepolia: A_ENABLED is required on a main network (liveness: C.a())'));
+  // The feature's flag is required only where the file turns the feature on.
+  d.settings.find((s) => s.setter === 'setPeriodicInterestEnabled(bool)').value = 'false';
+  assert.ok(armedProblems(d, launchList).every((x) => /A_ENABLED/.test(x)));
+});
+
+test('the committed list is what a main network is held to', () => {
+  const { required } = keeperLaunchList();
+  assert.deepEqual([...required.keys()].sort(), [
+    'AUTOMATION_NOTICE_ENABLED', 'AUTO_EXTEND_ENABLED', 'CLAIM_RUN_ENABLED', 'CONFIDENCE_READING_ENABLED', 'CROSS_CHECK_READING_ENABLED', 'EXIT_RUNNER_ENABLED', 'EXPIRED_TEARDOWN_ENABLED',
+    'FALLBACK_END_ENABLED', 'FALLBACK_FINISH_ENABLED', 'GRACE_DEFAULT_ENABLED', 'GRACE_SALE_ENABLED', 'HELD_RECOMMIT_ENABLED', 'KEEPER_ENABLED', 'PERIODIC_SETTLE_ENABLED',
+    'POSITION_UPKEEP_ENABLED', 'PREPAY_AUTO_LIST_ENABLED', 'PREPAY_SALE_SANCTIONS_SYNC_ENABLED', 'PRICE_CHECKPOINT_ENABLED', 'PROTECTED_ACCOUNT_ENABLED', 'PROTECTED_ALERTS_ENABLED',
+    'PROTECTED_LOCK_ENABLED', 'PROTOCOL_UPKEEP_ENABLED', 'RATE_REFERENCE_UPDATE_ENABLED', 'SANCTIONS_FLAG_REFRESH_ENABLED', 'SEQUENCER_RECORD_ENABLED', 'STANDING_PAYMENTS_ENABLED', 'STANDING_TOPUP_ENABLED',
+    'TERMS_ALERT_ENABLED', 'VAULT_BEACON_UPKEEP_ENABLED',
+  ]);
+  for (const { feature } of required.values()) if (feature && feature !== 'always' && !feature.startsWith('keeper.')) assert.ok(ctx.switches.has(feature), feature);
+  const d = real();
+  d.network = 'mainnet';
+  // The test networks arm the whole list: grace sales are off there, and the
+  // file says nothing of a lock by chat.
+  const missing = new Set(armedProblems(d).map((x) => x.match(/: (\w+) is required/)?.[1]));
+  assert.deepEqual([...missing], []);
+  assert.equal(required.get('PROTOCOL_UPKEEP_ENABLED').feature, 'always');
+  for (const l of Object.values(d.keeper.armed)) l.splice(l.indexOf('GRACE_DEFAULT_ENABLED'), 1);
+  assert.match(armedProblems(d).join('\n'), /base-sepolia: GRACE_DEFAULT_ENABLED is required/);
+  for (const l of Object.values(d.keeper.armed)) for (const f of required.keys()) if (!l.includes(f)) l.push(f);
+  assert.deepEqual(armedProblems(d), []);
+});
+
+test('a promised pass is required wherever what it serves is offered', () => {
+  const d = real();
+  d.network = 'mainnet';
+  const launch = { parents: new Map(), required: new Map([
+    ['LOCK_X', { reason: 'promised', feature: 'keeper.lockByChat', step: 'C.a()' }],
+    ['EXTEND_X', { reason: 'promised', feature: 'setAutoExtendEnabled(bool)', step: 'C.b()' }],
+    ['ALERT_X', { reason: 'promised', feature: 'always', step: 'C.a()' }],
+  ]) };
+  const asked = (f) => armedProblems(d, launch).filter((x) => x.includes(`${f} is required on a main network (promised`)).length;
+  const stated = () => validate(d, { ...ctx, launch }).some((x) => /keeper\.lockByChat: must be true or false/.test(x));
+  // A main network that does not say whether the lock by chat is offered is refused.
+  assert.equal(stated(), true);
+  d.keeper.lockByChat = false;
+  assert.equal(stated(), false);
+  assert.deepEqual([asked('LOCK_X'), asked('EXTEND_X'), asked('ALERT_X')], [0, 3, 3]);
+  d.keeper.lockByChat = true;
+  d.settings.find((s) => s.setter === 'setAutoExtendEnabled(bool)').value = 'false';
+  assert.deepEqual([asked('LOCK_X'), asked('EXTEND_X'), asked('ALERT_X')], [3, 0, 3]);
+});
+
+test('the admin gives up each role nobody may hold, on every chain, and the handover plan says the same', () => {
+  const lines = plan().split('\n');
+  for (const s of Object.keys(real().chains)) {
+    const at = lines.findIndex((l) => l.startsWith(`cmd ${s} `) && l.includes("'renounceRole(bytes32,address)' $(cast keccak NOTIF_BILLER_ROLE) \"$(vk_role_address ADMIN)\""));
+    assert.ok(at > 0, s);
+    assert.match(lines[at + 1], /hasRole.*NOTIF_BILLER_ROLE.*= false$/);
+  }
+  assert.ok(!lines.some((l) => /grantRole.*NOTIF_BILLER_ROLE/.test(l)));
+  const sol = readFileSync(new URL('../../../contracts/script/lib/HandoverPlan.sol', import.meta.url), 'utf8');
+  assert.match(sol, /NOTIFICATIONS_BILLED = false;/, 'billing started: take the role out of roles.unheld');
+});
+
+test('the watcher rule reads the account, however many entries name it', () => {
+  const d = real();
+  const { address } = d.roles.bots.keeper;
+  d.roles.bots.watcher = { address: `0x${address.slice(2).toLowerCase()}`, roles: ['WATCHER_ROLE'] };
+  assert.ok(validate(d, ctx).some((x) => /roles.bots.keeper, watcher: the account holding WATCHER_ROLE may hold no other role/.test(x)));
+  d.roles.bots.watcher.address = `0x${'12'.repeat(20)}`;
+  assert.deepEqual(validate(d, ctx), []);
+});
+
+test('every network keeps a feature off while no keeper runs a step it needs', () => {
+  const d = real();
+  const gaps = (l) => validate(d, { ...ctx, ...(l ? { launch: l } : {}) }).filter((x) => /no keeper runs/.test(x));
+  assert.deepEqual(gaps(), [], 'the committed file states its one exception');
+  const advances = d.settings.find((s) => s.setter === 'setAdvancesEnabled(bool)');
+  const stated = advances.keeperGap;
+  delete advances.keeperGap;
+  assert.equal(gaps().length, 3, 'a test network needs the statement');
+  advances.keeperGap = { '#3760': ' ' };
+  assert.equal(gaps().length, 3, 'and a reason in it');
+  advances.keeperGap = stated;
+  const baskets = d.settings.find((s) => s.setter === 'setBasketsEnabled(bool)');
+  baskets.value = 'true';
+  assert.ok(gaps().length >= 3, 'each switch needs its own');
+  baskets.value = 'false';
+  assert.ok(validate(d, { ...ctx, launch: { required: new Map(), parents: new Map(), gaps: [] } }).some((x) => /keeperGap names #3760, which is no open keeper gap/.test(x)), 'a closed gap leaves the file');
+  d.network = 'mainnet';
+  assert.equal(gaps().length, 3, 'a main network can state no exception');
+  const l = { required: new Map(), parents: new Map(), gaps: [{ step: 'C.pay()', feature: 'setAdvancesEnabled(bool)', issue: '#9' }] };
+  assert.equal(gaps(l).length, 3);
+  assert.match(gaps(l)[0], /setAdvancesEnabled\(bool\): on for \S+, and no keeper runs C\.pay\(\) yet \(#9\)/);
+  d.settings.find((s) => s.setter === 'setAdvancesEnabled(bool)').value = 'false';
+  assert.deepEqual(gaps(l), []);
+  assert.deepEqual(gaps(), [], 'baskets and rate auctions are off in the committed file');
+  for (const { feature } of keeperLaunchList().gaps) assert.ok(ctx.switches.has(feature), feature);
+});
+
+test('the asset rankings are armed only with a source they read', () => {
+  const d = real();
+  for (const l of Object.values(d.keeper.armed)) l.push('ASSET_RANKINGS_ENABLED');
+  const found = () => armedProblems(d);
+  assert.equal(found().length, 3);
+  // The liquidity readings' own source is not one the rankings read.
+  for (const l of Object.values(d.keeper.armed)) l.push('MARKET_DATA_DEFILLAMA_ENABLED');
+  assert.equal(found().length, 3);
+  for (const l of Object.values(d.keeper.armed)) l.push('MARKET_DATA_COINPAPRIKA_ENABLED');
+  assert.deepEqual(found(), []);
+  // The switches are those of the sources the pass reads in the keeper's code.
+  const src = (f) => readFileSync(join(KEEPER_SRC, f), 'utf8');
+  const map = src('assetRankings.ts').match(/RANKING_SOURCE_OF[^{]*\{([^}]*)\}/)[1];
+  const reads = [...map.matchAll(/: '(\w+)'/g)].map((m) => src('marketDataSources.ts').match(new RegExp(`${m[1]}: \\{[^}]*switchFlag: '(\\w+)'`))[1]);
+  assert.deepEqual(keeperLaunchList().needsOneOf.get('ASSET_RANKINGS_ENABLED'), reads);
+});
+
+test('a step armed without the pass it sits in is refused on any network', () => {
+  const d = real();
+  for (const l of Object.values(d.keeper.armed)) l.splice(l.indexOf('REWARD_HORIZON_HEARTBEAT_ENABLED'), 1);
+  assert.match(armedProblems(d).join('\n'), /REWARD_ENTRY_SETTLE_ENABLED arms a step of a pass that REWARD_HORIZON_HEARTBEAT_ENABLED gates/);
+});
+
+test('the plan reads the reward custody back and never activates it: configure does that', () => {
+  const spell = readFileSync(new URL('../../../contracts/script/DiamondConfigSpell.s.sol', import.meta.url), 'utf8');
+  assert.match(spell, /custody\.fresh\(\)/, 'the configure spell activates the custody');
+  const d = real();
+  const lines = plan(d).split('\n');
+  assert.ok(!lines.some((l) => l.includes('ActivateRewardCustody.s.sol')), 'no hand activation in the plan');
+  for (const s of Object.keys(d.chains)) {
+    const at = lines.findIndex((l) => l.startsWith(`cmd ${s} -- `) && l.includes("'rewardCustodyActivated()(bool)'"));
+    assert.ok(at > lines.indexOf(`step ${s} configure`), `${s}: read back after configure`);
+    const rec = lines[at + 1];
+    assert.ok(rec.startsWith(`cmd ${s} -- set -eo pipefail; `), `${s}: both comparisons decide`);
+    assert.ok(rec.includes(`/${s}/reward-custody-activated.json`) && rec.includes('.diamond') && rec.includes('.holder'));
+  }
 });

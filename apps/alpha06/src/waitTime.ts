@@ -1,7 +1,7 @@
 import {network} from './chains.ts'
 // Local clock is only for the estimate. Only the protocol can grant access.
-export function localTime(at: bigint) {
-  return new Date(Number(at) * 1000).toLocaleString(undefined, {
+export function localTime(at: bigint, locale?: string) {
+  return new Date(Number(at) * 1000).toLocaleString(locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

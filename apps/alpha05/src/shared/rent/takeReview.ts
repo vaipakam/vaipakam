@@ -17,7 +17,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { SWITCH_EFFECTS } from '../eligibility/switchClasses';
 import { diamondMayMove, holds, readErc721, readErc1155, type Erc721State, type Erc1155State } from '../nft/nft';
-import { readAssetClass, type AssetClass } from '../offers/assets';
+import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { OFFER_BORROWER, type StoredOffer } from '../offers/acceptTerms';
 import { ASSET_ERC1155 } from '../post/postModel';
 import { gateBlock } from '../offers/model';
@@ -112,8 +112,8 @@ export async function readTakeReview(own: OwnStateClient, diamond: Hex, offerId:
       multi
         ? r<Erc1155State>((c) => readErc1155(c, offer.lendingAsset, offer.tokenId, account, diamond))
         : r<Erc721State>((c) => readErc721(c, offer.lendingAsset, offer.tokenId, account, diamond)),
-      r<AssetClass>((c) => readAssetClass(c, diamond, offer.lendingAsset)),
-      r<AssetClass>((c) => readAssetClass(c, diamond, offer.prepayAsset)),
+      r<AssetClass>((c) => readOpeningClass(c, diamond, offer.lendingAsset)),
+      r<AssetClass>((c) => readOpeningClass(c, diamond, offer.prepayAsset)),
       r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(offerTermNow(offer)))),
       r<bigint>((c) => readListingBufferBps(c, diamond, offerId)),
       r<bigint>((c) => readTodayBufferBps(c, diamond)),
