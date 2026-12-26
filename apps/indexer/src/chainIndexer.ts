@@ -1241,19 +1241,19 @@ function liveSideSql(column: 'lender_current_owner' | 'borrower_current_owner' |
 }
 
 /**
- * Write a position token's holder on every row that records the token: the
- * lender and borrower sides of a loan, and the offer it was minted for. A
- * closed side stays closed ({@link liveSideSql}). Returns the rows written.
+ * The statements that write a position token's holder on every row that records
+ * the token: the lender and borrower sides of a loan, and the offer it was
+ * minted for. A closed side stays closed ({@link liveSideSql}).
  */
-async function writePositionHolder(
+function positionHolderStatements(
   env: Env,
   chainId: number,
   tokenId: string,
   holder: string,
   now: number,
   pos: RowPosition,
-): Promise<number> {
-  const writes = await env.DB.batch([
+): D1PreparedStatement[] {
+  return [
     env.DB.prepare(
       `UPDATE loans SET lender_current_owner = ?, updated_at = ?, ${LAST_EVENT_SET}
        WHERE chain_id = ? AND lender_token_id = ?
@@ -1269,7 +1269,19 @@ async function writePositionHolder(
        WHERE chain_id = ? AND position_token_id = ?
          AND ${liveSideSql('creator_current_owner')}`,
     ).bind(holder, now, ...lastEventBinds(pos), chainId, tokenId),
-  ]);
+  ];
+}
+
+/** Run {@link positionHolderStatements}. Returns the rows written. */
+async function writePositionHolder(
+  env: Env,
+  chainId: number,
+  tokenId: string,
+  holder: string,
+  now: number,
+  pos: RowPosition,
+): Promise<number> {
+  const writes = await env.DB.batch(positionHolderStatements(env, chainId, tokenId, holder, now, pos));
   return writes.reduce((n, r) => n + (r.meta?.changes ?? 0), 0);
 }
 
@@ -5192,7 +5204,7 @@ async function refreshOfferDetails(
       // unanswered — keep the stored holder (see above).
     }
   }
-  await env.DB.prepare(
+  const details = env.DB.prepare(
     `UPDATE offers SET
        creator = ?, offer_type = ?, lending_asset = ?, collateral_asset = ?,
        asset_type = ?, collateral_asset_type = ?,
@@ -5259,12 +5271,16 @@ async function refreshOfferDetails(
       ...lastEventBinds(readPosition(atBlock)),
       chainId,
       offerId,
-    )
-    .run();
-  // A loan opened meanwhile copied the unconfirmed holder from this offer.
-  if (observedOwner !== null) {
-    await writePositionHolder(env, chainId, o.positionTokenId.toString(), observedOwner, now, readPosition(atBlock));
-  }
+    );
+  // A loan opened meanwhile copied the unconfirmed holder from this offer. One
+  // batch with the details: the row leaves the queue only if that copy is
+  // corrected too.
+  await env.DB.batch([
+    details,
+    ...(observedOwner === null
+      ? []
+      : positionHolderStatements(env, chainId, o.positionTokenId.toString(), observedOwner, now, readPosition(atBlock))),
+  ]);
   return holderAnswered ? 'healed' : 'failed';
 }
 

@@ -456,6 +456,27 @@ describe('a holder read that did not answer keeps the row queued', () => {
     expect(loan).toEqual({ l: HOLDER, b: NEW_HOLDER });
   });
 
+  it('leaves the row in the queue when the loan side cannot be written', async () => {
+    const h = createSqliteD1(migrations());
+    seed(h, { creator_current_owner: CREATOR });
+    h.db
+      .prepare(
+        `INSERT INTO loans (chain_id, loan_id, offer_id, lender, borrower, principal, collateral_amount,
+           start_block, start_at, updated_at, lender_token_id, borrower_token_id,
+           lender_current_owner, borrower_current_owner)
+         VALUES (84532, 1, 7, ?, ?, '1', '1', 1, 1, 1, '9', '5', ?, ?)`,
+      )
+      .run(HOLDER, CREATOR, HOLDER, CREATOR);
+    h.db.exec(`CREATE TRIGGER no_loan_write BEFORE UPDATE ON loans BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    await run(h, () => NEW_HOLDER);
+    expect(offer(h).s).toBe(1);
+    h.db.exec('DROP TRIGGER no_loan_write');
+    await run(h, () => NEW_HOLDER);
+    const loan = h.db.prepare('SELECT borrower_current_owner AS b FROM loans').get() as { b: string };
+    expect(loan.b).toBe(NEW_HOLDER);
+    expect(offer(h).s).toBe(0);
+  });
+
   it('a token that no longer exists is an answer, so the row leaves the queue', async () => {
     const h = createSqliteD1(migrations());
     seed(h, { creator_current_owner: HOLDER });
