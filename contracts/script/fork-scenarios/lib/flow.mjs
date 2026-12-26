@@ -72,6 +72,9 @@ export const ABIS = {
   // SwapToRepayFacet's ABI, so viem refuses to encode it from that one.
   swapToRepayPartial: abi('SwapToRepayPartialFacet'),
   earlyWithdrawal: abi('EarlyWithdrawalFacet'),
+  // #3902 — the listed sale's settlement, reached only from the accept.
+  earlyWithdrawalSettle: abi('EarlyWithdrawalSettleFacet'),
+  sellerClaim: abi('SellerClaimFacet'),
   earlyWithdrawalDirect: abi('EarlyWithdrawalDirectFacet'),
   profile: abi('ProfileFacet'),
   admin: abi('AdminFacet'),
@@ -83,6 +86,8 @@ export const ABIS = {
   positionNft: abi('PositionNFT'),
   loupe: abi('DiamondLoupeFacet'),
   forcedSale: abi('ForcedSalePreviewFacet'),
+  // The one rule for when a borrower side may act on its loan (`holderStepBlocker`).
+  vaultOutflow: abi('VaultOutflowFacet'),
   // #1558 — the refinance payoff permit and its view.
   refinancePayoff: abi('RefinancePayoffFacet'),
 };
@@ -218,7 +223,8 @@ export async function offerParams(overrides = {}) {
 
 /**
  * The protocol's own ADMISSION-LIMIT refusals — governance-set bounds on
- * what a new loan may look like (risk limits, the term cap). Every loan a
+ * what a new loan may look like (risk limits, the term cap, an asset's
+ * exposure limit). Every loan a
  * scenario creates has a fixed shape, and a valid governance setting can make
  * the deployment refuse it on one of these limits. That is the scenario's
  * ENVELOPE, not a broken flow, so it is reported as DID NOT RUN naming the
@@ -226,7 +232,7 @@ export async function offerParams(overrides = {}) {
  * scenario creates can be outside it silently. Any OTHER refusal still
  * aborts (createOffer) or comes back as a refusal the scenario asserts on.
  */
-const ADMISSION_LIMITS = new Set(['HealthFactorTooLow', 'LTVExceeded', 'InitLtvAboveTier', 'CollateralBelowRequired', 'MinCollateralBelowFloor', 'OfferDurationExceedsCap']);
+const ADMISSION_LIMITS = new Set(['HealthFactorTooLow', 'LTVExceeded', 'InitLtvAboveTier', 'CollateralBelowRequired', 'MinCollateralBelowFloor', 'OfferDurationExceedsCap', 'ExposureLimitReached']);
 const requireAdmissible = (what, reason) => requireEnvelope('admission limits', !ADMISSION_LIMITS.has(refusalName(reason)),
   `the deployment refuses the scenario's ${what} on its own admission limit: ${reason}`);
 const refusalName = (reason) => String(reason ?? '').split('(')[0];
@@ -320,27 +326,37 @@ async function offerStake(creator, p) {
  * The full `createOffer` argument list for `creator` posting `p`: the offer,
  * its `validUntil`, and the creator's signed `OfferPost` commitment in its
  * vault's EIP-712 domain. Use for every write and dry run of `createOffer`.
+ *
+ * `takeoverLoanId` names the loan a takeover offer agrees to take over
+ * (`createTakeoverOffer`): the commitment is then a `TakeoverPost`, which
+ * carries that id after its header, and the id leads the argument list.
  */
-export async function createOfferArgs(creator, p) {
+export async function createOfferArgs(creator, p, takeoverLoanId) {
+  const takeover = takeoverLoanId !== undefined;
   const vault = await predictedVaultAddress(creator);
   const [setAsideAsset, setAsideTokenId, setAsideAmount] = await offerStake(creator, p);
   const nonce = BigInt(`0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`);
   const deadline = BigInt(await chainNow()) + BigInt(COMMITMENT_DEADLINE_SECONDS);
   const sig = await walletFor(creator).signTypedData({
     domain: { name: 'Vaipakam Vault', version: '1', chainId: forkChain.id, verifyingContract: vault },
-    types: { OfferPost: [...OFFER_POST_HEADER, ...OFFER_FIELDS] },
-    primaryType: 'OfferPost',
-    message: { nonce, deadline, setAsideAsset, setAsideTokenId, setAsideAmount, ...p },
+    types: takeover
+      ? { TakeoverPost: [...OFFER_POST_HEADER, { name: 'loanId', type: 'uint256' }, ...OFFER_FIELDS] }
+      : { OfferPost: [...OFFER_POST_HEADER, ...OFFER_FIELDS] },
+    primaryType: takeover ? 'TakeoverPost' : 'OfferPost',
+    message: { nonce, deadline, setAsideAsset, setAsideTokenId, setAsideAmount, ...(takeover ? { loanId: takeoverLoanId } : {}), ...p },
   });
-  return [p, await txValidUntil(), { proof: PROOF_SIG, nonce, deadline, sig }];
+  const args = [p, await txValidUntil(), { proof: PROOF_SIG, nonce, deadline, sig }];
+  return takeover ? [takeoverLoanId, ...args] : args;
 }
 
-export async function createOffer(creator, overrides = {}) {
+/** Post an offer; with `takeoverLoanId`, a borrower's offer to take over that loan. */
+export async function createOffer(creator, overrides = {}, takeoverLoanId) {
+  const functionName = takeoverLoanId === undefined ? 'createOffer' : 'createTakeoverOffer';
   const offer = await offerParams(overrides);
-  const args = await createOfferArgs(creator, offer);
-  const sim = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer', args, creator.address);
-  if (!sim.ok) { requireAdmissible('offer', sim.name); throw new Error(`createOffer would revert: ${sim.name}`); }
-  const receipt = await tx(creator, { address: DIAMOND, abi: ABIS.offerCreate, functionName: 'createOffer', args }, 'createOffer');
+  const args = await createOfferArgs(creator, offer, takeoverLoanId);
+  const sim = await simulate(DIAMOND, ABIS.offerCreate, functionName, args, creator.address);
+  if (!sim.ok) { requireAdmissible('offer', sim.name); throw new Error(`${functionName} would revert: ${sim.name}`); }
+  const receipt = await tx(creator, { address: DIAMOND, abi: ABIS.offerCreate, functionName, args }, functionName);
   return { offerId: BigInt(sim.result), offer, gas: receipt.gasUsed };
 }
 
@@ -430,6 +446,18 @@ export async function acceptStoredOffer(offerId, acceptor, overrides = {}) {
 }
 
 /**
+ * Move the fork to `at`, if it is not there yet. The latest BLOCK must have
+ * reached it, not the next one: a dry run reads the latest block's time, so a
+ * second short is a refusal.
+ */
+async function advanceTo(at) {
+  const now = BigInt(await chainNow());
+  if (at <= now) return;
+  await rpc('evm_increaseTime', [Number(at - now)]);
+  await rpc('evm_mine');
+}
+
+/**
  * #3443 — an offer can be filled only once its terms have stood the
  * Diamond's minimum age (`getMinTermsAgeSec`). A live taker simply arrives
  * later; a scenario that posts and accepts back to back advances the fork by
@@ -440,12 +468,19 @@ export async function waitOutTermsAge(offerId) {
   if (minAge === null) return; // a Diamond without the rule
   const { termsSetAt } = await read(ABIS.offerCancel, 'getOffer', [offerId]);
   if (!termsSetAt) return; // terms that carry no age
-  const readyAt = BigInt(termsSetAt) + BigInt(minAge);
-  const now = BigInt(await chainNow());
-  if (readyAt > now + 1n) {
-    await rpc('evm_increaseTime', [Number(readyAt - now)]);
-    await rpc('evm_mine');
-  }
+  await advanceTo(BigInt(termsSetAt) + BigInt(minAge));
+}
+
+/**
+ * A borrower side that is new to its holder cannot start a holder's step (a
+ * sale of its collateral, a repayment from its vault) until the holder's
+ * wait has passed (`BorrowerSideNewlyHeld`). A live borrower simply comes
+ * back later; a scenario that opens a loan and sells at once advances the
+ * fork to the moment the chain itself names, never otherwise.
+ */
+export async function waitOutHolderStep(loanId, borrower) {
+  const [, opensAt] = await read(ABIS.vaultOutflow, 'holderStepBlocker', [loanId, borrower.address]);
+  await advanceTo(opensAt);
 }
 
 export async function acceptOffer(offerId, offer, acceptor, creator, overrides = {}) {
@@ -712,23 +747,32 @@ const LIEN_FIELDS = ['lienUser', 'lienAsset', 'lienTokenId', 'lienAmount', 'lien
  *   correctly owned token pointing at another loan or the other role, or that
  *   left the holder→positions index stale, changes this field.
  *
- * A token that does not exist (burned, never minted) carries none of them, so
- * all three read `null` with its holder; a step that burns a token states only
- * `…NftOwner: null` and the rest follow (`expectPosition`).
+ * - `…NftRetired`: whether the token is a finished receipt: its side has
+ *   claimed, or a sale or handover replaced it.
+ *
+ * A token that does not exist (never minted) carries none of them, so
+ * all of them read `null` with its holder.
  */
-const NFT_SIDE_FIELDS = (side) => [`${side}NftOwner`, `${side}NftStatus`, `${side}NftLock`, `${side}NftBinding`];
+const NFT_SIDE_FIELDS = (side) => [`${side}NftOwner`, `${side}NftStatus`, `${side}NftLock`, `${side}NftRetired`, `${side}NftBinding`];
 export const POSITION_FIELDS = [...LOAN_FIELDS, ...NFT_SIDE_FIELDS('lender'), ...NFT_SIDE_FIELDS('borrower'), ...LIEN_FIELDS];
 
 /**
  * The position statuses a position NFT records, by the specification's names:
  * a loan's NFTs read "Loan Initiated" from the fill, "Loan Defaulted" or
- * "Loan Liquidated" after a forced close, and are "Loan Closed" and burned as
- * their side is claimed. Indices are the `LoanPositionStatus` enum's.
+ * "Loan Liquidated" after a forced close, and "Loan Closed" once their side is
+ * claimed, or once a sale or a handover replaced it. Either way the token
+ * stays with its holder. Indices are the `LoanPositionStatus` enum's.
  */
 export const NFT_STATUS = {
   None: 0, OfferCreated: 1, LoanInitiated: 2, LoanRepaid: 3, LoanDefaulted: 4,
   LoanLiquidated: 5, LoanClosed: 6, LoanFallbackPending: 7,
 };
+
+/**
+ * One side after its claim: its NFT is KEPT, with its holder, and reads
+ * "Loan Closed" and retired — a finished position is marked, never burned.
+ */
+export const claimedNft = (side) => ({ [`${side}NftStatus`]: NFT_STATUS.LoanClosed, [`${side}NftRetired`]: true });
 
 /** Both position NFTs recording `status` — the shape every terminal step states. */
 export const bothNfts = (status) => ({ lenderNftStatus: status, borrowerNftStatus: status });
@@ -765,12 +809,18 @@ export async function creationFields(receipt, offerId, durationDays, acceptor, {
     // loan has no daily deduction, so it stays unset.
     lastPeriodicInterestSettledAt: at, lastDeductTime: rental ? at : 0n,
     interestSettled: 0n,
+    // #3649 — the term the opening fee paid for, counted from the start. An
+    // NFT rental pays no opening fee, so it records none.
+    lifTermOrigin: rental ? 0n : at, lifPaidDays: rental ? 0 : Number(durationDays),
+    // No scenario links an offer's rate to a reference.
+    rateFromLink: false,
     lenderDiscountAccAtInit: 0n, borrowerDiscountAccAtInit: 0n,
     matcher: acceptor, lenderNotifBilled: false, borrowerNotifBilled: false, riskAndTermsConsentFromBoth: true,
     // Both position NFTs: "Loan Initiated" from the fill, unlocked, and each
     // naming this loan and its own side.
     lenderNftStatus: NFT_STATUS.LoanInitiated, borrowerNftStatus: NFT_STATUS.LoanInitiated,
     lenderNftLock: NFT_LOCK.None, borrowerNftLock: NFT_LOCK.None,
+    lenderNftRetired: false, borrowerNftRetired: false,
     lenderNftBinding: 'ok', borrowerNftBinding: 'ok',
   };
 }
@@ -782,9 +832,9 @@ const lower = (v) => (typeof v === 'string' ? v.toLowerCase() : v);
 
 /**
  * The holder of a position NFT, or `null` when the token does not exist
- * (burned, or never minted). ONLY that revert — `ERC721NonexistentToken` —
+ * (never minted). ONLY that revert — `ERC721NonexistentToken` —
  * reads as `null`; a transport error or any other failure is rethrown, so a
- * flaky read can never be reported as a burned receipt.
+ * flaky read can never be reported as a missing receipt.
  */
 async function nftOwner(tokenId) {
   try { return lower(await readPositionNft('ownerOf', [tokenId])); }
@@ -797,8 +847,8 @@ export const positionNftOwner = nftOwner;
 
 /**
  * One side's position NFT as the chain records it: its holder, status, lock
- * and binding (see `NFT_SIDE_FIELDS`), or all four `null` when the token does
- * not exist. The binding reads the token's own record (`getNFTPositionSummary`,
+ * and binding (see `NFT_SIDE_FIELDS`), or all of them `null` when the token
+ * does not exist. The binding reads the token's own record (`getNFTPositionSummary`,
  * the same one `tokenURI` renders) and walks the holder's enumerated tokens, so
  * both directions of the token↔position link are checked.
  */
@@ -806,7 +856,7 @@ async function nftSide(side, tokenId, loanId) {
   const owner = await nftOwner(tokenId);
   const out = { [`${side}NftOwner`]: owner };
   if (owner === null) {
-    return { ...out, [`${side}NftStatus`]: null, [`${side}NftLock`]: null, [`${side}NftBinding`]: null };
+    return { ...out, [`${side}NftStatus`]: null, [`${side}NftLock`]: null, [`${side}NftRetired`]: null, [`${side}NftBinding`]: null };
   }
   const summary = await read(ABIS.metrics, 'getNFTPositionSummary', [tokenId]);
   const held = await readPositionNft('balanceOf', [owner]);
@@ -822,8 +872,25 @@ async function nftSide(side, tokenId, loanId) {
     ...out,
     [`${side}NftStatus`]: Number(await read(ABIS.nft, 'nftStatusOf', [tokenId])),
     [`${side}NftLock`]: Number(await read(ABIS.nft, 'positionRoute', [tokenId])),
+    [`${side}NftRetired`]: await read(ABIS.nft, 'isPositionRetired', [tokenId]),
     [`${side}NftBinding`]: binding,
   };
+}
+
+/**
+ * A sale or handover mints the incoming side a NEW token. The one it replaces
+ * is not burned: it stays with its former holder as a retired receipt that
+ * reads "Loan Closed", is on no route and is no side of the loan any more.
+ */
+export async function expectReplacedToken(id, name, oldTokenId, newTokenId, formerHolder) {
+  const owner = await nftOwner(oldTokenId);
+  const status = owner === null ? null : Number(await read(ABIS.nft, 'nftStatusOf', [oldTokenId]));
+  const route = owner === null ? null : Number(await read(ABIS.nft, 'positionRoute', [oldTokenId]));
+  const retired = owner === null ? null : await read(ABIS.nft, 'isPositionRetired', [oldTokenId]);
+  return check(id, name,
+    newTokenId !== oldTokenId && owner === lower(formerHolder.address) && retired === true
+      && status === NFT_STATUS.LoanClosed && route === NFT_LOCK.None,
+    `token ${oldTokenId} -> ${newTokenId}; old: owner=${owner} retired=${retired} status=${status} route=${route}`);
 }
 
 /** The position as the chain reports it now. */
@@ -861,13 +928,21 @@ export function termsFromOffer(offer) {
  * configuration, read from its getters, plus the asset-derived risk stamps as
  * the chain reports them for the collateral.
  */
-export async function liveStamps(termDays) {
+export async function liveStamps(termDays, collateralAsset) {
   const fees = await liveFees();
   const [lenderBonusBps, treasuryBps] = await read(ABIS.config, 'getFallbackSplit');
+  const [handlingBps, , maxIncentiveBps] = await read(ABIS.config, 'getLiquidationConfig');
+  // The discounted liquidation's tier: none for an asset with no liquidity
+  // tier at opening, else its close-out tier, with that tier's discount.
+  const openingTier = Number(await read(ABIS.oracle, 'getEffectiveLiquidityTier', [collateralAsset]));
+  const discountTier = openingTier === 0 ? 0 : Number(await read(ABIS.oracle, 'getEffectiveCloseOutLiquidityTier', [collateralAsset]));
+  const discounts = await read(ABIS.config, 'getTierLiqDiscountBps');
   return {
     treasuryFeeBpsAtInit: fees.treasuryFeeBps, loanInitiationFeeBpsAtInit: lifStampBps(termDays, fees),
     minHealthFactorAtInit: await read(ABIS.risk, 'getMinHealthFactor'),
     fallbackLenderBonusBpsAtInit: lenderBonusBps, fallbackTreasuryBpsAtInit: treasuryBps,
+    liquidationHandlingFeeBpsAtInit: handlingBps, maxLiquidatorIncentiveBpsAtInit: maxIncentiveBps,
+    liqDiscountTierAtInit: discountTier, liqDiscountBpsAtInit: discountTier === 0 ? 0 : discounts[discountTier - 1],
   };
 }
 
@@ -886,12 +961,6 @@ export async function expectPosition(id, name, loanId, before, changes) {
   }
   const want = before ? { ...before } : Object.fromEntries(CHAIN_ASSIGNED_AT_CREATION.map((k) => [k, ANY]));
   for (const [k, v] of Object.entries(changes)) want[k] = lower(v);
-  // A burned token carries no status, lock or binding: stating its holder as
-  // `null` states the rest, unless the step names them itself.
-  for (const side of ['lender', 'borrower']) {
-    if (changes[`${side}NftOwner`] !== null) continue;
-    for (const k of NFT_SIDE_FIELDS(side).slice(1)) if (!(k in changes)) want[k] = null;
-  }
   const after = await positionOf(loanId);
   const wrong = POSITION_FIELDS.filter((k) => want[k] !== ANY && String(after[k]) !== String(want[k]))
     .map((k) => `${k}: got ${after[k]} want ${want[k]}`);
@@ -901,18 +970,34 @@ export async function expectPosition(id, name, loanId, before, changes) {
 }
 
 /**
- * One claim, asserted the one way every claim must be: an exact ledger (the
- * claimant's credited share leaves their vault for their wallet, nothing
- * else moves) AND the whole position afterwards (their NFT burned, plus
- * whatever the claim is meant to change — the lien released, the loan
- * settled). Returns the position after, for the next claim to compare to.
+ * One claim, asserted the one way every claim must be. What a loan owes a
+ * side is already in that side's own VAULT when it claims, and only the
+ * owner's own withdrawal ever pays a wallet, so the claim itself moves NO
+ * token: the ledger is exactly empty. What it does is free the money: `owed`
+ * maps each token to the claimant's share, and the vault's free (unreserved)
+ * balance must rise by exactly that, and by nothing for any other token.
+ *
+ * The whole position is asserted too: the claimed side's NFT kept and marked
+ * "Loan Closed", plus what `changes` states — the lien released, the loan
+ * settled. Returns the position after, for the next claim to compare to.
  */
-export async function claimAndExpect({ id, who, account, fn, loanId, tokens, holders, moves, before, changes }) {
+export async function claimAndExpect({ id, who, account, fn, loanId, tokens, holders, owed, before, changes = {} }) {
+  const side = { claimAsLender: 'lender', claimAsBorrower: 'borrower' }[fn];
   const { tx } = await import('./chain.mjs');
   const pre = await snapshot(tokens, holders);
+  const vault = await vaultAddressFor(account);
+  const free = async () => Object.fromEntries(await Promise.all(Object.entries(tokens)
+    .map(async ([name, token]) => [name, await read(ABIS.metrics, 'getFreeBalance', [account.address, token, 0n, await balanceOf(token, vault)])])));
+  const freeBefore = await free();
   const receipt = await tx(account, { address: DIAMOND, abi: ABIS.claim, functionName: fn, args: [loanId] }, fn);
   const post = await snapshot(tokens, holders);
-  expectLedger(id, `the ${who}'s claim moves exactly their credited share, vault → wallet, and nothing else`, pre, post, moves, `gas=${receipt.gasUsed}`);
-  await expectPosition(`${id}.pos`, `after the ${who}'s claim the position changes exactly as stated`, loanId, before, changes);
+  expectLedger(id, `the ${who}'s claim moves no token: their share is already in their own vault`, pre, post, {}, `gas=${receipt.gasUsed}`);
+  const freeAfter = await free();
+  const strange = Object.keys(owed).filter((k) => !(k in tokens));
+  if (strange.length) throw new TypeError(`claimAndExpect(${id}): unwatched token(s) ${strange.join(', ')}`);
+  const freed = Object.keys(tokens).map((k) => [k, freeAfter[k] - freeBefore[k], owed[k] ?? 0n]);
+  check(`${id}.free`, `the ${who}'s claim frees exactly their share: that much of their vault, and no more, stops being reserved`,
+    freed.every(([, got, want]) => got === want), freed.map(([k, got, want]) => `${k}: freed ${got} want ${want}`).join('; '));
+  await expectPosition(`${id}.pos`, `after the ${who}'s claim the position changes exactly as stated`, loanId, before, { ...claimedNft(side), ...changes });
   return positionOf(loanId);
 }

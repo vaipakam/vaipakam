@@ -58,7 +58,7 @@ Environment:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `FORK_RPC_URL` | `http://127.0.0.1:8545` | the fork node |
-| `FORK_CHAIN_SLUG` | `base-sepolia` | which `contracts/deployments/<slug>/addresses.json` to read. The scenarios drive the deployment's **testnet fixtures** (faucet tokens, owner-gated feeds, a mock v3 pool and swap venue), and today only `base-sepolia`'s artifact carries them; any other slug stops before running, naming the missing fixtures |
+| `FORK_CHAIN_SLUG` | `base-sepolia` | which `contracts/deployments/<slug>/addresses.json` to read. The scenarios drive the deployment's **testnet fixtures** (faucet tokens, owner-gated feeds, a mock v3 pool and swap venue), which the `base-sepolia`, `arb-sepolia` and `bnb-testnet` artifacts carry; a slug without them stops before running, naming the missing fixtures |
 
 A deploy rehearsal runs this driver on its own forks, before a deploy, when
 `script/rehearse.sh` is given `RH_FORK_SCENARIOS=1` (run `npm ci` here first).
@@ -158,6 +158,10 @@ live values it binds to rather than assuming, are worth naming:
   a hard-coded slot. A deployment that does not register the mock venue, or
   registers it but has disabled it, is out of envelope and the run stops,
   naming which.
+- **Lowering the finer-cadence principal threshold**, on the fork only, to the
+  value of A9's own loan where the deployment's is higher: a loan large enough
+  for the default threshold needs more collateral than one asset's exposure
+  limit admits.
 - **`setCode` for a stub sanctions oracle**, because this driver has no
   Solidity compiler. The stub is a ten-byte runtime that answers `true` to
   everything; the Diamond itself is never patched.
@@ -183,12 +187,13 @@ so a run certifies exactly this, for every step a row is written about:
    position NFTs, and every field of the collateral lien — each changed to
    the stated value or exactly as it was (`expectPosition`), and every claim
    through `claimAndExpect`. For each position NFT that means its holder, the
-   position status it records, its transfer lock, and its binding: that the
-   token names this loan and its own side, and that its holder's enumerated
-   token list contains it. So a sale, handover or refinance that mints a
-   correctly owned token pointing at another loan or role fails, and so does
-   a live sale or offset link that leaves the NFT transferable (each such
-   window is also probed with a transfer, refused `ERC721Locked`).
+   position status it records, its route, whether it is retired, and its
+   binding: that the token names this loan and its own side, and that its
+   holder's enumerated token list contains it. So a sale, handover or
+   refinance that mints a correctly owned token pointing at another loan or
+   role fails. A finished token is kept, not burned: after its side's claim, or
+   once a sale or handover replaced it (`expectReplacedToken`), it stays with
+   its holder, retired and reading "Loan Closed".
 3. **Refusals by name**, with the probe set up so only the guard under test
    can refuse.
 4. **No configurable number written in**: read from the chain or derived
@@ -200,7 +205,7 @@ a fixed shape, which is itself an envelope: the shared `createOffer` /
 `acceptOffer` treat a refusal on one of the protocol's own admission limits
 (`HealthFactorTooLow`, `LTVExceeded`, `InitLtvAboveTier`,
 `CollateralBelowRequired`, `MinCollateralBelowFloor`,
-`OfferDurationExceedsCap`) as DID NOT RUN, naming the refusal; any other
+`OfferDurationExceedsCap`, `ExposureLimitReached`) as DID NOT RUN, naming the refusal; any other
 refusal is a broken flow or a refusal the scenario asserts on. Every step's
 position check compares against a snapshot taken BEFORE that step.
 
@@ -222,9 +227,15 @@ A3.6b, A3.12b and A3.13b for the default and the two liquidations. A deployment
 still on the old sell-everything facets refuses the three-argument calls, so
 the scenarios run only against a chain that carries the new rule.
 
+**What a claim does.** Everything a loan owes a side is paid into that
+side's own vault, and only the owner's own withdrawal reaches a wallet. So
+every claim is asserted twice over: it moves no token at all, and the vault's
+free balance (`getFreeBalance`) rises by exactly that side's share, in each
+watched token.
+
 **Read from the specification, where it is not explicit**: the specification
 names "Loan Initiated" at the fill, "Loan Defaulted" or "Loan Liquidated"
-after a forced close, and "Loan Closed" then burned on each side's claim. It
+after a forced close, and "Loan Closed" on each side's claim. It
 does not name the status between a repayment and the claims, which the
 scenarios state as "Loan Repaid". Nor does it say which forced-close path
 records which of its two names; every forced close here sells collateral,
@@ -289,7 +300,7 @@ this harness and are worth keeping:
   stated value or stay exactly as it was. A position the step creates passes
   `before = null` and states every field except `CHAIN_ASSIGNED_AT_CREATION`
   (ids, timestamps, accumulators), building its terms with
-  `termsFromOffer(storedOffer)` and its stamps with `liveStamps(durationDays)`; `ANY` is
+  `termsFromOffer(storedOffer)` and its stamps with `liveStamps(durationDays, collateralAsset)`; `ANY` is
   only for a token id a step re-mints on an existing position. A row that checks one field of a position
   leaves every other field unchecked, and adding them row by row never ends.
 - **An input a scenario CHOOSES is derived, or declared.** The same holds

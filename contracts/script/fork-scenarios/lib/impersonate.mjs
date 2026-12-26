@@ -9,9 +9,8 @@
  * Impersonation is the fork's own cheatcode, available on both Anvil and
  * `hardhat node`; nothing here weakens the deployed contracts.
  */
-import { pub, forkChain, rpc, walletFor } from './chain.mjs';
-import { createWalletClient, http } from 'viem';
-import { RPC_URL } from './chain.mjs';
+import { pub, forkChain, forkTransport, rpc, walletFor } from './chain.mjs';
+import { createWalletClient } from 'viem';
 
 const OWNABLE = [{ type: 'function', name: 'owner', inputs: [], outputs: [{ type: 'address' }], stateMutability: 'view' }];
 
@@ -20,7 +19,7 @@ export async function sendAs(who, params) {
   await rpc('hardhat_impersonateAccount', [who]);
   await rpc('hardhat_setBalance', [who, '0x56BC75E2D63100000']); // 100 ETH for gas
   try {
-    const wallet = createWalletClient({ account: who, chain: forkChain, transport: http(RPC_URL) });
+    const wallet = createWalletClient({ account: who, chain: forkChain, transport: forkTransport });
     const hash = await wallet.writeContract({ ...params, account: who, chain: forkChain });
     const receipt = await pub.waitForTransactionReceipt({ hash });
     if (receipt.status !== 'success') throw new Error(`${params.functionName}: mined but reverted`);

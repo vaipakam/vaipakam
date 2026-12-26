@@ -69,7 +69,12 @@ export const forkChain = defineChain({
   rpcUrls: { default: { http: [RPC_URL] } },
 });
 
-export const pub = createPublicClient({ chain: forkChain, transport: http(RPC_URL) });
+// A fork reads state it does not hold yet from its upstream node, so a single
+// call may wait on many upstream reads. viem's 10-second default would abort a
+// scenario that is only slow, and its retry would send a transaction twice.
+export const forkTransport = http(RPC_URL, { timeout: 300_000 });
+
+export const pub = createPublicClient({ chain: forkChain, transport: forkTransport });
 
 // Resolved by `resolveLive()`, which the runner calls AFTER its first
 // `evm_mine`: a hardhat node refuses `eth_call` at a fresh fork's own block,
@@ -150,7 +155,7 @@ export async function resolveLive() {
 export const [lender, borrower, outsider] = [0, 1, 2].map(() => privateKeyToAccount(generatePrivateKey()));
 
 export const walletFor = (account) =>
-  createWalletClient({ account, chain: forkChain, transport: http(RPC_URL) });
+  createWalletClient({ account, chain: forkChain, transport: forkTransport });
 
 /** Minimal ERC-20 surface: the faucet mocks expose an open `mint`. */
 export const ERC20 = [

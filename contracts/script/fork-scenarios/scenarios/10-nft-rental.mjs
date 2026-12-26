@@ -11,7 +11,7 @@
  */
 import { zeroAddress } from 'viem';
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, STATUS, acceptStoredOffer, approveDiamond, delta, expectPosition, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, STATUS, acceptStoredOffer, approveDiamond, claimAndExpect, delta, expectPosition, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
@@ -147,12 +147,12 @@ export async function run() {
   // The money, computed independently of what the close did (spec: on an
   // early close the lender is owed the rent for the days used, net of the
   // treasury's fee on it; the renter is owed the unused prepay AND the whole
-  // buffer back). Whole days used, measured from the rental's start to the
-  // close block.
+  // buffer back). A started day is owed, so the days used are the
+  // time from the rental's start to the close block, rounded UP.
   const closeAt = BigInt((await pub.getBlock({ blockNumber: closed.blockNumber })).timestamp);
   // Derived from the PRE-close record, so a close that corrupted the record
   // cannot also move the expectation it is checked against.
-  const daysUsed = (closeAt - BigInt(loanBeforeClose.startTime)) / 86_400n;
+  const daysUsed = (closeAt - BigInt(loanBeforeClose.startTime) + 86_399n) / 86_400n;
   const usedRent = DAILY_FEE * daysUsed;
   const toTreasury = (usedRent * BigInt(loanBeforeClose.treasuryFeeBpsAtInit)) / 10_000n;
   const lenderShare = usedRent - toTreasury;
@@ -166,34 +166,25 @@ export async function run() {
 
   await expectPosition('A10.6c', 'the early close changes the rental position exactly as stated, against the pre-close snapshot: status Repaid on the loan and both position NFTs',
     loanId, preClosePos, { status: STATUS.Repaid, ...bothNfts(NFT_STATUS.LoanRepaid) });
-  // Claims — each side withdraws exactly its independently computed share,
-  // spends its position NFT, and with both claimed the rental settles.
-  let rentalPos = await positionOf(loanId);
-  for (const [who, side, acct, fn, owed] of [
-    ['lender', 'lender', lender, 'claimAsLender', lenderShare],
-    ['renter', 'borrower', borrower, 'claimAsBorrower', renterBack],
-  ]) {
-    const before = await snapshot(tokens, holders);
-    const r = await tx(acct, { address: DIAMOND, abi: ABIS.claim, functionName: fn, args: [loanId] }, fn);
-    const after = await snapshot(tokens, holders);
-    expectLedger(`A10.7.${who}`, `after the early close the ${who} claims exactly their share from their vault to their wallet`,
-      before, after, { [`prepay.${side}Vault`]: -owed, [`prepay.${side}EOA`]: owed }, `gas=${r.gasUsed} owed=${f18(owed)}`);
-    // The lender's claim is what returns the rented NFT — checked right after
-    // THAT claim, so a later claim cannot be the one that moved it.
-    if (who === 'lender') {
-      const afterLenderClaim = await pub.readContract({ address: nft, abi: NFT, functionName: 'ownerOf', args: [tokenId] });
-      check('A10.8', 'the lender\'s claim itself returns the NFT to the lender\'s wallet',
-        afterLenderClaim.toLowerCase() === lender.address.toLowerCase(), `ownerOf after the lender's claim=${afterLenderClaim}`);
-    }
-    const last = side === 'borrower';
-    await expectPosition(`A10.7.${who}.pos`, `after the ${who}'s claim the rental position changes exactly: their NFT burned${last ? ', and with both sides claimed the rental Settled' : ''}`,
-      loanId, rentalPos, { [`${side}NftOwner`]: null, ...(last ? { status: STATUS.Settled } : {}) });
-    rentalPos = await positionOf(loanId);
-  }
-  const finalOwner = await pub.readContract({ address: nft, abi: NFT, functionName: 'ownerOf', args: [tokenId] });
+  // Claims — no token moves, the prepay token or the NFT: each side's share is
+  // already in its own vault, free once claimed, and with both claimed the
+  // rental settles.
+  const ownerNow = () => pub.readContract({ address: nft, abi: NFT, functionName: 'ownerOf', args: [tokenId] });
+  const lenderClaimed = await claimAndExpect({
+    id: 'A10.7.lender', who: 'lender', account: lender, fn: 'claimAsLender', loanId, tokens, holders, before: await positionOf(loanId),
+    owed: { prepay: lenderShare },
+  });
+  const afterLenderClaim = await ownerNow();
+  check('A10.8', 'the lender\'s claim leaves the rented NFT in the lender\'s own vault, where the owner may withdraw it',
+    afterLenderClaim.toLowerCase() === lenderVault.toLowerCase(), `ownerOf after the lender's claim=${afterLenderClaim}`);
+  await claimAndExpect({
+    id: 'A10.7.renter', who: 'renter', account: borrower, fn: 'claimAsBorrower', loanId, tokens, holders, before: lenderClaimed,
+    owed: { prepay: renterBack },
+    changes: { status: STATUS.Settled },
+  });
+  const finalOwner = await ownerNow();
   check('A10.8b', 'and the renter\'s claim leaves it there',
-    finalOwner.toLowerCase() === lender.address.toLowerCase(),
-    `ownerOf after both claims=${finalOwner}`);
+    finalOwner.toLowerCase() === lenderVault.toLowerCase(), `ownerOf after both claims=${finalOwner}`);
 
   // Conservation: across the whole rental, the prepay token moved only
   // between the parties and the treasury — nothing created or lost.

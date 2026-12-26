@@ -19,7 +19,7 @@ import { ABIS, approveDiamond, delta, expectPosition, mint, offerParams, openLoa
 import { f18 } from '../lib/chain.mjs';
 import { sendAs, warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
-import { cannotContinue, check, expectEq, expectLedger, observe, expectRefusal, requireEnvelope } from '../lib/report.mjs';
+import { cannotContinue, check, expectEq, expectLedger, observe, expectRefusal } from '../lib/report.mjs';
 import { FORCED_SALE_KIND, dynamicIncentiveBps, forcedCloseWaterfall, forcedSaleQuote } from '../lib/flow.mjs';
 
 const MONTHLY = 1;
@@ -101,18 +101,21 @@ async function runPeriodic(initial) {
     `value=${f18(smallValue)} threshold=${f18(threshold)} -> ${small.ok ? 'admitted' : small.name}`);
 
   // ---------------------------------------- a periodic loan, settled
-  // A fixed 100,000-token principal (and the collateral and mints sized for
-  // it). Admission needs its live numeraire value to reach the threshold, so
-  // that is this file's envelope: a deployment configured above it does not
-  // run the settlement paths, rather than reporting the refusal as a defect.
-  const PRINCIPAL = parseUnits('100000', 18);
+  // A 20,000-token principal with 25 collateral, small enough for the
+  // collateral's exposure limit. Admission needs its live numeraire value to
+  // reach the finer-cadence threshold; where the deployment's own threshold is
+  // higher, the fork's admin lowers it to that value (on the FORK only, as
+  // the switch above), within the setter's own bounds.
+  const PRINCIPAL = parseUnits('20000', 18);
+  const PLEDGE = parseUnits('25', 18);
   const [pPrice, pFeedDec] = await read(ABIS.oracle, 'getAssetPrice', [lending]);
   const principalValue = (PRINCIPAL * pPrice) / 10n ** BigInt(pFeedDec);
-  requireEnvelope('minPrincipalForFinerCadence', principalValue >= threshold,
-    `the probe principal's ${f18(principalValue)} numeraire value is below the live threshold ${f18(threshold)}`);
+  if (principalValue < threshold) {
+    await sendAs(ADMIN, { address: DIAMOND, abi: ABIS.numeraireConfig, functionName: 'setMinPrincipalForFinerCadence', args: [principalValue] });
+  }
   // Armed and above the threshold, so a failure to open is a broken flow —
   // `openLoan` throws and the file aborts rather than recording an INFO.
-  const { loanId } = await openLoan({ lender, borrower, amount: PRINCIPAL, collateralAmount: parseUnits('125', 18), durationDays: 90n, periodicInterestCadence: MONTHLY });
+  const { loanId } = await openLoan({ lender, borrower, amount: PRINCIPAL, collateralAmount: PLEDGE, durationDays: 90n, periodicInterestCadence: MONTHLY });
   const loan = await read(ABIS.loan, 'getLoanDetails', [loanId]);
   check('A9.7', 'a monthly-cadence loan opens once the feature is armed', String(loan.periodicInterestCadence) === String(MONTHLY),
     `loanId=${loanId} cadence=${loan.periodicInterestCadence} principal=${f18(loan.principal)} term=${loan.durationDays}d`);
@@ -167,21 +170,22 @@ async function runPeriodic(initial) {
   // Spec (periodic settlement reuses the liquidation policy, sell-to-need):
   // the settler earns the dynamic incentive and the treasury the handling
   // charge, both on the shortfall the sale settles, the charge subordinated to
-  // the lender; the lender receives the shortfall; the rest of the proceeds
-  // is the borrower's, paid to the borrower's wallet.
+  // the lender; the lender receives the shortfall net of the treasury's stamped
+  // share of interest; the rest of the proceeds
+  // is the borrower's, paid into the borrower's vault.
   const shortfallDue = preview[5];
   const sold = beforeAuto['collateral.borrowerVault'] - afterAuto['collateral.borrowerVault'];
   const proceeds = beforeAuto['lending.venue'] - afterAuto['lending.venue'];
   const toSettler = afterAuto['lending.settlerEOA'] - beforeAuto['lending.settlerEOA'];
   const toTreasury = afterAuto['lending.treasury'] - beforeAuto['lending.treasury'];
   const toLender = afterAuto['lending.lenderEOA'] - beforeAuto['lending.lenderEOA'] + (afterAuto['lending.lenderVault'] - beforeAuto['lending.lenderVault']);
-  const toBorrower = afterAuto['lending.borrowerEOA'] - beforeAuto['lending.borrowerEOA'];
+  const toBorrower = afterAuto['lending.borrowerVault'] - beforeAuto['lending.borrowerVault'];
   const [handlingFeeBps] = await read(ABIS.config, 'getLiquidationConfig');
   const settlerBps = await dynamicIncentiveBps(MOCKS.liquidToken, lending, sold, proceeds);
-  // A period settlement carries no treasury cut on the interest it delivers:
-  // the shortfall is the whole debt, and the lender's share is all of it.
+  // The shortfall is the whole debt and all of it is interest, so the
+  // treasury's stamped share of interest applies to it as to any interest paid.
   const w = forcedCloseWaterfall({
-    proceeds, incentiveBps: settlerBps, handlingBps: handlingFeeBps, treasuryFeeBps: 0n,
+    proceeds, incentiveBps: settlerBps, handlingBps: handlingFeeBps, treasuryFeeBps: autoPos.treasuryFeeBpsAtInit,
     principal: 0n, interest: shortfallDue, fee: 0n,
   });
   // The collateral leg too: exactly `sold` goes from the borrower's vault to
@@ -189,42 +193,41 @@ async function runPeriodic(initial) {
   const colMoved = Object.keys(afterAuto).filter((k) => k.startsWith('collateral.') && afterAuto[k] !== beforeAuto[k]);
   const colLegOk = afterAuto['collateral.venue'] - beforeAuto['collateral.venue'] === sold &&
     colMoved.every((k) => k === 'collateral.venue' || k === 'collateral.borrowerVault');
-  check('A9.11', 'an unpaid period is closed by selling exactly the quoted collateral (sell-to-need) — the loan stays Active, the settler earns the dynamic incentive and the treasury its subordinated handling charge on the shortfall, the lender receives the shortfall, the borrower the rest, and every unit is accounted',
+  check('A9.11', 'an unpaid period is closed by selling exactly the quoted collateral (sell-to-need) — the loan stays Active, the settler earns the dynamic incentive and the treasury its subordinated handling charge on the shortfall, the lender receives the shortfall net of the treasury\'s stamped share of interest, the borrower the rest, and every unit is accounted',
     String(autoLoan.status) === '0' && colLegOk && sold === quote &&
     loan.collateralAmount - autoLoan.collateralAmount === sold &&
     toSettler === w.bonus && toTreasury === w.treasury && toLender === w.lender && toBorrower === w.borrower &&
-    toLender === shortfallDue &&
+    w.allocated === shortfallDue &&
     toSettler + toTreasury + toLender + toBorrower === proceeds,
     `gas=${autoReceipt.gasUsed} sold=${f18(sold)} quote=${f18(quote)} proceeds=${f18(proceeds)} settler=${f18(toSettler)} (${settlerBps}bps of the shortfall) ` +
     `treasury=${f18(toTreasury)} (${handlingFeeBps}bps of the shortfall) lender=${f18(toLender)} borrower=${f18(toBorrower)} shortfall=${f18(shortfallDue)}`);
-  await expectPosition('A9.11c', 'the auto-settlement changes the position exactly: recorded collateral and lien down by the collateral sold, the period checkpointed and the lender\'s receipt booked as interest settled — principal, NFTs and status unchanged',
+  await expectPosition('A9.11c', 'the auto-settlement changes the position exactly: recorded collateral and lien down by the collateral sold, the period checkpointed and the shortfall the sale paid booked as interest settled — principal, NFTs and status unchanged',
     loanId, autoPos, {
       collateralAmount: autoPos.collateralAmount - sold, lienAmount: autoPos.lienAmount - sold,
       // The period closes: the checkpoint lands on the previewed period end,
-      // and what the lender received is booked as interest settled, so a
+      // and the shortfall the sale paid is booked as interest settled, so a
       // later repayment does not charge those days again.
-      lastPeriodicInterestSettledAt: preview[1], interestSettled: toLender,
+      lastPeriodicInterestSettledAt: preview[1], interestSettled: autoPos.interestSettled + shortfallDue,
     });
-  // The same settlement as an EXACT ledger, each holder on its own: an
-  // unflagged lender is paid directly to their WALLET (as a partial
-  // repayment pays them), so their vault must not move at all, and so is an
-  // unflagged borrower's extra.
-  expectLedger('A9.11d', 'the auto-settlement moves exactly: collateral vault → venue, proceeds venue → settler (incentive), treasury (handling), the lender\'s wallet (the shortfall) and the borrower\'s wallet (the rest); nothing else, both vaults\' lending balances and the Diamond untouched',
+  // The same settlement as an EXACT ledger, each holder on its own: the
+  // lender's net shortfall and the borrower's extra both land in that side's own
+  // VAULT, and no wallet but the settler's moves.
+  expectLedger('A9.11d', 'the auto-settlement moves exactly: collateral vault → venue, proceeds venue → settler (incentive), treasury (handling and its stamped share of the interest), the lender\'s vault (the shortfall net of that share) and the borrower\'s vault (the rest); nothing else, neither party\'s wallet and not the Diamond',
     beforeAuto, afterAuto, {
       'collateral.borrowerVault': -sold,
       'collateral.venue': sold,
       'lending.venue': -proceeds,
       'lending.settlerEOA': w.bonus,
       'lending.treasury': w.treasury,
-      'lending.lenderEOA': w.lender,
-      'lending.borrowerEOA': w.borrower,
+      'lending.lenderVault': w.lender,
+      'lending.borrowerVault': w.borrower,
     });
-  // What is booked as interest settled is exactly what the lender received,
-  // never more than the shortfall: the proceeds above it are the borrower's,
-  // not prepaid interest, so a later repayment or forced close credits back
-  // only what the lender actually has.
-  check('A9.11b', 'only the shortfall the lender received is booked as interest settled; the proceeds above it went to the borrower, not to the lender as prepaid interest',
-    toLender === shortfallDue && BigInt(autoLoan.interestSettled) - BigInt(autoPos.interestSettled) === toLender && toBorrower === w.borrower,
+  // What is booked as interest settled is exactly the shortfall the borrower's
+  // collateral paid (the lender's part and the treasury's share of it), never
+  // more: the proceeds above it are the borrower's, not prepaid interest, so a
+  // later repayment or forced close credits back only what was really paid.
+  check('A9.11b', 'only the shortfall the sale paid is booked as interest settled; the proceeds above it went to the borrower, not to the lender as prepaid interest',
+    BigInt(autoLoan.interestSettled) - BigInt(autoPos.interestSettled) === shortfallDue && toLender === w.lender && toBorrower === w.borrower,
     `lender=${f18(toLender)} shortfall=${f18(shortfallDue)} borrower=${f18(toBorrower)} interestSettled ${f18(autoPos.interestSettled)} -> ${f18(autoLoan.interestSettled)}`);
 
   const twice = await simulate(DIAMOND, ABIS.repayPeriodic, 'settlePeriodicInterest', [loanId, 0n, VENUE_ROUTE], outsider.address);
@@ -280,7 +283,7 @@ async function runPeriodic(initial) {
   // SMALLEST principal reduction the protocol accepts (the asset's
   // `minPartialBps` floor, or one unit if there is none). What it costs is
   // asserted exactly, not described.
-  const second = await openLoan({ lender, borrower, amount: PRINCIPAL, collateralAmount: parseUnits('125', 18), durationDays: 90n, periodicInterestCadence: MONTHLY, allowsPartialRepay: true });
+  const second = await openLoan({ lender, borrower, amount: PRINCIPAL, collateralAmount: PLEDGE, durationDays: 90n, periodicInterestCadence: MONTHLY, allowsPartialRepay: true });
   await warpPastPeriodGrace(second.loanId);
   const due = await read(ABIS.repayPeriodic, 'previewPeriodicSettle', [second.loanId]);
   const secondLoan = await read(ABIS.loan, 'getLoanDetails', [second.loanId]);
@@ -303,10 +306,10 @@ async function runPeriodic(initial) {
   // #3169 — interest accrued to the second.
   const payInterest = perSecondInterest(secondLoan.principal, secondLoan.interestRateBps, payAt - accrualStart);
   const payCut = (payInterest * BigInt(secondLoan.treasuryFeeBpsAtInit)) / 10_000n;
-  expectLedger('A9.13', 'the voluntary period payment costs exactly the interest accrued to now plus the minimum principal reduction, to the lender\'s wallet, the treasury fee on the interest only',
+  expectLedger('A9.13', 'the voluntary period payment costs exactly the interest accrued to now plus the minimum principal reduction, to the lender\'s vault, the treasury fee on the interest only',
     beforePay, afterPayBal, {
       'lending.borrowerEOA': -(payInterest + part),
-      'lending.lenderEOA': payInterest - payCut + part,
+      'lending.lenderVault': payInterest - payCut + part,
       'lending.treasury': payCut,
     }, `seconds=${payAt - accrualStart} interest=${f18(payInterest)} principalReduction=${f18(part)} (minPartialBps=${minPartialBps}) periodDue=${f18(due[3])}`);
   // Exactly ONE period closes: the stamp lands on the period end the
