@@ -657,6 +657,22 @@ else
   FAIL=1
 fi
 
+# ── 1g0. Deploy inputs guard ───────────────────────────────────────────
+# deploy-inputs.json names every variable a deploy reads, and a rehearsal's
+# verdict covers only what it names. A script that reads another one is refused
+# here, not found at the next rehearsal. Parser AST only, like 1g.
+echo
+echo "[predeploy 1g0/4] deploy inputs guard (#3891)"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/rehearsal-inputs.mjs" check; then
+  : # the script prints its own line
+else
+  echo "  ✗ deploy inputs guard failed — name the variable in deploy-inputs.json (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1g1. In-place change guard ─────────────────────────────────────────
 # A live network, main or test, takes new contract code by a fresh deploy.
 # Every script that changes deployed code in place asks the one rule,

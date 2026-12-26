@@ -241,6 +241,13 @@
       "reason": "Chain-prefixed variants of literal keys."
     },
     {
+      "path": "script/lib/HandoverPlan.sol",
+      "patterns": [
+        "*"
+      ],
+      "reason": "The bot-holder variables it names itself, one per role."
+    },
+    {
       "path": "script/Handover.s.sol",
       "patterns": [
         "*"

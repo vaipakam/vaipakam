@@ -414,6 +414,19 @@ export function readback(d, ctx) {
       else R.push(row('sources.swap', s, 'not stated in the file', `${n} routes`, INFO, 'swap routes'));
     }
 
+    // ── The gas token's price: the keeper values its own fees through it ─
+    {
+      const by = "the gas token's price";
+      const token = ctx.gasTokens?.[CHAINS[s].chainId]?.wrappedNativeToken;
+      const want = token ? `a price above zero for ${token}` : 'an entry in network-gas.json';
+      if (!token) R.push(row('sources.gasTokenPrice', s, want, 'none', NOT_MET, by));
+      else {
+        const r = ask(s, D, 'getNumeraireValue(address,uint256,bool)(uint256)', [token, '1000000000000000000', 'true']);
+        if (!r.ok) R.push(row('sources.gasTokenPrice', s, want, r.err, UNREADABLE, by));
+        else R.push(row('sources.gasTokenPrice', s, want, r.w[0] ?? 'nothing', /^[1-9][0-9]*$/.test(r.w[0] ?? '') ? MET : NOT_MET, by));
+      }
+    }
+
     // ── Service capacity escrow: bound where the file asks, and recorded ─
     // Its getter returns a tuple, so the deployment-getter rows below do not
     // reach it; an unbound escrow refuses every capacity deposit.
@@ -637,6 +650,8 @@ export function main(argv = process.argv.slice(2), { env = process.env, log = co
     selectors: expectedSelectors(),
     created: journalsScoped ? createdAddresses(broadcast, since) : null,
     manifest,
+    // The committed file, also in a rehearsal: an input, not a record.
+    gasTokens: readJson(join(CONTRACTS_DIR, 'deployments/network-gas.json'))?.networks,
     files: { exists: (s, f) => existsSync(join(recordsRoot, s, f)) },
     anchor: a === undefined ? d.rewards.anchor ?? undefined : Number(a),
   });

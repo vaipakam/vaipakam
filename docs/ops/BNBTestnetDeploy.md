@@ -121,6 +121,12 @@ replaces one exported by the shell, so a stale `.env` entry would win over a
 command-line prefix. Read it back before running. The runner pins 1 gwei gas
 on this chain (see the broadcast-mode quirk above).
 
+The rig also prices WBNB, the network's gas token, which the keeper values its
+fees through. It copies the price of the `testnetUsdFeed` named for chain 97 in
+`contracts/deployments/network-gas.json`, and stops before it sends anything
+when that feed is missing, is another pair or is more than a day old. The
+readback's `sources.gasTokenPrice` row checks that the price answers.
+
 ```bash
 # contracts/.env must hold:
 #   BNB_TESTNET_WETH_ADDRESS=0x6D874ff9a55517c61cECE2936B8F457a3ad9102d

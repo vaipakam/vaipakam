@@ -523,7 +523,8 @@ Deploys `DeployUniV3Adapter.s.sol` (PancakeSwap V3) at adapter index 0; skips
 bash contracts/script/deploy-testnet.sh <slug> --phase testnet-mocks
 ```
 
-`DeployTestnetMocks.s.sol`: faucet tokens/NFTs, their feeds, a registered
+`DeployTestnetMocks.s.sol`: faucet tokens/NFTs, their feeds, the price of the
+network's gas token (`contracts/deployments/network-gas.json`), a registered
 MockSwapAdapter, recorded under `.testnetMocks`. Never re-run without intent
 (a second run deploys a second rig and orphans faucet balances); marker
 `phase-testnet-mocks.done`. Check: `checkLiquidity(address)(uint8)` → 0 for
