@@ -12,7 +12,9 @@ name: Launch check
 # folders that record a Diamond (.github/scripts/launch-check-chains.mjs). The
 # secret never decides it: a listed chain with no RPC URL reports "check not
 # running, state unknown", and a secret key outside the set is ignored and
-# named in the summary.
+# counted, never printed. A listed chain with no record, or a list that names
+# no chain, is told by the `coverage` alert below, because such a chain has no
+# folder and so no job of its own; the other chains are checked all the same.
 #
 # One issue per chain, kept by alert-issue.yml through launch-check-chain.yml.
 # The issue names rows and states only (the design ruling), never what was
@@ -35,6 +37,7 @@ on:
       - '.github/scripts/launch-check-verdict.mjs'
       - '.github/workflows/launch-check.yml'
       - '.github/workflows/launch-check-chain.yml'
+      - 'contracts/script/LaunchCheck.s.sol' # its output is the verdict script's input
 
 permissions:
   contents: read # each chain's alert job adds issues: write for itself
@@ -65,6 +68,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       slugs: ${{ steps.plan.outputs.slugs }}
+      verdict: ${{ steps.plan.outcome }}
+      problems: ${{ steps.plan.outputs.problems }}
+      keys: ${{ steps.plan.outputs.keys }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
@@ -77,9 +83,38 @@ jobs:
           RPC_URLS: ${{ secrets.LAUNCH_CHECK_RPC_URLS }}
         run: node .github/scripts/launch-check-chains.mjs contracts/deployments
 
+  # The networks the plan could not cover (see above). `always()` so a planner
+  # that died is told too.
+  coverage:
+    needs: chains
+    if: always() && needs.chains.result != 'skipped'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/alert-issue.yml
+    with:
+      probe-result: ${{ needs.chains.result }}
+      verdict: ${{ needs.chains.outputs.verdict }}
+      problems: ${{ needs.chains.outputs.problems }}
+      keys: ${{ needs.chains.outputs.keys }}
+      assignee: vaipakam
+      unhealthy-title: 'Launch check: check not running for a listed network'
+      unhealthy-intro: 'The daily launch check cannot check every network in contracts/deployments/.active-chains, so the state of these is UNKNOWN:'
+      unhealthy-headline: 'Launch check: not running for a listed network (state unknown)'
+      healthy-comment: 'Every listed network is checked again'
+      broken-title: 'Launch check: the list of networks could not be read'
+      broken-body: 'The daily launch check could not read which networks to check, so none was checked today and their state is UNKNOWN. The run log says what broke.'
+      broken-headline: 'Launch check: no network checked (state unknown)'
+      footer: 'This issue closes itself when every listed network is checked. See .github/workflows/launch-check.yml.'
+      marker: launch-check-coverage
+    secrets:
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}
+
   check:
     needs: chains
-    if: needs.chains.outputs.slugs != '[]' && needs.chains.outputs.slugs != ''
+    # Not `needs`' own success: a plan that misses one network still checks
+    # the others.
+    if: ${{ !cancelled() && needs.chains.outputs.slugs != '[]' && needs.chains.outputs.slugs != '' }}
     strategy:
       fail-fast: false
       matrix:

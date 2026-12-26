@@ -222,6 +222,51 @@ library Deployments {
         return pathForChainId(block.chainid);
     }
 
+    /// @notice The record an operator selected for a governance run:
+    ///         `ADDRESSES_JSON_PATH` when set, else `CHAIN_SLUG`'s.
+    /// @dev The one selection {Handover}, {HandoverGate} and {LaunchCheck}
+    ///      share. It names a file only; {readOwnRecord} decides whether that
+    ///      file is about the connected network.
+    function selectedPath() internal view returns (string memory) {
+        string memory p = CHEATS.envOr("ADDRESSES_JSON_PATH", string(""));
+        if (bytes(p).length != 0) return p;
+        string memory slug = CHEATS.envOr("CHAIN_SLUG", string(""));
+        require(bytes(slug).length != 0, "Set CHAIN_SLUG or ADDRESSES_JSON_PATH");
+        return pathForSlug(slug);
+    }
+
+    /// @notice The record at `p`, refused unless it is the connected
+    ///         network's own.
+    /// @dev The Diamond has the same address on every network, so a record of
+    ///      one network read against another one's node fails nowhere by
+    ///      itself. Every judgement of a live network starts here. A record
+    ///      with no `chainId` is refused too: whose it is, is not known.
+    function readOwnRecord(string memory p) internal view returns (string memory json) {
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        json = CHEATS.readFile(p);
+        require(CHEATS.keyExistsJson(json, ".chainId"), string.concat("Deployments: no chainId in ", p));
+        uint256 recorded = CHEATS.parseJsonUint(json, ".chainId");
+        require(
+            recorded == block.chainid,
+            string.concat(
+                "Deployments: ",
+                p,
+                " is the record of chain ",
+                CHEATS.toString(recorded),
+                ", but the connected network is chain ",
+                CHEATS.toString(block.chainid)
+            )
+        );
+    }
+
+    /// @notice {readDiamond}, with the network's own record checked first
+    ///         ({readOwnRecord}) where there is one.
+    function readOwnDiamond() internal view returns (address) {
+        string memory p = path();
+        if (_fileExists(p)) readOwnRecord(p);
+        return readDiamond();
+    }
+
     /// Path to a NAMED artifact sitting beside the ACTIVE chain's
     /// `addresses.json` — a ceremony record, an activation receipt, anything
     /// per-chain that is not the address inventory itself.

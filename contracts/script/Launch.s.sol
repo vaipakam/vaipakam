@@ -116,8 +116,9 @@ interface ILaunchTimelock {
  *        forge script script/Launch.s.sol --rpc-url $RPC [--broadcast]
  *
  * @dev Env:
- *        CHAIN_SLUG or ADDRESSES_JSON_PATH — the artifact (`diamond`,
- *            `timelock`). The gate is not read from it: its address follows
+ *        The artifact (`diamond`, `timelock`) is the connected network's own
+ *            `deployments/<slug>/addresses.json`, found by its chain id, and
+ *            refused when it records another chain's. The gate is not read from it: its address follows
  *            from this checkout's bytecode (`LaunchGateDeployment`).
  *            The artifact's `vpfiTokenPool` is the declared VPFI pool.
  *        CCIP_TOKEN_ADMIN_REGISTRY — the chain's CCIP TokenAdminRegistry.
@@ -188,7 +189,7 @@ contract Launch is Script {
     uint64 private _proofCalls;
 
     function run() external returns (Outcome) {
-        address diamond_ = Deployments.readDiamond();
+        address diamond_ = Deployments.readOwnDiamond();
         return _launch(
             diamond_, declaredFromEnv(diamond_), Deployments.readTimelockOptional(), _adminFromEnv(), Signers.roleOr("ADMIN")
         );
@@ -200,7 +201,7 @@ contract Launch is Script {
     ///         It prints the evidence, and whether the Diamond is paused now,
     ///         on a line starting `launched:` that the wrappers repeat.
     function requireLaunched() external view {
-        address diamond_ = Deployments.readDiamond();
+        address diamond_ = Deployments.readOwnDiamond();
         string memory evidence =
             checkLaunched(diamond_, declaredFromEnv(diamond_), Deployments.readTimelockOptional(), _adminFromEnv());
         console.log(string.concat("launched: ", evidence));
@@ -212,7 +213,7 @@ contract Launch is Script {
     ///         fail: verify runs before the handover, when a production
     ///         launch still refuses by design.
     function requireLaunchable() external view {
-        address diamond_ = Deployments.readDiamond();
+        address diamond_ = Deployments.readOwnDiamond();
         Decision memory d = decide(
             diamond_, declaredFromEnv(diamond_), Deployments.readTimelockOptional(), _adminFromEnv(), _adminKeyGiven()
         );
@@ -228,7 +229,7 @@ contract Launch is Script {
     ///         run, it counts the admin key only when `ADMIN_PRIVATE_KEY` is
     ///         set: a known address alone cannot unpause.
     function report() external view returns (bool ready) {
-        address diamond = Deployments.readDiamond();
+        address diamond = Deployments.readOwnDiamond();
         LibLaunchReadiness.Declared memory declared = declaredFromEnv(diamond);
         Decision memory d =
             decide(diamond, declared, Deployments.readTimelockOptional(), _adminFromEnv(), _adminKeyGiven());
