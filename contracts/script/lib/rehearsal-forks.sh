@@ -322,7 +322,11 @@ rh_feeds_restamp() {
     r0=$(sed -n 1p <<<"$before"); a0=$(sed -n 2p <<<"$before"); t0=$(sed -n 4p <<<"$before")
     d0=$(cast call "$addr" 'decimals()(uint8)' --rpc-url "$url" | cut -d' ' -f1) || return 1
     desc=$(cast call "$addr" 'description()(string)' --rpc-url "$url" 2>/dev/null || true)
+    # A source that already answers with the present time stays as it is: the
+    # testnet rig's own feeds always do, and their code is part of the deploy.
+    [ "$t0" -ge "$ts" ] && desc=current
     case "$desc" in
+      current) mech=current ;;
       '"MockChainlinkAggregator"')
         mech=mock-setter
         cast send --unlocked --from "$DEPLOYER_ADDRESS" "$addr" 'setUpdatedAt(uint256)' "$ts" --rpc-url "$url" >/dev/null || return 1 ;;
@@ -340,7 +344,7 @@ rh_feeds_restamp() {
     after=$(cast call "$addr" 'latestRoundData()(uint80,int256,uint256,uint256,uint80)' --rpc-url "$url" | cut -d' ' -f1) || return 1
     r1=$(sed -n 1p <<<"$after"); a1=$(sed -n 2p <<<"$after"); t1=$(sed -n 4p <<<"$after")
     d1=$(cast call "$addr" 'decimals()(uint8)' --rpc-url "$url" | cut -d' ' -f1) || return 1
-    if [ "$r1" != "$r0" ] || [ "$a1" != "$a0" ] || [ "$d1" != "$d0" ] || [ "$t1" != "$ts" ]; then
+    if [ "$r1" != "$r0" ] || [ "$a1" != "$a0" ] || [ "$d1" != "$d0" ] || { [ "$t1" != "$ts" ] && [ "$mech" != current ]; }; then
       echo "Error: $slug: feed $addr ($label) moved more than its time (round $r0->$r1, answer $a0->$a1, decimals $d0->$d1, time $t1 not $ts)" >&2
       return 1
     fi

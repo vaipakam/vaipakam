@@ -134,7 +134,8 @@ drive() {
   RUNDIR="$CONTRACTS_DIR/deployments/.forge-test/rehearsal/t-$name-$$"
   driver "$@" -- --plan "$WORK/plan-$name" --run "t-$name-$$" "${DRIVE_ARGS[@]+"${DRIVE_ARGS[@]}"}"
 }
-# carry_on NAME [ENV...] -- [ARG...] — carries the saved run NAME on.
+# carry_on NAME [ENV...] -- [ARG...] — carries the saved run NAME on. The
+# fake forks have no feeds to bring to the present; RH_SKIP_FEED_RESTAMP=0 asks.
 carry_on() {
   local name="$1"
   shift
@@ -142,7 +143,7 @@ carry_on() {
   local envs=()
   while [ "$1" != -- ]; do envs+=("$1"); shift; done
   shift
-  driver "${envs[@]+"${envs[@]}"}" -- --continue "t-$name-$$" "$@"
+  driver RH_SKIP_FEED_RESTAMP=1 "${envs[@]+"${envs[@]}"}" -- --continue "t-$name-$$" "$@"
 }
 # driver [ENV...] -- ARG... — the driver with every outside command stubbed.
 driver() {
@@ -448,6 +449,42 @@ if diff <(records "$UNCUT") <(records "$CUT") > "$WORK/cut.diff"; then ok "its r
   && ok "the verdict names every save the run went through" || bad "saves in the verdict: $(jq -c .saves "$CUT/verdict.json")"
 [ "$(cut -f1,3 "$UNCUT/times.tsv")" = "$(cut -f1,3 "$CUT/times.tsv")" ] && ok "each step ran once, in the plan's order" || bad "steps differ"
 [ ! -e "$CUT/save" ] && ok "a finished run holds no save" || bad "a finished run still holds a save"
+
+# A run that could not be sealed is a failed run, not a saved one.
+cat > "$WORK/bin/no-seal.mjs" <<'S'
+console.error(`rehearsal-save: ${process.argv[2]} refused`);
+process.exit(1);
+S
+DRIVE_ARGS=(--save-at-budget 0)
+drive noseal "$GOOD" RH_SAVE="$WORK/bin/no-seal.mjs"
+[ "$RC" -eq 1 ] && [ "$(jq -r .result "$RUNDIR/verdict.json")" = fail ] && grep -q '"failedStage": "save (before ' "$RUNDIR/verdict.json" \
+  && ok "a save that cannot be sealed fails the run" || bad "an unsealed save: rc $RC $(jq -c '[.result,.failedStage]' "$RUNDIR/verdict.json")"
+
+# Each part of a run answers for the checkout it ran on.
+PROBE="$CONTRACTS_DIR/script/rehearse-test-probe-$$"
+printf '#!/usr/bin/env bash\necho x > "%s"\nexec "%s" "$@"\n' "$PROBE" "$WORK/bin/relay" > "$WORK/bin/writes"
+chmod +x "$WORK/bin/writes"
+drive writes "$CUT_PLAN" RH_RELAY="$WORK/bin/writes"
+rm -f "$PROBE"
+[ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "outside the scratch folder: contracts/script/rehearse-test-probe-" \
+  && ok "a run that wrote outside its folder is not saved" || { bad "a write outside the folder was saved: rc $RC"; echo "$OUT" | tail -8; }
+drive elsewhere "$GOOD"
+DRIVE_ARGS=()
+# Files git ignores are no part of the tree digest, so another checkout may
+# hold others.
+IGNORED="$CONTRACTS_DIR/broadcast/rehearse-test-$$"
+mkdir -p "$CONTRACTS_DIR/broadcast" && echo x > "$IGNORED"
+carry_on elsewhere --
+rm -f "$IGNORED"
+[ "$RC" -eq 0 ] && ok "a run carried on in a checkout with other ignored files passes" || { bad "other ignored files: rc $RC"; echo "$OUT" | tail -8; }
+
+# The time between two parts passes on the forks too, so their feeds follow.
+DRIVE_ARGS=(--save-at-budget 0)
+drive feedsnow "$GOOD"
+DRIVE_ARGS=()
+carry_on feedsnow RH_SKIP_FEED_RESTAMP=0 --
+[ "$RC" -eq 1 ] && grep -q '"failedStage": "steps (continue feed re-stamp' "$RUNDIR/verdict.json" \
+  && ok "carrying a run on brings the feeds to the present before the next step" || bad "feeds on carrying on: rc $RC $(grep failedStage "$RUNDIR/verdict.json")"
 
 drive armed $'chains base-sepolia\nclock armed base-sepolia'
 # The fake fork answers nothing, so the armed day cannot be read: the run

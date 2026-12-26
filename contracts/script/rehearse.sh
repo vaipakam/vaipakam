@@ -216,6 +216,7 @@ chain_of() {
 }
 
 RESULT="fail"
+SEALED=0         # 1 only once a saved run's folder is sealed
 FAILED_STAGE=""
 STAGES_RUN=()
 DESIRED=""
@@ -250,7 +251,9 @@ finish() {
   local rc=$?
   set +e
   # A saved run is already sealed: nothing may write to its folder again.
-  [ "$RESULT" = saved ] && { rh_fork_stop_all; exit 3; }
+  [ "$SEALED" = 1 ] && { rh_fork_stop_all; exit 3; }
+  # Stopped before the seal, a run is not saved, whatever its report says.
+  [ "$RESULT" = saved ] && RESULT=fail
   if [ "$OPENING_SAVE" = 1 ]; then
     rh_fork_stop_all
     echo "✗ the run was not carried on; its save is unchanged" >&2
@@ -335,6 +338,43 @@ unit() {
 # json_lines [LINE...] — the arguments as a JSON array of strings.
 json_lines() { jq -nc '$ARGS.positional' --args -- "$@"; }
 
+# restamp_feeds WHERE — after the forks' time has jumped, by a clock step or by
+# the wait between two parts of a run, bring every chain's price sources to the
+# new time (ruling on design open item 4). A chain with no price guard in
+# its records yet (a clock step before the contracts phase) has nothing to do.
+FEEDS_TSV="$SCRATCH/feeds.tsv"
+restamp_feeds() {
+  local where="$1" c guard code
+  [ "${RH_SKIP_FEED_RESTAMP:-0}" = 1 ] && return 0
+  code=$(jq -r '.deployedBytecode.object' "$CONTRACTS_DIR/out/RehearsalFeedStandIn.sol/RehearsalFeedStandIn.json" 2>/dev/null || true)
+  for c in "${CHAINS[@]}"; do
+    guard=$(jq -r '.priceGuard // empty' "$SCRATCH/$c/addresses.json" 2>/dev/null || true)
+    [ -n "$guard" ] || continue
+    if [ -z "$code" ] || [ "$code" = null ]; then
+      log "  ✗ the feed stand-in is not built (out/RehearsalFeedStandIn.sol)"
+      FAILED_STAGE="steps ($where feed re-stamp)"; exit 1
+    fi
+    if ! (cd "$CONTRACTS_DIR" && FOUNDRY_BROADCAST="$SCRATCH/.forge/broadcast" FOUNDRY_CACHE_PATH="$SCRATCH/.forge/cache" \
+          rh_feeds_restamp "$c" "${FORK_URL[$c]}" "$guard" "${FORK_BLOCK[$c]}" "$code" "$FEEDS_TSV") 2>&1 \
+        | rh_redact | tee -a "$LOGS/driver.log"; then
+      FAILED_STAGE="steps ($where feed re-stamp on $c)"; exit 1
+    fi
+    log "  ✓ $c feeds re-stamped"
+  done
+}
+
+# tree_snapshot and tree_compare — nothing outside the run's folder may be
+# written by it. Each part of a run answers for the checkout it ran on: a run
+# carried on may be on another one, which holds its own files that git ignores.
+tree_snapshot() {
+  "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.before.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
+}
+tree_compare() {
+  "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.after.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT" || return 1
+  "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" compare "$SCRATCH/tree.before.json" "$SCRATCH/tree.after.json" 2>&1 \
+    | tee -a "$LOGS/driver.log"
+}
+
 # save_run NEXT — write the save and end the run as "saved". The order
 # matters: the forks' states, then the report, then the nodes stop, and the
 # seal over every file is the last write.
@@ -342,6 +382,7 @@ save_run() {
   local c cid facts=() digest
   log ""
   log "── saving the run before: $1"
+  tree_compare || return 1
   mkdir -p "$SCRATCH/save" || return 1
   if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
     for c in "${CHAINS[@]}"; do
@@ -372,6 +413,7 @@ save_run() {
   log "  ✓ $UNITS steps done; carry on with --continue $RUN_NAME"
   rh_fork_stop_all
   digest=$("$RH_NODE" "$RH_SAVE" seal "$SCRATCH" "$SCRATCH/save/body.json") || return 1
+  SEALED=1
   # To the terminal only: the folder is sealed.
   echo "saved: $VAIPAKAM_REHEARSAL_ROOT"
   echo "save digest: $digest"
@@ -520,7 +562,7 @@ JSON
     echo "## Limits (design section 10)"
     echo "- A fork is one chain's state at one block: real sequencers, mempools, gas markets and outside actors are absent."
     echo "- Arbitrum's block.number on a fork follows the fork, not the L1 block number the real chain reports."
-    echo "- After a clock step each price feed is brought to the new time with its round, answer and decimals unchanged; a real feed is replaced by a stand-in to do it (listed below). The sequencer status feed is left alone, and a Pyth or secondary query source fails the run."
+    echo "- After a clock step each price feed is brought to the new time with its round, answer and decimals unchanged; a feed that always answers with the present time is left as it is, and a real feed is replaced by a stand-in to do it (listed below). The sequencer status feed is left alone, and a Pyth or secondary query source fails the run."
     [ "${#SAVES[@]}" -eq 0 ] || echo "- The run was saved and carried on: each fork's node was stopped and started again from its saved state on the same block, with $RH_SAVE_TAIL blocks mined on top and its clock moved on by the time between."
     echo "- Role addresses are impersonated: the rehearsal proves the deploy as those addresses, and the real run proves its keys give them."
     echo
@@ -665,6 +707,8 @@ if [ "$CONTINUE" = 1 ]; then
 # ── A saved run carried on: it was built, forked and given its records ──
 stage continue
 continue_run "${roles[@]}" || { FAILED_STAGE=continue; exit 1; }
+tree_snapshot
+restamp_feeds continue
 else
 # ── 2. build ───────────────────────────────────────────────────────────
 stage build
@@ -681,7 +725,7 @@ log "  ✓ built once; storage-layout guard and pre-deploy check passed for this
 
 # ── 3. snapshot ────────────────────────────────────────────────────────
 stage snapshot
-"$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.before.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
+tree_snapshot
 TREE_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" digest)
 # The compiled output, file by file: the real deploy's gate compares it, so
 # what is sent is what was rehearsed.
@@ -729,30 +773,6 @@ for d in "$CONTRACTS_DIR"/deployments/*/; do
 done
 log "  ✓ records copied into $VAIPAKAM_REHEARSAL_ROOT"
 fi
-
-# restamp_feeds WHERE — after a clock step, bring every chain's price sources
-# to the new time (ruling on design open item 4). A chain with no price guard in
-# its records yet (a clock step before the contracts phase) has nothing to do.
-FEEDS_TSV="$SCRATCH/feeds.tsv"
-restamp_feeds() {
-  local where="$1" c guard code
-  [ "${RH_SKIP_FEED_RESTAMP:-0}" = 1 ] && return 0
-  code=$(jq -r '.deployedBytecode.object' "$CONTRACTS_DIR/out/RehearsalFeedStandIn.sol/RehearsalFeedStandIn.json" 2>/dev/null)
-  for c in "${CHAINS[@]}"; do
-    guard=$(jq -r '.priceGuard // empty' "$SCRATCH/$c/addresses.json" 2>/dev/null)
-    [ -n "$guard" ] || continue
-    if [ -z "$code" ] || [ "$code" = null ]; then
-      log "  ✗ the feed stand-in is not built (out/RehearsalFeedStandIn.sol)"
-      FAILED_STAGE="steps ($where feed re-stamp)"; exit 1
-    fi
-    if ! (cd "$CONTRACTS_DIR" && FOUNDRY_BROADCAST="$SCRATCH/.forge/broadcast" FOUNDRY_CACHE_PATH="$SCRATCH/.forge/cache" \
-          rh_feeds_restamp "$c" "${FORK_URL[$c]}" "$guard" "${FORK_BLOCK[$c]}" "$code" "$FEEDS_TSV") 2>&1 \
-        | rh_redact | tee -a "$LOGS/driver.log"; then
-      FAILED_STAGE="steps ($where feed re-stamp on $c)"; exit 1
-    fi
-    log "  ✓ $c feeds re-stamped"
-  done
-}
 
 # ── 6. steps ───────────────────────────────────────────────────────────
 stage steps
@@ -1081,10 +1101,7 @@ fi
 # ── 10. compare ────────────────────────────────────────────────────────
 unit_close
 stage compare
-"$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.after.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
-"$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" compare "$SCRATCH/tree.before.json" "$SCRATCH/tree.after.json" 2>&1 \
-  | tee -a "$LOGS/driver.log"
-[ "${PIPESTATUS[0]}" -eq 0 ] || { FAILED_STAGE=compare; exit 1; }
+tree_compare || { FAILED_STAGE=compare; exit 1; }
 
 stage verdict
 if [ "${#UNCOVERED[@]}" -gt 0 ]; then FAILED_STAGE="verdict (${#UNCOVERED[@]} step(s) not covered)"; exit 1; fi
