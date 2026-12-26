@@ -5,10 +5,12 @@ import {Vm} from "forge-std/Vm.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
 import {IPriceGuard} from "../../src/interfaces/IPriceGuard.sol";
+import {LibSafeRead} from "../../src/oracle/LibSafeRead.sol";
 
-/// @dev The one read of the guard the interface leaves out.
+/// @dev The reads of the guard the interface leaves out.
 interface IPriceGuardConfig {
     function config(PriceGuardState.Kind kind, bytes32 subject) external view returns (bytes32);
+    function FEED_ROUND_GAS() external view returns (uint256);
 }
 
 /**
@@ -26,7 +28,11 @@ interface IPriceGuardConfig {
  *             the last day. A figure for the reader, never a difference:
  *             readings are brought in by the step that needs one, so a calm
  *             asset has none.
- * @dev Counts only: the text names no asset, because the check's log is
+ * @dev Every outside contract is read by the rule the guard and the register
+ *      read it by ({LibSafeRead}, with their gas bounds), so what they could
+ *      not read is not reported here as read.
+ *
+ *      Counts only: the text names no asset, because the check's log is
  *      public. The register keeps no token count of its own, so a token that
  *      changed its count cannot be told here; and the guard has no read of a
  *      pinned price version or of the places it has left, so the text says
@@ -36,6 +42,9 @@ library LaunchPriceFigures {
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     uint256 private constant PAGE = 50;
+
+    /// @dev The register's own bound for a `decimals()` read, its `PROBE_GAS`.
+    uint256 private constant DECIMALS_GAS = 100_000;
 
     /// @notice What was read, as counts.
     struct Figures {
@@ -72,8 +81,9 @@ library LaunchPriceFigures {
         );
         f.sequencerSet = sequencer != address(0);
         if (f.sequencerSet) {
-            (bool ok, bytes memory ret) = sequencer.staticcall(abi.encodeWithSignature("latestRoundData()"));
-            f.sequencerRead = ok && ret.length == 160;
+            (f.sequencerRead,) = LibSafeRead.round(
+                sequencer, abi.encodeWithSignature("latestRoundData()"), IPriceGuardConfig(guard).FEED_ROUND_GAS()
+            );
         }
     }
 
@@ -153,10 +163,6 @@ library LaunchPriceFigures {
 
     /// @dev `decimals()` answered with exactly one word that fits a uint8.
     function _decimals(address target) private view returns (bool ok, uint256 dec) {
-        bytes memory ret;
-        (ok, ret) = target.staticcall(abi.encodeWithSignature("decimals()"));
-        if (!ok || ret.length != 32) return (false, 0);
-        dec = abi.decode(ret, (uint256));
-        return (dec <= type(uint8).max, dec);
+        return LibSafeRead.uintWord(target, abi.encodeWithSignature("decimals()"), DECIMALS_GAS, 8);
     }
 }

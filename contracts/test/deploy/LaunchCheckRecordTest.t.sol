@@ -68,8 +68,27 @@ contract FigureStub {
     }
 }
 
+/// @dev Sequencer feeds the guard refuses though they answer 160 bytes: a
+///      round number that is none, and an answer dearer than the guard pays.
+contract OddRoundFeed {
+    fallback(bytes calldata) external returns (bytes memory) {
+        return abi.encode(uint256(1) << 80, 0, 1, 1, 1);
+    }
+}
+
+contract DearRoundFeed {
+    uint256[40] internal _slots;
+
+    fallback(bytes calldata) external returns (bytes memory) {
+        uint256 sum;
+        for (uint256 i; i < 40; ++i) sum += _slots[i];
+        return abi.encode(1 + sum, 0, 1, 1, 1);
+    }
+}
+
 /// @dev The guard's and the register's reads the figures make.
 contract GuardStub {
+    uint256 public constant FEED_ROUND_GAS = 25_000;
     address public sequencer;
     bytes32 public crossCheckId;
     uint64 public newest;
@@ -275,6 +294,12 @@ contract LaunchCheckRecordTest is Test {
         assertEq(_status(g), "differs");
         g.setSequencer(address(0xBEEF)); // no code answers nothing
         assertEq(_status(g), "differs");
+        g.setSequencer(address(new OddRoundFeed()));
+        assertEq(_status(g), "differs", "a round number the guard refuses");
+        DearRoundFeed dear = new DearRoundFeed();
+        vm.cool(address(dear));
+        g.setSequencer(address(dear));
+        assertEq(_status(g), "differs", "an answer dearer than the guard's bound");
     }
 
     function test_CrossCheckQuietIsAFigureAndUnreadIsUnknown() public {
