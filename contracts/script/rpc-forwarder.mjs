@@ -135,9 +135,34 @@ const tellingParts = (url) =>
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Ask the provider, again when it is busy or did not answer. */
+/**
+ * What a provider says, with status 200, when it could not serve the call just
+ * now: a limit, or a node behind its address that lacks the block's state.
+ * A provider with several nodes answers the same call when it lands on another.
+ */
+const NOT_NOW = /rate limit|limit exceeded|too many requests|please retry|temporar|historical state|missing trie node|header not found|state .*not available/i;
+
+/**
+ * Whether an answer says {@link NOT_NOW}. An execution's own error (code 3, or
+ * one that carries its revert data) is the answer, whatever its text. Pure.
+ */
+export function notNow(text) {
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  return (Array.isArray(body) ? body : [body]).some((a) => {
+    const e = a?.error;
+    return e && e.code !== 3 && typeof e.data !== 'string' && !/revert/i.test(e.message) && NOT_NOW.test(e.message);
+  });
+}
+
+/** Ask the provider, again when it is busy or did not answer. The last answer stands. */
 async function ask(url, body, wait) {
   let status = 0;
+  let last;
   for (let n = 0; n < TRIES; n++) {
     if (n) await pause(wait * 2 ** (n - 1));
     try {
@@ -150,13 +175,17 @@ async function ask(url, body, wait) {
       });
       status = r.status;
       const text = await r.text();
-      if (r.ok) return { text };
+      if (r.ok) {
+        last = text;
+        if (notNow(text)) continue;
+        return { text };
+      }
       if (status !== 429 && status < 500) break;
     } catch {
       status = 0;
     }
   }
-  return { status };
+  return last === undefined ? { status } : { text: last };
 }
 
 /** One listener for one address; resolves with its port. */

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { READS, judge, listen, readAddresses } from '../../../contracts/script/rpc-forwarder.mjs';
+import { READS, judge, listen, notNow, readAddresses } from '../../../contracts/script/rpc-forwarder.mjs';
 
 const SECOND = { providers: { 84532: { operator: 'Other', url: 'https://rpc.other.example/x' } } };
 const call = (method, extra = {}) => ({ jsonrpc: '2.0', id: 7, method, params: [], ...extra });
@@ -83,6 +83,25 @@ test('a read is passed on, asked again when the provider is busy, and its answer
   assert.equal(p.seen.length, 3);
   assert.equal(JSON.parse(r.text).id, 7);
   assert.ok(!r.text.includes('SECRETKEY123'));
+});
+
+const failed = (message, extra = {}) => JSON.stringify({ jsonrpc: '2.0', id: 7, error: { code: -32000, message, ...extra } });
+
+test('an answer that only says "not now" is asked again, and the last one is passed on', async () => {
+  const p = await provider((c, n) => [200, n < 3 ? failed('historical state 0xab is not available') : JSON.stringify({ jsonrpc: '2.0', id: c.id, result: '0x1' })]);
+  assert.equal(JSON.parse((await forward(p, call('eth_getStorageAt'))).text).result, '0x1');
+  assert.equal(p.seen.length, 3);
+  const q = await provider(() => [200, failed('missing trie node 83e9')]);
+  assert.match(JSON.parse((await forward(q, call('eth_getStorageAt'))).text).error.message, /missing trie node/);
+  assert.equal(q.seen.length, 5);
+});
+
+test('an execution\'s own error is the answer, whatever words it uses', async () => {
+  for (const t of [failed('execution reverted: rate limit exceeded', { code: 3, data: '0x08c379a0' }), failed('execution reverted: temporarily closed'), failed('method not found', { code: -32601 }), '{"id":7,"result":"rate limit"}', 'x', 'null', '{"error":{"code":1}}']) assert.ok(!notNow(t), t);
+  assert.ok(notNow(`[{"id":1,"result":"0x"},${failed('rate limit exceeded', { code: -32005 })}]`));
+  const p = await provider(() => [200, failed('execution reverted: please retry')]);
+  await forward(p, call('eth_call'));
+  assert.equal(p.seen.length, 1);
 });
 
 test('a provider that refuses is reported by its status alone', async () => {
