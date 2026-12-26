@@ -209,6 +209,13 @@ export function liveWorld({ tag, planFile, env = process.env, run = runLogged, w
 done < '${resolve(list)}'`, ctx),
     async step({ words }, ctx) {
       const [, chain, phase, ...rest] = words;
+      // It changes no network: it rewrites packages/contracts for the apps,
+      // with the workspace's own packages. The pull request that brings the
+      // records to `main` does that; the sending machine has neither.
+      if (phase === 'abi-sync') {
+        ctx.say('left to the pull request with the records: nothing on a network');
+        return 0;
+      }
       const args = [join(SCRIPT_DIR, 'deploy-testnet.sh'), chain, '--phase', phase, ...rest];
       if (phase === 'contracts') args.push('--plan', planFile, '--signed', tag);
       return run('bash', args, { cwd: REPO_ROOT, env: { ...clean, DEPLOY_LEDGER_DIR: ctx.dir }, log: ctx.log, mask });

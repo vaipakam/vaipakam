@@ -2085,6 +2085,12 @@ jobs:
       - name: The deploy preparation's steps
         run: bash contracts/script/prepare-deploy.test.sh
 
+      # The sending machine (#5225): what a request may hold, that no code of
+      # an unreviewed or unsigned tag runs, the way on after a stop, and that
+      # records holding a key are never published. Stubs only.
+      - name: The sending machine's request, preparation and sending
+        run: bash ops/deploy-machine/deploy-machine.test.sh
+
       # The per-wave top-level suite selection (priority plan 2026-12-06,
       # item 5): which suites a change reaches. Needs node and git only.
       - name: The wave suite selection

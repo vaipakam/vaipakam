@@ -32,9 +32,11 @@ appendFileSync(process.env.STUB_LOG, `signed-result ${process.argv.slice(2).join
 if (process.env.STUB_UNSIGNED) { console.error('  ✗ signed result: the signature does not cover this file'); process.exit(1); }
 M
 cat > "$W/origin/contracts/script/run-deploy.mjs" <<'M'
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 const a = process.argv.slice(2);
 appendFileSync(process.env.STUB_LOG, `run-deploy ${a.join(' ')}\n`);
+appendFileSync(process.env.STUB_LOG, `home holds ${readdirSync(process.env.HOME).length}\n`);
+writeFileSync(`${process.env.HOME}/left`, '');
 const state = a[a.indexOf('--state') + 1];
 mkdirSync(state, { recursive: true });
 writeFileSync(`${state}/progress.jsonl`, `${process.env.STUB_LEAK ?? 'line 1 done'}\n`);
@@ -96,4 +98,6 @@ if command -v systemd-analyze >/dev/null; then
   OUT=$(systemd-analyze verify "$W"/units/* 2>&1 | grep -vE 'is not executable: No such file|vaipakam-deploy' ); [ -z "$OUT" ] && ok "systemd accepts the units" || bad "units: $OUT"
 fi
 grep -L 'LoadCredential' "$KIT"/*.service | grep -q prepare && ok "the preparation is handed no key" || bad "the preparation is handed a key"
+[ "$(grep -c '^home holds' "$STUB_LOG")" -ge 2 ] && ! grep '^home holds' "$STUB_LOG" | grep -qv '^home holds 0$' && ok "every sending starts with an empty home" || bad "a sending found a used home"
+
 [ "$fails" -eq 0 ] && echo "All sending machine cases pass." || { echo "$fails case(s) failed."; exit 1; }

@@ -226,6 +226,14 @@ test('a live contracts phase carries the signed plan, and no rehearsal variable 
   assert.deepEqual(calls[1].args.slice(1), ['arb-sepolia', '--phase', 'launch']);
 });
 
+test('the export for the apps is left to the pull request with the records', async () => {
+  const { calls, w } = fakeLive();
+  const said = [];
+  assert.equal(await w.step({ words: ['step', 'base-sepolia', 'abi-sync'] }, { ...ctx(), say: (t) => said.push(t) }), 0);
+  assert.equal(calls.length, 0);
+  assert.match(said[0], /left to the pull request/);
+});
+
 test('a live clock line waits for the block time it worked out once', async () => {
   let now = 1000;
   const { w } = fakeLive((t) => (t.includes('N + 500') ? 1500 : (now += 200)));
