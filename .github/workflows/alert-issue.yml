@@ -245,6 +245,7 @@ jobs:
           # since the first notice of the unbroken run of this same condition,
           # whether the last notice names this condition, and what it named.
           export KEYS
+          # shellcheck disable=SC2016  # the $ names in the query are jq's own
           read -r since_last since_first same last < <(timeout 30 gh issue view "$open" --repo "$GITHUB_REPOSITORY" --json author,body,createdAt,comments \
             -q 'def bot: .author.login == "github-actions" or .author.login == "app/github-actions";
                 def hours: ((now - (. | fromdateiso8601)) / 3600) | floor;
