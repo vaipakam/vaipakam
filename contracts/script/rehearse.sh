@@ -13,6 +13,18 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 # Usage (from contracts/):
 #   bash script/rehearse.sh --plan <plan-file> [--network testnet|mainnet]
 #                           [--run <name>] [--port-base <n>]
+#                           [--save-at-budget <minutes>]
+#   bash script/rehearse.sh --continue <run> [--save-digest <hex>]
+#                           [--save-at-budget <minutes>]
+#
+# --save-at-budget saves the run and stops, between two of its steps, before a
+# step that might not end within that many minutes of this process's start
+# (the time used so far plus one and a half times the longest step of its kind
+# so far). The run's folder is then the save: --continue carries it on, in this
+# checkout or in another of the same commit with the same build, .env and
+# folder path. A saved run is not a result: it exits 3 and its verdict says
+# "saved", which no gate accepts. --save-digest names the exact save to carry
+# on (the digest the saving run printed). See script/rehearsal-save.mjs.
 #
 # The plan is a text file, one step per line (`#` starts a comment):
 #
@@ -103,17 +115,42 @@ PLAN=""
 NETWORK="testnet"
 RUN_NAME="run-$(date -u +%Y%m%dT%H%M%SZ)"
 PORT_BASE=18645
+BUDGET_MIN=""
+CONTINUE=0
+SAVE_DIGEST=""
+GIVEN_FOR_A_NEW_RUN=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --plan) PLAN="$2"; shift ;;
-    --network) NETWORK="$2"; shift ;;
-    --run) RUN_NAME="$2"; shift ;;
-    --port-base) PORT_BASE="$2"; shift ;;
-    -h | --help) sed -n '5,50p' "$0"; exit 0 ;;
+    --plan) PLAN="$2"; GIVEN_FOR_A_NEW_RUN="$1"; shift ;;
+    --network) NETWORK="$2"; GIVEN_FOR_A_NEW_RUN="$1"; shift ;;
+    --run) RUN_NAME="$2"; GIVEN_FOR_A_NEW_RUN="$1"; shift ;;
+    --port-base) PORT_BASE="$2"; GIVEN_FOR_A_NEW_RUN="$1"; shift ;;
+    --save-at-budget) BUDGET_MIN="$2"; shift ;;
+    --continue) CONTINUE=1; RUN_NAME="$2"; shift ;;
+    --save-digest) SAVE_DIGEST="$2"; shift ;;
+    -h | --help) sed -n '5,64p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
+case "$RUN_NAME" in '' | . | .. | *[!A-Za-z0-9._-]*) echo "Error: a run's name takes letters, digits, '.', '_' and '-'" >&2; exit 2 ;; esac
+case "$BUDGET_MIN" in *[!0-9]*) echo "Error: --save-at-budget takes whole minutes" >&2; exit 2 ;; esac
+export VAIPAKAM_REHEARSAL_ROOT="deployments/.forge-test/rehearsal/$RUN_NAME"
+SCRATCH="$CONTRACTS_DIR/$VAIPAKAM_REHEARSAL_ROOT"
+LOGS="$SCRATCH/logs"
+SAVE_FILE="$SCRATCH/save/save.json"
+RH_SAVE="${RH_SAVE:-$SCRIPT_DIR/rehearsal-save.mjs}"
+if [ "$CONTINUE" = 1 ]; then
+  # What the run is comes from the save, never from the command line.
+  [ -z "$GIVEN_FOR_A_NEW_RUN" ] || { echo "Error: $GIVEN_FOR_A_NEW_RUN belongs to a new run; --continue takes it from the save" >&2; exit 2; }
+  "$RH_NODE" "$RH_SAVE" open "$SCRATCH" ${SAVE_DIGEST:+--digest "$SAVE_DIGEST"} > /dev/null || exit 2
+  SAVE_DIGEST=$(sha256sum "$SAVE_FILE" | cut -d' ' -f1)
+  NETWORK=$(jq -r .network "$SAVE_FILE")
+  PORT_BASE=$(jq -r .portBase "$SAVE_FILE")
+  PLAN="$SCRATCH/plan.txt"
+elif [ -n "$SAVE_DIGEST" ]; then
+  echo "Error: --save-digest goes with --continue" >&2; exit 2
+fi
 [ -n "$PLAN" ] || { echo "Error: --plan <file> is required" >&2; exit 2; }
 [ -f "$PLAN" ] || { echo "Error: plan $PLAN not found" >&2; exit 2; }
 case "$NETWORK" in
@@ -121,16 +158,16 @@ case "$NETWORK" in
   mainnet) RH_DEPLOY_SCRIPT="${RH_DEPLOY_SCRIPT:-$SCRIPT_DIR/deploy-mainnet.sh}" ;;
   *) echo "Error: --network is testnet or mainnet" >&2; exit 2 ;;
 esac
-case "$RUN_NAME" in '' | *[!A-Za-z0-9._-]*) echo "Error: --run takes letters, digits, '.', '_' and '-'" >&2; exit 2 ;; esac
 
-export VAIPAKAM_REHEARSAL_ROOT="deployments/.forge-test/rehearsal/$RUN_NAME"
-SCRATCH="$CONTRACTS_DIR/$VAIPAKAM_REHEARSAL_ROOT"
-LOGS="$SCRATCH/logs"
-if [ -e "$SCRATCH" ]; then
-  echo "Error: $VAIPAKAM_REHEARSAL_ROOT already exists; choose another --run" >&2
-  exit 2
+if [ "$CONTINUE" = 0 ]; then
+  if [ -e "$SCRATCH" ]; then
+    echo "Error: $VAIPAKAM_REHEARSAL_ROOT already exists; choose another --run" >&2
+    exit 2
+  fi
+  mkdir -p "$LOGS"
+  # The run's own copy, so a run carried on elsewhere reads the same plan.
+  cp "$PLAN" "$SCRATCH/plan.txt"
 fi
-mkdir -p "$LOGS"
 # The relay between forks (#3892, design section 15): installed once, before
 # the first step, when the plan relays; each relay step rejoins it from here.
 # RH_RELAY replaces the command (tests); it takes install / deliver / report.
@@ -179,6 +216,7 @@ chain_of() {
 }
 
 RESULT="fail"
+SEALED=0         # 1 only once a saved run's folder is sealed
 FAILED_STAGE=""
 STAGES_RUN=()
 DESIRED=""
@@ -191,12 +229,37 @@ declare -A FORK_URL FORK_BLOCK
 CHAINS=()
 STEP_LINES=()
 UNCOVERED=()
+smoke_failed=()
+SAVES=()
+# uncovered TEXT — add a line to the report's "Not covered" list, once: a run
+# carried on reads the plan again and must not list a line twice.
+uncovered() {
+  local u
+  for u in "${UNCOVERED[@]+"${UNCOVERED[@]}"}"; do [ "$u" = "$1" ] && return 0; done
+  UNCOVERED+=("$1")
+}
 
-log() { printf '%s\n' "$*" | rh_redact | tee -a "$LOGS/driver.log"; }
+# Until a saved run is accepted (OPENING_SAVE=1) nothing is written to its
+# folder, so a refusal, or an RPC that did not answer, leaves the save usable.
+OPENING_SAVE="$CONTINUE"
+log() {
+  if [ "$OPENING_SAVE" = 1 ]; then printf '%s\n' "$*" | rh_redact; return 0; fi
+  printf '%s\n' "$*" | rh_redact | tee -a "$LOGS/driver.log"
+}
 
 finish() {
   local rc=$?
   set +e
+  # A saved run is already sealed: nothing may write to its folder again.
+  [ "$SEALED" = 1 ] && { rh_fork_stop_all; exit 3; }
+  # Stopped before the seal, a run is not saved, whatever its report says.
+  [ "$RESULT" = saved ] && RESULT=fail
+  if [ "$OPENING_SAVE" = 1 ]; then
+    rh_fork_stop_all
+    echo "✗ the run was not carried on; its save is unchanged" >&2
+    exit 1
+  fi
+  unit_close
   [ "$rc" -ne 0 ] && [ -z "$FAILED_STAGE" ] && FAILED_STAGE="${CURRENT_STAGE:-unknown}"
   write_report_and_verdict
   rh_fork_stop_all
@@ -211,9 +274,204 @@ trap finish EXIT
 
 stage() {
   CURRENT_STAGE="$1"
-  STAGES_RUN+=("$1")
+  case " ${STAGES_RUN[*]+"${STAGES_RUN[*]}"} " in *" $1 "*) ;; *) STAGES_RUN+=("$1") ;; esac
   log ""
   log "── stage: $1"
+}
+
+# ── Units: where a run may be saved (#5225, part 3) ───────────────────
+# Everything after the forks and records is a list of units: the relay's
+# install, each plan step, the readback, the off-chain stage, the fork
+# scenarios, and the smoke flows of one network. A run is saved only between
+# two units: a step's half-done state lives in its own process, and so do the
+# smoke actors' keys, made for one network's flows and never written down.
+UNITS=0          # units reached, counting the ones a saved run already did
+UNITS_DONE=0     # units the save had already done
+UNITS_HERE=0     # units this process ran
+UNIT_NAME=""; UNIT_KIND=""; UNIT_STARTED=0
+LAST_UNIT=""
+TIMES="$SCRATCH/times.tsv"
+
+# unit_guess KIND — seconds to allow for a kind no unit of this run has shown
+# yet: the longest seen in the trials of December 2026, rounded up.
+unit_guess() {
+  case "$1" in contracts) echo 1200 ;; smoke) echo 3600 ;; scenarios) echo 1800 ;; offchain) echo 900 ;; *) echo 300 ;; esac
+}
+
+# unit_close — end the unit in progress and note what it took.
+unit_close() {
+  [ -n "$UNIT_NAME" ] || return 0
+  printf '%s\t%s\t%s\n' "$UNIT_KIND" "$((SECONDS - UNIT_STARTED))" "$UNIT_NAME" >> "$TIMES"
+  LAST_UNIT="$UNIT_NAME"
+  UNIT_NAME=""
+}
+
+# unit NAME KIND — begin a unit. Succeeds when the caller must run it, fails
+# when the save this run came from had it done. Saves the run and ends the
+# process instead when the unit might not end within the budget; a process
+# always runs at least one unit, so a run carried on always moves.
+unit() {
+  local longest
+  unit_close
+  UNITS=$((UNITS + 1))
+  if [ "$UNITS" -le "$UNITS_DONE" ]; then
+    if [ "$UNITS" -eq "$UNITS_DONE" ] && [ "$1" != "$LAST_UNIT" ]; then
+      FAILED_STAGE="continue (the save stopped after \"$LAST_UNIT\", and this run has \"$1\" there)"
+      exit 1
+    fi
+    return 1
+  fi
+  if [ -n "$BUDGET_MIN" ] && [ "$UNITS_HERE" -gt 0 ]; then
+    longest=$(awk -F'\t' -v k="$2" '$1 == k && $2 + 0 > m { m = $2 + 0 } $1 == k { n = 1 } END { if (n) print m }' "$TIMES" 2>/dev/null || true)
+    [ -n "$longest" ] || longest=$(unit_guess "$2")
+    if [ "$((SECONDS * 2 + longest * 3))" -gt "$((BUDGET_MIN * 120))" ]; then
+      UNITS=$((UNITS - 1))
+      save_run "$1" || { FAILED_STAGE="save (before $1)"; exit 1; }
+      exit 0
+    fi
+  fi
+  UNITS_HERE=$((UNITS_HERE + 1))
+  UNIT_NAME="$1"; UNIT_KIND="$2"; UNIT_STARTED=$SECONDS
+  return 0
+}
+
+# json_lines [LINE...] — the arguments as a JSON array of strings.
+json_lines() { jq -nc '$ARGS.positional' --args -- "$@"; }
+
+# restamp_feeds WHERE — after the forks' time has jumped, by a clock step or by
+# the wait between two parts of a run, bring every chain's price sources to the
+# new time (ruling on design open item 4). A chain with no price guard in
+# its records yet (a clock step before the contracts phase) has nothing to do.
+FEEDS_TSV="$SCRATCH/feeds.tsv"
+restamp_feeds() {
+  local where="$1" c guard code
+  [ "${RH_SKIP_FEED_RESTAMP:-0}" = 1 ] && return 0
+  code=$(jq -r '.deployedBytecode.object' "$CONTRACTS_DIR/out/RehearsalFeedStandIn.sol/RehearsalFeedStandIn.json" 2>/dev/null || true)
+  for c in "${CHAINS[@]}"; do
+    guard=$(jq -r '.priceGuard // empty' "$SCRATCH/$c/addresses.json" 2>/dev/null || true)
+    [ -n "$guard" ] || continue
+    if [ -z "$code" ] || [ "$code" = null ]; then
+      log "  ✗ the feed stand-in is not built (out/RehearsalFeedStandIn.sol)"
+      FAILED_STAGE="steps ($where feed re-stamp)"; exit 1
+    fi
+    if ! (cd "$CONTRACTS_DIR" && FOUNDRY_BROADCAST="$SCRATCH/.forge/broadcast" FOUNDRY_CACHE_PATH="$SCRATCH/.forge/cache" \
+          rh_feeds_restamp "$c" "${FORK_URL[$c]}" "$guard" "${FORK_BLOCK[$c]}" "$code" "$FEEDS_TSV") 2>&1 \
+        | rh_redact | tee -a "$LOGS/driver.log"; then
+      FAILED_STAGE="steps ($where feed re-stamp on $c)"; exit 1
+    fi
+    log "  ✓ $c feeds re-stamped"
+  done
+}
+
+# tree_snapshot and tree_compare — nothing outside the run's folder may be
+# written by it. Each part of a run answers for the checkout it ran on: a run
+# carried on may be on another one, which holds its own files that git ignores.
+tree_snapshot() {
+  "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.before.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
+}
+tree_compare() {
+  "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.after.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT" || return 1
+  "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" compare "$SCRATCH/tree.before.json" "$SCRATCH/tree.after.json" 2>&1 \
+    | tee -a "$LOGS/driver.log"
+}
+
+# save_run NEXT — write the save and end the run as "saved". The order
+# matters: the forks' states, then the report, then the nodes stop, and the
+# seal over every file is the last write.
+save_run() {
+  local c cid facts=() digest
+  log ""
+  log "── saving the run before: $1"
+  tree_compare || return 1
+  mkdir -p "$SCRATCH/save" || return 1
+  if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
+    for c in "${CHAINS[@]}"; do
+      read -r cid _ <<<"$(chain_of "$c")"
+      facts+=("$(rh_fork_save "$c" "$cid" "${FORK_BLOCK[$c]}" "${FORK_URL[$c]}" "$SCRATCH/save")") || return 1
+      [ -n "${facts[-1]}" ] || return 1
+      log "  ✓ $c saved at block $(jq -r .latestBlock <<<"${facts[-1]}")"
+    done
+  fi
+  RESULT=saved
+  write_report_and_verdict || return 1
+  jq -n --arg network "$NETWORK" --argjson portBase "$PORT_BASE" --arg planDigest "$PLAN_DIGEST" \
+    --arg tree "$TREE_JSON" --arg build "$BUILD_JSON" --arg input "$INPUT_JSON" \
+    --argjson forkTakenAt "$FORK_TIME" --argjson savedAt "$(date -u +%s)" \
+    --argjson unitsDone "$UNITS" --arg lastUnit "$LAST_UNIT" --arg next "$1" \
+    --argjson forks "$(printf '%s\n' "${facts[@]+"${facts[@]}"}" | jq -sc .)" \
+    --argjson saves "$(json_lines "${SAVES[@]+"${SAVES[@]}"}")" \
+    --argjson stages "$(json_lines "${STAGES_RUN[@]}")" \
+    --argjson uncovered "$(json_lines "${UNCOVERED[@]+"${UNCOVERED[@]}"}")" \
+    --argjson smokeRows "$(json_lines "${SMOKE_ROWS[@]+"${SMOKE_ROWS[@]}"}")" \
+    --argjson smokeChanges "$(json_lines "${SMOKE_CHANGES[@]+"${SMOKE_CHANGES[@]}"}")" \
+    --argjson smokeFailed "$(json_lines "${smoke_failed[@]+"${smoke_failed[@]}"}")" \
+    --arg readback "$READBACK_SUMMARY" --arg offchain "$OFFCHAIN_SUMMARY" \
+    '{network:$network,portBase:$portBase,planDigest:$planDigest,tree:$tree,build:$build,input:$input,
+      forkTakenAt:$forkTakenAt,savedAt:$savedAt,unitsDone:$unitsDone,lastUnit:$lastUnit,next:$next,forks:$forks,saves:$saves,
+      memory:{stages:$stages,uncovered:$uncovered,smokeRows:$smokeRows,smokeChanges:$smokeChanges,smokeFailed:$smokeFailed,
+              readback:$readback,offchain:$offchain}}' > "$SCRATCH/save/body.json" || return 1
+  log "  ✓ $UNITS steps done; carry on with --continue $RUN_NAME"
+  rh_fork_stop_all
+  digest=$("$RH_NODE" "$RH_SAVE" seal "$SCRATCH" "$SCRATCH/save/body.json") || return 1
+  SEALED=1
+  # To the terminal only: the folder is sealed.
+  echo "saved: $VAIPAKAM_REHEARSAL_ROOT"
+  echo "save digest: $digest"
+}
+
+# save_field NAME — one text field of the save this run came from.
+save_field() { jq -r ".$1" "$SAVE_FILE"; }
+
+# continue_run ADDRESS... — carry a saved run on: the same tree, build and
+# inputs, or nothing; then each fork from its state, and the driver's memory.
+continue_run() {
+  local c rpc_var facts now
+  log "  save $SAVE_DIGEST, $(save_field unitsDone) steps done, next: $(save_field next)"
+  [ "$(save_field planDigest)" = "$PLAN_DIGEST" ] || { log "✗ the plan is not the one the run was saved with"; return 1; }
+  TREE_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" digest) || return 1
+  BUILD_JSON=$("$RH_NODE" "$RH_BUILD_OUTPUT" digest) || return 1
+  INPUT_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-inputs.mjs" digest "$RH_ENV_FILE") || return 1
+  [ "$TREE_JSON" = "$(save_field tree)" ] || { log "✗ this checkout is not the tree the run was saved with"; return 1; }
+  [ "$(digest_in "$BUILD_JSON" buildDigest)" = "$(digest_in "$(save_field build)" buildDigest)" ] \
+    || { log "✗ the compiled files here are not the ones the run was saved with"; return 1; }
+  [ "$INPUT_JSON" = "$(save_field input)" ] || { log "✗ the deploy's settings are not the ones the run was saved with"; return 1; }
+  FORK_TIME=$(save_field forkTakenAt)
+  now=$(date -u +%s)
+  [ "$((now - FORK_TIME))" -lt "$((RH_MAX_VERDICT_AGE_HOURS * 3600))" ] \
+    || { log "✗ the forks were taken more than $RH_MAX_VERDICT_AGE_HOURS hours ago; start a new rehearsal"; return 1; }
+  for c in "${CHAINS[@]}"; do
+    if [ "${RH_SKIP_FORKS:-0}" = 1 ]; then fake_fork "$c"; continue; fi
+    read -r _ rpc_var _ <<<"$(chain_of "$c")"
+    facts=$(jq -c --arg c "$c" '.forks[] | select(.chain == $c)' "$SAVE_FILE") || return 1
+    rh_fork_resume "$facts" "$rpc_var" "$SCRATCH/save" "$LOGS" "$@" || return 1
+    FORK_URL[$c]="$RH_LAST_URL"
+    FORK_BLOCK[$c]=$(jq -r .forkBlock <<<"$facts")
+    log "  ✓ $c carried on from block $(jq -r .latestBlock <<<"$facts") (forked at ${FORK_BLOCK[$c]})"
+  done
+  UNITS_DONE=$(save_field unitsDone)
+  LAST_UNIT=$(save_field lastUnit)
+  mapfile -t SAVES < <(jq -r '.saves[]' "$SAVE_FILE"); SAVES+=("$SAVE_DIGEST")
+  mapfile -t STAGES_RUN < <(jq -r '.memory.stages[]' "$SAVE_FILE")
+  mapfile -t SMOKE_ROWS < <(jq -r '.memory.smokeRows[]' "$SAVE_FILE")
+  mapfile -t SMOKE_CHANGES < <(jq -r '.memory.smokeChanges[]' "$SAVE_FILE")
+  mapfile -t smoke_failed < <(jq -r '.memory.smokeFailed[]' "$SAVE_FILE")
+  while IFS= read -r c; do uncovered "$c"; done < <(jq -r '.memory.uncovered[]' "$SAVE_FILE")
+  READBACK_SUMMARY=$(save_field memory.readback)
+  OFFCHAIN_SUMMARY=$(save_field memory.offchain)
+  # Used up: what follows changes the folder, so this save cannot be opened
+  # again. Its digest stays in the run's chain of saves.
+  rm -rf "${SCRATCH:?}/save"
+  OPENING_SAVE=0
+  log "  ✓ carried on from save $SAVE_DIGEST after $UNITS_DONE steps"
+}
+
+# digest_in JSON NAME — a 64-digit hash field of one of the digest tools' answers.
+digest_in() { printf '%s' "$1" | sed -n 's/.*"'"$2"'":"\([0-9a-f]*\)".*/\1/p'; }
+
+# fake_fork CHAIN — tests only (RH_SKIP_FORKS=1): the URL from RH_FAKE_FORKS.
+fake_fork() {
+  FORK_URL[$1]=$(printf '%s\n' "${RH_FAKE_FORKS:-}" | tr ' ' '\n' | sed -n "s|^$1=||p")
+  FORK_BLOCK[$1]=0
 }
 
 # ── The report and the verdict, written on every exit ─────────────────
@@ -221,12 +479,12 @@ stage() {
 # tree digest, the input digest, the plan digest, the chain set, and when the
 # forks were taken. The report is for a person, redacted like every log.
 write_report_and_verdict() {
-  local commit tree_digest build_digest input_digest chains_json forks_json created
+  local commit tree_digest build_digest input_digest chains_json forks_json saves_json created
   created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  commit=$(printf '%s' "${TREE_JSON:-}" | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
-  tree_digest=$(printf '%s' "${TREE_JSON:-}" | sed -n 's/.*"treeDigest":"\([0-9a-f]*\)".*/\1/p')
-  build_digest=$(printf '%s' "${BUILD_JSON:-}" | sed -n 's/.*"buildDigest":"\([0-9a-f]*\)".*/\1/p')
-  input_digest=$(printf '%s' "${INPUT_JSON:-}" | sed -n 's/.*"inputDigest":"\([0-9a-f]*\)".*/\1/p')
+  commit=$(digest_in "${TREE_JSON:-}" commit)
+  tree_digest=$(digest_in "${TREE_JSON:-}" treeDigest)
+  build_digest=$(digest_in "${BUILD_JSON:-}" buildDigest)
+  input_digest=$(digest_in "${INPUT_JSON:-}" inputDigest)
   chains_json=$(printf '"%s",' "${CHAINS[@]+"${CHAINS[@]}"}"); chains_json="[${chains_json%,}]"
   [ "$chains_json" = '[""]' ] && chains_json='[]'
   forks_json=""
@@ -235,6 +493,8 @@ write_report_and_verdict() {
     forks_json+=$(printf '{"chain":"%s","forkBlock":%s},' "$c" "${FORK_BLOCK[$c]:-null}")
   done
   forks_json="[${forks_json%,}]"
+  saves_json=$(printf '"%s",' "${SAVES[@]+"${SAVES[@]}"}"); saves_json="[${saves_json%,}]"
+  [ "$saves_json" = '[""]' ] && saves_json='[]'
   cat > "$SCRATCH/verdict.json" <<JSON
 {
   "kind": "vaipakam-deploy-rehearsal-verdict",
@@ -250,6 +510,7 @@ write_report_and_verdict() {
   "chains": $chains_json,
   "forks": $forks_json,
   "forkTakenAt": ${FORK_TIME:-null},
+  "saves": $saves_json,
   "maxAgeHours": $RH_MAX_VERDICT_AGE_HOURS,
   "createdAt": "$created"
 }
@@ -264,7 +525,19 @@ JSON
     echo "- Build digest: ${build_digest:-not reached} (every file: \`build-files.txt\`)"
     echo "- Input digest: ${input_digest:-not reached}; plan digest: ${PLAN_DIGEST:-not reached}"
     echo "- Stages run: ${STAGES_RUN[*]+"${STAGES_RUN[*]}"}"
+    if [ "${#SAVES[@]}" -gt 0 ]; then
+      echo "- Saved and carried on ${#SAVES[@]} time(s), from saves: ${SAVES[*]}"
+    fi
     echo
+    if [ -s "$TIMES" ]; then
+      echo "## Time"
+      echo "| Kind of step | Steps | Longest (s) | Total (s) |"
+      echo "| --- | --- | --- | --- |"
+      awk -F'\t' '{ n[$1]++; t[$1] += $2; if ($2 + 0 > m[$1]) m[$1] = $2 + 0 } END { for (k in n) printf "| %s | %d | %d | %d |\n", k, n[k], m[k], t[k] }' "$TIMES" | sort
+      echo
+      echo "Every step: \`$VAIPAKAM_REHEARSAL_ROOT/times.tsv\`"
+      echo
+    fi
     echo "## Forks"
     for c in "${CHAINS[@]+"${CHAINS[@]}"}"; do echo "- $c: forked at block ${FORK_BLOCK[$c]:-not started}"; done
     echo
@@ -289,7 +562,8 @@ JSON
     echo "## Limits (design section 10)"
     echo "- A fork is one chain's state at one block: real sequencers, mempools, gas markets and outside actors are absent."
     echo "- Arbitrum's block.number on a fork follows the fork, not the L1 block number the real chain reports."
-    echo "- After a clock step each price feed is brought to the new time with its round, answer and decimals unchanged; a real feed is replaced by a stand-in to do it (listed below). The sequencer status feed is left alone, and a Pyth or secondary query source fails the run."
+    echo "- After a clock step each price feed is brought to the new time with its round, answer and decimals unchanged; a feed that always answers with the present time is left as it is, and a real feed is replaced by a stand-in to do it (listed below). The sequencer status feed is left alone, and a Pyth or secondary query source fails the run."
+    [ "${#SAVES[@]}" -eq 0 ] || echo "- The run was saved and carried on: each fork's node was stopped and started again from its saved state on the same block, with $RH_SAVE_TAIL blocks mined on top and its clock moved on by the time between."
     echo "- Role addresses are impersonated: the rehearsal proves the deploy as those addresses, and the real run proves its keys give them."
     echo
     if [ -s "${FEEDS_TSV:-/nonexistent}" ]; then
@@ -381,7 +655,7 @@ while IFS= read -r line || [ -n "$line" ]; do
       # reported as not covered, and the verdict is never green.
       [ "${words[2]:-}" = "--" ] && [ "${#words[@]}" -ge 4 ] || { log "✗ plan:$lineno: manual <chain> -- <what the step does>"; exit 1; }
       STEP_LINES+=("$lineno|$line")
-      UNCOVERED+=("plan:$lineno ${words[1]}: ${line#*-- }")
+      uncovered "plan:$lineno ${words[1]}: ${line#*-- }"
       ;;
     relay)
       # Deliver every pending cross-chain message from one fork to another.
@@ -420,6 +694,22 @@ for v in DEPLOYER_ADDRESS ADMIN_ADDRESS; do
   [ -n "${!v:-}" ] || { log "✗ $v is required: a rehearsal signs as the role's stated address"; exit 1; }
 done
 
+roles=("$DEPLOYER_ADDRESS" "$ADMIN_ADDRESS")
+# Other signing roles a plan step names by address (the treasury wallet
+# moving the reward funding, for one, and the #4365 plan caller that deploys
+# the same-address contracts) are impersonated too.
+for v in TREASURY_ADDRESS VPFI_SOURCE_ADDRESS MOCK_OWNER_ADDRESS PLAN_CALLER_ADDRESS; do
+  [ -n "${!v:-}" ] && roles+=("${!v}")
+done
+fork_urls() { local c; for c in "${CHAINS[@]}"; do printf '%s ' "${FORK_URL[$c]}"; done; }
+
+if [ "$CONTINUE" = 1 ]; then
+# ── A saved run carried on: it was built, forked and given its records ──
+stage continue
+continue_run "${roles[@]}" || { FAILED_STAGE=continue; exit 1; }
+tree_snapshot
+restamp_feeds continue
+else
 # ── 2. build ───────────────────────────────────────────────────────────
 stage build
 (cd "$CONTRACTS_DIR" && FOUNDRY_PROFILE=default "$RH_FORGE" build --skip test) 2>&1 | rh_redact >> "$LOGS/build.log"
@@ -435,7 +725,7 @@ log "  ✓ built once; storage-layout guard and pre-deploy check passed for this
 
 # ── 3. snapshot ────────────────────────────────────────────────────────
 stage snapshot
-"$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.before.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
+tree_snapshot
 TREE_JSON=$("$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" digest)
 # The compiled output, file by file: the real deploy's gate compares it, so
 # what is sent is what was rehearsed.
@@ -445,19 +735,11 @@ log "  ✓ tree and build recorded"
 
 # ── 4. forks ───────────────────────────────────────────────────────────
 stage forks
-roles=("$DEPLOYER_ADDRESS" "$ADMIN_ADDRESS")
-# Other signing roles a plan step names by address (the treasury wallet
-# moving the reward funding, for one, and the #4365 plan caller that deploys
-# the same-address contracts) are impersonated too.
-for v in TREASURY_ADDRESS VPFI_SOURCE_ADDRESS MOCK_OWNER_ADDRESS PLAN_CALLER_ADDRESS; do
-  [ -n "${!v:-}" ] && roles+=("${!v}")
-done
 i=0
 for c in "${CHAINS[@]}"; do
   read -r cid rpc_var _ <<<"$(chain_of "$c")"
   if [ "${RH_SKIP_FORKS:-0}" = 1 ]; then
-    FORK_URL[$c]=$(printf '%s\n' "${RH_FAKE_FORKS:-}" | tr ' ' '\n' | sed -n "s|^$c=||p")
-    FORK_BLOCK[$c]=0
+    fake_fork "$c"
   else
     rh_fork_start "$c" "$cid" "$rpc_var" "$((PORT_BASE + i))" "$LOGS" "${roles[@]}"
     FORK_URL[$c]="$RH_LAST_URL"
@@ -467,7 +749,6 @@ for c in "${CHAINS[@]}"; do
   log "  ✓ $c forked at block ${FORK_BLOCK[$c]} (chain id $cid)"
   i=$((i + 1))
 done
-fork_urls() { local c; for c in "${CHAINS[@]}"; do printf '%s ' "${FORK_URL[$c]}"; done; }
 if [ "${RH_SKIP_FORKS:-0}" != 1 ]; then
   # shellcheck disable=SC2046 # loopback URLs, no spaces
   rh_clock_align $(fork_urls)
@@ -491,30 +772,7 @@ for d in "$CONTRACTS_DIR"/deployments/*/; do
   [ -e "$SCRATCH/$name" ] || cp -R "$d" "$SCRATCH/$name"
 done
 log "  ✓ records copied into $VAIPAKAM_REHEARSAL_ROOT"
-
-# restamp_feeds WHERE — after a clock step, bring every chain's price sources
-# to the new time (ruling on design open item 4). A chain with no price guard in
-# its records yet (a clock step before the contracts phase) has nothing to do.
-FEEDS_TSV="$SCRATCH/feeds.tsv"
-restamp_feeds() {
-  local where="$1" c guard code
-  [ "${RH_SKIP_FEED_RESTAMP:-0}" = 1 ] && return 0
-  code=$(jq -r '.deployedBytecode.object' "$CONTRACTS_DIR/out/RehearsalFeedStandIn.sol/RehearsalFeedStandIn.json" 2>/dev/null)
-  for c in "${CHAINS[@]}"; do
-    guard=$(jq -r '.priceGuard // empty' "$SCRATCH/$c/addresses.json" 2>/dev/null)
-    [ -n "$guard" ] || continue
-    if [ -z "$code" ] || [ "$code" = null ]; then
-      log "  ✗ the feed stand-in is not built (out/RehearsalFeedStandIn.sol)"
-      FAILED_STAGE="steps ($where feed re-stamp)"; exit 1
-    fi
-    if ! (cd "$CONTRACTS_DIR" && FOUNDRY_BROADCAST="$SCRATCH/.forge/broadcast" FOUNDRY_CACHE_PATH="$SCRATCH/.forge/cache" \
-          rh_feeds_restamp "$c" "${FORK_URL[$c]}" "$guard" "${FORK_BLOCK[$c]}" "$code" "$FEEDS_TSV") 2>&1 \
-        | rh_redact | tee -a "$LOGS/driver.log"; then
-      FAILED_STAGE="steps ($where feed re-stamp on $c)"; exit 1
-    fi
-    log "  ✓ $c feeds re-stamped"
-  done
-}
+fi
 
 # ── 6. steps ───────────────────────────────────────────────────────────
 stage steps
@@ -539,7 +797,7 @@ relay_report_or_fail() {
   log "  ✗ the relay report could not be written; see logs/relay-report.log"
   exit 1
 }
-if [ "$HAS_RELAY" = 1 ]; then
+if [ "$HAS_RELAY" = 1 ] && unit "relay install" relay; then
   # Every fork of the run takes part, so each lane between them is found and
   # each destination gets the stand-in once. Each router is CCIP_ROUTER_<PREFIX>
   # as load_env_file set it above: one reading of the env file, the deploy's.
@@ -559,6 +817,10 @@ for s in "${STEP_LINES[@]}"; do
   n=$((n + 1))
   ln="${s%%|*}"
   read -r -a words <<<"${s#*|}"
+  # A deploy phase is its own kind (a contracts phase takes minutes, a
+  # settings step seconds); the other steps are one kind per word.
+  kind="${words[0]}"; [ "$kind" = step ] && kind="${words[2]}"
+  unit "plan:$ln" "$kind" || continue
   case "${words[0]}" in
     step)
       chain="${words[1]}"; phase="${words[2]}"
@@ -647,11 +909,13 @@ log "  ✓ ${#STEP_LINES[@]} steps ran"
 # The end state against the desired file, on the state the steps left and
 # before anything else touches it (design sections 6 and 17).
 stage readback
-if [ -z "$DESIRED" ]; then
-  UNCOVERED+=("the readback (#3893): the plan names no desired file (its first line, written by deploy-plan.mjs)")
+desired_abs="$DESIRED"; [ "${DESIRED#/}" = "$DESIRED" ] && desired_abs="$CONTRACTS_DIR/$DESIRED"
+if ! unit readback readback; then
+  log "  ✓ done before the save: $READBACK_SUMMARY"
+elif [ -z "$DESIRED" ]; then
+  uncovered "the readback (#3893): the plan names no desired file (its first line, written by deploy-plan.mjs)"
   log "  ✗ the plan names no desired file; the readback cannot run"
 else
-  desired_abs="$DESIRED"; [ "${DESIRED#/}" = "$DESIRED" ] && desired_abs="$CONTRACTS_DIR/$DESIRED"
   [ -f "$desired_abs" ] || { FAILED_STAGE="readback ($DESIRED not found)"; exit 1; }
   [ "$(sha256sum "$desired_abs" | cut -d' ' -f1)" = "$DESIRED_SHA" ] \
     || { FAILED_STAGE="readback ($DESIRED changed since the plan was made)"; exit 1; }
@@ -677,11 +941,13 @@ fi
 # step builds in the scratch folder, and the desired file's arming list.
 stage offchain
 BUNDLE="$SCRATCH/.bundle/contracts-pkg/src/deployments.json"
-if [ -z "$DESIRED" ]; then
-  UNCOVERED+=("the off-chain stage (#3894): the plan names no desired file, so no keeper pass has an arming list")
+if ! unit offchain offchain; then
+  log "  ✓ done before the save"
+elif [ -z "$DESIRED" ]; then
+  uncovered "the off-chain stage (#3894): the plan names no desired file, so no keeper pass has an arming list"
   log "  ✗ the off-chain stage needs the desired file's arming list; not run"
 elif [ ! -f "$BUNDLE" ]; then
-  UNCOVERED+=("the off-chain stage (#3894): the plan built no deployments bundle (no abi-sync step), so the indexer and keeper have nothing to read")
+  uncovered "the off-chain stage (#3894): the plan built no deployments bundle (no abi-sync step), so the indexer and keeper have nothing to read"
   log "  ✗ no deployments bundle in the run folder; the off-chain stage cannot run"
 else
   offchain_env=(VAIPAKAM_REHEARSAL=1 VAIPAKAM_REHEARSAL_ROOT="$VAIPAKAM_REHEARSAL_ROOT" VAIPAKAM_REHEARSAL_DESIRED_STATE="$desired_abs")
@@ -730,13 +996,12 @@ smoke_modules=()
 if [ -n "${RH_SMOKE_MODULES:-}" ]; then
   read -r -a smoke_modules <<<"$RH_SMOKE_MODULES"
   # A narrowed run is for looking into a module; it never stands for the deploy.
-  UNCOVERED+=("the smoke stage ran only the modules RH_SMOKE_MODULES named (${smoke_modules[*]}), not every staged module")
+  uncovered "the smoke stage ran only the modules RH_SMOKE_MODULES named (${smoke_modules[*]}), not every staged module"
 else
   while IFS= read -r m; do smoke_modules+=("$(basename "$m" .s.sol)"); done \
     < <(grep -l "is PositiveFlowsStaged" "$RH_FLOWS_DIR"/*.s.sol | sort)
 fi
 [ "${#smoke_modules[@]}" -gt 0 ] || { FAILED_STAGE="smoke (no staged flow module found)"; exit 1; }
-smoke_failed=()
 clock_urls=$(fork_urls)
 clock_urls="${clock_urls% }"
 smoke_chains=("${CHAINS[@]}")
@@ -745,14 +1010,14 @@ if [ "$NETWORK" = mainnet ]; then
   # price guard in one run, which needs both delays at 0 (a testnet's). A
   # mainnet fork keeps the production delays, so the flows cannot run there
   # yet; the run says so and is never green (#4295).
-  UNCOVERED+=("smoke: the flows' fixture needs the feed registry's and the price guard's delays at 0, and a mainnet fork keeps the production delays (#4295)")
+  uncovered "smoke: the flows' fixture needs the feed registry's and the price guard's delays at 0, and a mainnet fork keeps the production delays (#4295)"
   log "  ! smoke not run: a mainnet fork keeps the feed registry's and price guard's delays (#4295)"
   smoke_chains=()
 fi
 # The fork scenarios run on every fork before the first flow module: the flows'
 # waits move every fork's clock (up to a month), and the scenarios read the
 # real price feeds, which would be stale by then. Each fork is put back after.
-if [ "${RH_FORK_SCENARIOS:-}" = 1 ]; then
+if [ "${RH_FORK_SCENARIOS:-}" = 1 ] && unit "fork scenarios" scenarios; then
   for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
     url="${FORK_URL[$c]}"
     slog="$LOGS/fork-scenarios-$c.log"
@@ -789,6 +1054,8 @@ smoke_result() {
   echo "passed, **$skipped skipped**: ${reasons:-the log names no reason}"
 }
 for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
+  # One unit per network: its actors' keys live only in this process.
+  unit "smoke $c" smoke || continue
   url="${FORK_URL[$c]}"
   # Keys made for this chain's run. Exported under *_PRIVATE_KEY names so the
   # redactor knows their values; the module helper hands them to the actors
@@ -832,11 +1099,9 @@ if [ "${#smoke_failed[@]}" -gt 0 ]; then
 fi
 
 # ── 10. compare ────────────────────────────────────────────────────────
+unit_close
 stage compare
-"$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.after.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
-"$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" compare "$SCRATCH/tree.before.json" "$SCRATCH/tree.after.json" 2>&1 \
-  | tee -a "$LOGS/driver.log"
-[ "${PIPESTATUS[0]}" -eq 0 ] || { FAILED_STAGE=compare; exit 1; }
+tree_compare || { FAILED_STAGE=compare; exit 1; }
 
 stage verdict
 if [ "${#UNCOVERED[@]}" -gt 0 ]; then FAILED_STAGE="verdict (${#UNCOVERED[@]} step(s) not covered)"; exit 1; fi

@@ -407,6 +407,19 @@ section 5 as exact commands. Run those commands from `contracts/`, with `.env`
 loaded and `script/lib/rehearsal.sh` sourced. A step the plan lists as
 `manual` has no command yet, and the rehearsal reports it as not covered.
 
+A rehearsal can be saved and carried on (#5225). With
+`--save-at-budget <minutes>` it stops between two steps before the time runs
+out, exits 3 and prints a save digest; carry it on with:
+
+```bash
+bash script/rehearse.sh --continue <run> --save-digest <digest>
+```
+
+It needs the same commit, build, `.env`, folder path and forge version, and an
+RPC that still serves the block the forks started from. A refusal names what differs and leaves
+the save usable. The forks keep their first age, so the 24 hours do not start
+again. A saved run is never green.
+
 After the readback, the rehearsal runs the off-chain stack against the forks
 (#3894, #3896): it builds the indexer's local database from zero, then on
 each fork runs the real indexer pass and one tick of every keeper pass, armed

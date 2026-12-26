@@ -12,7 +12,7 @@ WORK="$(mktemp -d)"
 RUNS=()
 PROBE="$CONTRACTS_DIR/deployments/base-sepolia/.markers/rehearse-test-probe-$$"
 cleanup() {
-  rm -rf "$WORK" "$PROBE"
+  rm -rf "$WORK" "$PROBE" "$CONTRACTS_DIR/script/rehearse-test-probe-$$"
   local r
   for r in "${RUNS[@]+"${RUNS[@]}"}"; do rm -rf "$CONTRACTS_DIR/deployments/.forge-test/rehearsal/$r"; done
 }
@@ -124,18 +124,38 @@ ok() { echo "ok    $1"; }
 bad() { fails=$((fails + 1)); echo "FAIL  $1"; }
 
 # drive NAME PLAN_TEXT [ENV...] — runs the driver; sets RC, OUT and RUNDIR.
+# DRIVE_ARGS adds arguments to it.
+DRIVE_ARGS=()
 drive() {
   local name="$1" plan="$2"
   shift 2
   printf '%s\n' "$plan" > "$WORK/plan-$name"
   RUNS+=("t-$name-$$")
   RUNDIR="$CONTRACTS_DIR/deployments/.forge-test/rehearsal/t-$name-$$"
-  OUT=$(env "$@" RH_SKIP_FORKS=1 RH_FAKE_FORKS="base-sepolia=http://127.0.0.1:1 arb-sepolia=http://127.0.0.1:2" \
+  driver "$@" -- --plan "$WORK/plan-$name" --run "t-$name-$$" "${DRIVE_ARGS[@]+"${DRIVE_ARGS[@]}"}"
+}
+# carry_on NAME [ENV...] -- [ARG...] — carries the saved run NAME on. The
+# fake forks have no feeds to bring to the present; RH_SKIP_FEED_RESTAMP=0 asks.
+carry_on() {
+  local name="$1"
+  shift
+  RUNDIR="$CONTRACTS_DIR/deployments/.forge-test/rehearsal/t-$name-$$"
+  local envs=()
+  while [ "$1" != -- ]; do envs+=("$1"); shift; done
+  shift
+  driver RH_SKIP_FEED_RESTAMP=1 "${envs[@]+"${envs[@]}"}" -- --continue "t-$name-$$" "$@"
+}
+# driver [ENV...] -- ARG... — the driver with every outside command stubbed.
+driver() {
+  local envs=()
+  while [ "$1" != -- ]; do envs+=("$1"); shift; done
+  shift
+  OUT=$(env "${envs[@]+"${envs[@]}"}" RH_SKIP_FORKS=1 RH_FAKE_FORKS="base-sepolia=http://127.0.0.1:1 arb-sepolia=http://127.0.0.1:2" \
     RH_FORGE="$WORK/bin/stub-ok" RH_PREDEPLOY="$WORK/bin/stub-ok" RH_LAYOUT_GUARD="$WORK/bin/stub-ok.mjs" \
     RH_BUILD_OUTPUT="$WORK/bin/build-output.mjs" RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_READBACK="$WORK/bin/readback.mjs" \
     RH_CAST="$WORK/bin/cast" RH_SMOKE_RUN="$WORK/bin/smoke" RH_SCENARIOS_RUN="$WORK/bin/scenarios" RH_FLOWS_DIR="$WORK/flows" STUB_CAST_LOG="$WORK/cast.log" \
     RH_INDEXER_DB="${RH_INDEXER_DB:-$WORK/bin/d1}" RH_OFFCHAIN="${RH_OFFCHAIN:-$WORK/bin/offchain}" RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-$WORK/bin/publish}" \
-    bash "$HERE/rehearse.sh" --plan "$WORK/plan-$name" --run "t-$name-$$" 2>&1)
+    bash "$HERE/rehearse.sh" "$@" 2>&1)
   RC=$?
 }
 echo 'process.exit(0)' > "$WORK/bin/stub-ok.mjs"
@@ -143,8 +163,8 @@ echo 'process.exit(0)' > "$WORK/bin/stub-ok.mjs"
 # one file. The real script is tested in build-output.test.mjs.
 cat > "$WORK/bin/build-output.mjs" <<'S'
 import { writeFileSync } from 'node:fs';
-writeFileSync(process.argv[3], `${'a'.repeat(64)}  out/A.sol/A.json\n`);
-console.log(JSON.stringify({ buildDigest: 'b'.repeat(64), files: 1 }));
+if (process.argv[2] === 'list') writeFileSync(process.argv[3], `${'a'.repeat(64)}  out/A.sol/A.json\n`);
+console.log(JSON.stringify({ buildDigest: (process.env.STUB_BUILD ?? 'b').repeat(64), files: 1 }));
 S
 # The readback stub records its arguments and fails on STUB_READBACK_FAIL.
 cat > "$WORK/bin/readback.mjs" <<'S'
@@ -361,6 +381,110 @@ grep -q "The relay report could not be written" "$RUNDIR/report.md" && ! grep -q
 drive norelay "$GOOD" RH_RELAY="$WORK/bin/relay"
 [ ! -f "$RUNDIR/logs/relay-install.log" ] && grep -q "the plan has no relay step" "$RUNDIR/report.md" \
   && ok "a plan with no relay step installs nothing and says so" || bad "relay installed for a plan without relay steps"
+
+# ── Saving a run and carrying it on (#5225, part 3) ──
+# With no time allowed, every process runs one step and saves: the run is cut
+# at every possible point in turn, and must end as the uncut one did.
+CUT_PLAN="$GOOD"$'\nrelay base-sepolia arb-sepolia'
+# records DIR — what a run leaves behind that must not depend on the cuts: the
+# records, each step's own log, and the verdict without its times and saves.
+records() {
+  (cd "$1" && find . -type f ! -name driver.log ! -name times.tsv ! -name 'tree.*' ! -name report.md ! -name verdict.json ! -name build.log | sort \
+    | while IFS= read -r f; do printf '%s ' "$f"; sed -E "s/t-(uncut|cut)-$$/RUN/g; s/clock=[^ ]*//" "$f" | sha256sum; done)
+  jq -S 'del(.createdAt, .forkTakenAt, .saves)' "$1/verdict.json"
+}
+drive uncut "$CUT_PLAN" RH_RELAY="$WORK/bin/relay" RH_FORK_SCENARIOS=1
+[ "$RC" -eq 0 ] && ok "the uncut run passes" || { bad "the uncut run failed (rc $RC)"; echo "$OUT" | tail -5; }
+UNCUT="$RUNDIR"
+grep -q "^| contracts | 2 |" "$UNCUT/report.md" && ok "the report gives the time of each kind of step" || bad "no time table in the report"
+DRIVE_ARGS=(--save-at-budget 0)
+drive cut "$CUT_PLAN" RH_RELAY="$WORK/bin/relay" RH_FORK_SCENARIOS=1
+DRIVE_ARGS=()
+CUT="$RUNDIR"
+[ "$RC" -eq 3 ] && [ "$(jq -r .result "$CUT/verdict.json")" = saved ] && ok "a saved run exits 3 and its verdict says saved, never pass" || bad "a saved run: rc $RC $(jq -c '[.result,.failedStage]' "$CUT/verdict.json")"
+digest=$(printf '%s\n' "$OUT" | sed -n 's/^save digest: //p')
+[ "$digest" = "$(sha256sum "$CUT/save/save.json" | cut -d' ' -f1)" ] && ok "the saving run prints its save's digest" || bad "save digest: $digest"
+
+# Refusals leave the save as it was.
+refused() { # refused WHAT PATTERN — the last run refused, for that reason, without touching the save
+  if [ "$RC" -ne 0 ] && [ "$RC" -ne 3 ] && printf '%s' "$OUT" | grep -q -- "$2" \
+    && [ "$(sha256sum "$CUT/save/save.json" | cut -d' ' -f1)" = "$digest" ]; then ok "refused: $1"; else bad "not refused: $1 (rc $RC) $(printf '%s' "$OUT" | tail -2)"; fi
+}
+carry_on cut -- --save-digest "$(printf 'c%.0s' {1..64})"
+refused "another save than the one named" "not the save asked for"
+carry_on cut STUB_BUILD=d --
+refused "another build" "compiled files here are not the ones"
+cp "$WORK/.env" "$WORK/.env.kept"; echo 'TREASURY_ADDRESS=0x5555555555555555555555555555555555555555' >> "$WORK/.env"
+carry_on cut --
+refused "other settings" "settings are not the ones"
+cp "$WORK/.env.kept" "$WORK/.env"
+echo x > "$CONTRACTS_DIR/script/rehearse-test-probe-$$"
+carry_on cut --
+refused "another tree" "not the tree the run was saved with"
+rm -f "$CONTRACTS_DIR/script/rehearse-test-probe-$$"
+cp "$CUT/plan.txt" "$WORK/plan.kept"; echo '# more' >> "$CUT/plan.txt"
+carry_on cut --
+refused "a changed file in the saved run" "changed: plan.txt"
+cp "$WORK/plan.kept" "$CUT/plan.txt"
+echo x > "$CUT/extra"
+carry_on cut --
+refused "a file added to the saved run" "added: extra"
+rm -f "$CUT/extra"
+carry_on cut -- --port-base 20000
+refused "a new run's argument on a saved run" "belongs to a new run"
+carry_on uncut --
+[ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q "no save in this run folder" && ok "a run that ended has nothing to carry on" || bad "an ended run was carried on: rc $RC"
+
+cuts=1
+while [ "$cuts" -lt 40 ]; do
+  carry_on cut RH_RELAY="$WORK/bin/relay" RH_FORK_SCENARIOS=1 -- --save-digest "$digest" --save-at-budget 0
+  [ "$RC" -eq 3 ] || break
+  cuts=$((cuts + 1))
+  digest=$(printf '%s\n' "$OUT" | sed -n 's/^save digest: //p')
+done
+steps=$(wc -l < "$UNCUT/times.tsv")
+[ "$RC" -eq 0 ] && [ "$cuts" -eq "$((steps - 1))" ] && ok "the run was cut between every two of its $steps steps and passes" || { bad "cut run: rc $RC after $cuts cuts of $steps steps"; echo "$OUT" | tail -5; }
+if diff <(records "$UNCUT") <(records "$CUT") > "$WORK/cut.diff"; then ok "its records, logs and verdict are the uncut run's"; else bad "the cut run ended differently"; head -20 "$WORK/cut.diff"; fi
+[ "$(jq '.saves | length' "$CUT/verdict.json")" -eq "$cuts" ] && [ "$(jq '.saves | length' "$UNCUT/verdict.json")" -eq 0 ] \
+  && ok "the verdict names every save the run went through" || bad "saves in the verdict: $(jq -c .saves "$CUT/verdict.json")"
+[ "$(cut -f1,3 "$UNCUT/times.tsv")" = "$(cut -f1,3 "$CUT/times.tsv")" ] && ok "each step ran once, in the plan's order" || bad "steps differ"
+[ ! -e "$CUT/save" ] && ok "a finished run holds no save" || bad "a finished run still holds a save"
+
+# A run that could not be sealed is a failed run, not a saved one.
+cat > "$WORK/bin/no-seal.mjs" <<'S'
+console.error(`rehearsal-save: ${process.argv[2]} refused`);
+process.exit(1);
+S
+DRIVE_ARGS=(--save-at-budget 0)
+drive noseal "$GOOD" RH_SAVE="$WORK/bin/no-seal.mjs"
+[ "$RC" -eq 1 ] && [ "$(jq -r .result "$RUNDIR/verdict.json")" = fail ] && grep -q '"failedStage": "save (before ' "$RUNDIR/verdict.json" \
+  && ok "a save that cannot be sealed fails the run" || bad "an unsealed save: rc $RC $(jq -c '[.result,.failedStage]' "$RUNDIR/verdict.json")"
+
+# Each part of a run answers for the checkout it ran on.
+PROBE="$CONTRACTS_DIR/script/rehearse-test-probe-$$"
+printf '#!/usr/bin/env bash\necho x > "%s"\nexec "%s" "$@"\n' "$PROBE" "$WORK/bin/relay" > "$WORK/bin/writes"
+chmod +x "$WORK/bin/writes"
+drive writes "$CUT_PLAN" RH_RELAY="$WORK/bin/writes"
+rm -f "$PROBE"
+[ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "outside the scratch folder: contracts/script/rehearse-test-probe-" \
+  && ok "a run that wrote outside its folder is not saved" || { bad "a write outside the folder was saved: rc $RC"; echo "$OUT" | tail -8; }
+drive elsewhere "$GOOD"
+DRIVE_ARGS=()
+# Files git ignores are no part of the tree digest, so another checkout may
+# hold others.
+IGNORED="$CONTRACTS_DIR/broadcast/rehearse-test-$$"
+mkdir -p "$CONTRACTS_DIR/broadcast" && echo x > "$IGNORED"
+carry_on elsewhere --
+rm -f "$IGNORED"
+[ "$RC" -eq 0 ] && ok "a run carried on in a checkout with other ignored files passes" || { bad "other ignored files: rc $RC"; echo "$OUT" | tail -8; }
+
+# The time between two parts passes on the forks too, so their feeds follow.
+DRIVE_ARGS=(--save-at-budget 0)
+drive feedsnow "$GOOD"
+DRIVE_ARGS=()
+carry_on feedsnow RH_SKIP_FEED_RESTAMP=0 --
+[ "$RC" -eq 1 ] && grep -q '"failedStage": "steps (continue feed re-stamp' "$RUNDIR/verdict.json" \
+  && ok "carrying a run on brings the feeds to the present before the next step" || bad "feeds on carrying on: rc $RC $(grep failedStage "$RUNDIR/verdict.json")"
 
 drive armed $'chains base-sepolia\nclock armed base-sepolia'
 # The fake fork answers nothing, so the armed day cannot be read: the run

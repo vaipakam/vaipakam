@@ -33,6 +33,15 @@ contract MockChainlinkAggregator {
     }
 }
 
+// The testnet rig's own feeds: they answer with the block's time.
+contract FakeCurrentFeed {
+    function decimals() external pure returns (uint8) { return 8; }
+    function description() external pure returns (string memory) { return "Mock ETH / USD"; }
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
+        return (1, 200000000000, block.timestamp, block.timestamp, 1);
+    }
+}
+
 interface IFeed {
     function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80);
     function decimals() external view returns (uint8);
