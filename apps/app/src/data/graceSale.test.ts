@@ -4,7 +4,7 @@ import { getDeployment } from '@vaipakam/contracts/deployments';
 import { GRACE_RELAY_STATUSES, gracePostureBlock, graceWillRetry } from '@vaipakam/lib/graceRelay';
 import { copy } from '../content/copy';
 import { renderMarkup } from '../components/analytics/staticMarkup';
-import { graceOrderSending, graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceOrderSending, type GraceSaleOrder } from './graceSale';
+import { graceOrderExpired, gracePostingOpen, graceOrderSending, graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceOrderSending, type GraceSaleOrder } from './graceSale';
 import { LiveOrder, relayBlockLine, checkOwnOrder, localDateTimeToSeconds, ownOrderReceipt, reviewStands, anyoneOrderReceipt } from '../components/GraceSaleCard';
 
 const HASH = '0x' + 'ab'.repeat(32);
@@ -285,5 +285,22 @@ describe('anyoneOrderReceipt: who reviews the order anyone may post', () => {
       expect(of(v).youCanLose).toContain(copy.graceSale.atDefault);
       expect(of(v, 90n).youCanLose).toContain(copy.graceSale.planStart('90 P'));
     }
+  });
+});
+
+describe('the grace sale’s exact times', () => {
+  const dueAt = 1_000;
+  const graceEnd = 2_000;
+
+  it('opens posting by anyone only after the due second and before the grace end', () => {
+    expect(gracePostingOpen(dueAt, graceEnd, dueAt)).toBe(false);
+    expect(gracePostingOpen(dueAt, graceEnd, dueAt + 1)).toBe(true);
+    expect(gracePostingOpen(dueAt, graceEnd, graceEnd - 1)).toBe(true);
+    expect(gracePostingOpen(dueAt, graceEnd, graceEnd)).toBe(false);
+  });
+
+  it('keeps an order valid in its end second', () => {
+    expect(graceOrderExpired(1_500, 1_500)).toBe(false);
+    expect(graceOrderExpired(1_500, 1_501)).toBe(true);
   });
 });
