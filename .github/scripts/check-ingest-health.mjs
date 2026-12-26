@@ -361,6 +361,12 @@ async function main() {
       console.log(`chain ${c?.chainId}: loan-status check tracks ${c?.trackedLoans} loan(s), ${c?.trackedFromInitiation} from initiation; ${c?.violations} violation(s) recorded`);
     }
   }
+  // For the alert job: one health answer is judged whole, or is itself the
+  // problem.
+  if (process.env.GITHUB_OUTPUT) {
+    const { appendFileSync } = await import('node:fs');
+    appendFileSync(process.env.GITHUB_OUTPUT, 'judged=all\n');
+  }
   if (problems.length === 0) {
     console.log('ingest healthy');
     return;
