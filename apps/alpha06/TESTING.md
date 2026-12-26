@@ -644,3 +644,7 @@ Run `npm run test:startup` to walk the production import graph from the storage 
 Run `npm run test:protection` with optional ALPHA06_CAPTURE_DIR for desktop and mobile screenshots in both themes. Verify no backup proof when a change is pending, no claim before the wait or at lapse, no recovery review on missing balances, and no submission on invalid day counts. Compare active and pending addresses, UTC times and the separate lost-wallet permission. Check the permanent recovery destination and current token amounts before confirmation. Changing wallet must discard previous inputs.
 
 The source-based Anvil rehearsal locks a disposable lender vault, verifies the refused payout leaves its claim intact, requests unlock and applies it at the recorded block time. The fork journey covers original and backup wallet proof exchange, delay and queued withdrawal. Keep fork, local and live service results separate.
+
+### Indexer replay after a deployment or reorganisation
+
+Run the Wave 9, market and worker tests and the built browser recovery test. A matching address and a completed reset still require an explicit negative replay flag per network. Test a replaying, unknown or missing status and a replay starting during pagination. Neither partial pages nor unknown amounts should populate the market cache. In Markets the other two networks must remain visible and a new complete read must succeed after recovery. Live indexer readiness does not establish keeper availability.

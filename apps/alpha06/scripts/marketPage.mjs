@@ -16,7 +16,7 @@ export async function marketPage(browser, language, width, theme, height=844,{de
     if(u.pathname==='/health/ingest')return route.fulfill({
       headers:{'access-control-allow-origin':origin},
       json:{chains:[84532,421614,97].map(chainId=>({
-        chainId,deployment:{diamond:deployments[chainId].diamond,resetPending:false},
+        chainId,replay: {replaying: false}, deployment:{diamond:deployments[chainId].diamond,resetPending:false},
       }))},
     })
     if(u.origin!==origin)return route.abort()

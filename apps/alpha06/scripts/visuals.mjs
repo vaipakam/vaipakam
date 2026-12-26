@@ -73,6 +73,13 @@ export async function visuals(url, chain, block) {
       await page.routeWebSocket('**/*', (ws) => ws.close())
       await page.route('**/*', (route) => {
         const u = new URL(route.request().url())
+        if (u.origin === 'https://indexer.vaipakam.com' && u.pathname === '/health/ingest') {
+          return route.fulfill({ headers: { 'access-control-allow-origin': origin }, json: {
+            chains: [97,421614,84532].map(chainId => ({
+              chainId, replay: {replaying:false}, deployment: {diamond:deployments[chainId].diamond,resetPending:false},
+            })),
+          } })
+        }
         if (u.origin === 'https://indexer.vaipakam.com' && u.pathname === '/notifications/'+account.toLowerCase()) {
           return route.fulfill({headers:{'access-control-allow-origin':origin}, json:{
             address:account, chainId:chain, nextBefore:null,
