@@ -120,6 +120,7 @@ The same mode runs in CI on bare local nodes: no fork, no secret, development ke
 - On a fork of Arbitrum, `block.number` is the L2 number, where the real chain reports an L1-based number.
 - A fork is a snapshot. State that changes between the fork block and the real deploy is not covered, which is why the verdict ages out.
 - The relay stands in for the messaging network's own verification and execution. Its failures and delays are not rehearsed.
+- A run that was saved and carried on (section 14) had its nodes stopped and started again. The report says so and the verdict names every save.
 - After a clock step the real price feeds on a fork are stale. The rehearsal re-stamps their last answers with the fork's time and never changes an answer. It lists each feed it re-stamped.
 - Sequencer behaviour, finality and node quirks are not covered.
 
@@ -169,6 +170,14 @@ One scratch folder per run, `contracts/deployments/.forge-test/rehearsal/<run>/`
   - A source priced by a signed update with its own publish time cannot be re-stamped as a round. It gets its own named mechanism, or the run is not green while a bound asset needs it.
   - The report lists each feed with its address, the mechanism, and the answer and time before and after, under the "waiting" difference. The re-stamp exists only in the rehearsal driver and uses calls a real node refuses.
 - **Arbitrum.** The scripts already take the deploy block from the node. The fork's `block.number` difference is a stated limit.
+
+- **Saving a run and carrying it on** (#5225). A job on GitHub ends after six hours, so a rehearsal can stop between two of its steps and continue in a later process or on another machine of the same kind.
+  - **Where.** Only between two units: the relay's install, each plan step, the readback, the off-chain stage, the fork scenarios, and the smoke flows of one network. A network's smoke flows are never split, because their actors' keys exist only in the running process.
+  - **When.** The driver is given a time budget. It does not start a unit when the time used, plus one and a half times the longest unit of that kind so far, would pass the budget. Every process runs at least one unit, so a run always moves forward.
+  - **What.** The run's scratch folder is the save. It already holds the records, journals, relay files, feeds and logs; the save adds each node's state and one file that names the plan, tree, build and input digests, the position in the plan, what the driver remembered, and the hash of every file in the folder. The hash of that one file is the save's digest. Each save lists the digests of the saves before it, and so does the verdict.
+  - **Carrying on.** Every hash is compared first. Then the plan, tree, build and inputs must equal the saved ones. Each node starts on the same source block, which must still have the same hash, and must come back at the saved block with the marker. The role addresses are allowed again, and the clock is the saved time plus the time that passed. A refusal writes nothing, so the save stays usable. The forks' age keeps counting from the first fork, so a run cannot outlive the verdict's 24 hours by being saved.
+  - **The node's state** holds the latest block's state, and every block, receipt and log. It leaves out the state at each earlier block, because the node writes every contract's code again for each of them. The indexer reads up to 32 blocks behind the head, so 40 blocks are mined after a restart and before anything reads. A read at an older block of the fork is refused by the node, never answered wrongly.
+  - A saved run is not a result. Its verdict says "saved", and the gate accepts only "pass".
 
 ## 15. The relay between forks
 
@@ -223,6 +232,7 @@ The gate binds refreshes on the testnets as well as on mainnet, with the same ov
 9. The readback fails on each kind of row: a switch off, a role missing, a record dropped, an address not recorded, a chain outside the plan.
 10. The gate refuses on each of the five differing values and on an old fork, and accepts the override only with a reason. The input digest of a rehearsal equals that of a real run with the same inputs, and a variable read outside the input set and the left-out list fails the run.
 11. The driver's plan and stages are tested with stub commands, as the regression runner's plan is.
+12. A run cut between every two of its steps ends with the same records, logs and verdict as one that was never cut. A save is refused when a file in it changed, went missing or was added, when it is not the save that was named, and when the plan, tree, build or inputs differ; each refusal leaves the save as it was. A real node is saved, stopped and started again with its balances, nonces, clock and role addresses.
 
 ## 21. Build split and order
 
@@ -254,6 +264,8 @@ The fifth open question, how these merge: none of them touches `contracts/src/`,
 - **Impersonating the off-ramp from the relay instead of replacing its code.** Rejected: the release and the delivery would be separate transactions, where the real off-ramp does both in one.
 - **Running the smoke flows before the readback.** Rejected: the flows change the price and sanctions sources.
 - **A verdict committed to the repository.** Rejected: it would put a machine's local run in the history and delay the deploy for a review that checks nothing. The deploy record carries the verdict's digest.
+- **Networks rehearsed side by side in separate jobs, joined later.** Left out for now. Since nothing is compiled between steps, all plan steps on three networks take under an hour and a quarter, so separate jobs would save about 20 minutes and add a second way to combine forks, clocks and relay messages that the signature would have to vouch for. The save above can carry it later if the networks grow.
+- **Saving the state at every block.** Rejected: measured on 60 blocks with 30 large contracts, it was six times the size of the latest state alone, and it grows with blocks times code. A real plan makes over a thousand blocks.
 - **More forge tests, a staging Diamond on the real testnets, or a hosted fork service.** Rejected in the outline, for the reasons given there.
 
 ## 23. Recommendation

@@ -15,8 +15,9 @@
 # goes through rh_redact into the run's log, and every log and the report
 # pass through the same redactor.
 
+RH_FORKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=rehearsal.sh
-source "$(dirname "${BASH_SOURCE[0]}")/rehearsal.sh"
+source "$RH_FORKS_DIR/rehearsal.sh"
 
 RH_SAFE_DEPTH="${RH_SAFE_DEPTH:-12}"
 RH_FORK_PIDS=()
@@ -75,21 +76,39 @@ rh_redact() {
 rh_fork_start() {
   local slug="$1" chain_id="$2" rpc_var="$3" port="$4" log_dir="$5"
   shift 5
-  local src="${!rpc_var:-}" url="http://127.0.0.1:$port" head block pid a i
+  local src="${!rpc_var:-}" url="http://127.0.0.1:$port" head block
   if [ -z "$src" ]; then
     echo "Error: $slug: $rpc_var is not set, so there is nothing to fork" >&2
-    return 1
-  fi
-  if cast chain-id --rpc-url "$url" >/dev/null 2>&1; then
-    echo "Error: $slug: something already answers on $url; a rehearsal needs a fresh node" >&2
     return 1
   fi
   head=$(cast block-number --rpc-url "$src" 2>/dev/null) || {
     echo "Error: $slug: could not read the head block from \$$rpc_var" >&2; return 1; }
   block=$((head - RH_SAFE_DEPTH))
+  rh_fork_launch "$slug" "$chain_id" "$src" "$port" "$log_dir" "$block" || return 1
+  cast rpc --rpc-url "$url" anvil_setCode "$REHEARSAL_MARKER_ADDRESS" "$REHEARSAL_MARKER_CODE" >/dev/null || return 1
+  # Mine past the fork block, so no reader holding a cached view of the real
+  # chain at that block can mistake it for the fork (forge keys its fork
+  # cache by chain id and block number, and the chain id is the real one).
+  cast rpc --rpc-url "$url" evm_mine >/dev/null || return 1
+  rh_fork_allow "$url" "$@" || return 1
+  printf '%s\t%s\t%s\t%s\n' "$slug" "$chain_id" "$block" "$url" >> "$log_dir/forks.tsv"
+  RH_LAST_URL="$url"
+}
+
+# rh_fork_launch SLUG CHAIN_ID SOURCE_URL PORT LOG_DIR BLOCK [ANVIL_ARG...] —
+# start the node itself and wait until it answers. Shared by a fresh fork and
+# one carried on from a save.
+rh_fork_launch() {
+  local slug="$1" chain_id="$2" src="$3" port="$4" log_dir="$5" block="$6"
+  shift 6
+  local url="http://127.0.0.1:$port" pid i
+  if cast chain-id --rpc-url "$url" >/dev/null 2>&1; then
+    echo "Error: $slug: something already answers on $url; a rehearsal needs a fresh node" >&2
+    return 1
+  fi
   mkdir -p "$log_dir"
   anvil --fork-url "$src" --fork-block-number "$block" --chain-id "$chain_id" \
-    --host 127.0.0.1 --port "$port" --accounts 0 > >(rh_redact > "$log_dir/anvil-$slug.log") 2>&1 &
+    --host 127.0.0.1 --port "$port" --accounts 0 "$@" > >(rh_redact >> "$log_dir/anvil-$slug.log") 2>&1 &
   pid=$!
   RH_FORK_PIDS+=("$pid")
   for i in $(seq 1 300); do
@@ -102,16 +121,81 @@ rh_fork_start() {
   done
   [ "$(cast chain-id --rpc-url "$url" 2>/dev/null)" = "$chain_id" ] || {
     echo "Error: $slug: the fork did not answer with chain id $chain_id" >&2; return 1; }
-  cast rpc --rpc-url "$url" anvil_setCode "$REHEARSAL_MARKER_ADDRESS" "$REHEARSAL_MARKER_CODE" >/dev/null || return 1
-  # Mine past the fork block, so no reader holding a cached view of the real
-  # chain at that block can mistake it for the fork (forge keys its fork
-  # cache by chain id and block number, and the chain id is the real one).
-  cast rpc --rpc-url "$url" evm_mine >/dev/null || return 1
+}
+
+# rh_fork_allow URL ADDRESS... — impersonate each address on the node.
+rh_fork_allow() {
+  local url="$1" a
+  shift
   for a in "$@"; do
     [ -n "$a" ] || continue
     cast rpc --rpc-url "$url" anvil_impersonateAccount "$a" >/dev/null || return 1
   done
-  printf '%s\t%s\t%s\t%s\n' "$slug" "$chain_id" "$block" "$url" >> "$log_dir/forks.tsv"
+}
+
+# ── Saving a fork and carrying it on (#5225, part 3) ──────────────────
+# RH_SAVE_TAIL — blocks mined on a carried-on fork before anything reads it.
+# A saved state holds only the latest block's state (the blocks, receipts and
+# logs are all there): keeping every block's would write each contract's code
+# again for every block. The indexer reads at a settled block up to 32 behind
+# the head, so the head is moved that far past the saved block first.
+RH_SAVE_TAIL=40
+
+# rh_fork_save SLUG CHAIN_ID SOURCE_BLOCK URL OUT_DIR — write the fork's state
+# to OUT_DIR/SLUG.state.gz and print its facts as one JSON object.
+rh_fork_save() {
+  local slug="$1" chain_id="$2" block="$3" url="$4" out="$5" latest hash fork_hash offset
+  latest=$(cast block-number --rpc-url "$url") || return 1
+  hash=$(cast block "$latest" --field hash --rpc-url "$url") || return 1
+  fork_hash=$(cast block "$block" --field hash --rpc-url "$url") || return 1
+  # Adding nothing answers how far the node's clock is ahead of this machine's.
+  offset=$(cast rpc --rpc-url "$url" evm_increaseTime 0) || return 1
+  offset="${offset//\"/}"
+  cast rpc --rpc-url "$url" anvil_dumpState false > "$out/$slug.state.rpc" || return 1
+  node "$RH_FORKS_DIR/../rehearsal-save.mjs" state "$out/$slug.state.rpc" "$out/$slug.state.gz" || return 1
+  rm -f "${out:?}/${slug:?}.state.rpc"
+  jq -nc --arg chain "$slug" --argjson chainId "$chain_id" --argjson forkBlock "$block" --arg forkBlockHash "$fork_hash" \
+    --arg url "$url" --argjson latestBlock "$latest" --arg latestHash "$hash" --argjson clockOffset "$((offset))" \
+    '{chain:$chain,chainId:$chainId,forkBlock:$forkBlock,forkBlockHash:$forkBlockHash,url:$url,latestBlock:$latestBlock,latestHash:$latestHash,clockOffset:$clockOffset}'
+}
+
+# rh_fork_resume FACTS RPC_VAR SAVE_DIR LOG_DIR ADDRESS... — start the fork
+# FACTS (rh_fork_save's object) describes, on the same source block and port,
+# with its saved state. Refuses when the source chain no longer has that
+# block, or the node is not where the save left it. An impersonation is lost
+# with a node, so every ADDRESS is allowed again; the clock goes to the saved
+# time plus the time passed since. Call directly, never in `$(...)`.
+rh_fork_resume() {
+  local facts="$1" rpc_var="$2" save_dir="$3" log_dir="$4"
+  shift 4
+  local slug chain_id block fork_hash url latest hash offset src state now_offset
+  { read -r slug; read -r chain_id; read -r block; read -r fork_hash; read -r url; read -r latest; read -r hash; read -r offset; } \
+    < <(jq -r '.chain,.chainId,.forkBlock,.forkBlockHash,.url,.latestBlock,.latestHash,.clockOffset' <<<"$facts")
+  [ -n "$offset" ] || { echo "Error: the save does not describe this fork" >&2; return 1; }
+  src="${!rpc_var:-}"
+  [ -n "$src" ] || { echo "Error: $slug: $rpc_var is not set, so there is nothing to fork" >&2; return 1; }
+  if [ "$(cast block "$block" --field hash --rpc-url "$src" 2>/dev/null)" != "$fork_hash" ]; then
+    echo "Error: $slug: \$$rpc_var does not answer with block $block as it was when the run started" >&2
+    return 1
+  fi
+  # Unpacked outside the save, which stays as it was sealed.
+  state=$(mktemp) || return 1
+  gunzip -c "$save_dir/$slug.state.gz" > "$state" || return 1
+  rh_fork_launch "$slug" "$chain_id" "$src" "${url##*:}" "$log_dir" "$block" --load-state "$state" || { rm -f "$state"; return 1; }
+  rm -f "$state"
+  if [ "$(cast block-number --rpc-url "$url")" != "$latest" ] || [ "$(cast block "$latest" --field hash --rpc-url "$url")" != "$hash" ]; then
+    echo "Error: $slug: the fork did not come back at block $latest as saved" >&2
+    return 1
+  fi
+  rehearsal_node_has_marker "$url" || { echo "Error: $slug: the fork came back without the local-node marker" >&2; return 1; }
+  cast rpc --rpc-url "$url" anvil_mine "$(printf '0x%x' "$RH_SAVE_TAIL")" >/dev/null || return 1
+  now_offset=$(cast rpc --rpc-url "$url" evm_increaseTime 0) || return 1
+  now_offset="${now_offset//\"/}"
+  if [ "$offset" -gt "$((now_offset))" ]; then
+    cast rpc --rpc-url "$url" evm_increaseTime "$((offset - now_offset))" >/dev/null || return 1
+  fi
+  cast rpc --rpc-url "$url" evm_mine >/dev/null || return 1
+  rh_fork_allow "$url" "$@" || return 1
   RH_LAST_URL="$url"
 }
 
