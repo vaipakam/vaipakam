@@ -1,0 +1,16 @@
+# Starts the preparation when the login account has written a request
+# (ops/deploy-machine/README.md). PathExists alone would also fire for a file
+# left over from before a restart, which must never start a deploy by itself:
+# vaipakam-deploy-clear.service removes such a file at boot, before this.
+
+[Unit]
+Description=Vaipakam deploy requests
+Requires=vaipakam-deploy-clear.service
+After=vaipakam-deploy-clear.service
+
+[Path]
+PathExists=/var/spool/vaipakam-deploy/request
+Unit=vaipakam-deploy-prepare.service
+
+[Install]
+WantedBy=multi-user.target
