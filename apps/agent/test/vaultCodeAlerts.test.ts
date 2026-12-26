@@ -326,6 +326,23 @@ describe('runVaultCodePass', () => {
     expect(after.pushed.map((s) => s.wallet)).toEqual([wallet(2)]);
   });
 
+  it('tells of the proposal that took the place of one a reorganisation removed', async () => {
+    const { d1, db } = sqliteD1();
+    owner(db, 1);
+    registry(db, 10, 'CurrentVaultVersionProposed', { id: '3', executableAt: String(NOW + 7 * DAY) });
+    const before = deps(d1);
+    await runVaultCodePass(before.d);
+    expect(before.sent).toHaveLength(1);
+
+    // The rebuild reads another event at the same block and position.
+    db.exec(`DELETE FROM vault_code_alert_cursor; DELETE FROM vault_code_proposal`);
+    db.prepare(`UPDATE chain_event_log SET tx_hash = ?, args_json = ?`).run(tx(999), JSON.stringify({ id: '4', executableAt: String(NOW + 7 * DAY) }));
+    const after = deps(d1);
+    await runVaultCodePass(after.d);
+    expect(after.sent.map((s) => s.wallet)).toEqual([wallet(1)]);
+    expect(renderTelegramAlert(after.sent[0]!.alert, { locale: null, chainName: 'Base Sepolia', appOrigin: 'https://app' }).text).toContain('version 4');
+  });
+
   it('retries a Telegram send without repeating Push, and gives up after the last attempt', async () => {
     const { d1, db } = sqliteD1();
     owner(db, 1);
@@ -416,7 +433,7 @@ describe('runVaultCodePass', () => {
     const d = deps(d1).d;
     const vault = vaultOf(1);
     const at = (block: number, log: number, over: Partial<ProposalRow> = {}): ProposalRow => ({
-      proposal_key: `${block}:${log}`,
+      proposal_key: `${block}:${log}:${tx(block)}`,
       kind: 'guardian',
       version_id: 2,
       successor_id: 0,

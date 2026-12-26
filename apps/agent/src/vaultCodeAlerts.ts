@@ -153,6 +153,7 @@ interface EventRow {
 
 /** One open or recent change. */
 export interface ProposalRow {
+  /** `<block>:<log>:<transaction>` of the event that opened it. */
   proposal_key: string;
   kind: 'current' | 'revoke' | 'guardian';
   version_id: number;
@@ -626,7 +627,10 @@ function statementsFor(d: VaultCodePassDeps, row: EventRow): D1PreparedStatement
     console.warn(`[agent] vault code chain ${d.chainId}: ${row.event_name} at ${row.block_number}:${row.log_index} out of shape; skipped`);
     return [];
   }
-  const key = `${row.block_number}:${row.log_index}`;
+  // The event's position AND its transaction: after a reorganisation another
+  // event can stand at the same position, and who was told of the one it
+  // replaced says nothing about it.
+  const key = `${row.block_number}:${row.log_index}:${row.tx_hash.toLowerCase()}`;
   const open = (kind: 'current' | 'revoke' | 'guardian', id: number, successor: number, at: number, state: string, closedAt: number | null) =>
     d.db
       .prepare(

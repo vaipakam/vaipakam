@@ -4,7 +4,7 @@ When a network reorganises past the blocks already indexed, the indexer clears t
 
 Work that no replay of the chain brings back stays: queued signed steps, lock requests, the record of which owners were already told about a vault code change, and the measured readings and account notices that no event produced. A new deployment on a network still starts clean.
 
-The agent's vault alerts now wait while the indexer is reading a network again, because the stored rows are partial until it ends. The vault movement alert then takes up at the first movement still inside its age limit, so a movement that waited out the replay is told. A change an owner has been told about is not told again.
+The agent's vault alerts now wait while the indexer is reading a network again, because the stored rows are partial until it ends. The vault movement alert then takes up at the first movement still inside its age limit, so a movement that waited out the replay is told. A change an owner has been told about is not told again, and one that took its place on the network is.
 
 The question "is this network's index still being read again" now has one answer in the shared library, used by the indexer's own routes and by the agent.
 
