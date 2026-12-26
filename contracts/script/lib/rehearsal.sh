@@ -43,6 +43,7 @@ REHEARSE="${REHEARSE:-0}"
 # Only a plan's own hand step names a chain (vk_pin_hand_step), after this file
 # is loaded. One left in the operator's shell would pin another chain's price.
 unset VK_CHAIN
+_REHEARSAL_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # rehearsal_prescan "$@" — sets REHEARSE=1 when the operator's arguments carry
 # `--rehearse`. Read-only and run BEFORE `.env` is loaded, because the loader
@@ -327,9 +328,34 @@ forge() {
   (
     vk_pin_hand_step || exit 1
     if [ "$REHEARSE" = 1 ]; then
-      command forge "$@" --unlocked --sender "$DEPLOYER_ADDRESS"
-    else
-      command forge "$@"
+      set -- "$@" --unlocked --sender "$DEPLOYER_ADDRESS"
     fi
+    if [ -z "${DEPLOY_LEDGER_DIR:-}" ]; then
+      command forge "$@"
+      exit
+    fi
+    rehearsal_ledgered_forge "$@"
   )
+}
+
+# rehearsal_ledgered_forge ARGS... — one broadcast under the sending program's
+# ledger (#5225 part 6, broadcast-ledger.mjs): a call a stopped run already
+# made is not sent twice, and one it left half sent is finished from its
+# journal. The runner names the folder; a rehearsal and a run by hand have
+# none, so nothing changes for them.
+rehearsal_ledgered_forge() {
+  local ledger answer key chain journals
+  ledger="$_REHEARSAL_LIB_DIR/../broadcast-ledger.mjs"
+  chain="${CHAIN_SLUG:-${VK_CHAIN:-}}"
+  journals="${BROADCAST_ROOT:-${FOUNDRY_BROADCAST:-$_REHEARSAL_LIB_DIR/../../broadcast}}"
+  answer=$(REHEARSE="$REHEARSE" node "$ledger" before --dir "$DEPLOY_LEDGER_DIR" --journals "$journals" \
+    --cache "${FOUNDRY_CACHE_PATH:-$_REHEARSAL_LIB_DIR/../../cache}" ${chain:+--records "${RECORDS_ROOT:-$_REHEARSAL_LIB_DIR/../../deployments}/$chain"} -- "$@") || return 1
+  key="${answer#* }"
+  case "$answer" in
+    "skip "*) return 0 ;;
+    "run "*) ;;
+    *) echo "Error: the broadcast ledger gave no answer; nothing was sent." >&2; return 1 ;;
+  esac
+  command forge "$@" || return
+  node "$ledger" after --dir "$DEPLOY_LEDGER_DIR" --journals "$journals" --key "$key"
 }

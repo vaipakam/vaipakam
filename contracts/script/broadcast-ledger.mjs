@@ -1,0 +1,357 @@
+#!/usr/bin/env node
+/**
+ * The ledger of one plan line's broadcasts, and the way on after a stop
+ * (#5225 part 6, design docs/DesignsAndPlans/DeployRehearsalDesign.md
+ * section 18).
+ *
+ * A plan line can run many `forge script --broadcast` calls, and each of them
+ * sends many transactions. A run that stops in the middle (the machine is
+ * switched off, the network's node goes away) leaves some of them on the
+ * chain. Running the line again would send them a second time, and
+ * `forge script --resume` stays refused: it sends the saved plan without
+ * reading what the chain holds at each nonce.
+ *
+ * The `forge()` wrapper of lib/rehearsal.sh, which every broadcasting script
+ * passes through, asks this module before and after each broadcast when
+ * DEPLOY_LEDGER_DIR names a folder. The runner (run-deploy.mjs) names one
+ * folder per plan line. Without that name nothing here runs.
+ *
+ *   before … -- <forge arguments>
+ *       Prints one word and the call's key:
+ *         run  <key>   the call was not made yet; it is recorded as begun.
+ *         skip <key>   the call was made and every receipt was a success, or
+ *                      it was begun, stopped, and has now been finished here.
+ *       A call that was begun and never finished is one of three things:
+ *         - it left no journal: forge writes the journal before it sends, so
+ *           nothing was sent. The chain's records are put back as they were
+ *           before the call, and it runs again. The role wallets' nonces must
+ *           still be the ones it began with, or it refuses.
+ *         - it left a journal: every transaction in it is looked up on the
+ *           chain by sender and nonce. One that is there must be the planned
+ *           one (receiver, data, value) and must have succeeded. The first
+ *           one missing must be at the sender's exact next nonce; from there
+ *           the rest are sent one by one, each waiting for its receipt.
+ *         - anything else is refused, and says what a person has to look at.
+ *   after <key>
+ *       Marks the call finished, once its journal shows a successful receipt
+ *       for every transaction. Otherwise it stays begun and the line stops.
+ *
+ * A call's key is its arguments (without the RPC address) and how many times
+ * the same arguments came before in this line, so a line that decides from the
+ * chain's state which calls it still needs does not shift the others.
+ *
+ * It reads the RPC address from the forge arguments and the signing keys from
+ * the environment, prints neither, and in a rehearsal sends from the
+ * impersonated addresses, like every other send there.
+ */
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { closeSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const sha256 = (v) => createHash('sha256').update(v).digest('hex');
+const lower = (v) => (v ? String(v).toLowerCase() : null);
+const num = (hex) => (hex === undefined || hex === null ? 0 : Number(BigInt(hex)));
+const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Written whole or not at all, and on the disk when this returns. */
+export function writeDurable(file, text) {
+  const fd = openSync(`${file}.new`, 'w', 0o600);
+  try {
+    writeSync(fd, text);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(`${file}.new`, file);
+}
+
+/** The script's file name and the arguments without the RPC address. */
+export function readForgeArgs(args) {
+  const at = args.findIndex((a) => a === '--rpc-url' || a === '--fork-url');
+  if (at === -1 || !args[at + 1]) throw new Error('a broadcasting forge script names no --rpc-url');
+  if (args.includes('--resume')) throw new Error('--resume stays refused: it sends the saved plan without reading the chain');
+  const target = args.find((a) => /\.sol(:|$)/.test(a));
+  if (!target) throw new Error('the forge arguments name no script file');
+  return { rpc: args[at + 1], script: basename(target.split(':')[0]), rest: args.filter((_, i) => i !== at && i !== at + 1) };
+}
+
+/** Every `*-latest.json` forge keeps for a script, by path under its folder. */
+export function journals(broadcastRoot, script) {
+  const root = join(broadcastRoot, script);
+  const out = {};
+  if (!existsSync(root)) return out;
+  for (const chain of readdirSync(root)) {
+    for (const f of readdirSync(join(root, chain))) {
+      if (f.endsWith('-latest.json')) out[`${chain}/${f}`] = sha256(readFileSync(join(root, chain, f)));
+    }
+  }
+  return out;
+}
+
+const changedJournals = (before, now) => Object.keys(now).filter((k) => before[k] !== now[k]);
+
+/** What a finished journal must show; the empty list means every transaction landed. */
+export function journalProblems(journal) {
+  const sent = journal.transactions ?? [];
+  const receipts = journal.receipts ?? [];
+  const out = [];
+  for (const [i, r] of receipts.entries()) if (num(r.status) !== 1) out.push(`transaction ${i + 1} (${r.transactionHash}) failed on the chain`);
+  if (receipts.length !== sent.length) out.push(`${sent.length} transactions were planned and ${receipts.length} receipts are recorded`);
+  return out;
+}
+
+/** The JSON-RPC calls this module makes, over one address it never prints. */
+export function rpcReader(url, doFetch = fetch) {
+  let id = 0;
+  return async (method, params = []) => {
+    let answer;
+    try {
+      const res = await doFetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: (id += 1), method, params }) });
+      answer = await res.json();
+    } catch {
+      throw new Error(`the network's node did not answer ${method}`);
+    }
+    if (answer.error) throw new Error(`the network's node refused ${method} (code ${answer.error.code})`);
+    return answer.result;
+  };
+}
+
+/** The role wallets this process can send from: address → how to sign. */
+export function signers(env, exec = execFileSync) {
+  const out = new Map();
+  for (const [name, value] of Object.entries(env)) {
+    if (env.REHEARSE === '1') {
+      if (/^[A-Z0-9_]+_ADDRESS$/.test(name) && /^0x[0-9a-fA-F]{40}$/.test(value)) out.set(lower(value), ['--unlocked', '--from', value]);
+      continue;
+    }
+    if (!/^[A-Z0-9_]+_PRIVATE_KEY$/.test(name) || !value) continue;
+    try {
+      const address = String(exec('cast', ['wallet', 'address', '--private-key', value], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+      out.set(lower(address), ['--private-key', value]);
+    } catch {
+      throw new Error(`${name} is not a valid key (value withheld)`);
+    }
+  }
+  return out;
+}
+
+const countAt = async (rpc, from, block) => num(await rpc('eth_getTransactionCount', [from, block]));
+
+/**
+ * The transaction `from` sent at `nonce`, found by the first block after which
+ * its count is past that nonce. `since` is the block the call began at.
+ */
+export async function minedAt(rpc, from, nonce, since) {
+  let lo = since;
+  let hi = num(await rpc('eth_blockNumber'));
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if ((await countAt(rpc, from, `0x${mid.toString(16)}`)) > nonce) hi = mid;
+    else lo = mid + 1;
+  }
+  const block = await rpc('eth_getBlockByNumber', [`0x${lo.toString(16)}`, true]);
+  return (block?.transactions ?? []).find((t) => lower(t.from) === from && num(t.nonce) === nonce) ?? null;
+}
+
+/** Whether a mined transaction is the planned one. */
+export function sameTransaction(planned, mined) {
+  return lower(planned.to) === lower(mined.to)
+    && lower(planned.input ?? planned.data ?? '0x') === lower(mined.input ?? '0x')
+    && BigInt(planned.value ?? 0) === BigInt(mined.value ?? 0);
+}
+
+/**
+ * Finish a journal a stopped call left. `send(tx)` sends one planned
+ * transaction and returns once it is mined. Returns the finished journal.
+ */
+export async function finishJournal(journal, { rpc, send, since, chainId, log = () => {}, wait = sleep, waits = 18 }) {
+  const planned = (journal.transactions ?? []).map((t) => t.transaction);
+  if (!planned.length) throw new Error('the journal of the stopped call holds no transactions');
+  if (num(await rpc('eth_chainId')) !== chainId) throw new Error('the node is of another network than the journal');
+  const next = new Map();
+  for (const from of new Set(planned.map((t) => lower(t.from)))) {
+    let latest;
+    for (let i = 0; ; i += 1) {
+      latest = await countAt(rpc, from, 'latest');
+      if ((await countAt(rpc, from, 'pending')) === latest) break;
+      if (i >= waits) throw new Error(`a transaction of ${from} is still waiting to be mined; nothing was sent, look at it and go on later`);
+      await wait(10_000);
+    }
+    next.set(from, latest);
+  }
+  const receipts = [];
+  let firstMissing = -1;
+  for (const [i, tx] of planned.entries()) {
+    const from = lower(tx.from);
+    const nonce = num(tx.nonce);
+    const label = `transaction ${i + 1} of ${planned.length} (${from}, nonce ${nonce})`;
+    if (num(tx.chainId) !== chainId) throw new Error(`${label} is for another network`);
+    if (tx.authorizationList?.length) throw new Error(`${label} carries wallet authorizations, which this way on does not send`);
+    let hash;
+    if (nonce < next.get(from)) {
+      if (firstMissing !== -1) throw new Error(`${label} is on the chain, but transaction ${firstMissing + 1} before it is not`);
+      const known = journal.transactions[i].hash;
+      let mined = known ? await rpc('eth_getTransactionByHash', [known]) : null;
+      if (!mined?.blockNumber) mined = await minedAt(rpc, from, nonce, since);
+      if (!mined) throw new Error(`${label}: that nonce was used before this call began`);
+      if (lower(mined.from) !== from || num(mined.nonce) !== nonce || !sameTransaction(tx, mined)) throw new Error(`${label}: the chain holds another transaction at that nonce (${mined.hash})`);
+      hash = mined.hash;
+    } else {
+      if (nonce !== next.get(from)) throw new Error(`${label} is not at its wallet's next nonce, which is ${next.get(from)}`);
+      if (firstMissing === -1) {
+        firstMissing = i;
+        log(`${i} of ${planned.length} transactions are on the chain; going on at nonce ${nonce} of ${from}`);
+      }
+      hash = await send(tx);
+      next.set(from, nonce + 1);
+    }
+    const receipt = await rpc('eth_getTransactionReceipt', [hash]);
+    if (!receipt) throw new Error(`${label}: no receipt for ${hash}`);
+    if (num(receipt.status) !== 1) throw new Error(`${label} (${hash}) failed on the chain; nothing after it was sent`);
+    receipts.push(receipt);
+    journal.transactions[i].hash = hash;
+  }
+  if (firstMissing === -1) log(`all ${planned.length} transactions were already on the chain`);
+  return { ...journal, receipts, pending: [] };
+}
+
+/** One transaction through `cast send`, at its own nonce; returns its hash. */
+export function castSend(url, signing, exec = execFileSync) {
+  return async (tx) => {
+    const auth = signing.get(lower(tx.from));
+    if (!auth) throw new Error(`no key here signs for ${tx.from}`);
+    const data = tx.input ?? tx.data ?? '0x';
+    const args = ['send', ...auth, '--rpc-url', url, '--nonce', String(num(tx.nonce)), '--gas-limit', String(num(tx.gas)), '--value', String(BigInt(tx.value ?? 0)), '--json'];
+    if (tx.to) args.push(tx.to, ...(data === '0x' ? [] : [data]));
+    else args.push('--create', data);
+    let out;
+    try {
+      out = exec('cast', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+    } catch {
+      // cast's own words can hold the RPC address; the chain is what counts.
+      throw new Error(`sending nonce ${num(tx.nonce)} of ${tx.from} failed; read the chain before going on`);
+    }
+    return JSON.parse(out).transactionHash;
+  };
+}
+
+/** The records folder of the line's chain, without its archive. */
+const copyRecords = (from, to) => {
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(to, { recursive: true });
+  for (const f of readdirSync(from)) if (f !== '.archive') cpSync(join(from, f), join(to, f), { recursive: true });
+};
+function restoreRecords(saved, dir) {
+  for (const f of readdirSync(dir)) if (f !== '.archive') rmSync(join(dir, f), { recursive: true, force: true });
+  for (const f of readdirSync(saved)) cpSync(join(saved, f), join(dir, f), { recursive: true });
+}
+
+/**
+ * Forge keeps its own note of an unfinished broadcast beside its cache and
+ * refuses a new one of the same script while it stands. Once this module has
+ * proved what the chain holds, that note is moved aside. It stays in the cache
+ * folder, because forge writes the RPC address into it.
+ */
+function setForgeNoteAside(cacheRoot, script, chainId, key) {
+  const from = join(cacheRoot, script, String(chainId));
+  if (!cacheRoot || !existsSync(from)) return;
+  const to = join(cacheRoot, `${script}.stopped`, `${chainId}-${key}`);
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(join(to, '..'), { recursive: true });
+  renameSync(from, to);
+}
+
+export async function before({ dir, records, broadcastRoot, cacheRoot = '', forgeArgs, env, log, fetchImpl = fetch, exec = execFileSync, wait = sleep }) {
+  const { rpc: url, script, rest } = readForgeArgs(forgeArgs);
+  mkdirSync(dir, { recursive: true });
+  const digest = sha256(JSON.stringify(rest)).slice(0, 24);
+  // The count of the same call in THIS run of the line: a file the runner
+  // clears when it starts the line, beside the entries it keeps.
+  const seenFile = join(dir, 'seen.json');
+  const seen = existsSync(seenFile) ? readJson(seenFile) : {};
+  seen[digest] = (seen[digest] ?? 0) + 1;
+  writeDurable(seenFile, JSON.stringify(seen));
+  const key = `${script.replace(/\.s\.sol$/, '')}-${digest}-${seen[digest]}`;
+  const file = join(dir, `${key}.json`);
+  const rpc = rpcReader(url, fetchImpl);
+  const signing = signers(env, exec);
+
+  const begin = async () => {
+    const nonces = {};
+    for (const a of signing.keys()) nonces[a] = await countAt(rpc, a, 'latest');
+    if (records && existsSync(records)) copyRecords(records, join(dir, `${key}.records`));
+    writeDurable(file, `${JSON.stringify({ state: 'begun', script, chainId: num(await rpc('eth_chainId')), block: num(await rpc('eth_blockNumber')), nonces, journals: journals(broadcastRoot, script) })}\n`);
+    return { answer: 'run', key };
+  };
+  if (!existsSync(file)) return begin();
+  const entry = readJson(file);
+  if (entry.state === 'done') {
+    log(`${script}: every transaction of this call is on the chain; not sent again`);
+    return { answer: 'skip', key };
+  }
+  const changed = changedJournals(entry.journals, journals(broadcastRoot, script));
+  if (changed.length > 1 || changed.some((c) => c.split('/')[0] !== String(entry.chainId))) throw new Error(`${script} left journals this way on cannot tell apart: ${changed.join(', ')}`);
+  if (!changed.length) {
+    for (const [a, n] of Object.entries(entry.nonces)) {
+      if ((await countAt(rpc, a, 'pending')) !== n) throw new Error(`${script} left no journal, but ${a} has sent something since; a person has to read the chain`);
+    }
+    if (records && existsSync(join(dir, `${key}.records`))) restoreRecords(join(dir, `${key}.records`), records);
+    setForgeNoteAside(cacheRoot, script, entry.chainId, key);
+    log(`${script}: the stopped call had sent nothing; running it again`);
+    return begin();
+  }
+  const journalFile = join(broadcastRoot, script, changed[0]);
+  let journal;
+  try {
+    journal = readJson(journalFile);
+  } catch {
+    throw new Error(`${script}'s journal is cut off and cannot be read; a person has to read the chain`);
+  }
+  log(`${script}: a stopped call left its journal; reading the chain`);
+  const finished = await finishJournal(journal, { rpc, send: castSend(url, signing, exec), since: entry.block, chainId: entry.chainId, log, wait });
+  // The deploy script reads the journal's time to tell a broadcast of this
+  // run from an older one.
+  writeDurable(journalFile, `${JSON.stringify({ ...finished, timestamp: Date.now() }, null, 2)}\n`);
+  setForgeNoteAside(cacheRoot, script, entry.chainId, key);
+  writeDurable(file, `${JSON.stringify({ ...entry, state: 'done', wentOn: true })}\n`);
+  return { answer: 'skip', key };
+}
+
+export function after({ dir, broadcastRoot, key }) {
+  const file = join(dir, `${key}.json`);
+  const entry = readJson(file);
+  for (const c of changedJournals(entry.journals, journals(broadcastRoot, entry.script))) {
+    const problems = journalProblems(readJson(join(broadcastRoot, entry.script, c)));
+    if (problems.length) throw new Error(`${entry.script}: ${problems.join('; ')}`);
+  }
+  writeDurable(file, `${JSON.stringify({ ...entry, state: 'done' })}\n`);
+}
+
+export async function main(argv = process.argv.slice(2), env = process.env) {
+  const split = argv.indexOf('--');
+  const own = split === -1 ? argv : argv.slice(0, split);
+  const option = (n) => (own.includes(n) ? own[own.indexOf(n) + 1] : undefined);
+  const dir = resolve(option('--dir') ?? '');
+  const broadcastRoot = resolve(option('--journals') ?? '');
+  try {
+    if (own[0] === 'before' && split !== -1) {
+      const { answer, key } = await before({ dir, records: option('--records') ? resolve(option('--records')) : '', cacheRoot: option('--cache') ? resolve(option('--cache')) : '', broadcastRoot, forgeArgs: argv.slice(split + 1), env, log: (m) => console.error(`  · ledger: ${m}`) });
+      console.log(`${answer} ${key}`);
+      return 0;
+    }
+    if (own[0] === 'after') {
+      after({ dir, broadcastRoot, key: option('--key') });
+      return 0;
+    }
+  } catch (e) {
+    console.error(`  ✗ ledger: ${e.message}`);
+    return 1;
+  }
+  console.error('usage: broadcast-ledger.mjs before --dir <folder> --journals <folder> [--records <folder>] [--cache <folder>] -- <forge arguments> | after --dir <folder> --journals <folder> --key <key>');
+  return 2;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exitCode = await main();
