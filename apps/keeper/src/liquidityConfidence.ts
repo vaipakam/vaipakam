@@ -348,88 +348,87 @@ async function collectPageAssets(
 }
 
 /**
- * Per-chain, per-tick memo for `decimals()` — and ONLY `decimals()`.
+ * What this pass remembers of tokens: `decimals()` for DECIMALS_KEPT_MS, and
+ * the chain's quote-token list for one run. A token's decimals do not change,
+ * and every asset under evaluation asks for its own and every quote token's.
  *
- * The repetition this removes: `tokenDecimals` is called once for the
- * collateral asset and then once per PAA quote token, for EVERY asset under
- * evaluation, so with A assets and Q quote tokens it is A·Q reads of a value
- * that is immutable for the life of the contract. The attribution run had one
- * token's `decimals()` read 26 times in a single tick.
+ * PRICES ARE NOT KEPT (Codex #1993 r1). `getAssetPrice` reads a live feed and
+ * a run is not atomic: evaluating up to MAX_ASSETS_PER_TICK assets means
+ * dozens of aggregator round-trips, during which a feed round can advance.
+ * Reusing an early asset's quote-token price against a later asset's live
+ * aggregator response computes slippage across two market instants, and a hold
+ * is sent at once, so one stale price can hold an asset's tier down. Each
+ * asset therefore reads its own price and its quote tokens' together, in one
+ * request at the start of its own turn ({@link readTokenFacts}).
  *
- * `getAssetPrice` was memoised here too and is NOT any more (Codex #1993 r1).
- * It reads Chainlink `latestRoundData()` — live, not a block snapshot — and a
- * keeper tick is not atomic: evaluating up to MAX_ASSETS_PER_TICK assets means
- * dozens of sequential aggregator HTTP round-trips, during which a feed round
- * can advance. Reusing an early asset's quote-token price against a later
- * asset's live aggregator response computes slippage across two different
- * market instants. That matters here because a hold is sent at once, so one
- * stale price can hold an asset's tier down — and the tier governs LTV. The pre-existing code already carries a smaller
- * version of this window within a single asset's own quote loop; widening it
- * across every asset in the tick is what made it worth refusing. Roughly 72
- * requests per tick are given back for it, and that is the right trade.
+ * SCOPED PER CHAIN: the same address is a different token on another chain.
  *
- * SCOPED PER CHAIN, deliberately. The same address is a different token on a
- * different chain. The memo is created inside `runRelayForChain` and dies with
- * it.
- *
- * ONLY SUCCESSES ARE CACHED. `tokenDecimals` falls back to 18 when it cannot
- * read, and a remembered 18 for a 6-decimal token would silently skew every
- * slippage figure computed from it for the rest of the tick. A failed read
- * stays uncached and is retried on next use, exactly as before.
+ * ONLY SUCCESSES ARE KEPT. An unread `decimals()` counts as 18 for that asset,
+ * and a remembered 18 for a 6-decimal token would skew every slippage figure
+ * computed from it. A failed read is asked again for the next asset.
  */
 interface TickCache {
   decimals: Map<string, number>;
+  /** The chain's quote tokens, once read this run. */
+  paa?: readonly Address[];
 }
 
-function newTickCache(): TickCache {
-  return { decimals: new Map() };
-}
+/** How long a token's decimals are taken as read: one hour, since they come
+ *  from one provider's answer and a wrong one would skew every figure until
+ *  it is asked again. */
+export const DECIMALS_KEPT_MS = 3_600_000;
+const keptDecimals = new Map<number, { since: number; decimals: Map<string, number> }>();
 
-/** Best-effort `(price, feedDecimals)` from the diamond's `getAssetPrice`
- *  (reverts on stale/missing feed → returns null). */
-async function getAssetPadPrice(
-  client: PublicClient,
-  diamond: Address,
-  asset: Address,
-): Promise<{ price: bigint; feedDec: number } | null> {
-  try {
-    const r = (await client.readContract({
-      address: diamond,
-      abi: RELAY_ABI,
-      functionName: 'getAssetPrice',
-      args: [asset],
-    })) as readonly [bigint, number];
-    if (r[0] === 0n) return null;
-    return { price: BigInt(r[0]), feedDec: Number(r[1]) };
-  } catch {
-    return null;
+function newTickCache(chainId: number): TickCache {
+  let kept = keptDecimals.get(chainId);
+  if (!kept || Date.now() - kept.since >= DECIMALS_KEPT_MS) {
+    kept = { since: Date.now(), decimals: new Map() };
+    keptDecimals.set(chainId, kept);
   }
+  return { decimals: kept.decimals };
 }
 
-/** Best-effort ERC-20 decimals — falls back to 18. */
-async function tokenDecimals(
-  client: PublicClient,
-  token: Address,
-  cache?: TickCache,
-): Promise<number> {
-  const key = token.toLowerCase();
-  const hit = cache?.decimals.get(key);
-  if (hit !== undefined) return hit;
-  try {
-    const d = (await client.readContract({
-      address: token,
-      abi: erc20Abi,
-      functionName: 'decimals',
-    })) as number;
-    // The out-of-range branch falls back to 18 WITHOUT caching: the read
-    // succeeded but answered something this code does not trust, and caching a
-    // distrusted value would make it the tick's answer everywhere.
-    if (!Number.isFinite(d) || d < 0 || d > 36) return 18;
-    cache?.decimals.set(key, Number(d));
-    return Number(d);
-  } catch {
-    return 18;
-  }
+/** Forget every token's decimals (tests). */
+export function resetKeptDecimals(): void {
+  keptDecimals.clear();
+}
+
+/** What sizing and judging a sale needs to know of a token. */
+interface TokenFacts {
+  /** The Diamond's price for it; null when stale, missing or zero. */
+  price: { price: bigint; feedDec: number } | null;
+  /** Its decimals; 18 when they could not be read. */
+  decimals: number;
+}
+
+/**
+ * The facts of `tokens`, in one request, so an asset and its quote tokens are
+ * priced at the same moment. Never kept between assets (see {@link TickCache});
+ * only decimals that answered in range are.
+ */
+async function readTokenFacts(client: PublicClient, diamond: Address, tokens: readonly Address[], cache: TickCache): Promise<TokenFacts[]> {
+  const unknown = tokens.filter((t) => !cache.decimals.has(t.toLowerCase()));
+  const res = await batchedRead(
+    client as never,
+    [
+      ...tokens.map((t) => ({ address: diamond, abi: RELAY_ABI, functionName: 'getAssetPrice', args: [t] })),
+      ...unknown.map((t) => ({ address: t, abi: erc20Abi, functionName: 'decimals' })),
+    ],
+    'liq-confidence prices',
+  );
+  unknown.forEach((t, i) => {
+    const r = res[tokens.length + i];
+    const d = r?.status === 'success' ? Number(r.result) : NaN;
+    // An answer out of range is not trusted, so it is not kept either.
+    if (Number.isFinite(d) && d >= 0 && d <= 36) cache.decimals.set(t.toLowerCase(), d);
+  });
+  return tokens.map((t, i) => {
+    const p = res[i]?.status === 'success' ? (res[i].result as readonly [bigint, number]) : null;
+    return {
+      price: p === null || p[0] === 0n ? null : { price: BigInt(p[0]), feedDec: Number(p[1]) },
+      decimals: cache.decimals.get(t.toLowerCase()) ?? 18,
+    };
+  });
 }
 
 /** PAD value (× 1e6) of `amount` base units of a token priced at
@@ -525,13 +524,10 @@ async function aggregatorConfirmedTier(
   if (!standing.read.incomplete && standing.slots.length === 0 && standing.read.unrecognized === 0) {
     return 0;
   }
-  const assetPrice = await getAssetPadPrice(client, diamond, asset);
-  if (!assetPrice) return 0; // not Liquid per the oracle ⇒ untierable
-
   // PAA quote tokens (resolved on-chain — falls back to [WETH]).
-  let paa: readonly Address[];
+  let paa: readonly Address[] | undefined = cache.paa;
   try {
-    paa = (await client.readContract({
+    paa ??= cache.paa = (await client.readContract({
       address: diamond,
       abi: RELAY_ABI,
       functionName: 'getPaaAssets',
@@ -539,17 +535,19 @@ async function aggregatorConfirmedTier(
   } catch {
     return null;
   }
-  const assetDec = await tokenDecimals(client, asset, cache);
+  const quotes = paa.filter((q) => q.toLowerCase() !== asset.toLowerCase());
+  const [own, ...quoteFacts] = await readTokenFacts(client, diamond, [asset, ...quotes], cache);
+  const assetPrice = own.price;
+  if (!assetPrice) return 0; // not Liquid per the oracle ⇒ untierable
+  const assetDec = own.decimals;
 
   // best[i] = lowest slippage-bps seen at sizesPad[i] across PAA routes.
   const best: bigint[] = [-1n, -1n, -1n, -1n]; // -1 = no successful quote yet
   let anyQuoteSucceeded = false;
 
-  for (const quote of paa) {
-    if (quote.toLowerCase() === asset.toLowerCase()) continue;
-    const qPrice = await getAssetPadPrice(client, diamond, quote);
+  for (const [q, quote] of quotes.entries()) {
+    const { price: qPrice, decimals: qDec } = quoteFacts[q];
     if (!qPrice) continue;
-    const qDec = await tokenDecimals(client, quote, cache);
 
     for (let i = 0; i < 4; i++) {
       const sizePad = sizesPad[i];
@@ -957,9 +955,8 @@ async function runRelayForChain(
   const assets = [named, loans, book.covered].flatMap((group) => rotate(group, run));
   if (assets.length === 0) return;
 
-  // One cache for this chain's whole tick — see the TickCache note. It dies
-  // with this function, so nothing carries between chains or between ticks.
-  const cache = newTickCache();
+  // One cache for this chain — see the TickCache note for what outlives the run.
+  const cache = newTickCache(chain.id);
   let submits = 0;
 
   /** Send `fn`; true once a hash came back. */

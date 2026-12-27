@@ -46,6 +46,7 @@ import { senderPoolHealth, signingKeyHealth } from './signingKeyAlert';
 import { resolveSenderPool, signingAccounts } from './senderPool';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { armDecisionRecord, keeperBuild, recordedRun, recordSwitches, setRunSink } from './decisionRecord';
+import { underJob } from './requestCounts';
 import { armPassPosture, reportPassPosture } from './passPosture';
 import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, passIsArmed, resolveKeeperAccount } from './keeper';
 import { opsStatusOn, recordDecline, runMachineStatus } from './machineStatusPass';
@@ -75,7 +76,7 @@ export async function timedPass(name: string, run: () => Promise<void>, cadenceM
     // #4584 — and each switch judged in it is reported to the shared posture
     // table the app reads (passPosture.ts) under its own runner's name, with
     // how often the slot runs.
-    await recordedRun(name, run, (runner, on) => reportPassPosture(runner, on, cadenceMinutes * 60));
+    await recordedRun(name, () => underJob(name, run), (runner, on) => reportPassPosture(runner, on, cadenceMinutes * 60));
     // eslint-disable-next-line no-console
     console.log(`[keeper] ${name} done in ${Date.now() - startedAt}ms`);
   } catch (err) {

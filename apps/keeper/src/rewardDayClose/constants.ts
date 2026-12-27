@@ -30,7 +30,7 @@ export const ABI = [
 ] as Abi;
 
 /** This pass's cadence in seconds (passSchedule). */
-export const PASS_CADENCE_SEC = 15 * 60;
+export const PASS_CADENCE_SEC = 30 * 60;
 /** Recent days each run works even once worked through: two weeks, so a day
  *  finalized without a chain, or a broadcast still unconfirmed, stays in view
  *  that long. Older days are worked only while the ledger holds them owed. */

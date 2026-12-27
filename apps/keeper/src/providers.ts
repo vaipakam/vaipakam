@@ -53,6 +53,7 @@ import {
 } from 'viem';
 import { providerDomain } from './submissionRoute';
 import { SubrequestBudgetExhausted } from './subrequestBudget';
+import { countedFetch } from './requestCounts';
 
 /** How long a provider rests after a transport fault or a lagging head. */
 export const FAULT_REST_MS = 60_000;
@@ -206,8 +207,10 @@ export interface ProviderOutage {
 const outages = new Map<string, ProviderOutage>();
 /** When each provider last answered. */
 const answered = new Map<string, number>();
-/** The providers that named their network's own chain id, by network and URL. */
-const identified = new Set<string>();
+/** When each provider last named its network's own chain id, by network and URL. */
+const identified = new Map<string, number>();
+/** How long that counts before it is asked again. */
+export const IDENTITY_MS = 10 * 60_000;
 /** Per network: how many providers it has, and the one that answered last. */
 const serving = new Map<number, { index: number; of: number }>();
 
@@ -251,9 +254,15 @@ function restKey(chainId: number, position: number): string {
   return `${chainId}:${position}`;
 }
 
+function identityKey(list: ProviderList, index: number): string {
+  return `${list.chainId} ${urls(list)[index]}`;
+}
+
 function rest(list: ProviderList, index: number, kind: Rest['kind'], why: string, now: number): void {
   const { chainId } = list;
   const key = restKey(chainId, index);
+  // After a fault it says again which network it serves before it is used.
+  identified.delete(identityKey(list, index));
   rests.set(key, { untilMs: now + (kind === 'fault' ? FAULT_REST_MS : AUTH_REST_MS), kind, why });
   const prior = outages.get(key);
   // Nothing is known of a provider nobody asked for a while: a fault after
@@ -483,7 +492,9 @@ class Binding {
   #provider(index: number): RequestFn {
     let request = this.#requests.get(index);
     if (!request) {
-      const transport = http(urls(this.list)[index], this.options)({});
+      const { fetchFn } = this.options ?? {};
+      const counted = { ...this.options, fetchFn: countedFetch(this.list.chainId, index, fetchFn) };
+      const transport = http(urls(this.list)[index], counted)({});
       // viem asks for no retry on a send per request, an option that ends at
       // the session's own transport; it is given again here, to the transport
       // that would retry. A repeated send could be refused after the first
@@ -497,7 +508,7 @@ class Binding {
 
   /**
    * Nothing a provider says counts, and nothing is sent to it, before it named
-   * this network's chain id once in this process. An answer from another
+   * this network's chain id within {@link IDENTITY_MS}. An answer from another
    * network would otherwise pass for this one's: its head would make every
    * right provider look behind.
    */
@@ -505,13 +516,14 @@ class Binding {
     const url = urls(this.list)[index]!;
     const { chainId } = this.list;
     if (hostOf(url) === null) throw new ProviderFault(chainId, index, 'setting', 'is not an http(s) URL in the settings');
-    const key = `${chainId} ${url}`;
-    if (identified.has(key)) return undefined;
+    const key = identityKey(this.list, index);
+    const since = identified.get(key);
+    if (since !== undefined && Math.abs(this.now() - since) < IDENTITY_MS) return undefined;
     let check = this.#checks.get(index);
     if (!check) {
       check = this.#chainIdOf(index).then((got) => {
         if (got !== BigInt(chainId)) throw new ProviderFault(chainId, index, 'network', `serves another network (chain ${got})`);
-        identified.add(key);
+        identified.set(key, this.now());
       });
       check = check.finally(() => this.#checks.delete(index));
       this.#checks.set(index, check);
@@ -536,6 +548,9 @@ class Binding {
     const args = ownFigures(asked);
     try {
       await this.#identify(index);
+      // The provider named this network just now or a few minutes ago, so the
+      // question is answered: some twenty jobs ask it each minute.
+      if (args.method === 'eth_chainId') return `0x${this.list.chainId.toString(16)}`;
       const result = await this.#provider(index)(args);
       noteAnswer(this.list, index, this.now());
       return result;
@@ -715,6 +730,14 @@ export function readSession(list: ProviderList, options?: ProviderTransportOptio
 /** A plain client over `list`: {@link readSession}'s client. */
 export function readClient(list: ProviderList, options?: ProviderTransportOptions): PublicClient {
   return readSession(list, options).client;
+}
+
+/** The network whose providers `client` reads through, or null for a client
+ *  that is not an ordinary session of one: an attempt's, a decision's, or one
+ *  the builder did not make (a test's). */
+export function sessionNetwork(client: { transport?: unknown }): number | null {
+  const session = sessionOf(client);
+  return session && !session.attempt ? session.list.chainId : null;
 }
 
 /**

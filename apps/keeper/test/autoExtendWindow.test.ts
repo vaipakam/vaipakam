@@ -1,11 +1,13 @@
-import { describe, it, expect } from 'vitest';
-import { BaseError, ContractFunctionRevertedError, type Address } from 'viem';
+import { describe, it, expect, vi } from 'vitest';
+import { BaseError, ContractFunctionRevertedError, type Address, type PublicClient } from 'viem';
 import { AutoLifecycleFacetABI } from '@vaipakam/contracts/abis';
 import {
+  closingFirst,
   contractWindowVerdict,
   fundingVerdict,
   readContractWindow,
   readFundingVerdict,
+  sortLoans,
 } from '../src/autoLifecycle';
 
 const DAY = 86_400n;
@@ -88,5 +90,52 @@ describe('extension funding (#2814)', () => {
   it('leaves the loan for the next run when the view does not read', async () => {
     const client = { readContract: async () => { throw new Error('rpc down'); } };
     expect(await readFundingVerdict(client as never, DIAMOND, 7n, HOLDER)).toEqual({ unread: expect.stringMatching(/^funding unread — /) });
+  });
+});
+
+describe('which loans are looked at closer', () => {
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const yes = { status: 'success', result: { enabled: true } };
+  const no = { status: 'success', result: { enabled: false } };
+  const lost = { status: 'failure', error: new Error('no answer') };
+  const opens = (at: bigint) => ({ status: 'success', result: [at, at + DAY] });
+
+  it('leaves out only what the answers rule out, in one request', async () => {
+    const answers: Record<string, unknown[]> = {
+      1: [yes, yes, opens(now - 10n)],
+      2: [yes, no, opens(now - 10n)],
+      3: [lost, no, lost],
+      4: [yes, lost, opens(now - 10n)],
+      5: [yes, yes, opens(now + DAY)],
+      6: [yes, yes, lost],
+    };
+    const multicall = vi.fn(async ({ contracts }: { contracts: { functionName: string; args: [bigint] }[] }) =>
+      contracts.map((c) => answers[String(c.args[0])][['getAutoExtendBorrowerCaps', 'getAutoExtendLenderCaps', 'getAutoExtendWindow'].indexOf(c.functionName)]),
+    );
+    const sorted = await sortLoans({ multicall } as unknown as PublicClient, DIAMOND, [1n, 2n, 3n, 4n, 5n, 6n], Number.POSITIVE_INFINITY, 'test');
+    expect([...sorted]).toEqual([
+      [1n, { closesAt: now - 10n + DAY }],
+      [2n, 'skip'],
+      [3n, 'skip'],
+      [4n, 'unread'],
+      [5n, 'skip'],
+      // The window did not answer: the attempt asks it again and says why.
+      [6n, { closesAt: null }],
+    ]);
+    expect(multicall).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the order loans are extended in', () => {
+  it('takes the window that closes first, and one whose close is unknown last', () => {
+    const loans = [
+      { id: 1n, closesAt: 300n },
+      { id: 2n, closesAt: null },
+      { id: 3n, closesAt: 100n },
+      { id: 4n, closesAt: 200n },
+      { id: 5n, closesAt: 100n },
+    ];
+    expect(closingFirst(loans).map((l) => l.id)).toEqual([3n, 5n, 4n, 1n, 2n]);
+    expect(loans[0].id, 'the list it was given is left as it was').toBe(1n);
   });
 });

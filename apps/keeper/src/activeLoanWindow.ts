@@ -9,6 +9,14 @@
  * allowance is shared: a window costs at most `1 + 1 + ⌈SCAN_WINDOW ÷
  * SCAN_PAGE⌉` requests however large the book, and a larger book is walked
  * a window per visit.
+ *
+ * Two ways to read it. {@link sharedActiveWindow} is one list for every pass
+ * of a round: the first pass to ask reads the head, the count and the pages,
+ * and the others take its answer. {@link readActiveWindow} reads the list for
+ * the caller alone, at the head of that moment; the pass that carries out
+ * exit instructions uses it. Either way the list only says which loans to
+ * look at: a pass that sends judges the loan again, at the head, in its own
+ * attempt (`attempt.ts`), and the health-factor liquidator reads neither.
  */
 
 import type { Abi, Address, PublicClient } from 'viem';
@@ -17,6 +25,7 @@ import { deadlineClient } from './batchRead';
 import { boundedCall } from './passReader';
 import { priorStageCutoffMs } from './runWindow';
 import { chainIdForDiamond, noteRead } from './decisionRecord';
+import { sessionNetwork } from './providers';
 
 const METRICS_ABI: Abi = MetricsFacetABI as Abi;
 
@@ -75,18 +84,38 @@ async function readWindow(
   visit: number,
 ): Promise<{ ids: bigint[]; blockNumber: bigint; window: ScanWindow }> {
   const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
-  const total = (await client.readContract({
+  const total = await readCount(client, diamond, blockNumber);
+  const at = windowAt(total, visit);
+  const ids = await readPages(client, diamond, blockNumber, at);
+  noteWindow(diamond, ids, at, blockNumber);
+  return { ids, blockNumber, window: at.window };
+}
+
+/** A window's place in the list: where it sits, and the ids it covers. */
+interface WindowAt {
+  window: ScanWindow;
+  from: bigint;
+  to: bigint;
+}
+
+function windowAt(total: bigint, visit: number): WindowAt {
+  const count = Math.max(1, Math.ceil(Number(total) / SCAN_WINDOW));
+  const index = visit % count;
+  const from = BigInt(index * SCAN_WINDOW);
+  const to = from + BigInt(SCAN_WINDOW) < total ? from + BigInt(SCAN_WINDOW) : total;
+  return { window: { index, count, total: Number(total), round: Math.floor(visit / count) }, from, to };
+}
+
+async function readCount(client: PublicClient, diamond: Address, blockNumber: bigint): Promise<bigint> {
+  return (await client.readContract({
     address: diamond,
     abi: METRICS_ABI,
     functionName: 'getActiveLoansCount',
     blockNumber,
   })) as bigint;
-  const count = Math.max(1, Math.ceil(Number(total) / SCAN_WINDOW));
-  const index = visit % count;
-  const window: ScanWindow = { index, count, total: Number(total), round: Math.floor(visit / count) };
-  const from = BigInt(index * SCAN_WINDOW);
-  const to = from + BigInt(SCAN_WINDOW) < total ? from + BigInt(SCAN_WINDOW) : total;
+}
 
+async function readPages(client: PublicClient, diamond: Address, blockNumber: bigint, { from, to }: WindowAt): Promise<bigint[]> {
   const ids: bigint[] = [];
   for (let cursor = from; cursor < to; cursor += SCAN_PAGE) {
     const limit = cursor + SCAN_PAGE > to ? to - cursor : SCAN_PAGE;
@@ -100,11 +129,117 @@ async function readWindow(
     })) as bigint[];
     ids.push(...page);
   }
-  // #3920 — the run row says what this pass looked at, so a loan outside the
-  // window is a finding about the feed, not a silence.
+  return ids;
+}
+
+/** #3920 — the run row says what this pass looked at, so a loan outside the
+ *  window is a finding about the feed, not a silence. */
+function noteWindow(diamond: Address, ids: readonly bigint[], at: WindowAt, blockNumber: bigint): void {
   const chainId = chainIdForDiamond(diamond);
-  if (chainId !== null) {
-    noteRead({ chainId, feed: 'active-loan window', count: ids.length, from: Number(from), to: Number(to), of: Number(total), block: blockNumber.toString() });
+  if (chainId === null) return;
+  noteRead({ chainId, feed: 'active-loan window', count: ids.length, from: Number(at.from), to: Number(at.to), of: at.window.total, block: blockNumber.toString() });
+}
+
+// ─── One list for a round ───────────────────────────────────────────
+
+/** How long after it was opened a round's list may still be taken. The passes
+ *  of a tick start together, so this covers the slower starters and never
+ *  reaches the next tick. */
+export const ROUND_MS = 15_000;
+
+/** One network's active-loan list at one block. Each part is read once, when
+ *  first asked for. */
+class LoanRound {
+  readonly openedAt = Date.now();
+  #head?: Promise<{ number: bigint; time: bigint }>;
+  #total?: Promise<bigint>;
+  readonly #pages = new Map<number, Promise<readonly bigint[]>>();
+
+  constructor(
+    private readonly client: PublicClient,
+    private readonly diamond: Address,
+  ) {}
+
+  head(): Promise<{ number: bigint; time: bigint }> {
+    return (this.#head ??= this.client.getBlock().then((b) => {
+      if (b.number === null) throw new Error('the head block carries no number');
+      return { number: b.number, time: b.timestamp };
+    }));
   }
-  return { ids, blockNumber, window };
+
+  total(): Promise<bigint> {
+    return (this.#total ??= this.head().then((h) => readCount(this.client, this.diamond, h.number)));
+  }
+
+  pages(at: WindowAt): Promise<readonly bigint[]> {
+    let pages = this.#pages.get(at.window.index);
+    if (!pages) {
+      pages = this.head().then((h) => readPages(this.client, this.diamond, h.number, at));
+      this.#pages.set(at.window.index, pages);
+    }
+    return pages;
+  }
+}
+
+const rounds = new Map<string, LoanRound>();
+
+/** Forget every round's list (tests). */
+export function resetLoanRounds(): void {
+  rounds.clear();
+}
+
+/**
+ * `read` on this round's list. A round is dropped once a read of it fails,
+ * and a pass that did not open it then asks once more: another pass's bad
+ * read is not its own. A client that is not a network's ordinary session
+ * shares nothing.
+ */
+async function inRound<T>(client: PublicClient, diamond: Address, read: (round: LoanRound) => Promise<T>): Promise<T> {
+  const network = sessionNetwork(client);
+  if (network === null) return read(new LoanRound(client, diamond));
+  const key = `${network} ${diamond.toLowerCase()}`;
+  const attempt = async (last: boolean): Promise<T> => {
+    let round = rounds.get(key);
+    const opened = !round || Date.now() - round.openedAt >= ROUND_MS;
+    if (!round || opened) rounds.set(key, (round = new LoanRound(client, diamond)));
+    try {
+      return await read(round);
+    } catch (err) {
+      if (rounds.get(key) === round) rounds.delete(key);
+      if (opened || last) throw err;
+      return attempt(true);
+    }
+  };
+  return attempt(false);
+}
+
+/** {@link readActiveWindow} from the round's shared list, with its block's
+ *  time. For passes whose sends judge the loan again at the head. */
+export function sharedActiveWindow(
+  client: PublicClient,
+  diamond: Address,
+  visit: number,
+  cutoff: number,
+): Promise<{ ids: bigint[]; blockNumber: bigint; blockTime: bigint; window: ScanWindow }> {
+  return boundedCall(cutoff, 'the active-loan window', () =>
+    inRound(client, diamond, async (round) => {
+      const head = await round.head();
+      const at = windowAt(await round.total(), visit);
+      const ids = [...(await round.pages(at))];
+      noteWindow(diamond, ids, at, head.number);
+      return { ids, blockNumber: head.number, blockTime: head.time, window: at.window };
+    }),
+  );
+}
+
+/** The window of a network with no active loan this round, or null when it
+ *  has one: a pass over loans asks this first, and ends before it reads
+ *  anything of its own. */
+export function emptyLoanWindow(client: PublicClient, diamond: Address, visit: number, cutoff: number): Promise<ScanWindow | null> {
+  return boundedCall(cutoff, 'the active-loan count', () =>
+    inRound(client, diamond, async (round) => {
+      const total = await round.total();
+      return total === 0n ? windowAt(total, visit).window : null;
+    }),
+  );
 }

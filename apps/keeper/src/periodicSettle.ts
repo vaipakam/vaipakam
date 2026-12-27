@@ -93,7 +93,7 @@ import { readCutoffMs } from './runWindow';
 import { createSubrequestBudget } from './subrequestBudget';
 import { orchestrateServerQuotes, type ServerOrchestrationResult } from './serverQuotes';
 import type { PassTick } from './passSchedule';
-import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
+import { sharedActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { hfStanding, LEFT_TO_LIQUIDATOR, readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { pickBatch } from './rotate';
@@ -304,7 +304,7 @@ export async function findSettleable(
   | { kind: 'disabled' }
   | { kind: 'scanned'; due: bigint[]; unread: bigint[]; window: ScanWindow }
 > {
-  const { ids, blockNumber, window } = await readActiveWindow(client, diamond, visit, cutoffs.window);
+  const { ids, blockNumber, window } = await sharedActiveWindow(client, diamond, visit, cutoffs.window);
   const enabled = (await boundedCall(cutoffs.window, 'the periodic-interest switch', () =>
     client.readContract({
       address: diamond,

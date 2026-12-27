@@ -1,8 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { encodeAbiParameters, parseAbiParameters, zeroAddress, toFunctionSelector, toHex } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, multicall3Abi, type Hex, parseAbiParameters, zeroAddress, toFunctionSelector, toHex } from 'viem';
 import { runStandingInstructions } from '../src/standingInstructions';
 import { runAutoLifecycle } from '../src/autoLifecycle';
 import { getChainConfigs, type Env } from '../src/env';
+import { resetProviderHealth } from '../src/providers';
+import { MULTICALL3_ADDRESS } from '../src/multicall3';
 import { disarmEpochFence } from '../src/epochFence';
 import { settleIndexer } from './helpers/epochFence';
 import { reportScan } from '../src/stepStatus';
@@ -32,14 +34,26 @@ it('observes empty scans, independent switches, protocol pause and wrong RPC cha
   let candidate = false,
     broken = '',
     fundingReads = 0;
-  vi.stubGlobal('fetch', async (req: Request, init?: RequestInit) => {
+  const fetchFn = async (req: Request | string, init?: RequestInit): Promise<Response> => {
     const { id, method, params } = (await new Request(req, init).json()) as {
       id: number;
       method: string;
-      params: { data: string }[];
+      params: { to?: string; data: string }[];
     };
     const reply = (result: string) => Response.json({ id, jsonrpc: '2.0', result });
     if (method === 'eth_chainId') return reply(toHex(served));
+    if (method === 'eth_call' && params[0].to?.toLowerCase() === MULTICALL3_ADDRESS.toLowerCase()) {
+      // Each inner call answered as if asked alone.
+      const { args } = decodeFunctionData({ abi: multicall3Abi, data: params[0].data as Hex });
+      const result = await Promise.all(
+        (args![0] as readonly { target: Hex; callData: Hex }[]).map(async (c) => {
+          const body = JSON.stringify({ id: 1, method, params: [{ to: c.target, data: c.callData }] });
+          const one = (await (await fetchFn('https://example.invalid', { method: 'POST', body })).json()) as { result: Hex };
+          return { success: true, returnData: one.result };
+        }),
+      );
+      return reply(encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result }));
+    }
     if (method === 'eth_call') {
       const data = params[0].data;
       if (data === toFunctionSelector('paused()')) return reply(toHex(Number(paused), { size: 32 }));
@@ -83,7 +97,8 @@ it('observes empty scans, independent switches, protocol pause and wrong RPC cha
       }
     }
     throw Error('unexpected RPC method ' + method);
-  });
+  };
+  vi.stubGlobal('fetch', fetchFn);
   async function scan() {
     const tick = { scheduledTimeMs: Date.now(), deadlineMs: Date.now() + 50000 };
     await runStandingInstructions(env, tick);
@@ -116,7 +131,9 @@ it('observes empty scans, independent switches, protocol pause and wrong RPC cha
   paused = true;
   expect(await scan()).toEqual(states(0, 0, 0));
   paused = false;
+  // As a new process meets it: a provider's network is asked again every ten minutes.
   served = 1;
+  resetProviderHealth();
   expect(await scan()).toEqual(states(0, 0, 0));
 }, 20000);
 

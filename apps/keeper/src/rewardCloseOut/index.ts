@@ -6,7 +6,7 @@
 // day that is finished stays open on paper, the transport epochs that listed
 // it keep their remainders, and a retired custody era keeps its row.
 //
-// Per chain, per run (every 15 minutes), in this order:
+// Per chain, per run (every 30 minutes), in this order:
 //
 //   1. ERA — finalize every RETIRED custody era the contract would finalize
 //      now (`RewardEraFacet.finalizeCustodyEra`): every day of its span proven
@@ -151,7 +151,7 @@ export const ABI = [
 
 /** The pass's cadence, in seconds; the scheduler reads it from here. Nothing
  *  this pass does is time-critical: a day it proves closed stays closed. */
-export const PASS_CADENCE_SEC = 15 * 60;
+export const PASS_CADENCE_SEC = 30 * 60;
 /** Sends per chain per run. A walk is a start plus a page per 100 ids a side. */
 export const MAX_SENDS_PER_RUN = 12;
 export const RECEIPT_TIMEOUT_MS = 30_000;
