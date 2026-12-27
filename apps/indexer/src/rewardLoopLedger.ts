@@ -2,13 +2,20 @@
  * RL-2 (#1303) — reward loop-closure ledger
  * (docs/DesignsAndPlans/VpfiRecyclingLoopClosureDesign.md §6 RL-2).
  *
- * Consumes three Diamond events from the ingest's decoded-log stream and
+ * Consumes the Diamond's reward events from the ingest's decoded-log stream and
  * maintains the per-user reward-retention ledger plus the per-day flow
  * components behind `loopClosureRatio`:
  *
  *   - `InteractionRewardsClaimed(user, fromDay, toDay, amount)` —
  *     `distributed[user][D]` (every claim payout, wallet- or
  *     vault-delivered).
+ *   - `StagingDelivered(key, user, amount, venue)` — a payment of its own: a
+ *     day too large for one transaction is prepared in pages and paid by the
+ *     last page. No `InteractionRewardsClaimed` and no
+ *     `RewardDeliveredToVault` states that money, so this event is both the
+ *     `distributed` entry and, at the vault, the retention credit. A share set
+ *     apart for a flagged claimant reached nobody and is not counted; its
+ *     release is an ordinary claim with its own events.
  *   - `RewardDeliveredToVault(user, amount, claimDayId)` (RL-1, #1302) —
  *     `vault_delivered[user][D]` and a retention CREDIT.
  *   - `VaultVpfiDebited(user, amount, recipient)` — a retention DEBIT,
@@ -40,10 +47,12 @@
  * already past historical reward events, the live wiring alone would
  * omit prior wallet-paid distributions from `cum_distributed` and
  * OVERSTATE closure. First invocation per chain therefore replays the
- * three event kinds from the `activity_events` ledger (which records
+ * same event kinds from the `activity_events` ledger (which records
  * every decoded event since the indexer's genesis) through the same
-ratio-critical apply-one path, then stamps
- * `reward_loop_totals.backfill_done`. The dedup key is identical, so
+ * ratio-critical apply-one path, then stamps
+ * `reward_loop_totals.backfill_done`. A ledger built before the indexer
+ * counted one of the kinds is cleared and replayed the same way
+ * ({@link PROJECTION_VERSION}). The dedup key is identical, so
  * backfill and live application can overlap safely, and the backfill runs
  * BEFORE this scan's rows land in activity_events (Codex #1310 r2 P2) so
  * it can never consume a sentinel-stamped row from the current scan.
@@ -115,8 +124,19 @@ export interface RewardLoopLog {
   logIndex: number;
 }
 
+/**
+ * The version of the rules below. BUMP IT when a kind is added or counted
+ * differently: a chain whose ledger was built under an older version is
+ * cleared and replayed from `activity_events`, in order, because a clamped
+ * debit cannot be corrected by adding an earlier credit afterwards.
+ *
+ * 1 — `StagingDelivered` is counted.
+ */
+const PROJECTION_VERSION = 1;
+
 const HANDLED = new Set([
   'InteractionRewardsClaimed',
+  'StagingDelivered',
   'RewardDeliveredToVault',
   'VaultVpfiDebited',
   // PR-3a (#1312) — the recycle-bucket credit event: the absorption term's
@@ -146,15 +166,52 @@ const DEBIT_KINDS = new Set([
 
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
-interface LedgerEvent {
+/** `LibVaipakam.RewardDelivery`, as `StagingDelivered.venue` carries it. */
+const VENUE_VAULT = 2;
+/** Set apart for a flagged claimant: not delivered. */
+export const VENUE_SANCTIONS_HELD = 3;
+
+/** Whose ledger rows an event touches, by how much, and where it arrived. */
+interface RewardMovement {
+  user: string;
+  amount: bigint;
+  /** `StagingDelivered` only: the payment reached the user's vault. */
+  toVault: boolean;
+}
+
+/**
+ * What one event says, or null when it moves nothing here. The ONE reading of
+ * an event's arguments, for the live scan (decoded values) and the replay
+ * (`activity_events` JSON, bigints as strings) alike.
+ */
+function movementOf(
+  kind: string,
+  args: Record<string, unknown>,
+): RewardMovement | null {
+  // `VpfiRecycled(source, refId, amount, dayId)` names no user;
+  // `NotificationFeeBilled(loanId, isLenderSide, payer, vpfiAmount, …)` names
+  // the payer; every other kind carries (user, amount).
+  const recycled = kind === 'VpfiRecycled' || kind === 'VpfiRecycledPreLaunch';
+  const fee = kind === 'NotificationFeeBilled';
+  const user = recycled
+    ? ZERO_ADDR
+    : String((fee ? args.payer : args.user) ?? '').toLowerCase();
+  const amount = BigInt(String((fee ? args.vpfiAmount : args.amount) ?? '0'));
+  if (!user.startsWith('0x') || amount < 0n) return null;
+  if (kind !== 'StagingDelivered') return { user, amount, toVault: false };
+  const venue = Number(args.venue);
+  // Set apart: it reached nobody. Its release is a claim with its own events.
+  if (venue === VENUE_SANCTIONS_HELD) return null;
+  return { user, amount, toVault: venue === VENUE_VAULT };
+}
+
+interface LedgerEvent extends RewardMovement {
   blockNumber: number;
   /** Null for an event replayed from `activity_events`, which keeps none. */
   txIndex: number | null;
   logIndex: number;
   txHash: string;
   kind: string;
-  user: string;
-  amount: bigint;
   blockAt: number;
 }
 
@@ -275,6 +332,16 @@ async function applyOne(
   if (ev.kind === 'InteractionRewardsClaimed') {
     distributed += ev.amount;
     cumDistributed += ev.amount;
+  } else if (ev.kind === 'StagingDelivered') {
+    // One event states both the payment and where it arrived.
+    distributed += ev.amount;
+    cumDistributed += ev.amount;
+    if (ev.toVault) {
+      retained += ev.amount;
+      retainedStock += ev.amount;
+      vaultDelivered += ev.amount;
+      retainedDelta = ev.amount;
+    }
   } else if (ev.kind === 'RewardDeliveredToVault') {
     retained += ev.amount;
     retainedStock += ev.amount;
@@ -365,38 +432,40 @@ function eventFromActivityRow(row: {
 }): LedgerEvent | null {
   try {
     const args = JSON.parse(row.args_json) as Record<string, unknown>;
-    // Per-kind arg shapes (serializeArgs coerces bigints to strings):
-    //   NotificationFeeBilled(loanId, isLenderSide, payer, vpfiAmount, …)
-    //   VpfiRecycled(source, refId, amount, dayId) — not user-keyed
-    //   everything else carries (user, amount).
-    let user: string;
-    let amount: bigint;
-    if (row.kind === 'NotificationFeeBilled') {
-      user = String(args.payer ?? '').toLowerCase();
-      amount = BigInt(String(args.vpfiAmount ?? '0'));
-    } else if (
-      row.kind === 'VpfiRecycled' || row.kind === 'VpfiRecycledPreLaunch'
-    ) {
-      user = ZERO_ADDR;
-      amount = BigInt(String(args.amount ?? '0'));
-    } else {
-      user = String(args.user ?? '').toLowerCase();
-      amount = BigInt(String(args.amount ?? '0'));
-    }
-    if (!user.startsWith('0x')) return null;
+    const movement = movementOf(row.kind, args);
+    if (!movement) return null;
     return {
+      ...movement,
       blockNumber: row.block_number,
       txIndex: null,
       logIndex: row.log_index,
       txHash: row.tx_hash,
       kind: row.kind,
-      user,
-      amount,
       blockAt: row.block_at,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Empty the chain's ledger so that it is replayed under the current rules.
+ * One transaction with the version stamp: a pass that stops half-way through
+ * the replay goes on with it instead of clearing again, and the routes answer
+ * "replaying" (`backfill_done = 0`) for as long as it takes.
+ */
+async function clearLedger(env: Env, chainId: number): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM reward_loop_events WHERE chain_id = ?`).bind(chainId),
+    env.DB.prepare(`DELETE FROM reward_retention WHERE chain_id = ?`).bind(chainId),
+    env.DB.prepare(`DELETE FROM reward_day_user WHERE chain_id = ?`).bind(chainId),
+    env.DB.prepare(`DELETE FROM reward_loop_day WHERE chain_id = ?`).bind(chainId),
+    env.DB.prepare(`DELETE FROM reward_loop_totals WHERE chain_id = ?`).bind(chainId),
+    env.DB.prepare(
+      /* last-event: unchanged — an empty ledger, no event folded in yet */
+      `INSERT INTO reward_loop_totals (chain_id, projection_version) VALUES (?, ?)`,
+    ).bind(chainId, PROJECTION_VERSION),
+  ]);
 }
 
 /** One-time per-chain backfill from the activity_events ledger (see the
@@ -410,11 +479,16 @@ export async function ensureRewardLoopBackfill(
   chainId: number,
 ): Promise<void> {
   const totals = await env.DB.prepare(
-    `SELECT backfill_done FROM reward_loop_totals WHERE chain_id = ?`,
+    `SELECT backfill_done, projection_version
+       FROM reward_loop_totals WHERE chain_id = ?`,
   )
     .bind(chainId)
-    .first<{ backfill_done: number }>();
-  if (totals?.backfill_done) return;
+    .first<{ backfill_done: number; projection_version: number }>();
+  if ((totals?.projection_version ?? 0) < PROJECTION_VERSION) {
+    await clearLedger(env, chainId);
+  } else if (totals?.backfill_done) {
+    return;
+  }
 
   // Debit-observability boundary: before the first VaultVpfiDebited row,
   // a notification fee was visible only as NotificationFeeBilled: replay
@@ -434,6 +508,7 @@ export async function ensureRewardLoopBackfill(
        FROM activity_events
       WHERE chain_id = ?
         AND kind IN ('InteractionRewardsClaimed',
+                     'StagingDelivered',
                      'RewardDeliveredToVault',
                      'VaultVpfiDebited',
                      'VpfiRecycled',
@@ -472,7 +547,7 @@ export async function ensureRewardLoopBackfill(
       continue;
     }
     const ev = eventFromActivityRow(row);
-    if (ev && ev.amount >= 0n) await applyOne(env, chainId, ev);
+    if (ev) await applyOne(env, chainId, ev);
   }
 
   await env.DB.prepare(
@@ -532,22 +607,16 @@ export async function applyRewardLoopLedger(
       );
     }
 
-    const user =
-      log.eventName === 'VpfiRecycled' ||
-      log.eventName === 'VpfiRecycledPreLaunch'
-        ? ZERO_ADDR
-        : String(log.args.user ?? '').toLowerCase();
-    const amount = BigInt((log.args.amount as bigint) ?? 0n);
-    if (!user.startsWith('0x') || amount < 0n) continue;
+    const movement = movementOf(log.eventName, log.args);
+    if (!movement) continue;
 
     const fresh = await applyOne(env, chainId, {
+      ...movement,
       blockNumber: Number(log.blockNumber),
       txIndex: log.transactionIndex ?? null,
       logIndex: log.logIndex,
       txHash: log.transactionHash,
       kind: log.eventName,
-      user,
-      amount,
       blockAt,
     });
     if (fresh) applied++;

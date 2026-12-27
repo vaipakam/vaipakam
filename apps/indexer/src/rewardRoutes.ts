@@ -256,9 +256,9 @@ export async function handleLoopClosure(
  * GET /rewards/claimed?chainId=&wallet=
  *
  * Sums the same per-(user, claim-day) rows the loop-closure metric reads:
- * `distributed` is every `InteractionRewardsClaimed` payout (the ordinary
- * claim and the held-balance release alike, to the wallet or the vault), and
- * `vaultDelivered` is the part a `RewardDeliveredToVault` event records as
+ * `distributed` is every payout: `InteractionRewardsClaimed` (the ordinary
+ * claim and the held-balance release alike) and `StagingDelivered` (a day paid
+ * after it was prepared in several transactions). `vaultDelivered` is the part
  * credited to the claimant's vault. Both are on the claim-day basis, the UTC
  * day the tokens left protocol custody, never a reward day.
  *
