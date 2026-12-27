@@ -31,7 +31,7 @@ import { rateFieldsOf } from './fillRate';
 import { nowSeconds, termAtFill } from '../lib/dueBy';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
-const ZERO_HASH =
+export const ZERO_HASH =
   '0x0000000000000000000000000000000000000000000000000000000000000000' as Hex;
 
 /** What kind of value each signed `AcceptTerms` field is (see the module doc). */
@@ -316,8 +316,9 @@ export interface LifecycleRow {
 
 /** The lifecycle terms as review rows: every one of them, default or not, so
  *  the reader sees what the signature binds rather than inferring it from a
- *  row's absence. */
-export function lifecycleRows(l: LifecycleTerms): LifecycleRow[] {
+ *  row's absence. `listing` is what the recorded collateral listing says
+ *  (`listingText`); without it the row says that it was not read. */
+export function lifecycleRows(l: LifecycleTerms, listing?: string): LifecycleRow[] {
   const t = copy.acceptTerms;
   const rows: LifecycleRow[] = [
     {
@@ -339,7 +340,7 @@ export function lifecycleRows(l: LifecycleTerms): LifecycleRow[] {
     },
   ];
   if (l.parallelSaleOrderHash !== ZERO_HASH) {
-    rows.push({ label: t.liveListingLabel, value: t.liveListing });
+    rows.push({ label: t.liveListingLabel, value: listing ?? t.listingUnread });
   }
   if (l.refinanceTargetLoanId !== 0n) {
     rows.push({ label: t.refinanceLabel, value: t.refinanceOf(l.refinanceTargetLoanId.toString()) });

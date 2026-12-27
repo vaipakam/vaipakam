@@ -4541,7 +4541,6 @@
       "parallelSaleLabel": "接受前出售抵押品",
       "parallelSaleAllowed": "允许：报价开放期间，借款人可挂牌出售作为抵押品的 NFT。贷款开始时仍有效的挂单会延续到贷款中，其出售所得优先用于偿还贷款。",
       "parallelSaleNotAllowed": "不允许。",
-      "liveListingLabel": "抵押品当前正在出售",
       "liveListing": "抵押品目前正在挂牌出售。该挂单会延续到贷款中，其出售所得优先用于偿还贷款。",
       "refinanceLabel": "再融资",
       "refinanceOf": "接受后还会偿还并关闭贷款 #{{id}}。",

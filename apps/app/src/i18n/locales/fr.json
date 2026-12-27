@@ -4541,7 +4541,6 @@
       "parallelSaleLabel": "Vente de la garantie avant l’acceptation",
       "parallelSaleAllowed": "Autorisé : l’emprunteur peut mettre en vente le NFT donné en garantie tant que l’offre est ouverte. Une annonce encore ouverte au démarrage du prêt est reprise dans le prêt, et sa vente rembourse d’abord le prêt.",
       "parallelSaleNotAllowed": "Non autorisé.",
-      "liveListingLabel": "Garantie actuellement en vente",
       "liveListing": "La garantie est actuellement en vente. L’annonce est reprise dans le prêt, et sa vente rembourse d’abord le prêt.",
       "refinanceLabel": "Refinancement",
       "refinanceOf": "Accepter rembourse et clôture aussi le prêt n° {{id}}.",

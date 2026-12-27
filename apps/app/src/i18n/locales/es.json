@@ -4541,7 +4541,6 @@
       "parallelSaleLabel": "Vender la garantía antes de la aceptación",
       "parallelSaleAllowed": "Permitido: el prestatario puede poner a la venta el NFT de garantía mientras la oferta está abierta. Un anuncio aún abierto cuando empieza el préstamo pasa al préstamo, y su venta devuelve primero el préstamo.",
       "parallelSaleNotAllowed": "No permitido.",
-      "liveListingLabel": "Garantía a la venta ahora",
       "liveListing": "La garantía está a la venta ahora mismo. El anuncio pasa al préstamo, y su venta devuelve primero el préstamo.",
       "refinanceLabel": "Refinanciación",
       "refinanceOf": "Aceptar también liquida y cierra el préstamo n.º {{id}}.",

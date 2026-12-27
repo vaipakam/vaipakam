@@ -4541,7 +4541,6 @@
       "parallelSaleLabel": "承諾前の担保売却",
       "parallelSaleAllowed": "可能：借り手はオファーが有効な間、担保のNFTを売りに出すことができます。ローン開始時にまだ有効な出品はローンに引き継がれ、その売却代金はまずローンの返済に充てられます。",
       "parallelSaleNotAllowed": "不可。",
-      "liveListingLabel": "現在売りに出されている担保",
       "liveListing": "担保は現在売りに出されています。出品はローンに引き継がれ、その売却代金はまずローンの返済に充てられます。",
       "refinanceLabel": "借り換え",
       "refinanceOf": "承諾すると、ローン #{{id}} も返済されクローズされます。",

@@ -1941,9 +1941,26 @@ const copySource = {
     parallelSaleAllowed:
       'Allowed: the borrower may list the collateral NFT for sale while the offer is open. A listing still open when the loan starts carries into the loan, and its sale repays the loan first.',
     parallelSaleNotAllowed: 'Not allowed.',
-    liveListingLabel: 'Collateral listed for sale now',
+    liveListingLabel: 'Collateral listing on this offer',
     liveListing:
       'The collateral is listed for sale right now. The listing carries into the loan, and its sale repays the loan first.',
+    // What the listing says, from the protocol's record of it. The record
+    // does not show that a marketplace displays the listing.
+    listingPrice: tmpl('Fixed price: {{price}}.', ['price']),
+    listingPriceNotFixed: tmpl(
+      'Price on record: {{price}}. This app does not recognise the kind of listing, so the price may change.',
+      ['price'],
+    ),
+    listingPriceUnnamed: 'A price is on record, but its token could not be read, so the amount is not shown.',
+    listingEnds: tmpl('It ends {{when}}.', ['when']),
+    listingEnded: tmpl('It ended {{when}}, so nobody can buy through it now.', ['when']),
+    listingNoEnd: 'It has no end date.',
+    listingBuyerFirst:
+      'Someone may buy the collateral before you accept; accepting is then refused.',
+    listingChecking: 'Reading its price and end date…',
+    listingNoLongerSells: 'It has ended and can no longer sell the collateral.',
+    listingUnread: 'A listing is recorded on this offer. Whether it still stands, and its price and end date, could not be read.',
+    listingNotFound: 'The protocol has no record of this listing now, so its price is not known.',
     refinanceLabel: 'Refinance',
     refinanceOf: tmpl('Accepting also pays off and closes loan #{{id}}.', ['id']),
     linkedLabel: 'Linked loan',

@@ -4541,7 +4541,6 @@
       "parallelSaleLabel": "Verkauf der Sicherheit vor der Annahme",
       "parallelSaleAllowed": "Erlaubt: Der Kreditnehmer darf das als Sicherheit dienende NFT zum Verkauf anbieten, solange das Angebot offen ist. Ein Inserat, das beim Start des Kredits noch offen ist, geht in den Kredit über, und sein Verkauf tilgt zuerst den Kredit.",
       "parallelSaleNotAllowed": "Nicht erlaubt.",
-      "liveListingLabel": "Sicherheit derzeit zum Verkauf angeboten",
       "liveListing": "Die Sicherheit wird gerade zum Verkauf angeboten. Das Inserat geht in den Kredit über, und sein Verkauf tilgt zuerst den Kredit.",
       "refinanceLabel": "Refinanzierung",
       "refinanceOf": "Die Annahme tilgt und schließt auch Kredit Nr. {{id}}.",

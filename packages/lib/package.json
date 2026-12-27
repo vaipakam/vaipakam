@@ -304,6 +304,10 @@
       "types": "./src/routeBuilder.ts",
       "default": "./src/routeBuilder.ts"
     },
+    "./parallelListing": {
+      "types": "./src/parallelListing.ts",
+      "default": "./src/parallelListing.ts"
+    },
     "./rewardClaimPreview": {
       "types": "./src/rewardClaimPreview.ts",
       "default": "./src/rewardClaimPreview.ts"
