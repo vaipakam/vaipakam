@@ -17,6 +17,7 @@ import { createSchemaGate, type SchemaCheck } from '@vaipakam/lib/d1SchemaGate';
 import type { WorkerEnv } from '../src/env';
 import { claimRunnerLease } from '../src/runnerLease';
 import { runKeeperTick } from '../src/tick';
+import { reportRequestCounts } from '../src/requestCounts';
 import { buildHostEnv } from './hostEnv';
 import { createPrivateDbGate, type PrivateDbCheck } from './privateDbGate';
 import { createChainOnlyHost } from './chainOnlyHost';
@@ -60,6 +61,9 @@ export function createHostTick(deps: HostTickDeps) {
   return async (scheduledTimeMs: number, launch: Launch): Promise<void> => {
     // Rebuilt per tick, as a Worker resolves its bindings per invocation.
     const { env } = buildHostEnv(deps.vars(), deps.fetchFn);
+    // What each job spent of the providers' request quota, once an hour, in
+    // either mode (requestCounts.ts).
+    reportRequestCounts((l) => deps.log(`[keeper-host] ${l}`));
     // #4921 — what the last ticks learned of the providers, in either mode and
     // whatever the databases answer. Never awaited: it holds back no pass.
     void providerWatch(env);

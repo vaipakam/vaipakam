@@ -19,9 +19,9 @@
 // the reference unavailable: a market-linked rate limit cannot be used and no
 // band is offered. Never a wrong figure, but every rate link is refused.
 //
-// Each run (every minute: every staggered minute of the hour already carries
-// a pass, and a series is then written at its interval, not up to a cadence
-// late), per chain with a Diamond:
+// Each run (every five minutes; a series that would pass its interval before
+// the next run is written in this one, so it is not a cadence late), per chain
+// with a Diamond:
 //
 //   1. Which reference: the Diamond's `getRateReference()` (the registry's
 //      RATE_REFERENCE pointer, which is the reference in force; the
@@ -38,7 +38,7 @@
 //      An asset is DUE when at least one written series is past its minimum
 //      spacing (otherwise the update would write nothing) and waiting for the
 //      next run would leave it past its interval: `age + cadence > interval`.
-//      So an hourly series is written once an hour, within a minute of its
+//      So an hourly series is written once an hour, within a cadence of its
 //      interval, and a run that finds nothing due sends nothing. A written newest series already past its
 //      staleness window is named: its rate links are refused until this run
 //      lands.
@@ -79,7 +79,7 @@ export const ABI = [...(RateReferenceABI as Abi), ...(RateLinkFacetABI as Abi)] 
  *  due rule reads it: a series is written when waiting one more cadence
  *  would leave it past its interval. A run with nothing due reads and sends
  *  nothing more than its few reads. */
-export const PASS_CADENCE_SEC = 60;
+export const PASS_CADENCE_SEC = 5 * 60;
 
 /** `update` calls per chain per run, one asset each. An asset's update
  *  writes up to the reference's live-series limit plus a pending one, each

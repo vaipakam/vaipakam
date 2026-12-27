@@ -106,7 +106,7 @@ class FakeDiamond {
         if (this.detailsFail.has(id)) throw new Error('rpc timeout');
         return { lenderTokenId: 1000n + id, borrowerTokenId: 2000n + id };
       }
-      case 'ownerOf': {
+      case 'holderOf': {
         const t = a[0] as bigint;
         return t >= 2000n ? BORROWER(t - 2000n) : LENDER(t - 1000n);
       }
@@ -198,7 +198,7 @@ function deps(d: FakeDiamond, over: Partial<FallbackEndDeps> = {}): FallbackEndD
     visit: 0,
     finishArmed: true,
     noticesArmed: true,
-    window: async () => ({ ids: d.active, blockNumber: 120n, window: { index: 0, count: 1, total: d.active.length, round: 0 } }),
+    window: async () => ({ ids: d.active, blockNumber: 120n, blockTime: BigInt(d.now), window: { index: 0, count: 1, total: d.active.length, round: 0 } }),
     positions: () => ({ nft: NFT, diamond: DIAMOND }),
     store: new MemoryStore(),
     notify: notifier().notify,
@@ -470,7 +470,7 @@ describe('the notices', () => {
         vi.setSystemTime(start + visit * apartMs);
         const index = visit % windows;
         const ids = d.active.slice(index * each, (index + 1) * each);
-        const window = async () => ({ ids, blockNumber: 120n, window: { index, count: windows, total: d.active.length, round: Math.floor(visit / windows) } });
+        const window = async () => ({ ids, blockNumber: 120n, blockTime: BigInt(d.now), window: { index, count: windows, total: d.active.length, round: Math.floor(visit / windows) } });
         // eslint-disable-next-line no-await-in-loop
         await fallbackEndOnce(CHAIN, DIAMOND, deps(d, { visit, window, notify: n.notify }));
       }

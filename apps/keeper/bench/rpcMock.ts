@@ -134,7 +134,7 @@ const ADDRESS = '0x1111111111111111111111111111111111111111' as const;
 // no longer reads the book (#2761), but other passes' loan reads still take
 // this address.
 const ADDRESS_ALT = '0x2222222222222222222222222222222222222222' as const;
-// The pre-grace borrower resolved by `ownerOf` must be a SEEDED subscriber or
+// The pre-grace borrower resolved by `holderOf` must be a SEEDED subscriber or
 // `checkLoan` returns at `subsByWallet.get(...)`. This is `WALLET(0)` from
 // bench/d1Stub.ts (`0x…01`), so the seeded `user_thresholds` row is found and
 // the throttle / format / state-write path runs (Codex #1945 r6).
@@ -295,9 +295,9 @@ function defaultFor(p: AbiParameter, fnName = '', chainKey = ''): unknown {
     return comps.map((c) => defaultFor(c, fnName, chainKey));
   }
   if (t === 'address') {
-    // `ownerOf` resolves the borrower NFT holder; it must be a seeded
+    // `holderOf` resolves the borrower NFT holder; it must be a seeded
     // subscriber so preGraceWatcher's notification half runs (Codex #1945 r6).
-    if (/ownerof/i.test(fnName)) return SUBSCRIBER;
+    if (/holderof/i.test(fnName)) return SUBSCRIBER;
     // A loan's own asset pair is deliberately OFF the offer-book asset (see
     // ADDRESS_ALT).
     if (/getloandetails/i.test(fnName)) return ADDRESS_ALT;
@@ -462,7 +462,7 @@ function defaultFor(p: AbiParameter, fnName = '', chainKey = ''): unknown {
     }
     // Loan TIME fields must place `endTime = startTime + durationDays*86400`
     // INSIDE preGraceWatcher's 24h pre-grace window, or `checkLoan` returns at
-    // the window test before `ownerOf` and the notification path (Codex #1945
+    // the window test before `holderOf` and the notification path (Codex #1945
     // r6). durationDays = 1 with startTime 12h ago puts endTime 12h out — past
     // `now`, inside the 24h window. (Date.now is real for this pass; it is only
     // pinned for the daily-window pass, which reads no loan times.)

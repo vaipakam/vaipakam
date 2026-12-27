@@ -1502,8 +1502,6 @@
       "unavailableUnreachableTitle": "我们无法确认取回功能是否可用",
       "unavailableUnreachableBody": "判断取回能否在此网络上运行的检查没有响应——很可能只是暂时的网络问题，与你的代币无关。没有发送任何内容，也没有任何东西发生变动。请稍后重试该检查。",
       "retryCheck": "重新检查",
-      "contractWalletTitle": "此类钱包暂时无法使用取回功能",
-      "contractWalletBody": "取回必须由一个普通钱包地址的签名来授权，而当前这个是智能合约账户（Safe 或类似账户）。这里暂不支持这类账户，因此目前无法从此账户取回任何东西——你的代币会原封不动地留在原处。",
       "checkingAvailability": "正在检查此处是否支持取回…",
       "formTitle": "收到了什么，来自哪里",
       "tokenLabel": "代币合约地址",

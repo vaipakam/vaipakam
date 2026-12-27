@@ -991,7 +991,7 @@ journalctl -u vaipakam-keeper -f
      env-file change"). A `holds the one-runner lease` decline means another
      runner is live, so stop and find it.
 
-   Cover a full 15-minute cycle (`preGraceWatcher`) and the 00:00–00:09 UTC
+   Cover a full 30-minute cycle (`preGraceWatcher`) and the 00:00–00:09 UTC
    window (`dailyOracleSnapshot`). Neither checks `KEEPER_ENABLED`, so both
    run while the keeper is disarmed.
 2. **Arm** only with the owner's OK: set `KEEPER_ENABLED=true` and apply
@@ -1033,10 +1033,10 @@ journalctl -u vaipakam-keeper -f
    `REWARD_SANCTIONS_KEEPER_ENABLED` (`rewardSanctionsHold`, hourly) and
    `REWARD_HORIZON_HEARTBEAT_ENABLED` (`rewardHorizonHeartbeat`, hourly at :44; its
    entry close-out step also needs `REWARD_ENTRY_SETTLE_ENABLED`) and
-   `REWARD_DAY_CLOSE_ENABLED` (`rewardDayClose`, every 15 minutes from :10),
-   `REWARD_CLOSE_OUT_ENABLED` (`rewardCloseOut`, every 15 minutes from :00),
-   `REWARD_ZEROED_DAY_ENABLED` (`rewardZeroedDay`, every 15 minutes from :09),
-   `REWARD_DELIVERY_CONFLICT_ENABLED` (`rewardDeliveryConflict`, every 15 minutes from :01),
+   `REWARD_DAY_CLOSE_ENABLED` (`rewardDayClose`, every 30 minutes from :10),
+   `REWARD_CLOSE_OUT_ENABLED` (`rewardCloseOut`, every 30 minutes from :00),
+   `REWARD_ZEROED_DAY_ENABLED` (`rewardZeroedDay`, every 30 minutes from :09),
+   `REWARD_DELIVERY_CONFLICT_ENABLED` (`rewardDeliveryConflict`, every 30 minutes from :01),
    `REWARD_RETURN_TRANSPORT_ENABLED` (`rewardReturnTransport`, hourly at :29;
    its closed-day remainder return step also needs
    `REWARD_REMAINDER_RETURN_ENABLED`, with no cadence of its own),
@@ -1051,8 +1051,8 @@ journalctl -u vaipakam-keeper -f
    its collection run step `CLAIM_RUN_ENABLED` (#4738); none of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
-   `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
-   `GRACE_SALE_ENABLED` (`graceSale`, every minute; the agent sends an order
+   `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every 5 minutes),
+   `GRACE_SALE_ENABLED` (`graceSale`, every 5 minutes; the agent sends an order
    the book did not take again only while its own switch,
    `GRACE_SALE_RELAY_ENABLED` on the agent Worker, is `true`, so arm both),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
@@ -1079,7 +1079,12 @@ journalctl -u vaipakam-keeper -f
    #3358 price-move guard, plus both assets of funded Auto-lend rules
    with available capacity and a calm check. Missing samples can block
    matches and leave forced sales on the full slippage cap),
-   `RATE_REFERENCE_UPDATE_ENABLED` (`rateReferenceUpdate`, every minute:
+   `RATE_RECORD_ENABLED` (a step of `priceCheckpoint`: calls the price
+   guard's `recordRate` about once an hour for every binding a rate-priced
+   token has had. Unarmed, the accepted rate stops following honest growth,
+   which values the collateral too low, never too high. A distrusted rate is
+   alerted once a day until it is confirmed),
+   `RATE_REFERENCE_UPDATE_ENABLED` (`rateReferenceUpdate`, every 5 minutes:
    calls `RateReference.update` for each asset whose series would pass its
    interval before the next run; while it is unarmed every series goes stale
    three intervals after its last update and every rate link is refused,
@@ -1108,7 +1113,7 @@ journalctl -u vaipakam-keeper -f
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`
    arming its `finishFallbackInKind` sends for loans past that end,
-   `AUTOMATION_NOTICE_ENABLED` (inside `preGraceWatcher`, every 15 minutes:
+   `AUTOMATION_NOTICE_ENABLED` (inside `preGraceWatcher`, every 30 minutes:
    tells a borrower once when an automatic step they set has not run as the
    repayment steps open, and once at the due date; read-only, #4425),
    `ASSET_RANKINGS_ENABLED` (`assetRankings`, hourly at :56: once a UTC day
@@ -1157,6 +1162,22 @@ journalctl -u vaipakam-keeper -f
 Rollback at any point: set `KEEPER_ENABLED=false` and apply it (§6), or stop
 the service (§6). The Worker side needs no change, because its schedule stayed
 empty.
+
+### How many requests the keeper sends its providers
+
+Once an hour, and again from nothing after a restart, each of the machine's
+services that reads a network writes one line per network:
+
+```bash
+journalctl -u vaipakam-keeper --since -1d | grep 'rpc requests'
+```
+
+It gives the period, the total, the requests per provider (by its place in the
+setting, never its URL), and per job with the kinds of request it made. Every
+attempt is counted, repeats included. The first job to need the round's list
+of open loans is the one its reading is filed under. `tick` is what no job
+asked for. The provider's own dashboard shows the quota units; this line shows
+where they went. It does not count the readiness checks' own questions.
 
 ## 6. Stop, roll back, move hosts
 

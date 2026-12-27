@@ -25,7 +25,8 @@
  * A node that refuses the address-less read is recorded where
  * `/health/ingest` reads it. The scan still advances on such a node: holding
  * the cursor would stop the chain's whole ledger for the sake of these
- * events. The refusal is what says the network has no vault event rows.
+ * events. The refused range is written down with the cursor that passes it
+ * and read again later (`vaultEventGaps.ts`).
  */
 import { decodeEventLog, type Abi, type AbiEvent, type PublicClient } from 'viem';
 import { VaultProtectionABI } from '@vaipakam/contracts/abis';

@@ -155,6 +155,19 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
       <RunLine run={action.run} chain={chain} copy={copy} />
       {action.pending && !action.busy && <PendingRequest pending={action.pending} nowS={nowS} busy={action.busy} finishBlocked={pendingEnrols && signUpBlocked} onFinish={finishPending} onDiscard={action.discard} copy={copy} />}
 
+      {known.waiting && (
+        <div className="card alert-channel" data-testid="alert-waiting">
+          <p className="tier-a">
+            {known.waiting.effectiveAt === null
+              ? text('alertChannels.waitingUntold')
+              : format(known.waiting.effectiveAt > nowS ? 'alertChannels.waitingUntil' : 'alertChannels.waitingPast', { time: formatUtc(known.waiting.effectiveAt) })}
+          </p>
+          <button type="button" className="btn" disabled={action.busy} onClick={() => void run({ save: { keepWaiting: true } })} data-testid="alert-waiting-keep">
+            {text('alertChannels.waitingKeep')}
+          </button>
+        </div>
+      )}
+
       <div className="card alert-channel" data-testid="alert-telegram">
         <h3>{text('alertChannels.telegramTitle')}</h3>
         {codeLive ? (
@@ -565,6 +578,8 @@ function runWords(run: Exclude<AlertRun, { phase: 'idle' }>, chain: SupportedCha
         if (a.pending.length > 0) return ['ok', text(a.scope === 'wallet' ? 'alertChannels.doneUnlinkWalletHeld' : 'alertChannels.doneUnlinkChainHeld')];
         return ['ok', a.scope === 'wallet' ? text('alertChannels.doneUnlinkWallet') : format('alertChannels.doneUnlinkChain', { chain: chain.name })];
       }
+      if (a.waiting) return ['ok', text('alertChannels.doneSaveWaiting')];
+      if (a.inForce) return ['ok', text('alertChannels.doneKeep')];
       return ['ok', text(a.push === 'kept' ? 'alertChannels.doneSaveKept' : 'alertChannels.doneSave')];
     }
   }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {EnvNumbers} from "./lib/EnvNumbers.sol";
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -12,7 +13,6 @@ import {Signers, Signer} from "./lib/Signers.sol";
 import {LibLaunchReadiness, ILaunchReadableDiamond, ILaunchPriceGuard} from "../src/governance/LibLaunchReadiness.sol";
 import {ILaunchGate} from "../src/interfaces/ILaunchGate.sol";
 import {LaunchGateDeployment} from "./lib/LaunchGateDeployment.sol";
-import {EnvNumbers} from "./lib/EnvNumbers.sol";
 import {WrappedEth} from "./lib/WrappedEth.sol";
 
 /// @dev The role read this script needs of the Diamond.

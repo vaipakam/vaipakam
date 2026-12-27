@@ -17,9 +17,6 @@
  */
 import { useCallback } from 'react';
 import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
   encodeAbiParameters,
   keccak256,
 } from 'viem';
@@ -52,7 +49,7 @@ import {
   screenTargets,
   type ReviewedTokenScreen,
 } from './acceptTokenScreen';
-import { readPositionOwnerOn } from '../contracts/positionNft';
+import { PositionGoneError, readPositionOwnerOn } from '../contracts/positionNft';
 // One deadline window for every price-exposed transaction (#3412): the
 // signed accept terms, the Permit2 pulls and every `validUntil` share it.
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
@@ -628,18 +625,14 @@ export async function assertStoredOfferOpen(
   }
   // A Scenario-A parallel sale (markOfferConsumedBySale) is stamped
   // in a side mapping getOffer doesn't expose — the storage row
-  // still reads open. But that terminal (like cancelOffer) BURNS
-  // the offer's position NFT, so a dead ownerOf is the reliable
-  // signal that acceptOffer would revert on the terminal bit.
+  // still reads open. But that terminal (like cancelOffer) RETIRES
+  // the offer's position NFT, so a token with no live holder is the
+  // reliable signal that acceptOffer would revert on the terminal bit.
   try {
     await readPositionOwnerOn(publicClient, diamondAddr, o.positionTokenId as bigint);
   } catch (e) {
-    const isRevert =
-      e instanceof BaseError &&
-      (e.walk((x) => x instanceof ContractFunctionRevertedError) !== null ||
-        e.walk((x) => x instanceof ContractFunctionZeroDataError) !== null);
-    if (isRevert) throw new Error(copy.match.offerGone);
-    throw e; // transport failure — surface, don't guess
+    if (e instanceof PositionGoneError) throw new Error(copy.match.offerGone);
+    throw e; // a read that failed — surface, don't guess
   }
 }
 

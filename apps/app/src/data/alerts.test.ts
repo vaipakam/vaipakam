@@ -17,6 +17,8 @@ import {
   parseTelegramLinkStatus,
   telegramBotName,
   telegramStartMessage,
+  prefsAfterSave,
+  prefsInForce,
   saveAlertPrefs,
   unlinkTelegram,
   type AlertPrefs,
@@ -294,7 +296,50 @@ describe('saveAlertPrefs and a refused Push opt-in (#2251)', () => {
       await saveAlertPrefs(WALLET, 84532, { ...DEFAULT_PREFS, pushEnabled: true }, {
         signMessage: recordingSigner().signMessage,
       }),
-    ).toEqual({ push: 'stored', pushRefusalReference: null });
+    ).toEqual({ push: 'stored', pushRefusalReference: null, waiting: null });
+  });
+
+  const saveWith = (body: unknown, status = 200) => {
+    stubAgent({ status, body });
+    return saveAlertPrefs(WALLET, 84532, { ...DEFAULT_PREFS, risky: false }, {
+      bandsChanged: true,
+      signMessage: recordingSigner().signMessage,
+    });
+  };
+
+  it('reports what the service holds back, and until when', async () => {
+    const waiting = { fields: ['health-levels'], effective_at: 1_800_000_000 };
+    const out = await saveWith({ ok: true, push: 'not-requested', saved: [], waiting });
+    expect(out.waiting).toEqual({ parts: ['health-levels'], effectiveAt: 1_800_000_000 });
+  });
+
+  it('keeps the settings without naming a value, and shows what the service holds', async () => {
+    const wallet = recordingSigner();
+    const bodies = stubAgent({
+      status: 200,
+      body: {
+        ok: true,
+        push: 'not-requested',
+        saved: [],
+        waiting: null,
+        in_force: { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, push_channel: 'subscribed', notify_maturity_approaching: false, notify_vault_outflow: null },
+      },
+    });
+    // A fresh browser: its own settings are only the defaults.
+    const out = await saveAlertPrefs(WALLET, 84532, DEFAULT_PREFS, { keepWaiting: true, signMessage: wallet.signMessage });
+    expect(bodies[0]).toMatchObject({ keep_waiting: true });
+    for (const f of ['warn_hf', 'notify_maturity_approaching', 'push_channel']) expect(bodies[0]).not.toHaveProperty(f);
+    expect(wallet.signed[0]).toContain('cancel them all');
+    expect(prefsInForce(DEFAULT_PREFS, out.inForce!)).toMatchObject({ warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1, risky: true, repayDue: false, pushEnabled: true });
+  });
+
+  it('shows levels at the floor as the risky-loan switch off', () => {
+    const held = { bands: FLOOR_BANDS, dueDateReminders: true, vaultOutflowAlerts: 'default' as const, push: false };
+    expect(prefsInForce(DEFAULT_PREFS, held)).toMatchObject({ risky: false, warnHf: DEFAULT_PREFS.warnHf });
+  });
+
+  it('says nothing was saved when protection could not be read', async () => {
+    await expect(saveWith({ error: 'protection-unknown' }, 503)).rejects.toThrow(/could not check whether this wallet has protected mode/);
   });
 
   it('still fails on any other 409', async () => {
@@ -461,5 +506,27 @@ describe('telegram link helpers', () => {
 
   it('builds the /start message the deep link sends', () => {
     expect(telegramStartMessage('ABC')).toBe('/start ABC');
+  });
+});
+
+describe('prefsAfterSave — a part that waits keeps the value in force', () => {
+  const before = prefs({ risky: true, repayDue: true, pushEnabled: false });
+
+  it('keeps the old value of a waiting part and takes the rest', () => {
+    const asked = { ...before, risky: false, repayDue: false, pushEnabled: true };
+    const waiting = { parts: ['health-levels' as const], effectiveAt: 1 };
+    expect(prefsAfterSave(before, asked, waiting)).toEqual({ ...before, repayDue: false, pushEnabled: true, waiting });
+    expect(prefsAfterSave(before, asked, null)).toEqual({ ...asked, waiting: null });
+  });
+
+  it('shows a raised level at once and a lowered one not yet', () => {
+    const asked = { ...before, warnHf: before.warnHf + 1, criticalHf: before.criticalHf - 0.01 };
+    const after = prefsAfterSave(before, asked, { parts: ['health-levels'], effectiveAt: 1 });
+    expect([after.warnHf, after.criticalHf]).toEqual([before.warnHf + 1, before.criticalHf]);
+  });
+
+  it('forgets an earlier wait once an answer names none', () => {
+    const old = { ...before, waiting: { parts: ['due-date-reminders' as const], effectiveAt: 1 } };
+    expect(prefsAfterSave(old, old, null).waiting).toBeNull();
   });
 });

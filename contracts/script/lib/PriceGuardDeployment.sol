@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {EnvNumbers} from "./EnvNumbers.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
@@ -12,7 +13,6 @@ import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {TestnetChains} from "../../src/compliance/TestnetChains.sol";
 import {Deployments} from "./Deployments.sol";
 import {ArtifactDeploy} from "./ArtifactDeploy.sol";
-import {EnvNumbers} from "./EnvNumbers.sol";
 import {WrappedEth} from "./WrappedEth.sol";
 
 /**

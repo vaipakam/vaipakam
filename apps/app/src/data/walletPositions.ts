@@ -155,10 +155,10 @@ interface Summary {
 /**
  * Sort one multicall's answers into confirmed positions. Pure, so the rules
  * are tested without a chain:
- *   - an `ownerOf` that failed inside the multicall is a revert: the token
- *     was never minted, so it is dropped (it is not this wallet's);
- *   - an owner that is someone else, or a retired token, is dropped;
- *   - a retired read that failed leaves the token UNVERIFIED, never shown.
+ *   - an owner that is someone else (or nobody: a token never minted), or a
+ *     retired token, is dropped;
+ *   - an owner or retired read that failed leaves the token UNVERIFIED, never
+ *     shown and never dropped in silence: the read never reverts of itself.
  */
 export function sortCheckAnswers(
   chainId: number,
@@ -171,7 +171,10 @@ export function sortCheckAnswers(
   let unverified = 0;
   tokenIds.forEach((id, i) => {
     const [owner, retired, summary, route] = answers.slice(i * 4, i * 4 + 4);
-    if (!owner || owner.status !== 'success') return;
+    if (!owner || owner.status !== 'success') {
+      unverified += 1;
+      return;
+    }
     if (String(owner.result).toLowerCase() !== me) return;
     if (!retired || retired.status !== 'success') {
       unverified += 1;

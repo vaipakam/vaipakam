@@ -331,5 +331,8 @@
   },
   "observability": {
     "enabled": true,
+    // Request traces record every outside address in full, so they stay off by
+    // name rather than by the platform's default (check-keep-vars asserts it).
+    "traces": { "enabled": false }
   },
 }

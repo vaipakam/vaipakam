@@ -19,7 +19,7 @@
 // The days come from the indexer's record of the delivery events: a day is
 // queued (`delivery_conflict` open work) when a part conflicts on it, and
 // again whenever a later part lands on it. Per queued day, each run (every
-// 15 minutes):
+// 30 minutes):
 //
 //   - the conflict is ALERTED at once (ops channel), with when the skip
 //     becomes allowed — read from the contract's own refusal, never a copy of
@@ -70,7 +70,7 @@ export const ABI = [
   ...(VaipakamDiamondABI as Abi).filter((x) => x.type === 'error'),
 ] as Abi;
 
-export const PASS_CADENCE_SEC = 15 * 60;
+export const PASS_CADENCE_SEC = 30 * 60;
 /** Conflicted days one run reads (the rest wait their turn in rotation). */
 export const CONFLICT_SLICE = 50;
 /** Skip and recycle transactions per chain per run. A conflict is a fault, and

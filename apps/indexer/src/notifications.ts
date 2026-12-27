@@ -1029,6 +1029,19 @@ export async function replayNotificationsFromArchive(
   throughBlock: bigint,
   nowSec: number,
 ): Promise<number> {
+  const { logs, blockTimestamps } = await archivedLogs(db, chainId, afterBlock, throughBlock);
+  if (logs.length === 0) return 0;
+  return materializeNotifications(db, chainId, logs, blockTimestamps, nowSec);
+}
+
+/** The notification-worthy events the archive holds in
+ *  `(afterBlock, throughBlock]`, in chain order, with their blocks' times. */
+async function archivedLogs(
+  db: D1Database,
+  chainId: number,
+  afterBlock: bigint,
+  throughBlock: bigint,
+): Promise<{ logs: NotifSourceLog[]; blockTimestamps: Map<bigint, number> }> {
   const logs: NotifSourceLog[] = [];
   const blockTimestamps = new Map<bigint, number>();
   // A STATIC statement, filtered by kind in code rather than by an
@@ -1065,8 +1078,50 @@ export async function replayNotificationsFromArchive(
     });
     blockTimestamps.set(blockNumber, r.block_at);
   }
+  return { logs, blockTimestamps };
+}
+
+/**
+ * The inbox rows of protection steps that were read late (`vaultEventGaps.ts`):
+ * the rows a scan would have written, with the event's own time and key, but
+ * placed at `asOfBlock`, the block the inbox is complete to. The app counts a
+ * row unread when it stands above the last one seen, so a row placed at its
+ * own older block would arrive already read.
+ *
+ * The steps are planned beside the events the archive already holds for the
+ * same blocks, since what one transaction says is read together: a step the
+ * platform's own event already told in the same transaction (a protection
+ * switched off) is not told a second time.
+ */
+export async function materializeLateSteps(
+  db: D1Database,
+  chainId: number,
+  logs: readonly NotifSourceLog[],
+  blockTimestamps: Map<bigint, number>,
+  asOfBlock: bigint,
+  nowSec: number,
+): Promise<number> {
   if (logs.length === 0) return 0;
-  return materializeNotifications(db, chainId, logs, blockTimestamps, nowSec);
+  const blocks = logs.map((l) => Number(l.blockNumber));
+  const archived = await archivedLogs(db, chainId, BigInt(Math.min(...blocks)) - 1n, BigInt(Math.max(...blocks)));
+  const switchOff = (l: NotifSourceLog) => `${String(l.transactionHash).toLowerCase()}:${String(l.args.account).toLowerCase()}`;
+  const told = new Set(
+    archived.logs.filter((l) => l.eventName === 'ProtectionApplied' && l.args.enabled === false && l.transactionHash).map(switchOff),
+  );
+  const late = logs.filter((l) => !(l.eventName === 'ProtectionDisabled' && told.has(switchOff(l))));
+  const position = (block: bigint | number, logIndex: number) => `${block}:${logIndex}`;
+  const own = new Set(late.map((l) => position(l.blockNumber, l.logIndex)));
+  const context = archived.logs.filter((l) => !own.has(position(l.blockNumber, l.logIndex)));
+  const rows = planTermsAlertNotifications(
+    chainId,
+    [...context, ...late].sort((a, b) => Number(a.blockNumber - b.blockNumber) || a.logIndex - b.logIndex),
+    { platform: platformAddresses(chainId) },
+    blockTimestamps,
+    nowSec,
+  )
+    .filter((r) => own.has(position(r.blockNumber, r.logIndex)))
+    .map((r) => ({ ...r, blockNumber: Number(asOfBlock), logIndex: DERIVED_LOG_INDEX }));
+  return rows.length === 0 ? 0 : insertNotificationRows(db, rows);
 }
 
 /**

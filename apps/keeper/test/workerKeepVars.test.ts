@@ -37,6 +37,9 @@ const VAR_CARRYING_WORKERS = [
   'ops/mesh-watcher',
 ];
 
+/** What a seeded config needs besides `keep_vars` to be accepted. */
+const TRACES_OFF = { observability: { traces: { enabled: false } } };
+
 function runCheck(root?: string): { ok: boolean; out: string } {
   const env = root ? { ...process.env, CHECK_KEEP_VARS_ROOT: root } : process.env;
   try {
@@ -166,7 +169,7 @@ describe('worker configs preserve dashboard vars at the source (#1995)', () => {
 
     it('accepts each of those once it declares the key', () => {
       for (const [, rel, body] of REJECTED) {
-        const withKey = JSON.stringify({ ...JSON.parse(body), keep_vars: true });
+        const withKey = JSON.stringify({ ...JSON.parse(body), keep_vars: true, ...TRACES_OFF });
         withSeeded(rel, `${withKey}\n`, (r) =>
           expect(r.ok, `${rel} was rejected despite declaring keep_vars: ${r.out}`).toBe(true),
         );
@@ -182,7 +185,7 @@ describe('worker configs preserve dashboard vars at the source (#1995)', () => {
       // field and a validation warning on every deploy (#2171 r3, P2).
       withSeeded(
         'apps/agent/wrangler.envs.jsonc',
-        `{"name": "vaipakam-agent", "keep_vars": true, "env": {"staging": {"name": "vaipakam-agent-staging"}}}\n`,
+        `{"name": "vaipakam-agent", "keep_vars": true, "observability": {"traces": {"enabled": false}}, "env": {"staging": {"name": "vaipakam-agent-staging"}}}\n`,
         (r) => expect(r.ok, 'an env block was wrongly required to declare keep_vars').toBe(true),
       );
     });
@@ -198,6 +201,36 @@ describe('worker configs preserve dashboard vars at the source (#1995)', () => {
       });
     });
 
+    // Request traces: off by name, everywhere the field can be set.
+    it.each([
+      ['with no observability at all', '"main": "src/index.ts"', 'observability.traces.enabled'],
+      ['with logs on and nothing about traces', '"observability": {"enabled": true}', 'observability.traces.enabled'],
+      ['with traces on', '"observability": {"enabled": true, "traces": {"enabled": true}}', 'observability.traces.enabled'],
+      [
+        'with traces on in a named environment',
+        '"observability": {"traces": {"enabled": false}}, "env": {"staging": {"observability": {"traces": {"enabled": true}}}}',
+        'env.staging.observability.traces.enabled',
+      ],
+      [
+        'with an environment block that leaves traces out',
+        '"observability": {"traces": {"enabled": false}}, "env": {"staging": {"observability": {"enabled": true}}}',
+        'env.staging.observability.traces.enabled',
+      ],
+    ])('rejects a config %s', (_label, block, at) => {
+      withSeeded('apps/agent/wrangler.alt.jsonc', `{"name": "vaipakam-agent", "keep_vars": true, ${block}}\n`, (r) => {
+        expect(r.ok, `${at} was accepted`).toBe(false);
+        expect(r.out).toContain(`\`${at}\``);
+      });
+    });
+
+    it('accepts an environment that keeps traces off or says nothing about them', () => {
+      withSeeded(
+        'apps/agent/wrangler.alt.jsonc',
+        `{"name": "vaipakam-agent", "keep_vars": true, "observability": {"traces": {"enabled": false}}, "env": {"a": {"name": "x"}, "b": {"observability": {"enabled": true, "traces": {"enabled": false}}}}}\n`,
+        (r) => expect(r.ok, r.out).toBe(true),
+      );
+    });
+
     it('no config is reported merely for being absent from VAR_CARRYING_WORKERS', () => {
       // The advisory that used to do this is deleted (#2171 r7). It never
       // asserted the preservation property — it suggested adding a Worker to
@@ -208,10 +241,10 @@ describe('worker configs preserve dashboard vars at the source (#1995)', () => {
       // accept. Both shapes are asserted here, from the passing side.
       for (const [rel, body] of [
         // r6: a valid alternate config, outside any Worker directory.
-        ['configs/wrangler.agent.jsonc', '{"name": "vaipakam-agent", "keep_vars": true, "vars": {"A": "1"}}'],
+        ['configs/wrangler.agent.jsonc', '{"name": "vaipakam-agent", "keep_vars": true, "observability": {"traces": {"enabled": false}}, "vars": {"A": "1"}}'],
         // r7: the OTHER extension `CONFIG_NAME` accepts, which the consuming
         // pass reads only as `.jsonc`.
-        ['apps/new-worker/wrangler.json', '{"name": "vaipakam-new", "keep_vars": true, "vars": {"A": "1"}}'],
+        ['apps/new-worker/wrangler.json', '{"name": "vaipakam-new", "keep_vars": true, "observability": {"traces": {"enabled": false}}, "vars": {"A": "1"}}'],
       ] as const) {
         withSeeded(rel, `${body}\n`, (r) =>
           expect(r.ok, `${rel} was reported despite being correct: ${r.out}`).toBe(true),
@@ -348,7 +381,7 @@ describe('worker configs preserve dashboard vars at the source (#1995)', () => {
     });
 
     it('accepts it once it declares the key, and says how it was identified', () => {
-      withSeeded(OUTSIDE, `${JSON.stringify({ ...OUTSIDE_BODY, keep_vars: true })}\n`, (r) => {
+      withSeeded(OUTSIDE, `${JSON.stringify({ ...OUTSIDE_BODY, keep_vars: true, ...TRACES_OFF })}\n`, (r) => {
         expect(r.ok, `${OUTSIDE} was rejected despite declaring keep_vars: ${r.out}`).toBe(true);
         expect(r.out).toContain('identified by a top-level `compatibility_date`');
         expect(r.out).toContain(OUTSIDE);

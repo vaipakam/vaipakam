@@ -173,9 +173,24 @@ describe('the vault-event state on /health/ingest', () => {
       .run(97, USER_VAULT_SEED_CURSOR_KIND, 70, 1_100);
     const out = await readVaultEventScanHealth(h.d1 as never);
     expect(out?.chains).toEqual([
-      { chainId: 97, recordSeeded: true, lastRejected: null, lastRefused: null },
-      { chainId: 84532, recordSeeded: false, lastRejected: { block: 500, at: 1_000 }, lastRefused: { block: 600, at: 1_100 } },
+      { chainId: 97, recordSeeded: true, lastRejected: null, lastRefused: null, openGaps: null },
+      { chainId: 84532, recordSeeded: false, lastRejected: { block: 500, at: 1_000 }, lastRefused: { block: 600, at: 1_100 }, openGaps: null },
     ]);
+    // The ranges still to be read: how many, the oldest, and since when.
+    const gap = h.db.prepare('INSERT INTO vault_event_gap (chain_id, from_block, to_block, since, healed_at) VALUES (?, ?, ?, ?, ?)');
+    gap.run(84532, 700, 800, 1_200, null);
+    gap.run(84532, 550, 600, 1_300, null);
+    gap.run(84532, 10, 20, 900, 1_000); // read since
+    gap.run(5, 1, 2, 1_400, null); // a chain with nothing else recorded
+    const gaps = (await readVaultEventScanHealth(h.d1 as never))?.chains.map((c) => [c.chainId, c.openGaps]);
+    expect(gaps).toEqual([
+      [5, { count: 1, oldest: { fromBlock: 1, toBlock: 2 }, since: 1_400 }],
+      [97, null],
+      [84532, { count: 2, oldest: { fromBlock: 550, toBlock: 600 }, since: 1_200 }],
+    ]);
+    // A database before the table: said to be unknown, never "none".
+    h.db.exec('DROP TABLE vault_event_gap');
+    expect((await readVaultEventScanHealth(h.d1 as never))?.chains[0]).toMatchObject({ chainId: 97, recordSeeded: true, openGaps: 'unknown' });
     expect([VAULT_EVENT_REFUSED_KIND, VAULT_EVENT_REJECTED_KIND]).toEqual(['vault-event-refused', 'vault-event-rejected']);
   });
 });

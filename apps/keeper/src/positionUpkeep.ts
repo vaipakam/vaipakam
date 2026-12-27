@@ -50,7 +50,7 @@ import { buildKeeperContext, passIsArmed, type KeeperContext } from './keeper';
 import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline } from './batchRead';
 import { shortErr } from './callErrors';
-import { readActiveWindow, scanCutoffs, type ScanWindow } from './activeLoanWindow';
+import { sharedActiveWindow, scanCutoffs, type ScanWindow } from './activeLoanWindow';
 import { PassReader } from './passReader';
 import { pickBatch } from './rotate';
 import { runIndex } from './runWindow';
@@ -290,9 +290,9 @@ export async function positionUpkeepOnce(chainId: number, diamond: Address, deps
 
 async function deductRentals(r: PassReader, sender: StepSender, report: PositionUpkeepReport, diamond: Address, deps: PositionUpkeepDeps): Promise<void> {
   // The window stops a stage reserve before the loan reads that follow it.
-  let scan: Awaited<ReturnType<typeof readActiveWindow>>;
+  let scan: Awaited<ReturnType<typeof sharedActiveWindow>>;
   try {
-    scan = await readActiveWindow(deps.readClient, diamond, deps.visit, scanCutoffs(r.cutoff).window);
+    scan = await sharedActiveWindow(deps.readClient, diamond, deps.visit, scanCutoffs(r.cutoff).window);
   } catch (err) {
     if (err instanceof PastRunDeadline) {
       sender.noteUnread('deduct', 'the active-loan window (the read cutoff passed)');
@@ -303,10 +303,9 @@ async function deductRentals(r: PassReader, sender: StepSender, report: Position
   }
   report.window = scan.window;
   if (scan.ids.length === 0) return;
-  let now: bigint;
+  const now = scan.blockTime;
   let loans: unknown[];
   try {
-    now = (await r.call("the window block's time", (c) => c.getBlock({ blockNumber: scan.blockNumber }))).timestamp;
     loans = await r.many(scan.ids.map((id) => ({ functionName: 'getLoanDetails', args: [id] })), 'loans', scan.blockNumber);
   } catch (err) {
     if (err instanceof PastRunDeadline) {

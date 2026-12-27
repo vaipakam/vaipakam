@@ -37,6 +37,9 @@
   "alias": { "viem": "./node_modules/viem/_esm/index.js" },
   "observability": {
     "enabled": true,
+    // Request traces record every outside address in full, so they stay off by
+    // name rather than by the platform's default (check-keep-vars asserts it).
+    "traces": { "enabled": false }
   },
   // Cron — every 5 minutes, ONE chain per tick.
   //

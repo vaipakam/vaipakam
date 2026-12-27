@@ -92,7 +92,7 @@ function reader(
           ? offers
           : functionName === 'getLoanDetails'
             ? more.loans
-            : functionName === 'ownerOf'
+            : functionName === 'holderOf'
               ? more.owners
               : undefined;
       if (!table || !(id in table)) throw new Error('not found');

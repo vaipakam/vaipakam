@@ -40,6 +40,7 @@ import { createPublicClient, http, keccak256 } from 'viem';
 import type { KeeperD1 } from './env';
 import type { NonceReservations } from './privateNonce';
 import { clientPerProvider, providerCompany, type ProviderList, type ProviderTransportOptions } from './providers';
+import { countedFetch } from './requestCounts';
 import { parseChainId } from './chainIdList';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
@@ -281,7 +282,7 @@ export function countReadersFor(own: ProviderList, checkRpcs: readonly string[],
   const checks = checkRpcs.flatMap((url) => {
     const company = providerCompany(url);
     if (company === null) return [];
-    return [{ company, client: createPublicClient({ transport: http(url, { timeout: 10_000, retryCount: 0, fetchFn: options?.fetchFn }) }) as PublicClient }];
+    return [{ company, client: createPublicClient({ transport: http(url, { timeout: 10_000, retryCount: 0, fetchFn: countedFetch(own.chainId, 'nonce-check', options?.fetchFn) }) }) as PublicClient }];
   });
   return [...clientPerProvider(own, options), ...checks].map(({ client, company }) => async (address: Address) => {
     const [network, latest, pending] = await Promise.all([

@@ -182,6 +182,30 @@ describe('renderTelegramAlert', () => {
   });
 });
 
+describe('an alert of an event read late', () => {
+  const at = Date.UTC(2026, 11, 26, 9, 5) / 1000;
+  const raw = { chainId: 1, wallet: '0x' + 'a'.repeat(40), happenedAt: at, alert: { kind: 'locked', by: null } };
+
+  it('opens by saying when the event happened, in every locale, and is otherwise the same message', () => {
+    const late = parseAddressedAlert(raw)!;
+    const { happenedAt: _, ...onTime } = late;
+    const firsts = new Set<string>();
+    for (const locale of SUPPORTED_LOCALES) {
+      const ctx = { locale, chainName: 'Base', appOrigin: 'https://app.test' };
+      const [first, ...rest] = renderTelegramAlert(late, ctx).text.split('\n');
+      expect(first, locale).toContain('2026-12-26 09:05 UTC');
+      expect(rest.join('\n'), locale).toBe(renderTelegramAlert(onTime, ctx).text);
+      expect(alertContentProblems(first, { appOrigin: ctx.appOrigin, english: locale === 'en' }), locale).toEqual([]);
+      firsts.add(first);
+    }
+    expect(firsts.size, 'each in its own words').toBe(SUPPORTED_LOCALES.length);
+  });
+
+  it('refuses a time that is not one', () => {
+    for (const happenedAt of [0, -1, 1.5, '1', null]) expect(parseAddressedAlert({ ...raw, happenedAt })).toBeNull();
+  });
+});
+
 describe('the queued gather', () => {
   const gather = (over: Record<string, unknown> = {}) => ({
     chainId: 84532,

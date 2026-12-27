@@ -109,22 +109,45 @@ export function positionNftSurfaceForDiamond(diamond, deployments) {
   return null;
 }
 
-/** RAW `ownerOf(tokenId)` on the PositionNFT. Not exported: a retired
+/** The PositionNFT's own holder read. It never reverts: a token never minted
+ *  answers the zero address, and no token is ever burned. So a revert or an
+ *  empty answer here is a failed read, never "nobody holds it". */
+const POSITION_HOLDER_ABI = Object.freeze([view('holderOf', [u256('tokenId')], [addr('')])]);
+const NOBODY = /^0x0{40}$/;
+
+/** RAW `holderOf(tokenId)` on the PositionNFT. Not exported: a retired
  *  receipt still has an owner, so a raw owner is
  *  not a live holder. Every reader goes through {@link readPositionOwner} or,
  *  when batching, {@link positionHolderCalls} + {@link positionHolderFrom},
  *  which carry the retired rule (#3318 Codex r2). */
 function tokenOwnerCall(surface, tokenId) {
-  return { address: surface.nft, abi: POSITION_ERC721_ABI, functionName: 'ownerOf', args: [BigInt(tokenId)] };
+  return { address: surface.nft, abi: POSITION_HOLDER_ABI, functionName: 'holderOf', args: [BigInt(tokenId)] };
 }
 
-/** Thrown by {@link readPositionOwner} for a retired token: its position
- *  closed, though the token keeps an owner. */
-export class PositionRetiredError extends Error {
-  constructor(tokenId) {
-    super(`position token ${String(tokenId)} is retired: its position closed`);
-    this.name = 'PositionRetiredError';
+/** Thrown by {@link readPositionOwner} when the CHAIN ANSWERED that the token
+ *  has no live holder: retired, or never minted. The one test a caller needs
+ *  to tell "gone" from a read that failed, which is thrown as itself. */
+export class PositionGoneError extends Error {
+  constructor(tokenId, why) {
+    super(`position token ${String(tokenId)} ${why}`);
+    this.name = 'PositionGoneError';
     this.tokenId = BigInt(tokenId);
+  }
+}
+
+/** The token's position closed, though the token keeps an owner. */
+export class PositionRetiredError extends PositionGoneError {
+  constructor(tokenId) {
+    super(tokenId, 'is retired: its position closed');
+    this.name = 'PositionRetiredError';
+  }
+}
+
+/** No token with this id was ever minted here. */
+export class PositionNotMintedError extends PositionGoneError {
+  constructor(tokenId) {
+    super(tokenId, 'was never minted');
+    this.name = 'PositionNotMintedError';
   }
 }
 
@@ -138,16 +161,18 @@ export function positionHolderCalls(surface, tokenId) {
 }
 
 /** A live holder from {@link positionHolderCalls}' answers: the owner, or
- *  `'gone'` when the token was retired. */
+ *  `'gone'` when the token was retired or never minted (the zero address).
+ *  Pass only answers: a read that failed is not one of these. */
 export function positionHolderFrom(owner, retired) {
-  return retired === true ? 'gone' : owner;
+  return retired === true || NOBODY.test(String(owner)) ? 'gone' : owner;
 }
 
 /**
  * The LIVE holder of `tokenId`, read at `blockNumber` (both reads at that one
- * block). Throws a revert for a token never minted,
- * {@link PositionRetiredError} for a retired one, and a transport failure as
- * itself.
+ * block). Throws a {@link PositionGoneError} when the chain answered that the
+ * token has none ({@link PositionRetiredError} or
+ * {@link PositionNotMintedError}); a read that failed, a revert or an empty
+ * answer included, is thrown as itself.
  */
 export async function readPositionOwner(client, surface, tokenId, blockNumber) {
   const at = blockNumber === undefined ? {} : { blockNumber };
@@ -156,7 +181,9 @@ export async function readPositionOwner(client, surface, tokenId, blockNumber) {
     client.readContract({ ...calls.owner, ...at }),
     client.readContract({ ...calls.retired, ...at }),
   ]);
-  if (positionHolderFrom(owner, retired) === 'gone') throw new PositionRetiredError(tokenId);
+  if (positionHolderFrom(owner, retired) === 'gone') {
+    throw retired === true ? new PositionRetiredError(tokenId) : new PositionNotMintedError(tokenId);
+  }
   return owner;
 }
 

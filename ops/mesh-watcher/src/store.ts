@@ -118,6 +118,66 @@ export class AlertStore {
     }
   }
 
+  /** Record that a scheduled tick did its work at `at` (Unix seconds). */
+  async recordCompletion(at: number): Promise<StoreResult<void>> {
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO tick_heartbeat (id, completed_at) VALUES ('scheduled', ?)
+           ON CONFLICT (id) DO UPDATE SET completed_at = MAX(completed_at, excluded.completed_at)`,
+        )
+        .bind(at)
+        .run();
+      return { ok: true, value: undefined };
+    } catch (err) {
+      return { ok: false, failure: classify(err, 'writing the tick heartbeat') };
+    }
+  }
+
+  /**
+   * Record that an hourly job watch did its work at `at` (Unix seconds). The
+   * success is what is kept: a pass that was cut off or never fired writes
+   * nothing, and so ages out like a failed one.
+   */
+  async recordJobWatch(at: number): Promise<StoreResult<void>> {
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO tick_heartbeat (id, completed_at) VALUES ('job-watch', ?)
+           ON CONFLICT (id) DO UPDATE SET completed_at = MAX(completed_at, excluded.completed_at)`,
+        )
+        .bind(at)
+        .run();
+      return { ok: true, value: undefined };
+    } catch (err) {
+      return { ok: false, failure: classify(err, 'writing the job watch time') };
+    }
+  }
+
+  /** When an hourly job watch last did its work, or `null` if none has. */
+  async loadLastJobWatch(): Promise<StoreResult<number | null>> {
+    try {
+      const row = await this.db
+        .prepare(`SELECT completed_at FROM tick_heartbeat WHERE id = 'job-watch'`)
+        .first<{ completed_at: number }>();
+      return { ok: true, value: row?.completed_at ?? null };
+    } catch (err) {
+      return { ok: false, failure: classify(err, 'reading the job watch time') };
+    }
+  }
+
+  /** When a scheduled tick last did its work, or `null` if none has. */
+  async loadLastCompletion(): Promise<StoreResult<number | null>> {
+    try {
+      const row = await this.db
+        .prepare(`SELECT completed_at FROM tick_heartbeat WHERE id = 'scheduled'`)
+        .first<{ completed_at: number }>();
+      return { ok: true, value: row?.completed_at ?? null };
+    } catch (err) {
+      return { ok: false, failure: classify(err, 'reading the tick heartbeat') };
+    }
+  }
+
   /** The event-alert scan position of every watched contract on `chainId`. */
   async loadEventCursors(chainId: number): Promise<StoreResult<Map<string, EventCursor>>> {
     try {
