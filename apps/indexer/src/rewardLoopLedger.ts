@@ -448,6 +448,14 @@ function eventFromActivityRow(row: {
   }
 }
 
+/** The version stamp an empty ledger starts from. */
+function ledgerStamp(env: Env, chainId: number): D1PreparedStatement {
+  return env.DB.prepare(
+    `INSERT INTO reward_loop_totals /* last-event: unchanged — an empty ledger, no event folded in yet */
+       (chain_id, projection_version) VALUES (?, ?)`,
+  ).bind(chainId, PROJECTION_VERSION);
+}
+
 /**
  * Empty the chain's ledger so that it is replayed under the current rules.
  * One transaction with the version stamp: a pass that stops half-way through
@@ -461,10 +469,7 @@ async function clearLedger(env: Env, chainId: number): Promise<void> {
     env.DB.prepare(`DELETE FROM reward_day_user WHERE chain_id = ?`).bind(chainId),
     env.DB.prepare(`DELETE FROM reward_loop_day WHERE chain_id = ?`).bind(chainId),
     env.DB.prepare(`DELETE FROM reward_loop_totals WHERE chain_id = ?`).bind(chainId),
-    env.DB.prepare(
-      /* last-event: unchanged — an empty ledger, no event folded in yet */
-      `INSERT INTO reward_loop_totals (chain_id, projection_version) VALUES (?, ?)`,
-    ).bind(chainId, PROJECTION_VERSION),
+    ledgerStamp(env, chainId),
   ]);
 }
 
@@ -484,9 +489,13 @@ export async function ensureRewardLoopBackfill(
   )
     .bind(chainId)
     .first<{ backfill_done: number; projection_version: number }>();
-  if ((totals?.projection_version ?? 0) < PROJECTION_VERSION) {
+  if (!totals) {
+    // Every event written to the ledger writes the totals row with it, so a
+    // chain without that row has nothing to clear.
+    await ledgerStamp(env, chainId).run();
+  } else if (totals.projection_version < PROJECTION_VERSION) {
     await clearLedger(env, chainId);
-  } else if (totals?.backfill_done) {
+  } else if (totals.backfill_done) {
     return;
   }
 
