@@ -9,7 +9,7 @@ import { handleIngestHealth, readIngestHealth } from '../src/healthRoutes';
 import { createSchemaGate } from '../src/schemaGate';
 import { configuredScanChains } from '../src/env';
 import { REQUIRED_D1_MIGRATIONS } from '../src/requiredMigrations';
-import { unknownReplayState } from '../src/replayState';
+import { unknownReplayState } from '@vaipakam/lib/indexReplay';
 
 const DDL = [
   `CREATE TABLE d1_migrations(

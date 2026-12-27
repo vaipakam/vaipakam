@@ -42,10 +42,11 @@
  *   node scripts/abi-subset.mjs --write --add RepatriationFacet:getFoo
  *   node scripts/abi-subset.mjs --write --add SanctionsList:event:ListUpdated
  *
- * The subset is self-describing: `--write` re-copies the views already
- * listed, and `--add Facet:function` lists a new one. Which views the
- * READERS expect is `src/abi.ts`'s `EXPECTED_VIEWS`; the unit test
- * `test/abiSubset.test.ts` holds the subset's list equal to that.
+ * WHAT IS READ is `src/abiReaders.json`: `--check` compares it with the
+ * subset both ways, `--write` rebuilds the subset from it, and
+ * `--add Facet:function` lists a new entry. The unit tests hold the list
+ * equal to the code that does the reading (`src/abi.ts`,
+ * `src/eventAlerts.ts`).
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -54,6 +55,9 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SUBSET_PATH = join(HERE, '..', 'src', 'abiSubset.json');
+/** What the readers read, one `Facet.type:name` per entry. `test/` holds it
+ *  equal to the code that does the reading. */
+const READERS_PATH = join(HERE, '..', 'src', 'abiReaders.json');
 const ABI_DIR = join(HERE, '..', '..', '..', 'packages', 'contracts', 'src', 'abis');
 
 const MANIFEST_PATH = join(HERE, '..', '..', '..', 'packages', 'contracts', 'scripts', 'diamond-facets.json');
@@ -96,9 +100,17 @@ function canonical(v) {
   return JSON.stringify(v);
 }
 
-/** Every way `subset` differs from the compiled ABIs. Empty = in sync. */
-export function subsetProblems(subset) {
+const idsOf = (subset) =>
+  Object.entries(subset).flatMap(([facet, entries]) => entries.map((e) => `${facet}.${e.type}:${e.name}`));
+
+/** Every way `subset` differs from the list of what is read (both ways) and
+ *  from the compiled ABIs. Empty = in sync. */
+export function subsetProblems(subset, readers) {
   const problems = [];
+  const held = new Set(idsOf(subset));
+  const read = new Set(readers);
+  for (const id of read) if (!held.has(id)) problems.push(`${id}: read, but missing from the subset`);
+  for (const id of held) if (!read.has(id)) problems.push(`${id}: in the subset, but nothing reads it`);
   for (const [facet, entries] of Object.entries(subset)) {
     let compiled;
     try {
@@ -127,65 +139,76 @@ export function subsetProblems(subset) {
   return problems;
 }
 
-function main(argv) {
-  const write = argv.includes('--write');
+/** The options, or `null` for anything unknown, incomplete or contradictory. */
+function parseArgs(argv) {
+  let write = false;
+  let check = false;
   const adds = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--add') adds.push(argv[++i] ?? '');
+    if (argv[i] === '--write') write = true;
+    else if (argv[i] === '--check') check = true;
+    else if (argv[i] === '--add') {
+      const parts = (argv[++i] ?? '').split(':');
+      const [facet, type, name] =
+        parts.length === 2 ? [parts[0], 'function', parts[1]] : parts;
+      if (parts.length > 3 || !facet || !name || !ENTRY_TYPES.has(type)) return null;
+      adds.push(`${facet}.${type}:${name}`);
+    } else return null;
   }
-  if (adds.length > 0 && !write) {
-    console.error('--add needs --write');
+  if ((write && check) || (adds.length > 0 && !write)) return null;
+  return { write, adds };
+}
+
+export function main(argv) {
+  const args = parseArgs(argv);
+  if (!args) {
+    console.error(
+      'usage: abi-subset.mjs [--check] | --write [--add Facet:function | --add Facet:event:Name]...',
+    );
     return 2;
   }
 
   const subset = JSON.parse(readFileSync(SUBSET_PATH, 'utf8'));
+  const readers = JSON.parse(readFileSync(READERS_PATH, 'utf8'));
 
-  if (!write) {
-    const problems = subsetProblems(subset);
+  if (!args.write) {
+    const problems = subsetProblems(subset, readers);
     if (problems.length > 0) {
       console.error(
-        'mesh-watcher ABI subset is out of date with packages/contracts/src/abis.\n' +
+        'mesh-watcher ABI subset is out of date.\n' +
           'Run `npm run abi:write` in ops/mesh-watcher, then re-check the readers in\n' +
           'src/mesh.ts against any view whose shape moved (assertAbiShape names them).\n  ' +
           problems.join('\n  '),
       );
       return 1;
     }
-    const n = Object.values(subset).reduce((a, e) => a + e.length, 0);
-    console.log(`mesh-watcher ABI subset: ${n} entries match the compiled ABIs.`);
+    console.log(`mesh-watcher ABI subset: ${readers.length} entries match the compiled ABIs.`);
     return 0;
   }
 
-  for (const spec of adds) {
-    const parts = spec.split(':');
-    const [facet, type, name] =
-      parts.length === 2 ? [parts[0], 'function', parts[1]] : [parts[0], parts[1], parts[2]];
-    if (!facet || !name || !ENTRY_TYPES.has(type) || parts.length > 3) {
-      console.error(`--add expects Facet:function or Facet:event:Name, got "${spec}"`);
-      return 2;
-    }
-    subset[facet] ??= [];
-    if (!subset[facet].some((e) => e.type === type && e.name === name)) subset[facet].push({ type, name });
-  }
-
+  // Rebuilt from the list of what is read, so an entry nothing reads is
+  // dropped and a listed one that is missing is added.
+  const listed = new Set([...readers, ...args.adds]);
+  // The existing order is kept, so a regeneration shows only what changed.
+  const ids = [...new Set([...idsOf(subset).filter((id) => listed.has(id)), ...listed])];
   const problems = [];
   const next = {};
-  for (const facet of Object.keys(subset).sort()) {
-    const compiled = loadCompiled(facet);
-    next[facet] = subset[facet].map((e) => {
-      const found = compiledEntry(compiled, facet, e.type, e.name);
-      if (found.problem) {
-        problems.push(found.problem);
-        return e;
-      }
-      return found.entry;
-    });
+  for (const id of ids) {
+    const [, facet, type, name] = /^([A-Za-z0-9]+)\.(function|event):(\w+)$/.exec(id) ?? [];
+    if (!facet) {
+      problems.push(`${id}: not Facet.type:name`);
+      continue;
+    }
+    const found = compiledEntry(loadCompiled(facet), facet, type, name);
+    if (found.problem) problems.push(found.problem);
+    else (next[facet] ??= []).push(found.entry);
   }
   if (problems.length > 0) {
     console.error(`Nothing written:\n  ${problems.join('\n  ')}`);
     return 1;
   }
   writeFileSync(SUBSET_PATH, `${JSON.stringify(next, null, 2)}\n`);
+  writeFileSync(READERS_PATH, `${JSON.stringify([...ids].sort(), null, 2)}\n`);
   console.log(`Wrote ${SUBSET_PATH}`);
   return 0;
 }

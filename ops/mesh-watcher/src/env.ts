@@ -126,26 +126,41 @@ export interface Config {
   eventAlerts: { enabled: boolean; logRange: bigint; initialLookback: bigint };
 }
 
-function intVar(raw: unknown, fallback: number, label: string): number {
-  if (raw === undefined || raw === null || raw === '') return fallback;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n <= 0) {
-    throw new Error(`${label} must be a positive integer, got ${String(raw)}`);
-  }
-  return n;
-}
-
-function bigintVar(raw: unknown, fallback: bigint, label: string): bigint {
-  if (raw === undefined || raw === null || raw === '') return fallback;
-  try {
-    const v = BigInt(String(raw));
-    if (v < 0n) throw new Error('negative');
-    return v;
-  } catch {
+/**
+ * The one reader of a numeric setting. Not set means the default. Anything
+ * else must be a whole number written in digits, inside the range: an empty
+ * or blank value is a mistake somebody made, never a request for the
+ * default.
+ */
+function numberVar(
+  raw: unknown,
+  fallback: bigint,
+  label: string,
+  range: { min: bigint; max: bigint },
+): bigint {
+  if (raw === undefined || raw === null) return fallback;
+  const text = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
+  const value = /^[0-9]+$/.test(text) ? BigInt(text) : null;
+  if (value === null || value < range.min || value > range.max) {
     throw new Error(
-      `${label} must be a non-negative integer string, got ${String(raw)}`,
+      `${label} must be a whole number from ${range.min} to ${range.max}, got ${JSON.stringify(raw)}`,
     );
   }
+  return value;
+}
+
+const COUNT = { min: 1n, max: BigInt(Number.MAX_SAFE_INTEGER) };
+const WEI = { min: 0n, max: 2n ** 256n - 1n };
+/** An EVM chain id as this Worker accepts it. */
+const CHAIN_ID = { min: 1n, max: 0xffff_ffffn };
+
+function intVar(raw: unknown, fallback: number, label: string): number {
+  return Number(numberVar(raw, BigInt(fallback), label, COUNT));
+}
+
+/** A chain id from a request, or `null` when it is not one. */
+export function parseChainId(raw: string): number | null {
+  return /^[1-9][0-9]*$/.test(raw) && BigInt(raw) <= CHAIN_ID.max ? Number(raw) : null;
 }
 
 /**
@@ -167,21 +182,30 @@ export function readTelegramTarget(
   return token && chatId ? { token, chatId } : null;
 }
 
+const DEFAULT_ALERT_REPEAT_SECONDS = 21_600;
+
+function configuredAlertRepeatSeconds(env: Env): number {
+  return intVar(env.ALERT_REPEAT_SECONDS, DEFAULT_ALERT_REPEAT_SECONDS, 'ALERT_REPEAT_SECONDS');
+}
+
 /**
  * Resolve the alert repeat interval, INDEPENDENTLY and without throwing.
  *
- * The tick-failure handler needs the operator's configured cadence even
- * when some OTHER knob is what made `readConfig` throw — hard-coding the
- * default there gave the watcher-down alert a different, undocumented
- * cadence from every other alert (Codex #1443 r4). Falls back to the
- * default only when THIS setting is absent or unparseable.
+ * For the tick-failure handler only, which needs the operator's configured
+ * cadence even when some OTHER knob is what made `readConfig` throw (Codex
+ * #1443 r4). `fallbackUsed` says when THIS setting could not be read, so the
+ * alert can say which interval it went by.
  */
-export function readAlertRepeatSeconds(env: Env): number {
+export function readAlertRepeatFallback(env: Env): { seconds: number; fallbackUsed: boolean } {
   try {
-    return intVar(env.ALERT_REPEAT_SECONDS, 21_600, 'ALERT_REPEAT_SECONDS');
+    return { seconds: configuredAlertRepeatSeconds(env), fallbackUsed: false };
   } catch {
-    return 21_600;
+    return { seconds: DEFAULT_ALERT_REPEAT_SECONDS, fallbackUsed: true };
   }
+}
+
+export function readAlertRepeatSeconds(env: Env): number {
+  return readAlertRepeatFallback(env).seconds;
 }
 
 /**
@@ -195,12 +219,14 @@ export function readAlertRepeatSeconds(env: Env): number {
  */
 export function readConfig(env: Env): Config {
   const canonicalRaw = env.CANONICAL_CHAIN_ID;
-  const canonicalChainId = Number(canonicalRaw);
-  if (!canonicalRaw || !Number.isInteger(canonicalChainId)) {
+  if (canonicalRaw === undefined || canonicalRaw === null) {
     throw new Error(
       'CANONICAL_CHAIN_ID must be set to the EVM chain id of the canonical reward chain (e.g. 8453 for Base, 84532 for Base Sepolia)',
     );
   }
+  const canonicalChainId = Number(
+    numberVar(canonicalRaw, 0n, 'CANONICAL_CHAIN_ID', CHAIN_ID),
+  );
 
   return {
     canonicalChainId,
@@ -210,17 +236,19 @@ export function readConfig(env: Env): Config {
       130, // ~32.5h at the 15-minute cron — see the field's doc comment
       'REPORT_LAG_WINDOW_TICKS',
     ),
-    bucketCoverageToleranceWei: bigintVar(
+    bucketCoverageToleranceWei: numberVar(
       env.BUCKET_COVERAGE_TOLERANCE_WEI,
       1_000_000_000_000_000n, // 1e15 wei = 0.001 VPFI
       'BUCKET_COVERAGE_TOLERANCE_WEI',
+      WEI,
     ),
-    compositionSlackToleranceWei: bigintVar(
+    compositionSlackToleranceWei: numberVar(
       env.COMPOSITION_SLACK_TOLERANCE_WEI,
       1_000_000_000_000_000n, // 1e15 wei = 0.001 VPFI
       'COMPOSITION_SLACK_TOLERANCE_WEI',
+      WEI,
     ),
-    alertRepeatSeconds: readAlertRepeatSeconds(env),
+    alertRepeatSeconds: configuredAlertRepeatSeconds(env),
     staleLocalSeconds: intVar(env.STALE_LOCAL_SECONDS, 300, 'STALE_LOCAL_SECONDS'),
     telegram: readTelegramTarget(env),
     eventAlerts: {

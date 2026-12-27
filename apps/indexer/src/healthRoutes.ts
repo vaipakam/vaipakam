@@ -47,13 +47,12 @@
  * response is never cached — a stale health answer is worse than none.
  */
 import { CURSOR_KIND } from './chainIndexer';
-import { RESET_REBUILD } from './deploymentEpoch';
 import { schemaGate, type SchemaCheck } from './schemaGate';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readLifecycleHealth, type LifecycleHealth } from './loanLifecycleGuard';
 import { VAULT_EVENT_REFUSED_KIND, VAULT_EVENT_REJECTED_KIND } from './vaultEventScan';
 import { USER_VAULT_SEED_CURSOR_KIND } from './userVaults';
-import { readReplayStates, unknownReplayState, type ReplayState } from './replayState';
+import { readReplayStates, RESET_REBUILD, unknownReplayState, type ReplayState } from '@vaipakam/lib/indexReplay';
 
 /** The narrow D1 surface this route reads. */
 interface D1Like {

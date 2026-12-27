@@ -311,7 +311,13 @@ How a tick reads them:
   `delivered`: sent this tick, or already sent inside the repeat window).
   An alert Telegram refused is read and sent again next time. With no
   destination configured nothing advances. A manual `POST /run` never moves
-  it; repeat suppression keeps its sends from going out twice.
+  it; repeat suppression keeps its sends from going out twice. The one thing
+  a manual run does store is a contract's first start block, if there is
+  none, so later runs do not start from a later one.
+- **A position belongs to an address** (migration `0003`). A watched address
+  that changes starts afresh, and the start advisory says so. A position
+  stored before the address was recorded is kept only if it is at or after
+  the contract's deploy block.
 - **A failed read is a coverage gap** (`source: event-logs`), so the tick is
   not reported healthy. An event alert itself is news, not a fault: it
   pages, but it does not fail the `ledger-clean` precondition.
@@ -415,7 +421,23 @@ while ordinary commitments were outstanding to manufacture a
 `stuck-settlement` advisory that is supposed to represent an hour and a
 half of cron observations — forging the very evidence the operator acts
 on. An unset `WATCHER_RUN_TOKEN` therefore **closes** the endpoint rather
-than opening it.
+than opening it. It takes no query, or exactly one `chain` (1 to
+4294967295); anything else is refused with 400 before a setting is read.
+
+**Stored state changes only on a current, complete reading.** A sent alert is
+forgotten only when this tick read what that alert is computed from and found
+nothing (`src/judged.ts`). On a stale canonical head nothing is removed and
+the alerts that depend on Base are left as they are, while each chain's own
+books are still checked. A windowed run advances once per scheduled time,
+however often that firing is delivered.
+
+**Delivery and storage are reported from one record.** `deliveryVerified` is
+`null` only when nothing was tried and `false` when any message was rejected.
+The storage alert names only the parts that failed.
+
+**Numeric settings are read strictly.** Unset means the default; a value that
+is empty, not a whole number or out of range fails the tick and names the
+setting.
 
 **Freshness gates comparisons ACROSS chains, not within one.** Bucket
 coverage compares two figures read from a single pinned block, so it stays

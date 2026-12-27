@@ -70,6 +70,7 @@ jobs:
     timeout-minutes: 8
     outputs:
       verdict: ${{ steps.check.outcome }}
+      judged: ${{ steps.check.outputs.judged }}
       problems: ${{ steps.check.outputs.problems }}
       keys: ${{ steps.check.outputs.keys }}
     env:
@@ -105,13 +106,14 @@ jobs:
     with:
       probe-result: ${{ needs.probe.result }}
       verdict: ${{ needs.probe.outputs.verdict }}
+      judged: ${{ needs.probe.outputs.judged }}
       problems: ${{ needs.probe.outputs.problems }}
       keys: ${{ needs.probe.outputs.keys }}
       assignee: vaipakam
       unhealthy-title: Workers behind main
       unhealthy-intro: 'The scheduled deploy-lag check found Workers not running what main says they should:'
       unhealthy-headline: Workers are behind main
-      healthy-comment: Every Worker is running main again
+      healthy-comment: No Worker is behind beyond the allowed time
       broken-title: Worker deploy-lag check not running
       broken-body: The scheduled deploy-lag check failed before it could judge the Workers, so whether they are current is UNKNOWN, not known to be behind. The run log says what broke.
       broken-headline: The Worker deploy-lag check failed before it could judge (state unknown)

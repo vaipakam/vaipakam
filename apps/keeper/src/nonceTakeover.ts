@@ -276,7 +276,7 @@ export function classifyFillRefusal(err: unknown): FillOutcome | null {
 
 /** The count readers for one network: one per provider of its own and one per
  *  check RPC, each fixed to its provider, so no two answers are one provider's
- *  in disguise. */
+ *  in disguise. Each gives no answer unless it names this network's chain id. */
 export function countReadersFor(own: ProviderList, checkRpcs: readonly string[], options?: ProviderTransportOptions): ((address: Address) => Promise<NonceCounts>)[] {
   const checks = checkRpcs.flatMap((url) => {
     const company = providerCompany(url);
@@ -284,10 +284,12 @@ export function countReadersFor(own: ProviderList, checkRpcs: readonly string[],
     return [{ company, client: createPublicClient({ transport: http(url, { timeout: 10_000, retryCount: 0, fetchFn: options?.fetchFn }) }) as PublicClient }];
   });
   return [...clientPerProvider(own, options), ...checks].map(({ client, company }) => async (address: Address) => {
-    const [latest, pending] = await Promise.all([
+    const [network, latest, pending] = await Promise.all([
+      client.getChainId(),
       client.getTransactionCount({ address, blockTag: 'latest' }),
       client.getTransactionCount({ address, blockTag: 'pending' }),
     ]);
+    if (network !== own.chainId) throw new Error(`answers for network ${network}`);
     return { company, latest, pending };
   });
 }

@@ -218,8 +218,22 @@ export function classify(err: unknown, context?: string): Failure {
   const where = context ? `${context}: ` : '';
   const status = findStatus(err);
 
-  if (hasMarker(err, ['aborterror', 'timed out', 'timeout', 'deadline'])) {
-    return { kind: 'timeout', status, summary: `${where}no response before the deadline` };
+  const timedOut: Failure = {
+    kind: 'timeout',
+    status,
+    summary: `${where}no response before the deadline`,
+  };
+  // What the error IS comes before what its text SAYS: a revert, an RPC code
+  // or an HTTP status is not a timeout because its words mention one.
+  if (isStructuralRevert(err)) {
+    return { kind: 'contract-revert', summary: `${where}the contract call reverted` };
+  }
+  const rpcCode = findRpcCode(err);
+  if (rpcCode !== undefined) {
+    return {
+      kind: 'rpc-error',
+      summary: `${where}the endpoint answered with JSON-RPC error ${rpcCode} (${errorTypeChain(err).join(' > ')})`,
+    };
   }
   if (status !== undefined) {
     const hint =
@@ -232,22 +246,11 @@ export function classify(err: unknown, context?: string): Failure {
             : 'endpoint returned an error status';
     return { kind: 'http', status, summary: `${where}HTTP ${status} — ${hint}` };
   }
-  // Structural, so it runs before the text markers below: a JSON-RPC
-  // error's message is the provider's own text and could contain any of
-  // them.
-  if (isStructuralRevert(err)) {
-    return { kind: 'contract-revert', summary: `${where}the contract call reverted` };
-  }
-  const rpcCode = findRpcCode(err);
-  if (rpcCode !== undefined) {
-    return {
-      kind: 'rpc-error',
-      summary: `${where}the endpoint answered with JSON-RPC error ${rpcCode} (${errorTypeChain(err).join(' > ')})`,
-    };
-  }
+  if (errorTypeChain(err).some((n) => n === 'TimeoutError' || n === 'AbortError')) return timedOut;
   if (hasMarker(err, ['revert', 'execution reverted'])) {
     return { kind: 'contract-revert', summary: `${where}the contract call reverted` };
   }
+  if (hasMarker(err, ['aborterror', 'timed out', 'timeout', 'deadline'])) return timedOut;
   if (hasMarker(err, ['decode', 'abi', 'size mismatch'])) {
     return {
       kind: 'decode',

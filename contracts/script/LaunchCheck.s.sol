@@ -12,6 +12,7 @@ import {LaunchRows} from "./lib/LaunchRows.sol";
 import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
 import {NetworkWindDown} from "./lib/NetworkWindDown.sol";
 import {LaunchPriceSources} from "./lib/LaunchPriceSources.sol";
+import {LaunchPriceFigures} from "./lib/LaunchPriceFigures.sol";
 import {LaunchFlash, ILaunchFlashDiamond} from "./lib/LaunchFlash.sol";
 import {LaunchSettings} from "./lib/LaunchSettings.sol";
 import {LaunchGrace} from "./lib/LaunchGrace.sol";
@@ -39,14 +40,18 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
  *
  *      For the workflow it prints only `LAUNCH_CHECK_*` lines, which
  *      `.github/scripts/launch-check-verdict.mjs` reads:
+ *        LAUNCH_CHECK_FORMAT=<n>   ({OUTPUT_FORMAT})
  *        LAUNCH_CHECK_ROW=<row>: expected <state>, observed <state>|ok|differs
+ *        LAUNCH_CHECK_ROWS=<how many row lines were printed>
  *        LAUNCH_CHECK_TOPOLOGY=pass|differences|unknown|not recorded
  *        LAUNCH_CHECK_PAUSES=read|unknown
  *        LAUNCH_CHECK_PAUSED=<asset address>   (one per paused asset)
  *        LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
  *        LAUNCH_CHECK_PRICE_SOURCES=<summary>|ok|differs|unknown
+ *        LAUNCH_CHECK_PRICE_FIGURES=<counts>|ok|differs|unknown   (see {_priceFigures})
  *        LAUNCH_CHECK_FLASH=<summary>|ok|differs|unknown
  *        LAUNCH_CHECK_GRACE=<what was read>|ok|differs|unknown   (#4423, see {_grace})
+ *        LAUNCH_CHECK_BASKET_TIER=<what was read>|ok|differs|unknown   (#4829, see {_basketTier})
  *        LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365, see {_addressPlan})
  *        LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365, see {_tokenIds})
  *        LAUNCH_CHECK_TIER=<asset>: measured <m>, confidence <c>, effective <e>
@@ -57,7 +62,8 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
  *      script cannot read (forge reads only `deployments/`, `script/` and
  *      `out/`); the verdict line here covers the rows, the topology and
  *      the network's wind-down state (#3858), the price guard's secondary
- *      sources (#3937, see {_priceSources}), flash lending's fee bounds and
+ *      sources (#3937, see {_priceSources}) and its other figures (see
+ *      {_priceFigures}), flash lending's fee bounds and
  *      probes where the list expects it on (#3937, see {_flash}), the
  *      grace schedule (#4423, see {_grace}), the lowest tier allowed in a
  *      basket (#4829, see {_basketTier}),
@@ -77,13 +83,6 @@ interface IPriceGuardSources {
 }
 
 contract LaunchCheck is HandoverGate {
-    /// @notice The per-chain verdict the workflow alerts on.
-    enum Verdict {
-        Pass,
-        Differences,
-        Unknown
-    }
-
     /// @notice Create the check as a contract of its own, then run it there.
     /// @dev Foundry refuses a SCRIPT contract that uses its own address, and
     ///      the check needs one: it reads through external self-calls so that
@@ -94,65 +93,80 @@ contract LaunchCheck is HandoverGate {
         LaunchCheck(ArtifactDeploy.deploy(type(LaunchCheck).name)).check();
     }
 
+    /// @notice The version of the lines this script prints. The reader
+    ///         (`launch-check-verdict.mjs`) accepts this version only, and
+    ///         only with every line of it present: the two run from one
+    ///         checkout. Raise both together when a line is added or dropped.
+    uint256 internal constant OUTPUT_FORMAT = 2;
+
+    /// @dev One part of the check beside the rows and the topology: its
+    ///      `LAUNCH_CHECK_<name>` line and its status.
+    struct Part {
+        string name;
+        string text;
+        string status;
+    }
+
     /// @notice The whole check, run in the contract {run} creates.
     function check() external {
-        string memory path = _resolveAddressesPath();
-        // forge-lint: disable-next-line(unsafe-cheatcode)
-        string memory json = vm.readFile(path);
+        string memory path = Deployments.selectedPath();
+        // The network's own record, or nothing: a run given another
+        // network's node must not judge it by this one's rows.
+        string memory json = Deployments.readOwnRecord(path);
         address diamond = HandoverPlan.readOptional(json, "diamond");
         require(diamond != address(0), string.concat("LaunchCheck: no diamond in ", path));
         bool production = Deployments.requiresProductionGovernance();
+        console.log(string.concat("LAUNCH_CHECK_FORMAT=", vm.toString(OUTPUT_FORMAT)));
 
         string memory listJson = LaunchList.load();
-        (bool rowsDiffer, bool rowsUnknown) = _rows(listJson, json, diamond, production);
+        (bool differs, bool unknown) = _rows(listJson, json, diamond, production);
         string memory topology = _topology(path);
-        (string memory network, string memory networkStatus) = _network(json, diamond, topology);
-        (string memory sources, string memory sourcesStatus) = _priceSources(json, diamond);
-        (string memory flash, string memory flashStatus) = _flash(listJson, json, path, diamond, production);
-        (string memory grace, string memory graceStatus) = _grace(diamond, production);
-        (string memory basketTier, string memory basketTierStatus) = _basketTier(diamond, production);
-
-        (string memory plan, string memory planStatus) = _addressPlan(json);
-        (string memory ids, string memory idsStatus) = _tokenIds(diamond);
-
-        Verdict v = rowsDiffer || _eq(topology, "differences") || _eq(networkStatus, "differs")
-                || _eq(sourcesStatus, "differs") || _eq(flashStatus, "differs") || _eq(graceStatus, "differs")
-                || _eq(basketTierStatus, "differs") || _eq(planStatus, "differs") || _eq(idsStatus, "differs")
-            ? Verdict.Differences
-            : rowsUnknown || _eq(topology, "unknown") || _eq(networkStatus, "unknown")
-                || _eq(sourcesStatus, "unknown") || _eq(flashStatus, "unknown") || _eq(graceStatus, "unknown")
-                || _eq(basketTierStatus, "unknown") || _eq(planStatus, "unknown") || _eq(idsStatus, "unknown")
-                ? Verdict.Unknown
-                : Verdict.Pass;
+        differs = differs || _eq(topology, "differences");
+        unknown = unknown || _eq(topology, "unknown");
         console.log(string.concat("LAUNCH_CHECK_TOPOLOGY=", topology));
-        console.log(string.concat("LAUNCH_CHECK_NETWORK=", network, "|", networkStatus));
-        console.log(string.concat("LAUNCH_CHECK_PRICE_SOURCES=", sources, "|", sourcesStatus));
-        console.log(string.concat("LAUNCH_CHECK_FLASH=", flash, "|", flashStatus));
-        console.log(string.concat("LAUNCH_CHECK_GRACE=", grace, "|", graceStatus));
-        console.log(string.concat("LAUNCH_CHECK_BASKET_TIER=", basketTier, "|", basketTierStatus));
-        console.log(string.concat("LAUNCH_CHECK_ADDRESS_PLAN=", plan, "|", planStatus));
-        console.log(string.concat("LAUNCH_CHECK_TOKEN_IDS=", ids, "|", idsStatus));
+
+        Part[] memory p = new Part[](8);
+        p[0].name = "NETWORK";
+        (p[0].text, p[0].status) = _network(json, diamond, topology);
+        p[1].name = "PRICE_SOURCES";
+        (p[1].text, p[1].status) = _priceSources(json, diamond);
+        p[2].name = "PRICE_FIGURES";
+        (p[2].text, p[2].status) = _priceFigures(diamond);
+        p[3].name = "FLASH";
+        (p[3].text, p[3].status) = _flash(listJson, json, path, diamond, production);
+        p[4].name = "GRACE";
+        (p[4].text, p[4].status) = _grace(diamond, production);
+        p[5].name = "BASKET_TIER";
+        (p[5].text, p[5].status) = _basketTier(diamond, production);
+        p[6].name = "ADDRESS_PLAN";
+        (p[6].text, p[6].status) = _addressPlan(json, path);
+        p[7].name = "TOKEN_IDS";
+        (p[7].text, p[7].status) = _tokenIds(diamond);
+        for (uint256 i; i < p.length; ++i) {
+            differs = differs || _eq(p[i].status, "differs");
+            unknown = unknown || _eq(p[i].status, "unknown");
+            console.log(string.concat("LAUNCH_CHECK_", p[i].name, "=", p[i].text, "|", p[i].status));
+        }
         _pauses(json, diamond);
         _tiers(json, diamond);
-        console.log(
-            string.concat(
-                "LAUNCH_CHECK_VERDICT=",
-                v == Verdict.Pass ? "pass" : v == Verdict.Differences ? "differences" : "unknown"
-            )
-        );
+        console.log(string.concat("LAUNCH_CHECK_VERDICT=", differs ? "differences" : unknown ? "unknown" : "pass"));
     }
 
-    /// @dev Prints one line per compared row and per declaration finding.
+    /// @dev Prints one line per compared row and per declaration finding,
+    ///      then how many it printed, so a reader can tell a lost line from
+    ///      a row that was never there.
     function _rows(string memory listJson, string memory json, address diamond, bool production)
         internal
         view
         returns (bool differ, bool unknown)
     {
         LaunchListCheck.Row[] memory rows = LaunchListCheck.compare(listJson, json, diamond, production);
+        uint256 printed;
         for (uint256 i; i < rows.length; ++i) {
             LaunchListCheck.Row memory r = rows[i];
             if (_detail()) console.log(string.concat("launch list: ", r.id, " - ", r.detail));
             if (!r.compared) continue;
+            ++printed;
             console.log(string.concat("LAUNCH_CHECK_ROW=", LaunchListCheck.publicLine(r), r.agrees ? "|ok" : "|differs"));
             if (r.agrees) continue;
             if (r.observed == LaunchRows.Observed.Unknown && r.expected != LaunchList.State.Unanswered) unknown = true;
@@ -164,8 +178,10 @@ contract LaunchCheck is HandoverGate {
         }
         if (extra.length != 0) {
             console.log("LAUNCH_CHECK_ROW=declaration: expected listed rows, observed other ids|differs");
+            ++printed;
             differ = true;
         }
+        console.log(string.concat("LAUNCH_CHECK_ROWS=", vm.toString(printed)));
     }
 
     /// @dev The network's wind-down state (#3858 part 2), compared with the
@@ -320,6 +336,28 @@ contract LaunchCheck is HandoverGate {
         }
     }
 
+    /// @dev The other figures the price rules ask of the daily check: decimal
+    ///      counts read again, the sequencer's state, cross-check readings of
+    ///      the last day ({LaunchPriceFigures}). Counts only on the public
+    ///      line. Unknown when the guard or its registry cannot be read.
+    function _priceFigures(address diamond) internal view returns (string memory line, string memory status) {
+        try this.priceFigures(diamond) returns (LaunchPriceFigures.Figures memory f) {
+            return (LaunchPriceFigures.line(f), LaunchPriceFigures.status(f));
+        } catch {
+            if (_detail()) console.log("launch check: the price guard's figures could not be read");
+            return ("not read", "unknown");
+        }
+    }
+
+    /// @notice The figures {_priceFigures} reports.
+    /// @dev External only so `_priceFigures` can catch a failed read.
+    function priceFigures(address diamond) external view returns (LaunchPriceFigures.Figures memory) {
+        require(msg.sender == address(this), "LaunchCheck: internal");
+        address guard = _registryPointer(diamond, RegistryKeys.PRICE_GUARD);
+        require(guard.code.length != 0, "LaunchCheck: the price guard has no code");
+        return LaunchPriceFigures.read(guard);
+    }
+
     /// @notice Counts for {_priceSources}: the assets read, those with at
     ///         least one source that does not take part, and those whose
     ///         readings reverted.
@@ -385,10 +423,13 @@ contract LaunchCheck is HandoverGate {
     ///      the namespace) and holds this build's code, the compiler's metadata
     ///      hash aside. Counts only on the public line; the addresses with `LAUNCH_CHECK_DETAIL=true`.
     ///      The governance Safe row reads the handover record beside the
-    ///      deployment record; the path is resolved here, not passed, to keep
-    ///      `run`'s frame within the stack.
-    function _addressPlan(string memory json) internal returns (string memory summary, string memory status) {
-        string memory recordPath = string.concat(_dirOf(_resolveAddressesPath()), "/handover.json");
+    ///      deployment record at `path`.
+    function _addressPlan(string memory json, string memory path)
+        internal
+        view
+        returns (string memory summary, string memory status)
+    {
+        string memory recordPath = string.concat(_dirOf(path), "/handover.json");
         // forge-lint: disable-next-line(unsafe-cheatcode)
         string memory handover = vm.exists(recordPath) ? vm.readFile(recordPath) : "";
         LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.check(json, handover);
