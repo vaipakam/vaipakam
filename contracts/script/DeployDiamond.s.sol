@@ -234,6 +234,7 @@ import {PriceGuardReader} from "../src/oracle/PriceGuardReader.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {RateReference} from "../src/oracle/reference/RateReference.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
+import {EnvNumbers} from "./lib/EnvNumbers.sol";
 
 contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev #3204 — the VaultBeacon deployed in step 5c, kept in storage so
@@ -2121,12 +2122,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         uint64 wait;
         if (!TestnetChains.isTestnet(block.chainid)) {
             uint64 least = LibLaunchReadiness.MIN_LAUNCH_RISK_ACCESS_WAIT;
-            wait = uint64(vm.envOr("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", uint256(least)));
+            wait = EnvNumbers.u64Or("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", least);
             require(wait >= least, "DeployDiamond: a mainnet's risk access wait is at least 48 hours (#3717, #3266)");
         } else {
-            wait = uint64(
-                vm.envOr("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", block.chainid == 31337 ? uint256(0) : uint256(10 minutes))
-            );
+            wait = EnvNumbers.u64Or("RISK_ACCESS_UNLOCK_COOLDOWN_SEC", block.chainid == 31337 ? 0 : 10 minutes);
         }
         RiskAccessFacet(diamond).setRiskAccessUnlockCooldown(wait);
         console.log("Risk access wait (seconds):", uint256(wait));

@@ -691,8 +691,8 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   for (const s of ordered) step(s, 'testnet-mocks');
   for (const s of ordered) step(s, 'configure');
 
-  // The configure phase switches it on itself and writes the record (#3971,
-  // DiamondConfigSpell), so the plan only reads both back. `set -eo pipefail`
+  // The configure phase switches it on itself (#3971, DiamondConfigSpell) and
+  // then writes the record from the chain, so the plan only reads both back. `set -eo pipefail`
   // is in the text: the second line holds two comparisons, and each decides.
   say('Reward custody: the configure phase activated and recorded it; read both back (guide 5.4).');
   for (const s of ordered) {

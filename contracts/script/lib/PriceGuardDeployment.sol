@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {EnvNumbers} from "./EnvNumbers.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
@@ -77,7 +78,7 @@ library PriceGuardDeployment {
     /// @notice The inputs from the env (see the library notes).
     function fromEnv() internal view returns (Inputs memory i) {
         bool testnet = TestnetChains.isTestnet(block.chainid);
-        i.delay = uint64(VM.envOr("PRICE_GUARD_DELAY_SECONDS", uint256(testnet ? 0 : PRODUCTION_DEFAULT_DELAY)));
+        i.delay = EnvNumbers.u64Or("PRICE_GUARD_DELAY_SECONDS", testnet ? 0 : PRODUCTION_DEFAULT_DELAY);
         i.weth = _envAddress("WETH_ADDRESS");
         i.ethUsdFeed = _envAddress("ETH_USD_FEED");
         i.sequencerFeed = _envAddress("SEQUENCER_UPTIME_FEED");

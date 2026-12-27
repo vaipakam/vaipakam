@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {EnvNumbers} from "./lib/EnvNumbers.sol";
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -665,11 +666,11 @@ contract Launch is Script {
         if (_proofSet) return (true, _proofEpoch, true, _proofCalls);
         if (vm.envExists("HANDOVER_ROLE_EPOCH")) {
             given = true;
-            epoch = uint64(vm.envUint("HANDOVER_ROLE_EPOCH"));
+            epoch = EnvNumbers.u64("HANDOVER_ROLE_EPOCH");
         }
         if (vm.envExists("HANDOVER_TIMELOCK_CALLS")) {
             callsGiven = true;
-            calls = uint64(vm.envUint("HANDOVER_TIMELOCK_CALLS"));
+            calls = EnvNumbers.u64("HANDOVER_TIMELOCK_CALLS");
         }
     }
 

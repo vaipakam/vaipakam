@@ -921,7 +921,7 @@ archive_chain_state() {
   # half-failed deploy). reward-custody-activated.json records the OLD
   # Diamond's custody activation (lesson 3): left behind, it would claim the
   # new Diamond was already activated.
-  for entry in addresses.json deployment_source.json storage-layout.json storage-layout.anchor.json reward-custody-activated.json .markers .history; do
+  for entry in addresses.json deployment_source.json storage-layout.json storage-layout.anchor.json reward-custody-activated.json vesting-wallets.json .markers .history; do
     if [ -e "$deploy_dir/$entry" ]; then
       mv "$deploy_dir/$entry" "$archive/" 2>/dev/null || true
     fi
@@ -1764,6 +1764,12 @@ EOF
   # value in force; the Diamond must name exactly what the records name.
   forge script script/ConfigureRewardReporter.s.sol --sig 'verifyIdentities()' --rpc-url "$RPC" \
     || { echo "FAIL: the reward identities on this Diamond do not match the records (see above)." >&2; exit 1; }
+
+  # The receipt of the custody activation, from the chain: the spell itself
+  # writes none, because its files are written in forge's trial run, before
+  # anything is sent. It also fills in a receipt a stopped run left out.
+  forge script script/ActivateRewardCustody.s.sol --sig 'recordFresh()' --rpc-url "$RPC" \
+    || { echo "FAIL: the reward custody activation is not confirmed on this chain, or its record could not be written (see above)." >&2; exit 1; }
 
   # #946 — the sanctions screen is part of configuring a chain, not an
   # operator's memory. Until it is set every wallet reads as unsanctioned;

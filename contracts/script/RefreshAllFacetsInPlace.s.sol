@@ -2578,14 +2578,14 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     ///
     ///      The buyback receiver: the Diamond's registered one first, then
     ///      a distinct artifact address (a dark-but-deployed proxy meets
-    ///      current code). The adapter has no register of its own on the
-    ///      Diamond — the Diamond names its satellites and each satellite
-    ///      names the adapter it trusts (`messenger()`) — so the adapter
-    ///      every LIVE satellite calls through is probed, then the
+    ///      current code). The adapter is named in several
+    ///      places: the Diamond itself sends through
+    ///      `getCrossChainMessenger()`, and each satellite trusts the one
+    ///      its `messenger()` names. Every LIVE one is probed, then the
     ///      artifact's. Each probe is idempotent on the generation constant,
-    ///      so one adapter named by five satellites is upgraded once and
-    ///      read four times. No adapter anywhere (no live satellite names
-    ///      one, no artifact) is a hard stop: every chain has one, and a
+    ///      so one adapter named in several places is upgraded once and
+    ///      only read after that. No adapter anywhere (neither the Diamond nor a
+    ///      live satellite names one, no artifact) is a hard stop: every chain has one, and a
     ///      refresh that upgraded the recipients without it would leave the
     ///      adapter calling them with the old shape.
     function _probeUpgradeTransportSatellites(address diamond) private {
@@ -2598,7 +2598,8 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             RewardReporterFacet(diamond).getRewardReporterConfig();
         (, address liveSender, address liveReceiver, ) =
             RepatriationFacet(diamond).getRepatriationPosition();
-        address[6] memory adapters = [
+        address[7] memory adapters = [
+            TreasuryFacet(diamond).getCrossChainMessenger(),
             _satelliteMessenger(liveMsgr),
             _satelliteMessenger(
                 RewardRemittanceLensFacet(diamond).getRewardRemittanceReceiver()
@@ -2616,7 +2617,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         }
         require(
             any,
-            "cutover PR 1: refresh needs the CCIP adapter (a live satellite's messenger() or .ccipMessenger)"
+            "cutover PR 1: refresh needs the CCIP adapter (the Diamond's own messenger, a live satellite's messenger() or .ccipMessenger)"
         );
     }
 

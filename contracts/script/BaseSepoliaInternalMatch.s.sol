@@ -27,6 +27,7 @@ import {MockChainlinkFeed} from "./mocks/MockChainlinkRegistry.sol";
 import {MockUniswapV3Pool} from "./mocks/MockUniswapV3.sol";
 import {MockSwapAdapter} from "../test/mocks/MockSwapAdapter.sol";
 import {OfferPostCommit} from "./lib/OfferPostCommit.sol";
+import {EnvNumbers} from "./lib/EnvNumbers.sol";
 
 /**
  * @title BaseSepoliaInternalMatch
@@ -462,7 +463,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     ///      one, which after an interrupted originally-on run reads OFF.
     function _endRun(RepriceTarget memory t, Actors memory a, uint256 skipA, uint256 skipB) internal {
         PriceReading memory snap;
-        snap.poolSpot = SafeCast.toUint160(vm.envUint("IM_RESTORE_SPOT_X96"));
+        snap.poolSpot = EnvNumbers.u160("IM_RESTORE_SPOT_X96");
         snap.venuePrice8 = vm.envUint("IM_RESTORE_VENUE_E8");
         uint256 price8 = vm.envUint("IM_RESTORE_PRICE_E8");
         _setMatching(t.diamond, a.adminKey, false);

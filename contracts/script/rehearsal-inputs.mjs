@@ -151,7 +151,11 @@ export function inputDigest(env, envFileNameList, spec) {
 
 const isExempt = (p) => EXEMPT.some((e) => (e.path.endsWith('/') ? p.startsWith(e.path) : p === e.path));
 
-/** Env reads in one AST: literal names and the count of built names. Pure. */
+/** The libraries that read a variable for their caller, by the name it passes. */
+const READERS = new Set(['EnvFlag', 'EnvNumbers']);
+
+/** Env reads in one AST: literal names and the count of built names. A name
+ *  handed to one of READERS is a read by the caller. Pure. */
 export function envReadsIn(ast) {
   const literals = new Set();
   let dynamic = 0;
@@ -161,7 +165,7 @@ export function envReadsIn(ast) {
     if (
       n.nodeType === 'FunctionCall' &&
       n.expression?.nodeType === 'MemberAccess' &&
-      /^env[A-Z]?/.test(n.expression.memberName) &&
+      (/^env[A-Z]?/.test(n.expression.memberName) || READERS.has(n.expression.expression?.name)) &&
       n.expression.memberName !== 'envExists' &&
       Array.isArray(n.arguments) &&
       n.arguments.length

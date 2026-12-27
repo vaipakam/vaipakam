@@ -657,6 +657,20 @@ else
   FAIL=1
 fi
 
+# ── 1g00. Environment number guard ────────────────────────────────────
+# A script narrows an environment number only through
+# script/lib/EnvNumbers.sol, which refuses one too large and names it; a
+# plain cast would keep its low bits. Parser AST, like 1g.
+echo
+echo "[predeploy 1g00/4] environment number guard"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif ! node "$SCRIPT_DIR/check-env-numbers.mjs"; then
+  echo "  ✗ environment number guard failed — read it through script/lib/EnvNumbers.sol" >&2
+  FAIL=1
+fi
+
 # ── 1g0. Deploy inputs guard (#3891) ──────────────────────────────────
 # Every variable an operator script reads is in deploy-inputs.json, so the
 # digest that ties a rehearsal to a deploy covers it and a wrong name in a

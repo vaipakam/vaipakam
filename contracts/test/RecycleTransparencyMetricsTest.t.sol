@@ -267,26 +267,28 @@ contract RecycleTransparencyMetricsTest is SetupTest {
      *      the published global figure is `local + mirror`, a broken gate
      *      would double-count the canonical chain in every day's absorption.
      *
-     *      The mutation this exists for is removing that gate, NOT swapping
-     *      the lens's two reads: a lens returning the local series twice
-     *      leaves this assertion green, because a chain report writes the
-     *      per-chain ledger and never the local `recycledCreditedByDay` feed,
-     *      so both sides read zero here. Recorded because the matrix's first
-     *      run predicted the wrong killer for this test.
+     *      A day's mirror credit is attributed when the day FINALIZES (#2645),
+     *      so the day is finalized here with both reports in: Base's own and a
+     *      mirror's, of different size. Read before that, the term is zero
+     *      whatever the gate does, and the test would prove nothing.
      */
     function testBaseOwnReportNeverLandsInTheMirrorTerm() public {
         uint256 day = 4;
-        messenger.deliverChainReportRecycled(
-            CHAIN_BASE,
-            day,
-            10e18,
-            5e18,
-            500 ether,
-            500 ether
-        );
+        messenger.deliverChainReportRecycled(CHAIN_BASE, day, 10e18, 5e18, 500 ether, 500 ether);
+        messenger.deliverChainReportRecycled(CHAIN_ARB, day, 20e18, 10e18, 250 ether, 250 ether);
+        _agg().forceFinalizeDay(day);
 
         (, , , , , uint256 mirror) = _lens().getRecycleDayMetrics(day);
-        assertEq(mirror, 0, "canonical chain is not its own mirror");
+        assertEq(mirror, 250 ether, "the mirror's report only, not Base's own");
+    }
+
+    /// @dev An open day has no mirror credit yet: a report alone attributes
+    ///      nothing.
+    function testAnOpenDayHasNoMirrorTerm() public {
+        uint256 day = 4;
+        messenger.deliverChainReportRecycled(CHAIN_ARB, day, 20e18, 10e18, 250 ether, 250 ether);
+        (, , , , , uint256 mirror) = _lens().getRecycleDayMetrics(day);
+        assertEq(mirror, 0, "nothing is attributed before the day finalizes");
     }
 
     // ─── the day-pool event carries the series ───────────────────────────────

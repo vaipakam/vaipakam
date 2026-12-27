@@ -99,7 +99,7 @@ abstract contract RewardCustodyCeremonyBase is Script {
     ///      Forge's dry-run context is not a signal here — such a step sends
     ///      nothing, so there is no "simulated" outcome to protect against;
     ///      only `forge test` and an explicit `DEPLOY_SKIP_ARTIFACTS` refuse.
-    function _nonBroadcastWritesEnabled() internal view returns (bool) {
+    function _nonBroadcastWritesEnabled() internal view virtual returns (bool) {
         if (vm.isContext(VmSafe.ForgeContext.TestGroup)) return false;
         return !vm.envOr("DEPLOY_SKIP_ARTIFACTS", false);
     }

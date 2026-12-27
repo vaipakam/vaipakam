@@ -20,6 +20,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {RewardCustodyCeremonyBase} from "./lib/RewardCustodyCeremonyBase.sol";
+import {EnvNumbers} from "./lib/EnvNumbers.sol";
 
 /**
  * @title  ActivateRewardCustody — the per-chain custody cutover ceremony
@@ -154,7 +155,7 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
     }
 
     function _answers() internal view returns (Answers memory a) {
-        a.pauseEpoch = uint64(vm.envUint("REWARD_CUSTODY_PAUSE_EPOCH"));
+        a.pauseEpoch = EnvNumbers.u64("REWARD_CUSTODY_PAUSE_EPOCH");
         a.writeDown = vm.envOr("REWARD_CUSTODY_WRITE_DOWN_MIRROR_GAP", false);
         a.fundLive = vm.envOr("REWARD_CUSTODY_FUND_LIVE_FRESH", uint256(0));
         a.fundRecycled = vm.envOr("REWARD_CUSTODY_FUND_RECYCLED", uint256(0));
@@ -382,6 +383,9 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
     ///         the launch check states both.
     ///         Signs through `Signers` (the one signing seam, #3891), so a
     ///         deploy rehearsal runs it with the admin's address and no key.
+    ///
+    ///         Writes no record: {recordFresh} does, once the transactions
+    ///         are confirmed.
     function fresh() external returns (bool activated) {
         return _fresh(Signers.role("ADMIN"));
     }
@@ -430,17 +434,72 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
         vm.stopBroadcast();
         activated = true;
 
-        // The receipt, under the same name the ceremony's `record()` keeps:
-        // a fresh deploy activates in one step, so there is no pending record
-        // to reconcile, and every figure in it is the zero the chain read.
-        string memory durable = _recordPath(DURABLE_KIND);
-        if (Deployments.artifactWritesEnabled()) {
-            vm.writeJson(_serialize(diamond, holder, f, a, "fresh-deploy"), durable);
-            console.log("Durable activation record:", durable);
-        } else {
-            console.log("writes are off for this run -- durable activation record NOT written:", durable);
-        }
+        // No receipt here: a broadcasting script writes its files in the trial
+        // run, before the first transaction is sent, so a receipt written now
+        // would also stand for an activation that never reached the chain.
+        console.log("Next: once the transactions are confirmed, run recordFresh() -- it reads the chain and writes the durable activation record (the configure phase does this itself).");
         console.log("The Diamond stays PAUSED; fund forward through fundRewardPool, and launch through the launch phase.");
+    }
+
+    /// @notice The receipt of {fresh}: run without `--broadcast` after the
+    ///         configure step's transactions are confirmed. Writes
+    ///         `reward-custody-activated.json` from what the chain says now,
+    ///         and refuses while the chain does not report the activation.
+    /// @dev    Sends nothing. Leaves a receipt that already names this Diamond
+    ///         and holder as it is, so a re-run of the configure step, or a
+    ///         run after one that stopped before this step, only fills in what
+    ///         is missing; refuses to replace another deployment's receipt. A
+    ///         deployment with no reward role has nothing to record.
+    function recordFresh() external {
+        (address diamond, address holder) = _diamondAndBound();
+        RewardCustodyFacet c = RewardCustodyFacet(diamond);
+        if (RewardReporterFacet(diamond).getRewardRole() == uint8(LibVaipakam.RewardRole.Unconfigured)) {
+            console.log("[ActivateRewardCustody] reward role Unconfigured -- nothing was activated and nothing is recorded");
+            return;
+        }
+        require(
+            c.rewardCustodyActivated(),
+            "ActivateRewardCustody: the Diamond does not report the custody activated -- the configure step's activation did not reach the chain; run it again, then recordFresh()"
+        );
+        string memory durable = _recordPath(DURABLE_KIND);
+        if (vm.isFile(durable)) {
+            string memory kept = vm.readFile(durable);
+            require(
+                vm.parseJsonAddress(kept, ".diamond") == diamond && vm.parseJsonAddress(kept, ".holder") == holder,
+                "ActivateRewardCustody: reward-custody-activated.json records another Diamond or holder -- archive the old deployment's records first"
+            );
+            console.log("Durable activation record is already there:", durable);
+            return;
+        }
+        if (!_nonBroadcastWritesEnabled()) {
+            console.log("writes are off for this run -- durable activation record NOT written:", durable);
+            return;
+        }
+        string memory obj = "freshReceipt";
+        vm.serializeAddress(obj, "diamond", diamond);
+        vm.serializeAddress(obj, "holder", holder);
+        vm.serializeString(obj, "mode", "fresh-deploy");
+        vm.writeJson(_serializeConfirmed(obj, diamond), durable);
+        console.log("Durable activation record (confirmed chain state):", durable);
+    }
+
+    /// @dev What the chain says about an activated custody, under the
+    ///      `confirmed*` names every durable record uses. Added to the JSON
+    ///      object `obj`; returns the object.
+    function _serializeConfirmed(string memory obj, address diamond) internal returns (string memory) {
+        Figures memory f = _figures(diamond);
+        RewardCustodyFacet c = RewardCustodyFacet(diamond);
+        vm.serializeAddress(obj, "confirmedHolder", c.rewardCustodyHolder());
+        vm.serializeUint(obj, "confirmedRole", f.role);
+        vm.serializeBool(obj, "confirmedActivated", c.rewardCustodyActivated());
+        vm.serializeUint(obj, "confirmedReceived", f.received);
+        vm.serializeUint(obj, "confirmedPaid", f.paid);
+        vm.serializeUint(obj, "confirmedRowLiveFresh", f.rowLive);
+        vm.serializeUint(obj, "confirmedRowRecycled", f.rowRecycled);
+        vm.serializeUint(obj, "confirmedRowRecovery", f.rowRecovery);
+        vm.serializeUint(obj, "confirmedRowOverage", f.rowOverage);
+        vm.serializeUint(obj, "confirmedRowSanctionsHeld", f.rowHeld);
+        return vm.serializeUint(obj, "confirmedAtBlock", block.number);
     }
 
     function _applyAnswers(address diamond, Answers memory a) internal {
@@ -593,17 +652,7 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
         string memory durable = _recordPath(DURABLE_KIND);
         if (_nonBroadcastWritesEnabled()) {
             string memory obj = "confirmed";
-            vm.serializeAddress(obj, "confirmedHolder", liveHolder);
-            vm.serializeUint(obj, "confirmedRole", liveRole);
-            vm.serializeBool(obj, "confirmedActivated", activated);
-            vm.serializeUint(obj, "confirmedReceived", received);
-            vm.serializeUint(obj, "confirmedPaid", paid);
-            vm.serializeUint(obj, "confirmedRowLiveFresh", live);
-            vm.serializeUint(obj, "confirmedRowRecycled", recycled);
-            vm.serializeUint(obj, "confirmedRowRecovery", recovery);
-            vm.serializeUint(obj, "confirmedRowOverage", overage);
-            vm.serializeUint(obj, "confirmedRowSanctionsHeld", held);
-            vm.serializeUint(obj, "confirmedAtBlock", block.number);
+            _serializeConfirmed(obj, diamond);
             string memory confirmed = vm.serializeString(obj, "stagedRecord", json);
             vm.writeFile(durable, confirmed);
             console.log("Durable activation record (staged intent + confirmed chain state):", durable);

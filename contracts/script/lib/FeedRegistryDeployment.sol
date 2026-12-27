@@ -9,6 +9,7 @@ import {Signers, Signer} from "./Signers.sol";
 import {Deployments} from "./Deployments.sol";
 import {AdminControl} from "./AdminControl.sol";
 import {ArtifactDeploy} from "./ArtifactDeploy.sol";
+import {EnvNumbers} from "./EnvNumbers.sol";
 
 /**
  * @title  FeedRegistryDeployment
@@ -131,7 +132,7 @@ library FeedRegistryDeployment {
         }
 
         if (testnet) {
-            uint64 want = uint64(VM.envOr("FEED_REGISTRY_DELAY_SECONDS", uint256(0)));
+            uint64 want = EnvNumbers.u64Or("FEED_REGISTRY_DELAY_SECONDS", 0);
             if (reg.delay() != want) {
                 Signers.broadcastNext(adminSigner);
                 reg.setDelay(want);

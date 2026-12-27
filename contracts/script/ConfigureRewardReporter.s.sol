@@ -10,6 +10,7 @@ import {IRewardMessenger, ChainDayReport} from "../src/interfaces/IRewardMesseng
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import {EnvNumbers} from "./lib/EnvNumbers.sol";
 
 /// @dev Minimal local interface for `VaipakamRewardMessenger.diamond()`.
 ///      Used by the env-only branch of `run()` to ask the messenger
@@ -194,8 +195,8 @@ contract ConfigureRewardReporter is Script {
         // destination for mirror-side chain reports. The reward facets
         // key by chain id (T-068), so this MUST be a real chain id
         // (8453 / 84532), never a LayerZero endpoint id.
-        uint32 baseChainId = uint32(vm.envUint("BASE_CHAIN_ID"));
-        uint64 grace = uint64(vm.envOr("REWARD_GRACE_SECONDS", uint256(14400)));
+        uint32 baseChainId = EnvNumbers.u32("BASE_CHAIN_ID");
+        uint64 grace = EnvNumbers.u64Or("REWARD_GRACE_SECONDS", 14400);
         bool canonical = _isCanonicalRewardChain();
 
         console.log("=== Configure Reward Reporter ===");
@@ -259,14 +260,9 @@ contract ConfigureRewardReporter is Script {
         uint64 lapseWindow;
         uint64 dispatchCutoffGap;
         if (canonical) {
-            lapseWindow = SafeCast.toUint64(
-                vm.envOr("REWARD_LAPSE_WINDOW_SECONDS", DEFAULT_LAPSE_WINDOW_SECONDS)
-            );
-            dispatchCutoffGap = SafeCast.toUint64(
-                vm.envOr(
-                    "REWARD_DISPATCH_CUTOFF_GAP_SECONDS",
-                    DEFAULT_DISPATCH_CUTOFF_GAP_SECONDS
-                )
+            lapseWindow = EnvNumbers.u64Or("REWARD_LAPSE_WINDOW_SECONDS", DEFAULT_LAPSE_WINDOW_SECONDS);
+            dispatchCutoffGap = EnvNumbers.u64Or(
+                "REWARD_DISPATCH_CUTOFF_GAP_SECONDS", DEFAULT_DISPATCH_CUTOFF_GAP_SECONDS
             );
             console.log("Lapse window:  ", uint256(lapseWindow));
             console.log("Cutoff gap:    ", uint256(dispatchCutoffGap));
@@ -543,7 +539,7 @@ contract ConfigureRewardReporter is Script {
     ///         skipped; on mainnet it fails.
     function verifyIdentities() external view {
         _verifyIdentities(
-            _isCanonicalRewardChain() ? 0 : vm.envUint("BASE_CHAIN_ID"),
+            _isCanonicalRewardChain() ? 0 : EnvNumbers.u32("BASE_CHAIN_ID"),
             vm.envOr("REWARD_EXPECTED_SOURCE_CHAIN_IDS", string(""))
         );
     }

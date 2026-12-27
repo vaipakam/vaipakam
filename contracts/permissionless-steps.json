@@ -129,7 +129,7 @@
     },
     "AggregatorAdapterFactoryFacet.upgradeAggregatorAdapter(address)": {
       "class": "user",
-      "why": "the adapter principal's upgrade; once a version is mandatory anyone may apply it, and the adapter refuses withdrawals until then, so its principal is the one waiting"
+      "why": "the adapter principal's upgrade; once a version is mandatory anyone may apply it; until then the adapter takes no new deposits and lends nothing more, while its principal can still withdraw what is not lent, so its principal is the one waiting"
     },
     "AggregatorAdapterImplementation.approve(address,uint256)": {
       "class": "user",

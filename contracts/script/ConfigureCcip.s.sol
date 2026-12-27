@@ -22,6 +22,7 @@ import {GuardianPausable} from "../src/crosschain/GuardianPausable.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {LibInteractionRewards} from "../src/libraries/LibInteractionRewards.sol";
+import {EnvNumbers} from "./lib/EnvNumbers.sol";
 
 /// @dev T-087 Sub 3.A — minimal selector surface for the
 ///      `TreasuryFacet` setters this script needs. Avoids dragging
@@ -258,9 +259,9 @@ contract ConfigureCcip is Script {
         c.laneChainIds = vm.envUint("CCIP_LANE_CHAIN_IDS", ",");
         c.guardian = vm.envOr("CCIP_GUARDIAN", address(0));
         c.rateCapacity =
-            uint128(vm.envOr("CCIP_RATE_CAPACITY", uint256(50_000 ether)));
+            EnvNumbers.u128Or("CCIP_RATE_CAPACITY", 50_000 ether);
         c.rateRefill =
-            uint128(vm.envOr("CCIP_RATE_REFILL", uint256(5.8 ether)));
+            EnvNumbers.u128Or("CCIP_RATE_REFILL", 5.8 ether);
 
         // #857 — validate CCIP_GUARDIAN HERE, before ANY vm.startBroadcast. The
         // guardian is wired late in this multi-broadcast script (_setGuardians

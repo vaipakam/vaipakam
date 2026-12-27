@@ -4,10 +4,10 @@ pragma solidity ^0.8.29;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
+import {VpfiRegistration} from "./lib/VpfiRegistration.sol";
 
 /**
  * @title DeployTestnetVPFI
@@ -23,9 +23,11 @@ import {Signers, Signer} from "./lib/Signers.sol";
  *         `/vpfi` page correctly shows "not available on this chain".
  *         This script:
  *
- *           1. (admin) `setVPFIToken(deployments.vpfiToken)` — registers
- *              VPFI so `getVPFIToken()` is non-zero and the discount
- *              machinery activates. Tier thresholds (100 / 1,000 / 5,000
+ *           1. (admin) registers this chain's VPFI token and its role
+ *              ({VpfiRegistration}, as `ConfigureVPFIToken` does), so
+ *              `getVPFIToken()` is non-zero and the discount machinery
+ *              activates; the canonical chain is marked as such, or its
+ *              users' tiers would wait for a message from another chain. Tier thresholds (100 / 1,000 / 5,000
  *              / 20,000 VPFI) and tier BPS (10 / 15 / 20 / 24 %) already
  *              have on-chain defaults — no tier config needed.
  *           2. (admin) `setVPFIDiscountETHPriceAsset(weth)` +
@@ -71,17 +73,9 @@ contract DeployTestnetVPFI is Script {
 
         Signer memory adminSigner = Signers.role("ADMIN");
         address diamond = Deployments.readDiamond();
-        // Canonical chains record the chain-local VPFI as `.vpfiToken`;
-        // MIRROR testnets (Arb Sepolia, BNB Testnet, ...) record it as
-        // `.vpfiMirror` (the frontend deployments export aliases it to
-        // vpfiToken later). Accept either — a strict `.vpfiToken` read
-        // reverts on a fresh mirror-chain artifact.
-        address vpfi = Deployments.readVpfiTokenOptional();
-        if (vpfi == address(0)) vpfi = Deployments.readVpfiMirrorOptional();
-        require(
-            vpfi != address(0),
-            "DeployTestnetVPFI: no .vpfiToken/.vpfiMirror in the chain artifact"
-        );
+        // The same token and role the deploy's configure step gives this chain.
+        (address vpfi, bool canonical) = VpfiRegistration.resolve();
+        VpfiRegistration.requireToken(vpfi, canonical);
         address weth = _wethFor(cid);
         // A zero WETH would wire setVPFIDiscountETHPriceAsset(0), which
         // DISABLES the discount quote while this script reports success.
@@ -95,12 +89,13 @@ contract DeployTestnetVPFI is Script {
         console.log("Chain id: ", cid);
         console.log("Diamond:  ", diamond);
         console.log("VPFI:     ", vpfi);
+        console.log("Canonical:", canonical);
         console.log("WETH:     ", weth);
         console.log("Admin:    ", adminSigner.addr);
 
         // ── Step 1+2: admin wiring ─────────────────────────────────────
         Signers.start(adminSigner);
-        VPFITokenFacet(diamond).setVPFIToken(vpfi);
+        VpfiRegistration.register(diamond, vpfi, canonical);
         VPFIDiscountFacet(diamond).setVPFIDiscountETHPriceAsset(weth);
         VPFIDiscountFacet(diamond).setVPFIDiscountRate(rate);
         vm.stopBroadcast();

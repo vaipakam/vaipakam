@@ -192,7 +192,14 @@
       "patterns": [
         "*"
       ],
-      "reason": "A generic boolean-flag reader; each caller passes a literal name, which the literal check covers."
+      "reason": "A generic boolean-flag reader; the name each caller passes counts as that caller's read."
+    },
+    {
+      "path": "script/lib/EnvNumbers.sol",
+      "patterns": [
+        "*"
+      ],
+      "reason": "A generic number reader; the name each caller passes counts as that caller's read."
     },
     {
       "path": "script/lib/Deployments.sol",
@@ -224,7 +231,7 @@
       "reason": "Keys passed in by the caller, chain-prefixed or bare."
     },
     {
-      "path": "script/ConfigureVPFIToken.s.sol",
+      "path": "script/lib/VpfiRegistration.sol",
       "patterns": [
         "*_*"
       ],
@@ -253,6 +260,14 @@
     }
   ],
   "leftOut": [
+    {
+      "pattern": "SKIP_VPFI",
+      "reason": "The deploy wrappers set it themselves for the configure step (testnet: always 0; mainnet: from the launch list), so no exported value reaches a script."
+    },
+    {
+      "pattern": "CONFIGURE_VPFI_PEG",
+      "reason": "The deploy wrappers set it themselves for the configure step, 0 unless the run names --configure-vpfi-peg, so no exported value reaches a script."
+    },
     {
       "pattern": "LAUNCH_CHECK_DETAIL",
       "reason": "How much the read-only launch check prints; it changes no reading and no verdict."
