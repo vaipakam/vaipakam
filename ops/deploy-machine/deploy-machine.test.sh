@@ -94,8 +94,12 @@ OUT=$(bash "$KIT/send.sh" 2>&1); RC=$?; expect 1 "systemd service only" "the sen
 
 if command -v systemd-analyze >/dev/null; then
   mkdir "$W/units"; cp "$KIT"/*.service "$KIT"/*.path "$W/units/"
-  # The programs are not installed here; everything else has to be right.
-  OUT=$(systemd-analyze verify "$W"/units/* 2>&1 | grep -vE 'is not executable: No such file|vaipakam-deploy' ); [ -z "$OUT" ] && ok "systemd accepts the units" || bad "units: $OUT"
+  # Only what it says about our own units: this computer's other units have
+  # complaints of their own. The programs are not installed here.
+  said() { systemd-analyze verify "$W"/units/* 2>&1 | grep vaipakam-deploy | grep -v 'is not executable: No such file'; }
+  OUT=$(said); [ -z "$OUT" ] && ok "systemd accepts the units" || bad "units: $OUT"
+  echo 'NoSuchKey=1' >> "$W/units/vaipakam-deploy-send.service"
+  said | grep -q NoSuchKey && ok "a mistake in a unit is seen" || bad "a mistake in a unit goes unseen"
 fi
 grep -L 'LoadCredential' "$KIT"/*.service | grep -q prepare && ok "the preparation is handed no key" || bad "the preparation is handed a key"
 [ "$(grep -c '^home holds' "$STUB_LOG")" -ge 2 ] && ! grep '^home holds' "$STUB_LOG" | grep -qv '^home holds 0$' && ok "every sending starts with an empty home" || bad "a sending found a used home"
