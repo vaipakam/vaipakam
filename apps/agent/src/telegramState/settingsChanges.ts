@@ -11,6 +11,11 @@
  * `settings_order` holds the newest signed save settled per wallet and
  * network, so of two saves racing each other the older can never put back a
  * change the newer one ended.
+ *
+ * `settings_saves` holds every save from before it is stored until it is
+ * settled. The settings and this object cannot be written together, so a save
+ * that was stored and never settled is found here and settled later. `stored`
+ * is set once a later save found this one in the settings.
  */
 import type { AlertSettingValues } from '../alertLessening';
 import { CLOSED_RETENTION_SECONDS, ORDER_RETENTION_SECONDS, type SqlLike, type TxRunner } from './store';
@@ -32,6 +37,15 @@ export interface SettingsChange {
 /** What a settled save left waiting. `fresh` when its wait is new, so the
  *  owner has to be told of it. */
 export type SettleResult = { kind: 'superseded' } | { kind: 'settled'; pending: SettingsChange | null; fresh: boolean };
+
+/** A signed save noted before it was stored; `stored` once a later save
+ *  found it in the settings. */
+export interface NotedSave {
+  wallet: string;
+  chainId: number;
+  issuedAt: number;
+  stored: boolean;
+}
 
 type Row = {
   id: number;
@@ -63,8 +77,45 @@ export class SettingsChangeStore {
     private readonly tx: TxRunner,
   ) {}
 
+  /** Note a save signed at `issuedAt` that writes the fields `touched` over
+   *  the save signed at `over`, before it is stored: `over` was read in the
+   *  settings, so that one is known stored. {@link settleSettings} takes the
+   *  notes away. */
+  noteSettingsSave(wallet: string, chainId: number, issuedAt: number, over: number, touched: readonly string[], now: number): void {
+    const w = wallet.toLowerCase();
+    this.tx(() => {
+      if (over !== issuedAt) this.sql.exec(`UPDATE settings_saves SET stored = 1 WHERE wallet = ? AND chain_id = ? AND issued_at = ?`, w, chainId, over);
+      this.sql.exec(
+        `INSERT INTO settings_saves (wallet, chain_id, issued_at, touched, noted_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (wallet, chain_id, issued_at) DO UPDATE SET touched = excluded.touched, noted_at = excluded.noted_at`,
+        w,
+        chainId,
+        issuedAt,
+        JSON.stringify(touched),
+        now,
+      );
+    });
+  }
+
+  /** Saves noted at or before `notedBy` and not settled since, oldest first. */
+  unsettledSaves(notedBy: number, limit: number): NotedSave[] {
+    return this.sql
+      .exec<{ wallet: string; chain_id: number; issued_at: number; stored: number }>(
+        `SELECT wallet, chain_id, issued_at, stored FROM settings_saves WHERE noted_at <= ? ORDER BY noted_at, issued_at LIMIT ?`,
+        notedBy,
+        limit,
+      )
+      .toArray()
+      .map((r) => ({ wallet: r.wallet, chainId: Number(r.chain_id), issuedAt: Number(r.issued_at), stored: Number(r.stored) === 1 }));
+  }
+
+  /** The noted save was never stored, or is settled: nothing is owed for it. */
+  dropSettingsSave(wallet: string, chainId: number, issuedAt: number): void {
+    this.sql.exec(`DELETE FROM settings_saves WHERE wallet = ? AND chain_id = ? AND issued_at = ?`, wallet.toLowerCase(), chainId, issuedAt);
+  }
+
   /**
-   * Settle a save signed at `issuedAt` that chose the fields `touched`, of
+   * Settle a save signed at `issuedAt` that chose the fields `chosen`, of
    * which `lessened` must wait. Every field it chose leaves the pending
    * change (the save decides them now); the lessened ones join it. The wait
    * starts again whenever a lessening is new or different, and goes on as it
@@ -75,12 +126,16 @@ export class SettingsChangeStore {
    * once this save is stored, the taken write is refused. Its fields that
    * the save did not choose and `inForce` does not hold join what waits, with
    * a new wait. `inForce` is the settings read after the save was stored.
+   *
+   * What the noted save of `issuedAt` wrote is chosen too, and what every
+   * earlier one known stored wrote: this save was stored over them, and a
+   * waiting change must not undo them.
    */
   settleSettings(
     wallet: string,
     chainId: number,
     issuedAt: number,
-    touched: readonly string[],
+    chosen: readonly string[],
     lessened: AlertSettingValues,
     delaySeconds: number,
     now: number,
@@ -99,6 +154,16 @@ export class SettingsChangeStore {
         chainId,
         issuedAt,
       );
+      const noted = this.sql
+        .exec<{ issued_at: number; touched: string; stored: number }>(
+          `DELETE FROM settings_saves WHERE wallet = ? AND chain_id = ? AND issued_at <= ? RETURNING issued_at, touched, stored`,
+          w,
+          chainId,
+          issuedAt,
+        )
+        .toArray()
+        .filter((r) => Number(r.stored) === 1 || Number(r.issued_at) === issuedAt);
+      const touched = [...chosen, ...noted.flatMap((r) => JSON.parse(r.touched) as string[])];
       const current = this.openOf(w, chainId, 'pending');
       const taken = this.openOf(w, chainId, 'writing');
       const untouched = (change: SettingsChange | null) => Object.entries(change?.lessened ?? {}).filter(([f]) => !touched.includes(f));

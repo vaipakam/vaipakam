@@ -23,6 +23,9 @@ const CHANNEL_METHODS = [
   'phraseNoticeSent',
 ] as const;
 const SETTINGS_METHODS = [
+  'noteSettingsSave',
+  'unsettledSaves',
+  'dropSettingsSave',
   'settleSettings',
   'startSettingsWait',
   'settingsNoticeTried',

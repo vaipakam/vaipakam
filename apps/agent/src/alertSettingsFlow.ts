@@ -10,6 +10,10 @@
  * nothing, is written at once. An account that is not protected, or that has
  * no way to be told, keeps settings that change at once.
  *
+ * The settings and the changes that wait are kept in two stores. A save is
+ * noted beside the waiting changes before it is stored, so one that was stored
+ * and never settled with them is settled by the scheduled step.
+ *
  * A protection status that cannot be read refuses the whole save: nothing is
  * written, so a failed read never silences a protected account.
  */
@@ -64,6 +68,8 @@ export async function saveAlertSettings(deps: SettingsDeps, ask: ThresholdsUpser
     const decision = await decide(deps, w, ask.chain_id, stored, asked);
     if (decision === null) return { kind: 'unknown' };
     const waits = decision.delaySeconds === null ? {} : decision.lessened;
+    const written = Object.keys(asked).filter((f) => !(f in waits));
+    await deps.state.noteSettingsSave(w, ask.chain_id, ask.issued_at, issuedAt, written, deps.now);
     const outcome = await upsertThresholds(deps.db, { ...withoutWaiting(ask, waits, stored), over_issued_at: issuedAt });
     // The row moved after the read: nothing was written; decide again.
     if (outcome === 'superseded') continue;
@@ -131,8 +137,7 @@ async function settle(
     // A part that has to wait and could not be recorded is a failed save: the
     // owner must not read it as waiting. Its alerts stay on.
     if (delaySeconds !== null) throw err;
-    // Otherwise the save stands. A change it replaced can no longer be
-    // written either: the row now holds a later signed time.
+    // Otherwise the save stands, and its note is settled by the scheduled step.
     console.error('[agent] settings change not settled:', redactedError(err));
   }
   if (delaySeconds === null && Object.keys(lessened).length > 0) await tellNow(deps, w, chainId, lessened);
@@ -209,7 +214,9 @@ export async function applyDueSettingsChanges(deps: SettingsDeps): Promise<numbe
   for (const change of await deps.state.untoldSettings(deps.now - NOTICE_RETRY_SECONDS, APPLY_BATCH)) {
     await tellPending(deps, change);
   }
-  let applied = await finishInterrupted(deps);
+  // An unfinished change is judged by the settings only once every stored save
+  // was settled with it.
+  let applied = (await settleNoted(deps)) ? await finishInterrupted(deps) : 0;
   for (const due of await deps.state.dueSettings(deps.now, APPLY_BATCH)) {
     // From here a CANCEL is too late; one that came first left nothing here.
     const change = await deps.state.takeSettings(due.id, deps.now);
@@ -240,8 +247,28 @@ export async function applyDueSettingsChanges(deps: SettingsDeps): Promise<numbe
   return applied;
 }
 
-/** A taken change is another run's to finish for this long: longer than any
- *  scheduled run may last. */
+/** Settle the saves that were stored and whose settling never happened, and
+ *  forget the ones that were never stored. False when some are left. */
+async function settleNoted(deps: SettingsDeps): Promise<boolean> {
+  const noted = await deps.state.unsettledSaves(deps.now - UNFINISHED_AFTER_SECONDS, APPLY_BATCH);
+  let all = noted.length < APPLY_BATCH;
+  for (const { wallet, chainId, issuedAt, stored: overwritten } of noted) {
+    try {
+      const { stored, issuedAt: storedAt } = await readAlertSettings(deps.db, wallet, chainId);
+      if (storedAt === issuedAt || (overwritten && storedAt > issuedAt)) {
+        await deps.state.settleSettings(wallet, chainId, storedAt, [], {}, 0, deps.now, alertFields({ ...stored }));
+      }
+      await deps.state.dropSettingsSave(wallet, chainId, issuedAt);
+    } catch (err) {
+      console.error('[agent] noted settings save not settled:', redactedError(err));
+      all = false;
+    }
+  }
+  return all;
+}
+
+/** A save or a taken change is another run's to finish for this long: longer
+ *  than any request or scheduled run may last. */
 const UNFINISHED_AFTER_SECONDS = 20 * 60;
 
 /** Settle the changes an earlier run took and never finished, by what the

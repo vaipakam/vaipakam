@@ -35,7 +35,7 @@ import { ProtectedAccountFacetABI, VaipakamVaultImplementationABI } from '@vaipa
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { getChainConfigs, type Env } from './env';
 import type { AlertSettingValues } from './alertLessening';
-import type { SettingsChange, SettleResult } from './telegramState/settingsChanges';
+import type { NotedSave, SettingsChange, SettleResult } from './telegramState/settingsChanges';
 import type {
   AlertMark,
   ChannelOp,
@@ -178,6 +178,9 @@ export interface TelegramStatePort {
   ): Promise<{ id: number; wallet: string; chatId: string; chainId: number; told: (AlertMark | null)[]; target: AlertMark | null; chainIds: number[] }[]>;
   phraseNoticeSent(wallet: string, chatId: string, chainId: number, id: number, accepted: boolean, now: number): Promise<void>;
   // Alert-settings changes that wait (see `telegramState/settingsChanges.ts`).
+  noteSettingsSave(wallet: string, chainId: number, issuedAt: number, over: number, touched: string[], now: number): Promise<void>;
+  unsettledSaves(notedBy: number, limit: number): Promise<NotedSave[]>;
+  dropSettingsSave(wallet: string, chainId: number, issuedAt: number): Promise<void>;
   settleSettings(
     wallet: string,
     chainId: number,

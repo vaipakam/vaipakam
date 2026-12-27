@@ -8629,29 +8629,73 @@ export async function recordActivityEvents(
    *  emitter in `vault_emitter`. A Diamond row leaves it null. */
   opts: { vaultEmitted?: boolean } = {},
 ): Promise<number> {
-  const { events, participants } = await activityRowStatements(logs, env, chainId, blockTimestamps, opts);
+  const { events, participants } = await activityRows(logs, env, chainId, blockTimestamps, opts);
   let inserted = 0;
-  for (const statement of events) {
-    const result = await statement.run();
+  for (const row of events) {
+    const result = await env.DB.prepare(
+      `INSERT OR IGNORE INTO activity_events
+        (chain_id, block_number, log_index, tx_hash, kind,
+         loan_id, offer_id, actor, args_json, block_at,
+         asset, asset_type, amount, amount_max, token_id, quantity, vault_emitter)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(...row)
+      .run();
     if ((result.meta?.changes ?? 0) > 0) inserted++;
   }
   await writeParticipants(env.DB, chainId, participants);
   return inserted;
 }
 
+/** One `activity_events` row, in the insert's column order. */
+type ActivityRow = (string | number | null)[];
+
+/** Rows in one bulk insert: a few hundred bytes each, so the bound JSON stays
+ *  well inside D1's 2 MB value ceiling. */
+const ACTIVITY_ROWS_PER_STATEMENT = 250;
+
 /**
- * The statements that record `logs` in the ledger, one insert per log, and
- * the wallets each one names. {@link recordActivityEvents} runs them as the
- * scan goes; a range read late puts them in the one batch that says the range
- * was read (`vaultEventGaps.ts`). Both write the same rows.
+ * The statements that insert `rows`, many rows to a statement, for a batch
+ * whose size must not follow the number of events it records: D1 counts every
+ * statement of a batch against the invocation's allowance.
  */
-async function activityRowStatements(
+function activityInsertStatements(db: D1Database, rows: readonly ActivityRow[]): D1PreparedStatement[] {
+  const out: D1PreparedStatement[] = [];
+  for (let i = 0; i < rows.length; i += ACTIVITY_ROWS_PER_STATEMENT) {
+    out.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO activity_events
+            (chain_id, block_number, log_index, tx_hash, kind,
+             loan_id, offer_id, actor, args_json, block_at,
+             asset, asset_type, amount, amount_max, token_id, quantity, vault_emitter)
+           SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'),
+                  json_extract(value, '$[3]'), json_extract(value, '$[4]'), json_extract(value, '$[5]'),
+                  json_extract(value, '$[6]'), json_extract(value, '$[7]'), json_extract(value, '$[8]'),
+                  json_extract(value, '$[9]'), json_extract(value, '$[10]'), json_extract(value, '$[11]'),
+                  json_extract(value, '$[12]'), json_extract(value, '$[13]'), json_extract(value, '$[14]'),
+                  json_extract(value, '$[15]'), json_extract(value, '$[16]')
+             FROM json_each(?)`,
+        )
+        .bind(JSON.stringify(rows.slice(i, i + ACTIVITY_ROWS_PER_STATEMENT))),
+    );
+  }
+  return out;
+}
+
+/**
+ * The ledger rows of `logs`, one per log, and the wallets each one names.
+ * {@link recordActivityEvents} inserts them as the scan goes; a range read
+ * late puts them in the one batch that says the range was read
+ * (`vaultEventGaps.ts`). Both write the same rows.
+ */
+async function activityRows(
   logs: readonly DecodedLog[],
   env: Env,
   chainId: number,
   blockTimestamps: Map<bigint, number>,
   opts: { vaultEmitted?: boolean },
-): Promise<{ events: D1PreparedStatement[]; participants: ParticipantRow[] }> {
+): Promise<{ events: ActivityRow[]; participants: ParticipantRow[] }> {
   // T-086 Round-8 §19.7e + Codex round-16 P2 #2 — `OfferConsumedBySale`
   // events carry only (offerId, executor) in args. The executor is the
   // protocol's CollateralListingExecutor singleton — never the
@@ -8673,7 +8717,7 @@ async function activityRowStatements(
   // activityValue.ts for why not in the client).
   const valueCtx = await loadActivityValueContext(env, chainId, [...logs]);
 
-  const events: D1PreparedStatement[] = [];
+  const events: ActivityRow[] = [];
   // #3677 — each event's participants, written beside it so `/activity?wallet=`
   // can answer for a wallet.
   const participantWrites: ParticipantRow[] = [];
@@ -8690,34 +8734,25 @@ async function activityRowStatements(
     const v = activityValue(log.eventName, args as Record<string, unknown>, valueCtx);
     const argsJson = serializeArgs(args);
     const blockAt = chainTimeOf(blockTimestamps, log.blockNumber);
-    events.push(
-      env.DB.prepare(
-        `INSERT OR IGNORE INTO activity_events
-          (chain_id, block_number, log_index, tx_hash, kind,
-           loan_id, offer_id, actor, args_json, block_at,
-           asset, asset_type, amount, amount_max, token_id, quantity, vault_emitter)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-        .bind(
-          chainId,
-          Number(log.blockNumber),
-          log.logIndex,
-          log.transactionHash.toLowerCase(),
-          log.eventName,
-          loanId,
-          offerId,
-          actor,
-          argsJson,
-          blockAt,
-          v.asset,
-          v.assetType,
-          v.amount,
-          v.amountMax,
-          v.tokenId,
-          v.quantity,
-          opts.vaultEmitted ? ((log as { emitter?: string }).emitter ?? null) : null,
-        ),
-    );
+    events.push([
+      chainId,
+      Number(log.blockNumber),
+      log.logIndex,
+      log.transactionHash.toLowerCase(),
+      log.eventName,
+      loanId,
+      offerId,
+      actor,
+      argsJson,
+      blockAt,
+      v.asset,
+      v.assetType,
+      v.amount,
+      v.amountMax,
+      v.tokenId,
+      v.quantity,
+      opts.vaultEmitted ? ((log as { emitter?: string }).emitter ?? null) : null,
+    ]);
   }
   return { events, participants: participantWrites };
 }
@@ -9556,8 +9591,10 @@ async function fillStatementPricesStep(
 
 /** What reading one piece of a late vault-event range costs: its log read and
  *  its blocks' times (external); the range, the vault record, the block's
- *  stored events, the inbox insert, the value reads and the batch (D1). */
-const GAP_PIECE_COST: Cost = { external: 1 + GAP_BLOCK_TIMES_PER_PIECE, d1Queries: 8 };
+ *  stored events, the inbox insert, two value reads, and the batch of six:
+ *  the rows, their wallets and the range's own four (D1). The inserts carry
+ *  many rows each, so this holds however many events a block has. */
+const GAP_PIECE_COST: Cost = { external: 1 + GAP_BLOCK_TIMES_PER_PIECE, d1Queries: 12 };
 
 /**
  * Read some of the ranges whose vault events a provider refused
@@ -9604,8 +9641,8 @@ async function healVaultEventGapStep(
           nowSec,
         ),
       recordStatements: async (logs, times) => {
-        const rows = await activityRowStatements(logs, env, chainId, times, { vaultEmitted: true });
-        return [...rows.events, ...participantStatements(env.DB, chainId, rows.participants)];
+        const rows = await activityRows(logs, env, chainId, times, { vaultEmitted: true });
+        return [...activityInsertStatements(env.DB, rows.events), ...participantStatements(env.DB, chainId, rows.participants)];
       },
     });
   } catch (err) {

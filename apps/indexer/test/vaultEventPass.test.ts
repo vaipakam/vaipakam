@@ -415,6 +415,27 @@ describe('a range whose vault events the provider refused', () => {
     expect(vaultRows(h)).toEqual(healed);
   });
 
+  it('records a block with many events in the same few statements as one with two', async () => {
+    quiet();
+    const cost = async (events: FixtureLog[]) => {
+      const h = chainDb();
+      await passAt(h, 0, platform, events, [], { refusing: true });
+      const batches: number[] = [];
+      const batch = h.d1.batch.bind(h.d1);
+      h.d1.batch = ((list: never[]) => (batches.push(list.length), batch(list))) as never;
+      const budget = createBudget('test pass', { external: 500, d1Queries: 500 });
+      await passAt(h, 61, platform, events, [], { budget });
+      expect(vaultRows(h)).toHaveLength(events.length);
+      return { largest: Math.max(...batches), left: budget.d1Queries.remaining };
+    };
+    const many = Array.from({ length: 300 }, (_, i) => locked(ALICE_VAULT, A, i + 1, ALICE));
+    const two = await cost(many.slice(0, 2));
+    const lots = await cost(many);
+    expect(lots.largest).toBeLessThanOrEqual(two.largest + 1);
+    expect(lots.largest).toBeLessThan(12);
+    expect(two.left - lots.left).toBeLessThanOrEqual(8);
+  });
+
   it('reads nothing late when the pass cannot afford it, and leaves the range open', async () => {
     quiet();
     const h = chainDb();

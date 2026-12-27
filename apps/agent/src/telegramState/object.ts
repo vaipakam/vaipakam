@@ -22,7 +22,7 @@ import type { GoalInput } from '@vaipakam/lib/goals';
 import type { AlertSettingValues } from '../alertLessening';
 import { GoalStore, type Goal, type GoalDeleteOutcome, type GoalLimits, type GoalSaveOutcome } from './goals';
 import type { OwnerRequest } from './ownerLists';
-import { SettingsChangeStore, type SettingsChange, type SettleResult } from './settingsChanges';
+import { SettingsChangeStore, type NotedSave, type SettingsChange, type SettleResult } from './settingsChanges';
 import { WatchStore, type WatchAddOutcome, type WatchedLoan, type WatchLimits, type WatchRemoveOutcome, type WatchRow, type WatchUpdate } from './watches';
 import {
   TelegramStateStore,
@@ -167,6 +167,15 @@ export class TelegramState extends DurableObject {
   }
 
   // ─── Alert-settings changes that wait ─────────────────────────────────
+  noteSettingsSave(wallet: string, chainId: number, issuedAt: number, over: number, touched: string[], now: number): void {
+    this.settings.noteSettingsSave(wallet, chainId, issuedAt, over, touched, now);
+  }
+  unsettledSaves(notedBy: number, limit: number): NotedSave[] {
+    return this.settings.unsettledSaves(notedBy, limit);
+  }
+  dropSettingsSave(wallet: string, chainId: number, issuedAt: number): void {
+    this.settings.dropSettingsSave(wallet, chainId, issuedAt);
+  }
   settleSettings(
     wallet: string,
     chainId: number,

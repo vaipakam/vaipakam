@@ -352,6 +352,81 @@ describe('saveAlertSettings on a protected account', () => {
     });
   });
 
+  it('settles a stored save later when its settling failed, and keeps what it left waiting', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const due = NOW + 2 * DAY;
+    const unsettled = async (over: Parameters<ReturnType<typeof setup>['save']>[0], at: number) => {
+      const s = setup();
+      await s.save({ notify_vault_outflow: false }, 100);
+      vi.spyOn(s.state, 'settleSettings').mockRejectedValueOnce(new Error('lost'));
+      expect(await s.save(over, 200, at)).toMatchObject({ kind: 'saved' });
+      return s;
+    };
+    // The save left the waiting part alone: it is written when its wait ends.
+    const kept = await unsettled({ notify_maturity_approaching: true }, NOW + DAY);
+    expect(await applyDueSettingsChanges(kept.deps(NOW + DAY + 3600))).toBe(0);
+    expect(await applyDueSettingsChanges(kept.deps(due))).toBe(1);
+    expect(kept.row()).toMatchObject({ due: 1, outflow: 0 });
+    expect(kept.sent).toHaveLength(2);
+
+    // The wait ended first: the owner is told again and it waits anew.
+    const late = await unsettled({ notify_maturity_approaching: true }, due - 60);
+    expect(await applyDueSettingsChanges(late.deps(due))).toBe(0);
+    expect(await applyDueSettingsChanges(late.deps(due + 3600))).toBe(0);
+    expect(await applyDueSettingsChanges(late.deps(due + 3900))).toBe(0);
+    expect(await applyDueSettingsChanges(late.deps(due + 3900 + 2 * DAY))).toBe(1);
+    expect(late.row()!.outflow).toBe(0);
+
+    // The save chose the waiting part itself: it is not undone.
+    const chosen = await unsettled({ notify_vault_outflow: true }, NOW + DAY);
+    expect(await applyDueSettingsChanges(chosen.deps(NOW + DAY + 3600))).toBe(0);
+    expect(await applyDueSettingsChanges(chosen.deps(due + DAY))).toBe(0);
+    expect(chosen.row()!.outflow).toBe(1);
+
+    // A save nobody settled counts for the next one too.
+    const under = await unsettled({ notify_vault_outflow: true }, NOW + DAY);
+    expect(await under.save({ notify_maturity_approaching: true }, 300, NOW + DAY)).toMatchObject({ waiting: null });
+    expect(under.settings.unsettledSaves(due, 5)).toEqual([]);
+
+    // The next one unsettled as well: both count when they are settled later.
+    const two = await unsettled({ notify_vault_outflow: true }, NOW + DAY);
+    vi.spyOn(two.state, 'settleSettings').mockRejectedValueOnce(new Error('lost'));
+    await two.save({ notify_maturity_approaching: true }, 300, NOW + DAY);
+    expect(await applyDueSettingsChanges(two.deps(NOW + DAY + 3600))).toBe(0);
+    expect(two.settings.unsettledSaves(due, 5)).toEqual([]);
+    expect(await applyDueSettingsChanges(two.deps(due + DAY))).toBe(0);
+    expect(two.row()!.outflow).toBe(1);
+  });
+
+  it('lets a save that was not stored, or whose waiting part was not recorded, change nothing that waits', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const s = setup();
+    await s.save({ notify_vault_outflow: false }, 100);
+    s.knobs.failWrites = true;
+    await expect(s.save({ notify_vault_outflow: true }, 200)).rejects.toThrow('D1 down');
+    s.knobs.failWrites = false;
+    expect(await s.save({ notify_maturity_approaching: true }, 300)).toMatchObject({ waiting: { fields: ['vault-outflow'] } });
+    vi.spyOn(s.state, 'settleSettings').mockRejectedValueOnce(new Error('lost'));
+    await expect(s.save({ notify_vault_outflow: false }, 400)).rejects.toThrow('lost');
+    expect(await applyDueSettingsChanges(s.deps(NOW + 3600))).toBe(0);
+    expect(await applyDueSettingsChanges(s.deps(NOW + 2 * DAY))).toBe(1);
+    expect(s.row()!.outflow).toBe(0);
+  });
+
+  it('stores nothing when the save cannot be noted, and forgets a noted one that was never stored', async () => {
+    const s = setup();
+    vi.spyOn(s.state, 'noteSettingsSave').mockRejectedValueOnce(new Error('down'));
+    await expect(s.save({ notify_maturity_approaching: true }, 100)).rejects.toThrow('down');
+    expect(s.row()).toBeFalsy();
+    await s.save({ notify_vault_outflow: false }, 200);
+    s.knobs.failWrites = true;
+    await expect(s.save({ notify_vault_outflow: true }, 300)).rejects.toThrow('D1 down');
+    s.knobs.failWrites = false;
+    expect(await applyDueSettingsChanges(s.deps(NOW + 3600))).toBe(0);
+    expect(s.settings.unsettledSaves(NOW + DAY, 5)).toEqual([]);
+    expect(await applyDueSettingsChanges(s.deps(NOW + 2 * DAY))).toBe(1);
+  });
+
   it('never writes a waiting field this version does not know', async () => {
     const s = setup();
     await s.save({ notify_maturity_approaching: true }, 100);
