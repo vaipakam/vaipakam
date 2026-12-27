@@ -24,7 +24,7 @@
 
 import type { Abi, Address, PublicClient } from 'viem';
 import { MetricsFacetABI } from '@vaipakam/contracts/abis';
-import { deadlineClient } from './batchRead';
+import { PastRunDeadline, deadlineClient } from './batchRead';
 import { boundedCall } from './passReader';
 import { priorStageCutoffMs } from './runWindow';
 import { chainIdForDiamond, noteRead } from './decisionRecord';
@@ -163,7 +163,9 @@ function noteWindow(diamond: Address, ids: readonly bigint[], at: WindowAt, bloc
 export const ROUND_MS = 15_000;
 
 /** One network's active-loan list at one block. Each part is read once, when
- *  first asked for. */
+ *  first asked for, and asked for one at a time: each caller waits for a part,
+ *  or starts it, only until its own `cutoff`. So a caller that ran out of time
+ *  asks for nothing more, and one with time left goes on from what is there. */
 class LoanRound {
   readonly openedAt = Date.now();
   #head?: Promise<{ number: bigint; time: bigint }>;
@@ -175,26 +177,33 @@ class LoanRound {
     private readonly diamond: Address,
   ) {}
 
-  head(): Promise<{ number: bigint; time: bigint }> {
-    return (this.#head ??= this.client.getBlock().then((b) => {
-      if (b.number === null) throw new Error('the head block carries no number');
-      return { number: b.number, time: b.timestamp };
-    }));
+  head(cutoff: number): Promise<{ number: bigint; time: bigint }> {
+    return boundedCall(cutoff, 'the active-loan head', () => {
+      return (this.#head ??= this.client.getBlock().then((b) => {
+        if (b.number === null) throw new Error('the head block carries no number');
+        return { number: b.number, time: b.timestamp };
+      }));
+    });
   }
 
-  total(): Promise<bigint> {
-    return (this.#total ??= this.head().then((h) => readCount(this.client, this.diamond, h.number)));
+  async total(cutoff: number): Promise<bigint> {
+    const { number } = await this.head(cutoff);
+    return boundedCall(cutoff, 'the active-loan count', () => (this.#total ??= readCount(this.client, this.diamond, number)));
   }
 
   /** The ids of a window. Kept by page, so passes with windows of different
    *  sizes still share what their windows have in common. */
-  async pages(at: WindowAt): Promise<bigint[]> {
-    const read = pageReader(this.client, this.diamond, (await this.head()).number);
-    return readPages((cursor, limit) => {
-      let page = this.#pages.get(cursor);
-      if (!page) this.#pages.set(cursor, (page = read(cursor, limit)));
-      return page;
-    }, at);
+  async pages(at: WindowAt, cutoff: number): Promise<bigint[]> {
+    const read = pageReader(this.client, this.diamond, (await this.head(cutoff)).number);
+    return readPages(
+      (cursor, limit) =>
+        boundedCall(cutoff, 'the active-loan window', () => {
+          let page = this.#pages.get(cursor);
+          if (!page) this.#pages.set(cursor, (page = read(cursor, limit)));
+          return page;
+        }),
+      at,
+    );
   }
 }
 
@@ -208,8 +217,9 @@ export function resetLoanRounds(): void {
 /**
  * `read` on this round's list. A round is dropped once a read of it fails,
  * and a pass that did not open it then asks once more: another pass's bad
- * read is not its own. A client that is not a network's ordinary session
- * shares nothing.
+ * read is not its own. A caller past its own cutoff says nothing of the
+ * round, which stays for the others. A client that is not a network's ordinary
+ * session shares nothing.
  */
 async function inRound<T>(client: PublicClient, diamond: Address, read: (round: LoanRound) => Promise<T>): Promise<T> {
   const network = sessionNetwork(client);
@@ -222,6 +232,7 @@ async function inRound<T>(client: PublicClient, diamond: Address, read: (round: 
     try {
       return await read(round);
     } catch (err) {
+      if (err instanceof PastRunDeadline) throw err;
       if (rounds.get(key) === round) rounds.delete(key);
       if (opened || last) throw err;
       return attempt(true);
@@ -240,25 +251,21 @@ export function sharedActiveWindow(
   cutoff: number,
   size: number = SCAN_WINDOW,
 ): Promise<{ ids: bigint[]; blockNumber: bigint; blockTime: bigint; window: ScanWindow }> {
-  return boundedCall(cutoff, 'the active-loan window', () =>
-    inRound(client, diamond, async (round) => {
-      const head = await round.head();
-      const at = windowAt(await round.total(), visit, size);
-      const ids = await round.pages(at);
-      noteWindow(diamond, ids, at, head.number);
-      return { ids, blockNumber: head.number, blockTime: head.time, window: at.window };
-    }),
-  );
+  return inRound(client, diamond, async (round) => {
+    const head = await round.head(cutoff);
+    const at = windowAt(await round.total(cutoff), visit, size);
+    const ids = await round.pages(at, cutoff);
+    noteWindow(diamond, ids, at, head.number);
+    return { ids, blockNumber: head.number, blockTime: head.time, window: at.window };
+  });
 }
 
 /** The window of a network with no active loan this round, or null when it
  *  has one: a pass over loans asks this first, and ends before it reads
  *  anything of its own. */
 export function emptyLoanWindow(client: PublicClient, diamond: Address, visit: number, cutoff: number): Promise<ScanWindow | null> {
-  return boundedCall(cutoff, 'the active-loan count', () =>
-    inRound(client, diamond, async (round) => {
-      const total = await round.total();
-      return total === 0n ? windowAt(total, visit).window : null;
-    }),
-  );
+  return inRound(client, diamond, async (round) => {
+    const total = await round.total(cutoff);
+    return total === 0n ? windowAt(total, visit).window : null;
+  });
 }

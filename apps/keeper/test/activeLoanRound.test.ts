@@ -25,7 +25,7 @@ let clock = T0;
 /** A network of `total` loans whose head is one block higher each time it is asked. */
 function network(total: number) {
   const asked: string[] = [];
-  const state = { head: 100, fail: 0, hang: false };
+  const state = { head: 100, fail: 0, hang: false, hold: null as Promise<void> | null };
   const fetchFn = (async (_url: string, init: RequestInit) => {
     const { id, method, params } = JSON.parse(String(init.body)) as { id: number; method: string; params: [{ data: Hex }, Hex] };
     const reply = (result: unknown) => Response.json({ jsonrpc: '2.0', id, result });
@@ -36,6 +36,7 @@ function network(total: number) {
     if (method === 'eth_getBlockByNumber' || method === 'eth_blockNumber') {
       asked.push('head');
       state.head += 1;
+      await state.hold;
       const number = `0x${state.head.toString(16)}`;
       return reply(method === 'eth_blockNumber' ? number : { number, timestamp: `0x${(1_000 + state.head).toString(16)}`, transactions: [] });
     }
@@ -132,6 +133,20 @@ describe('the shared active-loan list', () => {
     n.state.hang = true;
     void sharedActiveWindow(n.client(), DIAMOND, 0, NO_CUTOFF);
     await expect(sharedActiveWindow(n.client(), DIAMOND, 0, Date.now() + 30)).rejects.toBeInstanceOf(PastRunDeadline);
+  });
+
+  it('a pass past its cutoff asks for nothing more; one with time left goes on from what was read', async () => {
+    vi.restoreAllMocks();
+    const n = network(windowFor(300));
+    let answer = () => {};
+    n.state.hold = new Promise((done) => (answer = done));
+    await expect(sharedActiveWindow(n.client(), DIAMOND, 0, Date.now() + 30, windowFor(300))).rejects.toBeInstanceOf(PastRunDeadline);
+    answer();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(n.asked).toEqual(['chainId', 'head']);
+    const next = await sharedActiveWindow(n.client(), DIAMOND, 0, NO_CUTOFF);
+    expect(next.ids).toHaveLength(SCAN_WINDOW);
+    expect(n.asked.slice(2)).toEqual(['getActiveLoansCount@101', 'getActiveLoansPaginated@101', 'getActiveLoansPaginated@101']);
   });
 
   it('answers an empty network from the count alone, and says nothing of one with loans', async () => {
