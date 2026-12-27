@@ -2123,6 +2123,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
       - name: Certificate watch tests
         run: node --test ops/cert-watch/test/*.test.mjs
 
@@ -2141,6 +2146,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
 
       - name: Cross-watch tests
         run: node --test ops/cross-watch/test/*.test.mjs
