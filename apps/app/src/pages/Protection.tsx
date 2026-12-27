@@ -16,10 +16,9 @@
  *     second click cannot resubmit against the old state.
  */
 import { useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ShieldCheck, LoaderCircle, Lock } from 'lucide-react';
-import { isAddress, recoverTypedDataAddress, type Abi } from 'viem';
+import { recoverTypedDataAddress, type Abi } from 'viem';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { wouldArriveShort } from '../data/leastArrives';
 import { VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
@@ -27,9 +26,7 @@ import {
   directAuth,
   protectionCall,
   recoveryCall,
-  replacementArgs,
   VAULT_CHANGE,
-  VAULT_PROTECT_ERRORS_ABI,
   VAULT_SETTING,
   VAULT_SIGNER,
 } from '@vaipakam/lib/protectedAccountView';
@@ -49,11 +46,12 @@ import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { POSITION_NFT_ABI } from '../contracts/positionNft';
+import { AddressAction, Feedback, LockCard, ReplacementCard } from '../components/AccountSteps';
 import { DepositoryCard } from '../components/DepositoryCard';
+import { useProtectionWrites, useRunner, VAULT_WRITE_ABI } from '../data/protectionWrites';
 import { useTokenMeta } from '../contracts/erc20';
 import { captureTxError } from '../lib/errors';
 import { formatDateTime, formatExactSpan, formatTokenAmount, shortAddress } from '../lib/format';
-import { SECOND_READ_DELAY_MS } from '../chain/receiptSync';
 import { useLatestAttempt } from '../lib/useLatestAttempt';
 import { useNowSec } from '../hooks/useNowSec';
 import { EmptyState, UnavailableState } from '../components/EmptyState';
@@ -62,8 +60,9 @@ import {
   ASSET_KIND,
   changeStatus,
   chainNowOf,
-  hasReplacement,
   isManager,
+  isSignerOf,
+  lockOffer,
   payoutStatus,
   cosignOffer,
   replacementStage,
@@ -79,33 +78,6 @@ import { assertFiguresReadThroughWallet, beginFlow, type ReadGeneration } from '
 const DAY = 86_400;
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-/** The vault's write ABI plus every error its protected-mode contracts raise,
- *  so a refused step names its reason. */
-const VAULT_WRITE_ABI = [...(VaipakamVaultImplementationABI as Abi), ...VAULT_PROTECT_ERRORS_ABI] as Abi;
-
-/**
- * #3379 B2 — protected mode's writes. The record lives in the account's vault:
- * each write is the vault's `protect(bytes)` carrying one protection call,
- * authorized directly by the connected wallet (`directAuth`), and sent to the
- * ACCOUNT's vault whoever sends it (the owner, a signer, a nominee). Every
- * write that changes the posture (a switch-on, a raised delay, a lock, an
- * unlock, a switch-off, a completed move) applies its platform side in the
- * same transaction (Codex #3489 r9, r10, r12, r16), so the app never sends
- * the Diamond's `applyProtection` itself.
- */
-function useProtectionWrites(vault: `0x${string}` | null) {
-  const { address } = useActiveChain();
-  const { write } = useDiamondWrite();
-  /** `fn` with `args` and the connected wallet's own authorization. */
-  const protect = (flow: ReadGeneration, fn: string, args: readonly unknown[] = []) => {
-    if (!vault || !address) throw new Error(copy.protection.unavailable);
-    return write(flow, 'protect', [protectionCall(fn, [...args, directAuth(address)])], {
-      target: { address: vault, abi: VAULT_WRITE_ABI },
-    });
-  };
-  return { protect, write };
-}
-
 /** `ProtectedAccountFacet.CHANGE_COSIGN_OFF`, as `cancelSettingChange` takes it. */
 const CHANGE_COSIGN_OFF = 4;
 
@@ -113,54 +85,6 @@ const when = (at: bigint): string => (at > 0n ? formatDateTime(Number(at)) : cop
 // The configured delay exactly (the contract accepts any second count in
 // its bounds), never rounded to whole days.
 const days = (seconds: number): string => formatExactSpan(seconds);
-
-/** Shared write runner: busy through the second read, error on failure. */
-function useRunner() {
-  const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-  async function run(fn: (flow: ReadGeneration) => Promise<unknown>) {
-    // The step starts on the click that calls this (#4431): its sends carry
-    // this generation unless the caller captured its own earlier.
-    const flow = beginFlow();
-    setBusy(true);
-    setError(null);
-    setDone(false);
-    let wrote = false;
-    try {
-      await fn(flow);
-      wrote = true;
-      setDone(true);
-      await queryClient.invalidateQueries({ queryKey: ['protectedAccount'] });
-      await new Promise((r) => setTimeout(r, SECOND_READ_DELAY_MS));
-      await queryClient.invalidateQueries({ queryKey: ['protectedAccount'] });
-    } catch (err) {
-      if (!wrote) setError(captureTxError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { busy, error, done, run };
-}
-
-function Feedback({ error, done }: { error: string | null; done: boolean }) {
-  if (error) {
-    return (
-      <div className="banner banner-danger" role="alert">
-        <span className="banner-body">{error}</span>
-      </div>
-    );
-  }
-  if (done) {
-    return (
-      <p className="muted" role="status">
-        {copy.protection.done}
-      </p>
-    );
-  }
-  return null;
-}
 
 /** One queued payout's amount, in the asset's own units. */
 function PayoutAmount({ row, amount = row.amount }: { row: PendingPayoutRow; amount?: bigint }) {
@@ -181,44 +105,6 @@ function PayoutAmount({ row, amount = row.amount }: { row: PendingPayoutRow; amo
       {row.kind === ASSET_KIND.ERC1155 ? `${row.amount.toString()} × ` : ''}
       {shortAddress(row.asset)} #{row.tokenId.toString()}
     </>
-  );
-}
-
-/** A single-address input with its own validation. */
-function AddressAction({
-  placeholder,
-  label,
-  disabled,
-  onSubmit,
-}: {
-  placeholder: string;
-  label: string;
-  disabled: boolean;
-  onSubmit: (a: `0x${string}`) => void;
-}) {
-  const [value, setValue] = useState('');
-  const valid = isAddress(value.trim());
-  return (
-    <form
-      className="cluster"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (valid) onSubmit(value.trim() as `0x${string}`);
-      }}
-    >
-      <input
-        className="input"
-        value={value}
-        placeholder={placeholder}
-        aria-label={placeholder}
-        onChange={(e) => setValue(e.target.value)}
-        aria-invalid={value !== '' && !valid}
-      />
-      <button type="submit" className="btn btn-secondary" disabled={disabled || !valid}>
-        {label}
-      </button>
-      {value !== '' && !valid ? <span className="muted">{copy.protection.invalidAddress}</span> : null}
-    </form>
   );
 }
 
@@ -562,11 +448,6 @@ function PayoutQueueWhileOff({ account, snap }: { account: `0x${string}`; snap: 
   );
 }
 
-/** Whether `who` is one of the account's secondary signers, as read. */
-function isSignerOf(snap: ProtectedAccountSnapshot, who: string | undefined): boolean {
-  return Boolean(who && snap.signers?.some((s) => s.signer.toLowerCase() === who.toLowerCase()));
-}
-
 function AccountView({
   account,
   snap,
@@ -597,18 +478,7 @@ function AccountView({
   const mayApply = manager && !loosenBlocked;
   const signer = isSignerOf(snap, address);
   const canGuard = manager || signer;
-  // A lock a signer holds bars the owner's wallet from cancelling or
-  // redirecting a replacement; a lock by the owner's wallet (or its keeper)
-  // does not, so a signer may lock over it.
-  const lockedBySigner = Boolean(
-    snap.signers?.some((s) => s.signer.toLowerCase() === record.lockedBy.toLowerCase()),
-  );
-  const signerMayLockOver = signer && record.locked && !lockedBySigner;
-  // The one rule for stopping or redirecting a replacement (the contract's
-  // cancelReplacement and proposeReplacement): a recovery signer always may;
-  // the manager may unless a signer holds a lock on the account.
-  const managerHeldBySignerLock = manager && !signer && record.locked && lockedBySigner;
-  const mayStopOrRedirectMove = signer || (manager && !managerHeldBySignerLock);
+  const lock = lockOffer(account, snap, address);
   const [delayChoice, setDelayChoice] = useState(Math.round(record.delaySeconds / DAY) || 3);
   const bounds = snap.delayBounds ?? { min: 2 * DAY, max: 5 * DAY };
   const dayOptions: number[] = [];
@@ -619,9 +489,6 @@ function AccountView({
   const ptx = (fn: string, args: readonly unknown[] = []) => run((flow) => protect(flow, fn, args));
   /** The owner's further step: apply a change that has waited. */
   const applyChange = (kind: number, who: `0x${string}`) => ptx('applyChange', [kind, who]);
-  const repl = snap.replacement;
-  // One verdict for where the move stands, by the contract's completion rule.
-  const replStage = repl && hasReplacement(repl) ? replacementStage(repl, record, account, snap.signers, now) : null;
 
   return (
     <div className="stack">
@@ -666,14 +533,8 @@ function AccountView({
       {manager && record.locked && !cooling ? (
         <p className="muted" role="status">{p.lockedLoosenNote}</p>
       ) : null}
-      {(canGuard && !record.locked) || signerMayLockOver ? (
-        <section className="card">
-          <h2 className="card-title">{p.lockTitle}</h2>
-          <p>{signerMayLockOver ? p.lockOverBody : p.lockBody}</p>
-          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => ptx('lock', [])}>
-            {asSigner ? p.lockAccount : p.lockNow}
-          </button>
-        </section>
+      {lock ? (
+        <LockCard over={lock === 'over'} byOwner={!asSigner} busy={busy} onLock={() => ptx('lock', [])} />
       ) : null}
       {manager && record.locked && snap.waiting && !snap.waiting.unlock ? (
         <section className="card">
@@ -880,60 +741,7 @@ function AccountView({
         ) : null}
       </section>
 
-      <section className="card">
-        <h2 className="card-title">{p.replacementTitle}</h2>
-        {repl === null ? (
-          // The account record read but the proposal did not: a live
-          // takeover proposal may exist, so this is stated as unknown,
-          // never as "no move proposed".
-          <p className="banner banner-warn">{p.replacementUnknown}</p>
-        ) : !hasReplacement(repl) ? (
-          <p className="muted">{p.replacementNone}</p>
-        ) : (
-          <>
-            <p>{p.replacementLine(shortAddress(repl!.nominee), repl!.approvals, repl!.threshold)}</p>
-            {replStage === 'scheduled' || replStage === 'due' ? <p>{p.replacementReady(when(repl!.readyAt), when(repl!.lapsesAt))}</p> : null}
-            {replStage === 'lapsed' ? <p className="banner banner-warn">{p.replacementLapsed}</p> : null}
-            {replStage === 'quorumLost' ? <p className="banner banner-warn">{p.replacementQuorumLost}</p> : null}
-            {replStage === 'nomineeIsSigner' ? <p className="banner banner-warn">{p.replacementNomineeIsSigner}</p> : null}
-            {replStage === null ? <p className="banner banner-warn">{p.replacementStageUnknown}</p> : null}
-            {signer ? (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => ptx('replacement', replacementArgs('approve', repl!.nominee))}
-              >
-                {p.approveReplacement}
-              </button>
-            ) : null}
-            {managerHeldBySignerLock ? (
-              <p className="muted" role="status">{p.signerLockHoldsMove}</p>
-            ) : null}
-            {mayStopOrRedirectMove ? (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => ptx('replacement', replacementArgs('cancel', repl!.nominee))}
-              >
-                {p.cancel}
-              </button>
-            ) : null}
-          </>
-        )}
-        {/* A secondary signer proposes (approved by a signer majority); the
-            manager may also propose its own move, which waits the delay, but
-            not while a signer holds a lock on the account. */}
-        {mayStopOrRedirectMove && repl !== null && !hasReplacement(repl) ? (
-          <AddressAction
-            placeholder={p.nomineePlaceholder}
-            label={p.proposeReplacement}
-            disabled={busy}
-            onSubmit={(a) => ptx('replacement', replacementArgs('propose', a))}
-          />
-        ) : null}
-      </section>
+      <ReplacementCard account={account} snap={snap} now={now} busy={busy} act={ptx} />
     </div>
   );
 }
@@ -1020,6 +828,9 @@ function OwnHolderLock({ snap, holder }: { snap: ProtectedAccountSnapshot; holde
             </p>
           ) : null}
           <div className="cluster">
+            {lock.lower && lock.vaultDecides === false && changeStatus(lock.lower, now) === 'ready'
+              ? button(p.nftApplyLower, () => nft('executeLockDelay', [holder]))
+              : null}
             {lock.locked ? unlockStep(lock) : button(p.nftLockNow, () => nft('lock', []), 'btn-danger')}
           </div>
         </>
@@ -1276,7 +1087,9 @@ function RecoveryAddressCard({ snap }: { snap: ProtectedAccountSnapshot }) {
     <section className="card" data-testid="recovery-address">
       <h2 className="card-title">{p.recoveryTitle}</h2>
       <p>{p.recoveryBody}</p>
-      <p className="muted">{p.recoveryClawbackNotInApp}</p>
+      <p>
+        <Link to={`/vault/recover-account?account=${address}`}>{p.recoverLink}</Link>
+      </p>
       {!vault ? (
         <div className="stack">
           <p>{p.recoveryNoVault}</p>

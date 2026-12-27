@@ -102,6 +102,10 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   'collectOfferRefund',
   // #3808 — a borrowing's unused reserve: the depositor's own money.
   'withdrawBorrowingReserve',
+  // A recovered account's money: each pays the account's own vault or its
+  // recovery address and opens nothing.
+  'withdrawLendingBalance',
+  'sweepRecovered',
   // #3808 — cancelling a queued gather of the caller's own loan: it opens
   // nothing and only stops a pending change from taking effect.
   'cancelGather',
@@ -254,6 +258,11 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   'depositToReady',
   // The holder lock's delay is a safety setting too (the PositionNFT).
   'setLockDelay',
+  // Applying a shorter wait the holder asked for, once it is due.
+  'executeLockDelay',
+  // The PositionNFT's move of a replaced account's tokens to the wallet that
+  // replaced it: it opens nothing, and the vault's record names the receiver.
+  'recover',
 ]);
 
 /**

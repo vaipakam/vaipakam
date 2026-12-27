@@ -336,9 +336,11 @@ async function fetchIndexedLoans(
  *  currently-held positions (visible within a block of the tx — the
  *  indexer's cron ingest lags 30–60s); the indexer contributes the
  *  history the chain can't enumerate. `data === null` only when BOTH
- *  sources are unavailable. */
-export function useMyLoansFull() {
-  const { readChain, address } = useActiveChain();
+ *  sources are unavailable. With `account`, the same list for an account
+ *  the wallet manages. */
+export function useMyLoansFull(account?: string) {
+  const { readChain, address: wallet } = useActiveChain();
+  const address = (account ?? wallet) as `0x${string}` | undefined;
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   const query = useQuery({
     queryKey: ['myLoans', readChain.chainId, address?.toLowerCase()],
@@ -511,8 +513,9 @@ export function useLoan(loanId: number | undefined) {
  *  by-current-holder rows are kept for that leg — never hidden
  *  behind a chain result that couldn't see them. `data === null`
  *  only when BOTH sources fail. */
-export function useMyOffersFull() {
-  const { readChain, address } = useActiveChain();
+export function useMyOffersFull(account?: string) {
+  const { readChain, address: wallet } = useActiveChain();
+  const address = (account ?? wallet) as `0x${string}` | undefined;
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   const query = useQuery({
     queryKey: ['myOffers', readChain.chainId, address?.toLowerCase()],

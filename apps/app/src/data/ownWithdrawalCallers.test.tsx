@@ -105,6 +105,8 @@ const account = (enabled = false, over: Record<string, unknown> = {}) => ({
   record: { enabled, locked: false, retired: false, requireCosign: false, delaySeconds: 172_800, controller: OWNER },
   payouts: [],
   escapeOpen: false,
+  paused: false,
+  escapeOpensAt: 0n,
   recovery: { inForce: null, pending: null, pendingAt: 0n, recovered: false },
   ...over,
 });
@@ -192,6 +194,13 @@ describe.each(callers)('$name’s withdrawal', ({ open, send }) => {
     await open();
     expect(host.textContent).toContain(w.limited(formatExactSpan(86_400)));
     expect(send().disabled).toBe(false);
+  });
+  it.each([false, true])('is off in a pause whose emergency exit is not open, and says so (protection on: %s)', async (enabled) => {
+    state.snap = account(enabled, { paused: true });
+    await open();
+    expect(host.textContent).toContain(w.paused);
+    expect(host.textContent).not.toContain('to your wallet');
+    expect(send().disabled).toBe(true);
   });
   it.each([false, true])('is off, and says why, while the limit can’t be read (protection on: %s)', async (enabled) => {
     state.snap = account(enabled);

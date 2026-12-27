@@ -43,7 +43,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { useActiveChain } from '../chain/useActiveChain';
-import { useNotifications } from '../data/notifications';
+import { useNotifications, type BellRow } from '../data/notifications';
 import { indexerConfigured, type IndexedNotification } from '../data/indexer';
 import {
   isNewer,
@@ -59,6 +59,7 @@ import { NotificationGatherDetail } from './NotificationGatherDetail';
 import { NotificationRefillDetail, REFILL_ROW_KINDS } from './NotificationRefillDetail';
 import { NotificationLoanChangeDetail } from './NotificationLoanChangeDetail';
 import { LinkChannelPrompt } from './LinkChannelPrompt';
+import { shortAddress } from '../lib/format';
 import { TERMS_ROW_KINDS, recordPartyOf } from '../lib/termsNotification';
 
 /** Cap the badge so a first-connect backlog reads "9+", not "237". */
@@ -170,6 +171,8 @@ export function NotificationBell() {
   // render would change identity anyway, recomputing `unreadCount` and
   // rebuilding `markAllRead` on every pass.
   const rows = useMemo(() => data?.notifications ?? [], [data?.notifications]);
+  // The ask to link a channel is about the wallet's own steps.
+  const ownRows = useMemo(() => rows.filter((r) => r.account === null), [rows]);
 
   // Unread = rows strictly newer than the persisted cursor.
   const unreadCount = useMemo(
@@ -178,14 +181,14 @@ export function NotificationBell() {
   );
 
   const markAllRead = useCallback(() => {
-    if (!address) return;
+    if (!address || data?.incomplete) return;
     const newest = newestCursorOf(rows);
     if (!newest) return;
     storeLastSeen(readChain.chainId, address, newest);
     // Only advance (never a needless re-render / regression) — same
     // guard the store applies.
     setLastSeen((prev) => (prev && !isNewer(newest, prev) ? prev : newest));
-  }, [address, readChain.chainId, rows]);
+  }, [address, readChain.chainId, rows, data?.incomplete]);
 
   // Opening the panel: snapshot the pre-open cursor (for the "new" dots).
   // Marking read is handled by the effect below — NOT here — so a panel
@@ -272,12 +275,15 @@ export function NotificationBell() {
             </div>
 
             <div className="notif-list">
-              {rows.length > 0 ? <LinkChannelPrompt rows={rows} onNavigate={() => setOpen(false)} /> : null}
+              {ownRows.length > 0 ? <LinkChannelPrompt rows={ownRows} onNavigate={() => setOpen(false)} /> : null}
+              {data?.incomplete ? (
+                <p className="notif-empty" data-testid="notif-managed-unread">{copy.notifications.managedUnread}</p>
+              ) : null}
               {data === undefined ? (
                 <p className="notif-empty">{copy.notifications.loading}</p>
               ) : data === null ? (
                 <p className="notif-empty">{copy.notifications.unavailable}</p>
-              ) : rows.length === 0 ? (
+              ) : rows.length === 0 ? data.incomplete ? null : (
                 <p className="notif-empty">{copy.notifications.empty}</p>
               ) : (
                 /* eslint-disable-next-line react-hooks/refs -- the
@@ -309,7 +315,7 @@ function NotificationRow({
   unread,
   onNavigate,
 }: {
-  row: IndexedNotification;
+  row: BellRow;
   unread: boolean;
   onNavigate: () => void;
 }) {
@@ -332,7 +338,9 @@ function NotificationRow({
     row.loanId != null
       ? copy.notifications.loanRef(row.loanId)
       : isReward && entryId !== null
-        ? copy.notifications.rewardRef(entryId)
+        ? row.account === null
+          ? copy.notifications.rewardRef(entryId)
+          : copy.notifications.managedReward(entryId)
         : null;
   // #2101 — a row the indexer DERIVED by checking its records against the
   // chain, not one it built from an announcement. The headline stays the
@@ -358,6 +366,11 @@ function NotificationRow({
       </span>
       <span className="notif-row-text">
         <span className="notif-row-title">{title}</span>
+        {row.account !== null ? (
+          <span className="notif-row-sub" data-testid="notif-row-account">
+            {copy.notifications.managedAccount(shortAddress(row.account))}
+          </span>
+        ) : null}
         {sub && isGather && row.loanId != null ? (
           <Link to={`/positions/${row.loanId}`} className="notif-row-sub" onClick={onNavigate}>
             {sub}
@@ -380,7 +393,9 @@ function NotificationRow({
   // A row with a loan id deep-links to its position (which re-verifies on
   // chain); a row without one (a future cron row) is a non-interactive
   // line rather than a dead link.
-  if (isReward) {
+  // The Claims page lists the connected wallet's own rewards, so a managed
+  // account's reward row is stated without a link there.
+  if (isReward && row.account === null) {
     return (
       <Link
         to="/claims"

@@ -93,6 +93,9 @@ const BasketAccept = lazy(() =>
 );
 const Desk = lazy(() => import('./pages/Desk').then((m) => ({ default: m.Desk })));
 const Vault = lazy(() => import('./pages/Vault').then((m) => ({ default: m.Vault })));
+const RecoverAccount = lazy(() =>
+  import('./pages/RecoverAccount').then((m) => ({ default: m.RecoverAccount })),
+);
 const Protection = lazy(() =>
   import('./pages/Protection').then((m) => ({ default: m.Protection })),
 );
@@ -254,6 +257,7 @@ export function App() {
         <Route path="/desk" element={<Desk />} />
         <Route path="/vault" element={<Vault />} />
         <Route path="/vault/protection" element={<Protection />} />
+        <Route path="/vault/recover-account" element={<RecoverAccount />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/statement" element={<Statement />} />
         <Route path="/vpfi" element={<Vpfi />} />

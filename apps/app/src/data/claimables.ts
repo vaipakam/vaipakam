@@ -64,6 +64,7 @@ import {
 import { readPositionHolderOn } from '../contracts/positionNft';
 import { borrowerClaimableStatus, readBasketRestHeld } from './basketRestHeld';
 import { CLAIM_PART, readClaimParts, readFinalLegWaits, readWaitingLeg, type ClaimPartLeft } from './claimParts';
+import { readAccountManager } from './positionManager';
 
 const REFRESH_MS = 30_000;
 
@@ -321,7 +322,7 @@ export function loanClaimRefetchInterval(loan: ClaimableLoan | null | undefined)
   return owedReadFailed(loan) ? OWED_RETRY_MS : false;
 }
 
-/** Probe ONE candidate: does `me` still hold this side's position NFT,
+/** Probe ONE candidate: does `me` manage the holder of this side's position,
  *  and what does `getClaimable` say it pays? The single implementation
  *  behind both the wallet-wide claim list and the loan page's own read
  *  (UX3-004 round 1 — the loan page must not scan the whole wallet to
@@ -335,12 +336,15 @@ export async function probeClaim(
   const isLender = loan.role === 'lender';
   const tokenId = isLender ? loan.lenderTokenId : loan.borrowerTokenId;
 
-  // 1. Does the wallet still hold this side's position NFT? A
+  // 1. Does the wallet still manage the account that holds this side's
+  //    position NFT (its own, or one moved to it)? A
   //    sold position isn't ours to claim; a retired one (#3205) means
   //    the side was already claimed — nothing either.
   try {
     const owner = await readPositionHolderOn(publicClient, diamond, BigInt(tokenId));
-    if (owner === 'gone' || owner.toLowerCase() !== me) return NONE;
+    if (owner === 'gone') return NONE;
+    const manager = await readAccountManager(publicClient, diamond, owner);
+    if (manager.toLowerCase() !== me) return NONE;
   } catch {
     return UNCONFIRMED;
   }

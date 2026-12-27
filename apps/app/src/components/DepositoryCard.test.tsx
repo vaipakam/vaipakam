@@ -75,6 +75,8 @@ const account = (over: Record<string, unknown> = {}) => ({
   record: { enabled: false, locked: false, retired: false, requireCosign: false, delaySeconds: 0, controller: OWNER },
   payouts: [],
   escapeOpen: false,
+  paused: false,
+  escapeOpensAt: 0n,
   recovery: { inForce: null, pending: null, pendingAt: 0n, recovered: false },
   ...over,
 });
@@ -138,6 +140,15 @@ describe('the vault card’s withdrawal', () => {
   });
   it('does not ask about an amount the vault could not release', async () => {
     await draw('500');
+    expect(state.asked).toEqual([]);
+    expect(button(copy.depository.withdraw)!.disabled).toBe(true);
+  });
+  it('is off in a pause, says so, and names no wallet the asset would go to', async () => {
+    state.snap = account({ paused: true });
+    await draw();
+    expect(host.textContent).toContain(w.paused);
+    expect(host.textContent).not.toContain('to withdraw now');
+    expect(host.textContent).not.toContain('to your wallet');
     expect(state.asked).toEqual([]);
     expect(button(copy.depository.withdraw)!.disabled).toBe(true);
   });
