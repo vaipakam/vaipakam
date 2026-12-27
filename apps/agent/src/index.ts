@@ -145,6 +145,7 @@ import {
 } from '@vaipakam/lib/d1Maintenance';
 import { createSchemaGate, schemaDeclineNotice } from '@vaipakam/lib/d1SchemaGate';
 import { runPeriodicPreNotify } from './periodicPreNotify';
+import { applyDueSettingsChanges, saveAlertSettings, type SaveResult } from './alertSettingsFlow';
 import { decidePushOptIn, handlePushStatus, servicePushStatus } from './pushRail';
 import { handlePasskeySignupStatus } from './passkeySignup';
 import { handle1inchQuote, handleQuoteReadiness } from './quoteProxy';
@@ -177,7 +178,6 @@ import {
   SettingsOrderUnavailableError,
   reserveTestAlert,
   hasStoredPushOptIn,
-  upsertThresholds,
 } from './db';
 import {
   consumeTelegramLinkCode,
@@ -240,6 +240,7 @@ import {
   requestRelink,
   requestUnlink,
   type ChannelDeps,
+  type PushText,
 } from './alertChannelFlow';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { withRequestReference } from '@vaipakam/lib/serviceErrors';
@@ -456,6 +457,13 @@ const worker = {
       (async () => applyDueChannelChanges(channelDeps(resolved)))().catch((err) => {
         // eslint-disable-next-line no-console
         console.error('[agent] applyDueChannelChanges pass failed:', redactedError(err));
+      }),
+    );
+    // The alert-settings changes whose protected-mode wait has passed.
+    ctx.waitUntil(
+      (async () => applyDueSettingsChanges({ ...channelDeps(resolved), db: resolved.DB }))().catch((err) => {
+        // eslint-disable-next-line no-console
+        console.error('[agent] applyDueSettingsChanges pass failed:', redactedError(err));
       }),
     );
     // #1722 — one warning to each chat whose recorded LOCK no keeper has
@@ -1008,6 +1016,7 @@ export function settingsChangeOf(parsed: PutThresholdsBody): AlertSettingsChange
             parsed.notify_vault_outflow === null ? ('default' as const) : parsed.notify_vault_outflow ? ('on' as const) : ('off' as const),
         }
       : {}),
+    ...(parsed.keep_waiting ? { keepWaiting: true as const } : {}),
   };
 }
 
@@ -1094,12 +1103,13 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
     );
   }
   const { write, push } = decision;
-  let outcome: Awaited<ReturnType<typeof upsertThresholds>>;
+  let outcome: SaveResult;
   try {
     // #3836 — the signed time rides the write, and the row takes the save
     // only when no later-signed save was applied: the order check and the
-    // change are one statement.
-    outcome = await upsertThresholds(env.DB, { ...write, issued_at: signed.req.issuedAt });
+    // change are one statement. What lessens a protected account's alerts
+    // waits there instead of being written (`alertSettingsFlow.ts`).
+    outcome = await saveAlertSettings({ ...channelDeps(env), db: env.DB }, { ...write, issued_at: signed.req.issuedAt });
   } catch (err) {
     if (err instanceof SettingsOrderUnavailableError) {
       // Not 'verification-unavailable': the request is already recorded as
@@ -1139,7 +1149,17 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
     }
     throw err;
   }
-  if (outcome === 'superseded') return superseded(corsOrigin);
+  if (outcome.kind === 'superseded') return superseded(corsOrigin);
+  if (outcome.kind === 'unknown') {
+    return json(
+      {
+        error: 'protection-unknown',
+        reason: 'could not check whether this wallet has protected mode on; nothing was changed, try again later',
+      },
+      503,
+      corsOrigin,
+    );
+  }
   return json(
     {
       ok: true,
@@ -1147,6 +1167,12 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
       // from older agents, which the app reads as "stored" — the behaviour
       // those agents had. A refused NEW opt-in never reaches here (409 above).
       push,
+      // What was written, and what waits for a protected account's delay.
+      saved: outcome.saved,
+      waiting: outcome.waiting,
+      // After a request to keep the settings: what they are, for a browser
+      // that did not know them.
+      ...(outcome.inForce ? { in_force: outcome.inForce } : {}),
     },
     200,
     corsOrigin,
@@ -1228,6 +1254,7 @@ function channelDeps(env: Env): ChannelDeps {
     read: chainProtectionReader(env),
     now: Math.floor(Date.now() / 1000),
     pushChange: (wallet, chainId) => pushChatChanged(env, wallet, chainId),
+    ...(pushMeant(env) ? { push: (wallet, chainId, text) => pushNotice(env, wallet, chainId, text) } : {}),
   };
 }
 
@@ -1239,21 +1266,34 @@ function channelDeps(env: Env): ChannelDeps {
  * on it.
  */
 async function pushChatChanged(env: Env, wallet: string, chainId: number): Promise<void> {
-  const signer = pushSignerOf(env);
-  if (!signer) return;
+  if (!pushSignerOf(env)) return;
+  await pushNotice(env, wallet, chainId, (locale) => chatChangedPush(locale, networkName(chainId)));
+}
+
+/** One notice from this Worker's own Push rail to `wallet`, in the locale it
+ *  chose, when it gets Push alerts on `chainId`; its one link is the app's
+ *  own origin. Never throws: `failed` when the rail or the read did not take
+ *  it, `none` when the wallet has no Push alerts. */
+async function pushNotice(
+  env: Env,
+  wallet: string,
+  chainId: number,
+  text: (locale: string | null) => PushText,
+): Promise<'accepted' | 'failed' | 'none'> {
   try {
     const row = await env.DB.prepare(`SELECT push_channel, locale FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
       .bind(wallet.toLowerCase(), chainId)
       .first<{ push_channel: string | null; locale: string | null }>();
-    if (!row?.push_channel) return;
-    const network = networkName(chainId);
-    const { title, body } = chatChangedPush(row.locale, network);
-    await sendPush(
-      { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: linkOrigin(env.FRONTEND_ORIGIN.split(',')[0]!.trim()) ?? undefined },
-    );
+    if (!row?.push_channel) return 'none';
+    const attempt = await sendPush(pushRailConfigOf(env), {
+      subscriber: wallet,
+      ...text(row.locale),
+      deepLinkUrl: linkOrigin(env.FRONTEND_ORIGIN.split(',')[0]!.trim()) ?? undefined,
+    });
+    return attempt === 'accepted' ? 'accepted' : 'failed';
   } catch (err) {
-    console.error('[agent] chat-change Push not sent:', redactedError(err));
+    console.error('[agent] Push notice not sent:', redactedError(err));
+    return 'failed';
   }
 }
 
@@ -1988,6 +2028,9 @@ interface PutThresholdsBody {
    *  back to the default (on while the account's protected mode is on).
    *  Absent: unchanged. */
   notify_vault_outflow?: boolean | null;
+  /** Cancel every change that waits and keep the settings as stored. Sent
+   *  alone: a save that also chose a setting would say two things. */
+  keep_waiting?: true;
 }
 
 export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
@@ -2039,6 +2082,9 @@ export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
   if ('notify_vault_outflow' in b && b.notify_vault_outflow !== null && typeof b.notify_vault_outflow !== 'boolean') {
     return null;
   }
+  const choosesNothing =
+    bandCount === 0 && !b.push_channel && b.notify_maturity_approaching === undefined && !('notify_vault_outflow' in b);
+  if (b.keep_waiting !== undefined && (b.keep_waiting !== true || !choosesNothing)) return null;
   const push = b.push_channel === 'subscribed' ? 'subscribed' : null;
   return {
     wallet: b.wallet,
@@ -2059,6 +2105,7 @@ export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
         ? b.notify_maturity_approaching
         : undefined,
     ...('notify_vault_outflow' in b ? { notify_vault_outflow: b.notify_vault_outflow as boolean | null } : {}),
+    ...(b.keep_waiting === true ? { keep_waiting: true as const } : {}),
   };
 }
 

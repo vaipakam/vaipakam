@@ -55,6 +55,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   loans: EVENT_ROW,
   loan_lifecycle_state: EVENT_ROW,
   rental_rights: EVENT_ROW,
+  vault_event_gap: not('one row per range, opened by the cursor write and closed by the read that finished it (vaultEventGaps.ts); reads no Diamond event'),
   vault_arrival_scan: not('one scan per vault under a fenced lease (vaultArrivals.ts); reads no Diamond event'),
   vault_arrival_candidates: not('token arrivals merged by min/max block, so order never matters (vaultArrivals.ts); reads no Diamond event'),
   user_vaults: not('one row per account, written once from the Diamond\'s UserVaultCreated and never changed after'),

@@ -212,6 +212,10 @@
       "types": "./src/erasureMessage.ts",
       "default": "./src/erasureMessage.ts"
     },
+    "./alertSettingsWaiting": {
+      "types": "./src/alertSettingsWaiting.ts",
+      "default": "./src/alertSettingsWaiting.ts"
+    },
     "./alertsMessage": {
       "types": "./src/alertsMessage.ts",
       "default": "./src/alertsMessage.ts"

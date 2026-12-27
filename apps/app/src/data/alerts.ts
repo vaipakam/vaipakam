@@ -52,6 +52,7 @@ import {
   requestKeyHash,
 } from '@vaipakam/lib/alertsMessage';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
+import { levelsInForce, readSettingsInForce, readWaitingSettings, type AlertSettingPart, type SettingsInForce, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
 import { copy } from '../content/copy';
 import { agentOrigin as configuredAgentOrigin } from '../lib/endpoints';
 import { noteReference, serviceFetch } from '../lib/serviceRequest';
@@ -236,6 +237,9 @@ export interface AlertPrefs extends AlertBands {
    *  COALESCE-preserved on later saves, so enabling sticks and there
    *  is no unset path through /thresholds today. */
   pushEnabled: boolean;
+  /** What the last save's answer said still waits on this protected account
+   *  (`null`: nothing). The other fields keep the values in force meanwhile. */
+  waiting?: WaitingSettings | null;
 }
 
 export const DEFAULT_PREFS: AlertPrefs = {
@@ -312,7 +316,11 @@ export function loadAlertPrefs(chainId: number, wallet: string): AlertPrefs {
   try {
     const raw = localStorage.getItem(storageKey(chainId, wallet));
     if (!raw) return DEFAULT_PREFS;
-    return { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<AlertPrefs>) };
+    const kept = JSON.parse(raw) as Partial<AlertPrefs>;
+    const waiting = kept.waiting
+      ? readWaitingSettings({ fields: kept.waiting.parts, effective_at: kept.waiting.effectiveAt })
+      : null;
+    return { ...DEFAULT_PREFS, ...kept, waiting };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -394,6 +402,10 @@ export interface SaveAlertPrefsOptions {
    *  bands mean "no change" and the agent preserves the stored
    *  values (server defaults only when no record exists at all). */
   bandsChanged?: boolean;
+  /** True when this save cancels every change that waits and changes nothing
+   *  else. No value rides along: this browser may not know what the service
+   *  holds, and its answer says (`AlertSaveResult.inForce`). */
+  keepWaiting?: boolean;
   /** Wallet signer — required on EVERY save (#2754): the agent stores
    *  nothing that is not signed over a message naming exactly what the
    *  save changes. */
@@ -421,6 +433,33 @@ export type PushSaveOutcome = 'not-requested' | 'stored' | 'unavailable';
 export interface AlertSaveResult {
   push: PushSaveOutcome;
   pushRefusalReference: string | null;
+  /** The part of this save the service holds back, or null when all of it
+   *  was applied. */
+  waiting: WaitingSettings | null;
+  /** After {@link SaveAlertPrefsOptions.keepWaiting}: the settings the
+   *  service holds. Absent when its answer did not say. */
+  inForce?: SettingsInForce;
+}
+
+/** The settings to show once the service has said what it holds. Levels at
+ *  the floor are the "risky loan" switch off, as this app saves it. */
+export function prefsInForce(before: AlertPrefs, inForce: SettingsInForce): AlertPrefs {
+  const { bands, dueDateReminders, push } = inForce;
+  const off = bands.warnHf <= FLOOR_BANDS.warnHf;
+  return { ...before, ...(off ? {} : bands), risky: !off, repayDue: dueDateReminders, pushEnabled: push };
+}
+
+/** The settings to show after a save: what was asked, with each part that
+ *  waits left as it is now, and the wait itself kept beside them. */
+export function prefsAfterSave(before: AlertPrefs, asked: AlertPrefs, waiting: WaitingSettings | null): AlertPrefs {
+  const waits = (part: AlertSettingPart) => waiting?.parts.includes(part) === true;
+  const next: AlertPrefs = { ...asked, waiting };
+  if (waits('health-levels')) {
+    next.risky = before.risky;
+    Object.assign(next, levelsInForce(before, asked.risky ? asked : before));
+  }
+  if (waits('due-date-reminders')) next.repayDue = before.repayDue;
+  return next;
 }
 
 export async function saveAlertPrefs(
@@ -447,12 +486,14 @@ export async function saveAlertPrefs(
   // once. So a repeat without the Push opt-in is a different change and
   // is signed again.
   const attempt = async (withPush: boolean) => {
-    const change: AlertSettingsChange = {
-      ...(bands ? { bands } : {}),
-      ...(opts.dueDateChanged ? { dueDateReminders: prefs.repayDue } : {}),
-      // One-way by backend design (COALESCE): only sent when enabling.
-      ...(withPush && prefs.pushEnabled ? { pushAlerts: true as const } : {}),
-    };
+    const change: AlertSettingsChange = opts.keepWaiting
+      ? { keepWaiting: true }
+      : {
+          ...(bands ? { bands } : {}),
+          ...(opts.dueDateChanged ? { dueDateReminders: prefs.repayDue } : {}),
+          // One-way by backend design (COALESCE): only sent when enabling.
+          ...(withPush && prefs.pushEnabled ? { pushAlerts: true as const } : {}),
+        };
     // #3836 — the request names a key only this browser holds, and is kept
     // here until the service answers, so a wallet that needs several owners'
     // approval can finish it later (the card's pending block).
@@ -475,6 +516,7 @@ export async function saveAlertPrefs(
           ? { notify_maturity_approaching: change.dueDateReminders }
           : {}),
         ...(change.pushAlerts ? { push_channel: 'subscribed' } : {}),
+        ...(change.keepWaiting ? { keep_waiting: true } : {}),
       },
       (issuedAt, keyHash) => buildAlertSettingsMessage(wallet, chainId, change, issuedAt, keyHash),
       // `pushRefused` rides with the kept request (#3836): the save sent
@@ -484,6 +526,7 @@ export async function saveAlertPrefs(
         prefs,
         dueDateChanged: !!opts.dueDateChanged,
         bandsChanged: !!opts.bandsChanged,
+        keepWaiting: !!opts.keepWaiting,
         pushRefused: !withPush && prefs.pushEnabled,
       },
     );
@@ -526,11 +569,17 @@ export async function saveAlertPrefs(
     if (res.status === 503 && res.data?.error === 'order-unavailable') {
       throw failure(res, copy.alerts.serviceUpgrading);
     }
+    if (res.status === 503 && res.data?.error === 'protection-unknown') {
+      throw failure(res, copy.alerts.settingsProtectionUnknown);
+    }
     throw failure(res, `saving alert settings failed (${res.status})`);
   }
-  if (pushRefused) return { push: 'unavailable', pushRefusalReference };
-  if (!prefs.pushEnabled) return { push: 'not-requested', pushRefusalReference: null };
-  return { push: 'stored', pushRefusalReference: null };
+  const waiting = readWaitingSettings(res.data?.waiting);
+  const held = readSettingsInForce(res.data?.in_force);
+  const inForce = held ? { inForce: held } : {};
+  if (pushRefused) return { push: 'unavailable', pushRefusalReference, waiting, ...inForce };
+  if (!prefs.pushEnabled || opts.keepWaiting) return { push: 'not-requested', pushRefusalReference: null, waiting, ...inForce };
+  return { push: 'stored', pushRefusalReference: null, waiting, ...inForce };
 }
 
 /** #3836 — the plain-words reason for a signed request the alert service

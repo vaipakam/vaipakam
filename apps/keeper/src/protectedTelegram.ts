@@ -52,7 +52,7 @@ import { turnsOf, type ItemTurns } from './itemTurns';
 import { AgentRequestFailed, lockReason, type AgentClient, type AgentLockOutcome, type LockHandledAnswer } from './agentClient';
 import { PastRunDeadline } from './batchRead';
 import { shortErr } from './callErrors';
-import { decodePos, encodePos, posAfter, type EventLedger, type LedgerPos, type LedgerRow } from './eventLedger';
+import { decodePos, encodePos, posAfter, type EventLedger, type LateLedger, type LedgerPos, type LedgerRow } from './eventLedger';
 import { boundedCall, type PassReader } from './passReader';
 import { protectedCopy, shortAddress } from './protectedCopy';
 import { readProtectedAccount } from './protectedVault';
@@ -91,6 +91,13 @@ export const UNFINISHED_IN_A_ROW = 3;
 export const ALERT_PAGE = 50;
 /** Cursor item: how far the alerts got ({@link AlertPlace}). */
 export const ALERT_NEXT_ITEM = 'alert-next';
+/** Cursor item: the last late range fully told, and how far the alerts got in
+ *  the one after it (`<id>/<place>`). */
+export const ALERT_LATE_ITEM = 'alert-late';
+/** Late ranges worked per chain per run. */
+export const ALERT_LATE_RANGES = 5;
+/** The share of the alert step's time the late alerts may use. */
+const LATE_ALERT_SHARE = 1 / 2;
 
 /** How far the alerts got: the last event with nothing unfinished before it,
  *  and the events past it that are already finished. */
@@ -220,7 +227,7 @@ export interface TelegramStepDeps {
   sender: StepSender;
   cursors: ScanCursors;
   store: ProtectedStore;
-  ledger: EventLedger;
+  ledger: EventLedger & LateLedger;
   chainId: number;
   /** The Diamond this keeper serves on the chain, which every message to the
    *  agent names. */
@@ -449,24 +456,16 @@ export interface AlertReport {
  */
 export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r.cutoff): Promise<AlertReport> {
   const report: AlertReport = { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 };
-  let stored: Map<string, string>;
+  // The late ranges first. Which of the two tells an event is a fact of the
+  // event (`LedgerRow.arrivedLate`), never of where a cursor stands: a run
+  // that could not read the ranges leaves theirs to a later run, untold.
+  await alertLate({ ...d, r: d.r.withCutoff(leadStageCutoffMs(Date.now(), d.r.cutoff, LATE_ALERT_SHARE)) }, writeCutoff, report);
   let place: AlertPlace;
-  let after: LedgerPos | null = null;
   let page: Awaited<ReturnType<EventLedger['page']>>;
   try {
-    stored = await boundedCall(d.r.cutoff, 'the alert cursor', () => d.cursors.get([ALERT_NEXT_ITEM]));
+    const stored = await boundedCall(d.r.cutoff, 'the alert cursor', () => d.cursors.get([ALERT_NEXT_ITEM]));
     place = decodePlace(stored.get(ALERT_NEXT_ITEM));
-    after = place.after;
-    // The page starts at the cursor's BLOCK, not after its row: the rows of
-    // the cursor's transaction already worked are read again as context, so
-    // a run that resumes inside a transaction classifies it whole (#4890).
-    const from = after === null ? null : { block: after.block, log: -1 };
-    page = await boundedCall(d.r.cutoff, 'the event ledger', () => d.ledger.page(d.chainId, ALERT_EVENTS, from, ALERT_PAGE));
-    if (page !== null && after !== null && page.more && !page.rows.some((r) => posAfter(r, after!))) {
-      // A block holding a full page of rows already worked: page from the
-      // cursor itself, without context, rather than make no progress.
-      page = await boundedCall(d.r.cutoff, 'the event ledger', () => d.ledger.page(d.chainId, ALERT_EVENTS, after, ALERT_PAGE));
-    }
+    page = await alertPage(d, place.after, null);
   } catch (err) {
     if (!(err instanceof PastRunDeadline)) throw err;
     d.sender.noteUnread('alert', `the alert cursor or the event ledger by the step's cutoff (${shortErr(err)})`);
@@ -477,13 +476,134 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
     return report;
   }
   d.onAlertScan?.();
-  const { rows, dropped, replaced } = alertRows(page.rows, page.more, after);
+  await workAlerts(
+    d,
+    {
+      page,
+      place,
+      turns: 'ownerAlerts',
+      tells: (row) => row.arrivedLate !== true,
+      fresh: (row) => recent(d, row.blockAt),
+      late: false,
+      save: (now) => boundedCall(writeCutoff, 'the alert cursor', () => d.cursors.put(ALERT_NEXT_ITEM, now)),
+    },
+    report,
+  );
+  return report;
+}
+
+/** Whether `at` is recent enough to alert on. */
+const recent = (d: TelegramStepDeps, at: number) => d.nowSec() - at <= ALERT_MAX_AGE_SEC;
+
+/**
+ * A page of the ledger after `after`, or from `start` when nothing is worked
+ * yet. The page starts at the cursor's BLOCK, not after its row: the rows of
+ * the cursor's transaction already worked are read again as context, so a run
+ * that resumes inside a transaction classifies it whole (#4890).
+ */
+async function alertPage(d: TelegramStepDeps, after: LedgerPos | null, start: LedgerPos | null): Promise<Awaited<ReturnType<EventLedger['page']>>> {
+  const read = (from: LedgerPos | null) => boundedCall(d.r.cutoff, 'the event ledger', () => d.ledger.page(d.chainId, ALERT_EVENTS, from, ALERT_PAGE));
+  const page = await read(after === null ? start : { block: after.block, log: -1 });
+  // A block holding a full page of rows already worked: page from the cursor
+  // itself, without context, rather than make no progress.
+  if (page !== null && after !== null && page.more && !page.rows.some((r) => posAfter(r, after))) return read(after);
+  return page;
+}
+
+/**
+ * The alerts of events that arrived late (`LateLedger`): a vault's own events
+ * whose read a node refused, read again after the alert cursor passed their
+ * blocks. Each range is told once, in the order the ranges arrived, and each
+ * message opens by saying when the event happened.
+ *
+ * An event is told when it was recent at the time its range was refused, so
+ * it would have been told then, and when the range arrived recently: the same
+ * age rule as any alert, counted from when the event could first be read. Only
+ * the rows that arrived late are told, since the platform's were there all
+ * along; the ordinary cursor passes them wherever it stands.
+ */
+async function alertLate(d: TelegramStepDeps, writeCutoff: number, report: AlertReport): Promise<void> {
+  try {
+    const stored = await boundedCall(d.r.cutoff, 'the late-alert cursor', () => d.cursors.get([ALERT_LATE_ITEM]));
+    const [id, at] = (stored.get(ALERT_LATE_ITEM) ?? '0/').split('/');
+    let done = Number(id);
+    let place = decodePlace(at);
+    const save = (value: string) => boundedCall(writeCutoff, 'the late-alert cursor', () => d.cursors.put(ALERT_LATE_ITEM, value));
+    const ranges = await boundedCall(d.r.cutoff, 'the ranges that arrived late', () => d.ledger.lateRanges(d.chainId, done, ALERT_LATE_RANGES));
+    if (ranges === null) {
+      d.sender.noteUnread('alert', 'the ranges of vault events that arrived late');
+      return;
+    }
+    for (const range of ranges) {
+      // A place kept for another range (this one's was removed) is dropped.
+      if (place.after !== null && (place.after.block < range.from || place.after.block > range.to)) place = { after: null, ahead: [] };
+      for (;;) {
+        // eslint-disable-next-line no-await-in-loop
+        const read = await alertPage(d, place.after, { block: range.from, log: -1 });
+        if (read === null) {
+          d.sender.noteUnread('alert', 'the vault events of a range that arrived late');
+          return;
+        }
+        const inRange = read.rows.filter((r) => r.block <= range.to);
+        const page = { rows: inRange, more: read.more && inRange.length === read.rows.length };
+        // eslint-disable-next-line no-await-in-loop
+        const next = await workAlerts(
+          d,
+          {
+            page,
+            place,
+            turns: 'lateOwnerAlerts',
+            tells: (row) => row.arrivedLate === true,
+            fresh: (row) => recent(d, range.arrivedAt) && row.blockAt >= range.since - ALERT_MAX_AGE_SEC,
+            late: true,
+            save: (now) => save(`${done}/${now}`),
+          },
+          report,
+        );
+        // Something in the page waits: the next run goes on from here.
+        if (next === null) return;
+        place = next;
+        if (!page.more) break;
+      }
+      done = range.id;
+      place = { after: null, ahead: [] };
+      // eslint-disable-next-line no-await-in-loop
+      await save(`${done}/`);
+    }
+  } catch (err) {
+    if (!(err instanceof PastRunDeadline)) throw err;
+    d.sender.noteUnread('alert', `the late alerts by their cutoff (${shortErr(err)}); sent next run`);
+  }
+}
+
+/** One page of events to tell, and by which rules. */
+interface AlertWork {
+  page: { rows: readonly LedgerRow[]; more: boolean };
+  place: AlertPlace;
+  /** Whose turns these are (`itemTurns.ts`). */
+  turns: string;
+  /** Whether a row is this work's to tell; one that is not is passed. */
+  tells: (row: LedgerRow) => boolean;
+  /** Whether a row is recent enough to tell. */
+  fresh: (row: LedgerRow) => boolean;
+  /** The messages say when the event happened. */
+  late: boolean;
+  /** Write how far this got ({@link encodePlace}). */
+  save: (place: string) => Promise<void>;
+}
+
+/** Tell the owners of one page of events. Returns the place past the page once
+ *  every row of it is finished; null while one still waits. */
+async function workAlerts(d: TelegramStepDeps, work: AlertWork, report: AlertReport): Promise<AlertPlace | null> {
+  const { place } = work;
+  const { after } = place;
+  const { rows, dropped, replaced } = alertRows(work.page.rows, work.page.more, after);
   // The rows this step is finished with. The cursor stands before the first
   // one it is not; the finished ones past that are kept by position, so an alert
   // that waits holds back only its own owner's, and none is sent twice.
   const finishedRows = new Set(place.ahead);
   let written = encodePlace(place);
-  const checkpoint = async () => {
+  const reached = (): AlertPlace => {
     let at: LedgerPos | null = after;
     const ahead: string[] = [];
     let contiguous = true;
@@ -494,10 +614,13 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
       else if (contiguous) at = { block: row.block, log: row.log };
       else ahead.push(encodePos(row));
     }
-    const now = encodePlace({ after: at, ahead });
+    return { after: at, ahead };
+  };
+  const checkpoint = async () => {
+    const now = encodePlace(reached());
     if (now === written) return;
     try {
-      await boundedCall(writeCutoff, 'the alert cursor', () => d.cursors.put(ALERT_NEXT_ITEM, now));
+      await work.save(now);
       written = now;
     } catch {
       // Unwritten, the next run sends from the last place written.
@@ -508,13 +631,13 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
   // Each row still to be worked, with the owner it is for: known before the
   // order is set, because the turns are the owners'.
   const pending = rows.filter((row) => (after === null || posAfter(row, after)) && !finishedRows.has(encodePos(row)));
-  const works = await addressed(d, pending, dropped, replaced);
+  const works = await addressed(d, pending, dropped, replaced, work);
   // Owners with an alert that waits: their later ones wait behind it, in
   // order. Every other owner's go on. One that waited last run is worked after
   // the others (`itemTurns.ts`), and a few in a row waiting is the channel or
   // the endpoint, not the owners, so the step stops.
   const waiting = new Set<string>();
-  const turns = turnsOf('ownerAlerts', d.chainId, d.diamond, { everyMs: d.cadenceMs, windows: 1 });
+  const turns = turnsOf(work.turns, d.chainId, d.diamond, { everyMs: d.cadenceMs, windows: 1 });
   let waitingInARow = 0;
   try {
     for (const w of turns.order(works, (x) => x.turn)) {
@@ -553,7 +676,7 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
             report.undelivered += 1;
           } else {
             // eslint-disable-next-line no-await-in-loop
-            const outcome = await sendOne(d, account, manager, sub, alert);
+            const outcome = await sendOne(d, account, manager, sub, alert, work.late ? row.blockAt : null);
             wentOut = true;
             if (outcome.telegram === 'off' && outcome.push === 'off') {
               // No chat linked and no Push subscription: nobody to tell.
@@ -577,7 +700,7 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
               // in force. Once, after the manager's own alert is settled: a
               // copy is best effort and never holds the owner's place.
               // eslint-disable-next-line no-await-in-loop
-              await sendCopies(d, copiesTo, account, row.block, manager, alert, report);
+              await sendCopies(d, copiesTo, account, row.block, manager, alert, work.late ? row.blockAt : null, report);
             }
           }
         }
@@ -600,7 +723,8 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
     d.sender.noteUnread('alert', `the rest of the page, past the step's cutoff (${shortErr(err)}); sent next run`);
   }
   await checkpoint();
-  return report;
+  const waits = pending.some((row) => !finishedRows.has(encodePos(row)));
+  return waits ? null : reached();
 }
 
 /**
@@ -662,7 +786,7 @@ interface AddressedRow {
  * event is looked up, each vault and borrowing once, side by side, within
  * half of the step's time, so a read that hangs leaves the others theirs.
  */
-async function addressed(d: TelegramStepDeps, rows: readonly LedgerRow[], dropped: ReadonlySet<LedgerRow>, replaced: ReadonlySet<string>): Promise<AddressedRow[]> {
+async function addressed(d: TelegramStepDeps, rows: readonly LedgerRow[], dropped: ReadonlySet<LedgerRow>, replaced: ReadonlySet<string>, rules: Pick<AlertWork, 'tells' | 'fresh'>): Promise<AddressedRow[]> {
   const cutoff = leadStageCutoffMs(Date.now(), d.r.cutoff, 0.5);
   const once = <K, V>(read: (key: K) => Promise<V>) => {
     const seen = new Map<K, Promise<V>>();
@@ -678,9 +802,10 @@ async function addressed(d: TelegramStepDeps, rows: readonly LedgerRow[], droppe
     rows.map(async (row): Promise<AddressedRow> => {
       // A role change restating a step of the same transaction: the step's
       // own alert says it.
-      const step = dropped.has(row) ? null : classifyProtectionStep(asLog(row), row.blockAt);
-      const own = OWN_ALERT.has(row.kind) && !(row.kind === 'ReplacementProposed' && replaced.has(rowKey(row)));
-      const fresh = d.nowSec() - row.blockAt <= ALERT_MAX_AGE_SEC;
+      const tells = rules.tells(row);
+      const step = dropped.has(row) || !tells ? null : classifyProtectionStep(asLog(row), row.blockAt);
+      const own = tells && OWN_ALERT.has(row.kind) && !(row.kind === 'ReplacementProposed' && replaced.has(rowKey(row)));
+      const fresh = rules.fresh(row);
       const nobody = { row, step, own, fresh, account: null, manager: null, turn: `event:${encodePos(row)}` };
       if (!fresh || (!own && step === null)) return nobody;
       // A gather names no vault: its vault is the borrowing's owner.
@@ -881,9 +1006,11 @@ async function sendOne(
   to: Address,
   sub: Subscriber | null,
   alert: TelegramAlert,
+  /** When the event happened, for a late alert; else null. */
+  happenedAt: number | null,
 ): Promise<DeliveryOutcome> {
   if (Date.now() >= d.r.cutoff) throw new PastRunDeadline('owner alerts: the step reached its cutoff');
-  const message: AddressedAlert = { chainId: d.chainId, wallet: account, ...(to !== account ? { to } : {}), alert };
+  const message: AddressedAlert = { chainId: d.chainId, wallet: account, ...(to !== account ? { to } : {}), ...(happenedAt === null ? {} : { happenedAt }), alert };
   const hinted = alert.kind === 'payout' || alert.kind === 'change' || alert.kind === 'protectionStep';
   const push = hinted ? { ...message, alert: { ...alert, lockHint: false } } : message;
   try {
@@ -918,6 +1045,7 @@ async function sendCopies(
   block: number,
   manager: Address,
   alert: TelegramAlert,
+  happenedAt: number | null,
   report: AlertReport,
 ): Promise<void> {
   const key = `${account}:${block}`;
@@ -946,7 +1074,7 @@ async function sendCopies(
       // eslint-disable-next-line no-await-in-loop
       const sub = await boundedCall(d.r.cutoff, 'the subscription', () => d.store.subscriber(d.chainId, wallets[i]));
       // eslint-disable-next-line no-await-in-loop
-      const outcome = await sendOne(d, account, wallets[i], sub, copy);
+      const outcome = await sendOne(d, account, wallets[i], sub, copy, happenedAt);
       if (delivered(outcome)) report.copies += 1;
       else if (!(outcome.telegram === 'off' && outcome.push === 'off')) report.copiesMissed += 1;
     } catch (err) {

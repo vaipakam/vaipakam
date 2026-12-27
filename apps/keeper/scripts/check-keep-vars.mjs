@@ -104,6 +104,15 @@
  * the declaration. The filename is a convention, and a guard that exists to
  * stop vars being wiped is the wrong place to enforce one.
  *
+ * A SECOND RULE, ON THE SAME CONFIGS: REQUEST TRACES STAY OFF. Cloudflare's
+ * request traces record the full address of every outside request, and a node
+ * or bot address carries its key. Whether `observability.enabled` alone also
+ * turns traces on is a platform default that a later `compatibility_date` may
+ * change, so each config says `observability.traces.enabled: false` itself,
+ * and so does every named environment with an `observability` block of its own
+ * (that block replaces the top-level one). It is asserted here because this
+ * file already walks every config; a second walker would drift from this one.
+ *
  * WHY IT RUNS UNCONDITIONALLY, and does not live only in the keeper's Vitest
  * suite. The Workers it checks span `apps/` and `ops/`, while the only CI job
  * running that suite is path-gated to `apps/(app|indexer|keeper)` — so an
@@ -483,6 +492,22 @@ function emptyVars(cfg) {
   );
 }
 
+/**
+ * Where a config leaves request traces to a default, or turns them on: the
+ * top level, and each named environment that carries its own `observability`.
+ */
+function tracesNotOff(cfg) {
+  const blocks = [['observability', cfg.observability]];
+  for (const [name, env] of Object.entries(cfg.env ?? {})) {
+    if (env?.observability !== undefined) {
+      blocks.push([`env.${name}.observability`, env.observability]);
+    }
+  }
+  return blocks
+    .filter(([, block]) => block?.traces?.enabled !== false)
+    .map(([at]) => `${at}.traces.enabled`);
+}
+
 /** Configs the deployment tool refuses the declaration for — counted apart. */
 const exempt = [];
 
@@ -538,6 +563,13 @@ for (const rel of configs) {
         `only vars the file does not list, so every deploy would CLEAR the\n` +
         `    value set in the dashboard. Put the value here, or remove the ` +
         `line and describe the\n    var in a comment.`,
+    );
+  }
+  for (const at of tracesNotOff(cfg)) {
+    problems.push(
+      `${rel} does not set \`${at}\` to \`false\`.\n    Request traces ` +
+        `record every outside address in full, so each config turns them off\n` +
+        `    by name: "observability": { "traces": { "enabled": false } }`,
     );
   }
   // THE "ADD IT TO VAR_CARRYING_WORKERS" ADVISORY THAT SAT HERE IS DELETED,
@@ -643,7 +675,7 @@ if (problems.length > 0) {
   console.error(
     `\n[check-keep-vars] ${problems.length} problem(s):\n\n` +
       problems.map((p) => `  - ${p}`).join('\n\n') +
-      `\n\nWrangler deletes vars absent from the config before setting the ` +
+      `\n\nOn \`keep_vars\`: wrangler deletes vars absent from the config before setting the ` +
       `ones present, so every\nwrangler config must declare ` +
       `\`"keep_vars": true\`. It is read for both \`deploy\` and\n` +
       `\`versions upload\`, which is what makes the declaration cover every ` +
@@ -661,7 +693,7 @@ if (problems.length > 0) {
 // (#2171 r6). A count is a claim.
 console.log(
   `[check-keep-vars] OK — ${configs.length - exempt.length} wrangler ` +
-    `config(s) declare preservation` +
+    `config(s) declare preservation and keep request traces off` +
     // COUNTED APART for the same reason the exempt ones are: the two
     // identifications answer different questions, and a reader verifying the
     // line should be able to tell how many files are here because of their

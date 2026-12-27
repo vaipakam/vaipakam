@@ -140,14 +140,33 @@ export interface VaultEventScanHealth {
     /** The last block holding a vault-event log whose emitter was not the
      *  account's recorded vault (counted, never written), and when. */
     lastRejected: { block: number; at: number } | null;
-    /** The last range the node refused to read by topic alone. While this is
-     *  recent the network has no vault-event rows. */
+    /** The last range the node refused to read by topic alone, when the scan
+     *  passed it. The range is read again later: see `openGaps`. */
     lastRefused: { block: number; at: number } | null;
+    /** The ranges below the cursor whose vault events are still to be read:
+     *  how many, the oldest, and since when. Null when there is none, so while
+     *  this is set the chain's vault events are NOT complete; `'unknown'` when
+     *  it could not be read. */
+    openGaps: { count: number; oldest: { fromBlock: number; toBlock: number }; since: number } | null | 'unknown';
   }[];
 }
 
 export const VAULT_EVENT_SCAN_BASIS =
-  'a chain is listed once its vault record is seeded or a log was rejected or a range refused; an unlisted chain has had none of these since its cursor was last reset';
+  'a chain is listed once its vault record is seeded or a log was rejected or a range refused; an unlisted chain has had none of these since its cursor was last reset. openGaps: the ranges whose vault events are still to be read; while it is set, that chain has vault events this record does not hold yet';
+
+/** The open ranges, oldest first per chain; null when they cannot be read
+ *  (a database before migration 0173 included). */
+async function readOpenGaps(db: D1Like): Promise<{ chain_id: number; from_block: number; to_block: number; since: number }[] | null> {
+  try {
+    const res = await db
+      .prepare('SELECT chain_id, from_block, to_block, since FROM vault_event_gap WHERE healed_at IS NULL ORDER BY chain_id, from_block')
+      .all<{ chain_id: number; from_block: number; to_block: number; since: number }>();
+    return res.results ?? [];
+  } catch (err) {
+    console.warn('[indexer] /health/ingest: open vault-event ranges not read', redactedError(err));
+    return null;
+  }
+}
 
 /** Read the vault-event scan's recorded state; null on a failed read. */
 export async function readVaultEventScanHealth(db: D1Like): Promise<VaultEventScanHealth | null> {
@@ -159,16 +178,26 @@ export async function readVaultEventScanHealth(db: D1Like): Promise<VaultEventSc
           .bind(VAULT_EVENT_REJECTED_KIND, VAULT_EVENT_REFUSED_KIND, USER_VAULT_SEED_CURSOR_KIND)
           .all<{ chain_id: number; kind: string; last_block: number; updated_at: number }>()
       ).results ?? [];
+    const gaps = await readOpenGaps(db);
     const byChain = new Map<number, VaultEventScanHealth['chains'][number]>();
     for (const r of rows) {
-      const c = byChain.get(r.chain_id) ?? { chainId: r.chain_id, recordSeeded: false, lastRejected: null, lastRefused: null };
+      const c = byChain.get(r.chain_id) ?? { chainId: r.chain_id, recordSeeded: false, lastRejected: null, lastRefused: null, openGaps: gaps === null ? 'unknown' as const : null };
       const at = { block: r.last_block, at: r.updated_at };
       if (r.kind === USER_VAULT_SEED_CURSOR_KIND) c.recordSeeded = true;
       else if (r.kind === VAULT_EVENT_REJECTED_KIND) c.lastRejected = at;
       else c.lastRefused = at;
       byChain.set(r.chain_id, c);
     }
-    return { basis: VAULT_EVENT_SCAN_BASIS, chains: [...byChain.values()] };
+    for (const g of gaps ?? []) {
+      const c = byChain.get(g.chain_id) ?? { chainId: g.chain_id, recordSeeded: false, lastRejected: null, lastRefused: null, openGaps: null };
+      if (c.openGaps === null) c.openGaps = { count: 0, oldest: { fromBlock: g.from_block, toBlock: g.to_block }, since: g.since };
+      if (c.openGaps !== 'unknown') {
+        c.openGaps.count++;
+        c.openGaps.since = Math.min(c.openGaps.since, g.since);
+      }
+      byChain.set(g.chain_id, c);
+    }
+    return { basis: VAULT_EVENT_SCAN_BASIS, chains: [...byChain.values()].sort((a, b) => a.chainId - b.chainId) };
   } catch (err) {
     console.warn('[indexer] /health/ingest: vault-event scan state not read', redactedError(err));
     return null;

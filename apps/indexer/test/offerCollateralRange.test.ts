@@ -111,7 +111,7 @@ describe('offer API — collateral range', () => {
 
 describe('the range backfill lane (#2382 r1/r2)', () => {
   /** A chain client whose every read costs what a full refresh's chain reads
-   *  can: the details read and the ownerOf read (2 external), then fails — so
+   *  can: the details read and the holderOf read (2 external), then fails — so
    *  the lane's spending, not the row's content, is what is measured. */
   const costlyClient = (budget: ReturnType<typeof createBudget>, reads: number[]) =>
     ({
@@ -356,7 +356,7 @@ describe('a range backfill keeps the offer’s recorded holder (#2382 r3)', () =
     };
   };
 
-  it('keeps a recorded transferee when ownerOf does not answer, and still writes the range', async () => {
+  it('keeps a recorded transferee when holderOf does not answer, and still writes the range', async () => {
     const h = createSqliteD1(migrations());
     seed(h, { creator_current_owner: HOLDER });
     const r = await run(h, () => {
@@ -365,7 +365,7 @@ describe('a range backfill keeps the offer’s recorded holder (#2382 r3)', () =
     expect(r).toEqual({ o: HOLDER, m: '400' });
   });
 
-  it('writes the holder ownerOf reports', async () => {
+  it('writes the holder holderOf reports', async () => {
     const h = createSqliteD1(migrations());
     seed(h, { creator_current_owner: HOLDER });
     expect((await run(h, () => NEW_HOLDER)).o).toBe(NEW_HOLDER);
@@ -437,7 +437,7 @@ describe('a holder read that did not answer keeps the row queued', () => {
     seed(h, { is_stub: 1, creator_current_owner: HOLDER, refinance_target_loan_id: 0, due_by: 0, min_term_days: 1 });
     await run(h, dropped);
     expect(offer(h)).toEqual({ o: HOLDER, s: 1, stub: 0 });
-    expect(await run(h, () => NEW_HOLDER)).toContain('ownerOf');
+    expect(await run(h, () => NEW_HOLDER)).toContain('holderOf');
     expect(offer(h)).toEqual({ o: NEW_HOLDER, s: 0, stub: 0 });
     expect(await run(h, () => NEW_HOLDER)).toEqual([]);
   });
@@ -558,7 +558,7 @@ describe('a completed read clears the marker (#2382 r4/r6)', () => {
 });
 
 describe('heal reads are pinned to the settled scan block (#2382 r5)', () => {
-  it('passes the pass’s scanTo to the details and ownerOf reads', async () => {
+  it('passes the pass’s scanTo to the details and holderOf reads', async () => {
     const h = createSqliteD1(migrations());
     seed(h, { creator_current_owner: '0x00000000000000000000000000000000000000d0' });
     const blocks: Array<[string, unknown]> = [];
@@ -591,7 +591,7 @@ describe('heal reads are pinned to the settled scan block (#2382 r5)', () => {
     );
     expect(blocks).toEqual([
       ['getOfferDetails', AT],
-      ['ownerOf', AT],
+      ['holderOf', AT],
       ['isPositionRetired', AT],
     ]);
     // …and a completed read clears the marker.

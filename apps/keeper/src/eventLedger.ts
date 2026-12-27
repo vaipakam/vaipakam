@@ -21,6 +21,27 @@ export interface LedgerRow {
   log: number;
   /** Its transaction hash. */
   tx: string;
+  /** Emitted by an account's own vault rather than by the platform: such a
+   *  row can arrive after the rows around it ({@link LateLedger}). */
+  fromVault?: boolean;
+  /** One of those that did arrive after them: its block is in a
+   *  {@link LateRange} and its emitter a vault. Read in one statement with the
+   *  row itself, so a row is never seen without it. */
+  arrivedLate?: boolean;
+}
+
+/** A block range whose vault-emitted rows arrived after its other rows. The
+ *  indexer reads the vaults' events apart from the platform's, and a refused
+ *  read of them is made again later (its `vault_event_gap` table). */
+export interface LateRange {
+  /** Grows in the order the ranges arrived, so a reader that keeps the last
+   *  id it finished misses none. */
+  id: number;
+  from: number;
+  to: number;
+  /** Unix seconds: when the range was first refused, and when it arrived. */
+  since: number;
+  arrivedAt: number;
 }
 
 /** A position in a chain's ledger: a row's block and log index. */
@@ -40,6 +61,17 @@ export interface EventLedger {
   page(chainId: number, kinds: readonly string[], after: LedgerPos | null, limit: number): Promise<{ rows: LedgerRow[]; more: boolean } | null>;
 }
 
+/** What a pass that follows vault-emitted events reads besides the ledger. A
+ *  cursor over the ledger may already stand past a row that arrives late, so
+ *  such a pass also follows the ranges that arrived late. */
+export interface LateLedger {
+  /** At most `limit` late ranges that hold rows, after `afterId`, in the order
+   *  they arrived; null when they cannot be read. */
+  lateRanges(chainId: number, afterId: number, limit: number): Promise<LateRange[] | null>;
+}
+
+/** A log index past every real one, for a place at a block's end. */
+export const LOG_END = 2 ** 32 - 1;
 export const encodePos = (p: LedgerPos) => `${p.block}:${p.log}`;
 export function decodePos(raw: string | undefined): LedgerPos | null {
   const m = raw === undefined ? null : /^(\d+):(\d+)$/.exec(raw);
@@ -55,8 +87,8 @@ export const rowFinalized = (row: LedgerPos, block: { number: bigint }) => BigIn
 
 
 /** The shared indexer's event ledger (`activity_events`). */
-export function d1EventLedger(db: D1Database): EventLedger {
-  type Row = { kind: string; args_json: string; block_at: number; block_number: number; log_index: number; tx_hash: string };
+export function d1EventLedger(db: D1Database): EventLedger & LateLedger {
+  type Row = { kind: string; args_json: string; block_at: number; block_number: number; log_index: number; tx_hash: string; vault_emitter: string | null; arrived_late?: number };
   const decode = (all: readonly Row[]): LedgerRow[] =>
     all.map((r) => {
       let args: Record<string, unknown> = {};
@@ -66,7 +98,7 @@ export function d1EventLedger(db: D1Database): EventLedger {
         // An unreadable row nominates nothing, and still holds its place, so
         // a page past it does not stop at it.
       }
-      return { kind: r.kind, args, blockAt: Number(r.block_at), block: Number(r.block_number), log: Number(r.log_index), tx: String(r.tx_hash) };
+      return { kind: r.kind, args, blockAt: Number(r.block_at), block: Number(r.block_number), log: Number(r.log_index), tx: String(r.tx_hash), ...(r.vault_emitter ? { fromVault: true } : {}), ...(r.arrived_late ? { arrivedLate: true } : {}) };
     });
   return {
     async matching(chainId, kinds, arg, values) {
@@ -83,7 +115,7 @@ export function d1EventLedger(db: D1Database): EventLedger {
           // eslint-disable-next-line no-await-in-loop
           const rows = await db
             .prepare(
-              `SELECT kind, args_json, block_at, block_number, log_index, tx_hash FROM activity_events
+              `SELECT kind, args_json, block_at, block_number, log_index, tx_hash, vault_emitter FROM activity_events
                 WHERE chain_id = ? AND block_number >= ? AND kind IN (${k})
                   AND CAST(json_extract(args_json, '$.${field}') AS TEXT) IN (${c.placeholders})
                 ORDER BY block_number ASC, log_index ASC`,
@@ -103,7 +135,12 @@ export function d1EventLedger(db: D1Database): EventLedger {
         const k = kinds.map((_, i) => `?${i + 5}`).join(', ');
         const rows = await db
           .prepare(
-            `SELECT kind, args_json, block_at, block_number, log_index, tx_hash FROM activity_events
+            `SELECT kind, args_json, block_at, block_number, log_index, tx_hash, vault_emitter,
+                    vault_emitter IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM vault_event_gap g
+                       WHERE g.chain_id = ?1 AND g.healed_at IS NOT NULL AND g.rows_added > 0
+                         AND block_number BETWEEN g.from_block AND g.to_block) AS arrived_late
+               FROM activity_events
               WHERE chain_id = ?1 AND block_number >= ?2 AND kind IN (${k})
                 AND (block_number > ?3 OR (block_number = ?3 AND log_index > ?4))
               ORDER BY block_number ASC, log_index ASC
@@ -117,6 +154,29 @@ export function d1EventLedger(db: D1Database): EventLedger {
         return null;
       }
     },
+    async lateRanges(chainId, afterId, limit) {
+      type Range = { id: number; from_block: number; to_block: number; since: number; healed_at: number };
+      try {
+        const rows = await db
+          .prepare(
+            `SELECT id, from_block, to_block, since, healed_at FROM vault_event_gap
+              WHERE chain_id = ?1 AND id > ?2 AND healed_at IS NOT NULL AND rows_added > 0
+                AND to_block >= ?3
+              ORDER BY id ASC
+              LIMIT ?4`,
+          )
+          .bind(chainId, afterId, deploymentFloor(chainId), limit)
+          .all<Range>();
+        return (rows.results ?? []).map((r) => ({
+          id: Number(r.id),
+          from: Number(r.from_block),
+          to: Number(r.to_block),
+          since: Number(r.since),
+          arrivedAt: Number(r.healed_at),
+        }));
+      } catch {
+        return null;
+      }
+    },
   };
 }
-

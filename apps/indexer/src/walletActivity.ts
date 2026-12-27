@@ -47,9 +47,8 @@ export function participantRows(blockNumber: number, logIndex: number, wallets: 
   return wallets.map((w) => [blockNumber, logIndex, w] as const);
 }
 
-/** Rows per INSERT: four bound values each, inside D1's 100-parameter
- *  ceiling for one statement. */
-export const PARTICIPANT_ROWS_PER_STATEMENT = 24;
+/** Rows per INSERT, bound as one JSON value: about sixty bytes each. */
+export const PARTICIPANT_ROWS_PER_STATEMENT = 1_000;
 
 /** The fewest statements that record these rows: multi-row inserts, so a
  *  page of events costs a handful of queries however many wallets each one
@@ -63,19 +62,19 @@ export function participantStatements(db: D1Database, chainId: number, rows: rea
       db
         .prepare(
           `INSERT OR IGNORE INTO activity_participants (chain_id, block_number, log_index, wallet)
-           VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')}`,
+           SELECT ?, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?)`,
         )
-        .bind(...chunk.flatMap(([b, l, w]) => [chainId, b, l, w])),
+        .bind(chainId, JSON.stringify(chunk)),
     );
   }
   return out;
 }
 
-/** Participant rows the backfill writes per pass, at most: ten multi-row
- *  statements in one batch, whatever the page holds. The chain pass awaits
- *  the backfill before it scans, so its cost here must stay small and fixed;
- *  a page with more rows is finished on the next pass. */
-export const PARTICIPANT_BACKFILL_ROWS = PARTICIPANT_ROWS_PER_STATEMENT * 10;
+/** Participant rows the backfill writes per pass, at most, whatever
+ *  the page holds. The chain pass awaits the backfill before it
+ *  scans, so its cost here must stay small and fixed; a page with more rows is
+ *  finished on the next pass. */
+export const PARTICIPANT_BACKFILL_ROWS = 240;
 
 /** Record participant rows in one batch of multi-row inserts. */
 export async function writeParticipants(db: D1Database, chainId: number, rows: readonly ParticipantRow[]): Promise<void> {

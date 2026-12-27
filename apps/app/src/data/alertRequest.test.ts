@@ -255,7 +255,7 @@ describe('a kept save the agent refused Push for (#3836)', () => {
       resume: kept!,
     });
     // The refused request's reference is not kept, so a finish reports none.
-    expect(outcome).toEqual({ push: 'unavailable', pushRefusalReference: null });
+    expect(outcome).toEqual({ push: 'unavailable', pushRefusalReference: null, waiting: null });
   });
 });
 

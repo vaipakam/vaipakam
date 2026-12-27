@@ -402,6 +402,9 @@ export interface AddressedAlert {
   wallet: string;
   /** The wallet whose chat receives it; `wallet` when absent. */
   to?: string;
+  /** Unix seconds of the event, set only when it could be read much later than
+   *  it happened: the message then opens by saying so. */
+  happenedAt?: number;
   alert: TelegramAlert;
 }
 
@@ -420,9 +423,10 @@ export function parseAddressedAlert(raw: unknown): AddressedAlert | null {
   if (!isInt(r.chainId, 1, 2 ** 40)) return null;
   if (typeof r.wallet !== 'string' || !ADDRESS.test(r.wallet)) return null;
   if (r.to !== undefined && (typeof r.to !== 'string' || !ADDRESS.test(r.to))) return null;
+  if (r.happenedAt !== undefined && !isInt(r.happenedAt, 1, 2 ** 40)) return null;
   const alert = parseAlert(r.alert);
   if (!alert) return null;
-  return { chainId: r.chainId, wallet: r.wallet.toLowerCase(), ...(r.to ? { to: (r.to as string).toLowerCase() } : {}), alert };
+  return { chainId: r.chainId, wallet: r.wallet.toLowerCase(), ...(r.to ? { to: (r.to as string).toLowerCase() } : {}), ...(r.happenedAt ? { happenedAt: r.happenedAt } : {}), alert };
 }
 
 function parseAlert(raw: unknown): TelegramAlert | null {
@@ -772,7 +776,9 @@ export function alertLinkPath(m: AddressedAlert): string {
 
 /** The text, the Push title and the one view link of a message. */
 export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): RenderedAlert {
-  return { ...renderBody(m, ctx), link: appLink(ctx.appOrigin, alertLinkPath(m)) };
+  const body = renderBody(m, ctx);
+  const late = m.happenedAt === undefined ? '' : `${protectedCopy(ctx.locale).late(utc(m.happenedAt).replace(' UTC', ''))}\n`;
+  return { ...body, text: `${late}${body.text}`, link: appLink(ctx.appOrigin, alertLinkPath(m)) };
 }
 
 /** A Push notification: its title, its body and its one link. */

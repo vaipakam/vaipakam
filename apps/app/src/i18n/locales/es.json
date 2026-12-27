@@ -1502,8 +1502,6 @@
       "unavailableUnreachableTitle": "No pudimos comprobar si la recuperación está disponible",
       "unavailableUnreachableBody": "La comprobación que decide si la recuperación puede ejecutarse en esta red no respondió, lo más probable es que sea un problema pasajero de red y no algo relacionado con tus tokens. No se ha enviado nada y nada se ha movido. Vuelve a intentar la comprobación en un momento.",
       "retryCheck": "Comprobar de nuevo",
-      "contractWalletTitle": "Este tipo de billetera todavía no puede usar la recuperación",
-      "contractWalletBody": "La recuperación tiene que autorizarse con una firma de una dirección de billetera normal, y esta es una cuenta de contrato inteligente (una Safe o similar). Esas todavía no son compatibles aquí, así que por ahora no se puede recuperar nada desde esta cuenta: tus tokens se quedan exactamente donde están.",
       "checkingAvailability": "Comprobando si la recuperación está disponible aquí…",
       "formTitle": "Qué llegó y desde dónde",
       "tokenLabel": "Dirección del contrato del token",

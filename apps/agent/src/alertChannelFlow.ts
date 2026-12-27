@@ -32,7 +32,7 @@ import {
   type TelegramStatePort,
 } from './alertChannelChange';
 import { markKeyOf, type AlertMark, type ChannelOp } from './telegramState/store';
-import { channelCopy, handshakeLinked, phraseCopy } from './i18n';
+import { channelCopy, handshakeLinked, phraseCopy, settingsCopy } from './i18n';
 
 /** What a send reports; only `accepted` counts as the chat being told. */
 export type SendOutcome = 'accepted' | 'refused' | 'transient' | 'unknown';
@@ -52,6 +52,15 @@ export interface ChannelDeps {
    *  Telegram alert chat on `chainId` changed. Best effort; absent in tests
    *  and where the agent has no Push rail. */
   pushChange?: (wallet: string, chainId: number) => Promise<void>;
+  /** One Push notice to `wallet`, written for the locale it chose, for an
+   *  account without a chat (`alertSettingsFlow.ts`). `none` when it has no
+   *  Push alerts. Absent where the agent does not mean to send Push. */
+  push?: (wallet: string, chainId: number, text: (locale: string | null) => PushText) => Promise<'accepted' | 'failed' | 'none'>;
+}
+
+export interface PushText {
+  title: string;
+  body: string;
 }
 
 /** How long a notice that was not accepted waits before the tick retries it. */
@@ -198,7 +207,7 @@ function markKey(chatId: string, chainId: number): string {
  * A chat still waiting to take over is not linked, so it is never shown one.
  * `refused` when no bot can send.
  */
-async function sendMarked(
+export async function sendMarked(
   deps: ChannelDeps,
   chatId: string,
   wallet: string,
@@ -413,7 +422,8 @@ async function decideRelink(
   return 'pending';
 }
 
-/** CANCEL from `chatId`: stop every pending removal of that chat, and answer. */
+/** CANCEL from `chatId`: stop every pending removal of that chat, and every
+ *  waiting settings change of a wallet it is linked to, and answer. */
 export async function cancelFromChat(deps: ChannelDeps, chatId: string, isPrivate: boolean): Promise<number> {
   const locale = await chatLocale(deps.state, deps.locales, chatId);
   if (!isPrivate) {
@@ -421,14 +431,18 @@ export async function cancelFromChat(deps: ChannelDeps, chatId: string, isPrivat
     await deps.send?.(chatId, channelCopy.cancelPrivateOnly(locale));
     return 0;
   }
-  const cancelled = await deps.state.cancelPendingForChat(chatId, deps.now);
+  const chats = await deps.state.cancelPendingForChat(chatId, deps.now);
+  const settings = await deps.state.cancelSettingsForChat(chatId, deps.now);
+  const cancelled = [...chats, ...settings];
   if (cancelled.length === 0) {
     await deps.send?.(chatId, channelCopy.cancelNone(locale));
   } else if (deps.send) {
-    const text = channelCopy.cancelDone(
-      locale,
-      cancelled.map((c) => ({ walletShort: shortWallet(c.wallet), chainId: c.chainId })),
-    );
+    const entriesOf = (list: readonly { wallet: string; chainId: number }[]) =>
+      list.map((c) => ({ walletShort: shortWallet(c.wallet), chainId: c.chainId }));
+    const text = [
+      ...(chats.length > 0 ? [channelCopy.cancelDone(locale, entriesOf(chats))] : []),
+      ...(settings.length > 0 ? [settingsCopy.cancelDone(locale, entriesOf(settings))] : []),
+    ].join('\n\n');
     // The chat stays linked for every wallet it cancelled for (#3346).
     const marks = await deps.state.phraseMarksOf(cancelled.map((c) => ({ wallet: c.wallet, chatId, chainId: c.chainId })));
     await deps.send(chatId, phraseCopy.mark(locale, marks, text));

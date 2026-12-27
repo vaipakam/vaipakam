@@ -1502,8 +1502,6 @@
       "unavailableUnreachableTitle": "Wir konnten nicht prüfen, ob die Rückholung verfügbar ist",
       "unavailableUnreachableBody": "Die Prüfung, die entscheidet, ob die Rückholung in diesem Netzwerk laufen kann, hat nicht geantwortet — höchstwahrscheinlich ein vorübergehendes Netzwerkproblem und nichts, was mit deinen Tokens zu tun hat. Es wurde nichts gesendet und nichts bewegt. Versuch die Prüfung gleich noch einmal.",
       "retryCheck": "Erneut prüfen",
-      "contractWalletTitle": "Diese Art von Wallet kann die Rückholung noch nicht nutzen",
-      "contractWalletBody": "Eine Rückholung muss per Signatur von einer gewöhnlichen Wallet-Adresse autorisiert werden, und diese hier ist ein Smart-Contract-Konto (ein Safe oder ähnliches). Solche Konten werden hier noch nicht unterstützt, deshalb kann von diesem Konto derzeit nichts zurückgeholt werden — deine Tokens bleiben genau dort, wo sie sind.",
       "checkingAvailability": "Prüfe, ob die Rückholung hier verfügbar ist…",
       "formTitle": "Was angekommen ist und von wo",
       "tokenLabel": "Token-Contract-Adresse",

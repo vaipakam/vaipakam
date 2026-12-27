@@ -29,6 +29,9 @@
   "keep_vars": true,
   "observability": {
     "enabled": true,
+    // Request traces record every outside address in full, so they stay off by
+    // name rather than by the platform's default (check-keep-vars asserts it).
+    "traces": { "enabled": false }
   },
   // Triggers: ONE cron per day at 03:17 UTC (off-peak across UTC /
   // IST / PT). The minute is non-zero on purpose so the run doesn't

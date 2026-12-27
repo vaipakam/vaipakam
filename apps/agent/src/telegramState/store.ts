@@ -374,6 +374,42 @@ const SCHEMA: readonly string[] = [
      count  INTEGER NOT NULL,
      PRIMARY KEY (wallet, scope, list, day)
    );`,
+  // The alert-settings changes waiting on protected accounts, and the newest
+  // settled save per wallet and network (see `settingsChanges.ts`).
+  `CREATE TABLE IF NOT EXISTS settings_changes (
+     id                INTEGER PRIMARY KEY AUTOINCREMENT,
+     wallet            TEXT    NOT NULL,
+     chain_id          INTEGER NOT NULL,
+     lessened          TEXT    NOT NULL,
+     issued_at         INTEGER NOT NULL,
+     requested_at      INTEGER NOT NULL,
+     delay_seconds     INTEGER NOT NULL,
+     notice_attempt_at INTEGER,
+     effective_at      INTEGER,
+     state             TEXT    NOT NULL DEFAULT 'pending'
+                       CHECK (state IN ('pending', 'writing', 'applied', 'cancelled', 'superseded')),
+     taken_at          INTEGER,
+     closed_at         INTEGER
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS idx_settings_changes_one_pending
+     ON settings_changes (wallet, chain_id) WHERE state = 'pending';
+   CREATE INDEX IF NOT EXISTS idx_settings_changes_due ON settings_changes (state, effective_at);
+   CREATE TABLE IF NOT EXISTS settings_order (
+     wallet         TEXT NOT NULL,
+     chain_id       INTEGER NOT NULL,
+     last_issued_at INTEGER NOT NULL,
+     PRIMARY KEY (wallet, chain_id)
+   );
+   CREATE TABLE IF NOT EXISTS settings_saves (
+     wallet    TEXT NOT NULL,
+     chain_id  INTEGER NOT NULL,
+     issued_at INTEGER NOT NULL,
+     touched   TEXT NOT NULL,
+     noted_at  INTEGER NOT NULL,
+     stored    INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (wallet, chain_id, issued_at)
+   );
+   CREATE INDEX IF NOT EXISTS idx_settings_saves_noted ON settings_saves (noted_at);`,
 ];
 
 /** Bring the schema to the current version. Idempotent. */

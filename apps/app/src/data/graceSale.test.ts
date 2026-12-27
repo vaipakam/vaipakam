@@ -173,8 +173,8 @@ describe('readGraceSale fill verdict (#3334 Codex r2, r5)', () => {
           case 'getGraceSale': return { ...view, sizing: a.sizing ?? view.sizing, byAnyone: !a.own };
           case 'getLoanDetails': return { borrowerTokenId: 9n };
           case 'isPositionRouteDead': return ans(a.dead, false);
-          case 'ownerOf':
-            if (address === diamond) throw new Error('the Diamond serves no ownerOf');
+          case 'holderOf':
+            if (address === diamond) throw new Error('the Diamond serves no holderOf');
             return HOLDER;
           case 'isPositionRetired': return false;
           case 'positionExitOf': {

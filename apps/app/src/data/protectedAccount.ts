@@ -166,29 +166,45 @@ export function chainNowOf(s: Pick<ProtectedAccountSnapshot, 'chainNowSec' | 'fe
   return s.chainNowSec + BigInt(elapsed);
 }
 
-export type PayoutStatus = 'waiting' | 'due' | 'needsCosign' | 'locked';
+export type PayoutStatus = 'waiting' | 'due' | 'needsCosign' | 'cosignUnknown' | 'locked';
 
 /** What a queued payout is waiting on, in the order the contract checks:
- *  the lock first, then the time, then the co-signature. */
+ *  the lock first, then the time, then the co-signature. Whether one is
+ *  needed is the row's own answer alone: the account's setting is not a
+ *  stand-in for it, because the contract may ask for one with the setting
+ *  off (a destination that never verified itself). Unread, it is stated as
+ *  unknown and the row is never called due. */
 export function payoutStatus(
-  row: Pick<PendingPayoutRow, 'releaseAt' | 'cosigned'> & { needsCosign?: boolean | null },
-  record: Pick<ProtectedAccountRecord, 'locked' | 'requireCosign'>,
+  row: Pick<PendingPayoutRow, 'releaseAt' | 'cosigned' | 'needsCosign'>,
+  record: Pick<ProtectedAccountRecord, 'locked'>,
   chainNow: bigint,
 ): PayoutStatus {
   if (record.locked) return 'locked';
   if (chainNow < row.releaseAt) return 'waiting';
-  if (needsCosign(row, record) && !row.cosigned) return 'needsCosign';
-  return 'due';
+  // A co-signature that counts is in, so the answer makes no difference.
+  if (row.cosigned) return 'due';
+  if (row.needsCosign === null) return 'cosignUnknown';
+  return row.needsCosign ? 'needsCosign' : 'due';
 }
 
-/** Whether a row needs a co-signature: the row's own reading of the release
- *  rule (Codex #3489 r2), or, when that read failed, the account's co-sign
- *  setting (the release itself still enforces the full rule). */
-export function needsCosign(
-  row: { needsCosign?: boolean | null },
-  record: Pick<ProtectedAccountRecord, 'requireCosign'>,
-): boolean {
-  return row.needsCosign ?? record.requireCosign;
+/**
+ * What the connected signer may do about a payout's co-signature. The
+ * contract keeps each signer's own signature, so one that is already in does
+ * not close the row to another signer: it still matters if the first signer
+ * leaves. `none` for a wallet that isn't a signer, a payout to that wallet
+ * itself (the contract refuses it) or a row that needs no co-signature.
+ */
+export type CosignOffer = 'none' | 'unknown' | 'first' | 'another';
+
+export function cosignOffer(
+  row: Pick<PendingPayoutRow, 'cosigned' | 'needsCosign' | 'recipient'>,
+  isSigner: boolean,
+  wallet: string | undefined,
+): CosignOffer {
+  if (!isSigner || !wallet || sameAddress(row.recipient, wallet)) return 'none';
+  if (row.needsCosign === null) return 'unknown';
+  if (!row.needsCosign) return 'none';
+  return row.cosigned ? 'another' : 'first';
 }
 
 /** A pending timed change is due once its time has passed (0 = none). */

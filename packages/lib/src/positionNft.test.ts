@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BaseError, ContractFunctionRevertedError, toFunctionSelector, type Abi, type AbiFunction } from 'viem';
+import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, toFunctionSelector, zeroAddress, type Abi, type AbiFunction } from 'viem';
 import { DIAMOND_ABI_VIEM, PositionNFTABI } from '@vaipakam/contracts/abis';
 import {
   POSITION_ERC721_ABI,
@@ -9,6 +9,8 @@ import {
   positionNftSurface,
   positionNftSurfaceForDiamond,
   PositionNftMissingError,
+  PositionGoneError,
+  PositionNotMintedError,
   PositionRetiredError,
   positionHolderCalls,
   positionHolderFrom,
@@ -46,9 +48,11 @@ describe('positionNftSurface', () => {
 describe('call builders', () => {
   const surface = positionNftSurface({ diamond: DIAMOND, positionNFT: NFT });
 
-  it('aims ownerOf at the PositionNFT and the retirement read at the Diamond', () => {
+  it('aims the holder read at the PositionNFT and the retirement read at the Diamond', () => {
     const calls = positionHolderCalls(surface, 7n);
     expect(calls.owner.address).toBe(NFT);
+    expect(calls.owner.functionName).toBe('holderOf');
+    expect(selectors(PositionNFTABI as Abi).has(toFunctionSelector(fns(calls.owner.abi)[0]!))).toBe(true);
     expect(calls.retired.address).toBe(DIAMOND);
     expect(calls.retired.functionName).toBe('isPositionRetired');
   });
@@ -91,7 +95,7 @@ describe('fragments against the generated ABIs', () => {
 });
 
 describe('reads', () => {
-  const revert = () => new BaseError('reverted', { cause: new ContractFunctionRevertedError({ abi: [], functionName: 'ownerOf' }) });
+  const revert = () => new BaseError('reverted', { cause: new ContractFunctionRevertedError({ abi: [], functionName: 'holderOf' }) });
   const client = (answers: Record<string, unknown>) => ({
     readContract: async ({ functionName }: { functionName: string }) => {
       const a = answers[functionName];
@@ -133,8 +137,8 @@ describe('reads', () => {
 
   it('a retired standalone token reads as gone though it keeps an owner', async () => {
     const s = positionNftSurface({ diamond: DIAMOND, positionNFT: NFT });
-    expect(await readPositionHolder(client({ ownerOf: NFT, isPositionRetired: true }), s, 1n)).toBe('gone');
-    expect(await readPositionHolder(client({ ownerOf: NFT, isPositionRetired: false }), s, 1n)).toBe(NFT);
+    expect(await readPositionHolder(client({ holderOf: NFT, isPositionRetired: true }), s, 1n)).toBe('gone');
+    expect(await readPositionHolder(client({ holderOf: NFT, isPositionRetired: false }), s, 1n)).toBe(NFT);
   });
 
   it('the owner read refuses a retired token, at the block it was asked for', async () => {
@@ -143,21 +147,40 @@ describe('reads', () => {
     const pinned = {
       readContract: async (a: { functionName: string; blockNumber?: bigint }) => {
         seen.push([a.functionName, a.blockNumber]);
-        return a.functionName === 'ownerOf' ? NFT : true;
+        return a.functionName === 'holderOf' ? NFT : true;
       },
     };
     await expect(readPositionOwner(pinned, s, 9n, 77n)).rejects.toBeInstanceOf(PositionRetiredError);
-    expect(seen).toEqual([['ownerOf', 77n], ['isPositionRetired', 77n]]);
-    expect(await readPositionOwner(client({ ownerOf: NFT, isPositionRetired: false }), s, 9n)).toBe(NFT);
+    expect(seen).toEqual([['holderOf', 77n], ['isPositionRetired', 77n]]);
+    expect(await readPositionOwner(client({ holderOf: NFT, isPositionRetired: false }), s, 9n)).toBe(NFT);
     expect(positionHolderFrom(NFT, true)).toBe('gone');
     expect(positionHolderFrom(NFT, false)).toBe(NFT);
   });
 
-  it('an ownerOf revert reads as gone; a transport failure throws', async () => {
+  it('a token never minted reads as gone from the zero address the chain answers', async () => {
     const s = positionNftSurface({ diamond: DIAMOND, positionNFT: NFT });
-    expect(await readPositionHolder(client({ ownerOf: revert(), isPositionRetired: false }), s, 1n)).toBe('gone');
-    await expect(
-      readPositionHolder(client({ ownerOf: new Error('fetch failed'), isPositionRetired: false }), s, 1n),
-    ).rejects.toThrow('fetch failed');
+    const answers = { holderOf: zeroAddress, isPositionRetired: false };
+    expect(await readPositionHolder(client(answers), s, 1n)).toBe('gone');
+    await expect(readPositionOwner(client(answers), s, 1n)).rejects.toBeInstanceOf(PositionNotMintedError);
+    await expect(readPositionOwner(client(answers), s, 1n)).rejects.toBeInstanceOf(PositionGoneError);
+    expect(positionHolderFrom(zeroAddress, false)).toBe('gone');
+  });
+
+  // The holder read never reverts of itself, so whatever fails establishes
+  // nothing: a live position must not read as closed for it.
+  it.each([
+    ['a revert', () => revert()],
+    ['an empty answer', () => new BaseError('no data', { cause: new ContractFunctionZeroDataError({ functionName: 'isPositionRetired' }) })],
+    ['a failed request', () => new Error('fetch failed')],
+  ])('%s of either read throws, never "gone"', async (_what, failure) => {
+    const s = positionNftSurface({ diamond: DIAMOND, positionNFT: NFT });
+    for (const answers of [
+      { holderOf: NFT, isPositionRetired: failure() },
+      { holderOf: failure(), isPositionRetired: false },
+    ]) {
+      await expect(readPositionHolder(client(answers), s, 1n)).rejects.toThrow();
+      const err = await readPositionOwner(client(answers), s, 1n).catch((e: unknown) => e);
+      expect(err).not.toBeInstanceOf(PositionGoneError);
+    }
   });
 });
