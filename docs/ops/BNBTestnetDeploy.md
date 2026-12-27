@@ -115,7 +115,8 @@ The faucet and oracle mock rig is the same one Base Sepolia and Arbitrum
 Sepolia run: `DeployTestnetMocks.s.sol`, through the repo's runner. Run it
 **before** `--phase configure`, which adopts the rig's oracle wiring.
 `BNB_TESTNET_WETH_ADDRESS` is required on this chain (there is no canonical WETH)
-and must be the mock stand-in, not WBNB. It is set in the committed
+and must be the mock stand-in, not WBNB: the step refuses any address but the
+`wrappedEth` of `contracts/deployments/network-gas.json`. It is set in the committed
 `contracts/deployments/testnets.settings.env`, not on the command line: the
 runner loads that file after it starts, and a value there replaces one exported
 by the shell. Read it back before running. The runner pins 1 gwei gas

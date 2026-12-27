@@ -16,6 +16,7 @@ import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {PriceGuardConfig} from "./lib/PriceGuardConfig.sol";
+import {WrappedEth} from "./lib/WrappedEth.sol";
 
 /// @dev #2548 — the one factory read the mock-rig adoption proves itself with.
 interface IUniswapV3FactoryView {
@@ -244,6 +245,7 @@ contract ConfigureOracle is Script {
             console.log("Testnet mock rig recorded - adopting every setting it writes (oracle wiring + 0x proxy pair).");
         }
         address weth = rig.adopted ? rig.weth : _resolveAddressStrict("WETH_ADDRESS");
+        WrappedEth.requireListed(weth);
         address uniV3Factory = rig.adopted ? rig.factory : _resolveAddressStrict("UNISWAP_V3_FACTORY");
         address ethNumeraireFeed = rig.adopted ? rig.ethFeed : _resolveAddressStrict("ETH_USD_FEED");
         // #2880 — the chain's feed registry, on every chain. The Diamond's
