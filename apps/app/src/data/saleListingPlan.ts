@@ -275,7 +275,7 @@ export async function planSaleListingForBatch(
       // The loan page holds its sale tools until the fee record is read
       // (the Full mode travels with the position), so an unreadable
       // record throws here and leaves the loan out.
-      readFeeEntitlement(ctx.publicClient, ctx.diamond, loan.loanId),
+      readFeeEntitlement(ctx.publicClient, ctx.diamond, loan.loanId, undefined),
     ]);
     // Today's settlement needs the interest ledger (the seller's claim,
     // #1209); the page shows the listing as unavailable without it rather

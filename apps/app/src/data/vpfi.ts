@@ -3,14 +3,14 @@
  * react-query round-trip:
  *   - registration (`getVPFIToken`; zero address = the chain can't
  *     accept VPFI yet → the page's availability-first state)
- *   - wallet + vault balances
- *   - effective vs raw discount tier (the fee path applies the
- *     EFFECTIVE tier — a minimum-holding gate, a recency-weighted
- *     average, and a clamp to the lowest tier over the holding's own
- *     history, three separate checks — so raw > effective means "still
- *     warming up", and the UI must say so instead of promising the raw
- *     tier)
+ *   - the wallet balance, and three different vault figures: what is held,
+ *     what counts toward the discount, and what may be withdrawn now
+ *   - the discount the fee path applies and the protocol's own reason for
+ *     it (`explainTier`)
  *   - the platform-level discount consent flag
+ *
+ * The token and every figure are read at ONE block, so a token change can
+ * never pair one token's balance with another's deductions.
  *
  * VPFI is 18-decimals on every deploy (OFT-mesh requirement).
  */
@@ -22,8 +22,9 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
 import { fetchFreshConfigValues } from './indexer';
 import { readConfigBundleLive } from './protocol';
+import { AssetType } from '../lib/types';
 import { copy } from '../content/copy';
-import { generationScoped, walletReadGeneration } from '../chainOnly/walletReads';
+import { explanationOf, type RawExplanation, type TierExplanation } from '@vaipakam/lib/tierStanding';
 
 export const VPFI_DECIMALS = 18;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -33,17 +34,21 @@ export interface VpfiSnapshot {
   token: `0x${string}` | null;
   /** Connected wallet's VPFI (0n when disconnected/unregistered). */
   walletBalance: bigint;
-  /** Protocol-tracked VPFI in the user's vault (what discounts read). */
+  /** VPFI held in the user's vault, pledged and held-back amounts included. */
   vaultBalance: bigint;
-  /** VPFI actually withdrawable — vault balance minus what's
-   *  encumbered as loan collateral. Withdrawals above this revert. */
-  freeBalance: bigint;
+  /** What the vault may pay out to the wallet now
+   *  (`VaultDepositoryFacet.withdrawableNow`); null = could not be read. */
+  withdrawable: bigint | null;
+  /** What a VPFI fee can draw from the vault (`freeHolding`); null = could
+   *  not be read. Not the withdrawal figure. */
+  chargeable: bigint | null;
   /** Effective tier (0..4) — what fee settlement actually applies. */
   effectiveTier: number;
   /** Effective discount in bps (e.g. 1000 = 10%). */
   effectiveBps: number;
-  /** Raw tier from the tracked vault balance, pre-history-gate. */
-  rawTier: number;
+  /** Why that tier applies, and the VPFI that counts toward it; null =
+   *  could not be read. */
+  explain: TierExplanation | null;
   /** Platform-level consent flag; discounts are 0 while false. */
   consent: boolean;
 }
@@ -191,35 +196,6 @@ export async function readVpfiTokenLive(
   }
 }
 
-/** Cache for the VPFI token address — static in practice (it changes
- *  only via a governance registration/rotation), so re-reading it
- *  every 30s cycle was pure waste. Three escape hatches keep it
- *  honest against exactly those events (Codex rounds 1+2):
- *  - the not-registered (zero) result is NEVER cached, so a later
- *    registration surfaces on the next cycle;
- *  - the deposit path's rotation recovery calls
- *    `clearVpfiTokenCache` before invalidating ['vpfi'];
- *  - a TTL bounds EVERY other path (withdraw's encumbrance read,
- *    the rendered snapshot.token): after a rotation the stale
- *    address self-heals within one TTL without a reload — still
- *    ~10× fewer reads than the old per-cycle shape. */
-const VPFI_TOKEN_TTL_MS = 5 * 60_000;
-
-/** #4431 (Codex #4636 r7): in the chain-only copy a read-again moves every
- *  figure to the wallet, so an address memoized from an earlier source (a
- *  public endpoint) is never reused after one. The hosted app never reads
- *  again, so there it is one map for the tab.
- *
- *  So it is one map per read-again generation (Security's root rule B on
- *  #4636): a read begun before a read-again never writes into the new map. */
-const vpfiTokenCache = generationScoped(
-  () => new Map<number, { token: `0x${string}`; at: number }>(),
-);
-
-export function clearVpfiTokenCache(chainId: number): void {
-  vpfiTokenCache.write(walletReadGeneration(), (m) => m.delete(chainId));
-}
-
 export function useVpfi() {
   const { readChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
@@ -229,85 +205,77 @@ export function useVpfi() {
     enabled: Boolean(publicClient),
     // RPC read-diet PR A — receipt + focus + push + 180s net (§4.1.2).
     refetchInterval: signalAware(30_000),
-    queryFn: async (): Promise<VpfiSnapshot> => {
-      if (!publicClient) throw new Error('unreachable');
-      const diamond = readChain.diamondAddress;
-      const read = <T,>(functionName: string, args: readonly unknown[] = []) =>
-        publicClient.readContract({
-          address: diamond,
-          abi: DIAMOND_ABI_VIEM,
-          functionName,
-          args: args as unknown[],
-        }) as Promise<T>;
-
-      // getVPFIToken is deploy-static: one successful read per chain
-      // per session (RPC diet — the previous shape re-read it every
-      // 30s cycle, including for disconnected visitors, where it was
-      // the ONLY on-chain call of the whole cycle). Failures are not
-      // cached, so a transient RPC blip can't stick.
-      // The generation is taken before the read, so an answer that lands
-      // after a read-again is dropped rather than stored in the new map.
-      const gen = walletReadGeneration();
-      const cached = vpfiTokenCache.get().get(readChain.chainId);
-      let token =
-        cached && Date.now() - cached.at < VPFI_TOKEN_TTL_MS
-          ? cached.token
-          : undefined;
-      if (token === undefined) {
-        token = await read<`0x${string}`>('getVPFIToken');
-        if (token.toLowerCase() !== ZERO_ADDRESS) {
-          vpfiTokenCache.write(gen, (m) => m.set(readChain.chainId, { token: token!, at: Date.now() }));
-        }
-      }
-      const registered = token.toLowerCase() !== ZERO_ADDRESS;
-      if (!registered || !address) {
-        return {
-          registered,
-          token: registered ? token : null,
-          walletBalance: 0n,
-          vaultBalance: 0n,
-          freeBalance: 0n,
-          effectiveTier: 0,
-          effectiveBps: 0,
-          rawTier: 0,
-          consent: false,
-        };
-      }
-
-      const [walletBalance, effective, tracked, consent, encumbered, earmark] =
-        await Promise.all([
-          read<bigint>('getVPFIBalanceOf', [address]),
-          read<readonly [number, number]>('getEffectiveDiscount', [address]),
-          read<readonly [bigint, bigint, bigint]>('getTrackedVPFIDiscountTier', [
-            address,
-          ]),
-          read<boolean>('getVPFIDiscountConsent', [address]),
-          // VPFI pledged as loan collateral, and what protected account
-          // mode holds back for queued payouts, can't be withdrawn. Both feed
-          // the withdrawable figure and Max, so neither reads as zero on any
-          // failure, a missing route included (#4641, Security): every
-          // Diamond this build reaches routes both, and a zero here would
-          // offer more than the vault can release. Any failure leaves the
-          // snapshot unavailable, shown as unknown.
-          read<bigint>('getEncumbered', [address, token, 0n]),
-          read<bigint>('getPayoutEarmark', [address, token, 0n]),
-        ]);
-      const [effTier, effBps] = effective;
-      const [trackedTier, trackedBal] = tracked;
-      const heldBack = encumbered + earmark;
-      const freeBalance = trackedBal > heldBack ? trackedBal - heldBack : 0n;
-
-      return {
-        registered,
-        token,
-        walletBalance,
-        vaultBalance: trackedBal,
-        freeBalance,
-        effectiveTier: Number(effTier),
-        effectiveBps: Number(effBps),
-        rawTier: Number(trackedTier),
-        consent,
-      };
-    },
+    queryFn: () => readVpfiSnapshot(publicClient!, readChain.diamondAddress, address),
   });
+}
+
+/** The whole snapshot at one block. */
+export async function readVpfiSnapshot(
+  publicClient: PublicClient,
+  diamond: `0x${string}`,
+  address: `0x${string}` | undefined,
+): Promise<VpfiSnapshot> {
+  const blockNumber = await publicClient.getBlockNumber({ cacheTime: 0 });
+  const read = <T,>(functionName: string, args: readonly unknown[] = []) =>
+    publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName,
+      args: args as unknown[],
+      blockNumber,
+    }) as Promise<T>;
+  // A figure that could not be read is null and shown as unknown, never as
+  // zero, and never replaced by one worked out here (#4641).
+  const orNull = <T,>(answer: Promise<T>) => answer.catch(() => null);
+
+  const token = await read<`0x${string}`>('getVPFIToken');
+  const registered = token.toLowerCase() !== ZERO_ADDRESS;
+  if (!registered || !address) {
+    return {
+      registered,
+      token: registered ? token : null,
+      walletBalance: 0n,
+      vaultBalance: 0n,
+      withdrawable: 0n,
+      chargeable: 0n,
+      effectiveTier: 0,
+      effectiveBps: 0,
+      explain: null,
+      consent: false,
+    };
+  }
+
+  const vaultAsset = [address, AssetType.ERC20, token, 0n];
+  const [walletBalance, effective, held, consent, withdrawable, chargeable, explain] = await Promise.all([
+    read<bigint>('getVPFIBalanceOf', [address]),
+    read<readonly [number, number]>('getEffectiveDiscount', [address]),
+    read<readonly [number, bigint, bigint]>('getVPFIDiscountTier', [address]),
+    read<boolean>('getVPFIDiscountConsent', [address]),
+    orNull(read<bigint>('withdrawableNow', vaultAsset)),
+    orNull(read<bigint>('freeHolding', vaultAsset)),
+    orNull(read<RawExplanation>('explainTier', [address])),
+  ]);
+  return {
+    registered,
+    token,
+    walletBalance,
+    vaultBalance: held[1],
+    withdrawable,
+    chargeable,
+    effectiveTier: Number(effective[0]),
+    effectiveBps: Number(effective[1]),
+    explain: explain === null ? null : explanationOf(explain),
+    consent,
+  };
+}
+
+/** The token the user reviewed is still the network's VPFI, asked again
+ *  before a signature; a failed read stops the step. */
+export async function assertVpfiTokenLive(
+  publicClient: PublicClient,
+  diamondAddress: `0x${string}`,
+  reviewed: `0x${string}`,
+): Promise<void> {
+  const live = await readVpfiTokenLive(publicClient, diamondAddress, copy.vpfi.tokenCheckRetry);
+  if (live.toLowerCase() !== reviewed.toLowerCase()) throw new Error(copy.vpfi.tokenChanged);
 }

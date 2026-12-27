@@ -8088,6 +8088,13 @@ const copySource = {
     tariffPaidLine: tmpl('{{amount}} VPFI tariff absorbed', ['amount']),
     precloseNoRefundWarn:
       'This loan carries a paid Full tariff. It was priced on the full term when the loan opened and is not refunded on an early close.',
+    precloseMaybePaidWarn:
+      'We couldn’t read what was paid when this loan opened. If a Full tariff was paid, it is not refunded on an early close.',
+    lenderPlanEnded: tmpl(
+      'the Full tariff paid at the start ({{amount}} VPFI) covered the first term; it ended when the loan was extended',
+      ['amount'],
+    ),
+    lenderPaidUnread: 'we couldn’t read whether a Full tariff was paid when the loan opened',
     nftTravelNote:
       'The lender’s Full fee mode is tied to the position itself — it travels with the position NFT to a buyer of this position.',
   },
@@ -8146,24 +8153,54 @@ const copySource = {
     depositToActivate: ' — add to your vault to activate',
     activeDiscount: 'Active discount',
     noneRightNow: 'None right now',
-    warmingUp: 'Warming up',
-    // "Warming up" explainer: the current balance would earn a bigger
-    // discount than the history checks grant yet (UX3-003 — not "a 30-day
-    // average"; see educationBody). `tier` = tierOff/higherTier below;
-    // `currently` = currentlyClause (or empty when no discount applies yet).
-    warmingUpBody: tmpl(
-      'Your balance today would qualify for {{tier}}{{currently}}. The discount you actually get also depends on your recent average and your lowest recent balance, so it rises only after you have kept this balance for a while.',
-      ['tier', 'currently'],
-    ),
-    tierOff: tmpl('{{discount}} off', ['discount']),
+    tierWhy: 'Why',
+    countedForDiscount: 'Counted for the discount',
+    withdrawableNow: 'Can be withdrawn now',
+    notRead: 'We couldn’t read this right now',
+    withdrawableUnread:
+      'We couldn’t read how much can be withdrawn right now, so no withdrawal is offered. Please try again in a moment.',
+    // Why the discount is what it is. The average and the look-back are two
+    // separate rules with their own windows: never word one with the other's.
+    tierReason: {
+      noDiscount: 'no discount',
+      discountOf: tmpl('{{discount}} off', ['discount']),
+      tierNumber: tmpl('the discount of tier {{tier}}', ['tier']),
+      consentOff: 'The switch below is off, so no discount applies to your fees.',
+      consentOffNone:
+        'The switch below is off, so no discount applies to your fees. With it on, none would apply right now either.',
+      consentOffWould: tmpl(
+        'The switch below is off, so no discount applies to your fees. With it on, {{rate}} off would apply now.',
+        ['rate'],
+      ),
+      mirror:
+        'This network applies the discount last sent from VPFI’s home network. The holding rules are worked out there, so adding VPFI here doesn’t change it.',
+      noHolding: tmpl(
+        'Your counted VPFI would give {{counted}}, but the start of your current holding isn’t recorded yet, so it doesn’t apply until it is.',
+        ['counted'],
+      ),
+      tooYoung: tmpl(
+        'Your counted VPFI would give {{counted}}, but your current holding began {{since}}. No discount applies until it has lasted, without falling to zero, until {{ends}}. From then the other holding rules decide.',
+        ['counted', 'since', 'ends'],
+      ),
+      average: tmpl(
+        'Your counted VPFI would give {{counted}}, but the weighted average of your holding over the recent window only reaches {{reached}}.',
+        ['counted', 'reached'],
+      ),
+      lookback: tmpl(
+        'Your counted VPFI would give {{counted}}, but in the look-back over your current holding it fell to {{lowest}}, and the discount never exceeds the lowest one held then.',
+        ['counted', 'lowest'],
+      ),
+      heldDown: tmpl('Your counted VPFI would give {{counted}}, but the holding rules keep it lower for now.', [
+        'counted',
+      ]),
+      unread: 'We couldn’t read why this discount applies right now.',
+    },
     // UX3-002 — tier bands in plain words, with the contract's boundary
     // rules: Tiers 1–2 exclude their upper threshold, Tier 3 INCLUDES it,
     // Tier 4 starts strictly above it.
     tierBandUpTo: tmpl('{{min}} to under {{max}} VPFI', ['min', 'max']),
     tierBandThrough: tmpl('{{min}} to {{max}} VPFI', ['min', 'max']),
     tierBandAbove: tmpl('More than {{min}} VPFI', ['min']),
-    higherTier: 'a higher tier',
-    currentlyClause: tmpl(' (currently {{rate}})', ['rate']),
     consentToggle: 'Use my vaulted VPFI for fee discounts',
     consentToggleSub: 'Without this, holding VPFI gives no discount.',
     switchToChange: 'Switch to a supported network to change this.',
@@ -8209,9 +8246,9 @@ const copySource = {
       ['chain'],
     ),
     tokenChanged:
-      'The VPFI token configuration changed since you reviewed. Nothing was approved — please check the updated numbers and try again.',
+      'The VPFI token configuration changed since you reviewed. Nothing was sent. Please check the updated numbers and try again.',
     tokenCheckRetry:
-      'We couldn’t confirm the VPFI token just now — nothing was approved. Please try again in a moment.',
+      'We couldn’t confirm the VPFI token just now, so nothing was sent. Please try again in a moment.',
     addToWallet: 'Add VPFI to MetaMask',
     addedToWallet: 'Asked your wallet to track VPFI.',
   },

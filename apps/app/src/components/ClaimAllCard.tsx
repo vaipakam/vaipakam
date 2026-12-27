@@ -33,7 +33,7 @@ import { copy } from '../content/copy';
 import type { ClaimableLoan } from '../data/claimables';
 import { useInteractionRewards } from '../data/rewards';
 import { payoutNotes, useClaimPayoutText } from '../data/useClaimPayout';
-import { useVpfi } from '../data/vpfi';
+import { assertVpfiTokenLive, useVpfi } from '../data/vpfi';
 import { assertRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import {
   buildClaimAllItems,
@@ -84,7 +84,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   // the one rule every withdrawal reads. No other leg leaves a vault for a
   // wallet, so none of them changes what the platform's withdrawal limit
   // answers for this one.
-  const vpfiFree = !vpfi.isError && vpfi.data?.token ? vpfi.data.freeBalance : 0n;
+  const vpfiFree = !vpfi.isError && vpfi.data?.token ? (vpfi.data.withdrawable ?? 0n) : 0n;
   const { protection, plan: vpfiPlan, confirm } = useOwnWithdrawal(
     vpfiFree > 0n ? { kind: ASSET_KIND.ERC20, asset: vpfi.data!.token!, amount: vpfiFree } : null,
   );
@@ -136,7 +136,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   // holds after a failed refetch is not used. A leg the network does not
   // have (rewards answered null) leaves without a line.
   const rewardsLeg = readClaimLeg(rewards, (r) => r.pending);
-  const vpfiLeg = readClaimLeg(vpfi, (v) => v.freeBalance);
+  const vpfiLeg = readClaimLeg(vpfi, (v) => v.withdrawable);
   const items = buildClaimAllItems({
     loans,
     rewardsPending: legAmountForBatch(rewardsLeg),
@@ -248,9 +248,20 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       await assertRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
       const chosen = items.filter((i) => isSelected(i.key));
       if (chosen.length === 0) return;
+      const sendsVpfi = chosen.some((leg) => leg.kind === 'vpfi-vault');
+      if (sendsVpfi) {
+        // The leg moves the token the network names NOW; stop when it is no
+        // longer the one on this list.
+        try {
+          await assertVpfiTokenLive(publicClient, walletChain.diamondAddress, vpfi.data!.token!);
+        } catch (err) {
+          void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
+          throw err;
+        }
+      }
       // Read again: the payee inside the batch is the one shown, or nothing
       // is sent.
-      const vpfiSent = chosen.some((leg) => leg.kind === 'vpfi-vault') ? await confirm() : null;
+      const vpfiSent = sendsVpfi ? await confirm() : null;
       const calls = encodeClaimAllCalls(chosen);
       const { receipt } = await write(flow, 'multicall', [calls]);
       // A loan claim paid the position holder's vault. The VPFI withdrawal's

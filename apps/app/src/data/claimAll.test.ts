@@ -286,6 +286,10 @@ describe('a leg whose read failed is unknown, never zero (#4643)', () => {
     expect(readClaimLeg({ isError: true, data: { pending: 7n } }, pick)).toEqual({ kind: 'unread' });
   });
 
+  it('reads a figure the snapshot could not read as unread', () => {
+    expect(readClaimLeg({ isError: false, data: { pending: null } }, (s) => s.pending)).toEqual({ kind: 'unread' });
+  });
+
   it('brings no amount into the batch for an absent or unread leg', () => {
     expect(legAmountForBatch({ kind: 'unread' })).toBe(0n);
     expect(legAmountForBatch({ kind: 'absent' })).toBe(0n);

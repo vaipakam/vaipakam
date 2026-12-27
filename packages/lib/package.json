@@ -304,6 +304,10 @@
       "types": "./src/routeBuilder.ts",
       "default": "./src/routeBuilder.ts"
     },
+    "./tierStanding": {
+      "types": "./src/tierStanding.ts",
+      "default": "./src/tierStanding.ts"
+    },
     "./termsStanding": {
       "types": "./src/termsStanding.ts",
       "default": "./src/termsStanding.ts"

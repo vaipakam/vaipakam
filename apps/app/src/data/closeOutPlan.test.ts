@@ -25,6 +25,7 @@ const reads = vi.hoisted(() => ({
   // `ILastSaleTypes.RepaymentWindow`: 1 before the grace end, 2 waits for a
   // price, 3 fallback, 4 closed; null = a Diamond without the read.
   window: 1 as number | null,
+  lenderPaidAtOpen: 0n as bigint | null,
 }));
 
 vi.mock('../contracts/loanLive', () => ({
@@ -60,10 +61,11 @@ vi.mock('./sanctions', () => ({
   }),
 }));
 vi.mock('./saleListingHold', () => ({ probeSaleHoldLive: vi.fn(async () => reads.sale) }));
-vi.mock('./tariff', () => ({
+vi.mock('./tariff', async (original) => ({
+  ...(await original<typeof import('./tariff')>()),
   readFeeEntitlement: vi.fn(async () => {
     if (reads.tariff === 'unreadable') throw new Error('rpc down');
-    return { borrowerTariffPaid: reads.tariff, lenderTariffPaid: 0n };
+    return { borrowerTariffPaid: reads.tariff, lenderTariffPaid: 0n, lenderPaidAtOpen: reads.lenderPaidAtOpen };
   }),
 }));
 vi.mock('./refinanceDiscovery', () => ({
@@ -92,6 +94,7 @@ const ctx: CloseOutCtx = {
   holder: '0x00000000000000000000000000000000000000b0',
 };
 const LOAN: CloseOutLoan = {
+  startBlock: 100,
   loanId: 7,
   offerId: 3,
   borrowerTokenId: '14',
@@ -121,6 +124,7 @@ beforeEach(() => {
   reads.nftHeld = true;
   reads.tariff = 0n;
   reads.window = 1;
+  reads.lenderPaidAtOpen = 0n;
 });
 
 // 2 days of 10% on 1,000,000 plus 1.5% of it.
@@ -261,6 +265,17 @@ describe('planCloseOutForBatch', () => {
       notes: [copy.preclose.fullTermNote, copy.preclose.graceFeeReceiptNote, copy.tariff.precloseNoRefundWarn],
     });
     expect(await planCloseOutForBatch(ctx, LOAN, 'repay')).toMatchObject({ kind: 'ready', notes: [] });
+  });
+
+  it('states what the lender paid at the start of a loan extended since, or that it is not known', async () => {
+    reads.lenderPaidAtOpen = 7n;
+    expect(await planCloseOutForBatch(ctx, LOAN, 'preclose')).toMatchObject({
+      notes: [copy.preclose.fullTermNote, copy.tariff.precloseNoRefundWarn],
+    });
+    reads.lenderPaidAtOpen = null;
+    expect(await planCloseOutForBatch(ctx, LOAN, 'preclose')).toMatchObject({
+      notes: [copy.preclose.fullTermNote, copy.tariff.precloseMaybePaidWarn],
+    });
   });
 
   it('leaves out an early close whose tariff record cannot be read', async () => {

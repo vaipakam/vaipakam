@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   snap: {} as Record<string, unknown>,
   fresh: null as Record<string, unknown> | null,
   waits: [0, 0n, 0n] as unknown,
+  liveToken: '' as string,
   asked: [] as unknown[],
   writes: [] as { fn: string; args: unknown[] }[],
 }));
@@ -31,6 +32,7 @@ vi.mock('wagmi', async (real) => ({
   useWalletClient: () => ({ data: {} }),
   usePublicClient: () => ({
     readContract: async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      if (functionName === 'getVPFIToken') return state.liveToken;
       if (functionName !== 'wouldWait') throw new Error(`unexpected read ${functionName}`);
       state.asked.push(args);
       if (state.waits instanceof Error) throw state.waits;
@@ -71,8 +73,8 @@ vi.mock('./vpfi', async (real) => ({
   useVpfiTierTable: () => ({ state: 'unknown' }),
   useVpfi: () => ({
     data: {
-      registered: true, token: TOKEN, walletBalance: 0n, vaultBalance: FIVE, freeBalance: FIVE,
-      effectiveTier: 0, effectiveBps: 0, rawTier: 0, consent: false,
+      registered: true, token: TOKEN, walletBalance: 0n, vaultBalance: FIVE, withdrawable: FIVE, chargeable: FIVE,
+      effectiveTier: 0, effectiveBps: 0, explain: null, consent: false,
     },
     isPending: false,
     isLoading: false,
@@ -173,7 +175,7 @@ const callers = [
 ];
 
 beforeEach(() => {
-  Object.assign(state, { snap: account(), fresh: null, waits: [0, 0n, 0n], asked: [], writes: [] });
+  Object.assign(state, { snap: account(), fresh: null, waits: [0, 0n, 0n], liveToken: TOKEN, asked: [], writes: [] });
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
@@ -231,6 +233,13 @@ describe.each(callers)('$name’s withdrawal', ({ open, send }) => {
     await press(send());
     expect(state.writes).toEqual([]);
     expect(host.textContent).toContain(w.changed);
+  });
+  it('sends nothing when the network’s VPFI token changed after it was shown', async () => {
+    await open();
+    state.liveToken = DIAMOND;
+    await press(send());
+    expect(state.writes).toEqual([]);
+    expect(host.textContent).toContain(copy.vpfi.tokenChanged);
   });
   it('sends nothing when the limit can no longer be read', async () => {
     state.snap = account(true);
