@@ -370,7 +370,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     assert.ok(!(await pending())?.pending)
   }
   await visit('freshClaim', lenderSession, { id: loan.id, onPosted: checkClaim })
-  await call('anvil_mine', ['0x4'])
+  await call('anvil_mine', ['0x4', '0x1'])
   const reviewed = await previewClaims([row], 'wallet')
   assert.equal(reviewed.request.args[0].length, 1)
   const receipts: string[] = []
@@ -446,7 +446,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     console.log('Verified delayed unlock and application')
   } finally {
     assert.ok(await call('evm_revert', [locked]))
-    await call('anvil_mine', ['0xa'])
+    await call('anvil_mine', ['0xa', '0x1'])
   }
   await move(claimFunds, await estimate(claimFunds), progress)
   assert.equal(receipts.length, 2)

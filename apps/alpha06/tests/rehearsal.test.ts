@@ -17,3 +17,24 @@ test('a completed browser matrix cannot stand in for transaction evidence',()=>{
  assert.throws(()=>evidence(partial+'\nVerified claim retained after refused withdrawal'),/separate claim and withdrawal receipts/)
  assert.throws(()=>evidence('Instant borrowing confirmed'),/Incomplete rehearsal/)
 })
+
+import { mineFixtureBlocks } from '../scripts/fixtureBlocks.mjs'
+
+test('fixture warm-up advances height without adding seconds for each block', async () => {
+  function fixture(seconds: number, height = 1024) {
+    return { async rpc(method: string, params: unknown[]) {
+      if (method === 'eth_blockNumber') return '0x20'
+      if (method === 'anvil_mine') {
+        assert.deepEqual(params, ['0x400', '0x0'])
+        return
+      }
+      assert.equal(method, 'eth_getBlockByNumber')
+      if (params[0] === '0x21') return {timestamp:'0x64'}
+      assert.deepEqual(params, ['latest', false])
+      return {number:32 + height, timestamp:100 + seconds}
+    }}
+  }
+  await mineFixtureBlocks(fixture(0))
+  await assert.rejects(mineFixtureBlocks(fixture(1023)), /advanced the clock/)
+  await assert.rejects(mineFixtureBlocks(fixture(0, 1023)), /height/)
+})

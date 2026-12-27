@@ -1,3 +1,4 @@
+import { mineFixtureBlocks } from './fixtureBlocks.mjs'
 import { createPublicClient, http } from 'viem'
 import { registeredActions, registrationReport } from './deploymentActions.mjs'
 import { verifyCases } from './rehearsalMatrix.mjs'
@@ -30,7 +31,7 @@ try {
     if (new URL(input instanceof Request ? input.url : input).origin !== url) throw Error('External network disabled')
     return original(input, init)
   }
-  await node.control.rpc('anvil_mine', ['0x400'])
+  await mineFixtureBlocks(node.control)
   const { diamond, artifact, adminKey } = await deployFromSource(url)
   const client = createPublicClient({ transport: http(url, { retryCount: 0 }) })
   const blockNumber = await client.getBlockNumber()
