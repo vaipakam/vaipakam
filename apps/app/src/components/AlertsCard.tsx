@@ -51,6 +51,7 @@ import {
   issueTelegramLink,
   loadAlertPrefs,
   prefsAfterSave,
+  prefsInForce,
   fetchPushStatus,
   saveAlertPrefs,
   sendTestTelegramAlert,
@@ -205,7 +206,7 @@ export function AlertsCard() {
 
   async function persist(
     next: AlertPrefs,
-    opts?: { dueDateChanged?: boolean; bandsChanged?: boolean },
+    opts?: { dueDateChanged?: boolean; bandsChanged?: boolean; keepWaiting?: boolean },
     resume?: PendingAlertRequest,
   ) {
     // `prefs` is the direction baseline and is required, not optional —
@@ -246,9 +247,10 @@ export function AlertsCard() {
       // carry that lane's state, so they are sent only when this save
       // is the user touching the toggle or the advanced numbers — any
       // other save omits them and the agent preserves what is stored.
-      const { push, pushRefusalReference, waiting } = await saveAlertPrefs(address, chainId, next, {
+      const { push, pushRefusalReference, waiting, inForce } = await saveAlertPrefs(address, chainId, next, {
         dueDateChanged: opts?.dueDateChanged,
         bandsChanged: opts?.bandsChanged,
+        keepWaiting: opts?.keepWaiting,
         signMessage: signForRequest,
         resume,
       });
@@ -260,7 +262,8 @@ export function AlertsCard() {
       // A part that waits on a protected account has not changed yet, so the
       // card keeps its old value and says when the change takes effect
       // (`waitingLine`).
-      const applied = prefsAfterSave(prefs, next, waiting);
+      const asked = prefsAfterSave(prefs, next, waiting);
+      const applied = inForce ? prefsInForce(asked, inForce) : asked;
       const saved = refusedEnable ? { ...applied, pushEnabled: false } : applied;
       storeAlertPrefs(chainId, address, saved);
       shown.ifShowing(mine, () => {
@@ -270,7 +273,7 @@ export function AlertsCard() {
           setNotice(copy.alerts.pushNotSaved, pushRefusalReference);
         } else {
           // With a part waiting, the line below the switches says what was saved.
-          setNotice(waiting ? null : copy.alerts.saved);
+          setNotice(waiting ? null : inForce ? copy.alerts.waitingKept : copy.alerts.saved);
         }
       });
     } catch (e) {
@@ -503,14 +506,14 @@ export function AlertsCard() {
     else if (req.kind === 'set-phrase' || req.kind === 'clear-phrase') setPhraseResume(req);
     else {
       const ctx = req.context as
-        | { prefs?: AlertPrefs; dueDateChanged?: boolean; bandsChanged?: boolean }
+        | { prefs?: AlertPrefs; dueDateChanged?: boolean; bandsChanged?: boolean; keepWaiting?: boolean }
         | undefined;
       if (!ctx?.prefs) {
         // A kept save without the settings it was for cannot be finished.
         discardPending();
         return;
       }
-      void persist(ctx.prefs, { dueDateChanged: ctx.dueDateChanged, bandsChanged: ctx.bandsChanged }, req);
+      void persist(ctx.prefs, { dueDateChanged: ctx.dueDateChanged, bandsChanged: ctx.bandsChanged, keepWaiting: ctx.keepWaiting }, req);
     }
   }
 
@@ -521,9 +524,8 @@ export function AlertsCard() {
     refreshPending();
   }
 
-  // What waits under protected mode, and the parts of it this card can save again.
+  // What waits under protected mode.
   const waiting = prefs?.waiting ?? null;
-  const keepParts = waiting ? waitsHere(waiting) : undefined;
 
   // The last action's notice and refusal, shown where that action was taken.
   const feedback = (
@@ -823,18 +825,16 @@ export function AlertsCard() {
           {waiting ? (
             <div className="banner banner-info" role="status" data-testid="alerts-waiting">
               <span className="banner-body">{waitingLine(waiting)}</span>
-              {keepParts ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={anyBusy}
-                  // The values in force, saved again: a later save replaces
-                  // what waits, and it lessens nothing, so it applies at once.
-                  onClick={() => void persist(prefs, keepParts)}
-                >
-                  {copy.alerts.waitingKeep}
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={anyBusy}
+                // Names no value: this browser may not know what the service
+                // holds. The answer says, and the card then shows it.
+                onClick={() => void persist(prefs, { keepWaiting: true })}
+              >
+                {copy.alerts.waitingKeep}
+              </button>
             </div>
           ) : null}
 
@@ -932,13 +932,6 @@ function waitingLine(w: WaitingSettings): string {
   if (w.effectiveAt === null) return copy.alerts.waitingUntold;
   const date = new Date(w.effectiveAt * 1000).toLocaleString();
   return w.effectiveAt * 1000 > Date.now() ? copy.alerts.waitingUntil(date) : copy.alerts.waitingPast(date);
-}
-
-/** The waiting parts this card can save again, or undefined for none. */
-function waitsHere(w: WaitingSettings): { dueDateChanged: boolean; bandsChanged: boolean } | undefined {
-  const dueDateChanged = w.parts.includes('due-date-reminders');
-  const bandsChanged = w.parts.includes('health-levels');
-  return dueDateChanged || bandsChanged ? { dueDateChanged, bandsChanged } : undefined;
 }
 
 /** What a pending request was for, in the card's words. */

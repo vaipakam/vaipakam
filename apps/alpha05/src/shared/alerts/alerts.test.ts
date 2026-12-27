@@ -182,6 +182,19 @@ describe('the link status read (#3573)', () => {
 });
 
 describe('a save that waits under protected mode', () => {
+  it('is ended without naming a value, and the record becomes what the service holds', () => {
+    const w = '0x00000000000000000000000000000000000000ce' as const;
+    const action = { save: { keepWaiting: true as const } };
+    expect(alertBody(action, w, 1, 2, SIG, KEY)).toEqual({ wallet: w, chain_id: 1, issuedAt: 2, signature: SIG, requestKey: KEY, keep_waiting: true });
+    const in_force = { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, notify_maturity_approaching: true, notify_vault_outflow: false };
+    recordAnswer(84532, w, action, readAlertAnswer(action, 200, { ok: true, push: 'not-requested', saved: [], waiting: null, in_force }), 7);
+    expect(readKnown(84532, w)).toEqual({
+      waiting: null,
+      bands: { warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1, at: 7 },
+      dueDate: { on: true, at: 7 },
+      outflow: { choice: 'off', at: 7 },
+    });
+  });
   it('is read with its parts and time, and only the rest is recorded as saved', () => {
     const w = '0x00000000000000000000000000000000000000b2' as const;
     const action = { save: { dueDateReminders: false, vaultOutflowAlerts: 'on' as const } };

@@ -18,6 +18,7 @@ import {
   telegramBotName,
   telegramStartMessage,
   prefsAfterSave,
+  prefsInForce,
   saveAlertPrefs,
   unlinkTelegram,
   type AlertPrefs,
@@ -310,6 +311,31 @@ describe('saveAlertPrefs and a refused Push opt-in (#2251)', () => {
     const waiting = { fields: ['health-levels'], effective_at: 1_800_000_000 };
     const out = await saveWith({ ok: true, push: 'not-requested', saved: [], waiting });
     expect(out.waiting).toEqual({ parts: ['health-levels'], effectiveAt: 1_800_000_000 });
+  });
+
+  it('keeps the settings without naming a value, and shows what the service holds', async () => {
+    const wallet = recordingSigner();
+    const bodies = stubAgent({
+      status: 200,
+      body: {
+        ok: true,
+        push: 'not-requested',
+        saved: [],
+        waiting: null,
+        in_force: { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, push_channel: null, notify_maturity_approaching: false, notify_vault_outflow: null },
+      },
+    });
+    // A fresh browser: its own settings are only the defaults.
+    const out = await saveAlertPrefs(WALLET, 84532, DEFAULT_PREFS, { keepWaiting: true, signMessage: wallet.signMessage });
+    expect(bodies[0]).toMatchObject({ keep_waiting: true });
+    for (const f of ['warn_hf', 'notify_maturity_approaching', 'push_channel']) expect(bodies[0]).not.toHaveProperty(f);
+    expect(wallet.signed[0]).toContain('cancel them all');
+    expect(prefsInForce(DEFAULT_PREFS, out.inForce!)).toMatchObject({ warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1, risky: true, repayDue: false });
+  });
+
+  it('shows levels at the floor as the risky-loan switch off', () => {
+    const held = { bands: FLOOR_BANDS, dueDateReminders: true, vaultOutflowAlerts: 'default' as const };
+    expect(prefsInForce(DEFAULT_PREFS, held)).toMatchObject({ risky: false, warnHf: DEFAULT_PREFS.warnHf });
   });
 
   it('says nothing was saved when protection could not be read', async () => {

@@ -5054,6 +5054,7 @@ export const copy = {
     waitingUntold: A('Protected mode is on: a change that means fewer alerts waits. The wait starts once your alert channel has our message about it; until it ends you keep the alerts you have.'),
     waitingPast: A('A change that means fewer alerts was due at {{time}}, unless it was cancelled. This page can’t tell which; save your choice again to be sure.'),
     waitingKeep: B('Keep my alerts'),
+    doneKeep: B('No change to your alerts is waiting any more. This page shows the settings the alert service has.'),
     doneSaveKept: B('Saved. Push can’t send right now; your earlier switch-on is kept.'),
     whySummary: B('How Telegram, push and warnings work'),
     why: C(

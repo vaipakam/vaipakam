@@ -17,6 +17,7 @@ When the alert service cannot read whether protected mode is on, it saves
 nothing and says so, and the owner tries again.
 
 Both apps keep showing the alerts in force while a change waits, say when it
-takes effect, and offer one button to keep the alerts as they are. After that
-time only the alert service knows whether the change was applied or cancelled,
+takes effect, and offer one button to keep the alerts as they are. The button
+works from any browser: it changes no value, and the page then shows the
+settings the alert service has. After that time only the alert service knows whether the change was applied or cancelled,
 and the apps say that instead of guessing.

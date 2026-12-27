@@ -62,6 +62,9 @@ const LESSENS: { readonly [K in AlertSettingField]: Rule } = {
       : outflowOn(stored.notify_vault_outflow, protectedNow) && !outflowOn(asked, protectedNow),
 };
 
+/** Every alert setting a save can carry. */
+export const ALERT_FIELDS: string[] = Object.keys(LESSENS);
+
 /** The alert settings `asked` chooses. A field that is absent (undefined)
  *  chooses nothing. */
 export function alertFields(asked: Readonly<Record<string, AlertSettingValue | undefined>>): AlertSettingValues {

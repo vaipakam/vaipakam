@@ -28,7 +28,7 @@ import {
   buildTelegramUnlinkMessage,
   type AlertSettingsChange,
 } from '@vaipakam/lib/alertsMessage';
-import { readWaitingSettings, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
+import { readSettingsInForce, readWaitingSettings, type SettingsInForce, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
 
 type Hex = `0x${string}`;
 
@@ -139,7 +139,7 @@ export function alertRoute(action: AlertAction): { method: 'POST' | 'PUT'; path:
 export function alertBody(action: AlertAction, wallet: Hex, chainId: number, issuedAt: number, signature: Hex, requestKey: Hex): Record<string, unknown> {
   const signed = { wallet, chain_id: chainId, issuedAt, signature, requestKey };
   if (typeof action === 'string') return signed;
-  const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts } = action.save;
+  const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts, keepWaiting } = action.save;
   return {
     ...signed,
     ...(bands ? { warn_hf: bands.warnHf, alert_hf: bands.alertHf, critical_hf: bands.criticalHf } : {}),
@@ -147,6 +147,7 @@ export function alertBody(action: AlertAction, wallet: Hex, chainId: number, iss
     // #3434 — the service reads `null` as "back to the default".
     ...(vaultOutflowAlerts !== undefined ? { notify_vault_outflow: vaultOutflowAlerts === 'default' ? null : vaultOutflowAlerts === 'on' } : {}),
     ...(pushAlerts ? { push_channel: 'subscribed' } : {}),
+    ...(keepWaiting ? { keep_waiting: true } : {}),
   };
 }
 
@@ -222,7 +223,7 @@ export type AlertAnswer =
   | { ok: true; action: 'link-status'; chainId: number; linked: false }
   | { ok: true; action: 'unlink'; scope: 'wallet' | 'chain'; pending: PendingRemoval[] }
   | { ok: true; action: 'test-alert' }
-  | { ok: true; action: 'save'; push: 'stored' | 'kept' | 'not-requested'; waiting: WaitingSettings | null }
+  | { ok: true; action: 'save'; push: 'stored' | 'kept' | 'not-requested'; waiting: WaitingSettings | null; inForce?: SettingsInForce }
   | { ok: false; problem: AlertProblem; status: number };
 
 const BOT_URL_RE = /^https:\/\/t\.me\/[A-Za-z0-9_]{1,64}\?start=[A-Za-z0-9_-]{1,64}$/;
@@ -257,7 +258,8 @@ export function readAlertAnswer(action: AlertAction, status: number, data: Recor
         : typeof action !== 'string' && action.save.pushAlerts
           ? 'stored'
           : 'not-requested';
-    return { ok: true, action: 'save', push, waiting: readWaitingSettings(data.waiting) };
+    const inForce = readSettingsInForce(data.in_force);
+    return { ok: true, action: 'save', push, waiting: readWaitingSettings(data.waiting), ...(inForce ? { inForce } : {}) };
   }
   if (status === 409 && error === 'request-already-used') return { ok: false, problem: 'used', status };
   if (status === 409 && error === 'request-superseded') return { ok: false, problem: 'superseded', status };

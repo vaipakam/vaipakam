@@ -192,6 +192,15 @@ export function recordAnswer(chainId: number, wallet: Hex, action: AlertAction, 
     const before = readKnown(chainId, wallet).held?.pending ?? [];
     const here = answer.linked && answer.pending?.kind === 'unlink' ? [{ chainId, effectiveAt: answer.pending.effectiveAt }] : [];
     writeKnown(chainId, wallet, { held: { at, pending: [...before.filter((p) => p.chainId !== chainId), ...here] } });
+  } else if (answer.action === 'save' && answer.inForce) {
+    // The service said what it holds: that is the record now.
+    const { bands, dueDateReminders, vaultOutflowAlerts } = answer.inForce;
+    writeKnown(chainId, wallet, {
+      waiting: answer.waiting,
+      bands: { ...bands, at },
+      dueDate: { on: dueDateReminders, at },
+      outflow: { choice: vaultOutflowAlerts, at },
+    });
   } else if (typeof action !== 'string') {
     const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts } = action.save;
     const waits = (...parts: AlertSettingPart[]) => parts.some((p) => answer.action === 'save' && answer.waiting?.parts.includes(p));

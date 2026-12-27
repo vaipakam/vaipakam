@@ -944,7 +944,8 @@ const copySource = {
       'A change that means fewer alerts was due to take effect on {{date}}, unless it was cancelled. This page can’t tell which, so the switches here may differ from what the alert service has. Save your choice again to be sure.',
       ['date'],
     ),
-    waitingKeep: 'Keep my alerts as shown',
+    waitingKeep: 'Keep my alerts as they are now',
+    waitingKept: 'No change to your alerts is waiting any more. The switches here show what the alert service has.',
     settingsProtectionUnknown:
       'Nothing was saved: the alert service could not check whether this wallet has protected mode on. Please try again in a little while.',
     // Rollout-window failure surfaced to the user when the agent can't

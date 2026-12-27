@@ -44,6 +44,32 @@ export function readWaitingSettings(raw: unknown): WaitingSettings | null {
   };
 }
 
+/** The alert settings the service holds, as its answer to a request to keep
+ *  them states. */
+export interface SettingsInForce {
+  bands: HealthLevels;
+  dueDateReminders: boolean;
+  vaultOutflowAlerts: 'on' | 'off' | 'default';
+}
+
+/** The `in_force` field of that answer. Null unless every setting reads, so
+ *  a page never shows a setting it was not told. */
+export function readSettingsInForce(raw: unknown): SettingsInForce | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const levels = [r.warn_hf, r.alert_hf, r.critical_hf];
+  const outflow = r.notify_vault_outflow;
+  if (!levels.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  if (typeof r.notify_maturity_approaching !== 'boolean') return null;
+  if (outflow !== null && typeof outflow !== 'boolean') return null;
+  const [warnHf, alertHf, criticalHf] = levels as [number, number, number];
+  return {
+    bands: { warnHf, alertHf, criticalHf },
+    dueDateReminders: r.notify_maturity_approaching,
+    vaultOutflowAlerts: outflow === null ? 'default' : outflow ? 'on' : 'off',
+  };
+}
+
 /** The three health levels an alert is sent at. */
 export interface HealthLevels {
   warnHf: number;

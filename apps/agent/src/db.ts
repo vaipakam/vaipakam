@@ -128,6 +128,9 @@ export type ThresholdsUpsert = Omit<
   /** The signed time the row held when the caller decided what to write.
    *  Given, the write applies only while the row still holds it. */
   over_issued_at?: number;
+  /** Keep every setting as stored and end what waits (`alertSettingsFlow.ts`);
+   *  the write itself only takes the signed time. */
+  keep_waiting?: true;
 };
 
 /** What a BANDLESS upsert's INSERT arm writes when no row exists —

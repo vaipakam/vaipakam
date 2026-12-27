@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALERT_SETTING_PARTS, levelsInForce, readWaitingSettings } from './alertSettingsWaiting';
+import { ALERT_SETTING_PARTS, levelsInForce, readSettingsInForce, readWaitingSettings } from './alertSettingsWaiting';
 
 describe('readWaitingSettings', () => {
   it('reads nothing waiting, including from a service that says nothing', () => {
@@ -26,5 +26,15 @@ describe('levelsInForce', () => {
       alertHf: 1.25,
       criticalHf: 1.05,
     });
+  });
+});
+
+describe('readSettingsInForce', () => {
+  const held = { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, notify_maturity_approaching: true, notify_vault_outflow: null };
+  it('reads what the service holds, and nothing it did not say', () => {
+    expect(readSettingsInForce(held)).toEqual({ bands: { warnHf: 1.8, alertHf: 1.4, criticalHf: 1.1 }, dueDateReminders: true, vaultOutflowAlerts: 'default' });
+    for (const bad of [undefined, null, 'x', { ...held, warn_hf: '1.8' }, { ...held, notify_maturity_approaching: 1 }, { ...held, notify_vault_outflow: undefined }]) {
+      expect(readSettingsInForce(bad)).toBeNull();
+    }
   });
 });

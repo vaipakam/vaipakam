@@ -192,6 +192,35 @@ describe('saveAlertSettings on a protected account', () => {
     expect(await s.save({ notify_vault_outflow: true }, 101)).toMatchObject({ kind: 'saved', waiting: null });
   });
 
+  it('ends every wait for a caller that knows no setting, and says what is stored', async () => {
+    const s = setup();
+    await s.save({ warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1 }, 90);
+    const lowered = { warn_hf: 1.3, alert_hf: 1.2, critical_hf: 1.05 };
+    expect(await s.save({ ...lowered, notify_maturity_approaching: false, notify_vault_outflow: false }, 100)).toMatchObject({
+      waiting: { fields: ['due-date-reminders', 'health-levels', 'vault-outflow'] },
+    });
+    expect(await s.save({ keep_waiting: true }, 200, NOW + DAY)).toEqual({
+      kind: 'saved',
+      saved: [],
+      waiting: null,
+      inForce: { warn_hf: 1.8, alert_hf: 1.4, critical_hf: 1.1, push_channel: null, notify_maturity_approaching: true, notify_vault_outflow: null },
+    });
+    expect(await applyDueSettingsChanges(s.deps(NOW + 9 * DAY))).toBe(0);
+    expect(s.row()).toMatchObject({ warn: 1.8, alert: 1.4, critical: 1.1, due: 1, outflow: null, at: 200 });
+  });
+
+  it('keeps the settings although the wait was not ended with the save', async () => {
+    const s = setup();
+    await s.save({ notify_vault_outflow: false }, 100);
+    const settle = vi.spyOn(s.state, 'settleSettings').mockRejectedValueOnce(new Error('lost'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await s.save({ keep_waiting: true }, 200)).toMatchObject({ kind: 'saved', waiting: null });
+    expect(settle).toHaveBeenCalled();
+    expect(await applyDueSettingsChanges(s.deps(NOW + 9 * DAY))).toBe(0);
+    expect(s.row()).toMatchObject({ outflow: null, at: 200 });
+    expect(await s.state.dueSettings(NOW + 99 * DAY, 9)).toEqual([]);
+  });
+
   it('ends the wait when a later save strengthens the same setting', async () => {
     const s = setup();
     await s.save({ notify_vault_outflow: false, notify_maturity_approaching: false }, 100);

@@ -19,7 +19,7 @@
  */
 import { APPLY_BATCH, formatUtc, linkedRows, protectionByRow, shortWallet } from './alertChannelChange';
 import { NOTICE_RETRY_SECONDS, sendMarked, type ChannelDeps } from './alertChannelFlow';
-import { alertFields, lessens, partsOf, type AlertSettingValues, type StoredAlertSettings } from './alertLessening';
+import { ALERT_FIELDS, alertFields, lessens, partsOf, type AlertSettingValues, type StoredAlertSettings } from './alertLessening';
 import { applyLessenedSettings, readAlertSettings, upsertThresholds, type ThresholdsUpsert } from './db';
 import type { AlertSettingPart } from '@vaipakam/lib/alertSettingsWaiting';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -38,7 +38,13 @@ export interface WaitingReport {
 }
 
 export type SaveResult =
-  | { kind: 'saved'; saved: AlertSettingPart[]; waiting: WaitingReport | null }
+  | {
+      kind: 'saved';
+      saved: AlertSettingPart[];
+      waiting: WaitingReport | null;
+      /** After a request to keep the settings: what is stored now. */
+      inForce?: AlertSettingValues;
+    }
   | { kind: 'superseded' }
   | { kind: 'unknown' };
 
@@ -56,11 +62,15 @@ interface Decision {
 
 /** Save `ask`, signed at `ask.issued_at`. `superseded` when a later-signed
  *  save is stored; `unknown` when it could not be decided (the protection
- *  status was unreadable, or the row kept moving). Neither writes anything. */
+ *  status was unreadable, or the row kept moving). Neither writes anything.
+ *
+ *  `keep_waiting` changes no setting: it decides every one as it is stored
+ *  now, so whatever waits ends. The caller names no value, since it may not
+ *  know them. */
 export async function saveAlertSettings(deps: SettingsDeps, ask: ThresholdsUpsert): Promise<SaveResult> {
   const w = ask.wallet.toLowerCase();
   // On the wire a null channel means "no change", never "off".
-  const { push_channel: push, over_issued_at: _guard, ...rest } = ask;
+  const { push_channel: push, over_issued_at: _guard, keep_waiting: keep, ...rest } = ask;
   const asked = alertFields({ ...rest, ...(push ? { push_channel: push } : {}) });
   for (let attempt = 0; attempt < DECIDE_ATTEMPTS; attempt++) {
     const { stored, issuedAt } = await readAlertSettings(deps.db, w, ask.chain_id);
@@ -68,7 +78,7 @@ export async function saveAlertSettings(deps: SettingsDeps, ask: ThresholdsUpser
     const decision = await decide(deps, w, ask.chain_id, stored, asked);
     if (decision === null) return { kind: 'unknown' };
     const waits = decision.delaySeconds === null ? {} : decision.lessened;
-    const written = Object.keys(asked).filter((f) => !(f in waits));
+    const written = keep ? ALERT_FIELDS : Object.keys(asked).filter((f) => !(f in waits));
     await deps.state.noteSettingsSave(w, ask.chain_id, ask.issued_at, issuedAt, written, deps.now);
     const outcome = await upsertThresholds(deps.db, { ...withoutWaiting(ask, waits, stored), over_issued_at: issuedAt });
     // The row moved after the read: nothing was written; decide again.
@@ -126,10 +136,12 @@ async function settle(
   const chainId = ask.chain_id;
   const waits = delaySeconds === null ? {} : lessened;
   const saved = partsOf(Object.fromEntries(Object.entries(asked).filter(([f, v]) => !(f in waits) && !unchangedLevel(f, v, stored, waits)))) ?? [];
+  const chosen = ask.keep_waiting ? ALERT_FIELDS : Object.keys(asked);
   let pending: SettingsChange | null = null;
+  let inForce: AlertSettingValues | undefined;
   try {
-    const inForce = alertFields({ ...(await readAlertSettings(deps.db, w, chainId)).stored });
-    const result = await deps.state.settleSettings(w, chainId, ask.issued_at, Object.keys(asked), waits, delaySeconds ?? 0, deps.now, inForce);
+    inForce = alertFields({ ...(await readAlertSettings(deps.db, w, chainId)).stored });
+    const result = await deps.state.settleSettings(w, chainId, ask.issued_at, chosen, waits, delaySeconds ?? 0, deps.now, inForce);
     if (result.kind === 'superseded') return { kind: 'superseded' };
     pending = result.pending;
     if (pending && result.fresh) pending = { ...pending, effectiveAt: await tellPending(deps, pending) };
@@ -145,6 +157,7 @@ async function settle(
     kind: 'saved',
     saved,
     waiting: pending ? { fields: partsOf(pending.lessened) ?? [], effective_at: pending.effectiveAt } : null,
+    ...(ask.keep_waiting && inForce ? { inForce } : {}),
   };
 }
 

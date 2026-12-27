@@ -1016,6 +1016,7 @@ export function settingsChangeOf(parsed: PutThresholdsBody): AlertSettingsChange
             parsed.notify_vault_outflow === null ? ('default' as const) : parsed.notify_vault_outflow ? ('on' as const) : ('off' as const),
         }
       : {}),
+    ...(parsed.keep_waiting ? { keepWaiting: true as const } : {}),
   };
 }
 
@@ -1169,6 +1170,9 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
       // What was written, and what waits for a protected account's delay.
       saved: outcome.saved,
       waiting: outcome.waiting,
+      // After a request to keep the settings: what they are, for a browser
+      // that did not know them.
+      ...(outcome.inForce ? { in_force: outcome.inForce } : {}),
     },
     200,
     corsOrigin,
@@ -2024,6 +2028,9 @@ interface PutThresholdsBody {
    *  back to the default (on while the account's protected mode is on).
    *  Absent: unchanged. */
   notify_vault_outflow?: boolean | null;
+  /** Cancel every change that waits and keep the settings as stored. Sent
+   *  alone: a save that also chose a setting would say two things. */
+  keep_waiting?: true;
 }
 
 export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
@@ -2075,6 +2082,9 @@ export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
   if ('notify_vault_outflow' in b && b.notify_vault_outflow !== null && typeof b.notify_vault_outflow !== 'boolean') {
     return null;
   }
+  const choosesNothing =
+    bandCount === 0 && !b.push_channel && b.notify_maturity_approaching === undefined && !('notify_vault_outflow' in b);
+  if (b.keep_waiting !== undefined && (b.keep_waiting !== true || !choosesNothing)) return null;
   const push = b.push_channel === 'subscribed' ? 'subscribed' : null;
   return {
     wallet: b.wallet,
@@ -2095,6 +2105,7 @@ export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
         ? b.notify_maturity_approaching
         : undefined,
     ...('notify_vault_outflow' in b ? { notify_vault_outflow: b.notify_vault_outflow as boolean | null } : {}),
+    ...(b.keep_waiting === true ? { keep_waiting: true as const } : {}),
   };
 }
 
