@@ -45,6 +45,7 @@ on:
     branches: [main]
     paths:
       - '.github/scripts/check-ingest-health.mjs'
+      - '.github/scripts/check-watcher-health.mjs'
       - '.github/workflows/ingest-health.yml'
       - '.github/workflows/alert-issue.yml'
 
@@ -71,6 +72,7 @@ jobs:
         with:
           node-version: 22
       - run: node .github/scripts/check-ingest-health.mjs --selftest
+      - run: node .github/scripts/check-watcher-health.mjs --selftest
 
   probe:
     if: github.event_name != 'pull_request'
@@ -174,6 +176,59 @@ jobs:
       # The marker existing open issues already carry, so an issue opened
       # before the move keeps its recorded condition.
       marker: ingest-keys
+    secrets:
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}
+
+  # The mesh watcher looks at GitHub's scheduled checks, this one included,
+  # and this looks back at it, so neither can stop without the other saying
+  # so. Here because this is the most frequent scheduled check.
+  watcher:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    outputs:
+      verdict: ${{ steps.check.outcome }}
+      judged: ${{ steps.check.outputs.judged }}
+      problems: ${{ steps.check.outputs.problems }}
+      keys: ${{ steps.check.outputs.keys }}
+    env:
+      # A repository variable: the watcher's address. Unset, nothing is judged.
+      MESH_WATCHER_ORIGIN: ${{ vars.MESH_WATCHER_ORIGIN }}
+      # The watcher's run is every 5 minutes.
+      WATCHER_STALE_SECONDS: '1800'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - id: check
+        run: node .github/scripts/check-watcher-health.mjs
+
+  watcher-alert:
+    needs: watcher
+    if: always() && github.event_name != 'pull_request'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/alert-issue.yml
+    with:
+      probe-result: ${{ needs.watcher.result }}
+      verdict: ${{ needs.watcher.outputs.verdict }}
+      judged: ${{ needs.watcher.outputs.judged }}
+      problems: ${{ needs.watcher.outputs.problems }}
+      keys: ${{ needs.watcher.outputs.keys }}
+      assignee: vaipakam
+      unhealthy-title: Mesh watcher not running
+      unhealthy-intro: 'The scheduled check found the mesh watcher not doing its work:'
+      unhealthy-headline: The mesh watcher is not running
+      healthy-comment: The mesh watcher is doing its work again
+      broken-title: Mesh watcher check not running
+      broken-body: The scheduled check of the mesh watcher failed before it could judge it, so whether the watcher runs is UNKNOWN. The run log says what broke.
+      broken-headline: The mesh watcher check failed before it could judge (state unknown)
+      footer: This issue closes itself on recovery. See .github/workflows/ingest-health.yml.
+      marker: mesh-watcher-keys
     secrets:
       TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
       TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}

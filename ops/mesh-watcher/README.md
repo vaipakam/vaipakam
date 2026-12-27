@@ -366,7 +366,10 @@ told, and a missing reading, are not failures.
 
 `GET /health` answers `{ "lastCompletedAt": … }`, the time a scheduled run
 last did its work, and nothing else. `POST /run` does not move it. It is what
-a check outside this Worker reads. It needs `npm run db:migrate`
+`ingest-health.yml` on GitHub reads, and tells when it is older than 30
+minutes or cannot be read twice in a row. That check needs the repository
+variable `MESH_WATCHER_ORIGIN` (the Worker's https address); without it, it
+judges nothing. `GET /health` needs `npm run db:migrate`
 (`tick_heartbeat`) before the deploy.
 
 ---
