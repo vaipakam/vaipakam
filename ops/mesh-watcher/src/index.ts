@@ -10,9 +10,44 @@
  */
 
 import { isAuthorized } from './auth';
+import { failuresOf } from './completion';
+import { describeFailure } from './errors';
 import { statusFor } from './health';
 import { parseChainId, resolveEnv, type Env } from './env';
+import { cronStepSeconds } from './rotation';
 import { runTick } from './runner';
+import { runJobWatch } from './scheduledJobs';
+import { AlertStore } from './store';
+
+/** The first tick of each hour also looks at the scheduled jobs on GitHub. */
+function isFirstOfHour(event: ScheduledController): boolean {
+  const step = cronStepSeconds(event.cron) ?? 300;
+  return event.scheduledTime % 3_600_000 < step * 1000;
+}
+
+async function runScheduled(event: ScheduledController, rawEnv: Env): Promise<void> {
+  const env = await resolveEnv(rawEnv);
+  // The slot comes from the SCHEDULED time, not the wall clock, so a tick
+  // that starts a few seconds late still observes its own chain. The step
+  // comes from the firing's own cron string, so it cannot drift from the
+  // schedule (#3144) — see `rotation.ts`.
+  const tick = await runTick(env, {
+    scope: { kind: 'cron', cron: event.cron, scheduledTimeMs: event.scheduledTime },
+  });
+  console.log(`mesh-watcher tick: ${JSON.stringify(tick)}`);
+  // After the tick and whatever it came to: the two share no fault.
+  const jobs = isFirstOfHour(event) ? await runJobWatch(env, event.scheduledTime) : null;
+  if (jobs) console.log(`mesh-watcher job watch: ${JSON.stringify(jobs, (k, v) => (k === 'delivered' ? undefined : v))}`);
+
+  const failures = failuresOf(tick, jobs);
+  if (failures.length === 0) {
+    const saved = await new AlertStore(env.DB).recordCompletion(Math.floor(Date.now() / 1000));
+    if (!saved.ok) failures.push(`storage not usable: ${describeFailure(saved.failure)}`);
+  }
+  if (failures.length > 0) {
+    throw new Error(`mesh-watcher scheduled run failed: ${failures.join('; ')}`);
+  }
+}
 
 export default {
   /** Cron entry point. */
@@ -21,21 +56,9 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
-    ctx.waitUntil(
-      resolveEnv(env)
-        .then((resolved) =>
-          // The slot comes from the SCHEDULED time, not the wall clock, so
-          // a tick that starts a few seconds late still observes its own
-          // chain. The step comes from the firing's own cron string, so it
-          // cannot drift from the schedule (#3144) — see `rotation.ts`.
-          runTick(resolved, {
-            scope: { kind: 'cron', cron: event.cron, scheduledTimeMs: event.scheduledTime },
-          }),
-        )
-        .then((summary) => {
-          console.log(`mesh-watcher tick: ${JSON.stringify(summary)}`);
-        }),
-    );
+    // A run that could not do its work ends as a failure, so Cloudflare's
+    // own record of the schedule says so (`completion.ts`).
+    ctx.waitUntil(runScheduled(event, env));
   },
 
   /**
@@ -59,6 +82,14 @@ export default {
    */
   async fetch(request: Request, rawEnv: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    // For the check outside this Worker: when a scheduled tick last did its
+    // work, and nothing else.
+    if (url.pathname === '/health') {
+      const last = await new AlertStore(rawEnv.DB).loadLastCompletion();
+      const at = last.ok && last.value !== null ? new Date(last.value * 1000).toISOString() : null;
+      return Response.json({ lastCompletedAt: at }, { status: last.ok ? 200 : 503 });
+    }
 
     if (url.pathname === '/run') {
       if (request.method !== 'POST') {
@@ -119,6 +150,7 @@ export default {
       worker: 'vaipakam-mesh-watcher',
       purpose: 'VPFI recycling mesh ledger invariants (#1222 M3 B4-c)',
       endpoints: {
+        health: 'GET /health — when a scheduled tick last did its work',
         run: 'POST /run[?chain=<id>] — execute one tick for one chain (default: the chain the rotation is on now) and return its summary (requires Authorization: Bearer <WATCHER_RUN_TOKEN>)',
       },
     });

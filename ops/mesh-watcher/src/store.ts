@@ -119,6 +119,34 @@ export class AlertStore {
   }
 
   /** The event-alert scan position of every watched contract on `chainId`. */
+  /** Record that a scheduled tick did its work at `at` (Unix seconds). */
+  async recordCompletion(at: number): Promise<StoreResult<void>> {
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO tick_heartbeat (id, completed_at) VALUES ('scheduled', ?)
+           ON CONFLICT (id) DO UPDATE SET completed_at = MAX(completed_at, excluded.completed_at)`,
+        )
+        .bind(at)
+        .run();
+      return { ok: true, value: undefined };
+    } catch (err) {
+      return { ok: false, failure: classify(err, 'writing the tick heartbeat') };
+    }
+  }
+
+  /** When a scheduled tick last did its work, or `null` if none has. */
+  async loadLastCompletion(): Promise<StoreResult<number | null>> {
+    try {
+      const row = await this.db
+        .prepare(`SELECT completed_at FROM tick_heartbeat WHERE id = 'scheduled'`)
+        .first<{ completed_at: number }>();
+      return { ok: true, value: row?.completed_at ?? null };
+    } catch (err) {
+      return { ok: false, failure: classify(err, 'reading the tick heartbeat') };
+    }
+  }
+
   async loadEventCursors(chainId: number): Promise<StoreResult<Map<string, EventCursor>>> {
     try {
       const rows = await this.db
