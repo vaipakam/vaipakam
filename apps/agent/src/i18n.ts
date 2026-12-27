@@ -16,7 +16,7 @@
  */
 
 import { alertMarkerEmoji } from '@vaipakam/lib/alertsMessage';
-import type { AlertSettingPart } from './alertLessening';
+import type { AlertSettingPart } from '@vaipakam/lib/alertSettingsWaiting';
 import { networkName } from './networkNames';
 import { markKeyOf, type AlertMark } from './telegramState/store';
 

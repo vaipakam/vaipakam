@@ -3,6 +3,8 @@ import { useMode } from '../../app/ModeContext';
 import { SUPPORTED_CHAINS, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { AGENT } from '../../shared/alerts/agentClient';
+import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
+import type { AlertSettingPart } from '@vaipakam/lib/alertSettingsWaiting';
 import { bandsProblem, DEFAULT_BANDS, parseBand, pushChannelUrl, pushNotOffered, type AlertAction, type Bands } from '../../shared/alerts/alerts';
 import { type KnownAlerts } from '../../shared/alerts/known';
 import { pendingExpiresAt, PENDING_MAX_AGE_S, type PendingAlert } from '../../shared/alerts/pendingRequest';
@@ -154,6 +156,19 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
       )}
       <RunLine run={action.run} chain={chain} copy={copy} />
       {action.pending && !action.busy && <PendingRequest pending={action.pending} nowS={nowS} busy={action.busy} finishBlocked={pendingEnrols && signUpBlocked} onFinish={finishPending} onDiscard={action.discard} copy={copy} />}
+
+      {known.waiting && (
+        <div className="card alert-channel" data-testid="alert-waiting">
+          <p className="tier-a">
+            {known.waiting.effectiveAt === null
+              ? text('alertChannels.waitingUntold')
+              : format(known.waiting.effectiveAt > nowS ? 'alertChannels.waitingUntil' : 'alertChannels.waitingPast', { time: formatUtc(known.waiting.effectiveAt) })}
+          </p>
+          <button type="button" className="btn" disabled={action.busy} onClick={() => void run({ save: keepWaiting(known, bands) })} data-testid="alert-waiting-keep">
+            {text('alertChannels.waitingKeep')}
+          </button>
+        </div>
+      )}
 
       <div className="card alert-channel" data-testid="alert-telegram">
         <h3>{text('alertChannels.telegramTitle')}</h3>
@@ -345,6 +360,19 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
       <WhyLink summaryKey="alertChannels.whySummary" detailKey="alertChannels.why" />
     </section>
   );
+}
+
+/** The save that keeps the alerts in force: the parts that wait, as they are
+ *  now. A later save replaces what waits, and one that lessens nothing
+ *  applies at once. */
+function keepWaiting(known: KnownAlerts, bands: Bands): AlertSettingsChange {
+  const waits = (part: AlertSettingPart) => known.waiting?.parts.includes(part) === true;
+  return {
+    ...(waits('health-levels') ? { bands } : {}),
+    ...(waits('due-date-reminders') ? { dueDateReminders: true } : {}),
+    // A choice made elsewhere is not known here; "always" keeps those alerts.
+    ...(waits('vault-outflow') || waits('vault-outflow-default') ? { vaultOutflowAlerts: known.outflow?.choice ?? 'on' } : {}),
+  };
 }
 
 /** #3434 — the vault outflow alert choices, in the order they are offered. */
@@ -565,6 +593,7 @@ function runWords(run: Exclude<AlertRun, { phase: 'idle' }>, chain: SupportedCha
         if (a.pending.length > 0) return ['ok', text(a.scope === 'wallet' ? 'alertChannels.doneUnlinkWalletHeld' : 'alertChannels.doneUnlinkChainHeld')];
         return ['ok', a.scope === 'wallet' ? text('alertChannels.doneUnlinkWallet') : format('alertChannels.doneUnlinkChain', { chain: chain.name })];
       }
+      if (a.waiting) return ['ok', text('alertChannels.doneSaveWaiting')];
       return ['ok', text(a.push === 'kept' ? 'alertChannels.doneSaveKept' : 'alertChannels.doneSave')];
     }
   }

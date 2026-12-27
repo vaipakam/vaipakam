@@ -117,9 +117,9 @@ describe('answers', () => {
     expect(readAlertAnswer('unlink', 200, { ok: true })).toEqual({ ok: false, problem: 'other', status: 200 });
   });
   it('reads a save’s push outcome, older services as stored', () => {
-    expect(readAlertAnswer({ save: { pushAlerts: true } }, 200, { ok: true, push: 'kept' })).toEqual({ ok: true, action: 'save', push: 'kept' });
-    expect(readAlertAnswer({ save: { pushAlerts: true } }, 200, { ok: true })).toEqual({ ok: true, action: 'save', push: 'stored' });
-    expect(readAlertAnswer({ save: { dueDateReminders: true } }, 200, { ok: true })).toEqual({ ok: true, action: 'save', push: 'not-requested' });
+    expect(readAlertAnswer({ save: { pushAlerts: true } }, 200, { ok: true, push: 'kept' })).toEqual({ ok: true, action: 'save', push: 'kept', waiting: null });
+    expect(readAlertAnswer({ save: { pushAlerts: true } }, 200, { ok: true })).toEqual({ ok: true, action: 'save', push: 'stored', waiting: null });
+    expect(readAlertAnswer({ save: { dueDateReminders: true } }, 200, { ok: true })).toEqual({ ok: true, action: 'save', push: 'not-requested', waiting: null });
   });
   it('names each refusal', () => {
     const cases: [Parameters<typeof readAlertAnswer>[0], number, Record<string, unknown> | null, string][] = [
@@ -178,6 +178,23 @@ describe('the link status read (#3573)', () => {
     // An answer about another network changes nothing here.
     recordAnswer(84532, w, 'link-status', { ok: true, action: 'link-status', chainId: 1, linked: false }, 4);
     expect(readKnown(84532, w).held?.at).toBe(3);
+  });
+});
+
+describe('a save that waits under protected mode', () => {
+  it('is read with its parts and time, and only the rest is recorded as saved', () => {
+    const w = '0x00000000000000000000000000000000000000b2' as const;
+    const action = { save: { dueDateReminders: false, vaultOutflowAlerts: 'on' as const } };
+    const answer = readAlertAnswer(action, 200, { ok: true, push: 'not-requested', saved: ['vault-outflow'], waiting: { fields: ['due-date-reminders'], effective_at: 900 } });
+    const waiting = { parts: ['due-date-reminders'], effectiveAt: 900 };
+    expect(answer).toEqual({ ok: true, action: 'save', push: 'not-requested', waiting });
+    recordAnswer(84532, w, action, answer, 5);
+    expect(readKnown(84532, w)).toMatchObject({ waiting, outflow: { choice: 'on', at: 5 } });
+    expect(readKnown(84532, w).dueDate).toBeUndefined();
+    expect(parseKnown(JSON.parse(JSON.stringify(readKnown(84532, w)))).waiting).toEqual(waiting);
+    // A later answer that names no wait clears it.
+    recordAnswer(84532, w, { save: { dueDateReminders: true } }, { ok: true, action: 'save', push: 'not-requested', waiting: null }, 6);
+    expect(readKnown(84532, w)).toMatchObject({ waiting: null, dueDate: { on: true, at: 6 } });
   });
 });
 

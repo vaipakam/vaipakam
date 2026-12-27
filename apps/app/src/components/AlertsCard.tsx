@@ -50,6 +50,7 @@ import {
   telegramStartMessage,
   issueTelegramLink,
   loadAlertPrefs,
+  prefsAfterSave,
   fetchPushStatus,
   saveAlertPrefs,
   sendTestTelegramAlert,
@@ -68,6 +69,7 @@ import {
   pendingRequestObsolete,
   type PendingAlertRequest,
 } from '../data/alertRequest';
+import type { WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
 import { AlertPhraseSection } from './AlertPhraseSection';
 import { ServiceReference } from './ServiceReference';
 import { referenceOf } from '../lib/serviceRequest';
@@ -244,7 +246,7 @@ export function AlertsCard() {
       // carry that lane's state, so they are sent only when this save
       // is the user touching the toggle or the advanced numbers — any
       // other save omits them and the agent preserves what is stored.
-      const { push, pushRefusalReference } = await saveAlertPrefs(address, chainId, next, {
+      const { push, pushRefusalReference, waiting } = await saveAlertPrefs(address, chainId, next, {
         dueDateChanged: opts?.dueDateChanged,
         bandsChanged: opts?.bandsChanged,
         signMessage: signForRequest,
@@ -255,7 +257,11 @@ export function AlertsCard() {
       // not stored for this wallet (the rest of the save landed): it shows
       // off here too, and the card re-reads the rail's status.
       const refusedEnable = push === 'unavailable';
-      const saved = refusedEnable ? { ...next, pushEnabled: false } : next;
+      // A part that waits on a protected account has not changed yet, so the
+      // card keeps its old value and says when the change takes effect
+      // (`waitingLine`).
+      const applied = prefsAfterSave(prefs, next, waiting);
+      const saved = refusedEnable ? { ...applied, pushEnabled: false } : applied;
       storeAlertPrefs(chainId, address, saved);
       shown.ifShowing(mine, () => {
         setPrefs(saved);
@@ -263,7 +269,8 @@ export function AlertsCard() {
           void pushStatus.refetch();
           setNotice(copy.alerts.pushNotSaved, pushRefusalReference);
         } else {
-          setNotice(copy.alerts.saved);
+          // With a part waiting, the line below the switches says what was saved.
+          setNotice(waiting ? null : copy.alerts.saved);
         }
       });
     } catch (e) {
@@ -513,6 +520,10 @@ export function AlertsCard() {
     setPhraseResume(null);
     refreshPending();
   }
+
+  // What waits under protected mode, and the parts of it this card can save again.
+  const waiting = prefs?.waiting ?? null;
+  const keepParts = waiting ? waitsHere(waiting) : undefined;
 
   // The last action's notice and refusal, shown where that action was taken.
   const feedback = (
@@ -809,6 +820,24 @@ export function AlertsCard() {
             />
           ) : null}
 
+          {waiting ? (
+            <div className="banner banner-info" role="status" data-testid="alerts-waiting">
+              <span className="banner-body">{waitingLine(waiting)}</span>
+              {keepParts ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={anyBusy}
+                  // The values in force, saved again: a later save replaces
+                  // what waits, and it lessens nothing, so it applies at once.
+                  onClick={() => void persist(prefs, keepParts)}
+                >
+                  {copy.alerts.waitingKeep}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           {pushRail?.kind === 'not-offered' ? (
             // The service does not offer Push alerts: stated as that, with
             // nothing to switch on and no fault named.
@@ -895,6 +924,21 @@ export function AlertsCard() {
       )}
     </section>
   );
+}
+
+/** What a change that waits is doing now. Once its time has passed only the
+ *  service knows whether it took effect or was cancelled from the chat. */
+function waitingLine(w: WaitingSettings): string {
+  if (w.effectiveAt === null) return copy.alerts.waitingUntold;
+  const date = new Date(w.effectiveAt * 1000).toLocaleString();
+  return w.effectiveAt * 1000 > Date.now() ? copy.alerts.waitingUntil(date) : copy.alerts.waitingPast(date);
+}
+
+/** The waiting parts this card can save again, or undefined for none. */
+function waitsHere(w: WaitingSettings): { dueDateChanged: boolean; bandsChanged: boolean } | undefined {
+  const dueDateChanged = w.parts.includes('due-date-reminders');
+  const bandsChanged = w.parts.includes('health-levels');
+  return dueDateChanged || bandsChanged ? { dueDateChanged, bandsChanged } : undefined;
 }
 
 /** What a pending request was for, in the card's words. */

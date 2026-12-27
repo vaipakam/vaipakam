@@ -28,6 +28,7 @@ import {
   buildTelegramUnlinkMessage,
   type AlertSettingsChange,
 } from '@vaipakam/lib/alertsMessage';
+import { readWaitingSettings, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
 
 type Hex = `0x${string}`;
 
@@ -221,7 +222,7 @@ export type AlertAnswer =
   | { ok: true; action: 'link-status'; chainId: number; linked: false }
   | { ok: true; action: 'unlink'; scope: 'wallet' | 'chain'; pending: PendingRemoval[] }
   | { ok: true; action: 'test-alert' }
-  | { ok: true; action: 'save'; push: 'stored' | 'kept' | 'not-requested' }
+  | { ok: true; action: 'save'; push: 'stored' | 'kept' | 'not-requested'; waiting: WaitingSettings | null }
   | { ok: false; problem: AlertProblem; status: number };
 
 const BOT_URL_RE = /^https:\/\/t\.me\/[A-Za-z0-9_]{1,64}\?start=[A-Za-z0-9_-]{1,64}$/;
@@ -256,7 +257,7 @@ export function readAlertAnswer(action: AlertAction, status: number, data: Recor
         : typeof action !== 'string' && action.save.pushAlerts
           ? 'stored'
           : 'not-requested';
-    return { ok: true, action: 'save', push };
+    return { ok: true, action: 'save', push, waiting: readWaitingSettings(data.waiting) };
   }
   if (status === 409 && error === 'request-already-used') return { ok: false, problem: 'used', status };
   if (status === 409 && error === 'request-superseded') return { ok: false, problem: 'superseded', status };

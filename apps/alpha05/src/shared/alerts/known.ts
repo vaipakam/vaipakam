@@ -9,6 +9,7 @@
  * browser refuses (a private window, storage switched off) leaves the page
  * working, with nothing remembered.
  */
+import { readWaitingSettings, type AlertSettingPart, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
 import { SUPPORTED_CHAINS } from '../../chain/chains';
 import { parsePendingRemoval, type AlertAction, type AlertAnswer, type PendingRemoval } from './alerts';
 
@@ -35,6 +36,9 @@ export interface KnownAlerts {
   /** #3434 — the vault outflow alert choice saved from here: `default` is on
    *  while the wallet's protected mode is on and off otherwise. */
   outflow?: { choice: 'on' | 'off' | 'default'; at: number };
+  /** What the last save's answer said still waits on this protected account.
+   *  The parts it names keep the choice in force until then. */
+  waiting?: WaitingSettings | null;
   /** Push was switched on from here; `kept` when the service could not send
    *  push at that moment and kept an opt-in it already held. */
   push?: { at: number; outcome: 'stored' | 'kept' };
@@ -75,6 +79,8 @@ export function parseKnown(raw: unknown): KnownAlerts {
   if (d && typeof d.on === 'boolean' && isNum(d.at)) out.dueDate = { on: d.on, at: d.at };
   const o = r.outflow as Record<string, unknown> | undefined;
   if (o && (o.choice === 'on' || o.choice === 'off' || o.choice === 'default') && isNum(o.at)) out.outflow = { choice: o.choice, at: o.at };
+  const w = r.waiting as Record<string, unknown> | undefined | null;
+  if (w) out.waiting = readWaitingSettings({ fields: w.parts, effective_at: w.effectiveAt });
   const p = r.push as Record<string, unknown> | undefined;
   if (p && isNum(p.at) && (p.outcome === 'stored' || p.outcome === 'kept')) out.push = { at: p.at, outcome: p.outcome };
   return out;
@@ -188,10 +194,12 @@ export function recordAnswer(chainId: number, wallet: Hex, action: AlertAction, 
     writeKnown(chainId, wallet, { held: { at, pending: [...before.filter((p) => p.chainId !== chainId), ...here] } });
   } else if (typeof action !== 'string') {
     const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts } = action.save;
+    const waits = (...parts: AlertSettingPart[]) => parts.some((p) => answer.action === 'save' && answer.waiting?.parts.includes(p));
     writeKnown(chainId, wallet, {
-      ...(bands ? { bands: { ...bands, at } } : {}),
-      ...(dueDateReminders !== undefined ? { dueDate: { on: dueDateReminders, at } } : {}),
-      ...(vaultOutflowAlerts !== undefined ? { outflow: { choice: vaultOutflowAlerts, at } } : {}),
+      waiting: answer.waiting,
+      ...(bands && !waits('health-levels') ? { bands: { ...bands, at } } : {}),
+      ...(dueDateReminders !== undefined && !waits('due-date-reminders') ? { dueDate: { on: dueDateReminders, at } } : {}),
+      ...(vaultOutflowAlerts !== undefined && !waits('vault-outflow', 'vault-outflow-default') ? { outflow: { choice: vaultOutflowAlerts, at } } : {}),
       ...(pushAlerts && answer.push !== 'not-requested' ? { push: { at, outcome: answer.push } } : {}),
     });
   }

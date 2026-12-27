@@ -5049,6 +5049,11 @@ export const copy = {
     doneUnlinkWalletHeld: A('Unlinked on every network except where protected mode keeps the chat receiving alerts, named below.'),
     doneUnlinkChainHeld: A('Unlink asked, but protected mode keeps the chat receiving alerts here for now, as said below.'),
     doneSave: B('Saved.'),
+    doneSaveWaiting: A('Received. A change that means fewer alerts waits under protected mode, as said below; anything else is saved.'),
+    waitingUntil: A('Protected mode is on: a change that means fewer alerts takes effect at {{time}}. Until then you keep the alerts you have. A linked Telegram chat may cancel it.'),
+    waitingUntold: A('Protected mode is on: a change that means fewer alerts waits. The wait starts once your alert channel has our message about it; until it ends you keep the alerts you have.'),
+    waitingPast: A('A change that means fewer alerts was due at {{time}}, unless it was cancelled. This page can’t tell which; save your choice again to be sure.'),
+    waitingKeep: B('Keep my alerts'),
     doneSaveKept: B('Saved. Push can’t send right now; your earlier switch-on is kept.'),
     whySummary: B('How Telegram, push and warnings work'),
     why: C(

@@ -12,6 +12,8 @@
  * through.
  */
 
+import type { AlertSettingPart } from '@vaipakam/lib/alertSettingsWaiting';
+
 /** A wallet's stored alert settings on one network. */
 export interface StoredAlertSettings {
   warn_hf: number;
@@ -29,9 +31,6 @@ export type AlertSettingValue = string | number | boolean | null;
 export type AlertSettingValues = Record<string, AlertSettingValue>;
 
 export type AlertSettingField = keyof StoredAlertSettings;
-
-/** What the owner is told a change touches. */
-export type AlertSettingPart = 'health-levels' | 'due-date-reminders' | 'vault-outflow' | 'vault-outflow-default' | 'push';
 
 /** Fields of a save that choose no alert: whose it is, and its language. */
 const NOT_ALERTS: ReadonlySet<string> = new Set(['wallet', 'chain_id', 'issued_at', 'locale']);

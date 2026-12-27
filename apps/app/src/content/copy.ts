@@ -932,6 +932,21 @@ const copySource = {
     bandsInvalid:
       'The three levels must decrease — warn above alert, alert above critical, and critical above 1.00.',
     saved: 'Saved.',
+    /* A change that means fewer alerts waits on a protected account, like
+       removing its Telegram chat does. */
+    waitingUntil: tmpl(
+      'Protected mode is on, so a change that means fewer alerts takes effect on {{date}}. Until then you keep getting the alerts shown here. Anything else you changed is saved. A linked Telegram chat can also reply CANCEL to keep its alerts.',
+      ['date'],
+    ),
+    waitingUntold:
+      'Protected mode is on, so a change that means fewer alerts waits. The wait starts once your alert channel has our message about it, and until it ends you keep getting the alerts shown here. Anything else you changed is saved.',
+    waitingPast: tmpl(
+      'A change that means fewer alerts was due to take effect on {{date}}, unless it was cancelled. This page can’t tell which, so the switches here may differ from what the alert service has. Save your choice again to be sure.',
+      ['date'],
+    ),
+    waitingKeep: 'Keep my alerts as shown',
+    settingsProtectionUnknown:
+      'Nothing was saved: the alert service could not check whether this wallet has protected mode on. Please try again in a little while.',
     // Rollout-window failure surfaced to the user when the agent can't
     // yet store a due-date-reminder opt-out (thrown, shown as the card's
     // error line).

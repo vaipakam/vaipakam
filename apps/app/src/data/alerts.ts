@@ -52,6 +52,7 @@ import {
   requestKeyHash,
 } from '@vaipakam/lib/alertsMessage';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
+import { readWaitingSettings, type AlertSettingPart, type WaitingSettings } from '@vaipakam/lib/alertSettingsWaiting';
 import { copy } from '../content/copy';
 import { agentOrigin as configuredAgentOrigin } from '../lib/endpoints';
 import { noteReference, serviceFetch } from '../lib/serviceRequest';
@@ -236,6 +237,9 @@ export interface AlertPrefs extends AlertBands {
    *  COALESCE-preserved on later saves, so enabling sticks and there
    *  is no unset path through /thresholds today. */
   pushEnabled: boolean;
+  /** What the last save's answer said still waits on this protected account
+   *  (`null`: nothing). The other fields keep the values in force meanwhile. */
+  waiting?: WaitingSettings | null;
 }
 
 export const DEFAULT_PREFS: AlertPrefs = {
@@ -312,7 +316,11 @@ export function loadAlertPrefs(chainId: number, wallet: string): AlertPrefs {
   try {
     const raw = localStorage.getItem(storageKey(chainId, wallet));
     if (!raw) return DEFAULT_PREFS;
-    return { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<AlertPrefs>) };
+    const kept = JSON.parse(raw) as Partial<AlertPrefs>;
+    const waiting = kept.waiting
+      ? readWaitingSettings({ fields: kept.waiting.parts, effective_at: kept.waiting.effectiveAt })
+      : null;
+    return { ...DEFAULT_PREFS, ...kept, waiting };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -421,6 +429,26 @@ export type PushSaveOutcome = 'not-requested' | 'stored' | 'unavailable';
 export interface AlertSaveResult {
   push: PushSaveOutcome;
   pushRefusalReference: string | null;
+  /** The part of this save the service holds back, or null when all of it
+   *  was applied. */
+  waiting: WaitingSettings | null;
+}
+
+/** The settings to show after a save: what was asked, with each part that
+ *  waits left as it is now, and the wait itself kept beside them. */
+export function prefsAfterSave(before: AlertPrefs, asked: AlertPrefs, waiting: WaitingSettings | null): AlertPrefs {
+  const waits = (part: AlertSettingPart) => waiting?.parts.includes(part) === true;
+  const next: AlertPrefs = { ...asked, waiting };
+  if (waits('health-levels')) {
+    // A level that was raised is in force at once; only a lower one waits.
+    const bands = asked.risky ? asked : before;
+    next.risky = before.risky;
+    next.warnHf = Math.max(before.warnHf, bands.warnHf);
+    next.alertHf = Math.max(before.alertHf, bands.alertHf);
+    next.criticalHf = Math.max(before.criticalHf, bands.criticalHf);
+  }
+  if (waits('due-date-reminders')) next.repayDue = before.repayDue;
+  return next;
 }
 
 export async function saveAlertPrefs(
@@ -526,11 +554,15 @@ export async function saveAlertPrefs(
     if (res.status === 503 && res.data?.error === 'order-unavailable') {
       throw failure(res, copy.alerts.serviceUpgrading);
     }
+    if (res.status === 503 && res.data?.error === 'protection-unknown') {
+      throw failure(res, copy.alerts.settingsProtectionUnknown);
+    }
     throw failure(res, `saving alert settings failed (${res.status})`);
   }
-  if (pushRefused) return { push: 'unavailable', pushRefusalReference };
-  if (!prefs.pushEnabled) return { push: 'not-requested', pushRefusalReference: null };
-  return { push: 'stored', pushRefusalReference: null };
+  const waiting = readWaitingSettings(res.data?.waiting);
+  if (pushRefused) return { push: 'unavailable', pushRefusalReference, waiting };
+  if (!prefs.pushEnabled) return { push: 'not-requested', pushRefusalReference: null, waiting };
+  return { push: 'stored', pushRefusalReference: null, waiting };
 }
 
 /** #3836 — the plain-words reason for a signed request the alert service

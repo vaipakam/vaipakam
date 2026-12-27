@@ -15,8 +15,9 @@
  */
 import { APPLY_BATCH, formatUtc, linkedRows, protectionByRow, shortWallet } from './alertChannelChange';
 import { NOTICE_RETRY_SECONDS, sendMarked, type ChannelDeps } from './alertChannelFlow';
-import { alertFields, lessens, partsOf, type AlertSettingPart, type AlertSettingValues, type StoredAlertSettings } from './alertLessening';
+import { alertFields, lessens, partsOf, type AlertSettingValues, type StoredAlertSettings } from './alertLessening';
 import { applyLessenedSettings, readAlertSettings, upsertThresholds, type ThresholdsUpsert } from './db';
+import type { AlertSettingPart } from '@vaipakam/lib/alertSettingsWaiting';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { settingsCopy } from './i18n';
 import type { SettingsChange } from './telegramState/settingsChanges';
