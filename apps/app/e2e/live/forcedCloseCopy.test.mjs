@@ -72,6 +72,7 @@ const FACTS = {
   consentFromBoth: true,
   assetType: 'erc20',
   collateralIsNft: false,
+  collateralIsBasket: false,
   defaultable: true,
   sequencerHealthy: true,
   paused: false,
